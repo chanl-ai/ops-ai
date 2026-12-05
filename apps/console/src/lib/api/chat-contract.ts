@@ -52,6 +52,9 @@ export interface ChatApi {
    */
   send(threadId: string, input: SendInput, signal?: AbortSignal): AsyncIterable<ChatStreamEvent>;
   feedback(threadId: string, messageId: string, feedback: MessageFeedback | null): Promise<void>;
+  /** Stops a reply's run on the server: no further model or tool call starts, and the reply ends as stopped with the
+   * text so far. 409 `run_finished` once the run has ended. */
+  stop(threadId: string, runId: string): Promise<void>;
   /** Approve, reject or submit a widget. Approvals decide the linked review through the review flow. */
   widgetAction(threadId: string, messageId: string, widgetId: string, action: WidgetAction): Promise<ChatWidget>;
   /** Answers a spent conversation budget; the paused turn runs and the conversation comes back with its reply.

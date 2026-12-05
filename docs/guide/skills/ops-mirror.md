@@ -1,4 +1,6 @@
-# ops-mirror: work behind a company mirror
+# ops-mirror
+
+Work behind a company mirror.
 
 Status: current. Proven by `make skills-proof`.
 

@@ -259,7 +259,13 @@ const shown = (v: unknown): string =>
  * every source's value, so a reviewer sees both sides. A proposal that is a sentence is the task's own words and is not repeated.
  */
 export function proposalNodes(proposal: string | null | undefined): KindNode[] {
-  if (!proposal || !/^\s*[[{]/.test(proposal)) return [];
+  if (!proposal) return [];
+  if (!/^\s*[[{]/.test(proposal)) {
+    // A plan an agent step proposed (compiler.plan_text): its title, then one line per step. A one-line sentence is
+    // already the task's own text.
+    const [title, ...steps] = proposal.split('\n').map((line) => line.trim()).filter(Boolean);
+    return steps.length ? [{ type: 'brief', title: title ?? 'Plan', sections: [{ title: 'Steps', items: steps.map((text) => ({ text })) }] }] : [];
+  }
   let data: unknown;
   try {
     data = JSON.parse(proposal);

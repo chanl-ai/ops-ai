@@ -30,6 +30,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[4]
 _SEED_DIR = _REPO_ROOT / "services" / "agents-service" / "seed"
 _DEV_SECRETS_KEY = "00" * 32
 _DEV_REVIEW_KEY = "dev-review-key-not-secret"
+_DEV_SESSION_TOKEN_KEY = "dev-session-token-key-not-secret"
 # The console's tool modules, loaded by a dev tools-service so it serves what the console's mock shows.
 _TOOLS_SEED = _REPO_ROOT / "services" / "tools-service" / "seed" / "tool_modules.json"
 # The development tenant, team and people platform-service seeds in dev.
@@ -97,6 +98,13 @@ class FilesEndpoint(Endpoint):
     timeout_s: float = Field(default=30.0, gt=0)
 
 
+class ConverterEndpoint(Endpoint):
+    """The converter worker (deploy/images/converter): drawing a long Word file as a PDF takes seconds, and the worker
+    stops its own conversion at 90, so one call waits longer than that."""
+
+    timeout_s: float = Field(default=120.0, gt=0)
+
+
 class RunnerWaits(BaseModel):
     """How runner-service's host waits on a guest (OPS_RUNNER_WAITS__*): the epoch tick a run's time limit is counted
     in, the grace after that limit for a guest that trapped but still holds its pipes, and how soon it looks again for
@@ -119,7 +127,17 @@ class PoolSettings(BaseModel):
 
 # The services a process reaches through an Endpoint. Each is set whole as OPS_<NAME>__URL (with __TIMEOUT_S and
 # __RETRIES beside it), or by its address alone as OPS_<NAME>_URL.
-ENDPOINTS = ("agents", "tools", "kb", "files", "documents", "models", "platform", "platform_internal")
+ENDPOINTS = (
+    "agents",
+    "tools",
+    "kb",
+    "files",
+    "documents",
+    "documents_converter",
+    "models",
+    "platform",
+    "platform_internal",
+)
 
 
 class Settings(BaseSettings):
@@ -152,6 +170,8 @@ class Settings(BaseSettings):
     kb: Endpoint | None = None
     files: FilesEndpoint | None = None
     documents: Endpoint | None = None
+    # The converter worker documents-service draws Word files and decks with (OPS_DOCUMENTS_CONVERTER_URL).
+    documents_converter: ConverterEndpoint | None = None
     # models-service (OPS_MODELS_URL), and platform-service's public port (OPS_PLATFORM_URL: floors, policies).
     models: ModelsEndpoint | None = None
     platform: Endpoint | None = None
@@ -284,6 +304,16 @@ class Settings(BaseSettings):
     ai_step_max_text_chars: int = Field(default=50_000, ge=1)
     # AI step route calls a team may make in a minute: the model key's budget is the service's, not the team's.
     ai_step_calls_per_minute: int = Field(default=60, ge=1)
+    # The chat builder's drafter (POST /v1/agents/spec/draft and /spec/try): the alias it runs on, with no fallback to
+    # model_alias, so a deployment that names none fails at boot rather than drafting on the chat model.
+    agents_builder_alias: str = Field(default="builder", min_length=1)
+    # Drafts one person may ask for in an hour, counted from the draft budgets at the model gateway; 200 is the most
+    # its budget query reads at once.
+    agents_drafts_per_hour: int = Field(default=30, ge=1, le=200)
+    # What one draft or try may spend, held at the model gateway as a `draft` budget.
+    agents_builder_budget_usd: float = Field(default=0.25, gt=0)
+    # Model requests in one draft.
+    agents_builder_max_steps: int = Field(default=8, ge=1, le=20)
     # Fault injection for the use case that proves crash recovery (uc-081), never set on a real deployment: the worker
     # kills itself with SIGKILL right after this node's step row is recorded, and with the second the wrapper ignores
     # recorded steps, which is the failure the use case must catch.
@@ -339,6 +369,8 @@ class Settings(BaseSettings):
     # documents-service: what is read from a file, beside files-service, which keeps the bytes.
     documents_port: int = 8760
     documents_url: str | None = None
+    # The converter worker that draws Word files and decks as PDF (deploy/images/converter); unset reads them as text.
+    documents_converter_url: str | None = None
     # The OCR mode files are read with for a knowledge source and for a chat attachment or read_file: "auto" reads
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
@@ -417,6 +449,22 @@ class Settings(BaseSettings):
     models_provider_registry_extra: Path | None = None
     # How long a rotated model key's previous secret keeps working, so callers can pick up the new one.
     model_key_overlap_seconds: int = 900
+    # models-service budgets and the replay record (docs/design/agents-v2/model-gateway.md, "Settings").
+    # Hours a recorded answer can be replayed; a retry after that pays for the call again.
+    models_replay_hours: int = Field(default=168, ge=1)
+    # Request fields left out of the replay hash besides stream, user, metadata and stream_options.
+    models_replay_strip_fields: list[str] = Field(default_factory=list[str])
+    # Life of a reservation whose call never settled.
+    models_reservation_seconds: int = Field(default=300, ge=1)
+    # Output tokens a reservation assumes when the request sets no max_tokens.
+    models_reserve_output_tokens: int = Field(default=1024, ge=1)
+    # Calls of purpose check or judge admitted past a spent budget, per replay key.
+    models_check_calls_per_key: int = Field(default=6, ge=0)
+    # max_tokens forced on a call of purpose closing.
+    models_closing_max_tokens: int = Field(default=600, ge=1)
+    # Refuse a model key of kind agent, workflow or purpose that sends no X-Budget-Id (422 budget_required). Off
+    # until every caller sends the budget headers.
+    models_require_budget: bool = False
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.
     platform_url: str | None = None
@@ -437,6 +485,10 @@ class Settings(BaseSettings):
     # Dev only: the one password for every seeded person. Ignored outside dev, where password sign-in is closed.
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
+    # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
+    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
+    risk_source: Literal["sample"] = "sample"
+    risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
     platform_sample_teams_dir: Path = _REPO_ROOT / "scripts" / "sample-team" / "teams"
@@ -470,6 +522,12 @@ class Settings(BaseSettings):
     signin_max_failures: int = Field(default=5, ge=1)
     signin_failure_window_seconds: int = Field(default=900, ge=1)
     signin_lockout_seconds: int = Field(default=900, ge=1)
+    # Wrong passwords one source address may send in the same window, whichever emails they name, before sign-in
+    # from it is refused for the lockout time. Above the per-person limit, since an office behind one address
+    # shares it; a right password never clears it, or one account of the guesser's own would reset it. 0 turns the
+    # per-address count off, for an install whose proxy cannot pass the caller's address on (see
+    # forms_trusted_proxies): there every caller has the proxy's address, and one count would lock them all.
+    signin_address_max_failures: int = Field(default=50, ge=0)
     password_reset_max_per_window: int = Field(default=3, ge=1)
     password_reset_window_seconds: int = Field(default=3600, ge=1)
     # PBKDF2-SHA256 work factor for stored passwords; a hash made with fewer is replaced at the next sign-in.
@@ -555,6 +613,10 @@ class Settings(BaseSettings):
                 "secrets_egress:manage",
                 # audit:create: its relay writes a schedule's save and clear to the account's audit log.
                 "audit:create",
+                # models:budgets: it creates a conversation's or run's budget in models-service before the first call.
+                "models:budgets",
+                # tools:approve: it alone asks tools-service to decide a call for a review and to mint its approval.
+                "tools:approve",
             ],
             # deployments:view: it reads a mailbox's reply sender when a send_reply names the mailbox.
             # settings:view: a tool module publish reads the team's publishReview live.
@@ -603,7 +665,15 @@ class Settings(BaseSettings):
             # events:emit: it reports a person's correction as a service event, which saves it on the file.
             # tools:view: it reads the document type templates of the plugins on for the caller's team.
             # workflows:view: before a document type is deleted it asks agents-service which workflows read it.
-            "documents": ["files:view", "files:edit", "settings:view", "events:emit", "tools:view", "workflows:view"],
+            "documents": [
+                "files:view",
+                "files:create",
+                "files:edit",
+                "settings:view",
+                "events:emit",
+                "tools:view",
+                "workflows:view",
+            ],
             # workflows:view: it reads a team's runs in progress and live workflows before the team is deleted or its
             # workspace closed. connections:delete: a member removed from a team has their own accounts on its
             # apps deleted in tools-service. tools:create, agents:create: a new team's defaults are written
@@ -614,12 +684,17 @@ class Settings(BaseSettings):
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of
     # them speaks for the bank page its session names; nothing in the request (Host, X-Forwarded-Host) can add one.
     embed_origins: list[str] = Field(default_factory=list[str])
-    # The proxies a request may pass through on its way here, as CIDRs (ops_service_kit.client_address): the caller is
-    # the right-most X-Forwarded-For entry outside them, so everyone behind Caddy or the embed app is not counted as one
-    # address. Read by every limit counted per address: hosted form submissions (agents-service) and assistant
+    # The proxies a request may pass through on its way here, as CIDRs (ops_service_kit.client_address): a request from
+    # one of them is counted as the right-most X-Forwarded-For entry outside them, so everyone behind Caddy or the
+    # embed app is not counted as one address; any other request is counted as its own peer, whatever it forwards.
+    # Read by every limit counted per address: hosted form submissions (agents-service) and assistant
     # registrations and sign-in starts (platform-service). Set per deploy: the compose network, or Fly's private one.
     forms_trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1/32"])
     gateway_sub: str = "runtime:local"
+    # Calls one person (or API key) may make to one tool operation in a minute, beside the operation's own limit for
+    # everyone, so one caller cannot spend a team's whole count. A run acting for nobody is held by the operation's
+    # limit alone: agents-service is the one caller of every such run in a tenant.
+    tools_rate_per_caller_per_min: int = Field(default=30, ge=1)
     opa_url: str = "http://127.0.0.1:8181"
     # make/env.mk's OPS_INFRA: "external" in the devcontainer, where PostgreSQL and OPA are compose side containers and
     # there is no docker to start a private OPA (opa_server.py).
@@ -627,6 +702,9 @@ class Settings(BaseSettings):
     # The review service signs approval tokens with this HMAC key; the gateway hands it to OPA, which verifies them.
     review_key: SecretStr = SecretStr(_DEV_REVIEW_KEY)
     review_token_ttl_seconds: int = 900
+    # agents-service alone signs and verifies with this HMAC key: the step-up, widget-session and resume-link tokens it
+    # hands a person. It is never the review key, so nothing agents holds signs an approval the gateway accepts.
+    session_token_key: SecretStr = SecretStr(_DEV_SESSION_TOKEN_KEY)
     # agents-service's Reviews list, Overview counts and a task's place merge three sources (graph threads, publish
     # requests, waiting workflow runs) in Python before paging, so each source reads at most this many rows, newest
     # first after the open ones; a source at the cap is logged as `review_source_capped`, and its older rows are left
@@ -809,19 +887,28 @@ def endpoint_env(name: str) -> str:
     return f"OPS_{name.upper()}_URL"
 
 
-_PUBLIC_DEFAULTS = {"review_key": _DEV_REVIEW_KEY, "secrets_key": _DEV_SECRETS_KEY}
+SESSION_TOKEN_KEY_MIN = 32
+_PUBLIC_DEFAULTS = {
+    "review_key": _DEV_REVIEW_KEY,
+    "session_token_key": _DEV_SESSION_TOKEN_KEY,
+    "secrets_key": _DEV_SECRETS_KEY,
+}
 
 
 def require_keys(settings: Settings, *names: str) -> None:
     """Refuses to start a service outside dev while a key it uses still holds its public default. Called by each
-    service that uses the key, so a service that does not use one is never handed it (`review_key`: agents-service and
-    its worker, tools-service; `secrets_key`: tools-service, files-service, models-service, platform-service)."""
+    service that uses the key, so a service that does not use one is never handed it (`review_key`: tools-service;
+    `session_token_key`: agents-service and its worker; `secrets_key`: tools-service, files-service, models-service,
+    platform-service)."""
     if settings.environment == "dev":
         return
     for name in names:
         value = getattr(settings, name).get_secret_value()
         if value == _PUBLIC_DEFAULTS[name]:
             raise ValueError(f"{name} must be set outside dev; the default is public")
+        # Widget sessions, step-ups and resume links are HMACs under this key; a short one can be guessed.
+        if name == "session_token_key" and len(value) < SESSION_TOKEN_KEY_MIN:
+            raise ValueError(f"{name} must be at least {SESSION_TOKEN_KEY_MIN} characters outside dev")
 
 
 # Addresses of running services that make exports for the stack it starts (make/env.mk). A test whose Settings picked

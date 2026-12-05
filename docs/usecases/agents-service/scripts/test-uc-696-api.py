@@ -13,7 +13,7 @@ from typing import Any
 
 from several_accounts import QUERY, SF, add_org, flow, retail_on, rig, save_and_publish
 from steps import required
-from usecase_harness import check, data, finish, save_agent
+from usecase_harness import check, data, finish, save_agent, new_agent
 
 FLOW = "uc696_retail"
 
@@ -56,7 +56,7 @@ with rig("uc-696", with_agents=True) as r:
     eu, retail = sf["eu_base"].removeprefix("https://"), sf["api_base"].removeprefix("https://")
     # The workflow the agent may start: one salesforce_query step naming Retail org.
     _, flow_live = save_and_publish(r, flow(FLOW, {SF: "Retail org"}))
-    agent = required(r.api.post("/v1/agents", json={"name": "Case desk", "role": "Finds cases"}, headers=r.priya), "/v1/agents")
+    agent = required(r.api.post("/v1/agents", json=new_agent("Case desk", "Finds cases"), headers=r.priya), "/v1/agents")
     aid = str(agent.get("id"))
     draft = save_agent(
         r.api,

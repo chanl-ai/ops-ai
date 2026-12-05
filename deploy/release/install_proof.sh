@@ -9,7 +9,7 @@
 #   bash deploy/release/install_proof.sh [<git source> [<ref>]]   source default: this repo; ref default: HEAD
 #   PORT (19890), DBA_PORT (19891), PG_PORT (15611), FAKE_PORT (18757), REG_PORT (15612), KEEP=1 leaves everything running
 # The registry is ghcr.io/chanl-ai/ops-ai, which holds a version only once its vX.Y.Z tag ran release-images.yml.
-# BUILD=1 is for a release or hotfix branch before that tag: images.sh builds the clone's commit at its version and
+# BUILD=1 is for a release candidate or hotfix branch before that tag: images.sh builds the clone's commit at its version and
 # pushes it to a registry container on 127.0.0.1:REG_PORT, and install.sh pulls from there through OPS_IMAGE_REGISTRY
 # (the company-mirror setting), so the install still pulls the release's own images, anonymously, from a clean clone.
 set -euo pipefail
@@ -87,8 +87,10 @@ T0=$(date +%s)
 git clone -q "$SOURCE" "$CLONE"
 git -C "$CLONE" checkout -q "$REF"
 SHA=$(git -C "$CLONE" rev-parse HEAD)
-VERSION=$(tr -d ' \n' <"$CLONE/deploy/release/version")
-say "clone at $SHA; deploy/release/version says $VERSION"
+# The version install.sh installs by default (its checkout_version): the tag on the commit, else the version file. A
+# release candidate commit carries vX.Y.Z-rc.N while the file says X.Y.Z, so built images must use the tag's name.
+if t=$(git -C "$CLONE" describe --tags --exact-match HEAD 2>/dev/null); then VERSION=${t#v}; else VERSION=$(tr -d ' \n' <"$CLONE/deploy/release/version"); fi
+say "clone at $SHA; version $VERSION (deploy/release/version says $(tr -d ' \n' <"$CLONE/deploy/release/version"))"
 
 if [ "$BUILD" = 1 ]; then
   say "2a. BUILD=1: images.sh builds $SHA as $PREFIX/*:$VERSION and pushes it to a registry container on :$REG_PORT"
@@ -100,13 +102,13 @@ if [ "$BUILD" = 1 ]; then
   # on the default builder refuses.
   IMAGE_PREFIX=$PREFIX sh "$CLONE/deploy/release/images.sh" "$SHA" "$VERSION" >"$LOG/images.txt" 2>&1 ||
     { cat "$LOG/images.txt"; fail "building the images"; }
-  for t in platform agents tools models kb files documents runner opa proxy console db-scripts; do
+  for t in platform agents tools models kb files documents converter runner opa proxy console db-scripts; do
     docker push -q "$PREFIX/$t:$VERSION" >>"$LOG/images.txt" 2>&1 || { cat "$LOG/images.txt"; fail "pushing $PREFIX/$t:$VERSION"; }
   done
   say "built and pushed $(grep -c '^images:' "$LOG/images.txt") images in $(($(date +%s) - T0))s"
 fi
 say "2. no local copy of $PREFIX/*:$VERSION$([ "${SIGNED_IN:-0}" = 1 ] && [ "$BUILD" != 1 ] && echo ', pulled with this machine'"'"'s registry login (SIGNED_IN=1)' || echo ' and no registry login')"
-for t in platform agents tools models kb files documents runner opa proxy console db-scripts; do
+for t in platform agents tools models kb files documents converter runner opa proxy console db-scripts; do
   docker image rm "$PREFIX/$t:$VERSION" >/dev/null 2>&1 || true
 done
 [ -z "$(docker images -q --filter "reference=$PREFIX/*:$VERSION")" ] || fail "an image for $VERSION is still here"
@@ -249,7 +251,6 @@ DATABASE=postgresql://opsadmin@$HOST:$PG_PORT/ops?sslmode=require
 DB_MODE=dba
 MODEL=http://$HOST:$FAKE_PORT/v1
 MODEL_NAME=fake-chat
-# models-service refuses a zero price for a model its catalog does not list as free, so the install is given one.
 MODEL_INPUT_PRICE=1
 MODEL_OUTPUT_PRICE=1
 MODEL_API_KEY=proof-provider-key-$(secret)

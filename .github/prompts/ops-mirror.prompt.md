@@ -4,7 +4,7 @@ description: Install Ops AI through a company package mirror (Nexus, Artifactory
 agent: agent
 ---
 
-# ops-mirror: work behind a company mirror
+# ops-mirror
 
 <!-- Generated from `docs/guide/skills/ops-mirror.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

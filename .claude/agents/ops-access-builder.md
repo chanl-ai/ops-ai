@@ -17,6 +17,8 @@ written on the roles page in the same change; every exception is in the register
    `packages/ops_access/CLAUDE.md`, `packages/ops_identity/CLAUDE.md`, `docs/architecture/saml-sign-in.md`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|
@@ -52,6 +54,14 @@ change to access; a secret written once and never returned); `MD1` (bodies forbi
 | The exceptions register | `uv run python scripts/check_access_exceptions.py` |
 | Roles as a person sees them | `make people-roles AS=admin`, `make people-me AS=<role>` |
 | Use cases | `make usecase-test UC=<id> LAYER=api` (area `people-and-access`) |
+
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Test first: write the failing test, watch it fail locally, then write the fix. Run only the tests the change touches.
 
 ## Checks before committing
 | Check | Fails when |

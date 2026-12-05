@@ -6,16 +6,15 @@ anyway."""
 
 from __future__ import annotations
 
-import json
-from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
-from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.ports import KernelPorts, KnowledgeUnavailableError, ToolOutcome
+from ops_agent_kernel.testing import Answer, Reply, Script, Structured, ToolCall, last_user_text, tool_names
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.activities.tool_directory import OperationRef
 from ops_agents.api.engine_agents import KernelAgents, StepRules
@@ -23,7 +22,7 @@ from ops_agents.store.agent_registry import AgentRegistry
 from ops_agents.store.base import metadata
 from ops_engine.ports import AgentRequest, PromptRequest
 from ops_service_kit.http import Json
-from tests.conftest import SEED, structured
+from tests.conftest import SEED, calls_in, model_on
 
 SCHEMA: dict[str, Any] = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}
 
@@ -45,17 +44,8 @@ class NoDirectory:
         return []
 
 
-def stream_of(reply: Any) -> Any:
-    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
-        for i, part in enumerate(reply(messages, info).parts):
-            if isinstance(part, ToolCallPart):
-                yield {i: DeltaToolCall(name=part.tool_name, json_args=json.dumps(part.args))}
-
-    return stream
-
-
-def answers(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-    return ModelResponse(parts=[ToolCallPart("final_result", {"summary": "never asked"})])
+def answers(messages: list[Json], tools: list[Json]) -> Answer:
+    return Reply(tool_calls=[ToolCall("final_result", {"summary": "never asked"})])
 
 
 async def test_a_turn_without_its_answer_takes_the_error_port_without_a_retry(local_tenant: None) -> None:
@@ -67,7 +57,7 @@ async def test_a_turn_without_its_answer_takes_the_error_port_without_a_retry(lo
     port = KernelAgents(
         db,
         load_catalog(SEED),
-        KernelPorts(FunctionModel(answers), NoTools(), KnowledgeDown()),
+        KernelPorts(model_on(answers), NoTools(), KnowledgeDown()),
         NoDirectory(),
         "default",  # type: ignore[arg-type]
     )
@@ -98,31 +88,34 @@ class OneTool:
         ]
 
 
-def keeps_reading(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+def keeps_reading(messages: list[Json], tools: list[Json]) -> Answer:
     # A new customer each time: the kernel answers a repeated identical call from its first result instead.
-    return ModelResponse(parts=[ToolCallPart("get_customer", {"customerId": f"C-{len(messages)}"})])
+    return Reply(tool_calls=[ToolCall("get_customer", {"customerId": f"C-{len(messages)}"})])
 
 
-async def port_on(model: Any, tools: Any, *, spec: dict[str, Any] | None = None) -> tuple[KernelAgents, str]:
+async def port_on(
+    model: Any, tools: Any, *, spec: dict[str, Any] | None = None, agent_loop: bool = True
+) -> tuple[KernelAgents, str]:
     db = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     async with db.begin() as c:
         await c.run_sync(metadata.create_all)
     spec = spec or {"name": "Advisor", "role": "Summarises customers", "instructions": "", "toolIds": ["get_customer"]}
     aid = await AgentRegistry(db).create(spec, by="seed", team_id="team_ops", agent_id="ag_y", published=True)
     ports = KernelPorts(model, tools, KnowledgeDown())
-    return KernelAgents(db, load_catalog(SEED), ports, OneTool(), "default"), aid  # type: ignore[arg-type]
+    port = KernelAgents(db, load_catalog(SEED), ports, OneTool(), "default", agent_loop=agent_loop)  # type: ignore[arg-type]
+    return port, aid
 
 
 async def test_the_steps_tool_cap_bounds_a_model_that_keeps_calling_tools(local_tenant: None) -> None:
     reads = Reads()
-    port, aid = await port_on(FunctionModel(keeps_reading, stream_function=stream_of(keeps_reading)), reads)
+    port, aid = await port_on(model_on(keeps_reading), reads)
     req = AgentRequest(agent_id=aid, message="Summarise", turn_id="r:s:1", output_schema=SCHEMA, max_tool_calls=2)
     result = await port.turn(req)
     assert (result.ok, result.code, reads.calls) == (False, "no_output", 2), (result, reads.calls)
 
 
 async def test_a_step_model_the_agent_does_not_allow_takes_the_error_port(local_tenant: None) -> None:
-    port, aid = await port_on(FunctionModel(answers), Reads())
+    port, aid = await port_on(model_on(answers), Reads())
     req = AgentRequest(
         agent_id=aid, message="Summarise", turn_id="r:s:1", output_schema=SCHEMA, model_alias="not-allowed"
     )
@@ -131,20 +124,12 @@ async def test_a_step_model_the_agent_does_not_allow_takes_the_error_port(local_
     assert result.error and "not-allowed" in result.error
 
 
-def _streamed(reply: Any) -> FunctionModel:
-    """`reply` as a streamed model: the kernel streams every turn, a native structured answer as its JSON text."""
-
-    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
-        for part in reply(messages, info).parts:
-            if isinstance(part, TextPart):
-                yield part.content
-            elif isinstance(part, ToolCallPart):
-                yield {0: DeltaToolCall(name=part.tool_name, json_args=json.dumps(part.args))}
-
-    return FunctionModel(reply, stream_function=stream)
+def _streamed(reply: Script) -> ModelEndpoint:
+    """`reply` as the kernel's model, answering at the HTTP edge."""
+    return model_on(reply)
 
 
-def _prompt_port(model: FunctionModel) -> KernelAgents:
+def _prompt_port(model: ModelEndpoint) -> KernelAgents:
     db = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
     return KernelAgents(
         db, load_catalog(SEED), KernelPorts(model, NoTools(), KnowledgeDown()), NoDirectory(), "default"
@@ -155,9 +140,9 @@ async def test_an_ai_step_call_offers_the_model_no_tools_and_returns_its_answer(
     """An AI step has no saved agent, so the model must be offered nothing to call and no knowledge."""
     offered: list[list[str]] = []
 
-    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        offered.append([t.name for t in info.function_tools])
-        return structured(info, {"summary": "Priya holds two accounts."})
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        offered.append(sorted(tool_names(tools)))
+        return Structured({"summary": "Priya holds two accounts."})
 
     port = _prompt_port(_streamed(answer))
     result = await port.prompt(
@@ -172,16 +157,17 @@ async def test_an_ai_step_call_offers_the_model_no_tools_and_returns_its_answer(
 async def test_an_ai_step_answer_outside_its_schema_is_an_error_not_a_retry() -> None:
     calls = 0
 
-    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
         nonlocal calls
         calls += 1
-        return structured(info, {"wrong": True})
+        return Structured({"wrong": True})
 
     result = await _prompt_port(_streamed(answer)).prompt(
         PromptRequest(instructions="Summarise.", message="x", turn_id="r:sum:2", output_schema=SCHEMA)
     )
     assert (result.ok, result.code) == (False, "schema_error"), result
     assert calls <= 2, calls
+    assert result.error and '{"wrong": true}' in result.error, result.error
 
 
 class Rules:
@@ -194,10 +180,10 @@ class Rules:
 
 async def test_an_ai_steps_output_stays_real_for_the_steps_after_it() -> None:
     """A masked output gave a later Send step "[email]" to send to. Masking is where people read."""
-    said = {"summary": "Ann Lee, SSN 123-45-6789, ann.lee@example.com."}
+    said: Json = {"summary": "Ann Lee, SSN 123-45-6789, ann.lee@example.com."}
 
-    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        return structured(info, said)
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        return Structured(said)
 
     request = PromptRequest(
         instructions="Summarise.", message="x", turn_id="r:sum:3", output_schema=SCHEMA, run_id="wfrun_x"
@@ -212,10 +198,10 @@ async def test_an_ai_step_whose_team_turned_ai_steps_off_is_refused_at_run() -> 
     steps; the prompt port now refuses them without a model call."""
     calls = 0
 
-    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
         nonlocal calls
         calls += 1
-        return structured(info, {"summary": "x"})
+        return Structured({"summary": "x"})
 
     port = _prompt_port(_streamed(answer))
     port.rules = Rules(allowed=False)
@@ -244,12 +230,12 @@ class SearchTool:
 async def test_a_workflow_agent_step_searches_only_its_agents_bases_whatever_the_model_asks(local_tenant: None) -> None:
     """A workflow's agent step ran search_knowledge as the model asked: naming another base, or asking for the whole
     team's, read knowledge the agent was never given."""
-    asks = {"query": "salary bands", "collections": ["kb_hr_private"], "allTeamKnowledgeBases": True}
+    asks: Json = {"query": "salary bands", "collections": ["kb_hr_private"], "allTeamKnowledgeBases": True}
 
-    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        if len(messages) == 1:
-            return ModelResponse(parts=[ToolCallPart("search_knowledge", asks)])
-        return structured(info, {"summary": "Nothing found."})
+    def reply(messages: list[Json], tools: list[Json]) -> Answer:
+        if not calls_in(messages):
+            return Reply(tool_calls=[ToolCall("search_knowledge", asks)])
+        return Structured({"summary": "Nothing found."})
 
     searches = Searches()
     db = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
@@ -268,3 +254,106 @@ async def test_a_workflow_agent_step_searches_only_its_agents_bases_whatever_the
 class NoKnowledge:
     async def search(self, query: str, kb_ids: list[str]) -> list[Any]:
         return []
+
+
+PLAN: Json = {
+    "title": "Check the customer",
+    "steps": [{"title": "Read the record", "status": "todo"}, {"title": "Summarise", "status": "todo"}],
+}
+
+
+def plans_then_reads(messages: list[Json], tools: list[Json]) -> Answer:
+    done = [m for m in messages if m.get("role") == "tool"]
+    if "plan" in tool_names(tools) and not done:
+        return Reply(tool_calls=[ToolCall("plan", PLAN)])
+    if not done:
+        return Reply(tool_calls=[ToolCall("get_customer", {"customerId": "C-1"})])
+    return Reply(text="A retail customer.")
+
+
+REVIEWED: dict[str, Any] = {
+    "name": "Advisor",
+    "role": "Summarises customers",
+    "instructions": "",
+    "toolIds": ["get_customer"],
+    # The loop as a spec save stores it: in the written document beside the version's fields.
+    "specDocument": {"written": {"loop": {"kind": "plan_execute", "reviewPlan": True}}},
+}
+
+
+async def test_a_step_whose_agent_reviews_plans_pauses_at_the_plan_and_goes_on_with_it_kept(local_tenant: None) -> None:
+    # A step ran with the default loop, so a builder's plan review was skipped without a word; and any pause was raised
+    # as unavailable, so the wrapper ran the whole turn again.
+    reads = Reads()
+    port, aid = await port_on(model_on(plans_then_reads), reads, spec=REVIEWED)
+    req = AgentRequest(agent_id=aid, message="Summarise", turn_id="r:s:1")
+    paused = await port.turn(req)
+    assert (paused.ok, paused.code, reads.calls) == (False, "plan_review", 0), paused
+    assert paused.plan == PLAN, paused.plan
+    done = await port.turn(replace(req, carried_plan=paused.plan))
+    assert (done.ok, done.text, reads.calls) == (True, "A retail customer.", 1), done
+
+
+async def test_with_the_agents_v2_switch_off_a_step_runs_as_before_without_the_plan_review(local_tenant: None) -> None:
+    # An upgrade changed how existing workflows ran: every agent step took its agent's loop, so a step whose agent
+    # reviews plans began pausing in Human Tasks on an install that never turned agents v2 on.
+    reads = Reads()
+    port, aid = await port_on(model_on(plans_then_reads), reads, spec=REVIEWED, agent_loop=False)
+    done = await port.turn(AgentRequest(agent_id=aid, message="Summarise", turn_id="r:s:1"))
+    assert (done.ok, done.code, done.text) == (True, None, "A retail customer."), done
+
+
+# What a workflow AI step's record must say when the model's reply is no use: which model answered, what the reply
+# began with, and why it ended, without paying for the same call again.
+PROSE = "Sure! The category is billing, because the customer was charged twice. " + "x" * 300
+
+
+async def test_an_ai_step_reply_that_is_not_json_names_its_model_and_how_the_reply_began() -> None:
+    calls = 0
+
+    asked: list[str] = []
+
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        nonlocal calls
+        calls += 1
+        asked.append(last_user_text(messages))
+        return PROSE
+
+    result = await _prompt_port(_streamed(answer)).prompt(
+        PromptRequest(instructions="Sort it.", message="x", turn_id="r:sort:1", output_schema=SCHEMA)
+    )
+    assert (result.ok, result.code, calls) == (False, "schema_error", 2), result
+    # The re-ask names the problem only; the reply's start is for the people reading the failure.
+    assert PROSE[:40] not in asked[1], asked
+    assert result.error and PROSE[:200] in result.error and PROSE[:201] not in result.error, result.error
+    assert result.model and result.model["alias"] == "default" and result.model["model"], result.model
+
+
+async def test_an_ai_step_reply_cut_off_at_its_limit_fails_at_once_never_with_empty_fields() -> None:
+    calls = 0
+
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        nonlocal calls
+        calls += 1
+        return Reply(text='{"summary": "Priya hol', finish="length")
+
+    result = await _prompt_port(_streamed(answer)).prompt(
+        PromptRequest(instructions="Summarise.", message="x", turn_id="r:sum:9", output_schema=SCHEMA)
+    )
+    assert (result.ok, result.code, result.output, calls) == (False, "reply_cut_off", None, 1), result
+    assert result.model and result.model["alias"] == "default", result.model
+
+
+async def test_an_ai_step_the_model_declined_fails_at_once_as_no_answer_not_as_bad_json() -> None:
+    calls = 0
+
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        nonlocal calls
+        calls += 1
+        return Reply(text="", refusal="I can't help with that.")
+
+    result = await _prompt_port(_streamed(answer)).prompt(
+        PromptRequest(instructions="Summarise.", message="x", turn_id="r:sum:8", output_schema=SCHEMA)
+    )
+    assert (result.ok, result.code, result.output, calls) == (False, "reply_empty", None, 1), result
+    assert result.error and "not JSON" not in result.error, result.error

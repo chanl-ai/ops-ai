@@ -17,9 +17,9 @@ from typing import Any
 
 import httpx
 from PIL import Image, ImageDraw, ImageFont
-from usecase_harness import agents, check, data, finish, kb, seed_fixture_knowledge, sse, until
+from usecase_harness import in_team, agents, check, data, finish, kb, seed_fixture_knowledge, sse, until
 
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 PAGES = [
     ["Schedule of fees, effective 2026", "Account fees: the monthly fee is waived."],
     ["Card fees", "Replacement debit card: 10 dollars."],

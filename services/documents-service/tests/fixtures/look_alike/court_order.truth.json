@@ -1,0 +1,46 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "plaintiff",
+      "page": 1,
+      "value": "Kenji Dunmore-Reyes"
+    },
+    {
+      "field": "case_number",
+      "handwritten": true,
+      "page": 1,
+      "struck": "ZZ-CV-2026-1295",
+      "value": "ZZ-CV-2026-6587"
+    },
+    {
+      "field": "defendant",
+      "page": 1,
+      "value": "Coppervale Printing Works"
+    },
+    {
+      "cells": [
+        "ORDER",
+        "GRANTING PLAINTIFF'S MOTION TO COMPEL DISCOVERY"
+      ],
+      "field": "title",
+      "page": 1,
+      "value": "ORDER GRANTING PLAINTIFF'S MOTION TO COMPEL DISCOVERY"
+    },
+    {
+      "field": "struck_text",
+      "page": 1,
+      "struckWords": [
+        "DENYING",
+        "ZZ-CV-2026-1295"
+      ],
+      "value": "DENYING, ZZ-CV-2026-1295"
+    }
+  ],
+  "format": "pdf",
+  "id": "court_order",
+  "pages": 1,
+  "scan": false,
+  "seed": 20261204,
+  "type": "court_order"
+}

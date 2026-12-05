@@ -119,6 +119,8 @@ ScanningMode = Literal["off", "inline", "hook"]
 SAMPLE_PURPOSE = "document_type_sample"
 
 # Suggested from purpose until a person confirms it (files 5.5.1).
+# Least to most protected; bytes stored again at a stricter level raise the kept file to it on dedupe.
+_LEVELS = ("public", "internal", "confidential", "restricted")
 _SENSITIVITY: dict[str, str] = {
     "evidence_bundle": "restricted",
     "export": "restricted",
@@ -616,6 +618,13 @@ class TenantFiles:
                 # chat attachment take that purpose. Nothing else changes on dedupe, so an attachment later uploaded
                 # as a sample stays the attachment.
                 await self._files.update(existing, {"purpose": row.file.purpose})
+                first = await self._files.get(existing)
+                assert first is not None
+            if _LEVELS.index(row.file.sensitivity) > _LEVELS.index(first.file.sensitivity):
+                # The same bytes are never less protected than their strictest upload says.
+                await self._files.update(
+                    existing, {"sensitivity": row.file.sensitivity, "sensitivity_suggested": False}
+                )
                 first = await self._files.get(existing)
                 assert first is not None
             return CompletedUpload(file=self._detail(first, who), deduplicated=True)

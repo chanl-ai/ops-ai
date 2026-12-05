@@ -5,12 +5,8 @@ Status: current.
 This guide shows you how to build a REST tool on your own API, run it safely in Mock and then for real, and give it to
 an agent. It covers REST tools only. Code tools, which are functions an agent calls, can't be built in the console yet.
 
-## Your agent cannot reach your API yet
-
 A tool lets an agent act on one of your apps. Without one, the agent can describe what it would do but can't actually
-do it. That gap tempts your team to paste API keys into prompts to make it work.
-
-This page takes you from nothing to a REST tool an agent uses, in the order an API client works. You add an app that
+do it, and teams are tempted to paste API keys into prompts to make it work. This page takes you from nothing to a REST tool an agent uses, in the order an API client works. You add an app that
 signs in, write a request, run it in Mock, run it for real, and then hand it to the agent. The example is a payments
 API that takes a new customer as a form body and expects a Bearer key. [Apps](apps.md) explains the Apps menu that
 these steps start from.
@@ -29,7 +25,7 @@ these steps start from.
 |---|---|
 | The Builder role in your team | Builders make and edit tools |
 | An Admin in your team | Admins add apps, and the app's account holds the key |
-| The app's host on the egress list | Security keeps a list of every host a tool may call |
+| The app's host on the egress list | Security keeps a list of every host a tool may call. If your workspace asks Security about new addresses, adding an app on an unlisted host waits for a Security admin to approve it in **Human Tasks**, and you repeat the step afterwards ([Egress and connections](../security/egress-and-connections.md#when-an-address-is-not-on-the-list)) |
 
 ## Try it
 
@@ -53,13 +49,13 @@ these steps start from.
    the tool. If approvals are turned on for the team, the app or the tool, any action that changes data waits for
    someone to approve it.
 
-## What success looks like
+## Expected result
 
 When the tool works, the Real run shows the app's answer with a Real badge, and **Request sent** shows the request with
 the key hidden. An agent you give the tool to can call it. Any action that changes data waits for approval when
 approvals are on for the team, the app or the tool, and also whenever the call arrives over MCP.
 
-## What skipping it costs
+## Without the app
 
 If you don't put a tool on the app, every place that needs the key keeps its own copy. When the key is rotated, someone
 has to change it in each of those places. And if you never run a request in Mock, its first test is a change to live
@@ -92,6 +88,6 @@ serves every tool that calls the app, and when it changes you update it in one p
 ## Next
 
 <!-- site: cards -->
-- [Connect an app and use it in an agent](use-cases/connect-an-app.md): give the tool to an agent and use it in chat.
-- [Hold a write for approval](use-cases/approve-a-write.md): make the tool's writes wait for a person.
-- [Sign in with a key or password](integrations/sign-in-keys.md): the kinds of key an app can hold.
+- [Connect an app and use it in an agent](use-cases/connect-an-app.md): Give the tool to an agent and use it in chat.
+- [Hold a write for approval](use-cases/approve-a-write.md): Make the tool's writes wait for a person.
+- [Sign in with a key or password](integrations/sign-in-keys.md): The kinds of key an app can hold.

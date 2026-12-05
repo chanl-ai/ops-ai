@@ -4,7 +4,7 @@ description: Add a new workflow step type (node kind) to the engine: its definit
 agent: agent
 ---
 
-# ops-workflow-step: add a workflow step type
+# ops-workflow-step
 
 <!-- Generated from `docs/guide/skills/ops-workflow-step.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

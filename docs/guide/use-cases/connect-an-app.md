@@ -1,23 +1,15 @@
-# Connect an app and use it in an agent
+# Use an app in an agent
 
 Status: current.
 
-This guide shows you how to turn on an app, give its tools to an agent and work a real case in chat, without ever
-handing the agent a password. Every step was run end to end against a Salesforce stand-in, in the console, the API,
-the SDK and the CLI.
+If your agents need data from a CRM such as Salesforce, this guide shows you how to turn on an app, give its tools to
+an agent and work a real case in chat, without ever handing the agent a password. Every step was run end to end against
+a Salesforce stand-in, in the console, the API, the SDK and the CLI. The same steps work for any app.
 
-## Your agent needs to reach your CRM safely
+An app holds the sign-in itself, so the agent never sees it. The agent gets only the tools you add, and each call is
+logged with who it ran as. Any action that changes data can also wait for a person to approve it.
 
-Say your service desk wants an agent that can look up a case in Salesforce and escalate it when someone asks. The quick
-route is to paste a password into the prompt, but that gives the agent more access than it should have and leaves no
-record of what it did. It also lets a change nobody has seen reach the CRM, which is how a case gets escalated by
-mistake.
-
-An app avoids this because it holds the sign-in itself, so the agent never sees it. The agent gets only the tools you
-add, and each call is logged with who it ran as. Any action that changes data can also wait for a person to approve
-it. This guide uses Salesforce, but the same steps work for any app.
-
-## What you'll do
+## The plan
 
 <!-- site: steps -->
 1. **Turn the app on** and sign in with the team login.
@@ -32,7 +24,7 @@ it. This guide uses Salesforce, but the same steps work for any app.
 | A team admin | To turn the app on and sign in the team login |
 | A builder | To add tools to an agent and publish it |
 | A Salesforce org with a case in it | Without one, follow [Build your first tool](../build-your-first-tool.md) with an app you have |
-| A Salesforce user | Access to Ops AI's connected app in your org (see [Salesforce](../integrations/salesforce.md#when-salesforce-refuses-the-sign-in)) |
+| A Salesforce user | Access to Ops AI's connected app in your org (see [Salesforce](../integrations/salesforce.md#sign-in-refused)) |
 
 ## Try it
 
@@ -45,12 +37,13 @@ it. This guide uses Salesforce, but the same steps work for any app.
    see your org's answer and the request that was sent, with the token hidden.
 4. **Give the tools to an agent.** On the app's **Resources** tab, press **Add to team** on the Case helper agent, on the app's **Agents** tab. If
    you would rather use your own agent, open it, add Run a SOQL query and Update a record under **Tools**, and publish it.
+   In the tools picker, **Select all** ticks every tool of the app that matches your search, including ones on pages not shown yet, and **Clear** removes the ticks.
 5. **Ask in chat.** Type "What is the status of case 00044818?" and the agent runs the query and shows you the case.
 6. **Ask it to change something.** An action that changes data runs straight away unless approvals are turned on, so
-   first turn them on under **Settings › Approvals** ([Hold a write for approval](approve-a-write.md)). Then ask
+   first turn them on under **Settings › Govern › Policies › Approvals** ([Hold a write for approval](approve-a-write.md)). Then ask
    "Escalate case 00044818." A card appears and waits until someone approves it.
 
-## What you should see
+## Expected result
 
 Until someone approves the change, Salesforce stays as it was. Once they approve it, the case is escalated and the
 app's log shows both calls.
@@ -68,7 +61,7 @@ app's log shows both calls.
    - **Calls**: Run a SOQL query, Update a record
    - **Ran as**: The account the app signed in with
 
-## What happens without an app
+## Without an app
 
 Without an app, the agent cannot look at the case at all. If you give it a pasted password instead, it can do anything
 that password allows, and nothing in Ops AI records which person asked or what the agent did.
@@ -82,7 +75,7 @@ opsai tools list --app plugin:opsai.salesforce      # each tool, read or write, 
 opsai chat say --agent "Case helper" -m "What is the status of case 00044818?"
 ```
 
-## Choices along the way
+## Choices
 
 | Choice | Options | Default |
 |---|---|---|
@@ -102,6 +95,6 @@ opsai chat say --agent "Case helper" -m "What is the status of case 00044818?"
 ## Next
 
 <!-- site: cards -->
-- [Hold a write for approval](approve-a-write.md): make the escalation wait for a reviewer.
-- [Integrations](../integrations/overview.md): every app and sign-in kind.
-- [Apps](../apps.md): accounts, auth configs and states.
+- [Hold a write for approval](approve-a-write.md): Make the escalation wait for a reviewer.
+- [Integrations](../integrations/overview.md): Every app and sign-in kind.
+- [Apps](../apps.md): Accounts, auth configs and states.

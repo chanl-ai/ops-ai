@@ -2,12 +2,11 @@
 
 Status: current.
 
-Your engineering team triages issues and answers the same questions about open work again and again. An agent can do
-that, but only if it can read your repositories' issues and, when someone asks, comment on them. The GitHub app gives an
-agent three actions: list issues, read one issue and add a comment. It signs in as a GitHub user, on github.com or on
-your own GitHub Enterprise Server, so a comment appears under a real name instead of a shared bot account.
+If an agent should triage your repositories' issues and, when someone asks, comment on them, the GitHub app gives it
+three actions: list issues, read one issue and add a comment. It signs in as a GitHub user, on github.com or on your own
+GitHub Enterprise Server, so a comment appears under a real name instead of a shared bot account.
 
-## Turn it on
+## Connect GitHub
 
 <!-- site: steps -->
 1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds GitHub and presses **Turn on**.
@@ -28,7 +27,7 @@ opsai apps test plugin:opsai.github --team-account   # tests the team account th
 
 After you authorize, the test passes. It reads the signed-in GitHub user, so a pass shows that the sign-in works.
 
-## Check an issue and a comment
+## Test an issue and comment
 
 Once the app shows **Connected**, any agent you give its tools to can list a repository's open issues and read one in full.
 When it adds a comment, the comment shows under the name of the person whose login the call used. If you chose **Each
@@ -36,7 +35,7 @@ person signs in**, the audit trail records that person's own login on the call.
 
 Without the app, someone has to copy issue text into a chat to triage it, and a comment posted by hand carries no record of which agent drafted it.
 
-## What an agent can do in GitHub
+## Agent actions
 
 | Kind | What |
 |---|---|
@@ -52,7 +51,7 @@ Without the app, someone has to copy issue text into a chat to triage it, and a 
 | API address | Where calls go | https://api.github.com |
 | API version | The GitHub API version that calls ask for | 2022-11-28. The person who runs Ops AI can set it for every team |
 
-## What Ops AI asks GitHub for
+## Permissions requested
 
 | Scope | Why |
 |---|---|
@@ -62,7 +61,7 @@ Without the app, someone has to copy issue text into a chat to triage it, and a 
 To use your own OAuth app, see [Bring your own OAuth app](sign-in-oauth.md#bring-your-own-oauth-app). Its authorization
 callback URL is the Callback URL that Ops AI shows on the app's **Auth configs** tab.
 
-## When GitHub refuses the sign-in
+## Sign-in refused
 
 | Message | What to do |
 |---|---|
@@ -72,7 +71,7 @@ callback URL is the Callback URL that Ops AI shows on the app's **Auth configs**
 | The client secret is wrong | Replace it on the app's **Auth configs** tab |
 | The GitHub sign-in expired before it finished | Press **Connect** again |
 
-## What the app does not cover
+## Not covered
 
 - The app covers issues and comments only. It does not cover pull request reviews, code or repository settings.
 - A person with two GitHub accounts, such as a work one and a personal one, can connect both. When neither is set as the default, the assistant asks which one to use.
@@ -80,6 +79,6 @@ callback URL is the Callback URL that Ops AI shows on the app's **Auth configs**
 ## Next
 
 <!-- site: cards -->
-- [Connect an app and use it in an agent](../use-cases/connect-an-app.md): give an agent the app's tools and use it in
+- [Connect an app and use it in an agent](../use-cases/connect-an-app.md): Give an agent the app's tools and use it in
   chat.
-- [Sign in with OAuth](sign-in-oauth.md): team and personal sign-in, and your own OAuth app.
+- [Sign in with OAuth](sign-in-oauth.md): Team and personal sign-in, and your own OAuth app.

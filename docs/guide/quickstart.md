@@ -2,19 +2,13 @@
 
 Status: current.
 
-## Try Ops AI before you decide on it
-
-You are deciding whether Ops AI can carry your team's work, and a slide deck cannot answer that. Many tools ask for a
-cloud account, a model key and some setup before anything runs, so the decision waits on a project that nobody has
-approved yet. This page takes about ten minutes. It installs the platform on one machine with a built-in test model, so
-you need no model key and nothing to sign up for. You then run a workflow that you can read in full and open step by
+If you are deciding whether Ops AI can carry your team's work, this page takes about ten minutes and answers two
+questions: what a run looks like and what it keeps. It installs the platform on one machine with a built-in test model,
+so you need no model key and nothing to sign up for. You then run a workflow that you can read in full and open step by
 step in the console. The command line is not on a public package index yet, so the page installs it from the clone.
 
-## Why a first run matters
-
-Until you run it yourself, you are judging someone else's demo. A pilot with no first run on your own machine
-tends to stall on two questions: what a run looks like and what it keeps. Ten minutes here answers both. If you want to install for a team on a server, read [Install](install.md) instead. The steps are the
-same, with more questions answered.
+If you want to install for a team on a server, read [Install](install.md) instead. The steps are the same, with more
+questions answered.
 
 ## Before you start
 
@@ -106,7 +100,7 @@ The workflow below takes a support request, maps its fields onto one shape and e
 
    The run ends with the status `succeeded` and the outcome `accepted`. If you leave out `customerEmail`, the request is refused at the start.
 
-3. **See it in the console.** Open **Build › Workflows › Runs** and pick the run. Each step shows its input and output.
+3. **See it in the console.** Open **Agent Builder › Workflows › Runs** and pick the run. Each step shows its input and output.
 
 4. **Call it from Python.** The Python client signs in with the same profile.
 
@@ -122,14 +116,14 @@ The workflow below takes a support request, maps its fields onto one shape and e
 A new run is a test run unless you ask for a live one with `--live`. A live run needs a published version, which
 [Workflows](workflows.md) explains.
 
-## What success looks like
+## Expected result
 
 - `./install.sh status` prints an address, and you are signed in to the console there as the first admin.
-- `opsai workflows run` ends `succeeded` with the outcome `accepted`, and the same run appears under **Build ›
+- `opsai workflows run` ends `succeeded` with the outcome `accepted`, and the same run appears under **Agent Builder ›
   Workflows › Runs** with each step's input and output saved.
 - The Python call prints the same status, because the command line and the code read the same run.
 
-## Use a real model, or stop
+## Use a real model
 
 | Task | Do |
 |---|---|
@@ -140,7 +134,7 @@ A new run is a test run unless you ask for a live one with `--live`. A live run 
 ## Next
 
 <!-- site: cards -->
-- **[Agents](agents.md)**: write an agent, publish it and chat with it.
-- **[Workflows](workflows.md)**: publish a workflow, test it from fixtures and see the step types.
-- **[Build with Ops AI](build-with-ops-ai.md)**: work through the example folders in order, from one message to an agent that starts a workflow.
-- **[How work flows](how-work-flows.md)**: follow a chat turn, a workflow run and an email that becomes a case.
+- **[Agents](agents.md)**: Write an agent, publish it and chat with it.
+- **[Workflows](workflows.md)**: Publish a workflow, test it from fixtures and see the step types.
+- **[Build with Ops AI](build-with-ops-ai.md)**: Work through the example folders in order, from one message to an agent that starts a workflow.
+- **[How work flows](how-work-flows.md)**: Follow a chat turn, a workflow run and an email that becomes a case.

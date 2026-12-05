@@ -1,4 +1,4 @@
-# Open a workflow step and pick a field
+# Edit a workflow step
 
 Status: current.
 
@@ -7,14 +7,14 @@ without writing a path or knowing a step type. This page follows one step from o
 
 ## Open a step
 
-1. Open **Build › Workflows** and pick a workflow. Its steps show on the canvas.
+1. Open **Agent Builder › Workflows** and pick a workflow. Its steps show on the canvas.
 2. Click a step. A sheet opens beside the canvas and the canvas stays usable; clicking another step moves the sheet to it.
 3. Use the arrows at the bottom of the sheet to walk to the previous or next step in the order they run.
 
 A person who may only view workflows can open every step and read it. Their fields are greyed out and the sheet has no
 Delete step button.
 
-## Read the sheet from top to bottom
+## Read the step sheet
 
 | Section | What it tells you |
 |---|---|
@@ -28,7 +28,7 @@ Delete step button.
 
 Values that look like an email address or another personal detail are masked in What it receives.
 
-## Pick a field from an earlier step
+## Pick an earlier step's field
 
 A setting that takes a value from the run, such as the output of an End step or the values of a Set fields step, has a **Use a field…** button. Free-text settings, such as a message body, do not.
 
@@ -41,14 +41,14 @@ A setting that takes a value from the run, such as the output of an End step or 
 If nothing matches, the list says "Nothing matches." If the step a chip reads from was deleted, the chip says "Missing
 step".
 
-## Choose what a step does in an app
+## Choose an app action
 
 A Call a tool step has an **Operation** list of what your team's apps can do, such as inviting people or opening a case.
 Each entry reads as a name with one sentence beside it, and agents and workflows are not in it: they have their own
 steps. If a saved step names an operation the list does not offer, it shows the name in words and says it is not offered
 here. Pick another one to replace it.
 
-## Choose a step in a list
+## Choose a step from a list
 
 Some settings ask for another step, for example the review a payment waits for. The list shows steps by their names, and
 offers only the kinds that fit: a review step lists the steps that make a change in an app, and an app step lists the

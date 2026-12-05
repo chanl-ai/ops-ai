@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,7 +16,10 @@ import pytest
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
 from ops_models.catalog import Catalog
+from ops_models.store import Aliases, Providers
 from ops_service_kit.contract import response_checker
+from ops_service_kit.tenancy import SHARED_SCOPE
+from ops_store import isolation
 
 from .conftest import PRICE, SERVICE, Models
 from .test_provider_keys import people
@@ -108,3 +112,39 @@ def test_every_still_served_model_is_in_the_catalog() -> None:
     catalog = Catalog.load()
     missing = [(p, m) for p, ms in module.STILL_SERVED.items() for m in ms if catalog.model(p, m) is None]
     assert missing == []
+
+
+async def test_changing_an_alias_only_the_install_shares_says_it_is_shared_and_names_the_override(
+    client: httpx.AsyncClient, models: Models
+) -> None:
+    name = f"shared-{uuid4().hex[:6]}"
+    version = {"providerId": "prov_scripted", "modelId": "m-1", "clearedSensitivity": "internal", **PRICE}
+    with isolation.scope(SHARED_SCOPE, None):
+        conn = f"prov_{uuid4().hex[:8]}"
+        await Providers(models.engine).create(
+            {
+                "id": conn,
+                "name": f"install-{uuid4().hex[:6]}",
+                "type": "scripted",
+                "base_url": None,
+                "key_ref": None,
+                "created_at": "2026-11-28T00:00:00+00:00",
+            }
+        )
+        made = await Aliases(models.engine).create(
+            name,
+            "chat",
+            {
+                "provider_id": conn,
+                "model_id": "m-1",
+                "cleared_sensitivity": "internal",
+                "input_per_million": Decimal("1"),
+                "output_per_million": Decimal("1"),
+            },
+        )
+        assert made, "the install's shared alias was not written"
+    refused = await client.post(f"/v1/models/aliases/{name}/versions", json=version)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "alias_shared"), refused.text
+    # The override the message names: the account's own alias of the same name, which then takes versions.
+    assert (await client.post("/v1/models/aliases", json={"name": name, **version})).status_code == 201
+    assert (await client.post(f"/v1/models/aliases/{name}/versions", json=version)).status_code == 201

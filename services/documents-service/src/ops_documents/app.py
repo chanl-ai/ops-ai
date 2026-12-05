@@ -30,6 +30,7 @@ from ops_documents.errors import (
     FileNotReadyError,
     IdempotencyConflictError,
     InvalidRequestError,
+    PolicyUnreadError,
     StateError,
 )
 from ops_documents.extraction import Extractor
@@ -61,6 +62,7 @@ from ops_documents.models import (
     TestRun,
 )
 from ops_documents.readings import Readings, settings_of
+from ops_documents.renditions import DRAWN
 from ops_documents.store import DocumentTypesStore, ExtractionsStore, NameTakenError, ReadingsStore, TemplateCopies
 from ops_documents.store.metadata import reachable
 from ops_documents.templates import templates_router
@@ -71,7 +73,7 @@ from ops_identity import Auth, CurrentCaller, Principal, install_auth
 from ops_identity.fastapi import Tx
 from ops_ingest.reading import OcrMode, ocr_installed
 from ops_service_kit.background import BackgroundHealthOut
-from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, ValidationFailed
+from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailed
 from ops_service_kit.http import (
     Envelope,
     ListResult,
@@ -115,6 +117,8 @@ def _status(e: DocumentsError) -> ApiError:
         return Conflict(message)
     if isinstance(e, InvalidRequestError):
         return ValidationFailed(message)
+    if isinstance(e, PolicyUnreadError):
+        return ServiceUnavailable(message, code="policy_unread")
     return ApiError(message)
 
 
@@ -245,6 +249,7 @@ def create_documents_app(
 
     @app.get(
         "/health",
+        name="get",
         tags=["health"],
         response_model=Health,
         response_model_exclude_none=True,
@@ -259,7 +264,7 @@ def create_documents_app(
             return Health(status="degraded", reason="ocr")
         return Health(status="ok")
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return BackgroundHealthOut.model_validate(
@@ -323,21 +328,28 @@ def create_documents_app(
         """The file's reading: every page's text in reading order, blocks with boxes, words with confidence, form
         fields and OCR quality. Answered at once when it is stored, or when the file is small (5 pages and 5 MB) with no
         page to OCR; otherwise 202 with its status, and reading.finished or reading.failed when it ends."""
-        status, answer = await readings.ask(who, body.file_id, settings_of(body.ocr, body.language))
+        status, answer = await readings.ask(
+            who, body.file_id, settings_of(body.ocr, body.language), pictures=body.picture_sensitivity
+        )
         return ok(answer, status)
 
     @docs.get("/readings/{file_id}", response_model=Envelope[FileReading], dependencies=[service_scope("view")])
     async def get_reading(  # pyright: ignore[reportUnusedFunction]
         file_id: str,
         who: Caller,
+        *,
         _: Tx,
         ocr: OcrMode = "auto",
         language: str = Query("eng", min_length=2, max_length=64, pattern=r"^[A-Za-z_]+(\+[A-Za-z_]+)*$"),
         page: int | None = Query(None, ge=1),
+        picture_sensitivity: str | None = Query(
+            None, alias="pictureSensitivity", pattern="^(public|internal|confidential|restricted)$"
+        ),
     ) -> JSONResponse:
         """The reading as it is now, with every page or the one asked for once done; status none when never asked
-        for. A file the team cannot see is 404, whoever else holds its bytes."""
-        return ok(await readings.get(who, file_id, settings_of(ocr, language), page=page))
+        for. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same
+        reading the POST asked for."""
+        return ok(await readings.get(who, file_id, settings_of(ocr, language), page=page, pictures=picture_sensitivity))
 
     @docs.get(
         "/readings/{file_id}/pages/{number}/image",
@@ -358,8 +370,15 @@ def create_documents_app(
     ) -> Response:
         """One page drawn as an image, on request and never stored: 150 DPI, longest side 1,600 pixels (512 at low)."""
         file = await extractor.files.readable(who, file_id)
-        data = await extractor.files.read(who, file)
-        drawn = await asyncio.to_thread(page_images.render, data, file.mime, [number])
+        data, mime = await extractor.files.read(who, file), file.mime
+        if file.mime in DRAWN:
+            # A Word file or deck has pages only as drawn into its PDF.
+            kept = await readings.store.rendition(who.team, file.digest or "") if readings.renditions else None
+            pdf = await readings.renditions.read(who, kept) if readings.renditions and kept else None
+            if pdf is None:
+                raise NotFound(f"Page {number}")
+            data, mime = pdf, "application/pdf"
+        drawn = await asyncio.to_thread(page_images.render, data, mime, [number])
         if number not in drawn:
             raise NotFound(f"Page {number}")
         image = drawn[number]
@@ -427,7 +446,9 @@ def create_documents_app(
     types = APIRouter(prefix="/v1/document-types", tags=["document-types"], responses=errors)
     copies = TemplateCopies(engine)
 
-    @types.post("", status_code=201, response_model=Envelope[DocumentType], dependencies=[service_scope("edit")])
+    @types.post(
+        "", name="create", status_code=201, response_model=Envelope[DocumentType], dependencies=[service_scope("edit")]
+    )
     async def create_type(body: DocumentTypeIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A document type and its version 1; the name is unique in the team."""
         try:
@@ -442,18 +463,20 @@ def create_documents_app(
             await document_types.add_sample(who, str(made["id"]), {"fileId": body.sample_file_id, "expected": {}})
         return ok(made, 201)
 
-    @types.get("", response_model=Envelope[DocumentTypeList], dependencies=[service_scope("view")])
+    @types.get("", name="list", response_model=Envelope[DocumentTypeList], dependencies=[service_scope("view")])
     async def list_types(who: Caller, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The team's types on the shared list contract, by name and searched on it, and whether the caller may add
         one (the console's New type). sortBy name or latestVersion with sortOrder sets the order; equal versions
         keep name order."""
         return ok(await document_types.page(who, q))
 
-    @types.get("/{type_id}", response_model=Envelope[DocumentType], dependencies=[service_scope("view")])
+    @types.get("/{type_id}", name="get", response_model=Envelope[DocumentType], dependencies=[service_scope("view")])
     async def get_type(type_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(found(await document_types.get(who, type_id), "Document type"))
 
-    @types.delete("/{type_id}", status_code=204, response_class=Response, dependencies=[service_scope("edit")])
+    @types.delete(
+        "/{type_id}", name="delete", status_code=204, response_class=Response, dependencies=[service_scope("edit")]
+    )
     async def delete_type(type_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
         """Deletes the team's type with its versions and samples; reads already made keep their fields. 409 `in_use`
         while a workflow of the team reads it, naming each in `details.usedBy`. An app's resource row reads not added

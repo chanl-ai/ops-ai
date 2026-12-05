@@ -37,8 +37,9 @@ kill_timeout = 30
   OPS_MODELS_URL = "http://127.0.0.1:8730"
   OPS_OPA_URL = "http://127.0.0.1:8181"
   OPS_CORS_ORIGINS = '["https://<your-app>.fly.dev"]'
-  # Caddy fronts every service on this machine; a form's client address is the X-Forwarded-For entry it added.
-  OPS_FORMS_TRUSTED_PROXIES = '["127.0.0.1/32"]'
+  # Per-address limits read the caller from X-Forwarded-For past these: Caddy on this machine (127.0.0.1), and Fly's
+  # proxy, whose address Caddy appends after the caller's (172.16.0.0/12 and fdaa::/16, Fly's private networks).
+  OPS_FORMS_TRUSTED_PROXIES = '["127.0.0.1/32", "172.16.0.0/12", "fdaa::/16"]'
   OPS_CONSOLE_URL = "https://<your-app>.fly.dev"
   OPS_PLATFORM_PUBLIC_URL = "https://<your-app>.fly.dev/api/platform"
   # File and knowledge-base bytes stay on the volume, so both survive a redeploy.
@@ -57,7 +58,9 @@ kill_timeout = 30
   # fake on this machine, so Chat answers in every account with no one's action (docs/deploy/fly-staging.md, The model).
   OPENAI_API_BASE = "http://127.0.0.1:8746/v1"
   OPS_PROVIDER_MODEL_ID = "fake-chat"
-  OPS_PRICES = '{"default": {"input": "1", "output": "1"}, "assistant": {"input": "1", "output": "1"}}'
+  # The fake's embeddings, which start-up names in the install's embedding alias (bank-embed) for knowledge search.
+  OPS_PROVIDER_EMBEDDING_MODEL_ID = "fake-embed"
+  OPS_PRICES = '{"default": {"input": "1", "output": "1"}, "assistant": {"input": "1", "output": "1"}, "bank-embed": {"input": "0.02", "output": "0"}}'
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   # The features this install turns on, separated by commas (docs/deploy/install.md, Feature flags); unset turns none on.

@@ -65,3 +65,13 @@ def test_a_tool_that_answers_after_the_limit_fails_the_call_and_the_run_ends_at_
     r = TestClient(app).post("/v1/runs", json=body, headers=service())
     assert r.json()["data"]["trace"] == [{"tool": "x", "ok": False, "code": "call_failed"}]
     assert time.monotonic() - started < 2  # the 1 s limit plus a margin for the request itself
+
+
+def test_the_imports_list_is_what_the_sandbox_build_can_import(runtime: WasmPython) -> None:
+    """tools-service refuses a function whose import this list lacks, so it must come from the guest's own build: a
+    host-side lookup would offer the service's own packages (pydantic) that no run can import."""
+    assert client(runtime).get("/v1/imports").status_code == 401
+    r = client(runtime).get("/v1/imports", headers=service())
+    modules = r.json()["data"]["modules"]
+    assert r.status_code == 200 and {"json", "re", "datetime"} <= set(modules)
+    assert not {"pydantic", "httpx", "ops_runner"} & set(modules)

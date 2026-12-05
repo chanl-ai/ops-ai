@@ -81,6 +81,7 @@ class DuplicateCopy(TypedDict, closed=True):
 class EmbeddingCoverage(TypedDict, closed=True):
     embedded: int
     model: str
+    refusal: NotRequired[str | None]
     units: int
     width: int
 
@@ -346,12 +347,15 @@ class Pagination(TypedDict, closed=True):
 
 
 class PassageOut(TypedDict, closed=True):
+    chunkIndex: NotRequired[int | None]
     fileId: NotRequired[str | None]
     itemId: str
     kbId: str
     lanes: NotRequired[dict[str, float]]
+    location: NotRequired[str]
     matched: NotRequired[str]
     page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
     reranked: NotRequired[float | None]
     score: float
     section: str
@@ -380,6 +384,7 @@ class PlaygroundCitation(TypedDict, closed=True):
     documentId: str
     n: int
     page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
     section: str
     snippet: str
     title: str
@@ -697,6 +702,21 @@ class SyncSettings(TypedDict, closed=True):
     staleAfterDays: int
 
 
+class TextBox(TypedDict, closed=True):
+    h: float
+    page: int
+    w: float
+    x: float
+    y: float
+
+
+class TextPage(TypedDict, closed=True):
+    number: int
+    readBy: str
+    unreadReason: NotRequired[str | None]
+    warnings: list[str]
+
+
 class TokenRange(TypedDict, closed=True):
     high: int
     low: int
@@ -899,6 +919,7 @@ class ItemChunk(TypedDict, closed=True):
     location: str
     metadata: dict[str, JsonValue]
     page: NotRequired[int | None]
+    pieceNumber: int
     text: str
     tokens: int
     units: list[ItemUnit]
@@ -1065,6 +1086,7 @@ class ListResultSyncRun(TypedDict, closed=True):
 
 class PlaygroundAnswer(TypedDict, closed=True):
     answer: str
+    answerSkipped: NotRequired[str | None]
     chunks: list[PlaygroundChunk]
     citations: list[PlaygroundCitation]
     cost: SearchCost
@@ -1231,6 +1253,22 @@ class SourceRow(TypedDict, closed=True):
     waitingHosts: list[WaitingHost]
 
 
+class TextBlock(TypedDict, closed=True):
+    boxes: list[TextBox]
+    id: str
+    kind: Literal["paragraph", "table"]
+    page: int | None
+    readBy: str
+    text: str
+
+
+class TextSection(TypedDict, closed=True):
+    blocks: list[TextBlock]
+    headingPath: list[str]
+    id: str
+    page: int | None
+
+
 class ChangeList(TypedDict, closed=True):
     data: list[KnowledgeChange]
     facets: dict[str, dict[str, int]]
@@ -1308,6 +1346,20 @@ class ItemDetail(TypedDict, closed=True):
     content: str
     revisions: list[ItemRevision]
     versions: list[ItemVersion]
+
+
+class ItemText(TypedDict, closed=True):
+    fileId: str | None
+    itemId: str
+    mimeType: str | None
+    notes: list[str]
+    page: int | None
+    paged: bool
+    pages: list[TextPage]
+    readerVersion: str | None
+    renditionId: str | None
+    sections: list[TextSection]
+    status: Literal["done", "reading", "none"]
 
 
 class ItemWithDetail(TypedDict, closed=True):
@@ -1427,6 +1479,11 @@ class SourceKind(TypedDict, closed=True):
     source: NotRequired[str | None]
     title: str
     type: str
+
+
+class EnvelopeItemText(TypedDict, closed=True):
+    data: ItemText
+    success: Literal[True]
 
 
 class EnvelopeItemWithDetail(TypedDict, closed=True):

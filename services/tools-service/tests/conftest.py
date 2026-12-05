@@ -35,6 +35,7 @@ from ops_store import background, isolation
 from ops_store.database import open_database
 from ops_store.testing import DATABASES, NO_SQL_SERVER, postgresql_only, sql_server_schema
 from ops_tools.app import create_gateway_app
+from ops_tools.approvals import StaticReviewApprovals
 from ops_tools.apps import Apps, apps_router
 from ops_tools.auth import Authenticator, Tokens
 from ops_tools.auth.discovery import Discovery
@@ -96,6 +97,10 @@ def opa_client() -> httpx.AsyncClient:
 
 
 REVIEW_KEY = "test-review-key"
+# The people agents-service's review rows record as approvers, for the tests that mint (`StaticReviewApprovals`).
+RECORDED_APPROVERS = ("m.okafor@bank.test", "j.richardson@bank.test")
+# One instance for every app, so a test can set the person the record names (`asked_by`) with monkeypatch.
+RECORDED_REVIEW = StaticReviewApprovals(RECORDED_APPROVERS)
 # Where a connection's sign-in returns: the console's page, which the tests stand in for.
 CONSOLE_URL = "https://console.bank.test"
 
@@ -399,6 +404,7 @@ def build_app(
     plugins: PluginHost | None = None,
     users: Any = None,
     requester_policy: Any = None,
+    code: Any = None,
 ) -> FastAPI:
     """The gateway app as __main__ builds it, on the tenant's registry. `opa` defaults to an address nothing answers,
     for tests that never reach a decision; `upstream` is what http operations call. `mcp` serves /mcp: its SDK manager
@@ -448,6 +454,7 @@ def build_app(
     tokens.plugin_hosts = plugins.connection_hosts if plugins else None
     accounts.app_display = plugins.display_of if plugins else None
     accounts.sign_in_scopes = plugins.sign_in_scopes if plugins else None
+    accounts.hosts = service
     # As the service wires them (__main__): a plugin tool's title, its team's account and whether its address waits.
     service.titles = plugins.title_of if plugins else None
     store.titles = catalog_titles(plugins.title_of if plugins else None)
@@ -493,7 +500,9 @@ def build_app(
         directory=directory if mcp else None,
         flags=flags if flags is not None else Flags(frozenset({"mcp_gateway"}) if mcp else frozenset()),
         modules=service,
+        code=code,
         requester_policy=requester_policy,
+        review_approvals=RECORDED_REVIEW,
     )
 
 

@@ -3,7 +3,7 @@
 
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
-    ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] ID...
+    ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF] [--base SHA] ID...
     ci_usecases.py --self-test
 
 `pick` is scripts/agents/affected_usecases.py (the file-to-use-case map `make agent-affected-usecases` prints) cut down
@@ -42,8 +42,9 @@ import usecase_batch  # noqa: E402
 
 REGISTRY = ROOT / "docs/usecases/README.md"
 ROW = re.compile(r"^\|\s*(uc-[a-z0-9]+(?:-[a-z0-9]+)*)\s*\|[^|]*\|[^|]*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|")
-# Rows the runner has nothing to run for: a page is documentation, draft has no script yet.
-NOT_RUN = ("retired", "superseded", "draft", "page")
+# Rows the runner has nothing to run for: a page is documentation, draft has no script yet, and machine runs only
+# through its own target on a paid machine (uc-565: `make uc-sql-server`), so a hosted runner has nothing to run it on.
+NOT_RUN = ("retired", "superseded", "draft", "page", "machine")
 
 
 def _order(uc: str) -> tuple[int, int, str]:
@@ -62,24 +63,87 @@ def runnable(registry: str) -> list[str]:
     return sorted(ids, key=_order)
 
 
+def layers_of(registry: str) -> dict[str, list[str]]:
+    """Each registry row's layers, keyed by the normalised id (affected_usecases.registry_layers reads the rows)."""
+    return {quarantine.norm(uc): ls for uc, ls in affected_usecases.registry_layers(registry).items()}
+
+
 # Use cases one pull request run may pick: 45 minutes on three slots fits about this many; a wider pick (a diff that
 # touches shared code) is cut to this many and the rest is left to the nightly, which runs every one.
 MAX_PICK = 40
 PAGE_ID = re.compile(r"^\|\s*Id\s*\|\s*`(uc-[a-z0-9]+(?:-[a-z0-9]+)*)`", re.MULTILINE)
 
 
-def own_cases(paths: list[str], known: list[str], root: Path = ROOT) -> list[str]:
-    """The use cases the diff itself adds or changes: a file under docs/usecases named for an id (its scripts) or a page
-    whose table names one. The nightly runs develop, so a branch's own use case runs nowhere else before it merges."""
+LAYER_SCRIPT = re.compile(r"^test-(uc-[a-z0-9]+(?:-[a-z0-9]+)*?)-([a-z]+)\.[a-z]+$")
+PAGE_TS = Path("packages/usecase-runner/src/page.ts")
+
+
+def page_layers(root: Path = ROOT) -> set[str] | None:
+    """The layers the runner takes from a page's code tabs: the keys of LAYER_TABS in page.ts. None when they cannot
+    be read, so a page change then lifts every layer."""
+    try:
+        m = re.search(r"LAYER_TABS[^=]*=\s*\{([^}]*)\}", (root / PAGE_TS).read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    keys = set(re.findall(r"(\w+)\s*:", m.group(1))) if m else set()
+    return keys or None
+
+
+def loaders(script: Path, uc: str) -> set[str] | None:
+    """The layers whose own scripts load `script` (uc-957's ui and cli scripts run its api script), found by its file
+    name in the use case's other layer scripts under docs/usecases. None when the script is gone, so its readers
+    cannot be told and every layer is lifted."""
+    if not script.is_file():
+        return None
     found: set[str] = set()
+    for other in script.parents[2].glob(f"**/test-{uc}-*.*") if len(script.parents) > 2 else []:
+        m = LAYER_SCRIPT.match(other.name)
+        if (
+            m
+            and m.group(1) == uc
+            and other != script
+            and script.name in other.read_text(encoding="utf-8", errors="replace")
+        ):
+            found.add(m.group(2))
+    return found
+
+
+def own_layers(paths: list[str], known: list[str], root: Path = ROOT) -> dict[str, set[str] | None]:
+    """The use cases the diff itself adds or changes, each with the layers it touched: a layer script
+    (test-uc-951-api.py) touches its layer and every layer whose script loads it, a page touches the layers it runs
+    (page_layers), and any other file named for an id touches every layer (None)."""
+    found: dict[str, set[str] | None] = {}
+    page_run = page_layers(root)
+
+    def touch(uc: str, layers: set[str] | None) -> None:
+        if uc in found and found[uc] is None:
+            return
+        found[uc] = None if layers is None else (found.get(uc) or set()) | set(layers)
+
     for path in paths:
         if not path.startswith("docs/usecases/"):
             continue
-        # A script is named for its id and its layer (test-uc-951-api.py), so an id is matched as a whole token.
-        found.update(uc for uc in known if re.search(rf"(?<![a-z0-9]){re.escape(uc)}(?![a-z0-9])", Path(path).name))
-        if path.endswith(".md") and (root / path).is_file():
-            found.update(PAGE_ID.findall((root / path).read_text(encoding="utf-8")))
-    return [uc for uc in known if uc in found]
+        name = Path(path).name
+        page = path.endswith(".md")
+        script = LAYER_SCRIPT.match(name)
+        if script and script.group(1) in known:
+            readers = loaders(root / path, script.group(1))
+            touch(script.group(1), None if readers is None else {script.group(2)} | readers)
+        else:
+            # A file named for an id is matched on the id as a whole token.
+            for uc in known:
+                if re.search(rf"(?<![a-z0-9]){re.escape(uc)}(?![a-z0-9])", name):
+                    touch(uc, page_run if page else None)
+        if page and (root / path).is_file():
+            for uc in PAGE_ID.findall((root / path).read_text(encoding="utf-8")):
+                touch(uc, page_run)
+    return {uc: found[uc] for uc in known if uc in found}
+
+
+def own_cases(paths: list[str], known: list[str], root: Path = ROOT) -> list[str]:
+    """The use cases the diff itself adds or changes. The nightly runs develop, so a branch's own use case runs nowhere
+    else before it merges."""
+    return list(own_layers(paths, known, root))
 
 
 def cap(chosen: list[str], own: list[str] | None = None, limit: int = MAX_PICK) -> tuple[list[str], str]:
@@ -112,6 +176,46 @@ def shard(items: list[str], spec: str) -> list[str]:
     if not (i.isdigit() and n.isdigit() and 1 <= int(i) <= int(n)):
         raise SystemExit(f"ci_usecases: shard '{spec}' is not I/N with 1 <= I <= N")
     return items[int(i) - 1 :: int(n)]
+
+
+def without_own(
+    held: set[str], own: list[str] | dict[str, set[str] | None], layers: dict[str, list[str]] | None = None
+) -> set[str]:
+    """The quarantine minus what the diff itself touched.
+
+    A pull request's own use case gates it even while the nightly's red list holds it, but only on the layers the
+    diff touched: an id it touched as a whole (a list names whole ids) loses every entry, and an id it touched on some
+    layers loses those layers' entries while a bare entry becomes one per untouched layer of `layers`."""
+    mine = (
+        {quarantine.norm(uc): None for uc in own}
+        if isinstance(own, list)
+        else {quarantine.norm(uc): lifted for uc, lifted in own.items()}
+    )
+    kept: set[str] = set()
+    for h in held:
+        base, _, layer = quarantine.norm(h).partition(":")
+        if base not in mine:
+            kept.add(h)
+            continue
+        lifted = mine[base]
+        if lifted is not None:
+            kept.update(f"{base}:{x}" for x in ([layer] if layer else (layers or {}).get(base, [])) if x not in lifted)
+    return kept
+
+
+def by_layer(
+    ids: list[str], held: set[str], own: dict[str, set[str] | None], layers: dict[str, list[str]]
+) -> list[str]:
+    """`ids` with each partly lifted own id that is still held on some layer run as one item per layer. CI runs bare
+    ids, and a bare run is covered by any layer entry (quarantine.covers), which would hide its gating layers."""
+    partly = {quarantine.norm(uc) for uc, lifted in own.items() if lifted is not None}
+    still = {quarantine.norm(h).partition(":")[0] for h in held}
+    out: list[str] = []
+    for uc in ids:
+        base = quarantine.norm(uc)
+        split = base in partly and base in still and ":" not in uc
+        out += [f"{uc}:{x}" for x in layers.get(base, [])] if split else [uc]
+    return out
 
 
 def classify(results: list[dict[str, Any]], held: set[str]) -> list[dict[str, Any]]:
@@ -170,10 +274,78 @@ def run_ids(
     return done
 
 
+QUARANTINE_FILE = "config/quarantine.json"
+
+
+def quarantine_data(ref: str) -> dict[str, Any]:
+    """The quarantine list a run honours. A pull request run names `ref` (its base branch) and reads only that branch's
+    list, so a quarantine merged there helps open pull requests without a merge, and a pull request's own additions
+    take effect after it merges. With no `ref` (merge queue and develop runs, whose tree is develop-based) the
+    checked-out list is read. A ref that cannot supply the file stops the run."""
+    if not ref:
+        return quarantine.load(ROOT / QUARANTINE_FILE)
+    shown = subprocess.run(
+        ["git", "show", f"{ref}:{QUARANTINE_FILE}"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    if shown.returncode != 0:
+        raise SystemExit(f"ci_usecases: cannot read {QUARANTINE_FILE} from {ref}: {shown.stderr.strip()}")
+    return json.loads(shown.stdout)
+
+
+def _quarantine_cases() -> list[bool]:
+    """develop gains a quarantine after the branch forked, and the branch adds one of its own."""
+
+    def g(tmp: str, *a: str) -> str:
+        cmd = ["git", "-c", "user.name=t", "-c", "user.email=t@t", *a]
+        return subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, check=True).stdout.strip()
+
+    def ids(d: dict[str, Any]) -> list[str]:
+        return [e["id"] for e in d["entries"]]
+
+    def write(path: Path, *uids: str) -> None:
+        path.write_text(json.dumps({"entries": [{"id": u, "owner": "a", "expires": "2026-12-20"} for u in uids]}))
+
+    global ROOT  # noqa: PLW0603 (the temp repo stands in for the checkout)
+    real_root = ROOT
+    with tempfile.TemporaryDirectory() as tmp:
+        qf = Path(tmp) / QUARANTINE_FILE
+        qf.parent.mkdir()
+        write(qf)
+        g(tmp, "init", "-q", "-b", "develop")
+        g(tmp, "add", ".")
+        g(tmp, "commit", "-q", "-m", "base")
+        fork = g(tmp, "rev-parse", "HEAD")
+        write(qf, "uc-9")
+        g(tmp, "commit", "-q", "-am", "develop quarantines uc-9")
+        g(tmp, "checkout", "-q", "-b", "feature", fork)
+        (Path(tmp) / "x.txt").write_text("x")
+        g(tmp, "add", ".")
+        g(tmp, "commit", "-q", "-m", "feature work")
+        ROOT = Path(tmp)
+        try:
+            checked_out = ids(quarantine_data(""))  # merge queue and develop runs: the tree is develop-based
+            from_develop = ids(quarantine_data("develop"))  # pull request: develop's list
+            write(qf, "uc-7")
+            g(tmp, "commit", "-q", "-am", "feature quarantines uc-7")
+            own = ids(quarantine_data("develop"))  # the branch's own additions are never read
+            seen: list[set[str]] = []
+            real_run_ids = run_ids
+            globals()["run_ids"] = lambda _ids, _slots, _timeout, held, out: seen.append(held) or []
+            try:
+                main(["run", "--quarantine-ref", "develop", "--base", fork, "uc-1"])  # the real entry point
+            finally:
+                globals()["run_ids"] = real_run_ids
+            own_through_main = [r["status"] for r in classify([{"id": "uc-7", "code": 1}], seen[0])] == ["failed"]
+        finally:
+            ROOT = real_root
+    return [checked_out == [], from_develop == ["uc-9"], own == ["uc-9"], own_through_main]
+
+
 def self_test() -> int:
     registry = (
         "| uc-001 | s | A | api | passing |\n| uc-002 | s | B | api, ui | draft |\n| uc-010 | s | C | ui | failing |\n"
         "| uc-003 | s | D | api | retired |\n| uc-004 | s | E |  | page |\n"
+        "| uc-005 | s | F | api | api passing machine |\n"
     )
     mapping = {
         "ignore": ["docs/**"],
@@ -204,7 +376,7 @@ def self_test() -> int:
         held,
     )
     ok = [
-        known == ["uc-001", "uc-010"],  # draft, retired and page rows have nothing to run
+        known == ["uc-001", "uc-010"],  # draft, retired, page and machine rows have nothing to run
         pick(["services/kb/x.py"], mapping, known) == ["uc-001"],  # uc-002 is draft, so it is dropped
         pick(["apps/console/src/app/a/page.tsx", "services/kb/y.py"], mapping, known) == ["uc-001", "uc-010"],
         pick(["docs/x.md", "README.md"], mapping, known) == [],  # a docs-only diff runs no use case
@@ -221,6 +393,7 @@ def self_test() -> int:
     ]
     rep = report_md(results, 1, 2)
     ok.append(rep.count("FAILED uc-") == 2 and "quarantined uc-010:ui" in rep and "FAILED shards: only 1 of 2" in rep)
+    ok += _quarantine_cases()
     ok.append("FAILED" not in report_md([{"id": "uc-1", "status": "passed", "log": ""}], 2, 2))
     try:
         shard(["a"], "4/3")
@@ -283,6 +456,9 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("pick")
     p.add_argument("--base", default="origin/develop")
     p.add_argument("--head", default="HEAD")
+    p.add_argument(
+        "--shard", default="1/1", help="print only the Ith of N slices of the pick (the job's parallel runners)"
+    )
     a = sub.add_parser("all")
     a.add_argument("--shard", default="1/1")
     r = sub.add_parser("run")
@@ -290,6 +466,8 @@ def main(argv: list[str]) -> int:
     r.add_argument("--slots", type=int, default=3)
     r.add_argument("--timeout", type=int, default=900)
     r.add_argument("--out")
+    r.add_argument("--quarantine-ref", default="", help="read the quarantine list from this ref (a pull request run)")
+    r.add_argument("--base", help="the pull request's base: the layers its diff adds or changes are never quarantined")
     r.add_argument(
         "--no-gate", action="store_true", help="exit 0 whatever failed (the nightly records, it does not gate)"
     )
@@ -311,6 +489,7 @@ def main(argv: list[str]) -> int:
         chosen, why = cap(chosen, own)
         if why:
             print(f"ci_usecases: {why}", file=sys.stderr)
+        chosen = shard(chosen, args.shard)
         if chosen:
             print("\n".join(chosen))
         return 0
@@ -327,7 +506,12 @@ def main(argv: list[str]) -> int:
         print("ci_usecases: no use cases to run")
         write_results(args.out, [])
         return 0
-    held = quarantine.active(quarantine.load(), dt.date.today())
+    held = quarantine.active(quarantine_data(args.quarantine_ref), dt.date.today())
+    if args.base:
+        layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
+        own = own_layers(git_changed(args.base, "HEAD"), known)
+        held = without_own(held, own, layers)
+        ids = by_layer(ids, held, own, layers)
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
     failed = [x for x in results if x["status"] == "failed"]
     print(

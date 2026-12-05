@@ -26,6 +26,7 @@ from ops_access import (
     Assignment,
     Grant,
     Grids,
+    access_role,
     active,
     builtin_roles_for,
     effective_grids,
@@ -767,7 +768,7 @@ async def access_from(
         tenant_id=tenant_id,
         team_id=team,
         team_ids=list(held.teams),
-        access={t: [a.role_id for a in live if a.team_id == t] for t in {a.team_id for a in live}},
+        access={t: [access_role(a.role_id, a.via) for a in live if a.team_id == t] for t in {a.team_id for a in live}},
         permission_version=version,
         auth_method="session",
     )

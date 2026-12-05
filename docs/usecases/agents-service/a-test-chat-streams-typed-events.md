@@ -1,0 +1,72 @@
+# A test chat streams typed events and a turn can be stopped
+
+Status: draft. Id: `uc-959`. Service: `agents-service`. Layers: api, sdk, ui. Design id: uc-agents-5.
+
+Short title: A test chat streams typed events and a turn can be stopped
+
+## Story
+
+As a developer reading a thread's stream, I want each event's data described in the API, and a way to stop a turn
+that is still running, so that my reader knows what a plan looks like and a person can stop a reply they no longer
+want.
+
+## People
+
+| Person | Role | Does what |
+|---|---|---|
+| Maya Okafor | Branch member | Asks the fraud assistant to hold a wire, then chats |
+| Nadia Petrov | Branch member | Tries to stop a turn in Maya's chat |
+
+## In this example
+
+In this example Maya asks the fraud assistant to hold wire W-48213. The automatic loop plans before any write, so
+the stream carries a plan event, which is checked against the schema in the agents API description. It assumes the
+scripted model and the seeded fraud assistant (`ag_fraud`).
+
+## Stories
+
+| # | Story | Layer | Steps | Proved by |
+|---|---|---|---|---|
+| S1 | A developer reads a plan event that matches the schema the API describes | api | 1-2 | 2 |
+| S2 | A person cannot stop a turn that already ended | api | 3 | 3 |
+| S3 | A teammate cannot stop a turn in a chat they cannot read | api | 4 | 4 |
+| S4 | A chat screen knows which run to stop from the turn's first frame | api | 5 | 5 |
+| S5 | A person sees the turn's plan, each step with its state, after a reload too | ui | 6 | 6 |
+| S6 | A person opens the steps of a helper the agent asked | ui | 7 | 7 |
+| S7 | A person sees where the conversation was handed to another agent, and whose reply follows | ui | 8 | 8 |
+| S8 | A person stops a running turn: one cancel, the reply stopped, no tool step after it | ui | 9 | 9 |
+
+## Preconditions
+
+| Needs | How |
+|---|---|
+| PostgreSQL and OPA | `make db-up` |
+
+## Steps and expected results
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Maya starts a thread on `agent:ag_fraud` and streams "Hold wire W-48213 please" through `POST /v1/threads/{id}/runs/stream` | A `plan` event whose envelope matches the `plan` member of the stream's declared union in `openapi.json`; `seq` counts 0, 1, 2 and so on |
+| 2 | The same plan event with its `steps` removed is checked against that member | Refused: the schema requires the steps |
+| 3 | Maya posts `POST /v1/threads/{id}/runs/{runId}/cancel` on the run, which stopped for a review | 409 `run_finished` |
+| 4 | Nadia posts the same cancel | 404: she cannot read Maya's thread |
+| 5 | Maya sends "Hello" in a chat | The `start` frame carries `runId` |
+| 6 | Maya opens a chat on the fraud assistant in the console and sends "Hold wire W-48213 please", then reloads | The reply shows the plan, each step with its state (Done, In progress, Not started), before and after the reload |
+| 7 | Maya sends a message that makes the team's default agent ask the disputes agent, then follows "See Card Dispute Resolver's steps" | The helper block links to `/chat/{thread}/runs/{run}`, and that page shows the helper's run. A reader who may not view the helper sees why instead; its trace answers 404 (`test_team_default_agent.py`, helper steps test) |
+| 8 | The branch agent becomes a swarm that may hand to the disputes agent; Maya sends a hand-over | A divider reads "Handed over to Card Dispute Resolver · it answers from here", and the reply after it is credited to that agent |
+| 9 | Maya sends a wire hold whose model call is held 8 seconds ("(hold 8 seconds)" in the message holds the scripted model), and presses Stop twice | Within a second of the first press the button reads "Stopping…" and is disabled; one `POST /v1/threads/{id}/runs/{runId}/cancel`; the reply reads "Stopped." and is stored with `stopped: true` and no tool call |
+| 10 | Her reply drops after its second frame; she picks it up from that frame's `seq` | Each later frame arrives once, in order, ending at `done` |
+| Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
+
+## Acceptance layers
+
+| Layer | Script | State |
+|---|---|---|
+| api | `agents-service/scripts/test-uc-959-api.py` | written |
+| ui | `agents-service/scripts/test-uc-959-ui.mjs` | written |
+
+## Non-vacuous check
+
+Step 2 fails if the plan event's data is declared as an open object. Before the stream union was declared, step 1
+failed with `declared: False`. Step 9 fails while Stop only closes the browser's stream: no cancel is sent, and the
+server goes on to the tool call.

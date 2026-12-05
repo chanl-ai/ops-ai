@@ -48,6 +48,17 @@ endif
 # certificate, the database heads) live in the main checkout, which every worktree of the repository shares, so moving
 # the stack between checkouts restarts what runs from the other one instead of starting a second stack beside it.
 STACK_HOME := $(or $(shell cd '$(ROOT)' && git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'),$(ROOT))
+# A worktree has no .env of its own, so its stack's models-service would hold no key (provider_key_missing on every real
+# model turn). The key is read from the main checkout's .env, where the default stack reads it; only the key, as the
+# rest of that file names the default stack's ports and services. A key the caller or this checkout's .env gives wins.
+ifeq ($(strip $(OPENAI_API_KEY)),)
+  ifneq ($(abspath $(STACK_HOME)),$(ROOT))
+    OPENAI_API_KEY := $(shell sed -n 's/^OPENAI_API_KEY=//p' '$(STACK_HOME)/.env' 2>/dev/null | tail -1 | sed 's/^["'\'']//;s/["'\'']$$//')
+    ifneq ($(strip $(OPENAI_API_KEY)),)
+      export OPENAI_API_KEY
+    endif
+  endif
+endif
 # OPS_PORT_OFFSET adds a number to every default port, for a machine whose default ports are held by something this
 # stack did not start. The compose project and the state folder follow it, so the offset stack never binds to or
 # recreates the default stack's containers.
@@ -88,6 +99,8 @@ OPS_DOCUMENTS_PORT ?= $(call port,8760)
 # The code runner (services/runner-service) and the API docs site.
 OPS_RUNNER_PORT ?= $(call port,8770)
 OPS_API_DOCS_PORT ?= $(call port,8799)
+# The converter container (make converter-up): 8770 is the runner's, so its host port is 8780.
+OPS_CONVERTER_PORT ?= $(call port,8780)
 OPS_MODELS_PORT ?= $(call port,8730)
 OPS_FAKE_OPENAI_PORT ?= $(call port,8746)
 # The fake bank (services/tools-service/scripts/fake_bank), reached as api.bank.test; each stack runs its own.
@@ -131,7 +144,7 @@ ifneq ($(OPS_PORT_OFFSET),0)
 endif
 
 export OPS_PORT_OFFSET OPS_COMPOSE_PROJECT OPS_CONSOLE_PORT OPS_EMBED_PORT OPS_CONSOLE_RUNTIME_PORT OPS_AGENTS_PORT OPS_TOOLS_PORT OPS_KB_PORT OPS_FILES_PORT \
-  OPS_DOCUMENTS_PORT OPS_RUNNER_PORT OPS_API_DOCS_PORT OPS_MODELS_PORT OPS_FAKE_OPENAI_PORT OPS_FAKE_BANK_PORT \
+  OPS_DOCUMENTS_PORT OPS_RUNNER_PORT OPS_CONVERTER_PORT OPS_API_DOCS_PORT OPS_MODELS_PORT OPS_FAKE_OPENAI_PORT OPS_FAKE_BANK_PORT \
   OPS_PLATFORM_PORT OPS_PLATFORM_INTERNAL_PORT \
   OPS_OPA_PORT OPS_PG_PORT OPS_GREENMAIL_SMTP_PORT OPS_GREENMAIL_IMAP_PORT OPS_MAILPIT_SMTP_PORT OPS_MAILPIT_HTTP_PORT \
   OPS_LOG_DIR OPS_RUN_DIR OPS_DATA_DIR STACK_HOME

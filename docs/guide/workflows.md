@@ -2,21 +2,14 @@
 
 Status: current.
 
-## A process that depends on who is at the desk
+If you open a case for each court order, place a hold only after a person approves it, and reply on the channel the request arrived on, a workflow runs those steps the same way every time. This page shows how to write one, publish it, start runs and schedule it.
 
-Suppose you must open a case for each court order, place a hold only after a person approves it, and reply on the
-channel the request arrived on. If people do these steps by hand, each step varies with who does it, and the record ends
-up in an email thread. If a script does them, a crash halfway can repeat a change to a customer's account.
-
-## What it costs to leave it manual
-
-Without a workflow, every request is retyped across systems, approvals get lost between inboxes, and someone rebuilds
-the audit answer by hand. A workflow is a versioned graph of typed steps that removes that work. Each step's input and
+A workflow is a versioned graph of typed steps. Each step's input and
 output is saved as it runs, so a crash or a restart loses nothing and a write is never made twice. Some steps run an AI task,
 such as an agent, a classification or an extraction. The other steps apply rules, call tools or wait for a person to decide. Rows marked
 planned on this page are designed and not yet built.
 
-## Route a support message with an AI step
+## Route messages with an AI step
 
 The [Quickstart](quickstart.md#run-your-first-workflow) writes a three-step workflow and runs it. This one adds an AI
 step. It sorts a support message into billing or technical, and sends it out by `otherwise` when its confidence is below
@@ -65,12 +58,25 @@ flowchart TD
   B -->|Below 0.6| E[other]
 ```
 
+### When an AI step fails
+
+An AI step or an agent step sends its run out by the `error` port, with no retry, when the model's reply cannot be used. Asking again would repeat the same call and its cost. The error says which of these happened:
+
+| What happened | Error code |
+|---|---|
+| The reply does not fit the output schema | `schema_error` |
+| The reply was cut off at the model's length limit | `reply_cut_off` |
+| The provider's content filter stopped the reply | `reply_filtered` |
+| The model declined, or sent nothing, when the step asked for structured output | `reply_empty` |
+
+Each failed step records the model alias it asked for and the model that answered, so you can tell whether the alias fell back to another model. For `schema_error` the message also quotes the first 200 characters of the reply, which usually shows whether the model answered in prose or with the wrong fields. Where your team masks personal data in AI steps ([Data handling and masking](../security/data-handling-and-masking.md)), the quoted text is masked as well.
+
 The sample message ends with the outcome `billing`. A model answer outside the categories leaves by `error` and ends as
 `classify_failed`. `opsai workflows types` lists every step type with its ports and settings.
 
-You do not need the console to build a workflow, but it shows and edits the same graph under **Build › Workflows**. [Open a workflow step and pick a field](edit-a-workflow-step.md) shows how to read and fill one step there.
+You do not need the console to build a workflow, but it shows and edits the same graph under **Agent Builder › Workflows**. [Open a workflow step and pick a field](edit-a-workflow-step.md) shows how to read and fill one step there.
 
-## From draft to live run
+## Publish and run
 
 Every command reads its address and sign-in from your profile ([Install the command line](install-cli.md#sign-in)).
 
@@ -105,17 +111,17 @@ run = ops.workflows.run(draft["workflowId"], input={"customerEmail": "ada@exampl
 > [!NOTE]
 > A new run is a test run unless you ask for a live one (`mode="live"`, or `--live`). A test run signs in with the
 > app's sandbox account when it has one, and with its live account otherwise
-> ([Tools and apps](apps.md#who-signs-in-the-teams-login-or-each-persons)).
+> ([Tools and apps](apps.md#sign-in-methods)).
 
 A run keeps the version it started on. Publishing a new version changes only the runs that start after it.
 
-## What a definition holds
+## Definition contents
 
 A definition has an `id`, a `name`, a list of `nodes` and a list of `connections`. Each node has a `type`, a
 `typeVersion`, its `parameters` and a stable `id`; each connection joins one node's output port to another's input.
 `opsai workflows types` prints every step type with its ports and parameter schema.
 
-## When something goes wrong
+## Troubleshooting
 
 | What you see | Where | What to do |
 |---|---|---|
@@ -171,7 +177,7 @@ opsai workflows schedule clear held_wires --step start
 `--set` value is read as JSON when it parses, otherwise as text. The words and next runs come from the server, so the
 console and the command line say the same thing.
 
-## What success looks like
+## Expected result
 
 A run ends with an outcome you named, and its timeline shows every step with its input and output. A step that needs a
 person pauses the run at no cost until they decide. A new version changes only the runs that start after it.
@@ -179,8 +185,8 @@ person pauses the run at no cost until they decide. A new version changes only t
 ## Next
 
 <!-- site: cards -->
-- **[Build with Ops AI](build-with-ops-ai.md)**: work through nineteen example workflows, from mapping one field to a child workflow per record.
-- **[Workflow examples](examples/workflows.md)**: check, publish, run, decide and fix a workflow in Python, TypeScript and the command line.
-- **[Human tasks and approvals](human-tasks.md)**: pause a run for a person.
-- **[Cases](cases.md)**: open a case from a run.
-- **[Agents](agents.md)**: add an agent step, or give a workflow to an agent as a tool.
+- **[Build with Ops AI](build-with-ops-ai.md)**: Work through nineteen example workflows, from mapping one field to a child workflow per record.
+- **[Workflow examples](examples/workflows.md)**: Check, publish, run, decide and fix a workflow in Python, TypeScript and the command line.
+- **[Human tasks and approvals](human-tasks.md)**: Pause a run for a person.
+- **[Cases](cases.md)**: Open a case from a run.
+- **[Agents](agents.md)**: Add an agent step, or give a workflow to an agent as a tool.

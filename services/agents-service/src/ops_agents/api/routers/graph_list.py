@@ -48,7 +48,7 @@ def _title(name: str) -> str:
     return name.replace("_", " ").capitalize()
 
 
-@router.get("", response_model=Envelope[list[GraphInfo]])
+@router.get("", name="list", tags=["graphs"], response_model=Envelope[list[GraphInfo]])
 async def list_graphs(rt: Rt, _: Tx) -> JSONResponse:
     """Every graph the caller's tenant can run, with the input each needs."""
     out: list[dict[str, Any]] = []

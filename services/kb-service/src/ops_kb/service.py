@@ -18,11 +18,13 @@ import time
 from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
 from typing import Any, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_access import can, require_provisioner
+from ops_contracts.knowledge_answer import withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
@@ -32,6 +34,7 @@ from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import ai_step_allowed, document_digest
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.text import approx_tokens
+from ops_kb.item_text import dropped_by, item_text
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailed
 from ops_service_kit.http import Json, JsonValue, OptionsJSON, PageJSON, options_page, options_window
@@ -112,6 +115,7 @@ from .store.knowledge import (
     ItemChanges,
     ItemFetched,
     ItemRow,
+    ItemSettled,
     ItemWrite,
     NewBase,
     NewSource,
@@ -309,6 +313,13 @@ class Who:
             require_provisioner(self.caller, "knowledge")
 
 
+def _read_under(item: ItemRow, source: SourceRow, version: str, key: str) -> bool:
+    """Whether the item was indexed from the reading `version` and settings `key` name: its OCR and language (an
+    item's `read_with`) and the picture level its source asks at, the part a retry describes pages under."""
+    ocr, language, *pictures = key.split(":")
+    return item.read_with == f"{version}:{ocr}:{language}" and pictures[:1] == [f"p-{source.sensitivity}"]
+
+
 def _iso(v: datetime | None) -> str | None:
     return v.astimezone(UTC).isoformat() if v else None
 
@@ -347,8 +358,39 @@ FAILING_AFTER = timedelta(days=1)
 NO_READER = ("parse", "Files are read by documents-service, which this installation does not run.")
 
 
-def _no_text(error: str) -> tuple[str, str]:
-    return "parse", f"no_text_layer: {error}"
+UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
+
+
+def _no_text(pages: int | None) -> tuple[str, str]:
+    """A file with pages no text could be read from, in plain words with what to upload instead; `pages` is None when
+    the reader stopped before counting them (no text recognition on this server)."""
+    if pages is None:
+        said = "Some pages of this file have no text that could be read."
+    else:
+        said = "1 page has" if pages == 1 else f"{pages} pages have"
+        said += " no text that could be read."
+    return "parse", f"{said} {UPLOAD_INSTEAD}"
+
+
+# What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
+# on its disk, so it is never shown.
+READING_FAILED = {
+    "unreadable_file": "The file is damaged or is not the kind of file it says it is, so it could not be read.",
+    "locked_file": "The file is locked with a password, so it could not be read. Upload a copy without a password.",
+    "too_large": "The file is larger than the reader takes. Split it or send a smaller copy.",
+    "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
+    "file_unavailable": "The file could not be fetched from storage to read it. Sync the source again.",
+    "too_many_tries": "Reading the file stopped after several tries. Sync the source again.",
+}
+READING_FAILED_OTHERWISE = "The file could not be read."
+
+
+def _reading_failed(answer: ReadingAnswer) -> tuple[str, str]:
+    """Why documents-service could not read the file, as the item shows it: fixed words per reason."""
+    code = answer.error.code if answer.error is not None else None
+    if code == "ocr_unavailable":
+        return _no_text(None)
+    return "parse", READING_FAILED.get(code or "", READING_FAILED_OTHERWISE)
 
 
 def _used_by(using: dict[str, Usage] | None, kb_id: str) -> UsedBy:
@@ -843,7 +885,8 @@ class KnowledgeService:
         }
         await self.store.create_base(row, source_ids)
         made = BaseRow.model_validate(
-            {k: v for k, v in row.items() if k != "tenant_id"} | {"documents_source_id": None, "revision": 0}
+            {k: v for k, v in row.items() if k != "tenant_id"}
+            | {"documents_source_id": None, "pages_source_id": None, "revision": 0}
         )
         return self._base(made, source_ids, await self._counts(who.tenant_id))
 
@@ -931,9 +974,24 @@ class KnowledgeService:
         return self._base(b, by_kb.get(kb_id, []), await self._counts(who.tenant_id))
 
     async def remove_base(self, who: Who, kb_id: str) -> None:
-        await self._changeable(who, kb_id, "delete")
+        """Deletes the base with the sources it made for itself (Add documents' and the written pages'), which hold
+        their files in Files until removed. One another base also reads stays. They go first: a source that is
+        syncing answers 409 and the base stays, so a retry finishes the job."""
+        b = await self._changeable(who, kb_id, "delete")
+        for source_id in await self._own_sources(who.tenant_id, b):
+            await self.remove_source(who, source_id)
         if not await self.store.remove_base(who.tenant_id, kb_id, by=who.email):
             raise NotFound("No knowledge base with that id.")
+
+    async def _own_sources(self, tenant: str, b: BaseRow) -> list[str]:
+        """The documents source and the pages source the base made (`add_documents`, `add_page`), by the ids it
+        records, that no other base, in any team, reads."""
+        by_kb, _ = await self._joined(tenant)
+        attached = await self.store.sources(tenant, by_kb.get(b.id, []))
+        own = [s.id for s in attached if s.id in (b.documents_source_id, b.pages_source_id)]
+        # Read across every team: `_joined` shows only the caller's team's links.
+        read = await self.store.other_readers(tenant, own, b.id)
+        return [s for s in own if not read.get(s)]
 
     async def _base_split(self, tenant: str, kb_id: str) -> Json:
         """The splitting values a base's source defaults set apart from the defaults: what a new source copies."""
@@ -1194,9 +1252,10 @@ class KnowledgeService:
         return scopes_of(places, following)
 
     async def remove_source(self, who: Who, source_id: str) -> None:
-        """Lets go of every file the source held in Files, its versions and its items' files, then removes it, under
-        its lease so no sync takes a reference meanwhile. A release Files refuses keeps the source and answers 503, so
-        the caller retries and no file stays undeletable in Files for a source that is gone."""
+        """Lets go of every file the source held in Files (its versions, its items' files and the PDFs they were drawn
+        into), then removes it, under its lease so no sync takes a reference meanwhile. A release Files refuses keeps
+        the source and answers 503, so the caller retries and no file stays undeletable in Files for a source that is
+        gone."""
         s = await self._changeable_source(who, source_id, "delete")
         lease = await self.take_lease(who.tenant_id, source_id)
         if lease is None:
@@ -1204,7 +1263,12 @@ class KnowledgeService:
         try:
             s = await self._source_row(who, source_id)
             items = await self.store.items(who.tenant_id, source_ids=[source_id])
-            await self._let_go(who, s, {f for f in {*s.file_ids, *(i.file_id for i in items)} if f}, strict=True)
+            await self._let_go(
+                who,
+                s,
+                {f for f in {*s.file_ids, *(f for i in items for f in (i.file_id, i.rendition_id))} if f},
+                strict=True,
+            )
             if not await self.store.remove_source(who.tenant_id, source_id):
                 raise NotFound("No source with that id.")
         finally:
@@ -1620,7 +1684,9 @@ class KnowledgeService:
             # A version its scan refused was never read, so once Files clears it, it is read like a new one.
             unread = existing is not None and (existing.status == "reading" or existing.error_class == "scan")
             same = existing is not None and existing.digest == found.digest and not unread
-            stale = existing is not None and self.built_under_other_settings(s, existing)
+            stale = existing is not None and (
+                self.built_under_other_settings(s, existing) or self.titled_by_placeholder(s, existing, name)
+            )
             if same and existing is not None and not (stale or full or (retry and existing.status == "failed")):
                 counts["unchanged"] += 1
                 settled.add(name)
@@ -1675,7 +1741,7 @@ class KnowledgeService:
                 who, s, started=started, trigger=trigger or ("full" if full else "retry" if retry else "manual"),
                 counts=counts, errors=errors, log=log,
             )  # fmt: skip
-        await self._let_go(who, s, dropped)
+        await self._let_go_unused(who, s, [*dropped, *(i.rendition_id for i in items.values() if i.file_id in dropped)])
         status = (
             "failed" if counts["failed"] and not counts["upserted"] else "partial" if counts["failed"] else "success"
         )
@@ -1919,13 +1985,13 @@ class KnowledgeService:
         row, and the file's bytes are not read again."""
         error: tuple[str, str] | None = None
         warning: str | None = None
-        title, pages = title_given or doc.title or name, doc.source.page_count
+        title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         settings = self.settings_of(s)
         chunks, result = await self._chunks(who, s, doc, item_id=existing.id, version=existing.version, title=title)
         if chunks:
             warning = _unread(doc)
         else:
-            error = _empty(doc, settings.parsing.ocr)
+            error = _empty(doc)
         values: ItemChanges = {
             "title": title,
             "page_count": pages,
@@ -1943,6 +2009,18 @@ class KnowledgeService:
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
         await self._settle_drafts(who, s, existing.id, chunks, result)
         return await self._duplicates(who, s, settled_row(existing, values))
+
+    @staticmethod
+    def titled_by_placeholder(s: SourceRow, item: ItemRow, name: str) -> bool:
+        """Whether an indexed file was titled by a placeholder ("(anonymous)") rather than its file name, so the next
+        sync splits it again from its stored reading and its citations name the file. A file whose own name reads like
+        a placeholder ("Untitled", "Microsoft Word - x.pdf") is already titled by that name and is left as it is."""
+        return (
+            s.type == "file"
+            and item.status == "indexed"
+            and placeholder_title(item.title)
+            and item.title != PurePosixPath(name).name
+        )
 
     def built_under_other_settings(self, s: SourceRow, item: ItemRow) -> bool:
         """Whether an indexed item's pieces were split, or its file read, under settings the source no longer has.
@@ -1965,18 +2043,27 @@ class KnowledgeService:
         found: Stored,
         rebuild: bool,
         origin: Origin | None = None,
+        settle: bool = False,
     ) -> Settled:
         """One file of a source from its reading: indexed when the reading is ready, marked reading while
         documents-service reads it in the background (or is out of reach), failed with the reader's reason. A file
-        source's item is keyed by its name; a fetched item gives its `origin` (the system's id, title and marker)."""
+        source's item is keyed by its name; a fetched item gives its `origin` (the system's id, title and marker).
+        `settle` reads the reading as it is and asks for it only when nobody has, since asking for a failed reading
+        reads the file again."""
         origin = origin or Origin(name)
         if self.readings is None:
             return await self._failed(who, s, existing, name=name, found=found, error=NO_READER, origin=origin)
         try:
             ocr = self.settings_of(s).parsing.ocr
-            answer = ReadingAnswer.model_validate(
-                await self.readings.reading(who.tenant_id, source_team(s), found.file_id, ocr=ocr)
+            team = source_team(s)
+            raw = (
+                await self.readings.reading_now(who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity)
+                if settle
+                else None
             )
+            if raw is None or raw.get("status") == "none":
+                raw = await self.readings.reading(who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity)
+            answer = ReadingAnswer.model_validate(raw)
         except DocumentsRefused as e:
             failed = ("parse", e.message)
             return await self._failed(who, s, existing, name=name, found=found, error=failed, origin=origin)
@@ -1987,8 +2074,8 @@ class KnowledgeService:
         if status in READING_PENDING:
             return await self._mark_reading(who, s, existing, name=name, found=found, origin=origin)
         if status != "done":
-            reason = (answer.error.message if answer.error else None) or "the file could not be read"
-            return await self._failed(who, s, existing, name=name, found=found, error=("parse", reason), origin=origin)
+            failed = _reading_failed(answer)
+            return await self._failed(who, s, existing, name=name, found=found, error=failed, origin=origin)
         cleaning = self.settings_of(s).cleaning
         # A fetched item's fields (from its fetch, or kept on it for a rebuild) feed the metadata mapping.
         kept_fields = {k: str(v) for k, v in existing.fields.items()} if existing and existing.fields else None
@@ -1999,15 +2086,46 @@ class KnowledgeService:
         if cleaning.site_repeats:
             doc = without(doc, set(repeats_of(s)))
         if rebuild and existing is not None:
-            return await self._reindex(
+            settled = await self._reindex(
                 who, s, existing, name=name, doc=doc, read_with=read_with(answer), title_given=origin.title, lines=lines
             )
-        fetched: ItemFetched = {**origin.extra, "lines": lines}
-        return await self._index(
-            who, s, existing, file_id=found.file_id, name=name, mime=found.mime, doc=doc, size=found.size,
-            digest=found.digest, read_with=read_with(answer), path=origin.path, extra=fetched,
-            title_given=origin.title, allowed=origin.allowed,
-        )  # fmt: skip
+        else:
+            fetched: ItemFetched = {**origin.extra, "lines": lines}
+            settled = await self._index(
+                who, s, existing, file_id=found.file_id, name=name, mime=found.mime, doc=doc, size=found.size,
+                digest=found.digest, read_with=read_with(answer), path=origin.path, extra=fetched,
+                title_given=origin.title, allowed=origin.allowed,
+            )  # fmt: skip
+        await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
+        return settled
+
+    async def _keep_rendition(
+        self, who: Who, s: SourceRow, existing: ItemRow | None, item_id: str, rendition_id: str | None
+    ) -> None:
+        """Holds a Files reference on the PDF the item's file was drawn into, as the source, and lets go of the one
+        it showed before; a PDF Files no longer has, or has not cleared, is not named."""
+        before = existing.rendition_id if existing is not None else None
+        if rendition_id == before:
+            return
+        if rendition_id is not None:
+            try:
+                await self.files.use(
+                    who.tenant_id, source_team(s), rendition_id, source_id=s.id, source_name=s.name
+                )  # fmt: skip
+            except (FileMissing, FileNotScanned):
+                rendition_id = None
+        await self.store.update_item(who.tenant_id, item_id, {"rendition_id": rendition_id})
+        if before is not None:
+            await self._let_go_unused(who, s, [before])
+
+    async def _let_go_unused(self, who: Who, s: SourceRow, file_ids: Iterable[str | None]) -> None:
+        """Releases the files (and the PDFs they were drawn into) among `file_ids` that no item or file of the source
+        still uses; Files keeps a released snapshot or drawing for its retention days, then deletes it."""
+        left = await self.store.items(who.tenant_id, source_ids=[str(s.id)])
+        row = await self.store.sources(who.tenant_id, [str(s.id)])
+        held = {i.file_id for i in left} | {i.rendition_id for i in left if i.rendition_id}
+        held |= set(row[0].file_ids) if row else set()
+        await self._let_go(who, s, {f for f in file_ids if f and f not in held})
 
     async def _mark_reading(
         self, who: Who, s: SourceRow, existing: ItemRow | None, *, name: str, found: Stored, origin: Origin
@@ -2044,7 +2162,9 @@ class KnowledgeService:
             values: ItemChanges = {"status": "failed", "error_class": error[0], "error": error[1],
                                    "digest": found.digest, "file_id": found.file_id,
                                    "processed_at": datetime.now(UTC)}  # fmt: skip
-            await self.store.update_item(who.tenant_id, existing.id, values)
+            waiting = "reading" if existing.status == "reading" else None
+            if not await self.store.update_item(who.tenant_id, existing.id, values, only_if=waiting):
+                return settled_row(existing, {}, unchanged=True)
             return settled_row(existing, values)
         item = self._placeholder(who, s, name, found, origin or Origin(name))
         item["status"] = "failed"
@@ -2061,20 +2181,30 @@ class KnowledgeService:
             "created_at": datetime.now(UTC), **origin.extra,
         }  # fmt: skip
 
-    async def finish_reading(self, who: Who, file_id: str) -> int:
-        """Indexes the source items waiting on this file's reading, once documents-service has it (its
-        reading.finished event, or the knowledge schedule asking again); the number of items it settled."""
+    async def finish_reading(self, who: Who, file_id: str, *, redescribed: tuple[str, str] | None = None) -> int:
+        """Indexes, or fails with the reader's reason, the source items waiting on this file's reading, once
+        documents-service has finished it (its reading.finished or reading.failed event, or the knowledge schedule
+        looking again); the number of items it settled. The reading is read as it is, never asked for again. With
+        `redescribed` (the reader version and settings key of a reading a retry described more of) the items already
+        indexed from that reading are indexed again, so the new page reaches search; an item whose text did not change
+        (the same event delivered twice) settles nothing."""
         settled = 0
-        for item in await self.store.reading_items(who.tenant_id, file_id=file_id):
+        statuses = ("reading", "indexed") if redescribed else ("reading",)
+        for item in await self.store.reading_items(who.tenant_id, file_id=file_id, statuses=statuses):
             found_sources = await self.store.sources(who.tenant_id, [item.source_id])
             if not found_sources:
                 continue
             source = found_sources[0]
+            if item.status == "indexed" and not (redescribed and _read_under(item, source, *redescribed)):
+                continue
             found = Stored(item.file_id, item.path, item.mime, item.size, item.digest, False)
             # A fetched item keeps the system's id as its key and its own title; a file's title comes from its reading.
             origin = Origin(item.path, item.title) if source.type == "tool" else None
-            done = await self._read_file(who, source, item, name=item.path, found=found, rebuild=False, origin=origin)
-            if done.status != "reading":
+            # An indexed item reads as a new version only when its text changed, so the same event twice keeps it.
+            done = await self._read_file(
+                who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
+            )
+            if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":
                     await self.settle_run(who, source, "success", activate=True)
@@ -2130,12 +2260,12 @@ class KnowledgeService:
         error: tuple[str, str] | None = None
         warning: str | None = None
         settings = self.settings_of(s)
-        title, pages = title_given or doc.title or name, doc.source.page_count
+        title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         chunks, result = await self._chunks(who, s, doc, item_id=item_id, version=version, title=title)
         if chunks:
             warning = _unread(doc)
         else:
-            error = _empty(doc, settings.parsing.ocr)
+            error = _empty(doc)
         item: ItemWrite = {
             "tenant_id": who.tenant_id,
             "id": item_id,
@@ -2186,7 +2316,16 @@ class KnowledgeService:
             and (await self.sync_rules(who.tenant_id, str(s.id)))["changes"] == "review"
         ):
             return await self._hold(who, existing, item, version_row, chunks, change)
-        await self.store.index_version(who.tenant_id, item, version_row, chunks, new=existing is None, change=change)
+        # An item waiting on its reading is written only while it still waits: of two workers settling one reading,
+        # the second writes nothing.
+        waiting = "reading" if existing is not None and existing.status == "reading" else None
+        try:
+            await self.store.index_version(
+                who.tenant_id, item, version_row, chunks, new=existing is None, change=change, only_if=waiting
+            )
+        except ItemSettled:
+            assert existing is not None
+            return settled_row(existing, {}, unchanged=True)
         await self._settle_drafts(who, s, item_id, chunks, result)
         return await self._duplicates(who, s, settled_new(item))
 
@@ -2370,8 +2509,9 @@ class KnowledgeService:
 
     async def query(self, who: Who, kb_id: str, question: str, *, collection: str | None = None) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
-        each lane's score, which lanes ran, and the embedding tokens the question cost. No model writes an answer here;
-        an answer is a kernel turn (agents-service), where the rule that withholds an uncited answer lives."""
+        each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
+        answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
+        the passages come back as chunks with the reason in answerSkipped."""
         b = await self.store.base(who.tenant_id, kb_id)
         if b is None:
             raise NotFound("No knowledge base with that id.")
@@ -2387,11 +2527,30 @@ class KnowledgeService:
             item = items.get(p.item_id)
             return sources[item.source_id].name if item and item.source_id in sources else ""
 
+        retrieval_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+        rule = settings_of(b)["answer"]
+        answer = passages[0].snippet if passages else rule["noAnswerMessage"]
+        shape, synthesis_ms, skipped = "chunks", 0, None
+        if passages and rule["shape"] == "answer_with_citations":
+            alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
+            synthesis = time.monotonic()
+            try:
+                written = await self._written(who.tenant_id, question, passages, alias)
+                held = withheld(
+                    written,
+                    shape=rule["shape"],
+                    withhold_uncited=bool(rule["withholdUncited"]),
+                    no_answer_message=rule["noAnswerMessage"],
+                )
+                answer = held or written
+                shape, synthesis_ms = "answer_with_citations", ms_since(synthesis)
+            except QueryStepFailed as e:
+                skipped = e.reason
         return {
             "id": new_id("qry"),
             "question": question,
             "matchers": [],
-            "answer": passages[0].snippet if passages else settings_of(b)["answer"]["noAnswerMessage"],
+            "answer": answer,
             "citations": [
                 {
                     "n": n + 1,
@@ -2399,6 +2558,7 @@ class KnowledgeService:
                     "title": p.title,
                     "section": p.section,
                     **cast(CitationParts, {"page": p.page} if p.page else {}),
+                    **piece_parts(p.position),
                     "version": f"v{p.version}",
                     "snippet": p.snippet,
                 }
@@ -2421,10 +2581,22 @@ class KnowledgeService:
             ],
             **cast(FoundParts, {"noAnswer": True} if not passages else {}),
             **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True)),
-            "retrievalMs": int((datetime.now(UTC) - started).total_seconds() * 1000),
-            "synthesisMs": 0,
-            "shape": "chunks",
+            "retrievalMs": retrieval_ms,
+            "synthesisMs": synthesis_ms,
+            "shape": shape,
+            **cast(FoundParts, {"answerSkipped": skipped} if skipped else {}),
         }
+
+    async def _written(self, tenant: str, question: str, passages: list[Passage], alias: str) -> str:
+        """The answer a chat model writes from the passages, numbered as the citations are, so its [n] is citation n.
+        Bounded by the search wait, so a slow model gives the passages back instead of holding the Playground."""
+        if self.query_model is None:
+            raise QueryStepFailed("no_query_model")
+        try:
+            async with asyncio.timeout(self.search_wait_s):
+                return await self.query_model.answer(question, passages, alias=alias, tenant=tenant)
+        except TimeoutError as e:
+            raise QueryStepFailed("timeout") from e
 
     async def embedding_coverage(self, who: Who, kb_id: str) -> EmbeddingView | None:
         """How many of the base's units have a vector of the environment's model; None without one."""
@@ -2434,7 +2606,8 @@ class KnowledgeService:
         width = self.embedder.width
         model = self.embedder.model or await self.vectors.stored_model(who.tenant_id, width=width)
         embedded, total = await self.vectors.coverage(who.tenant_id, [kb_id], model=model, width=width)
-        return {"model": model, "width": width, "embedded": embedded, "units": total}
+        refusal = self.embedder.refused.get(who.tenant_id)
+        return {"model": model, "width": width, "embedded": embedded, "units": total, "refusal": refusal}
 
     # ── Runs, source settings, refresh ───────────────────────────────────
 
@@ -2570,7 +2743,9 @@ class KnowledgeService:
         try:
             ocr = self.settings_of(s).parsing.ocr
             answer = ReadingAnswer.model_validate(
-                await self.readings.reading(who.tenant_id, source_team(s), item.file_id, ocr=ocr)
+                await self.readings.reading(
+                    who.tenant_id, source_team(s), item.file_id, ocr=ocr, pictures=s.sensitivity
+                )
             )
         except (DocumentsRefused, ServiceUnreachable):
             return None
@@ -2643,14 +2818,42 @@ class KnowledgeService:
 
     # ── Item review and lookups ──────────────────────────────────────────
 
-    async def _changeable_item(self, who: Who, item_id: str) -> tuple[ItemRow, SourceRow]:
+    async def _changeable_item(self, who: Who, item_id: str, step: str = "edit") -> tuple[ItemRow, SourceRow]:
         found = await self.store.items(who.tenant_id, item_id=item_id)
         if not found:
             raise NotFound("No item with that id.")
         i = found[0]
         s = await self._source_row(who, i.source_id)
-        self._may_change(who, s.team_id, i.title)
+        self._may_change(who, s.team_id, i.title, step)
         return i, s
+
+    async def delete_item(self, who: Who, item_id: str) -> None:
+        """Takes one document, and its attachments, out of every base its source feeds, under the source's lease so
+        no sync reads it back meanwhile. A file the source holds leaves the source (every version of that name); a
+        page or record a tool source lists is tombstoned, so the next sync skips it until the tombstone is lifted."""
+        i, s = await self._changeable_item(who, item_id, "delete")
+        lease = await self.take_lease(who.tenant_id, i.source_id)
+        if lease is None:
+            raise Conflict(f"{s.name} is syncing or rebuilding now; wait for that run to end.", code="sync_running")
+        try:
+            s = await self._source_row(who, i.source_id)
+            held = await self.store.items(who.tenant_id, source_ids=[str(s.id)])
+            gone = [i, *(c for c in held if c.parent_id == i.id)]
+            dropped: set[str] = set()
+            if s.type == "tool":
+                cfg: Json = dict(s.config or {})
+                marks = dict(narrow.an_object(cfg.get("tombstones") or {}, "tombstones"))
+                marks[i.path] = {"at": datetime.now(UTC).isoformat(), "reason": f"Deleted by {who.email}."}
+                cfg["tombstones"] = marks
+                await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
+            else:
+                names = s.file_names or {}
+                mine = {f for f in s.file_ids if names.get(f) == i.path} | {i.file_id}
+                dropped = await self.store.drop_files(who.tenant_id, str(s.id), mine, owner=lease.owner) or set()
+            await self.store.remove_items(who.tenant_id, [g.id for g in gone])
+            await self._let_go_unused(who, s, [*dropped, *(f for g in gone for f in (g.file_id, g.rendition_id))])
+        finally:
+            await lease.release()
 
     async def verify_item(self, who: Who, item_id: str, *, verified: bool) -> ItemView:
         i, s = await self._changeable_item(who, item_id)
@@ -2864,14 +3067,19 @@ class KnowledgeService:
             raise ValidationFailed("Write the page's text.")
         b = await self._changeable(who, kb_id)
         by_kb, _ = await self._joined(who.tenant_id)
-        name = f"{b.name} pages"
-        attached = await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))
-        source = next((x for x in attached if x.name == name), None)
+        # Found by the id the base records, so a rename never makes a second one and a source added from Sources under
+        # the same name is never written into.
+        own = b.pages_source_id
+        source = None
+        if own and own in by_kb.get(kb_id, []):
+            source = (await self.store.sources(who.tenant_id, [own]) or [None])[0]
         if source is None:
             made = await self.create_source(
-                who, {"type": "text", "name": name, "collection": "Pages", "owner": b.owner, "kbIds": [kb_id]}
+                who,
+                {"type": "text", "name": f"{b.name} pages", "collection": "Pages", "owner": b.owner, "kbIds": [kb_id]},
             )
             source_id = str(made["id"])
+            await self.store.update_base(who.tenant_id, kb_id, {"pages_source_id": source_id})
         else:
             source_id = source.id
             if source.type == "file":
@@ -3007,26 +3215,23 @@ class KnowledgeService:
 
     async def _reading_summary(self, who: Who, s: SourceRow, i: ItemRow) -> ItemReading | None:
         """How the item's file was read and what cleaning removed, page by page, from its stored reading; None for an
-        item with no file or while documents-service has no finished reading for it."""
+        item with no file or while documents-service has no finished reading for it. Viewing an item asks for no
+        reading: asking for a failed one reads the file again."""
         if self.readings is None or not i.file_id:
             return None
         settings = self.settings_of(s)
         ocr = settings.parsing.ocr
         try:
-            answer = await self.readings.reading(who.tenant_id, source_team(s), i.file_id, ocr=ocr)
+            answer = await self.readings.reading_now(
+                who.tenant_id, source_team(s), i.file_id, ocr=ocr, pictures=s.sensitivity
+            )
         except (DocumentsRefused, ServiceUnreachable):
             return None
         if answer.get("status") != "done":
             return None
-        cleaning = settings.cleaning
         pages = [json_object(p) for p in json_list(answer.get("pages"))]
         blocks_of = [[json_object(b) for b in json_list(p.get("blocks"))] for p in pages]
-        has_main = cleaning.main_content and any(b.get("main") for blocks in blocks_of for b in blocks)
-
-        def dropped(b: Json) -> bool:
-            if cleaning.furniture and b.get("furniture"):
-                return True
-            return has_main and not b.get("main") and b.get("kind") != "title"
+        dropped = dropped_by(settings.cleaning, pages)
 
         out: list[ReadingPage] = []
         for page, blocks in zip(pages, blocks_of, strict=True):
@@ -3050,6 +3255,26 @@ class KnowledgeService:
                 )
             )
         return ItemReading(reader_version=narrow.field(answer, "readerVersion", str), ocr=ocr, pages=out)
+
+    async def item_text(self, who: Who, item_id: str, *, page: int | None = None) -> Json:
+        """What was read from the item's file, section by section with each block's place on its page: the text half
+        of the document view. The item is read in one transaction, then documents-service's reading with none open."""
+        async with isolation.request_transaction():
+            found = await self.store.items(who.tenant_id, item_id=item_id)
+            if not found:
+                raise NotFound("No item with that id.")
+            i = found[0]
+            s = await self._source_row(who, i.source_id)
+        settings = self.settings_of(s)
+        answer: Json | None = None
+        if i.file_id and self.readings is not None:
+            try:
+                answer = await self.readings.reading(
+                    who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
+                )
+            except (DocumentsRefused, ServiceUnreachable):
+                answer = None
+        return item_text(item_id, i.file_id or None, i.mime or None, answer, settings.cleaning, page=page)
 
     async def item_chunks(self, who: Who, item_id: str, params: ListParams) -> ListPage:
         """A page of the item's pieces, searched by text in SQL, each with what search matches it as: the pieces tab of
@@ -3378,6 +3603,42 @@ def written_bytes(i: ItemInput, title: str) -> tuple[bytes, str]:
     return f"{body}\n".encode(), mime
 
 
+def item_title(s: SourceRow, name: str, doc: ParsedDocument, given: str | None) -> str:
+    """What an item is cited by: the title its system or the builder gave, else the document's own title, else an
+    uploaded file's name (with its extension, as the item is titled while it is read or when it fails). A file's
+    placeholder metadata title ("(anonymous)", "Microsoft Word - x.docx") and a workbook's first sheet name are not
+    its title, so those files are cited by their name; the title is never empty."""
+    if given:
+        return given
+    if s.type == "file":
+        return own_title(doc) or PurePosixPath(name).name or name
+    return doc.title or name
+
+
+# A title a tool writes when the author gave none: "(anonymous)", "Untitled", "Microsoft Word - fees.docx".
+PLACEHOLDER_TITLE = re.compile(
+    r"^\(?\s*(anonymous|untitled|no title)\s*\)?$|^microsoft (word|excel|powerpoint) - ", re.IGNORECASE
+)
+SHEET_MIMES = frozenset({
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "text/csv",
+})  # fmt: skip
+
+
+def placeholder_title(title: str | None) -> bool:
+    """Whether a title names nothing a person knows the document by: empty or a tool's placeholder."""
+    t = (title or "").strip()
+    return not t or bool(PLACEHOLDER_TITLE.search(t))
+
+
+def own_title(doc: ParsedDocument) -> str | None:
+    """The title the document gives itself, if any: its metadata title or first heading, and for a workbook only its
+    metadata title, since its first heading is its first sheet's name. The file name the reader falls back to is not."""
+    title = doc.source.title if doc.source.mime_type in SHEET_MIMES else doc.title
+    if placeholder_title(title) or (title or "").strip() == doc.source.filename:
+        return None
+    return (title or "").strip()
+
+
 def kind_of(s: SourceRow) -> str:
     """The kind a source's defaults are chosen by: a plugin source whose items are one website's pages is `web`."""
     if s.type == "tool" and dict(s.config or {}).get("site"):
@@ -3391,11 +3652,10 @@ def repeats_of(s: SourceRow) -> list[str]:
     return [str(d) for d in found]
 
 
-def _empty(doc: ParsedDocument, ocr: str) -> tuple[str, str]:
+def _empty(doc: ParsedDocument) -> tuple[str, str]:
     """Why a read document gave nothing to index."""
     if doc.pages_without_text:
-        how = "OCR is off for this source" if ocr == "off" else "not even by OCR"
-        return _no_text(f"{len(doc.pages_without_text)} pages have no text that could be read ({how}).")
+        return _no_text(len(doc.pages_without_text))
     return ("parse", "The document has no text to index.")
 
 
@@ -3685,6 +3945,7 @@ class EmbeddingView(TypedDict):
     width: int
     embedded: int
     units: int
+    refusal: str | None
 
 
 class FileConfig(TypedDict):
@@ -4040,6 +4301,13 @@ class ChangeListView(TypedDict):
 
 class CitationParts(TypedDict, total=False):
     page: int
+    pieceNumber: int
+
+
+def piece_parts(position: int | None) -> CitationParts:
+    """A piece's number as the pieces tab shows it and a citation names it: its split position counted from 1. The one
+    place the number is derived; a passage with no position has none."""
+    return {"pieceNumber": position + 1} if position is not None else {}
 
 
 class CitationView(CitationParts):
@@ -4073,6 +4341,8 @@ class FoundParts(TypedDict, total=False):
     rewrite: Json | None
     rerank: Json | None
     noAnswer: bool
+    # Why no answer was written for a base that asks for one (query_steps' reasons): the passages come back instead.
+    answerSkipped: str
 
 
 class QueryView(FoundParts):
@@ -4145,6 +4415,7 @@ def _chunk_detail(c: ChunkRow, searched: Mapping[str, list[SearchedAs]]) -> Chun
         "tokens": c.tokens,
         "location": _location(c.section, c.page),
         **cast(CitationParts, {"page": c.page} if c.page else {}),
+        **piece_parts(c.position),
         "kind": "content",
         "text": c.text,
         # What search matches for this piece: its own text, its children and its questions.
@@ -4305,6 +4576,9 @@ def passage_out(p: Passage) -> PassageOut:
             "title": p.title,
             "section": p.section,
             **({"page": p.page} if p.page else {}),
+            "location": _location(p.section, p.page),
+            **({"chunkIndex": p.position} if p.position is not None else {}),
+            **piece_parts(p.position),
             "snippet": p.snippet,
             "text": p.text,
             "score": p.score,

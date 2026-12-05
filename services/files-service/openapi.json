@@ -1038,6 +1038,7 @@
               "document_type_sample",
               "email_body",
               "knowledge_snapshot",
+              "knowledge_rendition",
               "source_file",
               "test_import",
               "evidence_bundle",
@@ -1352,6 +1353,7 @@
               "document_type_sample",
               "email_body",
               "knowledge_snapshot",
+              "knowledge_rendition",
               "source_file",
               "test_import",
               "evidence_bundle",
@@ -1995,6 +1997,7 @@
               "document_type_sample",
               "email_body",
               "knowledge_snapshot",
+              "knowledge_rendition",
               "source_file",
               "test_import",
               "evidence_bundle",
@@ -2036,6 +2039,7 @@
               "document_type_sample",
               "email_body",
               "knowledge_snapshot",
+              "knowledge_rendition",
               "source_file",
               "test_import",
               "evidence_bundle",
@@ -2066,6 +2070,7 @@
               "document_type_sample",
               "email_body",
               "knowledge_snapshot",
+              "knowledge_rendition",
               "source_file",
               "test_import",
               "evidence_bundle",
@@ -2099,6 +2104,7 @@
               "document_type_sample",
               "email_body",
               "knowledge_snapshot",
+              "knowledge_rendition",
               "source_file",
               "test_import",
               "evidence_bundle",
@@ -2695,6 +2701,7 @@
                   "document_type_sample",
                   "email_body",
                   "knowledge_snapshot",
+                  "knowledge_rendition",
                   "source_file",
                   "test_import",
                   "evidence_bundle",
@@ -2784,6 +2791,7 @@
                   "document_type_sample",
                   "email_body",
                   "knowledge_snapshot",
+                  "knowledge_rendition",
                   "source_file",
                   "test_import",
                   "evidence_bundle",
@@ -2878,6 +2886,7 @@
               "document_type_sample",
               "email_body",
               "knowledge_snapshot",
+              "knowledge_rendition",
               "source_file",
               "test_import",
               "evidence_bundle",
@@ -3343,7 +3352,7 @@
   "paths": {
     "/health": {
       "get": {
-        "operationId": "health_health",
+        "operationId": "health_get",
         "responses": {
           "200": {
             "content": {
@@ -3366,7 +3375,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Health",
+        "summary": "Get",
         "tags": [
           "health"
         ],
@@ -3376,7 +3385,7 @@
     "/health/background": {
       "get": {
         "description": "This service's background processes and their state; counts and error types only, no record's data.",
-        "operationId": "health_health_background",
+        "operationId": "health_background",
         "responses": {
           "200": {
             "content": {
@@ -3389,7 +3398,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health Background",
+        "summary": "Background",
         "tags": [
           "health"
         ],
@@ -3399,7 +3408,7 @@
     "/v1/files": {
       "get": {
         "description": "Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,\nsize, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the\nuploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the\nquery, which also answers each view's count and the facet counts; `readPath=model` keeps files no template\nmatched. The filters are declared here so a bad value is refused; ListQuery reads the same keys as its\nfilters.",
-        "operationId": "files_list_files",
+        "operationId": "files_list",
         "parameters": [
           {
             "in": "query",
@@ -3433,6 +3442,7 @@
                       "document_type_sample",
                       "email_body",
                       "knowledge_snapshot",
+                      "knowledge_rendition",
                       "source_file",
                       "test_import",
                       "evidence_bundle",
@@ -3915,15 +3925,15 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Files",
+        "summary": "List",
         "tags": [
           "files"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "A file written in one request, the bytes as the body, with the same checks as a browser upload (files F19).\nA service names the person it writes for in `uploadedBy`; a person is always the uploader.",
-        "operationId": "files_write_file",
+        "description": "A file written in one request, the bytes as the body, with the same checks as a browser upload (files F19).\nA service names the person it writes for in `uploadedBy`; a person is always the uploader. A file made from\nanother one (a drawn page set) passes that file's `sensitivity`; left out, the purpose's level applies.",
+        "operationId": "files_write",
         "parameters": [
           {
             "in": "query",
@@ -3946,6 +3956,7 @@
                 "document_type_sample",
                 "email_body",
                 "knowledge_snapshot",
+                "knowledge_rendition",
                 "source_file",
                 "test_import",
                 "evidence_bundle",
@@ -3971,6 +3982,28 @@
                 }
               ],
               "title": "Uploadedby"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sensitivity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "public",
+                    "internal",
+                    "confidential",
+                    "restricted"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sensitivity"
             }
           },
           {
@@ -4207,7 +4240,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Write File",
+        "summary": "Write",
         "tags": [
           "files"
         ],
@@ -4864,7 +4897,7 @@
     "/v1/files/options": {
       "get": {
         "description": "The team's files a picker offers, searched and paged in the query; one not scanned clean is disabled with\nthe reason. `ids` labels stored values instead of searching.",
-        "operationId": "files_file_options",
+        "operationId": "files_options",
         "parameters": [
           {
             "in": "query",
@@ -5120,7 +5153,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "File Options",
+        "summary": "Options",
         "tags": [
           "files"
         ],
@@ -5977,7 +6010,7 @@
     "/v1/files/{file_id}": {
       "delete": {
         "description": "409 while the file is referenced, held or retained.",
-        "operationId": "files_delete_file",
+        "operationId": "files_delete",
         "parameters": [
           {
             "in": "path",
@@ -6178,14 +6211,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete File",
+        "summary": "Delete",
         "tags": [
           "files"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
-        "operationId": "files_get_file",
+        "operationId": "files_get",
         "parameters": [
           {
             "in": "path",
@@ -6393,7 +6426,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get File",
+        "summary": "Get",
         "tags": [
           "files"
         ],
@@ -6631,7 +6664,7 @@
     "/v1/files/{file_id}/data": {
       "put": {
         "description": "Records what was read from the file: its document type and version, template or model, how many fields\nwait for a person, and the extraction. The extract workflow's step writes it; files-service calls no\nother service for it.",
-        "operationId": "files_set_file_data",
+        "operationId": "files_set_data",
         "parameters": [
           {
             "in": "path",
@@ -6849,7 +6882,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Set File Data",
+        "summary": "Set Data",
         "tags": [
           "files"
         ],
@@ -8032,7 +8065,7 @@
     },
     "/v1/settings/storage": {
       "get": {
-        "operationId": "settings_get_settings",
+        "operationId": "settings_get",
         "parameters": [
           {
             "in": "header",
@@ -8201,7 +8234,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get Settings",
+        "summary": "Get",
         "tags": [
           "settings"
         ],
@@ -8209,7 +8242,7 @@
       },
       "put": {
         "description": "Saves the next version; 409 when `version` is not the saved one, 422 naming the purpose whose target fails\nits test (nothing is saved), 409 when a target that still holds files is dropped.",
-        "operationId": "settings_save_settings",
+        "operationId": "settings_save",
         "parameters": [
           {
             "in": "header",
@@ -8388,7 +8421,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Save Settings",
+        "summary": "Save",
         "tags": [
           "settings"
         ],
@@ -9141,7 +9174,7 @@
     "/v1/watches": {
       "get": {
         "description": "The team's watched folders by name, each with its last check and whether one is running.",
-        "operationId": "watches_list_watches",
+        "operationId": "watches_list",
         "parameters": [
           {
             "in": "query",
@@ -9434,7 +9467,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Watches",
+        "summary": "List",
         "tags": [
           "watches"
         ],

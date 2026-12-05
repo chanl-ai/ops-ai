@@ -67,6 +67,8 @@ To check a cited answer end to end, attach a base to a chat turn: `make chat AS=
 ## Known traps
 
 - A stored schedule value read in a loop => skip a bad one per source; one strict parse that raises ends the pass for every tenant
+- Settling or showing a reading (an event, the schedule, an item view) => read it with `reading_now`; `reading` on a failed one reads the file again and the two services loop
+- Storing why a reading failed => fixed words per code (`READING_FAILED` in service.py); the reader's message can name the file or a disk path. A settle write passes `only_if="reading"` so a second worker writes nothing
 - A reply that gains a field => run once with `KB_REPIN=1`, read the fixture diff, commit it
 - A list route that accepts `search` => pass the search columns to `list_page`
 - A startup probe of files-service => give it a short per-try timeout so a slow neighbour does not hold the start

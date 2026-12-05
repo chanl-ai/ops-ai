@@ -4,7 +4,7 @@ description: Point Ops AI at another database: our container, an existing Postgr
 allowed-tools: Bash(make *) Bash(uv run *) Bash(python3 *) Read Grep Glob
 ---
 
-# ops-database: switch the database
+# ops-database
 
 <!-- Generated from `docs/guide/skills/ops-database.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

@@ -5,9 +5,9 @@ members-only page. The link's token is `fk.<tenant>.<team>.<form>.<secret>`: a s
 it names and reads the form by id there, so no read crosses teams, then checks the URL's slug against the form and
 the secret against its hash. Before sign-in the page shows the form's title, description and fields only.
 
-Submissions are limited twice: 10 a minute per client address, the address read from the raw X-Forwarded-For header
-past the deploy's trusted proxies (never from `request.client`, which uvicorn already rewrites for a 127.0.0.1 peer),
-and the form's daily cap, counted with the form's row locked (`FormLinks.reserve`).
+Submissions are limited twice: 10 a minute per client address, the address read through the deploy's trusted proxies
+only (ops_service_kit.client_address; the service runs uvicorn without proxy headers, so the peer is the
+connection's own), and the form's daily cap, counted with the form's row locked (`FormLinks.reserve`).
 
 The builder routes (share, list, rotate, change) answer in one request transaction (`Tx`). The public and members reads
 open one themselves once the link or team is entered. The rest take none: a submission records its `rate_limited` or
@@ -61,7 +61,7 @@ from ..envelope import ok
 from ..run_starts import filled
 from ..widget_sessions import RateLimit
 
-router = APIRouter(tags=["forms"])
+router = APIRouter()
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
 Me: TypeAlias = Annotated[Principal, Depends(principal)]  # noqa: UP040
 # A workflow's forms are read with the workflows view cell, as every GET under /v1/workflows is.
@@ -250,7 +250,13 @@ def _store(rt: Runtime) -> DefinitionStore:
     return DefinitionStore(EngineTransactions(rt.db))
 
 
-@router.post("/v1/workflows/{workflow_id}/forms", status_code=201, response_model=Envelope[FormView])
+@router.post(
+    "/v1/workflows/{workflow_id}/forms",
+    name="create",
+    tags=["workflows.forms"],
+    status_code=201,
+    response_model=Envelope[FormView],
+)
 async def create_form(rt: Rt, me: Me, _: Tx, workflow_id: str, body: FormIn) -> JSONResponse:
     """Shares the workflow's live start form as a page: a signed link that expires, or a members-only page. The token
     is shown once, here and on Rotate."""
@@ -278,7 +284,12 @@ async def create_form(rt: Rt, me: Me, _: Tx, workflow_id: str, body: FormIn) -> 
     return ok(_view(row, me, token if body.mode == "link" else None), 201)
 
 
-@router.get("/v1/workflows/{workflow_id}/forms", response_model=Envelope[ListResult[FormView]])
+@router.get(
+    "/v1/workflows/{workflow_id}/forms",
+    name="get",
+    tags=["workflows.forms"],
+    response_model=Envelope[ListResult[FormView]],
+)
 async def workflow_forms(rt: Rt, me: Reader, _: Tx, workflow_id: str, q: ListQuery) -> JSONResponse:
     """The workflow's forms in the caller's team on the shared list contract: newest first, then by id; `search`
     matches the title and slug, `ids` names forms."""
@@ -294,7 +305,7 @@ async def _own(rt: Runtime, me: Principal, form_id: str) -> FormLinkRow:
     return row
 
 
-@router.post("/v1/forms/{form_id}/rotate", response_model=Envelope[FormView])
+@router.post("/v1/forms/{form_id}/rotate", name="rotate", tags=["workflows.forms"], response_model=Envelope[FormView])
 async def rotate_form(rt: Rt, me: Me, _: Tx, form_id: str) -> JSONResponse:
     """A new link for the form; the old one stops working at once."""
     row = await _own(rt, me, form_id)
@@ -304,7 +315,7 @@ async def rotate_form(rt: Rt, me: Me, _: Tx, form_id: str) -> JSONResponse:
     return ok(_view(row, me, token))
 
 
-@router.patch("/v1/forms/{form_id}", response_model=Envelope[FormView])
+@router.patch("/v1/forms/{form_id}", name="update", tags=["workflows.forms"], response_model=Envelope[FormView])
 async def update_form(rt: Rt, me: Me, _: Tx, form_id: str, body: FormPatch) -> JSONResponse:
     await _own(rt, me, form_id)
     changes = body.model_dump(exclude_none=True)
@@ -349,7 +360,7 @@ def _public(row: FormLinkRow, form: Json) -> PublicFormJSON:
     return {"title": row.title, "description": row.description, "form": shown, "afterText": row.after_text}
 
 
-@router.get("/v1/forms/public/{slug}", response_model=Envelope[PublicForm])
+@router.get("/v1/forms/public/{slug}", name="public", tags=["workflows.forms"], response_model=Envelope[PublicForm])
 async def public_form(rt: Rt, slug: str, t: Annotated[str, Query()] = "") -> JSONResponse:
     tenant, team, form_id, secret = _opened(t, slug)
     isolation.enter(tenant, team, kind=FORM)
@@ -420,7 +431,13 @@ async def _submit(
     return {"received": True, "runId": run.id}
 
 
-@router.post("/v1/forms/public/{slug}/submit", status_code=202, response_model=Envelope[Received])
+@router.post(
+    "/v1/forms/public/{slug}/submit",
+    name="submit_public",
+    tags=["workflows.forms"],
+    status_code=202,
+    response_model=Envelope[Received],
+)
 async def submit_public(
     rt: Rt, request: Request, slug: str, body: SubmitIn, t: Annotated[str, Query()] = ""
 ) -> JSONResponse:
@@ -437,7 +454,13 @@ async def submit_public(
     return ok({"received": True}, 202)
 
 
-@router.post("/v1/forms/public/{slug}/files", status_code=201, response_model=Envelope[UploadedFile])
+@router.post(
+    "/v1/forms/public/{slug}/files",
+    name="upload_public",
+    tags=["workflows.forms"],
+    status_code=201,
+    response_model=Envelope[UploadedFile],
+)
 async def upload_public(
     rt: Rt, request: Request, slug: str, t: Annotated[str, Query()] = "", name: str = "file"
 ) -> JSONResponse:
@@ -486,13 +509,19 @@ async def _member_form_in(
     raise Forbidden("Only members of the team that shares this form can send it.", code="form_members_only")
 
 
-@router.get("/v1/forms/{slug}/members", response_model=Envelope[PublicForm])
+@router.get("/v1/forms/{slug}/members", name="member", tags=["workflows.forms"], response_model=Envelope[PublicForm])
 async def member_form(rt: Rt, me: Me, slug: str) -> JSONResponse:
     row, stored = await _member_form_in(rt, me, slug, with_version=True)
     return ok(_public(row, _inputs(cast(DefinitionRow, stored))))
 
 
-@router.post("/v1/forms/{slug}/members", status_code=202, response_model=Envelope[Received])
+@router.post(
+    "/v1/forms/{slug}/members",
+    name="submit_member",
+    tags=["workflows.forms"],
+    status_code=202,
+    response_model=Envelope[Received],
+)
 async def submit_member(rt: Rt, me: Me, slug: str, body: SubmitIn) -> JSONResponse:
     row = await _member_form(rt, me, slug)
     started = await _submit(rt, row, body.values, sender=me.email, created_by=started_by(me), via=HOSTED_FORM)

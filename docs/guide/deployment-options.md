@@ -2,15 +2,11 @@
 
 Status: current.
 
-Before anyone installs Ops AI, your team has to decide where it runs. An architecture review asks the same
-questions each time: one machine or a cluster, whether the machines can reach the internet, how many organisations share
-an install, which ports open, and how big the database must be. This page answers them. The same images run in every
-layout. What changes is how they start, how secrets reach them and where file bytes are kept. PostgreSQL is always yours
-and runs outside the containers. The Compose and Kubernetes layouts have both passed the release's install tests, and the
-sizing figures are a starting point to measure your own workload against.
+If your team is deciding where Ops AI runs, this page answers the questions an architecture review asks every time. It covers whether to use one machine or a cluster, whether the machines can reach the internet, how many organisations share an install, which ports must be open and how big the database must be.
 
-Settle it before you install, because the layout decides how secrets reach the containers and where file bytes live. Start
-with the choice below, then read the network and sizing sections for what your platform team needs to approve.
+The same images run in every layout. What changes is how they start, how secrets reach them and where file bytes are kept. You always provide the PostgreSQL server, and it runs outside the containers. Both the Compose and Kubernetes layouts have passed the release's install tests. Treat the sizing figures as a starting point and measure your own workload against them.
+
+Settle the layout before you install, because it decides how secrets reach the containers and where file bytes live. Start with the choice below, then read the network and sizing sections for what your platform team needs to approve.
 
 <!-- site: decision caption="Which install to use, by what your machines can reach and who runs them" -->
 - **Can the machines reach the internet?**
@@ -76,8 +72,7 @@ flowchart TB
 | Outbound | Ops AI | S3 or Azure Blob, when configured | 443 | File bytes |
 | Outbound | the host | `ghcr.io` (or your own registry), unless images are loaded from the offline image file | 443 | Install and upgrade only |
 
-The table lists every connection Ops AI makes, and your firewall needs no others. Place your TLS terminator in front of
-the proxy, because the containers talk to each other in plain HTTP on the private network.
+The table lists every connection Ops AI makes, so your firewall needs no others. Put your TLS terminator in front of the proxy, because the containers talk to each other over plain HTTP on the private network. Add the terminator's address, as Ops AI sees it, to `OPS_FORMS_TRUSTED_PROXIES`, so sign-in limits count each caller instead of counting the terminator ([Sign-in behind a load balancer](../security/identity-and-sign-in.md#sign-in-behind-a-load-balancer)).
 
 ## Sizing
 
@@ -89,5 +84,4 @@ the proxy, because the containers talk to each other in plain HTTP on the privat
 | Workflow throughput | Each worker process runs 4 runs at once and polls every half second | Add worker processes to add capacity. A run waiting for a person holds no worker |
 | File storage | The size of the documents and attachments you keep, for as long as their retention class says | Move to S3 or Azure Blob for large volumes and WORM retention |
 
-Load figures for many concurrent runs are still to be measured and published. Size against a pilot of your own
-workload, and watch the work queue and database load ([What to watch](../deploy/monitoring.md#what-to-watch)).
+Load figures for many concurrent runs have not yet been measured or published. Size against a pilot of your own workload, and watch the work queue and database load ([What to watch](../deploy/monitoring.md#what-to-watch)).

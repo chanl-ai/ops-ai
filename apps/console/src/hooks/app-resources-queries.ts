@@ -18,7 +18,7 @@ import { useTeamQuery } from './team-query';
 
 type Raw = OpsAI['raw'];
 export type AppResource = Awaited<ReturnType<Raw['tools']['plugins_list_app_resources']>>[number];
-export type ResourcePlan = Awaited<ReturnType<Raw['agents']['resources_plan_resources']>>;
+export type ResourcePlan = Awaited<ReturnType<Raw['agents']['resources_plan']>>;
 export type PlanItem = ResourcePlan['items'][number];
 /** The same review either service answers; a document type's copy kind is the one the agents type leaves out. */
 export type UpdateReview = Omit<Awaited<ReturnType<Raw['agents']['resources_review_update']>>, 'copy'> & {
@@ -44,7 +44,7 @@ export const useAppResources = (app: string) =>
 
 /** The preview of adding these resources (each `<source>:<id>`): what they bring, what the team holds, what to fill. */
 export const useResourcePlan = () =>
-  useMutation({ mutationFn: (resources: string[]) => sdk((ops) => ops.raw.agents.resources_plan_resources({ body: { resources } })) });
+  useMutation({ mutationFn: (resources: string[]) => sdk((ops) => ops.raw.agents.resources_plan({ body: { resources } })) });
 
 const failure = (e: unknown) => (e instanceof ApiError ? e : new ApiError(e instanceof Error ? e.message : String(e), 0));
 
@@ -52,21 +52,21 @@ async function addOne(item: PlanItem, bindings: AddBindings, made: Record<string
   const name = bindings.names[item.resource]?.trim() || undefined;
   const wants = (b: string) => item.bindings.some((x) => b in x);
   if (item.service === 'documents') {
-    const answer = await sdk((ops) => ops.raw.documents.resources_copy_resource({ path: { resource: item.resource }, body: { name } }));
+    const answer = await sdk((ops) => ops.raw.documents.resources_copy({ path: { resource: item.resource }, body: { name } }));
     return answer.copy.recordId;
   }
   if (item.service === 'kb') {
     if (!bindings.knowledgeBase) throw new ApiError(`Pick a knowledge base for ${item.title} first.`, 422);
     const [plugin, source] = [item.resource.split(':')[1] ?? '', item.resource.split(':').slice(2).join(':')];
     const created = await sdk((ops) =>
-      ops.raw.kb.sources_create_source({
+      ops.raw.kb.sources_create({
         body: { type: 'tool', name: item.title, config: { plugin, source }, kbIds: [bindings.knowledgeBase!], sync: true, collection: '', sensitivity: 'internal', tags: [], fileIds: [] },
       }),
     );
     return String((created as { id: string }).id);
   }
   const answer = await sdk((ops) =>
-    ops.raw.agents.resources_copy_resource({
+    ops.raw.agents.resources_copy({
       path: { resource: item.resource },
       body: {
         name,
@@ -138,14 +138,14 @@ export function useRemoveCopy(app: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ kind, recordId }: { kind: ResourceKind; recordId: string }): Promise<unknown> => {
-      if (kind === 'agent') return sdk((ops) => ops.raw.agents.agents_delete_agent({ path: { agent_id: recordId } }));
-      if (kind === 'skill') return sdk((ops) => ops.raw.agents.agents_delete_skill({ path: { skill_id: recordId } }));
+      if (kind === 'agent') return sdk((ops) => ops.raw.agents.agents_delete({ path: { agent_id: recordId } }));
+      if (kind === 'skill') return sdk((ops) => ops.raw.agents.skills_delete({ path: { skill_id: recordId } }));
       if (kind === 'workflow') return sdk((ops) => ops.raw.agents.workflows_delete_definition({ path: { workflow_id: recordId } }));
-      if (kind === 'knowledge_source') return sdk((ops) => ops.raw.kb.sources_remove_source({ path: { source_id: recordId } }));
-      if (kind === 'guardrail') return sdk((ops) => ops.raw.agents.agents_delete_guardrail({ path: { guardrail_id: recordId } }));
+      if (kind === 'knowledge_source') return sdk((ops) => ops.raw.kb.sources_remove({ path: { source_id: recordId } }));
+      if (kind === 'guardrail') return sdk((ops) => ops.raw.agents.guardrails_delete({ path: { guardrail_id: recordId } }));
       // The service has no delete route for case and task types yet; refuse here instead of calling the document-type one.
       if (kind === 'case_type' || kind === 'task_type') return Promise.reject(new Error(`A ${kind.replace('_', ' ')} copy cannot be removed here yet.`));
-      return sdk((ops) => ops.raw.documents.document_types_delete_type({ path: { type_id: recordId } }));
+      return sdk((ops) => ops.raw.documents.document_types_delete({ path: { type_id: recordId } }));
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: key(app) }),
   });

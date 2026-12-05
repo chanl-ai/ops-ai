@@ -46,6 +46,43 @@ export class Forbidden extends OpsError {}
 export class NotFound extends OpsError {}
 /** 409: the record's state does not allow it, such as a task already decided. */
 export class Conflict extends OpsError {}
+/** 409 `stale_base`: the copy a save was made on is no longer the newest; `version`, `savedBy` and `savedAt` name the
+ * newer copy, so a caller can read it and apply again. */
+export class StaleBase extends Conflict {
+  get version(): number | undefined {
+    return (this.details as { version?: number } | undefined)?.version;
+  }
+  get savedBy(): string | undefined {
+    return (this.details as { savedBy?: string } | undefined)?.savedBy;
+  }
+  get savedAt(): string | undefined {
+    return (this.details as { savedAt?: string } | undefined)?.savedAt;
+  }
+}
+/** One thing that stops a version from being published, as `cannot_publish` lists it. */
+export interface PublishProblem {
+  kind: string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+/** 422 `cannot_publish`: something stops the version from being published; `problems` lists each blocker. */
+export class PublishBlocked extends BadRequest {
+  get problems(): PublishProblem[] {
+    const listed = (this.details as { problems?: unknown } | undefined)?.problems;
+    return Array.isArray(listed) ? (listed as PublishProblem[]) : [];
+  }
+}
+/** 422 `cannot_publish` stopped by the eval gate: the cases have not run since the version changed (`eval_not_run`),
+ * it has none and the team requires them (`eval_no_cases`), or its run is below the pass rate (`eval_failed`). */
+export class EvalGateFailed extends PublishBlocked {}
+/** The publish blockers that come from the eval gate (agents-service api/eval_gate.py). */
+export const EVAL_GATE_KINDS: ReadonlySet<string> = new Set(['eval_not_run', 'eval_no_cases', 'eval_failed']);
+
+function publishError(error: Record<string, unknown>): typeof OpsError {
+  const listed = (error.details as { problems?: unknown } | undefined)?.problems;
+  const problems = Array.isArray(listed) ? (listed as Array<Record<string, unknown>>) : [];
+  return problems.some((p) => EVAL_GATE_KINDS.has(String(p.kind ?? p.code))) ? EvalGateFailed : PublishBlocked;
+}
 /** 429: over a budget or rate limit. */
 export class RateLimited extends OpsError {}
 /** 5xx. */
@@ -56,7 +93,12 @@ const BY_STATUS: Record<number, typeof OpsError> = {
 };
 
 export function errorFor(status: number, error: Record<string, unknown>, requestId: string | undefined, text: string): OpsError {
-  const Cls = BY_STATUS[status] ?? (status >= 500 ? ServerError : OpsError);
+  const Cls =
+    status === 409 && error.code === 'stale_base'
+      ? StaleBase
+      : status === 422 && error.code === 'cannot_publish'
+        ? publishError(error)
+        : (BY_STATUS[status] ?? (status >= 500 ? ServerError : OpsError));
   return new Cls(
     status,
     String(error.code ?? 'error'),

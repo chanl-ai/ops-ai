@@ -11,7 +11,7 @@ const QUESTION = 'What is the daily wire limit for a personal account?';
 
 async function send(page, text) {
   await page.getByRole('textbox', { name: 'Message' }).fill(text);
-  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await sent;
   await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: 90_000 }).catch(() => undefined);

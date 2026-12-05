@@ -2211,6 +2211,17 @@
             "title": "Readerversion",
             "type": "string"
           },
+          "renditionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renditionid"
+          },
           "settings": {
             "$ref": "#/components/schemas/ReadingSettingsOut"
           },
@@ -2612,6 +2623,7 @@
               "text",
               "ocr",
               "mixed",
+              "model",
               "none"
             ],
             "title": "Source",
@@ -2900,7 +2912,8 @@
             "default": "text",
             "enum": [
               "text",
-              "ocr"
+              "ocr",
+              "model"
             ],
             "title": "Readby",
             "type": "string"
@@ -3081,6 +3094,23 @@
             ],
             "title": "Ocr",
             "type": "string"
+          },
+          "pictureSensitivity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "public",
+                  "internal",
+                  "confidential",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picturesensitivity"
           }
         },
         "required": [
@@ -3198,6 +3228,7 @@
               "text",
               "ocr",
               "mixed",
+              "model",
               "none"
             ],
             "title": "Source",
@@ -4095,7 +4126,7 @@
   "paths": {
     "/health": {
       "get": {
-        "operationId": "health_health",
+        "operationId": "health_get",
         "responses": {
           "200": {
             "content": {
@@ -4118,7 +4149,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Health",
+        "summary": "Get",
         "tags": [
           "health"
         ],
@@ -4128,7 +4159,7 @@
     "/health/background": {
       "get": {
         "description": "This service's background processes and their state; counts and error types only, no record's data.",
-        "operationId": "health_health_background",
+        "operationId": "health_background",
         "responses": {
           "200": {
             "content": {
@@ -4141,7 +4172,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health Background",
+        "summary": "Background",
         "tags": [
           "health"
         ],
@@ -4151,7 +4182,7 @@
     "/v1/document-types": {
       "get": {
         "description": "The team's types on the shared list contract, by name and searched on it, and whether the caller may add\none (the console's New type). sortBy name or latestVersion with sortOrder sets the order; equal versions\nkeep name order.",
-        "operationId": "document_types_list_types",
+        "operationId": "document_types_list",
         "parameters": [
           {
             "in": "query",
@@ -4414,7 +4445,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Types",
+        "summary": "List",
         "tags": [
           "document-types"
         ],
@@ -4422,7 +4453,7 @@
       },
       "post": {
         "description": "A document type and its version 1; the name is unique in the team.",
-        "operationId": "document_types_create_type",
+        "operationId": "document_types_create",
         "parameters": [
           {
             "in": "header",
@@ -4601,7 +4632,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Type",
+        "summary": "Create",
         "tags": [
           "document-types"
         ],
@@ -4611,7 +4642,7 @@
     "/v1/document-types/{type_id}": {
       "delete": {
         "description": "Deletes the team's type with its versions and samples; reads already made keep their fields. 409 `in_use`\nwhile a workflow of the team reads it, naming each in `details.usedBy`. An app's resource row reads not added\nagain once its copy is deleted.",
-        "operationId": "document_types_delete_type",
+        "operationId": "document_types_delete",
         "parameters": [
           {
             "in": "path",
@@ -4782,14 +4813,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Type",
+        "summary": "Delete",
         "tags": [
           "document-types"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
-        "operationId": "document_types_get_type",
+        "operationId": "document_types_get",
         "parameters": [
           {
             "in": "path",
@@ -4967,7 +4998,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get Type",
+        "summary": "Get",
         "tags": [
           "document-types"
         ],
@@ -8985,7 +9016,7 @@
     },
     "/v1/documents/readings/{file_id}": {
       "get": {
-        "description": "The reading as it is now, with every page or the one asked for once done; status none when never asked\nfor. A file the team cannot see is 404, whoever else holds its bytes.",
+        "description": "The reading as it is now, with every page or the one asked for once done; status none when never asked\nfor. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same\nreading the POST asked for.",
         "operationId": "documents_get_reading",
         "parameters": [
           {
@@ -9040,6 +9071,23 @@
                 }
               ],
               "title": "Page"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pictureSensitivity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(public|internal|confidential|restricted)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Picturesensitivity"
             }
           },
           {
@@ -9431,7 +9479,7 @@
     "/v1/resources/{resource}/copies": {
       "post": {
         "description": "Add to team: makes the team's own copy of the document type, 201 with it, or 200 with the copy the team\nalready holds of this version. `resource` is `<source>:<template id>`; the source has a colon of its own\n(`plugin:<id>`), so the template id follows the last one. 404 `template_not_found` when the team's apps bring\nno such resource, `template_version_not_found` for a version they do not ship.",
-        "operationId": "resources_copy_resource",
+        "operationId": "resources_copy",
         "parameters": [
           {
             "in": "path",
@@ -9629,7 +9677,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Copy Resource",
+        "summary": "Copy",
         "tags": [
           "resources"
         ],
@@ -10238,7 +10286,7 @@
     "/v1/templates": {
       "get": {
         "description": "The document types the team's plugins bring, each with its state for the team, the copies the team holds of\nit and whether the caller may add it. A copy whose template the app no longer ships, while the app is still on,\nis listed too, as `removed_upstream`; a copy of an app turned off for the team reads `added`. A page of the\nshared list query; `search` matches the title and the plugin's title.",
-        "operationId": "templates_list_templates",
+        "operationId": "templates_list",
         "parameters": [
           {
             "in": "query",
@@ -10518,7 +10566,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Templates",
+        "summary": "List",
         "tags": [
           "templates"
         ],

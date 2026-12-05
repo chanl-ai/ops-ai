@@ -23,6 +23,7 @@ from uuid import uuid4
 
 import httpx
 from usecase_harness import (
+    in_team,
     LOG_DIR,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
@@ -102,7 +103,7 @@ with ExitStack() as stack:
     def call(tool: str, args: dict[str, Any]) -> httpx.Response:
         headers = service_headers("tools", tenant=tenant, service="agents", team="team_ops")
         body = {"tool": tool, "input": args, "key": uuid4().hex, "runContext": {"environment": "live"}}
-        return kept(gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": "team_ops"}))
+        return kept(gw.post("/v1/calls", json=body, headers=headers | in_team("team_ops")))
 
     def output(r: httpx.Response) -> dict[str, Any]:
         return dict((data(r) or {}).get("output") or {}) if r.status_code == 200 else {}

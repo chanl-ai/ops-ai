@@ -13,18 +13,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
-from .chat import WireModel
-
-
-class ServiceShape(WireModel):
-    """A shape one service sends and another reads. Every field is sent, defaulted ones too: dump it with
-    `model_dump(by_alias=True)`, never `wire()`, which drops a None. Its schema therefore lists each field as required
-    and a reader finds it present."""
-
-    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
-
+from .wire import ServiceShape
 
 # Every kind of resource a plugin brings. A service that keeps copies answers only its own kinds.
 ResourceKind = Literal[

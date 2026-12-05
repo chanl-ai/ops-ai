@@ -2,11 +2,11 @@
 
 Status: current.
 
-Your procedures and policies live as files in SharePoint document libraries, and they change. If someone copies them into a knowledge base by hand, the copies fall behind, and agents go on quoting an old version until a customer points it out. The
-SharePoint and OneDrive app keeps a knowledge base current with the files you pick, so agents answer from the latest
-version and cite it.
+If your procedures and policies live as files in SharePoint document libraries, the SharePoint and OneDrive app keeps a
+knowledge base current with the files you pick, so agents answer from the latest version and cite it instead of an old
+copy.
 
-## Turn it on and add a source
+## Connect SharePoint
 
 <!-- site: steps -->
 1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds SharePoint and OneDrive, and presses **Turn
@@ -27,7 +27,7 @@ opsai kb add-source "Lending policies" --kb kb_... --plugin opsai.sharepoint --s
 opsai kb sync kb_...
 ```
 
-## Check that the files are indexed
+## Check indexing
 
 The **Documents** tab lists the source's files as indexed, and the knowledge base's **Test** panel answers a question from
 them with the file cited. After that, each sync fetches only what was added, changed or deleted, so the base follows the library without anyone touching it.
@@ -60,7 +60,7 @@ Files in a OneDrive stay unreachable until an admin enters your tenant's `-my.sh
 | Exclude | Path patterns to leave out. Exclude wins over include | Nothing |
 | Schedule | When the source syncs | Daily at 02:00 |
 
-## What Ops AI asks Microsoft for
+## Permissions requested
 
 | Permission | Why |
 |---|---|
@@ -70,7 +70,7 @@ Files in a OneDrive stay unreachable until an admin enters your tenant's `-my.sh
 
 Ops AI only reads. It never writes to SharePoint or OneDrive.
 
-## When Microsoft 365 refuses the sign-in
+## Sign-in refused
 
 | Message | What to do |
 |---|---|
@@ -81,7 +81,7 @@ Ops AI only reads. It never writes to SharePoint or OneDrive.
 A bank that signs in with a certificate instead of a client secret follows [Sign in with a
 certificate](sign-in-certificates.md).
 
-## What the app does not cover
+## Not covered
 
 - Each connection has one team login, and signing in with each person's own Microsoft account is not available.
 - Ops AI reads files with the team login's access, which can be wider than each reader's. Put only files that the whole team may read in the source.
@@ -89,5 +89,5 @@ certificate](sign-in-certificates.md).
 ## Next
 
 <!-- site: cards -->
-- [Answer questions from your documents](../use-cases/answer-from-documents.md): the knowledge base from start to finish.
-- [Confluence](confluence.md): the same for wiki spaces.
+- [Answer questions from your documents](../use-cases/answer-from-documents.md): The knowledge base from start to finish.
+- [Confluence](confluence.md): The same for wiki spaces.

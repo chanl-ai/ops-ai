@@ -66,10 +66,10 @@ def get_prompt(name, args):
 ```python tab="MCP"
 made = {}
 for name, retire in (("Claims intake", False), ("Day-one checklist", True)):
-    s = priya.raw.agents.agents_create_skill({"name": name, "ownerTeam": "team_ops", "useWhen": "Use for " + name, "instructions": "Do " + name})
+    s = priya.raw.agents.skills_create({"name": name, "ownerTeam": "team_ops", "useWhen": "Use for " + name, "instructions": "Do " + name})
     if retire:
-        priya.raw.agents.agents_request_skill_publish(s["id"], {"note": "page"})
-        priya.raw.agents.agents_deprecate_skill(s["id"], {"reason": "replaced"})
+        priya.raw.agents.skills_request_publish(s["id"], {"note": "page"})
+        priya.raw.agents.skills_deprecate(s["id"], {"reason": "replaced"})
     made[name] = s["id"]
 ```
 

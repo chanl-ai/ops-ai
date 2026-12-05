@@ -46,7 +46,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "files_delete_file": {
+    "files_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
@@ -73,13 +73,13 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "files_file_options": {
+    "files_get": {
         "body": None,
         "headers": [],
         "method": "GET",
-        "path": "/v1/files/options",
-        "pathParams": [],
-        "query": ["search", "cursor", "limit", "ids"],
+        "path": "/v1/files/{file_id}",
+        "pathParams": ["file_id"],
+        "query": [],
         "stream": False,
     },
     "files_get_content": {
@@ -91,15 +91,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["version"],
         "stream": False,
     },
-    "files_get_file": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/files/{file_id}",
-        "pathParams": ["file_id"],
-        "query": [],
-        "stream": False,
-    },
     "files_get_read_request": {
         "body": None,
         "headers": [],
@@ -109,7 +100,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "files_list_files": {
+    "files_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -136,6 +127,15 @@ OPERATIONS: dict[str, Operation] = {
         ],
         "stream": False,
     },
+    "files_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/files/options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
     "files_put_content": {
         "body": None,
         "headers": ["content-type"],
@@ -154,7 +154,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "files_set_file_data": {
+    "files_set_data": {
         "body": "json",
         "headers": [],
         "method": "PUT",
@@ -181,29 +181,29 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "files_write_file": {
+    "files_write": {
         "body": None,
         "headers": ["content-type", "content-length", "Idempotency-Key"],
         "method": "POST",
         "path": "/v1/files",
         "pathParams": [],
-        "query": ["name", "purpose", "uploadedBy"],
+        "query": ["name", "purpose", "uploadedBy", "sensitivity"],
         "stream": False,
     },
-    "health_health": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/health",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "health_health_background": {
+    "health_background": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/health/background",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "health_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/health",
         "pathParams": [],
         "query": [],
         "stream": False,
@@ -217,7 +217,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "settings_get_settings": {
+    "settings_get": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -235,7 +235,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "settings_save_settings": {
+    "settings_save": {
         "body": "json",
         "headers": [],
         "method": "PUT",
@@ -307,7 +307,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "watches_list_watches": {
+    "watches_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -343,15 +343,15 @@ class Operations:
     def __init__(self, transport: Transport) -> None:
         self._t = transport
 
-    def health_health(self) -> Health:
-        "Health"
-        return self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_get(self) -> Health:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def files_list_files(
+    def files_list(
         self,
         *,
         uploaded_by: str | None = None,
@@ -372,10 +372,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> FileList:
-        "List Files"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["files_list_files"],
+            OPERATIONS["files_list"],
             {},
             {
                 "uploadedBy": uploaded_by,
@@ -400,22 +400,23 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def files_write_file(
+    def files_write(
         self,
         *,
         name: str | None = None,
         purpose: str | None = None,
         uploaded_by: str | None = None,
+        sensitivity: str | None = None,
         content_type: str | None = None,
         content_length: str | None = None,
         idempotency_key: str | None = None,
     ) -> CompletedUpload:
-        "Write File"
+        "Write"
         return self._t.call(
             SERVICE,
-            OPERATIONS["files_write_file"],
+            OPERATIONS["files_write"],
             {},
-            {"name": name, "purpose": purpose, "uploadedBy": uploaded_by},
+            {"name": name, "purpose": purpose, "uploadedBy": uploaded_by, "sensitivity": sensitivity},
             {"content-type": content_type, "content-length": content_length, "Idempotency-Key": idempotency_key},
             None,
         )  # type: ignore[no-any-return]
@@ -432,7 +433,7 @@ class Operations:
         "Upload Limits"
         return self._t.call(SERVICE, OPERATIONS["files_upload_limits"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def files_file_options(
+    def files_options(
         self,
         *,
         search: str | None = None,
@@ -440,10 +441,10 @@ class Operations:
         limit: int | None = None,
         ids: list[str] | None = None,
     ) -> OptionsPage:
-        "File Options"
+        "Options"
         return self._t.call(
             SERVICE,
-            OPERATIONS["files_file_options"],
+            OPERATIONS["files_options"],
             {},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
             {},
@@ -466,13 +467,13 @@ class Operations:
             SERVICE, OPERATIONS["files_put_content"], {"file_id": file_id}, {}, {"content-type": content_type}, None
         )  # type: ignore[no-any-return]
 
-    def files_get_file(self, file_id: str) -> FileDetail:
-        "Get File"
-        return self._t.call(SERVICE, OPERATIONS["files_get_file"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def files_get(self, file_id: str) -> FileDetail:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["files_get"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def files_delete_file(self, file_id: str) -> Any:
-        "Delete File"
-        return self._t.call(SERVICE, OPERATIONS["files_delete_file"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def files_delete(self, file_id: str) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["files_delete"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def files_get_content(self, file_id: str, *, version: int | None = None) -> Any:
         "Get Content"
@@ -480,9 +481,9 @@ class Operations:
             SERVICE, OPERATIONS["files_get_content"], {"file_id": file_id}, {"version": version}, {}, None
         )  # type: ignore[no-any-return]
 
-    def files_set_file_data(self, file_id: str, body: FileDataIn) -> FileDetail:
-        "Set File Data"
-        return self._t.call(SERVICE, OPERATIONS["files_set_file_data"], {"file_id": file_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def files_set_data(self, file_id: str, body: FileDataIn) -> FileDetail:
+        "Set Data"
+        return self._t.call(SERVICE, OPERATIONS["files_set_data"], {"file_id": file_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def files_download_url(self, file_id: str, body: DownloadIn) -> DownloadLink:
         "Download Url"
@@ -522,13 +523,13 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def settings_get_settings(self) -> StorageSettingsView:
-        "Get Settings"
-        return self._t.call(SERVICE, OPERATIONS["settings_get_settings"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def settings_get(self) -> StorageSettingsView:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["settings_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def settings_save_settings(self, body: StorageSettingsInput) -> StorageSettingsView:
-        "Save Settings"
-        return self._t.call(SERVICE, OPERATIONS["settings_save_settings"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def settings_save(self, body: StorageSettingsInput) -> StorageSettingsView:
+        "Save"
+        return self._t.call(SERVICE, OPERATIONS["settings_save"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def settings_list_credentials(self) -> list[CredentialView]:
         "List Credentials"
@@ -546,7 +547,7 @@ class Operations:
         "Test Target"
         return self._t.call(SERVICE, OPERATIONS["settings_test_target"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def watches_list_watches(
+    def watches_list(
         self,
         *,
         page: int | None = None,
@@ -556,10 +557,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultWatchView:
-        "List Watches"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["watches_list_watches"],
+            OPERATIONS["watches_list"],
             {},
             {
                 "page": page,
@@ -629,15 +630,15 @@ class AsyncOperations:
     def __init__(self, transport: AsyncTransport) -> None:
         self._t = transport
 
-    async def health_health(self) -> Health:
-        "Health"
-        return await self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_get(self) -> Health:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return await self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return await self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def files_list_files(
+    async def files_list(
         self,
         *,
         uploaded_by: str | None = None,
@@ -658,10 +659,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> FileList:
-        "List Files"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["files_list_files"],
+            OPERATIONS["files_list"],
             {},
             {
                 "uploadedBy": uploaded_by,
@@ -686,22 +687,23 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def files_write_file(
+    async def files_write(
         self,
         *,
         name: str | None = None,
         purpose: str | None = None,
         uploaded_by: str | None = None,
+        sensitivity: str | None = None,
         content_type: str | None = None,
         content_length: str | None = None,
         idempotency_key: str | None = None,
     ) -> CompletedUpload:
-        "Write File"
+        "Write"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["files_write_file"],
+            OPERATIONS["files_write"],
             {},
-            {"name": name, "purpose": purpose, "uploadedBy": uploaded_by},
+            {"name": name, "purpose": purpose, "uploadedBy": uploaded_by, "sensitivity": sensitivity},
             {"content-type": content_type, "content-length": content_length, "Idempotency-Key": idempotency_key},
             None,
         )  # type: ignore[no-any-return]
@@ -718,7 +720,7 @@ class AsyncOperations:
         "Upload Limits"
         return await self._t.call(SERVICE, OPERATIONS["files_upload_limits"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def files_file_options(
+    async def files_options(
         self,
         *,
         search: str | None = None,
@@ -726,10 +728,10 @@ class AsyncOperations:
         limit: int | None = None,
         ids: list[str] | None = None,
     ) -> OptionsPage:
-        "File Options"
+        "Options"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["files_file_options"],
+            OPERATIONS["files_options"],
             {},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
             {},
@@ -752,13 +754,13 @@ class AsyncOperations:
             SERVICE, OPERATIONS["files_put_content"], {"file_id": file_id}, {}, {"content-type": content_type}, None
         )  # type: ignore[no-any-return]
 
-    async def files_get_file(self, file_id: str) -> FileDetail:
-        "Get File"
-        return await self._t.call(SERVICE, OPERATIONS["files_get_file"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def files_get(self, file_id: str) -> FileDetail:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["files_get"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def files_delete_file(self, file_id: str) -> Any:
-        "Delete File"
-        return await self._t.call(SERVICE, OPERATIONS["files_delete_file"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def files_delete(self, file_id: str) -> Any:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["files_delete"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def files_get_content(self, file_id: str, *, version: int | None = None) -> Any:
         "Get Content"
@@ -766,9 +768,9 @@ class AsyncOperations:
             SERVICE, OPERATIONS["files_get_content"], {"file_id": file_id}, {"version": version}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def files_set_file_data(self, file_id: str, body: FileDataIn) -> FileDetail:
-        "Set File Data"
-        return await self._t.call(SERVICE, OPERATIONS["files_set_file_data"], {"file_id": file_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def files_set_data(self, file_id: str, body: FileDataIn) -> FileDetail:
+        "Set Data"
+        return await self._t.call(SERVICE, OPERATIONS["files_set_data"], {"file_id": file_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def files_download_url(self, file_id: str, body: DownloadIn) -> DownloadLink:
         "Download Url"
@@ -808,13 +810,13 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def settings_get_settings(self) -> StorageSettingsView:
-        "Get Settings"
-        return await self._t.call(SERVICE, OPERATIONS["settings_get_settings"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def settings_get(self) -> StorageSettingsView:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["settings_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def settings_save_settings(self, body: StorageSettingsInput) -> StorageSettingsView:
-        "Save Settings"
-        return await self._t.call(SERVICE, OPERATIONS["settings_save_settings"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def settings_save(self, body: StorageSettingsInput) -> StorageSettingsView:
+        "Save"
+        return await self._t.call(SERVICE, OPERATIONS["settings_save"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def settings_list_credentials(self) -> list[CredentialView]:
         "List Credentials"
@@ -832,7 +834,7 @@ class AsyncOperations:
         "Test Target"
         return await self._t.call(SERVICE, OPERATIONS["settings_test_target"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def watches_list_watches(
+    async def watches_list(
         self,
         *,
         page: int | None = None,
@@ -842,10 +844,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultWatchView:
-        "List Watches"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["watches_list_watches"],
+            OPERATIONS["watches_list"],
             {},
             {
                 "page": page,

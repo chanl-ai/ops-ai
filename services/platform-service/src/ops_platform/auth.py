@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Required, TypedDict, cast
 
-from ops_access import ANY_TEAM, BUILTIN_ROLES
+from ops_access import ANY_TEAM, BUILTIN_ROLES, base_role
 from ops_policy import STEP_UP_TTL_S, Ed25519Signer, TokenError, mint, verify
 from ops_service_kit.errors import Forbidden, Unauthorized
 from ops_service_kit.http import Json
@@ -145,7 +145,7 @@ async def access_claims(
         access = {t: r for t, r in access.items() if t in (team, ANY_TEAM)}
     # The stored cells of every role the person holds, so an admin's edit of a role decides in every service, and of
     # every built-in role, so a refusal names who holds a cell in this workspace.
-    held = {r for roles in access.values() for r in roles}
+    held = {base_role(r) for roles in access.values() for r in roles}
     builtin = sorted({r.id for r in BUILTIN_ROLES} - held)
     grids = await store.grids(user.tenant_id, builtin, stored_only=True)
     grids |= await store.grids(user.tenant_id, sorted(held))
@@ -175,19 +175,21 @@ class Auth:
     # The workspace's security team for the token; unset in tests that build Auth by hand.
     workspace: WorkspaceStore | None = None
 
-    async def sign_in(self, email: str, password: str, *, request_id: str) -> Issued:
+    async def sign_in(self, email: str, password: str, *, request_id: str, source: str | None = None) -> Issued:
+        """`source` is the caller's address behind the install's proxies; its wrong passwords are counted beside the
+        email's, so rotating emails from one address locks it too."""
         # Wrong passwords are counted per address before anything says whether it has an account, so an
         # unknown address gets the same 401s and then the same 429 as a known one.
-        await self.passwords.screen_email(email, password)
+        await self.passwords.screen_email(email, password, source=source)
         found = await self.store.users_by_email(email)
         # The same address in two tenants: sign-in names no tenant (I1), so it refuses rather than picking one.
         if len(found) != 1:
             await self.passwords.refuse_unknown(password)
-            await self.passwords.count_email_failure(email)
+            await self.passwords.count_email_failure(email, source=source)
             raise _refused()
         method = await self.passwords.check(found[0], password, request_id=request_id)
         if method is None:
-            await self.passwords.count_email_failure(email)
+            await self.passwords.count_email_failure(email, source=source)
             raise _refused()
         await self.passwords.clear_email_failures(email)
         return await self.start_session(found[0], request_id=request_id, method=method)

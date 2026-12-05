@@ -65,6 +65,8 @@ sequenceDiagram
 | No host | The guest's only directory is the run's own `/app`; its environment is empty | `test_the_host_is_out_of_reach` |
 | Memory | `store.set_limits(memory_size=…)`; past it Python raises `MemoryError`, reported `memory_limit` | `test_memory_past_the_cap_stops_the_run` |
 | Time | Epoch interruption: one ticker thread advances the engine's epoch every 100 ms and each store's deadline is its limit in ticks, so overlapping runs keep their own limits | `test_a_loop_past_its_time_limit_is_stopped`, `test_overlapping_runs_keep_their_own_time_limits` |
+| Disk | `/app` is preopened read-only and the log is the last 8 KB of stderr kept in memory, so a function writes nothing to the runner's disk | `test_a_function_cannot_fill_the_runner_disk` |
+| Waits | `poll_oneoff` is replaced by one that answers `nosys`: the epoch limit stops only running code, so a sleep or select would outlive the run with its thread and memory. `time.sleep` raises `OSError` | `test_a_function_parked_in_a_wait_ends_with_its_run` |
 | Calls | Counted by the host, not the guest: past `limits.calls` each call is refused `call_limit` | `test_calls_past_the_limit_are_refused` |
 | Secrets | `ops.secret(NAME)` is a handle; the value never enters the sandbox | `test_a_secret_leaves_the_sandbox_as_a_handle` |
 | Caps | The deployment's caps hold whatever a request asks for | `services/runner-service/tests/test_app.py::test_the_deployment_caps_hold_over_what_is_asked` |
@@ -76,8 +78,9 @@ A saved tool arrives as source, not a snippet the test builds: `services/runner-
 
 CPython in WASI cannot call host functions without ctypes, so the guest's stdin and stdout are the only channel: two
 fifos in the run's directory. The prelude reads one request line, `ops.call` writes a call line and blocks on the
-answer, and the run ends with one result or error line. `print` goes to stderr, the run's log, so it cannot write on
-the channel. The runner posts each call to tools-service `POST /v1/code-runs/calls` with its own service token and the
+answer, and the run ends with one result or error line. `print` goes to stderr, the run's log. A function can still
+write on the channel (`sys.__stdout__`); a line there is only a result, an error or a call, which buys nothing
+`return` and `ops.call` do not, since the host counts calls and tools-service checks each against the token's bindings. The runner posts each call to tools-service `POST /v1/code-runs/calls` with its own service token and the
 run's `callToken`; tools-service decides it as the original caller's call. A call waits no longer than the run's own
 time limit (`services/runner-service/tests/test_app.py::test_a_tool_that_answers_after_the_limit_fails_the_call_and_the_run_ends_at_it`).
 
@@ -86,10 +89,12 @@ time limit (`services/runner-service/tests/test_app.py::test_a_tool_that_answers
 | Item | State |
 |---|---|
 | Pip packages and C extensions in a guest | not built: standard library only; a curated list is later work |
+| `time.sleep` in a function | refused (`nosys`) until a run is a process the host can stop at its deadline |
 
 ## Gotchas
 
 | Gotcha | Consequence |
 |---|---|
 | A trapped store holds its pipe ends until it is dropped | Every read has a deadline (`select`) and the guest thread drops the store in `finally`; without both, the host hangs after a time-limit trap |
+| `Linker.define_func` takes ownership of its `FuncType` | Build a fresh type per run; a module-level one is freed by the first run and aborts the process on the next |
 | wasmtime's cache config takes no `enabled` key | The cache toml carries only `directory` (`services/runner-service/src/ops_runner/wasm.py:64`); an `enabled` line fails engine start |

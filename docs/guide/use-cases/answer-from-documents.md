@@ -1,19 +1,15 @@
-# Answer questions from your documents
+# Answer from your documents
 
 Status: current.
 
-This guide shows you how to put a manual into a knowledge base and get answers that name the page they came from. It
-takes about ten minutes and you won't need an engineer. The steps run end to end in the console, the CLI and both SDKs.
+If branch staff ask questions whose answers sit in manuals nobody can search quickly (the ATM limit, who opens a night
+deposit bag, which form a payoff needs), this guide shows you how to put a manual into a knowledge base and get answers
+that name the page they came from. It takes about ten minutes and you won't need an engineer. The steps run end to end
+in the console, the CLI and both SDKs.
 
-## The answer is in a manual nobody can search
-
-Branch staff ask the same questions every day. They want to know the ATM limit, who opens a night deposit bag and
-which form a payoff needs. The answers sit in manuals that nobody can search quickly, so each question goes to
+You upload the manual once, and from then on an agent answers from it. Each answer cites the document, the section and
+the version it quoted, so a reviewer can check it against the page. Without a knowledge base, each question goes to
 whoever happens to remember, and two people can give two different answers.
-
-A knowledge base gives everyone one place to look. You upload the manual once, and from then on an agent answers from
-it. Each answer cites the document, the section and the version it quoted, so a reviewer can check it against the
-page.
 
 ## The plan
 
@@ -28,7 +24,7 @@ page.
 | You need | Why |
 |---|---|
 | The Builder role in your team | Builders make knowledge bases |
-| A document with a text layer: Markdown, Word, a text PDF | A scanned PDF with no text cannot be read |
+| A document with a text layer, without a password: Markdown, Word, a text PDF | A locked file or a scan with no readable text cannot be read |
 
 ## Try it in the console
 
@@ -36,12 +32,15 @@ page.
 1. **Make the base.** Open **Knowledge bases**, press **New knowledge base**, give it a name such as Branch procedures, pick
    **Precise**, and press **Create knowledge base**. You land on the base's page.
 2. **Add the manual.** Press **Add data source**, pick **Files** and upload a Markdown, Word or text-PDF manual (to follow the ATM
-   question, use one that states the daily ATM limit). Once it is read, the **Documents** tab shows it as **Indexed**. If a file can't be read, the tab shows the reason instead, such as "no text layer".
+   question, use one that states the daily ATM limit). Once it is read, the **Documents** tab shows it as **Indexed**. If a file can't be read, the tab shows the reason instead, such as that a file is locked with a password or that some pages have no text.
 3. **Write a page.** If a rule isn't written down in any document, press **Add data source**, pick **Typed text** and type the rule in, then press **Add page**. The page is indexed straight away.
-4. **Ask it.** Press **Test** on the base's page and ask "What is the daily ATM withdrawal limit?". You get back the passage of the
-   manual that answers it, along with its section, version and page.
+4. **Ask it.** Press **Test** on the base's page and ask "What is the daily ATM withdrawal limit?". You get back an answer the base writes
+   from the manual, citing the passages by number, and below it the passages with their section, version and page. If no
+   model can write the answer, the passages come back with the reason.
 5. **Give it to an agent.** On an agent's page, add the base under **Knowledge** and publish. When your staff ask the agent
-   in chat, it answers from the base and cites the section each answer came from.
+   in chat, it answers from the base and cites the section each answer came from. To check a citation, press it, then
+   press the button in the popover. The button reads **Open at piece** followed by the piece number, or **Open at p.3**
+   when the citation names only a page. [Open a cited passage](../knowledge.md#open-a-cited-passage) has the details.
 
 ![The test sheet answering from the branch manual, with the passage, its section and its page](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-096-playground-1440.png)
 
@@ -77,20 +76,21 @@ console.log(found.passages[0].text);
 
 Expected: the first passage that comes back quotes the page you wrote, "A night deposit bag is opened by two tellers before 9 am."
 
-## What success looks like
+## Expected result
 
 You'll know it worked when three things are true. The manual shows as **Indexed** on the **Documents** tab. The test
-sheet returns a passage with its section, version and page. And an agent you gave the base to answers the same
-question in chat and cites the same section. When someone asks a question the base has no answer for, the agent
+sheet returns an answer with the passages it cites, each with its section, version and page. And an agent you gave the base to answers the same
+question in chat, cites the same section, and opens the manual at that passage when you press the citation and then the
+button in its popover. If the manual has no title of its own, the citation names it by its file name. When someone asks a question the base has no answer for, the agent
 replies with the base's no-answer message instead of guessing.
 
-## What skipping it costs
+## Without a knowledge base
 
 Without a knowledge base, an agent answers from its instructions or from the model's general knowledge. There is no
 page a reviewer can open to check what it said. So if the agent gets a limit or a form wrong, the answer can reach a
 customer, and you have no source to trace the mistake back to.
 
-## Where documents can come from
+## Document sources
 
 | Source | Keeps itself current | Page |
 |---|---|---|
@@ -101,7 +101,7 @@ customer, and you have no source to trace the mistake back to.
 | Salesforce Knowledge | Yes, daily | [Salesforce](../integrations/salesforce.md) |
 | A website | Yes, from its sitemaps and links | [Website](../integrations/website.md) |
 
-## How answers stay grounded
+## Grounded answers
 
 An agent searches only the knowledge bases you gave it, and every answer it gives carries a citation, so you can
 always see where an answer came from.
@@ -116,12 +116,15 @@ always see where an answer came from.
 
 ## Limits
 
-- A scanned PDF with no text layer is refused, and the reason is shown. Run it through OCR before you upload it.
+- A file locked with a password is refused, and the document says so. Upload a copy saved without a password.
+- When pages of a scan have no text that could be read, the document says how many and asks for a PDF with selectable text or the original document.
+- To take one wrong document out of search without removing its source, open it from **Documents** and press **Delete**
+  ([Delete one document](../knowledge.md#delete-one-document)).
 - If an agent still cites a base you want to retire, Ops AI first names that agent, then asks you to type the base's
   name to confirm.
 
 ## Next
 
 <!-- site: cards -->
-- [Connect an app and use it in an agent](connect-an-app.md): add Salesforce articles as a source.
-- [Start the day from chat](chat-and-human-tasks.md): where staff ask the agent.
+- [Connect an app and use it in an agent](connect-an-app.md): Add Salesforce articles as a source.
+- [Start the day from chat](chat-and-human-tasks.md): Where staff ask the agent.

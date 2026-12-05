@@ -16,7 +16,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, cast, get_args
+from typing import Literal, Protocol, cast, get_args
 from urllib.parse import quote
 
 import httpx
@@ -45,7 +45,7 @@ class Completion:
     input_tokens: int
     output_tokens: int
     # The calls as the model wrote them (OpenAI's `tool_calls`); the reply keeps only the keys OpenAI's format names.
-    tool_calls: list[dict[str, Any]] = field(default_factory=lambda: [])
+    tool_calls: list[Json] = field(default_factory=lambda: [])
     # The provider's own word for how the reply ended (None when it sent none).
     ended: str | None = None
     # The model's words when it declined (OpenAI's `message.refusal`).
@@ -116,6 +116,20 @@ def answered(status: int) -> str:
     return "provider_error" if status >= 500 else "provider_bad_request"
 
 
+def refusal_reason(r: httpx.Response) -> str:
+    """A refusal body's OpenAI-style `error.code`, `error.param` and the first 160 characters of `error.message`, for
+    the log; a body in any other shape gives its first 160 characters."""
+    try:
+        body = r.json()
+    except ValueError:
+        return r.text[:160]
+    error = cast(Json, body).get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return json.dumps(body)[:160]
+    fields = cast(Json, error)
+    return f"code={fields.get('code')} param={fields.get('param')} message={str(fields.get('message') or '')[:160]}"
+
+
 def unreached(e: httpx.HTTPError) -> ProviderError:
     """A request that got no answer: a timeout, or a provider that could not be reached at all."""
     code = "provider_timeout" if isinstance(e, httpx.TimeoutException) else "provider_unreachable"
@@ -132,6 +146,13 @@ class Provider(Protocol):
     def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncIterator[Json]:
         """OpenAI `chat.completion.chunk` objects; `usage` holds the totals once the iterator is exhausted."""
         ...
+
+
+def _text(content: JsonValue) -> str:
+    """A message's text, whether sent as one string or as OpenAI content parts."""
+    if isinstance(content, list):
+        return "\n".join(str(json_object(p).get("text") or "") for p in content)
+    return str(content or "")
 
 
 def _words(messages: JsonList) -> int:
@@ -156,6 +177,9 @@ _VECTOR: TypeAdapter[list[float]] = TypeAdapter(list[float])
 
 
 _CALL = re.compile(r"\bcall (\w+)")
+_ANSWER = re.compile(r"\banswer (?=\{)")
+# The first passage of the knowledge block the agent kernel writes into a user turn (ops_agent_kernel/context.py).
+_PASSAGE = re.compile(r"<knowledge>\n\[(\d+)\]")
 
 
 def _call_arguments(rest: str) -> Json | None:
@@ -172,11 +196,57 @@ def _call_arguments(rest: str) -> Json | None:
     return parsed if isinstance(found, dict) else None
 
 
+# Enum values the scripted model picks first, so a guardrail check finds no blocked topic and a check passes: a walk
+# on a keyless stack is never stopped by its own checks. A use case that needs a refusal says so with `answer {...}`.
+_PASSING = ("none", "allowed", "allow", "pass", "passed")
+
+
+def smallest(schema: JsonValue) -> JsonValue:
+    """The smallest value a JSON Schema accepts that lets a check pass, as the scripted model answers one: required
+    keys only, "none" (or an allowing value) where an enum has one and its first value otherwise, "" for a string, 0
+    for a number, true for a boolean (a judge's `passed`), [] for an array, an object built the same way, and null
+    for anything else."""
+    if not isinstance(schema, dict):
+        return None
+    if isinstance(enum := schema.get("enum"), list) and enum:
+        return next((v for v in _PASSING if v in enum), enum[0])
+    kind = schema.get("type")
+    if isinstance(kind, list):
+        kind = next((k for k in kind if k != "null"), None)
+    if kind == "object" or (kind is None and "properties" in schema):
+        props = schema.get("properties")
+        props = props if isinstance(props, dict) else {}
+        required = schema.get("required")
+        return {str(k): smallest(props.get(str(k))) for k in (required if isinstance(required, list) else [])}
+    empty: dict[str, JsonValue] = {"string": "", "number": 0, "integer": 0, "boolean": True, "array": []}
+    return empty.get(str(kind))
+
+
+def _forced(body: Json, functions: list[Json]) -> Json | None:
+    """The function a request forces the model to call: the one `tool_choice` names, or the first offered when it is
+    `required`."""
+    choice = body.get("tool_choice")
+    if isinstance(choice, dict) and isinstance(fn := choice.get("function"), dict):
+        return next((f for f in functions if f.get("name") == fn.get("name")), None)
+    return functions[0] if choice == "required" and functions else None
+
+
+def _schema_of(body: Json) -> JsonValue:
+    fmt = body.get("response_format")
+    if isinstance(fmt, dict) and fmt.get("type") == "json_schema" and isinstance(js := fmt.get("json_schema"), dict):
+        return js.get("schema")
+    return None
+
+
 class ScriptedProvider:
     """Replies with a fixed sentence; token counts are word counts, so tests can predict cost. When the request offers
     tools and the last message is a user turn saying `call <tool>`, it calls that tool instead: with the JSON object
     written right after the name (`call github_list_issues {"owner": "acme"}`), else with no arguments. A `{` or `[`
-    after the name that is not one JSON object is answered as text naming the problem, not called with nothing."""
+    after the name that is not one JSON object is answered as text naming the problem, not called with nothing.
+    A request with a `response_format` whose last user turn says `answer {...}` gets that JSON object back as its text,
+    so a use case can script a typed answer. Without that line, a `json_schema` response format gets the smallest
+    object the schema accepts, and a `tool_choice` that forces a function gets a call to it with the smallest
+    arguments its parameters accept, so a workflow's AI steps run on a stack with no provider key."""
 
     def _answer(self, model_id: str, body: Json) -> Completion:
         messages = json_list(body.get("messages"))
@@ -187,6 +257,11 @@ class ScriptedProvider:
         last = json_object(messages[-1]) if messages else {}
         said = str(last.get("content") or "")
         wanted = _CALL.search(said) if last.get("role") == "user" else None
+        content = _text(last.get("content"))
+        asked = _ANSWER.search(content) if last.get("role") == "user" and body.get("response_format") else None
+        if asked and (answer := _call_arguments(content[asked.end() :])):
+            text = json.dumps(answer)
+            return Completion(text, prompt_tokens, len(text.split()))
         if wanted and wanted.group(1) in offered:
             arguments = _call_arguments(said[wanted.end() :])
             if arguments is None:
@@ -198,7 +273,25 @@ class ScriptedProvider:
                 "function": {"name": wanted.group(1), "arguments": json.dumps(arguments)},
             }
             return Completion(None, prompt_tokens, 1, [call])
+        if (forced := _forced(body, functions)) is not None:
+            # A use case's `answer {...}` line is the call's arguments, as it is the text of a schema answer.
+            told = _ANSWER.search(content) if last.get("role") == "user" else None
+            given = _call_arguments(content[told.end() :]) if told else None
+            arguments = given if given else smallest(forced.get("parameters"))
+            call = {
+                "id": "call_scripted_1",
+                "type": "function",
+                "function": {"name": str(forced.get("name")), "arguments": json.dumps(arguments)},
+            }
+            return Completion(None, prompt_tokens, 1, [call])
+        if (schema := _schema_of(body)) is not None:
+            text = json.dumps(smallest(schema))
+            return Completion(text, prompt_tokens, len(text.split()))
         text = f"scripted reply from {model_id}"
+        # A turn given passages cites the first, as a model told to cite does; uncited, the agent's end-clean check
+        # spends one more call correcting it, and a use case counting calls against a budget reads one too many.
+        if cited := _PASSAGE.search(_text(last.get("content"))):
+            text = f"{text} [{cited.group(1)}]"
         return Completion(text, prompt_tokens, len(text.split()))
 
     async def complete(self, model_id: str, body: Json) -> Completion:
@@ -215,7 +308,7 @@ class ScriptedProvider:
             yield chunk
 
 
-def completion_chunks(done: Completion) -> Iterator[dict[str, Any]]:
+def completion_chunks(done: Completion) -> Iterator[Json]:
     """A finished completion as OpenAI `chat.completion.chunk` objects: a role delta, the text word by word or each
     tool call whole, the finish reason, then the usage-only chunk `stream_options.include_usage` asks for."""
     yield _chunk(ChunkDelta(role="assistant", content=""))
@@ -294,13 +387,16 @@ class OpenAICompatibleProvider:
     def _embeddings_url(self, model_id: str) -> str:
         return f"{self.base_url}/embeddings"
 
-    def _answered(self, r: httpx.Response) -> None:
-        """Raises when the answer is refused. Never quotes the body: a provider's 401 can echo part of the key."""
+    async def _answered(self, r: httpx.Response) -> None:
+        """Raises when the answer is refused. A 401 or 403 body is never read, since it can echo part of the key; any
+        other refusal's error code, parameter and the start of its message go on the service's log line."""
         if r.status_code >= 400:
             code = answered(r.status_code)
-            raise ProviderError(
-                code, why=f"provider answered {r.status_code}", retry_after=r.headers.get("retry-after")
-            )
+            why = f"provider answered {r.status_code}"
+            if code != "provider_auth_failed":
+                await r.aread()
+                why = f"{why}: {refusal_reason(r)}"
+            raise ProviderError(code, why=why, retry_after=r.headers.get("retry-after"))
 
     def _keep(self, chunk: Json) -> Json | None:
         """The chunk as callers get it, or None to drop it."""
@@ -313,7 +409,7 @@ class OpenAICompatibleProvider:
         except httpx.HTTPError as e:
             # An unreachable endpoint is the provider's failure (502), not this service's (500).
             raise unreached(e) from e
-        self._answered(r)
+        await self._answered(r)
         try:
             return _completion(r.json())
         except ValueError as e:
@@ -328,7 +424,7 @@ class OpenAICompatibleProvider:
             r = await self.client.post(url, content=payload, headers=self._signed("POST", url, payload))
         except httpx.HTTPError as e:
             raise unreached(e) from e
-        self._answered(r)
+        await self._answered(r)
         try:
             data = an_object(r.json(), "answer")
             listed = data.get("data")
@@ -352,7 +448,7 @@ class OpenAICompatibleProvider:
         try:
             headers = self._signed("POST", url, payload)
             async with self.client.stream("POST", url, content=payload, headers=headers) as r:
-                self._answered(r)
+                await self._answered(r)
                 async for line in r.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -428,9 +524,9 @@ class AzureOpenAIProvider(OpenAICompatibleProvider):
         deployment = quote(model_id, safe="")
         return f"{self.base_url}/openai/deployments/{deployment}/embeddings?api-version={self.api_version}"
 
-    def _answered(self, r: httpx.Response) -> None:
+    async def _answered(self, r: httpx.Response) -> None:
         self.observed_region = r.headers.get("x-ms-region") or self.observed_region
-        super()._answered(r)
+        await super()._answered(r)
 
     @property
     def region_mismatch(self) -> str | None:

@@ -101,7 +101,7 @@ def _checked(content: Json) -> Json:
     return content
 
 
-@router.get("", response_model=Envelope[ListResult[CaseTypeView]])
+@router.get("", name="list_types", tags=["cases"], response_model=Envelope[ListResult[CaseTypeView]])
 async def list_case_types(rt: Rt, me: Reader, _: Tx, q: ListQuery) -> JSONResponse:
     """Every case type of the team on the shared list contract: the seeded ones first, then the team's own, each by
     name, then by id; `search` matches the name and description and `ids` names types."""
@@ -109,7 +109,7 @@ async def list_case_types(rt: Rt, me: Reader, _: Tx, q: ListQuery) -> JSONRespon
     return ok({**listed, "data": [view(r) for r in shown]})
 
 
-@router.get("/{type_id}", response_model=Envelope[CaseTypeDetail])
+@router.get("/{type_id}", name="get_type", tags=["cases"], response_model=Envelope[CaseTypeDetail])
 async def get_case_type(rt: Rt, me: Reader, _: Tx, type_id: str) -> JSONResponse:
     """A case type with each of its versions, newest first."""
     return ok(detail(await (await case_type_store(rt, store_team(me))).get(type_id)))
@@ -134,7 +134,7 @@ async def create_type(rt: Runtime, me: Principal, body: TypeIn) -> None:
     await store.create(body.id, content, team_id=team, by=by_of(me), copied_from=copied)
 
 
-@router.post("", response_model=Envelope[CaseTypeDetail], status_code=201)
+@router.post("", name="create_type", tags=["cases"], response_model=Envelope[CaseTypeDetail], status_code=201)
 async def create_case_type(rt: Rt, me: Me, _: Tx, body: TypeIn) -> JSONResponse:
     """A team's case type as draft v1: from nothing, or a copy of another type's published version with edits."""
     await create_type(rt, me, body)
@@ -148,14 +148,14 @@ async def save_type(rt: Runtime, me: Principal, type_id: str, body: Definition) 
     await store.save_draft(type_id, _checked(body.model_dump(mode="json", exclude_none=True)), by=by_of(me))
 
 
-@router.put("/{type_id}/draft", response_model=Envelope[CaseTypeDetail])
+@router.put("/{type_id}/draft", name="save_type", tags=["cases"], response_model=Envelope[CaseTypeDetail])
 async def save_case_type(rt: Rt, me: Me, _: Tx, type_id: str, body: Definition) -> JSONResponse:
     """Saves the draft: edits it in place, or opens the next version over a published one."""
     await save_type(rt, me, type_id, body)
     return ok(detail(await (await case_type_store(rt, store_team(me))).get(type_id)))
 
 
-@router.post("/{type_id}/publish", response_model=Envelope[CaseTypeDetail])
+@router.post("/{type_id}/publish", name="publish_type", tags=["cases"], response_model=Envelope[CaseTypeDetail])
 async def publish_case_type(rt: Rt, me: Me, _: Tx, type_id: str, body: PublishIn) -> JSONResponse:
     """Publishes the newest draft. Cases already open keep the version they were opened with."""
     store = await case_type_store(rt, store_team(me))

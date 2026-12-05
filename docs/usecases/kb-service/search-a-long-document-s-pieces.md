@@ -29,6 +29,7 @@ table below, and "Proved by" is the one step whose check shows the story works. 
 | S1 | Maya opens a document's pieces and they arrive a page at a time, in reading order | api | 1 | 1 |
 | S2 | Maya searches the pieces and the server answers only the matching ones, paged | api | 2 | 2 |
 | S3 | A document id the team cannot see has no pieces | api | 3 | 3 |
+| S4 | A search result names the piece's place as the pieces tab shows it, so a citation opens at that paragraph | api | 4 | 4 |
 
 ## Preconditions
 
@@ -49,6 +50,7 @@ stays in the table as **Open**, and a card is filed for it; the script never rea
 | 1 | Read `GET /v1/items/{id}/chunks` with no search | Every piece, in reading order, with `pagination.total` |
 | 2 | Read it with `search=escrow`, one piece a page, then page 2 | Only the two escrow pieces, `hasNext` on the first page |
 | 3 | Read the pieces of an id the team does not hold | 404 |
+| 4 | Search the base for `hardship plans` with `POST /v1/knowledge-bases/search` | The top passage's `location` and `chunkIndex` equal that piece's `location` and `index` in step 1 |
 
 ## Acceptance layers
 

@@ -3,33 +3,31 @@
 Status: current. Checked against the release's models service and agents service.
 
 This page shows you how to point every agent at your own model endpoint, and how to cap what each agent may spend and
-which data it may receive.
+which data it may receive. If each agent has its own provider key, you cannot easily tell what one chat cost, which agent used up the budget, or whether a confidential document went to a model that was never cleared for it, and rotating a leaked key means finding every agent that held it.
 
-## Why one provider key per agent is hard to manage
+## AI gateway
 
-If your team gives each agent its own provider key, you cannot easily tell what one chat cost, which agent used up the
-budget, or whether a confidential document went to a model that was never cleared for it. Teams also want different
-models for different work. A lending team may want a private model for borrower files, while a marketing team is happy
-with a cheaper public one. And when a key leaks, rotating it means finding every agent that held it.
+Teams want different models for different work. A lending team may want a private model for borrower files, while a marketing team is happy with a cheaper public one.
 
-Ops AI avoids this by sending every model call through one internal service, the AI gateway (models-service). That
+Ops AI sends every model call through one internal service, the AI gateway (models-service). That
 covers an agent's turn, a workflow's AI step and a document read alike. For each call, the gateway knows which key is
 calling, what that key may still spend, which model a name points at, and how sensitive the data is that the model may
 receive. Each service holds a model key, and no service holds your provider's credential.
 
-## How to set it up
+## Set it up
 
 <!-- site: steps -->
 1. **Connect your endpoint.** Your operator binds an alias such as `default` to a model on any OpenAI-compatible
-   endpoint, and records its price and the highest data level it may receive.
-2. **Save the provider's key once.** Your account admin saves it under **Settings › Model providers**. No team can see
+   endpoint, and the highest data level it may receive. It can also record a price; left out, the model catalogue's
+   price is used.
+2. **Save the provider's key once.** Your account admin saves it under **Settings › Workspace › Models › Connections**. No team can see
    it after that.
 3. **Issue a capped key per caller.** Agents, documents and each workflow get their own model key, each with its own
    budget and rate limit.
 4. **Read the call log.** Every call records its tokens, cost, latency and outcome. The log never stores the prompt or
    the answer text.
 
-## Trying it before you have a provider
+## Try without a provider
 
 You can try the platform without a provider or a key, because the release package includes a
 [test model](#the-test-model) that answers from fixed rules. When you are ready for a real endpoint, your operator binds
@@ -66,9 +64,17 @@ An account admin connects a provider and makes the aliases again on Settings ›
 Each alias has versions, and the newest current version is the one that serves calls. A version records:
 
 - the provider connection and the provider's model
-- its price per million input and output tokens
+- its price per million input and output tokens, which the cost log and the budgets use
 - the highest data sensitivity it is cleared for
 - whether it may receive images and files
+
+You set both prices or neither. With neither, the version takes the model catalogue's price. A model the catalogue
+does not list needs both prices, and a price of zero is accepted only for a model the catalogue lists as free. Anything
+else is refused with `price_required`, or with `price_incomplete` when only one price is given.
+
+A connection of the OpenAI-compatible type whose address is a provider the catalogue holds, such as api.openai.com,
+uses that provider's catalogue. Its models are listed and priced, and each is offered the settings it accepts, such as
+the output limit that GPT-5 and o-series models take.
 
 To move an alias to another model, you add a new version. No agent needs to change, because agents refer to the alias
 rather than the model.
@@ -78,7 +84,7 @@ rather than the model.
 | OpenAI-compatible endpoints: any provider or private gateway that serves the OpenAI chat completions API, streamed or not, with tool calls | Built |
 | Chat and embedding aliases, versioned, with prices and clearance | Built |
 | Embeddings through the same keys, budgets and clearance as chat (`POST /v1/models/embeddings`) | Built |
-| One embedding model per environment (`OPS_EMBEDDING_ALIAS`, `OPS_EMBEDDING_WIDTH`, at most 1,998 wide) | Built |
+| One embedding model per environment (`OPS_EMBEDDING_ALIAS`, `OPS_EMBEDDING_WIDTH`, at most 1,998 wide), created at start-up when missing (`OPS_PROVIDER_EMBEDDING_MODEL_ID`; OpenAI's `text-embedding-3-small` by default) | Built |
 | Binding an alias at install with the connect-model command | Built |
 | OpenAI, Anthropic, Google Gemini, Azure OpenAI and Amazon Bedrock as provider types, each with its own fields | Built: the console's Connect a provider lists them from the registry |
 | Failover between providers | Planned |

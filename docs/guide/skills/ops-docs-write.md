@@ -1,4 +1,6 @@
-# ops-docs-write: write a user page for the docs site
+# ops-docs-write
+
+Write a user page for the docs site.
 
 Status: current. Proven by `make skills-proof`.
 
@@ -49,7 +51,7 @@ Page kinds and their example:
 A link to a source file is allowed only on a Contributing page, or as a single "See the code" link at the end of a
 Reference page.
 
-## Example: before and after
+## Before and after example
 
 Before (a source-code explanation):
 

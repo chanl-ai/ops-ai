@@ -1,4 +1,4 @@
-# Ops AI architecture and installation guide
+# Architecture and install
 
 Status: current.
 
@@ -7,9 +7,7 @@ docs/deploy/client-install-guide.html, and the install and operate sections into
 docs/deploy/package-install.md, written by hand because the package holds no install.sh.
 Edit here, then run node scripts/docs/build_guide.mjs. -->
 
-Running Ops AI on your own infrastructure raises questions from several people. The architect asks what runs where. The
-DBA asks what touches the database. The security reviewer asks how access is kept apart, and the operator asks how to
-install, upgrade and back it up. This guide answers each of them in one place. It is written for the architects, DBAs,
+If you run Ops AI on your own infrastructure, this guide answers the questions your architect, DBA, security reviewer and operator ask: what runs where, what touches the database, how access is kept apart, and how to install, upgrade and back it up. It is written for the architects, DBAs,
 security reviewers and operators of a team that runs Ops AI itself. It says what each part does, how work moves through
 them, where data is kept and how it is kept apart, how the platform is secured, how to deploy and run it, and which
 parts are built today and which are still to come.

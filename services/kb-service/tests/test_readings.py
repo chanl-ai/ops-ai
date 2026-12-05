@@ -1,11 +1,14 @@
 """File sources indexed from documents-service's readings, by failure mode: a scanned PDF still indexing empty; a scan
 holding up the sync, or its item never indexed once the reading ends (the event lost or never sent); documents-service
 down failing the sync; a full re-index reading the file's bytes again; an event from another team settling this
-team's items; and a filled form's typed values staying unsearchable. Readings are made by the one reader in this
-process (readings_fake.LocalReadings), so each test splits the reading a real documents-service gives."""
+team's items; a reading that failed in the background asked for again (documents-service then reads it afresh, and the
+two services loop) instead of failing its item with the reason; and a filled form's typed values staying unsearchable.
+Readings are made by the one reader in this process (readings_fake.LocalReadings), so each test splits the reading a
+real documents-service gives."""
 
 from __future__ import annotations
 
+import inspect
 import io
 import shutil
 from typing import Any
@@ -21,17 +24,20 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
+from ops_kb.readings import DocumentsReadings
 from ops_kb.schedule import finish_readings
 from ops_kb.search import HybridRetriever
-from ops_kb.service import KnowledgeService
+from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import ItemRow
+from ops_store import isolation
 
 from .conftest import kb_client
 from .pdfs import RATES, scanned_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_retrieval import ask
-from .test_sync import file_source, upload
+from .test_sync import file_source, shown_reason, upload
 
 requires_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract binary not on PATH")
 
@@ -127,6 +133,65 @@ async def test_an_item_whose_event_never_came_is_indexed_by_the_schedule(
     assert item["status"] == "indexed", item
 
 
+OCR_MISSING = ("ocr_unavailable", "OCR not installed: OCR needs the tesseract binary on PATH")
+
+
+async def waiting_scan(client: httpx.AsyncClient, readings: LocalReadings) -> tuple[dict[str, Any], str]:
+    """A file source whose one file is still reading after its sync, then failed by documents-service's queue."""
+    src, _ = await base_with(client, ("scan.pdf", RATES))
+    fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
+    readings.pending[fid] = 1
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    readings.fail_in_background(fid, *OCR_MISSING)
+    return src, fid
+
+
+def failed_for_want_of_ocr(item: dict[str, Any]) -> bool:
+    error = str(item.get("error") or "")
+    return item["status"] == "failed" and shown_reason(error, str(item.get("path") or "scan.pdf"))
+
+
+async def test_a_failed_reading_event_fails_its_item_with_the_reason_and_asks_nothing_again(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, fid = await waiting_scan(client, readings)
+        asked = len(readings.asks)
+        event = {
+            "name": "reading.failed",
+            "key": f"reading.failed:{fid}",
+            "teamId": DEV_TEAM,
+            "payload": {"fileId": fid},
+        }
+        done = await client.post("/v1/events", json=event, headers=documents(tenant))
+        again = await client.post("/v1/events", json=event, headers=documents(tenant))
+        item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+        viewed = data(await client.get(f"/v1/items/{item['id']}"))
+    assert done.json()["data"]["items"] == 1 and again.json()["data"]["items"] == 0, (done.text, again.text)
+    assert failed_for_want_of_ocr(item) and viewed["reading"] is None, (item, viewed.get("reading"))
+    assert len(readings.asks) == asked, "settling or viewing a failed item must not ask for its reading again"
+
+
+async def test_the_schedule_fails_an_item_whose_reading_failed_once_and_asks_nothing_again(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, _ = await waiting_scan(client, readings)
+    asked = len(readings.asks)
+    service = KnowledgeService(
+        KnowledgeStore(engine), intake, HybridRetriever(engine), StaticAgents(), readings=readings
+    )
+    passes = [await finish_readings(service), await finish_readings(service)]
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+    assert passes == [1, 0] and failed_for_want_of_ocr(item), (passes, item)
+    assert len(readings.asks) == asked, "the schedule must read a failed reading as it is, not ask for it again"
+
+
 async def test_a_full_reindex_splits_the_stored_reading_without_reading_the_file(
     engine: AsyncEngine, tenant: str, tmp_path: Any
 ) -> None:
@@ -153,3 +218,64 @@ async def test_a_filled_forms_typed_value_is_searchable(client: httpx.AsyncClien
     data(await client.post(f"/v1/sources/{src['id']}/sync"))
     answer = await ask(client, kb["id"], "policy_number PL-90385217")
     assert answer["citations"] and "PL-90385217" in answer["citations"][0]["snippet"], answer
+
+
+async def test_a_reading_two_workers_settle_at_once_is_indexed_once(
+    engine: AsyncEngine, tenant: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, _ = await base_with(client, ("rates.pdf", RATES))
+        fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
+        readings.pending[fid] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    store = KnowledgeStore(engine)
+    service = KnowledgeService(store, intake, HybridRetriever(engine), StaticAgents(), readings=readings)
+    listed: list[ItemRow] = []
+    real = store.reading_items
+
+    async def as_first_listed(tenant_id: str, *, file_id: str | None = None, **kept: Any) -> list[ItemRow]:
+        # The second worker listed the item while it still waited, before the first one settled it.
+        if not listed:
+            listed.extend(await real(tenant_id, file_id=file_id, **kept))
+        return list(listed)
+
+    monkeypatch.setattr(store, "reading_items", as_first_listed)
+    who = Who(tenant, "knowledge schedule", DEV_TEAM)
+    with isolation.scope(tenant, DEV_TEAM):
+        settled = [await service.finish_reading(who, fid), await service.finish_reading(who, fid)]
+        item = (await store.items(tenant, source_ids=[src["id"]]))[0]
+    assert settled == [1, 0] and (item.status, item.version) == ("indexed", 1), (settled, item.status, item.version)
+
+
+async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, _ = await base_with(client, ("rates.pdf", RATES))
+        fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
+        readings.pending[fid] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        readings.fail_in_background(fid, "file_unavailable", "/srv/blobs/team_ops/q3-loan-notes.pdf: no such file")
+        event = {
+            "name": "reading.failed",
+            "key": f"reading.failed:{fid}",
+            "teamId": DEV_TEAM,
+            "payload": {"fileId": fid},
+        }
+        await client.post("/v1/events", json=event, headers=documents(tenant))
+        item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+        viewed = data(await client.get(f"/v1/items/{item['id']}"))
+    shown = f"{item.get('error')} {viewed}"
+    assert item["status"] == "failed" and "could not be fetched from storage" in str(item.get("error")), item
+    assert "/srv/blobs" not in shown and "q3-loan-notes" not in shown, shown
+
+
+@pytest.mark.parametrize("method", ["reading", "reading_now"])
+def test_the_fake_readings_take_the_arguments_the_real_client_takes(method: str) -> None:
+    """The service passes the same arguments to either; a fake that took fewer would hide a TypeError in production."""
+    real = inspect.signature(getattr(DocumentsReadings, method)).parameters
+    assert list(inspect.signature(getattr(LocalReadings, method)).parameters) == list(real)

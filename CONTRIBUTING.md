@@ -21,6 +21,8 @@ prompts of the same names, with the rules in `.github/copilot-instructions.md`. 
 `docs/guide/skills/`; change the page, run `python3 scripts/agent_skills.py`, and `make skills-proof` runs every
 skill's commands in a fresh devcontainer.
 
+Config files kept in a secrets manager (staging app names, role accounts) can be pulled with `make env-pull SECRETS_PROJECT=<project> [CONFIG=stg|dev]`; it is optional, and copying each `.example` template by hand works the same.
+
 Claude Code also has agents for the stages of a change, in `.claude/agents/`, one narrow job each; see "Agents and
 their scripts" below.
 

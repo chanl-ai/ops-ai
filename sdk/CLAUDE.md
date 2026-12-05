@@ -35,7 +35,7 @@ Run from the repo root.
 | TypeScript build and tests (rewrites the TypeScript `dist` folder, which the console type-checks against) | `pnpm --filter @chanl-ai/ops-ai test` |
 | All three, as `make verify` runs them | `make sdk-verify` (`SDK_REF=HEAD` reads the documents as committed) |
 | The packages installed in an empty folder, then the examples on the live stack | `make sdk-check` (`SDK_LIVE=0` skips the stack part) |
-| One call as a seeded person on the stack | `make sdk-call CALL='ops.raw.platform.me_me()' AS=builder` ([Calling the API as a person](../CLAUDE.md#calling-the-api-as-a-person)) |
+| One call as a seeded person on the stack | `make sdk-call CALL='ops.raw.platform.me_get()' AS=builder` ([Calling the API as a person](../CLAUDE.md#calling-the-api-as-a-person)) |
 | The command line from this checkout | `uv run opsai --help` |
 
 `sdk/python` is a member of the root uv workspace, so `uv run opsai --help` from the root runs the command line on
@@ -46,6 +46,7 @@ what the package itself declares, as an outside developer's install would.
 
 - `make openapi` or `make sdk` in a fresh worktree fails with pnpm exit 254 and deletes the generated files => run `pnpm install --frozen-lockfile` at the root, then rerun; the generated layer comes back as committed.
 - The console's pre-commit `pnpm verify` reports `Property 'body' does not exist on type '{}'` after a merge => the workspace links are stale; run `pnpm install --frozen-lockfile` and commit again.
+- A CLI use case step reads `.invites` after `opsai people invite` and fails => without `--send` the command prints `wouldSend` and creates nothing; add `--send`, and read `token` (the console builds the link).
 
 ## Rules
 

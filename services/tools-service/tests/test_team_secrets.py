@@ -38,19 +38,20 @@ def _secret(name: str, team: str | None = None) -> dict[str, Any]:
     return {"name": name, "value": "k1", **({"teamId": team} if team else {})}
 
 
-async def test_a_team_admin_adds_rotates_and_removes_their_own_teams_secret_and_a_builder_reads_it(
+async def test_a_builder_adds_rotates_and_removes_their_own_teams_secret_and_a_viewer_only_reads_it(
     tools: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
     tenant: str,
 ) -> None:
     c, _ = tools
-    me = builder(tenant, "team_platform", role="admin")
-    refused = await c.post("/v1/secrets", json=_secret("PLATFORM_KEY"), headers=builder(tenant, "team_platform"))
+    me = builder(tenant, "team_platform")
+    viewer = builder(tenant, "team_platform", role="viewer")
+    refused = await c.post("/v1/secrets", json=_secret("PLATFORM_KEY"), headers=viewer)
     assert refused.status_code == 403, refused.text
     made = await c.post("/v1/secrets", json=_secret("PLATFORM_KEY"), headers=me)
     assert made.status_code == 201 and made.json()["data"]["teamId"] == "team_platform", made.text
     rotated = await c.post("/v1/secrets/PLATFORM_KEY/rotate", json={"value": "k2"}, headers=me)
     assert rotated.status_code == 200 and rotated.json()["data"]["version"] == 2, rotated.text
-    listed = await c.get("/v1/secrets", headers=builder(tenant, "team_platform"))
+    listed = await c.get("/v1/secrets", headers=viewer)
     assert listed.status_code == 200 and "PLATFORM_KEY" in listed.text, listed.text
     assert (await c.delete("/v1/secrets/PLATFORM_KEY", headers=me)).status_code == 204
 

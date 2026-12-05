@@ -70,6 +70,8 @@ async def test_an_attached_files_text_is_read_and_its_page_is_cited(
     assert cited[0]["title"] == "fees.pdf" and cited[0]["page"] == 3, cited
     # The citation names the file, so the console opens it in Files rather than as a knowledge item.
     assert cited[0]["fileId"] == file["fileId"], cited
+    # A file has no knowledge piece, so the citation names none rather than a piece 0.
+    assert cited[0].get("pieceNumber") is None, cited
     assert "replacement debit card" in cited[0]["snippet"].lower()
     reply = events[-1]["message"]
     first = reply["citations"][0]

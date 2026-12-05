@@ -7,9 +7,9 @@ import { toast } from 'sonner';
 import { type HeldTool, ShowSteps } from '@/components/agents/test-why';
 import { ConnectorsPicker } from '@/components/chat/connectors-picker';
 import { Composer } from '@/components/chat/composer';
-import { ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
+import { runningLine, ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
 import { useThreadActions } from '@/components/chat/use-thread-actions';
-import { DocumentPanel } from '@/components/knowledge/document-panel';
+import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-panel';
 import { EmptyState } from '@/components/shared/empty-state';
 import { QueryError } from '@/components/shared/query-states';
 import { RetrievalTraceView } from '@/components/knowledge/retrieval-trace';
@@ -49,8 +49,7 @@ export function AgentTestPanel({
   const chat = useSendMessage();
   const create = useCreateThread();
   const actions = useThreadActions(threadId, thread);
-  const [docId, setDocId] = React.useState<string | null>(null);
-  const [docPage, setDocPage] = React.useState<number | undefined>();
+  const doc = useOpenDocument();
   const [trace, setTrace] = React.useState<RetrievalTrace | null>(null);
 
   const t = thread.data && thread.data.id === threadId ? thread.data : undefined;
@@ -142,7 +141,7 @@ export function AgentTestPanel({
           severalAgents={false}
           onSend={(input, cutFrom) => chat.send(threadId, input, cutFrom)}
           onDismissFailed={() => chat.dismiss(threadId)}
-          onOpenDocument={(id, page) => (setDocId(id), setDocPage(page))}
+          onOpenDocument={doc.open}
           onOpenTrace={setTrace}
           onCopy={actions.copy}
           onFeedback={actions.onFeedback}
@@ -155,6 +154,8 @@ export function AgentTestPanel({
           draftKey={threadId ?? `test-${agentId}`}
           placeholder={`Message ${agentName}… Type / for a skill.`}
           streaming={streaming || create.isPending}
+          stopping={live?.stopping}
+          runningLine={runningLine(live)}
           onStop={() => threadId && chat.stop(threadId)}
           onSend={(text, files, skill) => void send({ content: text, attachments: files.length ? files : undefined, skill })}
           skillsFor={{ id: agentId, name: agentName }}
@@ -163,7 +164,7 @@ export function AgentTestPanel({
         />
       </div>
 
-      <DocumentPanel itemId={docId} page={docPage} onClose={() => setDocId(null)} onOpenItem={(id) => (setDocId(id), setDocPage(undefined))} />
+      <DocumentPanel {...doc.panel} />
       <DetailSheet open={!!trace} onOpenChange={(o) => !o && setTrace(null)} title="How this answer was found" description={trace ? `“${trace.question}”` : undefined} widthClass="sm:max-w-3xl" testId="test-trace-sheet">
         {trace && <RetrievalTraceView trace={trace} />}
       </DetailSheet>

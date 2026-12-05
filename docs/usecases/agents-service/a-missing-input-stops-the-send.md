@@ -64,9 +64,9 @@ def get_prompt(name, args):
 ### 1. The team's Salesforce skill has three parts
 
 ```python tab="MCP"
-rows = priya.raw.agents.agents_list_skills()
+rows = priya.raw.agents.skills_list()
 made = next(s for s in (rows["data"] if isinstance(rows, dict) else rows) if s["name"] == "Salesforce")
-parts = [p["slug"] for p in (priya.raw.agents.agents_get_skill(made["id"]).get("parts") or [])]
+parts = [p["slug"] for p in (priya.raw.agents.skills_get(made["id"]).get("parts") or [])]
 assert parts == ["prepare-meeting", "client-brief", "update-opportunity"], parts
 ```
 

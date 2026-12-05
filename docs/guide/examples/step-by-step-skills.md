@@ -2,13 +2,11 @@
 
 Status: current.
 
-Some procedures must happen in order, every time. An agent looks up the charge, confirms the amount with the person,
-and only then refunds. If you write that order as free text in a skill, the agent reads it as guidance and may skip a
-step. If you write it as a workflow, the order holds, but the conversation with the person is lost.
-
-A step-by-step skill keeps both. The agent works on one step at a time in the chat, a check decides whether the step
-is done before the next one starts, and the skill ends with a named exit that a reviewer can read afterwards. Without
-it, a team that needs a fixed order has to choose between an agent that may skip a step and a workflow with no chat.
+If a procedure must happen in order, such as looking up a charge, confirming the amount with the person and only then
+refunding, a step-by-step skill holds the order and keeps the conversation. Free text in a skill is guidance the agent
+may skip, and a workflow holds the order but loses the chat. In a step-by-step skill the agent works on one step at a
+time in the chat, a check decides whether the step is done before the next one starts, and the skill ends with a named
+exit that a reviewer can read afterwards.
 
 ## The plan
 
@@ -18,7 +16,7 @@ it, a team that needs a fixed order has to choose between an agent that may skip
 3. **Give the skill to an agent** and follow the steps in a chat.
 4. **Read the record** of which step ran, which check passed and which exit ended the skill.
 
-## Which to use
+## Choose a skill type
 
 <!-- site: decision caption="Choosing between a skill with instructions only, a step-by-step skill and a workflow" -->
 - **Is a person in the conversation?**
@@ -125,7 +123,7 @@ saves a new draft of the skill the file names by id, slug or name. The stored st
 A skill can also be written as plain text, without the file fields. [Write the skill as text](#write-the-skill-as-text)
 at the end of this page lists what each kind of line becomes.
 
-## Give the skill to an agent and follow the steps
+## Run a skill in chat
 
 The agent needs the skill, the tools its steps use and the skill its second step runs, and granting each one by hand
 invites mistakes. `add_reference` grants an agent a skill, a tool, a knowledge base, another agent or a workflow by
@@ -248,7 +246,7 @@ ifNot: {action: exit, exit: not_found}
 The caller gets back the exit and the values in `returns`. The caller is the agent, or the step of another skill that
 ran this one.
 
-## How the agent moves through the steps
+## Step order
 
 The agent that holds a step-by-step skill starts it and moves through it with four built-in tools.
 
@@ -260,7 +258,7 @@ The agent that holds a step-by-step skill starts it and moves through it with fo
 | `exit` | Ends the running skill with one of its exits and its results |
 
 A person can also start the skill by picking it for a reply, as in
-[Give the skill to an agent and follow the steps](#give-the-skill-to-an-agent-and-follow-the-steps). While a step names a tool, that tool and knowledge
+[Run a skill in chat](#run-a-skill-in-chat). While a step names a tool, that tool and knowledge
 search are the only systems the agent is offered, so a later step's tool cannot run early. A conversation finishes a
 skill on the version it started with, even when a newer version is published meanwhile.
 
@@ -296,7 +294,7 @@ confirming a caller. A rule on the step can read how the sub-skill ended:
 | Passing | The step passes when the sub-skill ends as `done`. A rule on the step can accept other exits: `result.exit in ['done', 'skip']` |
 | Results | The rule reads the sub-skill's exit as `result.exit`. It reads the sub-skill's returned values only when the sub-skill ended as `done` |
 
-## What stops a save or a publish
+## Save and publish checks
 
 | Problem | When it is refused |
 |---|---|
@@ -315,17 +313,17 @@ the request opened, with the hints on the new text's lines. Each published versi
 (`requestedBy`), who approved it (`approvedBy`, empty when the team's publish policy let it go live without a review)
 and who made it live (`publishedBy`). `opsai skills versions <id>` lists all three.
 
-## What success looks like
+## Expected result
 
 The agent works through the steps in order. Each step that has a check waits for it. A failed check retries, goes
 back or leaves by a named exit, and the end of the run records the exit. A person who reads the conversation afterwards can see
 which steps ran and why the skill ended.
 
-## What to do next
+## Next
 
-- [Skill examples](skills.md): write, publish and attach a skill that has no steps.
-- [Workflow examples](workflows.md): fixed steps with a person's approval.
-- [Coming from another framework](coming-from-other-frameworks.md): how this compares with procedures in other agent frameworks.
+- [Skill examples](skills.md): Write, publish and attach a skill that has no steps.
+- [Workflow examples](workflows.md): Fixed steps with a person's approval.
+- [Coming from another framework](coming-from-other-frameworks.md): How this compares with procedures in other agent frameworks.
 
 ## Write the skill as text
 

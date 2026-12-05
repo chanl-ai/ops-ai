@@ -126,7 +126,6 @@ erDiagram
   graph_threads ||--o{ thread_events : records
   graph_threads ||--o{ thread_inbox : buffers
   graph_threads ||--o| thread_leases : "leased by"
-  graph_threads ||--o| thread_budgets : "capped by"
   graph_threads ||--o{ ops_checkpoints : saves
   ops_checkpoints ||--o{ ops_checkpoint_writes : "pending writes"
   registry_skills ||--o{ registry_skill_versions : versions
@@ -230,9 +229,6 @@ erDiagram
 | `thread_events` | The event stream of a thread: messages, tool calls, approvals `ix_thread_events_tenant_team_position` (tenant_id, team_id, position) serves the team event poll; it replaced `ix_thread_events_team_position`, which led with the team id alone (0071). | built |
 | `thread_inbox` | Messages that arrive while a run is busy, delivered in order | built |
 | `thread_leases` | Which process runs the thread now, with a generation number that fences out a stopped process | built |
-| `thread_budgets` | The model-call, token and cost caps of a thread, checked against what it has spent. A chat conversation gets its caps from its agent when it starts. When they are spent the conversation pauses, and its owner continues or a team admin raises them. An answer names the pause it answers, so a screen showing an older pause is refused | built |
-| `model_call_records` | Each model call a run made, for replay and cost. A call checked against a budget is in the table before it runs, as a reservation (`reserved_until` set) that its record replaces; replay, the journal and shown spend read recorded rows only | built |
-| `model_call_records_unattributed`, `thread_budgets_unattributed` | The calls and budgets recorded before tenancy (agents 0104) whose thread is gone and whose events name no single tenant. Kept as recorded spend for operators to count; no store reads them and no tenant transaction can | built |
 | `ops_checkpoints, ops_checkpoint_writes, ops_checkpoint_fences` | Run state after each step, so a run resumes from its last step after a crash. Gain run and step columns `ix_ops_checkpoints_run` (tenant_id, team_id, (metadata->>'run_id')) serves the delete by run (migration 0071); like these tables it is raw SQL with no metadata until the checkpointer's SQL Server rewrite, so the diagram and the golden DDL do not show it. | built |
 | `agent_runs` | One run of an agent: mode, status and reason, settings used, budget and usage | planned |
 | `agent_run_queue` | Background runs waiting for a worker | planned |
@@ -780,7 +776,7 @@ erDiagram
 
 | Table | Holds | Status |
 |---|---|---|
-| `documents_readings` | One file's reading per team, digest, reader version and OCR settings, with its pages (`documents_reading_pages`) and the files holding the bytes (`documents_reading_files`); layouts are drawn from it | built |
+| `documents_readings` | One file's reading per team, digest, reader version and OCR settings, with its pages (`documents_reading_pages`, each with how often its picture was refused for a reason that passes, so that page alone is described again) and the files holding the bytes (`documents_reading_files`); layouts are drawn from it | built |
 | `extractions` | Each read: the fields with their boxes, the path (template or model), image calls, measured tokens and, for a model read, its layout fingerprint for template offers. Unique on the idempotency key | built |
 | `extraction_corrections` | A person's correction of one field, with the original value and confidence kept | built |
 | `document_types, document_type_versions` | A team's document types and their immutable versions: fields with rules and key fields, templates, checks, date order, page images | built |

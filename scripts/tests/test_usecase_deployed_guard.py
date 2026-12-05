@@ -4,12 +4,16 @@ a use case nobody marked safe was run. Each refusal is driven through the harnes
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/usecases/lib"))
+from deployed_guard import deployed_use_cases, mark_layers
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "docs/usecases/lib"
@@ -43,11 +47,12 @@ def _run(
     uc: str = "uc-901",
     layer: str = "api",
     safe: bool = True,
+    mark: str | None = None,
     staging: str | None = "acme-web.fly.dev",
 ) -> tuple[int, str]:
     case = tmp / "usecases"
     case.mkdir(exist_ok=True)
-    mark = "safe" if safe else ""
+    mark = mark if mark is not None else ("safe" if safe else "")
     (case / "README.md").write_text(
         "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
         f"| {uc} | agents-service | t | api, ui | passing | {mark} |\n"
@@ -94,9 +99,11 @@ def test_seeding_is_refused_on_a_deployed_host(tmp_path: Path) -> None:
     assert code != 0 and "deployed-host guard" in out and "SEED-RAN" not in out, out
 
 
-def test_only_the_api_layer_runs_on_a_deployed_host(tmp_path: Path) -> None:
+def test_a_layer_the_safe_row_does_not_list_is_refused_and_one_it_lists_runs(tmp_path: Path) -> None:
     code, out = _run(tmp_path, STAGING, "serve", layer="sdk")
-    assert code != 0 and "deployed-host guard" in out and "base " not in out, out
+    assert code != 0 and "deployed-host guard" in out and "not marked safe" in out and "base " not in out, out
+    code, out = _run(tmp_path, STAGING, "serve", layer="ui")
+    assert code == 0 and f"base {STAGING}" in out, out
 
 
 def test_a_use_case_not_marked_safe_is_refused(tmp_path: Path) -> None:
@@ -110,3 +117,203 @@ def test_a_use_case_not_marked_safe_is_refused(tmp_path: Path) -> None:
 def test_an_unset_or_pattern_staging_host_allows_nothing(tmp_path: Path, staging: str | None) -> None:
     code, out = _run(tmp_path, STAGING, "serve", staging=staging)
     assert code != 0 and "deployed-host guard" in out and "base " not in out, out
+
+
+def test_the_registry_is_found_after_the_readmes_other_tables() -> None:
+    """The README opens with a table of commands; reading its first table as the registry marked nothing safe."""
+    readme = (
+        "| Task | Command |\n|---|---|\n| One | `make usecase-test` |\n\n"
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-955 | platform-service | t | api | passing | safe |\n| uc-956 | platform-service | t | api | passing |\n"
+    )
+    assert deployed_use_cases(readme) == {"uc-955"}
+    assert deployed_use_cases((ROOT / "docs/usecases/README.md").read_text()) >= {"uc-958"}
+
+
+def _by_hand(tmp: Path, script: str, *args: str) -> tuple[int, str]:
+    """A staging helper started by hand, past the runner: its own guard answers."""
+    case = tmp / "usecases"
+    case.mkdir(exist_ok=True)
+    (case / "README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | console | t | api, sdk, ui | passing | safe |\n"
+        "| uc-902 | console | t | api, sdk, ui | passing | |\n"
+    )
+    code = (
+        f"import sys, runpy; sys.path.insert(0, {str(LIB)!r}); import usecase_harness as h; "
+        f"h.USECASES = h.Path({str(case)!r}); sys.argv = [{script!r}, *{list(args)!r}]; "
+        f"runpy.run_path({str(LIB / script)!r}, run_name='__main__')"
+    )
+    env = {
+        "OPS_USECASE_BASE_URL": STAGING,
+        "OPS_ENV": "staging",
+        "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev",
+        "PATH": "",
+    }
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=False)
+    return done.returncode, done.stdout + done.stderr
+
+
+def test_a_page_and_a_ui_script_not_marked_safe_are_refused_with_the_api_message(tmp_path: Path) -> None:
+    uc = "uc-902"
+    code, out = _by_hand(
+        tmp_path,
+        "page_staging.py",
+        "--config",
+        str(tmp_path / "c.json"),
+        "--profiles",
+        "builder",
+        "--uc",
+        uc,
+        "--layer",
+        "sdk",
+    )
+    assert code != 0 and f"{uc} is not marked safe for a deployed host" in out, out
+    code, out = _by_hand(tmp_path, "ui_staging.py", "guard", f"test-{uc}-ui.mjs")
+    assert code != 0 and f"{uc} is not marked safe for a deployed host" in out, out
+
+
+def test_a_safe_row_refuses_a_layer_it_does_not_list(tmp_path: Path) -> None:
+    code, out = _by_hand(
+        tmp_path,
+        "page_staging.py",
+        "--config",
+        str(tmp_path / "c.json"),
+        "--profiles",
+        "builder",
+        "--uc",
+        "uc-901",
+        "--layer",
+        "cli",
+    )
+    assert code != 0 and "uc-901 is not marked safe for a deployed host" in out, out
+
+
+def test_a_row_marked_safe_for_named_layers_refuses_the_others_with_the_one_message(tmp_path: Path) -> None:
+    code, out = _run(tmp_path, STAGING, "serve", layer="api", mark="safe: api")
+    assert code == 0 and f"base {STAGING}" in out, out
+    code, out = _run(tmp_path, STAGING, "serve", layer="ui", mark="safe: api")
+    assert code != 0 and "uc-901 is not marked safe for a deployed host" in out and "base " not in out, out
+
+
+def test_both_parsers_read_every_deployed_cell_the_same_way() -> None:
+    """The Python guard and the runner (registry.ts deployedOf) disagreed on `safe: xyz`; both tests read one table."""
+    cases = json.loads((ROOT / "packages/usecase-runner/tests/fixtures/deployed-cells.json").read_text())["cases"]
+    got = [mark_layers(c["cell"], c["layers"]) for c in cases]
+    assert got == [set(c["allowed"]) if c["allowed"] else None for c in cases]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "env", "why"),
+    [
+        ("", {"OPS_USECASE_BASE_URL": STAGING, "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev"}, "refuses the prefix"),
+        ("uc", {"OPS_USECASE_BASE_URL": STAGING, "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev"}, "refuses the prefix"),
+        ("uc1234abcd", {"OPS_USECASE_BASE_URL": "https://acme-prod.fly.dev"}, "deployed-host guard"),
+    ],
+)
+def test_the_sweep_refuses_a_prefix_that_is_not_a_runs_and_any_host_but_staging(
+    prefix: str, env: dict[str, str], why: str
+) -> None:
+    """An empty prefix matched every workflow and file in the roles team, and the sweep never checked the host."""
+    done = subprocess.run(
+        [sys.executable, str(LIB / "ui_staging.py"), "sweep", prefix],
+        capture_output=True,
+        text=True,
+        env={"PATH": "", **env},
+        cwd=LIB,
+        check=False,
+    )
+    assert done.returncode != 0 and why in done.stdout + done.stderr, done.stdout + done.stderr
+    assert "SWEEP before" not in done.stdout
+
+
+def test_deployed_report_fails_on_a_row_marked_safe_that_is_not(tmp_path: Path) -> None:
+    """--deployed printed "marked safe but not safe" and exited 0, so no check could stop it."""
+    area = tmp_path / "docs/usecases/area/scripts"
+    area.mkdir(parents=True)
+    (tmp_path / "docs/usecases/README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | agents-service | t | api | passing | safe |\n"
+    )
+    (area / "test-uc-901-api.py").write_text("import httpx\nhttpx.get('http://127.0.0.1:8002/v1/agents')\n")
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_usecases.py"), "--root", str(tmp_path), "--deployed"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr
+
+
+# The staging host behind the sweep: rows per team (the X-Team-Id a call carries); each delete is kept with its team.
+SWEEP_SCRIPT = """
+import json, sys
+sys.path.insert(0, {lib!r})
+import httpx
+rows = {{
+    "team_a": {{"flows": ["uc1234abcd-a", "uc9999ffff-a"], "files": ["uc1234abcd-a.txt"]}},
+    "team_b": {{"flows": ["uc1234abcd-b"], "files": ["uc1234abcd-b.txt"]}},
+    "team_c": {{"flows": ["uc1234abcd-c"], "files": ["uc1234abcd-c.txt"]}},
+}}
+deleted = []
+def handle(req):
+    team, path = req.headers.get("x-team-id", ""), req.url.path
+    if path.endswith("/v1/auth/sign-in"):
+        return httpx.Response(200, json={{"data": {{"token": "t"}}}})
+    held = rows.get(team, {{"flows": [], "files": []}})
+    if req.method == "DELETE":
+        name = path.rsplit("/", 1)[1]
+        deleted.append([team, name])
+        for kind in held.values():
+            if name in kind:
+                kind.remove(name)
+        return httpx.Response(204)
+    if path.endswith("/v1/workflows/definitions"):
+        return httpx.Response(200, json={{"data": [{{"workflowId": f}} for f in held["flows"]]}})
+    if path.endswith("/v1/files"):
+        return httpx.Response(200, json={{"data": [{{"id": f, "name": f}} for f in held["files"]]}})
+    return httpx.Response(200, json={{"data": {{"definition": {{"nodes": []}}}}}})
+real = httpx.Client.__init__
+def init(self, *a, **kw):
+    kw["transport"] = httpx.MockTransport(handle)
+    real(self, *a, **kw)
+httpx.Client.__init__ = init
+import usecase_harness as h
+h._GUARDED = True
+from page_staging import sweep
+sweep("uc1234abcd")
+print("DELETED", json.dumps(sorted(deleted)))
+"""
+
+
+def test_the_sweep_deletes_the_runs_rows_in_each_roles_team_and_nothing_in_any_other(tmp_path: Path) -> None:
+    """The second roles team's writes were never swept; the sweep must still leave every other team's rows, and
+    another run's, alone."""
+    accounts = "STG_ROLES_TEAM=team_a\nSTG_ROLES_TEAM_2=team_b\n" + "".join(
+        f"STG_ROLE{n}_BUILDER_EMAIL=b{n}@x\nSTG_ROLE{n}_BUILDER_PASSWORD=pw\n" for n in ("", "2")
+    )
+    (tmp_path / "staging-roles.env").write_text(accounts)
+    script = tmp_path / "sweep.py"
+    script.write_text(textwrap.dedent(SWEEP_SCRIPT).format(lib=str(LIB)))
+    done = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "",
+            "OPS_ENV": "staging",
+            "OPS_USECASE_BASE_URL": STAGING,
+            "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev",
+            "OPS_STAGING_CONFIG": str(tmp_path),
+            "OPS_EVIDENCE_DIR": str(tmp_path / "evidence"),
+        },
+        cwd=LIB,
+        check=False,
+    )
+    deleted = next((json.loads(line[8:]) for line in done.stdout.splitlines() if line.startswith("DELETED ")), None)
+    assert deleted == [
+        ["team_a", "uc1234abcd-a"],
+        ["team_a", "uc1234abcd-a.txt"],
+        ["team_b", "uc1234abcd-b"],
+        ["team_b", "uc1234abcd-b.txt"],
+    ], done.stdout + done.stderr

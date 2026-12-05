@@ -6,6 +6,7 @@ opens one when no request has), which is what its caps read."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -29,6 +30,7 @@ from .tables import SPEND_KEPT_IDLE_S
 from .tables import model_call_log as t
 from .tables import model_calls_untenanted as untenanted_calls
 from .tables import model_key_spend as spend
+from .tables import model_keys as keys_table
 
 # Why a key's spend and the calls that name no tenant are read and written with no tenant (`Store.install_tx`): a
 # key's caps sum what it spent for every tenant, and a call that names no tenant has none to be held to.
@@ -39,6 +41,13 @@ KEY_SPEND = "model_key_spend"
 SPEND_SWEEP = background.register(
     background.retention(spend, spend.c.last_call_s, SPEND_KEPT_IDLE_S, key="models_spend_retention", service="models")
 ).key
+
+# How long a call's hold on its key's caps is trusted: a hold older than this belongs to a process that died between
+# the gate and the settle, and the next call's admission deletes it. Longer than any provider timeout.
+HOLD_TTL = timedelta(minutes=10)
+
+# The spend row a gate writes to take its key's admission lock (`KeySpend.hold`); it holds no amount.
+HOLD_LOCK = "holdlock"
 
 # The rate limit's window, and how long a second's count is kept past it.
 RATE_WINDOW = timedelta(seconds=60)
@@ -134,6 +143,22 @@ LISTED = (
 )
 
 
+def _tag(value: str) -> str:
+    """A short fixed-width stand-in for an id, so a hold's period fits the column whatever the run or tenant id."""
+    return hashlib.sha256(value.encode()).hexdigest()[:12]
+
+
+def hold_periods(call_id: str, *, run_id: str | None, tenant_id: str | None) -> list[str]:
+    """The rows one call's hold is kept in: for the key, and for its run and its tenant's share when it has them."""
+    call = _tag(call_id)
+    periods = [f"hold:k:{call}"]
+    if run_id:
+        periods.append(f"hold:r:{_tag(run_id)}:{call}")
+    if tenant_id:
+        periods.append(f"hold:t:{_tag(tenant_id)}:{call}")
+    return periods
+
+
 class CapTotals(Out):
     """What a key's caps read: its spend today and on one run, and its calls in the last minute."""
 
@@ -180,11 +205,15 @@ class KeySpend(Store):
         *,
         untenanted: sa.Executable | None,
         once: bool = False,
+        rated: bool = True,
     ) -> bool:
         """Adds one call to its key's second, day and run, and writes the call's row here (`untenanted`) when it named
-        no tenant. With `once` (a replay's row, written if its id is not), False and nothing added when it was not."""
+        no tenant. With `once` (a replay's row, written if its id is not), False and nothing added when it was not.
+        A call not `rated` (a replayed answer, which reached no provider) skips the second the rate limit counts."""
         second = _second(now)
-        periods = {f"sec:{int(second.timestamp())}": second, f"day:{now.date().isoformat()}": second}
+        periods = {f"day:{now.date().isoformat()}": second}
+        if rated:
+            periods[f"sec:{int(second.timestamp())}"] = second
         if run_id:
             periods[f"run:{run_id}"] = second
         async with self.install_tx(KEY_SPEND, tables=(untenanted_calls, spend)) as c:
@@ -197,6 +226,80 @@ class KeySpend(Store):
             stale = sa.and_(spend.c.key_id == key_id, spend.c.period.like("sec:%"), spend.c.starts_at < now - KEPT)
             await c.execute(spend.delete().where(stale))
         return True
+
+    async def hold(
+        self,
+        key_id: str,
+        call_id: str,
+        amount: Decimal,
+        now: datetime,
+        *,
+        run_id: str | None,
+        tenant_id: str | None,
+        run_cap: Decimal | None,
+    ) -> tuple[str, str] | None:
+        """Holds the most the call can cost against the key's budget, daily cap and run cap, or returns the refusal
+        (code, message) when spent plus held plus this hold would pass one. A sentinel row of the key's spend is written
+        first and keeps its lock to the end of the transaction, so two calls that each fit alone cannot both be admitted
+        past a cap, and a writer of the key's own row (a settle, a rotation) is never made to wait on a gate. The holds
+        are read before the key's spent total: a settle that lands between the reads adds its spend and frees its hold
+        in one transaction, so the call is counted twice and refused, never missed. Holds older than HOLD_TTL belong
+        to a process that died before settling and are deleted here."""
+        day, run = f"day:{now.date().isoformat()}", f"run:{run_id}" if run_id else None
+        async with self.install_tx(KEY_SPEND, tables=(spend, keys_table)) as c:
+            await _add(c, key_id, HOLD_LOCK, now, Decimal(0), at_s=now.timestamp())
+            await c.execute(
+                spend.delete().where(
+                    spend.c.key_id == key_id, spend.c.period.like("hold:%"), spend.c.starts_at < now - HOLD_TTL
+                )
+            )
+            wanted = [spend.c.period.like("hold:k:%"), spend.c.period.in_([day, run] if run else [day])]
+            if run_id:
+                wanted.append(spend.c.period.like(f"hold:r:{_tag(run_id)}:%"))
+            rows = (
+                await c.execute(
+                    sa.select(spend.c.period, spend.c.amount).where(spend.c.key_id == key_id, sa.or_(*wanted))
+                )
+            ).all()
+            held = {p: Decimal(str(a)) for p, a in rows}
+            key = (await c.execute(sa.select(keys_table).where(keys_table.c.id == key_id))).first()
+            if key is None:
+                return None
+            key_held = sum((a for p, a in held.items() if p.startswith("hold:k:")), Decimal(0))
+            run_held = sum((a for p, a in held.items() if p.startswith("hold:r:")), Decimal(0))
+            if Decimal(str(key.spent)) + key_held + amount > Decimal(str(key.budget)):
+                return (
+                    "key_budget_exhausted",
+                    f"Model key {key_id} has {key.budget} of budget and this call could pass it.",
+                )
+            if key.daily_cap is not None and held.get(day, Decimal(0)) + key_held + amount > Decimal(
+                str(key.daily_cap)
+            ):
+                return "daily_spend_cap", f"Model key {key_id} could pass its {key.daily_cap} for today with this call."
+            if run is not None and run_cap is not None and held.get(run, Decimal(0)) + run_held + amount > run_cap:
+                return "run_spend_cap", f"Run {run_id} could pass its {run_cap} on model key {key_id} with this call."
+            for period in hold_periods(call_id, run_id=run_id, tenant_id=tenant_id):
+                await c.execute(
+                    spend.insert().values(
+                        key_id=key_id, period=period, amount=amount, calls=0, starts_at=now, last_call_s=now.timestamp()
+                    )
+                )
+        return None
+
+    async def held_for_tenant(self, key_id: str, tenant_id: str) -> Decimal:
+        """What calls in flight hold against the tenant's share of a per-tenant key."""
+        async with self.install_tx(KEY_SPEND, tables=(spend,)) as c:
+            q = sa.select(spend.c.amount).where(
+                spend.c.key_id == key_id, spend.c.period.like(f"hold:t:{_tag(tenant_id)}:%")
+            )
+            return sum((Decimal(str(a)) for (a,) in (await c.execute(q)).all()), Decimal(0))
+
+    async def release(self, key_id: str, call_id: str, *, run_id: str | None, tenant_id: str | None) -> None:
+        """Deletes the call's hold; in the settle's transaction when one is open, so the spend and the release land
+        together."""
+        periods = hold_periods(call_id, run_id=run_id, tenant_id=tenant_id)
+        async with self.install_tx(KEY_SPEND, tables=(spend,)) as c:
+            await c.execute(spend.delete().where(spend.c.key_id == key_id, spend.c.period.in_(periods)))
 
     def sweep_tx(self) -> AbstractAsyncContextManager[AsyncConnection]:
         """The transaction one pass of the spend sweep deletes in: install-wide, as the rows are every tenant's."""
@@ -288,7 +391,10 @@ class CallLog(Store):
                     else untenanted_calls.insert().values(**values)
                 )
             run = str(run_id) if run_id else None
-            return await self.spend.record(str(row["key_id"]), cost, run, now, untenanted=untenanted, once=once)
+            rated = row.get("outcome") != "replayed"
+            return await self.spend.record(
+                str(row["key_id"]), cost, run, now, untenanted=untenanted, once=once, rated=rated
+            )
 
     async def totals(self, key_id: str, now: datetime, *, run_id: str | None = None) -> CapTotals:
         return await self.spend.totals(key_id, now, run_id=run_id)

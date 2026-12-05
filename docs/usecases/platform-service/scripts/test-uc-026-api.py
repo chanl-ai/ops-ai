@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from usecase_harness import check, data, finish, platform
+from usecase_harness import dev_user, check, data, finish, platform
 
 from ops_identity import dev_service_signer, mint_service_token
 from ops_platform.keys import dev_signer
@@ -50,7 +50,7 @@ with platform() as (api, _):
     swept = sum(1 for path, ops in doc["paths"].items() for m in ops if (m.upper(), path) not in PUBLIC | DEV_ONLY)
     check(f"all {swept} non-public operations are 401 without credentials", not refused and swept >= 10, refused)
 
-    r = api.get("/v1/me", headers={"X-Dev-User": "j.richardson@harborpine.example"})
+    r = api.get("/v1/me", headers=dev_user("j.richardson@harborpine.example"))
     check("X-Dev-User grants nothing", r.status_code == 401, r.status_code)
 
     # Signed with platform's own dev key, so only the audience is wrong.

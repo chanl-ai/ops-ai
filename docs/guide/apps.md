@@ -2,24 +2,16 @@
 
 Status: current. Rows marked planned are designed and not built.
 
-This page shows how your agents can look up a customer in the systems you already use and, once a person approves,
-change a record there.
+If your agents need data from systems such as Salesforce or a core banking API, this page shows how to connect those systems as apps and control what each tool may do. Agents can then look up a customer and, once a person approves, change a record there.
 
-## Why agents need to reach your systems
+## Apps and tools
 
-Most of the work in an operations queue depends on data that lives in other systems. An operations team needs its agent
-to look up the customer, read the account and, once someone approves, place the hold. A claims team needs the policy and
-the open claim, and a lending team needs the loan balance before it can quote a payoff. If the agent can only hold a
-conversation, the person still does every one of those steps by hand, and the queue stays as long as it was.
-
-Connecting agents to your systems without any checks creates a different problem. Each agent would carry its own keys
-and follow its own rules, nobody could say which account it signed in as, and a risk review would have no single place
-to read what it changed.
-
-Ops AI solves this with apps and tools. An app is a system outside Ops AI that your agents and workflows work with, such
+In Ops AI, an app is a system outside Ops AI that your agents and workflows work with, such
 as Salesforce, a core banking API or a mailbox. Each app brings a set of tools, and each tool is a single operation that
 an agent or a workflow step can carry out in that app, such as "get account" or "place hold". Every tool call leaves
 through one gateway, which checks who is calling, whether a person has approved the call, and which hosts it may reach.
+
+An operations team needs its agent to look up the customer, read the account and, once someone approves, place the hold. A claims team needs the policy and the open claim, and a lending team needs the loan balance before it can quote a payoff.
 
 ## How it works
 
@@ -47,14 +39,14 @@ opsai tools run <app-id> <tool> --input '{"accountId": "ACC-1001"}' --real
 By default, `tools run` replies from the tool's mock answers and sends nothing to the app. Adding `--real` sends the
 call as a test run, and it passes through every check the gateway applies.
 
-The console has the same views under **Data › Apps**, which lists the team's apps, and **Data › Tools**. On a tool's
+The console has the same views under **Data Gateway › Apps**, which lists the team's apps, and **Data Gateway › Tools**. On a tool's
 page, **Run** offers two choices. **Mock** replies from the saved mock answers and sends nothing, while **Real** sends
 the request and shows you exactly what was sent, with every key hidden.
 
 ## Turn an app on
 
 <!-- site: steps -->
-1. A team admin opens **Data › Apps**, view **Team setup**, and presses **Turn on** on the app's card.
+1. A team admin opens **Data Gateway › Apps**, view **Team setup**, and presses **Turn on** on the app's card.
 2. They choose who signs in, either **Everyone uses the team's login** or **Each person signs in**. Saving this choice
    does not sign anyone in yet.
 3. Pressing **Sign in with my login** or **Sign in the team login** opens the app's own sign-in page. Once a login has
@@ -63,7 +55,7 @@ the request and shows you exactly what was sent, with every key hidden.
 [Set up an app](apps-setup.md) covers the full steps, the states an app can be in, how to bring your own OAuth app and
 how to turn an app off.
 
-## Who signs in: the team's login or each person's
+## Sign-in methods
 
 For each app, a team admin decides whose login the tools use. The choice sits on the app's **Settings** tab under
 **Who signs in**, and the agent's **Tools** list shows the same answer beside each tool's app.
@@ -94,11 +86,12 @@ admins have by default.
 
 ### Your own sign-ins
 
-You manage your own sign-ins on **Apps › Mine**, which you can also reach as **My apps** in the user menu. It shows one
+You manage your own sign-ins on **Apps › Mine**. You can also reach it from **My apps** in the user menu, or from the
+last row of **Work** in the sidebar, below **Cases**. Everyone who can chat sees that row. The page shows one
 card for each app the team has turned on, with Connect, Reconnect or Add another account. If you have two accounts in
 one app and neither is set as the default, the assistant asks you which one to use.
 
-## What the gateway checks on every call
+## Gateway checks
 
 - **Accounts.** When an agent acts for a person, it uses that person's own account, so it can reach only what that
   person is allowed to reach.
@@ -114,7 +107,7 @@ one app and neither is set as the default, the assistant asks you which one to u
 - **Call log.** Every call is logged together with the account it ran as. An app's **Logs** tab shows its calls to the
   people who are allowed to read the log.
 
-## Where tools come from
+## Tool sources
 
 | Source | What you get | Status |
 |---|---|---|
@@ -150,7 +143,7 @@ There is one exception. An operation that only creates a draft, such as installi
 workflow, does not wait, because the draft still goes through its own review before it is published. Setup steps are
 on [MCP](../reference/mcp.md).
 
-## Who may do what
+## Permissions
 
 | Action | Who |
 |---|---|
@@ -166,13 +159,13 @@ on [MCP](../reference/mcp.md).
 - The team's MCP address lists read tools only. To write over MCP, an assistant needs a link, and every write waits for
   a person.
 
-## When your apps are set up well
+## Expected result
 
 Your team admin has turned on the apps the team uses, and each tool is marked read or write. An agent can read an
 account without asking anyone, and a write waits for a person once the team has turned approvals on. Because the app's
 **Logs** tab shows every call and the account it ran as, your risk review has one log to read.
 
-## The risk of going without the gateway
+## Without the gateway
 
 Without the gateway, each agent would hold its own keys. A single leaked key would expose every agent.
 A write could reach a customer's account with no person named against it, and finding out what an agent changed would
@@ -181,7 +174,7 @@ mean searching through each agent's logs one by one.
 ## Next
 
 <!-- site: cards -->
-- **[Set up an app](apps-setup.md)**: turn an app on, sign it in, bring your own OAuth app, turn it off.
-- **[Build your first tool](build-your-first-tool.md)**: write a tool and test it against mock answers.
-- **[Human tasks and approvals](human-tasks.md)**: make writes wait for a person.
-- **[Install and turn on a plugin](plugins-install.md)**: add an app the catalog does not have.
+- **[Set up an app](apps-setup.md)**: Turn an app on, sign it in, bring your own OAuth app, turn it off.
+- **[Build your first tool](build-your-first-tool.md)**: Write a tool and test it against mock answers.
+- **[Human tasks and approvals](human-tasks.md)**: Make writes wait for a person.
+- **[Install and turn on a plugin](plugins-install.md)**: Add an app the catalog does not have.

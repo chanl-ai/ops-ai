@@ -70,7 +70,7 @@ Run from the repo root; `make help` lists them with their arguments.
 | `make release-package TAG=<ref>` | `release/package.sh`: images, bundle, tarball, checksums in `dist/` | Slow; builds every image |
 | `make release-proof PACKAGE=…` | `release/proof.sh`: installs a tarball alone and walks it | Slow |
 | `make install-proof` | `release/install_proof.sh`: a fresh clone through `./install.sh` on GHCR images | Slow; pulls images |
-| `make release-start`, `hotfix-start`, `release-rc` | `scripts/release.py`: the release branch with its version commit and pull request into `main`, and the `-rc.N` tag ([docs/deploy/release.md](../docs/deploy/release.md)) | Push a branch or tag with `DRY=0` |
+| `make release-start`, `hotfix-start`, `release-rc` | `scripts/release.py`: the version pull request into `develop`, the `-rc.N` tag on a develop commit with its staging deploy and the pull request from `rc/X.Y.Z` into `main` ([docs/deploy/release.md](../docs/deploy/release.md)) | Push a branch or tag with `DRY=0` |
 | `make stg-deploy`, `stg-rollback`, `stg-health` | `fly/stg_deploy.sh` on the app named by `STG_APP` in your staging config | Changes a live Fly app |
 | `make stg-smoke` | `fly/stg_smoke.sh`: the deploy's smoke check alone, no deploy | Writes to staging (makes and removes records in the roles team); only the owner runs it |
 | `make stg-deploy-ci REF=` | `fly/stg_deploy_ci.sh`: starts `.github/workflows/deploy-staging.yml` on GitHub and watches it | Changes a live Fly app |

@@ -12,7 +12,7 @@ os.environ["OPS_REGISTRY_AUTO_APPROVE"] = "false"
 # The two-person rule is opt-in (a team turns requesterMayDecide off); this use case proves it, so the dev caller carries it.
 os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
 
-from usecase_harness import TEAM, agents, check, data, finish, new_thread, nodes, run, state
+from usecase_harness import dev_user, TEAM, agents, check, data, finish, new_thread, nodes, run, state
 
 EMAIL = {
     "sender": "ana@example.com",
@@ -74,7 +74,7 @@ with agents() as api:
         test,
     )
 
-    lee = {**TEAM, "X-Dev-User": "lee@harborpine.example"}
+    lee = {**TEAM, **dev_user("lee@harborpine.example")}
 
     def request_publish(note: str) -> dict[str, object]:
         res = api.post(f"/v1/workflows/{wid}/publish-requests", json={"graph": graph, "note": note}, headers=TEAM)

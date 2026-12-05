@@ -68,6 +68,10 @@ export const SITE = [
           { page: 'guide/use-cases/answer-from-documents.md', title: 'Answer from your documents', icon: 'library' },
           { page: 'guide/use-cases/approve-a-write.md', title: 'Hold a write for approval', icon: 'hand' },
           { page: 'guide/use-cases/connect-an-app.md', title: 'Connect an app to an agent', icon: 'plug-zap' },
+          { page: 'guide/use-cases/workflow-with-agent-and-review.md', title: 'Build a workflow with a review', icon: 'workflow' },
+          { page: 'guide/use-cases/invite-people-and-run-a-team.md', title: 'Invite people and run a team', icon: 'users' },
+          { page: 'guide/use-cases/tune-and-retire-a-knowledge-base.md', title: 'Tune and retire a knowledge base', icon: 'library' },
+          { page: 'guide/use-cases/read-the-tool-call-log.md', title: 'Read the tool call log', icon: 'list-checks' },
           { page: 'guide/build-with-ops-ai.md', icon: 'blocks' },
           { page: 'guide/build-your-first-tool.md', icon: 'wrench' },
         ],
@@ -210,7 +214,7 @@ export const SITE = [
         entries: [
           { page: 'sdk/python.md', title: 'Python', icon: 'file-code' },
           { page: 'sdk/typescript.md', title: 'TypeScript', icon: 'file-code' },
-          { page: 'sdk/upgrading.md', title: 'Upgrading to 1.0.0', icon: 'circle-arrow-up' },
+          { page: 'sdk/upgrading.md', title: 'Upgrading', icon: 'circle-arrow-up' },
         ],
       },
       {
@@ -219,7 +223,7 @@ export const SITE = [
         open: true,
         entries: [
           { page: 'guide/whats-new.md', icon: 'sparkles' },
-          { page: 'sdk/changelog.md', title: 'SDK 1.0.0 changelog', icon: 'clock' },
+          { page: 'sdk/changelog.md', title: 'Changelog', icon: 'clock' },
         ],
       },
     ],
@@ -355,6 +359,7 @@ export const SITE = [
           { page: 'deploy/install-guide.md', title: 'Install guide, one page (generated)', icon: 'clipboard-list' },
           { page: 'deploy/package-install.md', title: 'INSTALL.md inside the release package', icon: 'package' },
           'deploy/docs-site.md',
+          'deploy/converter.md',
           {
             group: 'Team environments',
             icon: 'cloud',

@@ -15,6 +15,7 @@ import { teamOptions } from '@/hooks/options-queries';
 import { useTeam } from '@/hooks/use-team';
 import { AREA_LABEL, childrenOffered, itemOffered, NAV, SETTINGS_VIEW } from '@/lib/nav';
 import type { NavNeed } from '@/lib/nav';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import type { FlagName } from '@/lib/types/flags';
 import type { SearchHit } from '@/lib/types/search';
 
@@ -24,7 +25,7 @@ const TEAMS = teamOptions();
 const EXTRA_PAGES: (PalettePage & { flag?: FlagName; needs?: NavNeed })[] = [
   // Connecting an assistant is the MCP channel of Deployments, so the page entry opens that tab.
   { title: 'MCP links', href: '/build/channels/mcp', area: 'Build', section: 'Channels', icon: Link2, keywords: 'MCP URL Claude Cursor Copilot ChatGPT connect', flag: 'mcp_gateway', needs: { area: 'deployments', action: 'view' } },
-  { title: 'Gate policies', href: '/settings/policies/gates', area: 'Govern', section: 'Policies', icon: IconShieldCheck, needs: SETTINGS_VIEW },
+  { title: 'Gate policies', href: '/settings/policies/gates', area: 'Govern', section: 'Policies', icon: IconShieldCheck, flag: SAMPLE_SETTINGS, needs: SETTINGS_VIEW },
 ];
 
 /**
@@ -83,7 +84,7 @@ export function HeaderSearch() {
     ...(pathname.startsWith('/chat') ? [newChat] : []),
     { id: 'mcp-links', label: 'MCP links', flag: 'mcp_gateway', icon: Link2, keywords: 'connect assistant claude cursor copilot chatgpt mcp url address', run: () => go('/build/channels/mcp') },
     { id: 'new-workflow', label: 'New workflow', icon: Route, keywords: 'create add', run: () => go('/build/workflows?create=1') },
-    { id: 'new-agent', label: 'New agent', icon: Bot, keywords: 'create add', run: () => go('/build/agents?create=1') },
+    { id: 'new-agent', label: 'New agent', icon: Bot, keywords: 'create add describe draft', run: () => go('/build/agents/describe') },
     { id: 'generate-skill', label: 'Generate skill', icon: Sparkles, keywords: 'create add skill procedure sop draft ai', run: () => go('/build/skills?create=generate') },
     { id: 'new-skill', label: 'New skill', icon: Sparkles, keywords: 'create add blank skill procedure', run: () => go('/build/skills?create=1') },
     { id: 'connect-system', label: 'Connect a system', icon: Cable, keywords: 'integration connection oauth sharepoint servicenow salesforce credential', run: () => go('/data/connectors?tab=catalog') },

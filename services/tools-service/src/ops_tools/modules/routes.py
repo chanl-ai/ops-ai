@@ -66,7 +66,7 @@ def executions_router(service: ModuleService, directory: Directory) -> APIRouter
 
     r = APIRouter(prefix="/v1/executions", tags=["executions"], responses=ERRORS)
 
-    @r.get("", response_model=Envelope[ExecutionList])
+    @r.get("", name="list", response_model=Envelope[ExecutionList])
     async def list_executions(  # pyright: ignore[reportUnusedFunction]
         *,
         who: Annotated[Caller, Depends(caller)],
@@ -111,7 +111,7 @@ def executions_router(service: ModuleService, directory: Directory) -> APIRouter
         )
         return ok(data)
 
-    @r.get("/{call_id}", response_model=Envelope[ToolCallRow])
+    @r.get("/{call_id}", name="get", response_model=Envelope[ToolCallRow])
     async def get_execution(call_id: str, who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """One call by its id, as the list shows it, so an Activity row opens to its call."""
         return ok(await service.execution(who, call_id))
@@ -126,7 +126,7 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
 
     r = APIRouter(prefix="/v1/tool-modules", tags=["tool-modules"], responses=ERRORS)
 
-    @r.get("", response_model=Envelope[ModuleList], dependencies=[Depends(reader_of("tools"))])
+    @r.get("", name="list", response_model=Envelope[ModuleList], dependencies=[Depends(reader_of("tools"))])
     async def list_modules(  # pyright: ignore[reportUnusedFunction]
         *,
         who: Annotated[Caller, Depends(caller)],
@@ -147,7 +147,7 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
         del view, type, access, approval_state, template_id
         return ok(await service.list(who, q))
 
-    @r.post("/discover", response_model=Envelope[DiscoveryResult])
+    @r.post("/discover", response_model=Envelope[DiscoveryResult], responses=HELD)
     async def discover(  # pyright: ignore[reportUnusedFunction]
         body: DiscoverIn, who: Annotated[Caller, Depends(caller)]
     ) -> JSONResponse:
@@ -198,16 +198,16 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
         del group, access
         return ok(await service.discovered_names(who, discovery_id, q))
 
-    @r.post("/blank", response_model=Envelope[ToolModuleDetail], status_code=201, responses=HELD)
+    @r.post("/blank", name="create_blank", response_model=Envelope[ToolModuleDetail], status_code=201, responses=HELD)
     async def create_blank_module(body: BlankModuleIn, who: Annotated[Caller, Depends(caller)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Off the request transaction: a host not yet listed is sent to Security in agents-service."""
         return ok(await service.create_blank(who, body), 201)
 
-    @r.post("/bulk-delete", response_model=Envelope[BulkResult])
+    @r.post("/bulk-delete", name="bulk_remove", response_model=Envelope[BulkResult])
     async def bulk_remove_modules(body: IdsIn, who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.bulk_remove(who, body.ids))
 
-    @r.post("", response_model=Envelope[ToolModuleDetail], status_code=201, responses=HELD)
+    @r.post("", name="create", response_model=Envelope[ToolModuleDetail], status_code=201, responses=HELD)
     async def create_module(body: ModuleIn, who: Annotated[Caller, Depends(caller)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Off the request transaction: it may fetch the source and send a new host to Security."""
         return ok(await service.create(who, body), 201)
@@ -225,17 +225,22 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
         del view
         return ok(await service.grants(who, q))
 
-    @r.get("/{module_id}", response_model=Envelope[ToolModuleDetail], dependencies=[Depends(reader_of("tools"))])
+    @r.get(
+        "/{module_id}",
+        name="get",
+        response_model=Envelope[ToolModuleDetail],
+        dependencies=[Depends(reader_of("tools"))],
+    )
     async def get_module(module_id: str, who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get(who, module_id))
 
-    @r.patch("/{module_id}", response_model=Envelope[ToolModuleDetail])
+    @r.patch("/{module_id}", name="update_details", response_model=Envelope[ToolModuleDetail])
     async def update_module_details(  # pyright: ignore[reportUnusedFunction]
         module_id: str, body: ModuleDetailsPatchIn, who: Annotated[Caller, Depends(caller)], _: Tx
     ) -> JSONResponse:
         return ok(await service.update_details(who, module_id, body))
 
-    @r.delete("/{module_id}", status_code=204, response_class=Response)
+    @r.delete("/{module_id}", name="remove", status_code=204, response_class=Response)
     async def remove_module(module_id: str, who: Annotated[Caller, Depends(caller)], _: Tx) -> Response:  # pyright: ignore[reportUnusedFunction]
         await service.remove(who, module_id)
         return Response(status_code=204)
@@ -254,7 +259,7 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
         """Adds a Python function to a code module; it runs on runner-service when called."""
         return ok(await service.add_function(who, module_id, body))
 
-    @r.post("/{module_id}/operations/import", response_model=Envelope[ToolModuleDetail])
+    @r.post("/{module_id}/operations/import", response_model=Envelope[ToolModuleDetail], responses=HELD)
     async def import_operations(  # pyright: ignore[reportUnusedFunction]
         module_id: str, body: ImportOperationsIn, who: Annotated[Caller, Depends(caller)]
     ) -> JSONResponse:
@@ -335,14 +340,14 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
         """Off the request transaction: a real run calls the system, and a mock waits its delay."""
         return ok(await service.test(who, module_id, test_run(body)))
 
-    @r.post("/tries", response_model=Envelope[ToolTryResult])
+    @r.post("/tries", name="try_one", response_model=Envelope[ToolTryResult])
     async def try_one_tool(body: ToolTryIn, who: Annotated[Caller, Depends(caller)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Off the request transaction: one tool of a skill path or a workflow step, tried by a person. A read runs; a
         write answers its plan and is sent only when the same values come back with `planId`. Nothing is stored as a
         version or a run."""
         return ok(await try_tool(service, who, body))
 
-    @r.post("/{module_id}/operations/{operation}/run", response_model=Envelope[ToolRunResult])
+    @r.post("/{module_id}/operations/{operation}/run", name="run", response_model=Envelope[ToolRunResult])
     async def run_tool(  # pyright: ignore[reportUnusedFunction]
         module_id: str, operation: str, body: ToolRunIn, who: Annotated[Caller, Depends(caller)]
     ) -> JSONResponse:
@@ -361,7 +366,7 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
         out = await service.test(who, module_id, run)
         return ok({**out, "mocked": body.mode == "mock" or out.get("mockId") is not None})
 
-    @r.get("/{module_id}/activity", response_model=Envelope[ModuleActivity])
+    @r.get("/{module_id}/activity", name="activity", response_model=Envelope[ModuleActivity])
     async def module_activity(module_id: str, who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.activity(who, module_id))
 

@@ -118,16 +118,16 @@ async def test_caps_are_optional_numbers_with_no_ceiling(stack: tuple[AsyncClien
     assert (made["guardrails"]["maxToolCallsPerTurn"], made["guardrails"]["maxModelCallsPerTurn"]) == (None, 50)
     fraud = (await client.get("/v1/agents/ag_fraud")).json()["data"]
     assert fraud["guardrails"]["maxToolCallsPerTurn"] == 6 and fraud["guardrails"]["maxModelCallsPerTurn"] == 8
-    caps = {**fraud["guardrails"], "maxToolCallsPerTurn": 250, "maxModelCallsPerTurn": None}
-    saved = await save_agent(client, "ag_fraud", {"guardrails": caps})
+    # The caps live on the spec's loop: a cap left out is no cap the builder set.
+    saved = await save_agent(client, "ag_fraud", {"loop": {"kind": "auto", "maxToolCalls": 200}})
     assert saved.status_code == 200, saved.text
     spec = (await client.get("/v1/agents/ag_fraud")).json()["data"]
     defn = definition_of("ag_fraud", spec["version"], {"name": "x", "role": "y", "guardrails": spec["guardrails"]})
-    assert (defn.max_tool_calls, defn.max_model_calls) == (250, 50), "an empty model-call cap is the platform's 50"
+    assert (defn.max_tool_calls, defn.max_model_calls) == (200, 50), "an empty model-call cap is the platform's 50"
     settings = rt.catalog.settings_for(defn, "m")
-    assert (settings.max_tool_calls, settings.max_steps) == (250, 50)
-    zero = await save_agent(client, "ag_fraud", {"guardrails": {**caps, "maxModelCallsPerTurn": 0}})
-    assert zero.status_code == 400, zero.text
+    assert (settings.max_tool_calls, settings.max_steps) == (200, 50)
+    zero = await save_agent(client, "ag_fraud", {"loop": {"kind": "auto", "maxSteps": 0}})
+    assert zero.status_code == 422, zero.text
 
 
 def test_a_version_saved_before_the_model_call_cap_keeps_eight() -> None:
@@ -136,7 +136,7 @@ def test_a_version_saved_before_the_model_call_cap_keeps_eight() -> None:
 
 
 def test_no_saved_model_call_cap_reaches_the_kernel_as_unlimited() -> None:
-    """None would become pydantic-ai's request_limit=None: a looping agent spending real calls until the deadline."""
+    """None would leave the loop without a model-call limit: a looping agent spending real calls until the deadline."""
     shapes: list[Json] = [{"maxModelCallsPerTurn": None}, {}, {"maxModelCallsPerTurn": 400}]
     for caps in shapes:
         defn = definition_of("ag_x", 1, {"name": "x", "role": "y", "guardrails": caps})

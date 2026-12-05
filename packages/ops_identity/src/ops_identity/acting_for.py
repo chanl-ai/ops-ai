@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 
 ACTING_FOR_KIND = "acting_for"
 HEADER = "X-Acting-For"
+# The X-Acting-For value of an approval mint for a call no person asked for (a run nobody started). The gateway
+# accepts it only when agents-service's record names no person for the thread, so it never stands in for one.
+NO_PERSON = "no-person"
 TTL_S = 60
 # A cached token is renewed this long before it expires, so one sent never lapses on the way.
 RENEW_BEFORE_S = 10

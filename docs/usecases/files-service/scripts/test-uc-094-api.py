@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 import httpx
-from usecase_harness import check, data, files, finish, platform, service_headers
+from usecase_harness import bearer, in_team, check, data, files, finish, platform, service_headers
 
 PASSWORD = "northfield-demo"
 PDF = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << /Type /Catalog >> endobj\ntrailer\n%%EOF\n"
@@ -16,7 +16,7 @@ PDF = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << /Type /Catalog >> endobj\ntraile
 
 def person(public: httpx.Client, email: str, team: str) -> dict[str, str]:
     token = data(public.post("/v1/auth/sign-in", json={"email": email, "password": PASSWORD}))["token"]
-    return {"Authorization": f"Bearer {token}", "X-Team-Id": team}
+    return bearer({"token": token}, team)
 
 
 def main() -> None:
@@ -60,7 +60,7 @@ def main() -> None:
         )
         listed = data(f.get("/v1/files", headers=sam))
         check("the other team's list does not show it", file_id not in [r["id"] for r in listed["data"]], listed)
-        posing = f.get(f"/v1/files/{file_id}", headers={**sam, "X-Team-Id": "team_ops"})
+        posing = f.get(f"/v1/files/{file_id}", headers={**sam, **in_team("team_ops")})
         check("naming the owning team without membership is refused", posing.status_code in (401, 403), posing.text)
         tenant = service_headers("files", tenant="another-tenant", service="agents")
         other = f.get(f"/v1/internal/files/{file_id}", params={"team": "team_ops"}, headers=tenant)

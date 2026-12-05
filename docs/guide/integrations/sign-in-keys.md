@@ -1,11 +1,11 @@
-# Sign in with a key or password
+# Keys and passwords
 
 Status: current.
 
-Many internal and vendor APIs take an API key, a username and password, or a long-lived token instead of an OAuth
-sign-in. If an agent or a tool holds that secret itself, anyone who can read the agent's configuration can read the key,
-and rotating it means editing every place it was pasted. Ops AI keeps the secret sealed on the app's account and adds it
-to each call, so a tool, an agent or a model never holds it.
+If an internal or vendor API takes an API key, a username and password, or a long-lived token instead of an OAuth
+sign-in, this page shows how to give Ops AI that secret. Ops AI keeps the secret sealed on the app's account and adds it
+to each call, so a tool, an agent or a model never holds it. If a tool or agent held the secret itself, anyone who can
+read its configuration could read the key, and rotating it would mean editing every place it was pasted.
 
 <!-- site: before-after caption="A key pasted into each tool, and a key sealed on the app's account" -->
 - **Key held by the tool**: Anyone who can read the agent's configuration can read the key.
@@ -14,7 +14,7 @@ to each call, so a tool, an agent or a model never holds it.
   - One key serves every tool that calls the app
   - You change it in one place
 
-## Give the key
+## Add a key
 
 <!-- site: steps -->
 1. **Turn the app on** in **Data Gateway › Apps**, or press **Add custom app** for an API that the catalog does not list.
@@ -27,7 +27,7 @@ are replacing.
 
 If you skip the test, a wrong key comes to light only when the first agent calls the app and the call fails.
 
-## The kinds
+## Key kinds
 
 | Kind | You give | What Ops AI adds to each call |
 |---|---|---|
@@ -38,7 +38,7 @@ If you skip the test, a wrong key comes to light only when the first agent calls
 
 Ops AI refuses to save a tool if you typed a key into its `Authorization`, `X-Api-Key` or `Cookie` header. Put keys on the app's account instead, so that one key serves every tool that calls the app and you change it in one place.
 
-## Each person's own key
+## Personal keys
 
 On an app where each person signs in, the team gives the address and how the key is sent, and each person gives their own
 key. A person adds it from the chat card that asks for it, or from **My apps**.
@@ -55,7 +55,7 @@ key. A person adds it from the chat card that asks for it, or from **My apps**.
 | Client certificate | Adds a TLS client certificate to every call, for APIs that also require mutual TLS | None. See [Sign in with a certificate](sign-in-certificates.md) |
 | Sandbox account | A second account with a test key. Test runs use it, and live runs never do | None |
 
-## What Ops AI does not do
+## Limits
 
 - Ops AI does not rotate a vendor's key. Rotate it at the vendor, then enter the new one.
 - An app lists which of these kinds it accepts. A custom app can switch kind with **Change sign-in** on its **Settings** tab,
@@ -64,6 +64,6 @@ key. A person adds it from the chat card that asks for it, or from **My apps**.
 ## Next
 
 <!-- site: cards -->
-- [Build your first tool](../build-your-first-tool.md): a REST tool on an app with a bearer key.
+- [Build your first tool](../build-your-first-tool.md): A REST tool on an app with a bearer key.
 - [Sign in with OAuth](sign-in-oauth.md)
 - [Sign in with a certificate](sign-in-certificates.md)

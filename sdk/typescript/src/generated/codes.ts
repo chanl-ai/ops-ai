@@ -24,7 +24,23 @@ export const CODES: Record<string, { kind: string; retryable: boolean }> = {
     "kind": "refused",
     "retryable": false
   },
+  "budget_header_invalid": {
+    "kind": "input",
+    "retryable": false
+  },
+  "budget_not_found": {
+    "kind": "input",
+    "retryable": false
+  },
   "budget_reached": {
+    "kind": "refused",
+    "retryable": false
+  },
+  "budget_required": {
+    "kind": "input",
+    "retryable": false
+  },
+  "check_cap_reached": {
     "kind": "refused",
     "retryable": false
   },
@@ -156,6 +172,10 @@ export const CODES: Record<string, { kind: string; retryable: boolean }> = {
     "kind": "upstream",
     "retryable": true
   },
+  "replay_key_required": {
+    "kind": "input",
+    "retryable": false
+  },
   "reply_cut_off": {
     "kind": "upstream",
     "retryable": false
@@ -199,6 +219,10 @@ export const CODES: Record<string, { kind: string; retryable: boolean }> = {
   "sign_in_needed": {
     "kind": "refused",
     "retryable": true
+  },
+  "spec_invalid": {
+    "kind": "input",
+    "retryable": false
   },
   "stale_base": {
     "kind": "input",

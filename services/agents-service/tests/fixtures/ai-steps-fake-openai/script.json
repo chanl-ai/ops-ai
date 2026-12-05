@@ -18,6 +18,8 @@
     {"after": "present", "when": "UC265-RECORD", "text": "That is Ann Lee's record."},
     {"when": "UC265-IDS", "tool": "final_result", "arguments": {"name": "Ann Lee", "ssnLast4": "4471", "accountIds": ["CHQ-1003", "BUS-7781"], "accountNumber": 4401235567}},
     {"when": "Outgoing open_case[\\s\\S]*Refund promised", "tool": "final_result", "arguments": {"ok": false, "reason": "It promises a refund, which the policy forbids."}},
-    {"when": "Outgoing open_case[\\s\\S]*Card stopped", "tool": "final_result", "arguments": {"ok": true, "reason": ""}}
+    {"when": "Outgoing open_case[\\s\\S]*Card stopped", "tool": "final_result", "arguments": {"ok": true, "reason": ""}},
+    {"when": "UC955-PLAN", "tool": "plan", "arguments": {"title": "Answer the dispute", "steps": [{"title": "Read the customer's message", "status": "todo"}, {"title": "Draft the reply", "status": "todo"}]}},
+    {"when": "UC955-PLAN", "text": "The dispute reply is drafted from the approved plan."}
   ]
 }

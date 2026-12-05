@@ -31,7 +31,9 @@ yet run on a client's servers.
 
    The folder name `fly` is historical, and the script only prints keys. The template already has a blank line for each
    generated key, such as `OPS_PLATFORM_SIGNING_KEY=`. Delete each blank line whose key appears in the generated block, so
-   that no key appears twice. Then set at least these:
+   that no key appears twice. `OPS_SESSION_TOKEN_KEY` is one of them: the agents service and its worker refuse to start
+   without it (`deploy/compose/app.yaml`). A settings file made for an earlier release may lack it; see
+   [New keys in a release](upgrade.md#new-keys-in-a-release). Then set at least these:
 
    - `OPS_PUBLIC_ORIGIN` and `OPS_PUBLIC_PORT`: the address people open and the one port the proxy publishes.
    - `OPS_IMAGE_PREFIX=ghcr.io/chanl-ai/ops-ai` and `OPS_IMAGE_TAG=1.2.0`.
@@ -75,12 +77,13 @@ $C up -d
 Each run prints one line, `OPS_MODELS_KEY=<secret>`, and shows it only once. If a key with that id already exists, the
 script says so and prints nothing to copy.
 
-Save your provider's key in the console, under Settings › Models › Connections, using the name you gave `--key-ref`.
+Save your provider's key in the console, under Settings › Workspace › Models › Connections, using the name you gave `--key-ref`.
 Outside development, Ops AI refuses a provider key in the settings file. Until a model is connected, the agents service
 reports itself as unhealthy.
 
 A third key, `OPS_MODELS_KEY_KB`, lets the knowledge service embed documents for search by meaning. It also needs an
-embedding alias ([Set the embedding model](install.md#set-the-embedding-model)). Without them, search uses keywords.
+embedding alias, which start-up creates when it is missing ([Set the embedding model](install.md#set-the-embedding-model)).
+Without them, search uses keywords.
 
 ## Try it without a database or a provider
 
@@ -131,7 +134,11 @@ page, and the first admin can sign in. Health is also at `/api/platform/v1/healt
 
 ## Limits
 
-- Ops AI has no TLS inside. Put your own TLS terminator or load balancer in front of the published port.
+- Ops AI has no TLS inside. Put your own TLS terminator or load balancer in front of the published port, and add its
+  address, as the services see it, to `OPS_FORMS_TRUSTED_PROXIES`. The default trusts `172.16.0.0/12` and loopback.
+  With the terminator missing from the list, every caller counts as the terminator, and 50 wrong passwords from anyone
+  lock password sign-in for everyone for 15 minutes. If your terminator cannot add `X-Forwarded-For`, set
+  `OPS_SIGNIN_ADDRESS_MAX_FAILURES=0`. The rules are on [Sign-in behind a load balancer](../security/identity-and-sign-in.md#sign-in-behind-a-load-balancer).
 - With a release package, the default plugins folder is two levels above the package's `compose/` folder, outside the
   package. Set `OPS_PLUGINS_HOST_DIR` to a folder you own, even an empty one, or Docker creates the default folder
   there as root.

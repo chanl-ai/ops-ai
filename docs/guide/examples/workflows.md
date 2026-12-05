@@ -2,13 +2,10 @@
 
 Status: current.
 
-A refund request for $20 and one for $120 should not follow the same path. The small one goes through, and the large
-one needs a person's decision. If that rule lives in someone's head or in an agent's instructions, nobody can show a
-reviewer where it is written, and it can change without anyone noticing.
-
-A workflow writes the rule down as a fixed set of steps, so the same input takes the same path every time. Without one,
-you cannot prove that a large refund was ever checked by a person. These examples build one refund workflow that
-branches on an amount, waits for a person's decision, and asks an agent a question from a step.
+If a rule decides the path of a request, such as a $20 refund going through while a $120 refund needs a person's
+decision, a workflow writes that rule down as a fixed set of steps, so the same input takes the same path every time and
+a reviewer can see where the rule is written. These examples build one refund workflow that branches on an amount, waits
+for a person's decision, and asks an agent a question from a step.
 
 ## The plan
 
@@ -19,9 +16,9 @@ branches on an amount, waits for a person's decision, and asks an agent a questi
 4. **Ask an agent** from one step when the work needs judgement.
 5. **Read the trace** of any run to see the path it took.
 
-Connect first: see [Connect once, then copy any example](README.md#connect-once-then-copy-any-example).
+Connect first: see [Connect once](README.md#connect-once).
 
-## What each surface can do
+## Surface support
 
 | Task | Python | TypeScript | Command line |
 |---|---|---|---|
@@ -32,7 +29,7 @@ Connect first: see [Connect once, then copy any example](README.md#connect-once-
 | Run a workflow on a repeating schedule | built | built | built |
 | Replay or fork a past run | upcoming | upcoming | upcoming |
 
-## Write the refund rule and run it
+## Write and run a workflow
 
 Every refund request should follow one rule: a small refund goes through, and a large one waits for a person. A
 workflow lets you write that rule down, check it before it is used, and run it the same way every time.
@@ -160,14 +157,14 @@ nothing, and publishing a version that is already live is refused with `not_a_dr
 file saves the next draft, and runs keep using the published version until you publish again. To see every step type
 with its ports and parameters, run `opsai workflows types`.
 
-## Hold a large refund for a person's decision
+## Hold a refund for approval
 
 A large refund needs a person's approval. The run should stop, show that person the facts, and carry on down the path
 they choose.
 
 Put a review step before anything a person must answer for. When your team has turned on the two-person rule, the person
 who started a run cannot decide its review, so the examples decide as a second person. They use the `reviewer` profile
-from [Connect once, then copy any example](README.md#connect-once-then-copy-any-example).
+from [Connect once](README.md#connect-once).
 
 ```python
 run = ops.workflows.run(
@@ -214,7 +211,7 @@ opsai runs show "$RUN"
 4. **Human task → Workflow run**: The run leaves the review step by the port with that name
 5. **Workflow run → You**: Carries on in the background, so `opsai runs show` may print `queued` for a moment
 
-## Let an agent answer one step
+## Call an agent from a step
 
 When one step needs judgement, such as answering a customer's question, the rest of the workflow can stay fixed. If a
 published agent already does the job, use an agent step. The workflow gets the agent's final answer, and takes the
@@ -297,11 +294,11 @@ run = await ops.workflows.run('returns_answer', { input: { question: 'Can I retu
 console.log(run.status, run.outcome);
 ```
 
-The agent must be published, here the one from [Agent examples](agents.md#put-an-agent-your-team-can-chat-with-into-a-file). The
+The agent must be published, here the one from [Agent examples](agents.md#define-an-agent-in-a-file). The
 link works in the other direction too. An agent that is granted `workflow:<id>` as a tool can start a published
 workflow from a chat.
 
-## See which path a run took
+## Read a run trace
 
 When a run ends with an outcome you did not expect, read its trace to see which path it took. You can trace any run.
 The trace lists each step the run reached, how the step ended and the port it left by.
@@ -324,7 +321,7 @@ opsai workflows trace "$RUN"
 opsai workflows inspect "$RUN"
 ```
 
-## Understand why a file or a run was refused
+## Fix a refused file or run
 
 A file with a mistake, or a run with a missing value, fails with a message that says what to change. Check each file
 before you save it, and catch a refused start in any code that takes its input from elsewhere.
@@ -352,19 +349,19 @@ except BadRequest as refused:
 |---|---|---|
 | The file breaks a rule | `validate` lists each problem with a code, a message and a suggestion | Fix the step or connection it names |
 | A required input is missing | The start is refused with `invalid_input` | Send every field the first step requires |
-| You decide your own run's review | The decision is refused with `own_request` | Have another person decide |
+| You decide your own run's review while the two-person rule is on | The decision is refused with `own_request` | Have another person decide, or ask a team admin to turn the rule off |
 | You publish a version that is already live | The request is refused with `not_a_draft` | Nothing to do: that version is the one running |
 | A live run of an unpublished workflow | The start is refused with `not_live` | Publish first, or run in test mode |
 
-## What success looks like
+## Expected result
 
 The $20 refund ends as `auto_approved`. The $120 refund stops with the status `waiting` and a task, and ends as
 `approved` after a second person decides it. The trace of each run lists the steps it reached and the port it left by.
 
-## What to do next
+## Next
 
-- [Workflows](../workflows.md): the lifecycle, start surfaces and the full list of example folders.
-- [Workflow example coverage](../workflow-example-coverage.md): every step type and the example that teaches it.
-- [Agent examples](agents.md): build the agent a workflow step asks.
-- [Schedule a workflow or an agent](../schedule-a-workflow.md): set the repeating schedule from the console.
-- [Step-by-step skills](step-by-step-skills.md): numbered steps inside a chat.
+- [Workflows](../workflows.md): The lifecycle, start surfaces and the full list of example folders.
+- [Workflow example coverage](../workflow-example-coverage.md): Every step type and the example that teaches it.
+- [Agent examples](agents.md): Build the agent a workflow step asks.
+- [Schedule a workflow or an agent](../schedule-a-workflow.md): Set the repeating schedule from the console.
+- [Step-by-step skills](step-by-step-skills.md): Numbered steps inside a chat.

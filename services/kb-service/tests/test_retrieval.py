@@ -90,6 +90,21 @@ async def test_agents_search_stays_in_the_tokens_tenant(client: httpx.AsyncClien
     assert unscoped.status_code == 403 and unscoped.json()["error"]["code"] == "scope_required", unscoped.text
 
 
+async def test_a_search_passage_names_its_page_and_where_it_sits_in_the_document(
+    client: httpx.AsyncClient, tenant: str
+) -> None:
+    """An agent cites the page and the paragraph a passage came from, as the document's pieces tab shows them."""
+    kb = await indexed_kb(client)
+    question = {"kbIds": [kb["id"]], "question": "How many mortgage payments can a borrower who lost their job defer?"}
+    top = data(await client.post("/v1/knowledge-bases/search", json=question, headers=agents(tenant)))["passages"][0]
+    pieces = data(await client.get(f"/v1/items/{top['itemId']}/chunks", params={"pageSize": 50}))["data"]
+    piece = next(p for p in pieces if p["text"] == top["text"])
+    assert (top["page"], top["location"], top["chunkIndex"]) == (piece["page"], piece["location"], piece["index"]), top
+    assert top["location"].startswith("p. 1, ") and "Eligibility" in top["location"], top
+    # The number a citation names is the one the pieces tab shows, counted from 1.
+    assert top["pieceNumber"] == piece["pieceNumber"] == piece["index"] + 1, (top, piece)
+
+
 async def test_agents_list_the_tokens_tenants_knowledge_bases(client: httpx.AsyncClient, tenant: str) -> None:
     kb = data(await client.post("/v1/knowledge-bases", json={"name": "Cards", "owner": "maya@x.com"}), 201)
     refs = data(await client.get("/v1/knowledge-bases/refs", headers=agents(tenant)))

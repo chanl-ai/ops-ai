@@ -36,9 +36,9 @@ RULES = {
 TS_CHECK = """
 import { OpsAI } from '%(sdk)s';
 const ops = new OpsAI({ baseUrl: 'http://127.0.0.1', services: { kb: '%(kb)s' }, team: 'team_ops' });
-const kinds = await ops.raw.kb.sources_source_kinds({});
-const found = await ops.raw.kb.knowledge_bases_query_knowledge_base({ path: { kb_id: '%(base)s' }, body: { question: 'payment holiday' } });
-const drafts = await ops.raw.kb.changes_list_changes({ query: { view: 'resolved' } });
+const kinds = await ops.raw.kb.sources_kinds({});
+const found = await ops.raw.kb.knowledge_bases_query({ path: { kb_id: '%(base)s' }, body: { question: 'payment holiday' } });
+const drafts = await ops.raw.kb.changes_list({ query: { view: 'resolved' } });
 console.log(JSON.stringify({ kinds: kinds.map((k) => k.kind), lanes: found.lanes, decided: drafts.data.map((d) => d.status) }));
 """
 
@@ -78,7 +78,7 @@ def main() -> None:
         ):
             ops = OpsAI(base_url="http://127.0.0.1", services={"kb": str(k.base_url).rstrip("/")}, team="team_ops")
             kb_api: Any = ops.raw.kb
-            kinds = kb_api.sources_source_kinds()
+            kinds = kb_api.sources_kinds()
             check(
                 "15 the Python SDK lists the kinds a source can be, each with the defaults a new one starts with",
                 kinds[0]["kind"] == "file" and kinds[0]["defaults"]["schedule"] == {"kind": "manual"},
@@ -89,7 +89,7 @@ def main() -> None:
             body = {"type": "file", "name": "Loan help", "fileIds": [fid], "kbIds": [base["id"]]}
             src = data(k.post("/v1/sources", json=body))
             data(k.post(f"/v1/sources/{src['id']}/sync"))
-            saved = kb_api.sources_update_source(
+            saved = kb_api.sources_update(
                 src["id"],
                 {
                     "schedule": {"kind": "weekly", "day": "mon", "time": "03:00", "tz": "Europe/London"},
@@ -109,27 +109,27 @@ def main() -> None:
             drafts = (
                 until(
                     lambda: [
-                        d for d in kb_api.changes_list_changes(view="open")["data"] if d["origin"] == "generated_faq"
+                        d for d in kb_api.changes_list(view="open")["data"] if d["origin"] == "generated_faq"
                     ],
                     timeout=90,
                 )
                 or []
             )
             edited = (
-                kb_api.changes_edit_change(
+                kb_api.changes_edit(
                     drafts[0]["id"],
                     {"question": "quokka how long is a payment holiday?", "answer": drafts[0]["faq"]["answer"]},
                 )
                 if drafts
                 else {}
             )
-            decided = kb_api.changes_decide_changes({"ids": [d["id"] for d in drafts], "decision": "approve"})
+            decided = kb_api.changes_decide({"ids": [d["id"] for d in drafts], "decision": "approve"})
             check(
                 "17 the SDK approves the AI steps, edits a draft and approves the drafts in one call",
                 bool(drafts) and edited.get("status") == "pending" and {d["status"] for d in decided} == {"approved"},
                 {"drafts": len(drafts), "decided": [d["status"] for d in decided]},
             )
-            found = kb_api.knowledge_bases_query_knowledge_base(
+            found = kb_api.knowledge_bases_query(
                 base["id"], {"question": "quokka how long is a payment holiday"}
             )
             check(

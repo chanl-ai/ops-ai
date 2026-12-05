@@ -100,13 +100,13 @@ Expected: `created` is true and the copy has a record id.
 ### 3. Find it in the team's skills
 
 ```python tab="Python" tab-group="language"
-skills = priya.raw.agents.agents_list_skills()
+skills = priya.raw.agents.skills_list()
 rows = skills["data"] if isinstance(skills, dict) else skills
 assert record in [s["id"] for s in rows]
 ```
 
 ```ts tab="TypeScript"
-const skills = (await priya.raw.agents.agents_list_skills({})) as any;
+const skills = (await priya.raw.agents.skills_list({})) as any;
 const rows = Array.isArray(skills) ? skills : skills.data;
 assert.ok(rows.some((s: any) => s.id === record));
 ```

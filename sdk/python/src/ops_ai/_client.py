@@ -84,26 +84,26 @@ class Noun:
 
 
 NOUNS: dict[str, Noun] = {
-    "teams": Noun("platform", list="teams_list_teams"),
-    "agents": Noun("agents", list="agents_list_agents", get="agents_get_agent", create="agents_create_agent"),
-    "workflows": Noun("agents", list="workflows_list_workflows", get="workflows_get_workflow"),
-    "threads": Noun("agents", list="threads_list_threads", get="threads_thread_state", create="threads_create_thread"),
-    "cases": Noun("agents", list="cases_list_cases", get="cases_get_case", create="cases_open_case"),
-    "tools": Noun("tools", list="tool_modules_list_modules", get="tool_modules_get_module"),
+    "teams": Noun("platform", list="teams_list"),
+    "agents": Noun("agents", list="agents_list", get="agents_get", create="agents_create"),
+    "workflows": Noun("agents", list="workflows_list", get="workflows_get"),
+    "threads": Noun("agents", list="threads_list", get="threads_state", create="threads_create"),
+    "cases": Noun("agents", list="cases_list", get="cases_get", create="cases_open"),
+    "tools": Noun("tools", list="tool_modules_list", get="tool_modules_get"),
     "knowledge": Noun(
         "kb",
-        list="knowledge_bases_list_knowledge_bases",
-        get="knowledge_bases_get_knowledge_base",
-        create="knowledge_bases_create_knowledge_base",
+        list="knowledge_bases_list",
+        get="knowledge_bases_get",
+        create="knowledge_bases_create",
     ),
-    "files": Noun("files", list="files_list_files", get="files_get_file"),
-    "runs": Noun("agents", list="workflows_list_engine_runs", get="workflows_get_engine_run"),
-    "tasks": Noun("agents", list="reviews_list_reviews", get="reviews_get_review"),
-    "skills": Noun("agents", list="agents_list_skills", get="agents_get_skill", create="agents_create_skill"),
-    "guardrails": Noun("agents", list="agents_list_guardrails", get="agents_get_guardrail"),
-    "widgets": Noun("agents", list="agents_list_widgets", get="agents_get_widget"),
-    "case_types": Noun("agents", list="cases_list_case_types", get="cases_get_case_type"),
-    "task_types": Noun("agents", list="reviews_list_task_types", get="reviews_get_task_type"),
+    "files": Noun("files", list="files_list", get="files_get"),
+    "runs": Noun("agents", list="runs_list_engine", get="runs_get_engine"),
+    "tasks": Noun("agents", list="tasks_list", get="tasks_get_review"),
+    "skills": Noun("agents", list="skills_list", get="skills_get", create="skills_create"),
+    "guardrails": Noun("agents", list="guardrails_list", get="guardrails_get"),
+    "widgets": Noun("agents", list="widgets_list", get="widgets_get"),
+    "case_types": Noun("agents", list="cases_list_types", get="cases_get_type"),
+    "task_types": Noun("agents", list="tasks_list_types", get="tasks_get_type"),
 }
 
 
@@ -130,7 +130,7 @@ def _upload_meta(name: str, content: bytes, mime: str, purpose: str) -> tuple[di
 
 
 class Raw:
-    """Every public operation, by service and operationId: `ops.raw.agents.agents_list_agents(page=2)`."""
+    """Every public operation, by service and operationId: `ops.raw.agents.agents_list(page=2)`."""
 
     def __init__(self, t: Transport) -> None:
         self.platform, self.agents, self.tools = PlatformOps(t), AgentsOps(t), ToolsOps(t)
@@ -233,12 +233,12 @@ class Skills(Resource):
         `stale_base`."""
         read = base if base and base.get("digest") else self.get(id)
         body = {k: fields[k] for k in SKILL_KEYS if k in fields}
-        return self._raw.agents.agents_save_skill_draft(id, based({**body, "note": note}, read))
+        return self._raw.agents.skills_save_draft(id, based({**body, "note": note}, read))
 
     def publish(self, id: str, *, note: str = "") -> Any:
         """Asks to publish the newest draft. A skill that cannot be published is refused with `cannot_request`, and
         the error's details name each problem and the step it is on."""
-        return self._raw.agents.agents_request_skill_publish(id, {"note": note})
+        return self._raw.agents.skills_request_publish(id, {"note": note})
 
     def references(self, search: str = "", *, for_skill: str, **query: Any) -> Any:
         """What the skill's steps can mention with @, grouped by kind. `ids` (`kind:id` each) answers the labels of
@@ -252,10 +252,10 @@ class AsyncSkills(AsyncResource):
     ) -> Any:
         read = base if base and base.get("digest") else await self.get(id)
         body = {k: fields[k] for k in SKILL_KEYS if k in fields}
-        return await self._raw.agents.agents_save_skill_draft(id, based({**body, "note": note}, read))
+        return await self._raw.agents.skills_save_draft(id, based({**body, "note": note}, read))
 
     async def publish(self, id: str, *, note: str = "") -> Any:
-        return await self._raw.agents.agents_request_skill_publish(id, {"note": note})
+        return await self._raw.agents.skills_request_publish(id, {"note": note})
 
     async def references(self, search: str = "", *, for_skill: str, **query: Any) -> Any:
         return await self._raw.agents.agents_references_search(for_skill=for_skill, **_reference_query(search, **query))
@@ -264,7 +264,7 @@ class AsyncSkills(AsyncResource):
 class Runs(Resource):
     def start(self, workflow_id: str, *, input: dict[str, Any] | None = None, **fields: Any) -> Any:
         """Starts a run of the workflow's current version; `fields` takes `version`, `runKey` and `mode`."""
-        return self._raw.agents.workflows_start_engine_run({"workflowId": workflow_id, "input": input or {}, **fields})
+        return self._raw.agents.runs_start_engine({"workflowId": workflow_id, "input": input or {}, **fields})
 
     def wait(
         self, run_id: str, *, timeout: float = 600.0, interval: float = 1.0, check: bool = False
@@ -273,7 +273,7 @@ class Runs(Resource):
         RunFailed for a failed run instead of returning it."""
         deadline = time.monotonic() + timeout
         while True:
-            run = self._raw.agents.workflows_get_engine_run(run_id)
+            run = self._raw.agents.runs_get_engine(run_id)
             if run["status"] in TERMINAL or run["status"] == "waiting":
                 return _ended(run, check)
             if time.monotonic() > deadline:
@@ -282,40 +282,40 @@ class Runs(Resource):
 
     def stream(self, run_id: str, *, after: str | None = None) -> Iterator[dict[str, Any]]:
         """The run's events as they happen, until it ends or waits."""
-        return self._raw.agents.workflows_engine_run_events(run_id, after=after, follow=True)
+        return self._raw.agents.runs_engine_events(run_id, after=after, follow=True)
 
     def cancel(self, run_id: str) -> Any:
-        return self._raw.agents.workflows_cancel_engine_run(run_id)
+        return self._raw.agents.runs_cancel_engine(run_id)
 
     def retry(self, run_id: str) -> Any:
         """Queues a Stuck run again from its last recorded step; nothing it sent is sent again."""
-        return self._raw.agents.workflows_retry_engine_run(run_id)
+        return self._raw.agents.runs_retry_engine(run_id)
 
     def redrive(self, run_id: str) -> Any:
         """Queues a Failed or Stuck run again from its failed step, on the version it started on."""
-        return self._raw.agents.workflows_redrive_engine_run(run_id)
+        return self._raw.agents.runs_redrive_engine(run_id)
 
     def bulk(self, action: str, **filter: Any) -> Any:
         """Redrives (`action="redrive"`) or cancels (`"cancel"`) every run the filter matches: workflowId, kind, code,
         createdFrom, createdTo. Returns the runs changed and those skipped."""
-        return self._raw.agents.workflows_bulk_engine_runs(cast(Any, {"action": action, "filter": filter}))
+        return self._raw.agents.runs_bulk_engine(cast(Any, {"action": action, "filter": filter}))
 
     def run_set_aside_email(self, event_id: str) -> Any:
         """Starts the run of an email the mailbox listener set aside, under the email's own run key."""
-        return self._raw.agents.workflows_run_set_aside_email(event_id)
+        return self._raw.agents.runs_set_aside_email(event_id)
 
 
 class AsyncRuns(AsyncResource):
     async def start(self, workflow_id: str, *, input: dict[str, Any] | None = None, **fields: Any) -> Any:
         body = {"workflowId": workflow_id, "input": input or {}, **fields}
-        return await self._raw.agents.workflows_start_engine_run(body)
+        return await self._raw.agents.runs_start_engine(body)
 
     async def wait(
         self, run_id: str, *, timeout: float = 600.0, interval: float = 1.0, check: bool = False
     ) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         while True:
-            run = await self._raw.agents.workflows_get_engine_run(run_id)
+            run = await self._raw.agents.runs_get_engine(run_id)
             if run["status"] in TERMINAL or run["status"] == "waiting":
                 return _ended(run, check)
             if time.monotonic() > deadline:
@@ -323,27 +323,27 @@ class AsyncRuns(AsyncResource):
             await asyncio.sleep(interval)
 
     async def stream(self, run_id: str, *, after: str | None = None) -> AsyncIterator[dict[str, Any]]:
-        return await self._raw.agents.workflows_engine_run_events(run_id, after=after, follow=True)
+        return await self._raw.agents.runs_engine_events(run_id, after=after, follow=True)
 
     async def cancel(self, run_id: str) -> Any:
-        return await self._raw.agents.workflows_cancel_engine_run(run_id)
+        return await self._raw.agents.runs_cancel_engine(run_id)
 
     async def retry(self, run_id: str) -> Any:
         """Queues a Stuck run again from its last recorded step; nothing it sent is sent again."""
-        return await self._raw.agents.workflows_retry_engine_run(run_id)
+        return await self._raw.agents.runs_retry_engine(run_id)
 
     async def redrive(self, run_id: str) -> Any:
         """Queues a Failed or Stuck run again from its failed step, on the version it started on."""
-        return await self._raw.agents.workflows_redrive_engine_run(run_id)
+        return await self._raw.agents.runs_redrive_engine(run_id)
 
     async def bulk(self, action: str, **filter: Any) -> Any:
         """Redrives (`action="redrive"`) or cancels (`"cancel"`) every run the filter matches: workflowId, kind, code,
         createdFrom, createdTo. Returns the runs changed and those skipped."""
-        return await self._raw.agents.workflows_bulk_engine_runs(cast(Any, {"action": action, "filter": filter}))
+        return await self._raw.agents.runs_bulk_engine(cast(Any, {"action": action, "filter": filter}))
 
     async def run_set_aside_email(self, event_id: str) -> Any:
         """Starts the run of an email the mailbox listener set aside, under the email's own run key."""
-        return await self._raw.agents.workflows_run_set_aside_email(event_id)
+        return await self._raw.agents.runs_set_aside_email(event_id)
 
 
 class Tasks(Resource):
@@ -353,7 +353,7 @@ class Tasks(Resource):
         """Sends one of the actions the task offers. The approval token is the server's to issue; nothing here makes
         one."""
         body = {"decision": decision, **({"reason": reason} if reason else {}), **fields}
-        return self._raw.agents.reviews_decide(task_id, body)
+        return self._raw.agents.tasks_decide(task_id, body)
 
     def approve(
         self, task_id: str, *, decision: str = "approved", password: str | None = None, reason: str | None = None
@@ -373,7 +373,7 @@ class Tasks(Resource):
 class AsyncTasks(AsyncResource):
     async def decide(self, task_id: str, decision: str, *, reason: str | None = None, **fields: Any) -> Any:
         body = {"decision": decision, **({"reason": reason} if reason else {}), **fields}
-        return await self._raw.agents.reviews_decide(task_id, body)
+        return await self._raw.agents.tasks_decide(task_id, body)
 
     async def approve(
         self, task_id: str, *, decision: str = "approved", password: str | None = None, reason: str | None = None
@@ -429,16 +429,16 @@ def _without_none(body: dict[str, Any]) -> dict[str, Any]:
 
 class Knowledge(Resource):
     def search(self, body: dict[str, Any]) -> Any:
-        return self._raw.kb.knowledge_bases_search_knowledge(body)
+        return self._raw.kb.knowledge_bases_search(body)
 
     def add_base(self, name: str, *, owner: str | None = None, **fields: Any) -> Any:
         """A knowledge base, as Knowledge > New knowledge base makes one."""
         body = _without_none({"name": name, "owner": owner, **fields})
-        return self._raw.kb.knowledge_bases_create_knowledge_base(body)
+        return self._raw.kb.knowledge_bases_create(body)
 
     def add_source(self, name: str, kb_ids: list[str], *, type: str = "push", **fields: Any) -> Any:
         """A source feeding the given knowledge bases. A `push` source takes items through `push`."""
-        return self._raw.kb.sources_create_source({"type": type, "name": name, "kbIds": kb_ids, **fields})
+        return self._raw.kb.sources_create({"type": type, "name": name, "kbIds": kb_ids, **fields})
 
     def add_page(self, kb_id: str, title: str, text: str) -> Any:
         """A written page; the same title saves a new version."""
@@ -448,24 +448,30 @@ class Knowledge(Resource):
         """Puts one item into a push source. The same name and text again answers `unchanged`."""
         return self._raw.kb.sources_put_item(source_id, {"name": name, "title": title, "text": text, **fields})
 
+    def text(self, item_id: str, *, page: int | None = None) -> Any:
+        """What was read from one page of a document's file (the first unless `page` is given), by section, each
+        paragraph with its places on the page, and every page's summary."""
+        return self._raw.kb.items_get_text(item_id, page=page)
+
 
 class AsyncKnowledge(AsyncResource):
     async def search(self, body: dict[str, Any]) -> Any:
-        return await self._raw.kb.knowledge_bases_search_knowledge(body)
+        return await self._raw.kb.knowledge_bases_search(body)
 
     async def add_base(self, name: str, *, owner: str | None = None, **fields: Any) -> Any:
-        return await self._raw.kb.knowledge_bases_create_knowledge_base(
-            _without_none({"name": name, "owner": owner, **fields})
-        )
+        return await self._raw.kb.knowledge_bases_create(_without_none({"name": name, "owner": owner, **fields}))
 
     async def add_source(self, name: str, kb_ids: list[str], *, type: str = "push", **fields: Any) -> Any:
-        return await self._raw.kb.sources_create_source({"type": type, "name": name, "kbIds": kb_ids, **fields})
+        return await self._raw.kb.sources_create({"type": type, "name": name, "kbIds": kb_ids, **fields})
 
     async def add_page(self, kb_id: str, title: str, text: str) -> Any:
         return await self._raw.kb.knowledge_bases_add_page(kb_id, {"title": title, "text": text})
 
     async def push(self, source_id: str, name: str, *, title: str, text: str, **fields: Any) -> Any:
         return await self._raw.kb.sources_put_item(source_id, {"name": name, "title": title, "text": text, **fields})
+
+    async def text(self, item_id: str, *, page: int | None = None) -> Any:
+        return await self._raw.kb.items_get_text(item_id, page=page)
 
 
 class OpsAI:

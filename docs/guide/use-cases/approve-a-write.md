@@ -1,19 +1,15 @@
-# Have a person approve an agent's changes before they happen
+# Approve changes before they run
 
 Status: current.
 
-You can let an agent change data in your apps and still have a person approve each change first. The approver sees
-exactly what will change, and the change runs once, only after they approve it.
+If an agent can change data in your apps (freeze an account, escalate a case), you can have a person approve each
+change first. This guide shows you how to turn that on. The approver sees exactly what will change, and the change runs
+once, only after they approve it.
 
-## Some actions need a person's approval
-
-An agent can look up an account's balance straight away, because reading data changes nothing. Freezing the account
-or escalating a case is different, and you want someone to see exactly what will change before it happens. If the
-agent makes the change on its own, any mistake goes straight to the customer. If you collect the approval by email
-instead, nobody can show later which input the approver actually saw.
-
-When you turn on approvals, any action that changes data waits. The person in the chat, or a reviewer you choose,
-sees the tool and every field it will change. The action runs once, and only after they approve it.
+An agent can look up an account's balance straight away, because reading data changes nothing. When you turn on
+approvals, any action that changes data waits. The person in the chat, or a reviewer you choose, sees the tool and every
+field it will change. If you collected approvals by email instead, nobody could show later which input the approver
+actually saw.
 
 ## The plan
 
@@ -30,7 +26,7 @@ agent that has a tool able to change data. If you don't have one yet, [Connect a
 builds one.
 
 <!-- site: steps -->
-1. **Turn on approvals.** Your team admin opens **Settings › Approvals** and turns on **Ask before an agent changes
+1. **Turn on approvals.** Your team admin opens **Settings › Govern › Policies › Approvals** and turns on **Ask before an agent changes
    anything in an app**.
 2. **Choose who approves.** With **Ask the person**, the person in the chat confirms, and nobody else can. With **Ask a
    reviewer**, someone else who holds the role you choose approves it.
@@ -44,13 +40,13 @@ builds one.
 6. **Decide.** Choosing Allow, or a reviewer's Approve, runs the change exactly once. Deny runs nothing. If you choose
    **Allow for this chat**, the agent stops asking about that app for the rest of the chat.
 
-## What success looks like
+## Expected result
 
 While the card waits, nothing reaches the app. Once someone approves, the app holds exactly one change, and the call
 log shows it along with who approved it. If someone denies it, the app is unchanged and the record shows who
 refused.
 
-## What happens without approvals
+## Without approvals
 
 With approvals turned off, an agent's changes go straight to the app. If the agent gets one wrong, it reaches the
 app before anyone has had a chance to check it. Approvals kept in an email thread don't record which input was
@@ -92,7 +88,7 @@ opsai tasks approve wfrun_... --reason "Freeze confirmed with the branch."
 Whether someone can approve at all depends on the approve permission in their role. The built-in Admin, Reviewer and
 Builder roles all have it.
 
-## How Ops AI decides whether a change waits
+## Which changes wait
 
 Three questions decide whether an action waits, and who is asked.
 
@@ -113,6 +109,6 @@ Reading data still works.
 ## Next
 
 <!-- site: cards -->
-- [Card disputes](card-disputes.md): a workflow where a credit waits for an approver.
-- [Start the day from chat](chat-and-human-tasks.md): deciding Human Tasks from the chat.
-- [Security and governance](../security-and-governance.md): how approvals work as a control.
+- [Card disputes](card-disputes.md): A workflow where a credit waits for an approver.
+- [Start the day from chat](chat-and-human-tasks.md): Deciding Human Tasks from the chat.
+- [Security and governance](../security-and-governance.md): How approvals work as a control.

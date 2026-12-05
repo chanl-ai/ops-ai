@@ -2,26 +2,19 @@
 
 Status: current.
 
-## A reviewer will ask what the AI did
-
-An agent that can change a customer's account is only useful if you can say exactly what it did, who approved it and
-what happens when something fails halfway. Most agent tools cannot answer that, so teams put a person in every step or
-hold the pilot back. This page follows three real flows from start to finish: a person chats with an agent that wants
-to change something, a workflow pauses for a person and resumes days later, and an email becomes cases that people
-decide. The release's automated use cases run each of these flows end to end.
-
-## Why the answers matter
-
-Without this picture you cannot tell a reviewer where an approval is enforced, or what a crash does to a half-finished
-write. The answers are the same in all three flows. A write that needs approval waits for a token tied to its exact input.
-Every outside call goes through a gateway, and Ops AI saves a run's state after each step, so a crash or a restart
-loses nothing.
+If a reviewer asks what an agent did to a customer's account, who approved it and what happens when something fails halfway, this page follows three flows from start to finish. In the first, a person chats with an agent that wants to change something. In the second, a workflow pauses for a person and resumes days later. In the third, an email becomes cases that people decide. The release's automated use cases run each of these flows end to end.
 
 ## Run the flows yourself
 
 To run the flows yourself, start at [Build with Ops AI](build-with-ops-ai.md).
 
-## A chat turn with a tool approval
+## Shared guarantees
+
+The answers are the same in all three flows, so you can tell a reviewer where an approval is enforced and what a crash does to a half-finished write. A write that needs approval waits for a token tied to its exact input.
+Every outside call goes through a gateway, and Ops AI saves a run's state after each step, so a crash or a restart
+loses nothing.
+
+## Chat turn with a tool approval
 
 A member of the operations team asks the team's agent to place a hold on an account. Reading data needs no
 approval. Placing the hold changes data, and this team has set holds to wait for a reviewer, so the agent drafts the
@@ -50,7 +43,7 @@ hold and a person approves it before anything reaches the core system.
 | The write | The data gateway refuses a call whose input differs from what was approved by a single character, a token past its 15 minutes, or a token from a run that another process has since taken over |
 | A repeat | A retried call with the same idempotency key returns the first result and writes nothing |
 
-## A workflow run with a human task
+## Workflow run with a human task
 
 A workflow starts from an API call, an email or an event from another service. The worker runs its steps in order
 and saves each one. When a step needs a person, the run pauses and holds on to no worker. When the person decides, the run goes
@@ -87,7 +80,7 @@ sequenceDiagram
 | A step fails three times | The run fails with the error on its record, and its case shows the failure to people |
 | The workflow is republished mid-run | The run keeps the version it started on; new runs take the new version |
 
-## Email to case: a court order notice
+## Email to case
 
 This is one worked example. A team connects its mailbox and publishes three workflows through review. From then on,
 every notice that a court or tax authority emails to the bank, ordering it to hold or pay a customer's funds, is read,
@@ -139,7 +132,7 @@ Each debtor gets a case whatever happens to the others, and an unmatched debtor 
 Other worked examples in the release use the same parts: complaint email triage, a hold requested through the API,
 and a customer summary built from the core system and an agent.
 
-## What success looks like
+## Expected result
 
 You can point at any run and say which version ran, what each step received and returned, who approved the write and
 what they saw when they did. A crash, a retry or a week-long wait changes none of that.
@@ -147,6 +140,6 @@ what they saw when they did. A crash, a retry or a week-long wait changes none o
 ## Next
 
 <!-- site: cards -->
-- **[Human tasks and approvals](human-tasks.md)**: see the settings behind each pause.
-- **[Cases](cases.md)**: see the record each piece of work leaves.
-- **[Tools and apps](apps.md)**: see the data gateway's side of every call.
+- **[Human tasks and approvals](human-tasks.md)**: See the settings behind each pause.
+- **[Cases](cases.md)**: See the record each piece of work leaves.
+- **[Tools and apps](apps.md)**: See the data gateway's side of every call.

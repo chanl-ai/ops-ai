@@ -6,16 +6,16 @@ A risk reviewer usually asks the same two questions about an AI agent: who could
 
 Out of the box, an agent's change to a connected app runs as soon as the agent decides to make it. Reading data never waits. Turning approvals on is a team setting, and it takes about a minute.
 
-## Make an agent's changes wait for a person
+## Make changes wait for approval
 
 This walkthrough turns approvals on for one team and follows a single change through to the record.
 
 <!-- site: steps -->
-1. As a team admin, open **Settings › Approvals** and turn on **Ask before an agent changes anything in an app**. Choose who answers: the person in the chat, or a reviewer role.
+1. As a team admin, open **Settings › Govern › Policies › Approvals** and turn on **Ask before an agent changes anything in an app**. Choose who answers: the person in the chat, or a reviewer role.
 2. In chat, ask one of that team's agents to change something in a connected app, such as updating a customer's mailing address.
 3. The change stops. If the person in the chat answers, the chat shows **Allow** and **Deny**. If a reviewer answers, a human task appears in **Work › Human Tasks** with the exact input the agent wants to send.
 4. A reviewer opens the task, reads the input and approves it. The change runs once with that input, and the chat carries on.
-5. Open **Govern › Activity** to see the request, the decision, who decided and what the system answered.
+5. Open **Governance › Activity** to see the request, the decision, who decided and what the system answered.
 
 If the input changes after someone approves, the approval no longer matches it and the call is refused.
 
@@ -23,7 +23,7 @@ If the input changes after someone approves, the approval no longer matches it a
 
 For any change, the activity record names the agent or workflow, the tool, the person it acted for, the decision and the reasons for it, the approvers, and the outcome. It also holds a fingerprint of the input rather than the input itself, so the record shows that the approved input is the one that was sent.
 
-If you leave approvals off, the same record shows the call and who asked for it, but nobody decided it. Teams that handle customer money or account changes usually want a named approver on every one of those calls, which is the reason to turn this on before the first pilot rather than after the first review.
+If you leave approvals off, the same record shows the call and who asked for it, but nobody decided it. Teams that handle customer money or account changes usually want a named approver on every one of those calls, so turn approvals on before your first pilot starts.
 
 ## Whether a change waits
 
@@ -44,16 +44,16 @@ A person holds one or more roles in each team they belong to. A role is a grid o
 | Role | What it may do |
 |---|---|
 | Admin | Everything in the team. Actions held in the Security team still need a role there |
-| Builder | Everything in the team except people and access, the team's webhooks and usage, connections, secrets and approval rules |
-| Reviewer | Reads the team's work, decides its reviews, manages its cases and reads its activity |
-| Viewer | Reads the team's work and chats with its agents |
+| Builder | Everything in the team except people and access, the team's webhooks and usage, connections and approval rules. A builder adds, changes and removes the team's own secrets |
+| Reviewer | Reads the team's work, decides its reviews, manages its cases and reads its activity. Cannot add secrets |
+| Viewer | Reads the team's work and chats with its agents. Cannot add secrets |
 | Chat user | Chats with the agents published to the team and sees only their own conversations |
 | Security admin | Attached to Admins of the Security team. Changes egress, secrets and storage for every team and decides tool security reviews |
 | Owner | One person. Transfers, closes and restores the workspace and changes the model aliases every team runs on |
 
-You can edit Builder, Reviewer, Viewer and Chat user, and you can create your own roles in **Govern › Access › Roles**, either from scratch or as a copy of another role. A custom role cannot hold the cells that belong to the Security team or the owner. Admin, Security admin and Owner stay as shipped.
+You can edit Builder, Reviewer, Viewer and Chat user, and you can create your own roles in **Governance › Access › Roles**, either from scratch or as a copy of another role. A custom role cannot hold the cells that belong to the Security team or the owner. Admin, Security admin and Owner stay as shipped.
 
-## How approvals are bound to what was approved
+## What an approval covers
 
 - An approval covers one tool, one step of one run and a hash of the exact input the approver saw.
 - An approval token lives 15 minutes. When a run resumes later, Ops AI renews the token from the recorded decision for up to 24 hours, so the approver is not asked again. Past 24 hours the call needs a fresh review.
@@ -71,14 +71,14 @@ Some changes are reviewed whatever the team chose: changes to approval rules, ac
 
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
-| Ask before an agent changes anything in an app | Changes wait for the person in the chat or for a reviewer of a chosen role | Off | A team admin, in Settings › Approvals |
-| Approval by app | Per app: follow the team, change without asking, ask the person, or ask a reviewer | Every app follows the team | A team admin, in Settings › Approvals |
-| Two-person rule | The person who asked may not decide their own request | Off: the person who asked may decide | A team admin, in Settings › Approvals |
-| Approval floor | The least any team's rules may ask | No floor | A Security admin, in Govern › Policies |
-| Step-up on every approval | Every approver signs in again before deciding | Off: only operations that ask for it | A Security admin, in Govern › Policies |
-| Publish reviews | Per team and area: every publish, major changes only, or never | Major changes only | A builder or admin of the team, in Settings › Publish reviews |
-| Review deadline | Hours a review may wait before it shows as overdue | 8 hours | A builder or admin of the team, in Govern › Policies |
-| Require passing evals to publish | An agent publishes only after its saved cases ran on that version and every blocking step passed | Off | A builder or admin of the team, in Govern › Policies |
+| Ask before an agent changes anything in an app | Changes wait for the person in the chat or for a reviewer of a chosen role | Off | A team admin, in Settings › Govern › Policies › Approvals |
+| Approval by app | Per app: follow the team, change without asking, ask the person, or ask a reviewer | Every app follows the team | A team admin, in Settings › Govern › Policies › Approvals |
+| Two-person rule | The person who asked may not decide their own request | Off: the person who asked may decide | A team admin, in Settings › Govern › Policies › Approvals |
+| Approval floor | The least any team's rules may ask | No floor | A Security admin, in Governance › Policies |
+| Step-up on every approval | Every approver signs in again before deciding | Off: only operations that ask for it | A Security admin, in Governance › Policies |
+| Publish reviews | Per team and area: every publish, major changes only, or never | Major changes only | A builder or admin of the team, in Settings › Govern › Policies › Publish reviews |
+| Review deadline | Hours a review may wait before it shows as overdue | 8 hours | A builder or admin of the team, in Governance › Policies |
+| Require passing evals to publish | An agent publishes only after its saved cases ran on that version and every blocking step passed | Off | A builder or admin of the team, in Governance › Policies |
 
 ## What Ops AI records
 

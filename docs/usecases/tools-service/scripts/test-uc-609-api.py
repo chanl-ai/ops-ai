@@ -17,6 +17,7 @@ from uuid import uuid4
 import httpx
 from fake_multi_auth import SECRETS, multi_auth
 from usecase_harness import (
+    in_team,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
     TOOLS_PORT,
@@ -48,7 +49,7 @@ def call(gw: httpx.Client, tool: str, args: dict[str, Any], team: str = "team_op
     """A call as agents-service makes it for a run in `team` with nobody behind it."""
     headers = service_headers("tools", tenant=TENANT["id"], service="agents", team=team)
     body = {"tool": f"fields_{tool}", "input": args, "key": uuid4().hex, "runContext": {"environment": "live"}}
-    return gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": team})
+    return gw.post("/v1/calls", json=body, headers=headers | in_team(team))
 
 
 def output(r: httpx.Response) -> dict[str, Any]:
@@ -148,7 +149,7 @@ with ExitStack() as stack:
         # Asked as agents-service for team ops, as an agent's grant list is.
         as_agents = service_headers(
             "tools", tenant=TENANT["id"], service="agents", scopes=["tools:view"], team="team_ops"
-        ) | {"X-Team-Id": "team_ops"}
+        ) | in_team("team_ops")
         listing = gw.get("/v1/grantable-operations", headers=as_agents)
         names = {t["name"] for t in (data(listing) or []) if str(t["name"]).startswith("fields_")}
         check(

@@ -26,7 +26,7 @@ def _search_sql(width: int, scope: str = "TRUE") -> sa.TextClause:
     distance = vector_distance_sql("postgresql", "v.embedding", "query", width)
     return sa.text(
         f"""
-        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.text,
+        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
                1 - {distance} AS similarity
         FROM kb_unit_vectors v

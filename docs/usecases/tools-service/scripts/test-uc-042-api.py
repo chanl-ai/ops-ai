@@ -9,12 +9,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fake_bank_https import HOST, fake_bank
-from usecase_harness import AGENTS_PORT, agents, approve_tool_review, check, data, every_page, finish, service_headers, tools
+from usecase_harness import dev_user, AGENTS_PORT, agents, approve_tool_review, check, data, every_page, finish, service_headers, tools
 
 from ops_service_kit.ids import input_hash
 from ops_tools.tokens import Binding, mint
 
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 RUN = int(time.time())
 THREAD = f"gth_uc042_{RUN}"
 INPUT = {"accountId": "CHQ-2219"}

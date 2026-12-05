@@ -193,6 +193,6 @@ different problem: the host page can read the conversation, and a leaked key let
 ## Where to go next
 
 <!-- site: cards -->
-- **[Chat and channels](../guide/ops-assistant.md)**: what the chat does once it is open.
-- **[Agents](../guide/agents.md)**: publish the agent the widget serves.
-- **[Security](../security/README.md)**: sign-in, isolation and audit for a security review.
+- **[Chat and channels](../guide/ops-assistant.md)**: What the chat does once it is open.
+- **[Agents](../guide/agents.md)**: Publish the agent the widget serves.
+- **[Security](../security/README.md)**: Sign-in, isolation and audit for a security review.

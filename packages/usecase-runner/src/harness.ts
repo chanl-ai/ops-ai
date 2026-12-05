@@ -9,9 +9,10 @@ import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { ensureConsoleBuild, materializeConsoleBuild } from './console-build.ts';
+import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
 import { caseDir } from './evidence.ts';
-import { pgUrl } from './isolation.ts';
+import { BASE_URL_VAR, pgUrl } from './isolation.ts';
+import { commandFor } from './run.ts';
 export { requireStagingOrigin } from './deployed.ts';
 
 import { chromium as playwrightChromium, type Browser, type BrowserContext } from 'playwright';
@@ -296,16 +297,25 @@ export function videoToGif(videoDir: string, area: string, name: string, skipMs:
  */
 const SAMPLE_READ = /^\[ops-ai sample data\] (\S+) on (\S+)$/;
 const expectedSample: string[] = [];
+const expectedSampleExact: string[] = [];
 const sampleReported = new Set<string>();
 const watched = new WeakSet<BrowserContext>();
 
 /** Declares that the pages under each path (all pages when none is given) are meant to draw sample data. */
 export function expectSampleData(...paths: string[]): void {
   expectedSample.push(...(paths.length ? paths : ['/']));
+  // Settings pages still on sample data open only with the sample_settings install flag; set before the stack starts.
+  const flags = (process.env.OPS_FLAGS ?? '').split(',').filter(Boolean);
+  if (!flags.includes('sample_settings')) process.env.OPS_FLAGS = [...flags, 'sample_settings'].join(',');
+}
+
+/** Declares that only these exact pages draw sample data; their child pages still fail the run if they do. */
+export function expectSampleDataOn(...paths: string[]): void {
+  expectedSampleExact.push(...paths);
 }
 
 function sampleExpected(path: string): boolean {
-  return expectedSample.some((p) => p === '/' || path === p || path.startsWith(`${p.replace(/\/$/, '')}/`));
+  return expectedSampleExact.includes(path) || expectedSample.some((p) => p === '/' || path === p || path.startsWith(`${p.replace(/\/$/, '')}/`));
 }
 
 function watchContext(context: BrowserContext): BrowserContext {
@@ -671,18 +681,10 @@ export interface EngineWorker {
 /** Removes the containers of runs whose process is gone, labelled as ops_service_kit.harness_containers labels them. */
 function reapHarnessContainers() {
   const listed = execFileSync('docker', ['ps', '--filter', 'label=ops.harness.owner', '--format', '{{.ID}} {{.Label "ops.harness.owner"}}'], { encoding: 'utf8' });
-  const alive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (e) {
-      return (e as NodeJS.ErrnoException).code === 'EPERM';
-    }
-  };
   const orphans = listed
     .split('\n')
     .map((l) => l.split(' '))
-    .filter(([cid, pid]) => cid && /^\d+$/.test(pid ?? '') && !alive(Number(pid)))
+    .filter(([cid, pid]) => cid && /^\d+$/.test(pid ?? '') && !processAlive(Number(pid)))
     .map(([cid]) => cid!);
   if (orphans.length) execFileSync('docker', ['rm', '-f', ...orphans], { stdio: 'ignore' });
 }
@@ -817,7 +819,73 @@ export function resolveStack(given: StackOptions): { options: StackOptions; sign
   return { options, signedInAs };
 }
 
+/**
+ * Where a ui script's browser and calls go, and who signs in. Locally: the stack withUiStack started, and the dev person
+ * the script names. On staging (OPS_USECASE_BASE_URL, set by `make usecase-test ENV=staging`): the staging origin, the
+ * role's account from the same file the api layer's client() reads (docs/usecases/lib/ui_staging.py, which also applies
+ * the deployed-host guard to this script), and a scratch prefix every name the script makes carries. `cleanUp()` deletes
+ * what the prefix made in the roles team, or archives a workflow that has run, and prints the counts.
+ */
+export interface UiTarget {
+  deployed: boolean;
+  consoleUrl: string;
+  agents: string;
+  platform: string;
+  files: string;
+  team: string;
+  email: string;
+  password: string;
+  prefix: string;
+  /** `base` with the run's prefix on a deployed host (ids use `_`, labels a space), unchanged locally. */
+  name(base: string, kind?: 'id' | 'label'): string;
+  /** The role's session as the headers a call to the run's services carries. */
+  headers(): Promise<Record<string, string>>;
+  cleanUp(): void;
+}
+
+function pythonLib(args: string[]): string {
+  const argv = commandFor(ROOT, 'docs/usecases/lib/ui_staging.py', 'python');
+  return execFileSync(argv[0]!, [...argv.slice(1), ...args], { cwd: ROOT, env: process.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+}
+
+export function uiTarget(role: string, local: { email: string; password: string; team?: string; consoleUrl?: string } ): UiTarget {
+  const origin = process.env[BASE_URL_VAR]?.replace(/\/+$/, '');
+  const signIn = (platform: string, email: string, password: string) => async () => {
+    const res = await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+    const token = ((await res.json()) as { data?: { token?: string } }).data?.token;
+    if (!res.ok || !token) throw new Error(`setup: ${role} cannot sign in (${res.status})`);
+    return token;
+  };
+  if (!origin) {
+    const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
+    const team = local.team ?? 'team_ops';
+    const token = signIn(platform, local.email, local.password);
+    return {
+      deployed: false, consoleUrl: local.consoleUrl ?? `http://localhost:${CONSOLE_PORT}`, agents: `http://127.0.0.1:${AGENTS_PORT}`, platform, files: `http://127.0.0.1:${FILES_PORT}`, team,
+      email: local.email, password: local.password, prefix: '', name: (base) => base, cleanUp: () => undefined,
+      headers: async () => ({ Authorization: `Bearer ${await token()}`, 'X-Team-Id': team, 'Content-Type': 'application/json' }),
+    };
+  }
+  // The prefix comes from the Python harness (run_prefix), the same rule its sweep checks before deleting anything.
+  const account = JSON.parse(pythonLib(['account', process.argv[1] ?? '', role])) as { email: string; password: string; team: string; prefix: string };
+  const prefix = account.prefix;
+  const platform = `${origin}/api/platform`;
+  const token = signIn(platform, account.email, account.password);
+  return {
+    deployed: true, consoleUrl: origin, agents: `${origin}/api/agents`, platform, files: `${origin}/api/files`, team: account.team,
+    email: account.email, password: account.password, prefix,
+    name: (base, kind = 'id') => `${prefix}${kind === 'id' ? '_' : ' '}${base}`,
+    headers: async () => ({ Authorization: `Bearer ${await token()}`, 'X-Team-Id': account.team, 'Content-Type': 'application/json' }),
+    cleanUp: () => console.log(pythonLib(['sweep', prefix]).trimEnd()),
+  };
+}
+
 export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
+  // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
+  if (process.env[BASE_URL_VAR]) {
+    pythonLib(['guard', process.argv[1] ?? '']);
+    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }) } as unknown as Stack);
+  }
   const { options, signedInAs } = resolveStack(given);
   const stackStart = Date.now();
   const env = stackEnv(process.env);

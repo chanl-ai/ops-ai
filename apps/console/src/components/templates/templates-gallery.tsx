@@ -28,7 +28,7 @@ import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 
 type Raw = OpsAI['raw'];
-type TemplatePage = Awaited<ReturnType<Raw['agents']['templates_list_templates']>>;
+type TemplatePage = Awaited<ReturnType<Raw['agents']['templates_list']>>;
 export type Template = TemplatePage['data'][number];
 export type TemplateKind = 'agent' | 'skill' | 'workflow' | 'guardrail' | 'document_type';
 
@@ -45,8 +45,8 @@ const refOf = (t: { source: string; id: string }) => `${t.source}:${t.id}`;
 // Document types are kept by documents-service; every other kind by agents-service. Both answer a page of the shared list.
 const pageOf = (kind: TemplateKind, ask: ServerListAsk) =>
   kind === 'document_type'
-    ? (sdk((ops) => ops.raw.documents.templates_list_templates({ query: { kind, ...ask } })) as unknown as Promise<TemplatePage>)
-    : sdk((ops) => ops.raw.agents.templates_list_templates({ query: { kind, ...ask } }));
+    ? (sdk((ops) => ops.raw.documents.templates_list({ query: { kind, ...ask } })) as unknown as Promise<TemplatePage>)
+    : sdk((ops) => ops.raw.agents.templates_list({ query: { kind, ...ask } }));
 
 /** The templates of one kind matching `search`, searched and paged by the service. */
 export const useTemplates = (kind: TemplateKind, search: string, enabled = true) =>
@@ -58,8 +58,8 @@ export function useInstallTemplate(kind: TemplateKind) {
     mutationFn: (t: Template): Promise<{ copy?: { recordId?: string } }> => {
       const path = { resource: refOf(t) };
       return kind === 'document_type'
-        ? sdk((ops) => ops.raw.documents.resources_copy_resource({ path, body: {} }))
-        : sdk((ops) => ops.raw.agents.resources_copy_resource({ path, body: {} }));
+        ? sdk((ops) => ops.raw.documents.resources_copy({ path, body: {} }))
+        : sdk((ops) => ops.raw.agents.resources_copy({ path, body: {} }));
     },
     onSettled: () => qc.invalidateQueries(),
   });

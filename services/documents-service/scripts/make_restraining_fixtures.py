@@ -22,7 +22,6 @@ from typing import Any, cast
 
 import pdfplumber
 from PIL import Image, ImageFilter
-from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import LETTER
@@ -30,8 +29,6 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-rl_config.invariant = 1
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 HERE = FIXTURES / "restraining"
@@ -94,7 +91,13 @@ def footer(c: Canvas, doc: Any) -> None:
 def build(story: list[Flowable], title: str) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
-        buf, pagesize=LETTER, title=title, leftMargin=0.75 * inch, rightMargin=0.75 * inch, topMargin=0.6 * inch
+        buf,
+        pagesize=LETTER,
+        title=title,
+        leftMargin=0.75 * inch,
+        rightMargin=0.75 * inch,
+        topMargin=0.6 * inch,
+        invariant=1,
     )
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
@@ -116,7 +119,7 @@ def table_notice(n: Notice) -> bytes:
 def lines_notice(n: Notice) -> bytes:
     """Plain typed lines with no tables or banner bar; `**` marks a bold heading line (TEST010)."""
     buf = io.BytesIO()
-    c = Canvas(buf, pagesize=LETTER)
+    c = Canvas(buf, pagesize=LETTER, invariant=1)
     c.setTitle(n["title"])
     y = 10 * inch
     for line in cast(list[str], n["lines"]):

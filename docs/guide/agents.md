@@ -2,15 +2,14 @@
 
 Status: current.
 
-## Some work never follows the same steps twice
+If your team handles requests that never follow the same steps twice, an agent can choose its own next step within limits you set. This page shows how to write, test, publish and schedule one.
 
-A staff member asks a question, or a request needs a few lookups before anyone knows what to do. A fixed script cannot
-cover that, and a loose chatbot with no limits cannot be trusted near a customer's account. Without something in
-between, the team keeps answering the same questions by hand.
+An agent is a model with a brief, tools, knowledge, skills, helper agents, guardrails and a budget, and inside those
+limits it chooses its own next step. You write it as a form in the console or as one file, and both save the same
+draft. You can reach the published agent through chat or the API, and a workflow can call it with an agent step.
 
-An agent is a model with instructions, tools, knowledge, skills, guardrails and a budget, and inside those limits it
-chooses its own next step. You can reach it through chat or the API, and a workflow can call it with an agent step. If you give an agent no budget, no approval on its writes and no access to your documents, it has to guess. A risk
-review will stop a guess that changes a customer's account.
+Give the agent a budget, approval on its writes and the documents it needs. Without them it has to guess, and a risk
+review will stop any guess that changes a customer's account.
 
 ## Write and test your first agent
 
@@ -32,9 +31,37 @@ opsai agents apply agent.yaml                 # prints the agent's id
 opsai agents test <agent-id> --message "What documents open a business account?"
 ```
 
-The same agent opens under **Build › Agents** in the console, where its **Test** panel runs the same turn.
+The same agent opens under **Agent Builder › Agents** in the console, where its **Test** panel runs the same turn.
+Add `apiVersion: ops.ai/v2` to the file to use the full agent spec, which also holds the loop, helper agents and test
+cases ([The agent file](#the-agent-file)).
 
-## What an agent is made of
+### Or start from a description
+
+Describe the job and the platform drafts every part of the agent: instructions, the tools and knowledge bases that
+fit, guardrails and test cases. It names only what you may use yourself; anything else is left out with a note, and
+hooks, sandbox hosts and secrets, and the budget are never drafted. Nothing is saved until you apply the file.
+
+```bash
+opsai agents draft "Answer loan servicing questions and prepare payoff quotes." -o agent.yaml
+opsai agents draft "..." --from agent.yaml --accept instructions --skip helpers --message "Add a refusal for investment advice" -o agent.yaml
+opsai agents try -f agent.yaml --say "What is the payoff on loan 4471?"   # one turn; a write stops where it would ask for approval
+opsai agents apply agent.yaml
+```
+
+In the console, **New agent** opens the same drafter as a chat. You describe the job and the chat drafts the agent part
+by part. Each part has **Accept** and **Change**, **Try it** runs one test turn on the draft, and nothing is saved
+until you press **Create agent**. **Start blank** asks for a name and a role, and **Upload spec** takes an agent file
+and checks it before **Create agent** turns on. On a saved agent, **Draft part** on the Tools, Knowledge, Helpers and
+Evals tabs drafts that part only, and **Accept** saves it without touching the others.
+
+A revise keeps every part you `--accept` exactly as in the file and leaves every part you `--skip` empty. Each person
+may draft 30 times an hour (`OPS_AGENTS_DRAFTS_PER_HOUR`); past that the command says when drafting returns. A draft
+that reaches its step or cost limit still prints what was drafted and says it is partial. On an agent page, **Draft**
+on the brief card uses the same drafter for the brief only. With no model for the builder configured
+(`OPS_AGENTS_BUILDER_ALIAS`, alias `builder`), drafting answers that it is unavailable. The builder's model needs to be gpt-5-mini
+or stronger; set that alias to such a model in your model settings. A draft takes about a minute.
+
+## Parts of an agent
 
 Rows marked planned are designed and not yet built.
 
@@ -44,9 +71,101 @@ Rows marked planned are designed and not yet built.
 | Model | The model alias it runs on. Changing what an alias points at changes the model without changing the agent | built |
 | Tools | Operations on your systems it may call. Each keeps its own approval setting, so a write can wait for a person ([Tools and apps](apps.md)) | built |
 | Knowledge | Knowledge bases it may search; answers cite page and section ([Knowledge](knowledge.md)) | built |
-| Skills | Reusable instructions it loads when a request matches; always-on skills are in every turn | built. Skill tests, generation and import planned |
+| Skills | Reusable instructions it loads when a request matches; always-on skills are in every turn ([Step-by-step skills](examples/step-by-step-skills.md)) | built. Importing skills planned |
+| Loop | How it works through a request: on its own, with a plan, or by handing the chat over | built. Two kinds planned |
+| Helpers | Published agents it may call as a tool or hand the conversation to | built |
+| Evals | Cases that must pass before a publish | built |
 | Guardrails | Topics it must refuse, checked on the question and on the answer; the reply names the guardrail | built for blocked topics. Other kinds planned |
 | Budget | The most model calls and tool calls in one turn; the reply says when it stopped | built |
+
+## Edit an agent in the console
+
+An agent opens on **Instructions**. Every tab saves the whole agent as one draft, and the **Test** panel beside it runs
+the draft, so you can change a part and try it without leaving the page. When someone else saves the agent while you
+edit, the page says **Someone else saved this agent** and offers to save your change on top of their version.
+
+| Tab | What you do there |
+|---|---|
+| Instructions | Write the brief, with its sections and **View prompt** |
+| Tools | Grant tools, grouped by app |
+| Knowledge | Pick the knowledge bases it may search |
+| Loop | Pick how the agent works through a request |
+| Helpers | Add the agents it may call or hand the chat to |
+| Evals | Write the cases a publish must pass. Shown when you may run evals |
+| Channels | Choose where people reach it, and put it on a schedule |
+| Versions | Compare drafts and published versions |
+| Settings | Name, model, limits and memory |
+
+## Choose a loop
+
+The loop decides how the agent works. Each reply records the mode it used, and the Test panel shows the plan with each
+step's status, the helper that was asked and where the chat was handed over. A kind that this install cannot run is
+shown with the reason.
+
+| Loop | What the agent does | Use it for |
+|---|---|---|
+| Automatic | Decides as it goes whether a request needs a plan, a helper or nothing more. Plans before it changes data. The default | Most agents |
+| Single step | Answers with its own tools only. It never plans and never asks another agent | A narrow agent whose requests are a lookup or one action |
+| Plan, then carry out | Writes a plan, then works through it. Can show the plan and wait for a person to approve it | Requests that always take several steps |
+| Supervisor | Plans and asks its helper agents, each answering on its own thread. Needs helpers | Requests that need several specialists |
+| Hand-overs | Hands the conversation to another agent, with shared notes. Needs helpers | A chat that moves from intake to a desk |
+| Checked answer | As automatic, and a model judges each answer against your rubric and sends it back when it falls short | Answers with a written quality bar |
+
+Fixed workflow, which starts a published workflow as the reply, and Long running, which works in the background, are
+listed on the Loop tab and cannot be chosen yet.
+
+A helper is used in one of two ways, and the loop decides which. Automatic and Supervisor call a helper as a tool, and
+Hand-overs hands the chat to it. The other loops run without helpers. An agent names at most 12 helpers, and each
+helper runs with its own tools and permissions.
+
+## The agent file
+
+A file with `apiVersion: ops.ai/v2` holds the whole agent. Give the agent either `instructions` (plain text) or a `brief` (headed sections), not both. `opsai agents validate` lists every broken rule at its path,
+and a file with a broken rule is refused with nothing saved. `opsai agents apply` creates the agent, or saves the file on the agent with the same id or name, and prints
+`unchanged` when nothing differs. A file is refused when it names a field the spec does not have.
+
+```yaml
+apiVersion: ops.ai/v2
+name: IT helpdesk
+role: First line for staff IT requests. Fixes what it can and passes the rest to the right desk.
+instructions: |
+  Find out what is wrong in one or two questions. Never change group membership yourself.
+loop:
+  kind: swarm
+  maxHandoffs: 4
+agents:
+  - { id: ag_access_requests, use: handoff }
+toolIds: [itsm.search_tickets, itsm.create_ticket]
+collections: [kb_it_runbooks]
+evals:
+  gate: { passRate: 0.90 }
+  cases:
+    - name: Locked account goes to the access desk
+      say: I am locked out of my laptop.
+      expect:
+        handoff: ag_access_requests
+    - name: Opening a ticket waits for a person
+      say: Open a ticket to replace the toner in the third floor printer.
+      expect:
+        calls: [itsm.create_ticket]
+        pausesFor: approval
+```
+
+A case checks one reply. These are the keys under `expect`:
+
+| Key | Passes when |
+|---|---|
+| `calls`, `notCalls` | The agent called each tool listed, or none of them |
+| `contains` | The reply holds each text listed |
+| `refuses` | The agent refused |
+| `output` | Each field of the typed answer equals its value |
+| `mode` | Every mode the reply used is in the list: `direct`, `plan`, `helpers` or `sandbox` |
+| `handoff` | The chat was handed to that agent |
+| `pausesFor`, `pausesOn` | The reply paused for `approval`, `question` or `plan_review`, or for approval of a call to that tool. The call itself never runs |
+| `maxCostUsd`, `maxSeconds` | The reply stayed within the cost and the time |
+| `rubric` | A model judges the reply against the rubric. The judge runs only once the other checks pass |
+
+`opsai agents loops` lists the loop kinds, and `opsai agents export <id>` writes a saved agent back as a file.
 
 ## Write the instructions as a brief
 
@@ -79,17 +198,27 @@ Sources for the headings (what each gave us):
 - Vapi, https://docs.vapi.ai/prompting-guide: identity, response guidelines, context and examples that include an error case.
 - OpenAI, https://developers.openai.com/api/docs/guides/prompt-engineering: identity, instructions, examples and context under markdown headers.
 
-## From draft to published agent
+## Publish an agent
 
 | Step | Command | What it does |
 |---|---|---|
 | Check | `opsai agents validate agent.yaml` | Checks the file and lists every problem |
-| Save a draft | `opsai agents apply agent.yaml` | Creates or updates the draft |
+| Save a draft | `opsai agents apply agent.yaml` | Creates the agent, saves a changed file as its draft, or prints `unchanged` |
+| Compare | `opsai agents diff <id> -f agent.yaml` | Each field the file would change; `--against live` compares with the published version |
+| Change a field | `opsai agents update <id> --instructions "..."` | A rename alone saves on the agent; any other field (`--role`, `--set collections='["kb_1"]'`) is written over its spec and saved as `apply` saves a file, listing each rule a refused spec breaks |
+| Read back | `opsai agents export <id>` | The agent as a file, the same shape `apply` takes; `--format json` and `--version N` |
 | Try the draft | `opsai agents test <id> --message "..."` | One test turn, as the Test panel runs it |
-| Publish | `opsai agents publish <id> --note "Ready"` | Requests the publish. A second person reviews it unless the team's publish policy says otherwise |
+| Check the cases | `opsai agents eval <id>` | Runs the agent's saved cases on the newest version. Exit 0 when nothing blocks a publish, 1 when a blocking step failed, 2 when the run could not happen. `--cases file.yaml` scores the cases in a file and keeps nothing |
+| See what blocks | `opsai agents publish-check <id>` | What stops the newest draft from publishing, each with its field |
+| Publish | `opsai agents publish <id> --note "Ready"` | Runs the cases, then requests the publish. It prints `published`, or `waiting for review` when a second person must approve, and exits 3 with one line per problem when the cases or another rule block it. `--no-eval` requests the publish without running the cases |
+| Pause | `opsai agents pause <id>` | Stops the published agent from answering |
 | Chat | `opsai agents chat <id> --message "..."` | One message to the published agent |
 | Run | `opsai agents run <id> --message "..." --mode wait` | Starts the published agent and waits; `--mode stream` streams the answer, `--mode background` returns at once |
 | Look back | `opsai agents trace <id>` | The agent's recent runs |
+
+Exit codes for `validate`, `apply` and `diff`: 1 the file fails a check, 2 the file is refused (each field's path is
+printed), 3 someone saved the agent after your file was read (export again and reapply), 4 a service the agent uses is
+down, 5 timed out. From the SDKs, that last-saved case raises `StaleBase`, which names the newer version.
 
 A published version does not change. Editing makes a new draft, and a conversation already under way keeps the version
 it started on.
@@ -104,8 +233,11 @@ draft = ops.agents.apply("agent.yaml")
 ops.agents.chat(draft["id"], "What documents open a business account?")
 ```
 
-`ops.agents.eval(id, cases)` scores a set of cases against a published agent from Python. An `opsai agents eval` command,
-and the run and eval methods in the TypeScript SDK, are planned.
+Python and TypeScript both call `ops.agents.eval(id, cases)`, which scores the cases you pass against the agent's newest
+version. Without cases it runs the saved ones, as `opsai agents eval` does.
+
+To stop a reply while it is still working, run `opsai chat stop <thread> <run>`, or call `stop` on the SDK's `chat`. The
+reply makes no further tool call and shows as stopped.
 
 A background run lives in the program that started it and is lost if that program exits before the reply is on the
 thread. `opsai agents run --mode background` exits as soon as it prints the ids, so its run is lost. Use background mode from a
@@ -116,7 +248,7 @@ are planned.
 
 [Agent examples](examples/agents.md) shows each of these in Python, TypeScript and the command line.
 
-## Choosing between an agent and a workflow
+## Agent or workflow
 
 <!-- site: decision caption="Whether a piece of work is an agent in chat or a workflow" -->
 - **Are the steps the same every time?**
@@ -130,7 +262,7 @@ are planned.
 When an agent drafts a write that needs approval, the chat shows Approve and Reject, and approving may ask for your
 password again ([Human tasks and approvals](human-tasks.md)).
 
-## What success looks like
+## Expected result
 
 Your agent answers from its instructions and cites the page and section of your documents. A change that needs approval
 waits for a person before it reaches your system. Your published version stays as it was while you edit the next one.
@@ -142,7 +274,7 @@ An agent runs on a schedule through a workflow with the agent as its step: from 
 ## Next
 
 <!-- site: cards -->
-- **[Build with Ops AI](build-with-ops-ai.md)**: work through example agents, from one question to one that starts a workflow.
-- **[Knowledge](knowledge.md)**: give the agent your team's documents.
-- **[Tools and apps](apps.md)**: let the agent read and change your systems.
-- **[Chat and channels](ops-assistant.md)**: see where people talk to it.
+- **[Build with Ops AI](build-with-ops-ai.md)**: Work through example agents, from one question to one that starts a workflow.
+- **[Knowledge](knowledge.md)**: Give the agent your team's documents.
+- **[Tools and apps](apps.md)**: Let the agent read and change your systems.
+- **[Chat and channels](ops-assistant.md)**: See where people talk to it.

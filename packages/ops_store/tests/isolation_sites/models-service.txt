@@ -1,3 +1,6 @@
-# models-service: 0 raw, 0 caught, 24 install blocks with no tenant (packages/ops_store/tests/test_isolation_sites.py). A row may only fall.
-3 install services/models-service/src/ops_models/store/calls.py
+# models-service: 0 raw, 0 caught, 27 install blocks with no tenant (packages/ops_store/tests/test_isolation_sites.py). A row may only fall.
+# calls.py: totals, record and the sweep, and the three that hold a call against its key's caps (hold, held_for_tenant,
+# release). A key's caps are summed over every tenant it spends for and model_key_spend carries no tenant column, so the
+# holds sit beside the spend they are compared with, in install scope; a tenant's own tx() cannot read or write them.
+6 install services/models-service/src/ops_models/store/calls.py
 9 install services/models-service/src/ops_models/store/keys.py

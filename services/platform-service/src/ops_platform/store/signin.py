@@ -30,7 +30,7 @@ from ops_service_kit import narrow
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import new_id
 from ops_store import Guarantee
-from ops_store.dialect import insert_ignore
+from ops_store.dialect import delete_unheld, insert_ignore
 from ops_store.documents import StoredShapeError, stored
 from ops_store.rows import one, rows
 
@@ -651,6 +651,13 @@ class SignInStore(TenantDb):
         async with self.install_tx(SIGNIN_LOCKOUT, tables=(signin_email_failures,)) as c:
             start: dict[str, str | int] = {"email_hash": email_hash, "failures": 0, "first_failed_at": at}
             failures = await _count_one(c, t, start, keys=["email_hash"], window_start=window_start)
+            if failures == 1:
+                # A count that starts a window removes the ones whose window and lock have both passed: a source
+                # address's count is never cleared by a right password, so the table would keep one row per address.
+                # Once per new window, not per wrong password, since the filter reads the whole table. Rows another
+                # count holds are skipped: this transaction holds its own row, so waiting on theirs can deadlock.
+                expired = sa.or_(t.c.locked_until.is_(None), t.c.locked_until < at)
+                await c.execute(delete_unheld(c, t, t.c.first_failed_at < window_start, expired))
             if failures < max_failures:
                 return False
             await c.execute(

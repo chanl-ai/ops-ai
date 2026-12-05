@@ -5,7 +5,7 @@
 // review can be taken back, edited and sent again. Platform sign-in (James builds, Ravi views, Lena only chats, Maya
 // reviews) and the demo stack's fake model; no model is called.
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { agentBase } from '../../lib/agent_save.mjs';
+import { specBody } from '../../lib/agent_save.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -30,7 +30,7 @@ await withUiStack(
     const brief = { purpose: 'Help cardholders.', goal: 'Every dispute ends with a next step.', howToAnswer: 'Keep answers short.', never: ['Promise a refund before the review'], success: ['The cardholder knows what happens next'] };
     const mk = async (name) => {
       const a = (await call(J, '/v1/agents', { name: `${name} ${RUN}`, role: 'Helps cardholders' })).data;
-      await call(J, `/v1/agents/${a.id}`, { brief, ...(await agentBase(agents, J, a.id)) }, 'PATCH');
+      await call(J, `/v1/agents/${a.id}/spec`, await specBody(agents, J, a.id, { brief }), 'PUT');
       return a;
     };
     const draft = await mk('Draft desk');
@@ -92,17 +92,23 @@ await withUiStack(
         const ix = shown.lastIndexOf('# Never');
         note(`13 ${who} View prompt is read only with Never last`, editable === 0 && ix >= 0 && shown.indexOf('# ', ix + 2) === -1, { editable, ix, tail: shown.slice(-200) });
         await page.keyboard.press('Escape');
-        const sections = ['agent-tools-count', 'agent-knowledge-count', 'agent-skills-section'];
-        const present = await Promise.all(sections.map((id) => page.getByTestId(id).count()));
-        note(`17 ${who} tools, knowledge and skills are sections on the page`, present.every((n) => n > 0), present);
+        // Tools, knowledge and skills are each on their own tab, an address of their own beside Instructions.
+        const where = { tools: ['agent-tools-count', 'agent-skills-section'], knowledge: ['agent-knowledge-count'] };
+        const present = [];
+        for (const [tab, ids] of Object.entries(where)) {
+          await page.getByTestId(`agent-${tab}-tab-trigger`).first().click().catch(() => undefined);
+          for (const id of ids) present.push(await page.getByTestId(id).first().waitFor({ timeout: 15_000 }).then(() => 1, () => 0));
+        }
+        note(`17 ${who} tools, knowledge and skills are on their own tabs`, present.every((n) => n > 0), present);
         note(`19 ${who} no sideways scroll`, !(await sideways(page)), tag);
         // The tabs are addresses: each opens at its own URL.
         const reached = [];
-        for (const tab of ['Evals', 'Channels', 'Versions', 'Usage', 'Limits']) {
-          await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click().catch(() => undefined);
-          await page.waitForURL((u) => u.pathname.endsWith(`/build/agents/${draft.id}/${tab.toLowerCase()}`), { timeout: 8_000 }).then(() => reached.push(tab), () => undefined);
+        const TABS = ['instructions', 'tools', 'knowledge', 'loop', 'helpers', 'evals', 'channels', 'versions', 'settings'];
+        for (const tab of TABS) {
+          await page.getByTestId(`agent-${tab}-tab-trigger`).first().click().catch(() => undefined);
+          await page.waitForURL((u) => u.pathname.endsWith(`/build/agents/${draft.id}/${tab}`), { timeout: 8_000 }).then(() => reached.push(tab), () => undefined);
         }
-        note(`11 ${who} each tab opens at its own address`, reached.length === 5, reached);
+        note(`11 ${who} each tab opens at its own address`, reached.length === TABS.length, reached);
       }
 
       // Channels is one list, with each place On, Off or Not set up.

@@ -36,8 +36,8 @@ const call = (raw: Raw, service: 'tools' | 'agents' | 'documents' | 'kb' | 'plat
 
 const at = (app: string, account: string) => ({ app_id: app, account_id: account });
 
-function picked(found: Obj, names?: string[]): Obj[] {
-  const ops = (found.operations ?? []) as Obj[];
+// Discovery stores a document's operations and answers only their id and total; a pick reads them from its names.
+function picked(ops: Obj[], names?: string[]): Obj[] {
   if (!names) return ops;
   const missing = names.filter((n) => !ops.some((o) => o.name === n));
   // A typo would otherwise import less than the builder ticked.
@@ -53,24 +53,24 @@ export class Secrets {
 
   /** Every secret, page after page; `search` keeps those whose name has the text, `ids` names the ones wanted. */
   list({ search, ids }: { search?: string; ids?: string[] } = {}): Promise<Obj[]> {
-    return everyPage((query) => call(this.raw, 'tools', 'secrets_list_secrets', { query }), { search, ids });
+    return everyPage((query) => call(this.raw, 'tools', 'secrets_list', { query }), { search, ids });
   }
 
   /** Stores a secret as the team's; `teams` also shares it with other teams of the caller. */
   create(name: string, value: string, { teams }: { teams?: string[] } = {}): Promise<Obj> {
-    return call(this.raw, 'tools', 'secrets_create_secret', { body: { name, value, ...(teams?.length ? { teams } : {}) } });
+    return call(this.raw, 'tools', 'secrets_create', { body: { name, value, ...(teams?.length ? { teams } : {}) } });
   }
 
   rotate(name: string, value: string): Promise<Obj> {
-    return call(this.raw, 'tools', 'secrets_rotate_secret', { path: { name }, body: { value } });
+    return call(this.raw, 'tools', 'secrets_rotate', { path: { name }, body: { value } });
   }
 
   rename(name: string, newName: string): Promise<Obj> {
-    return call(this.raw, 'tools', 'secrets_rename_secret', { path: { name }, body: { name: newName } });
+    return call(this.raw, 'tools', 'secrets_rename', { path: { name }, body: { name: newName } });
   }
 
   delete(name: string): Promise<unknown> {
-    return call(this.raw, 'tools', 'secrets_delete_secret', { path: { name } });
+    return call(this.raw, 'tools', 'secrets_delete', { path: { name } });
   }
 }
 
@@ -120,28 +120,28 @@ export class Apps {
    * `search` matches the name and category, `ids` names the cards wanted.
    */
   async list({ connected: only, search, ids }: { connected?: boolean; search?: string; ids?: string[] } = {}): Promise<Obj[]> {
-    const cards = await everyPage((query) => call(this.raw, 'tools', 'apps_list_apps', { query }), { search, ids });
+    const cards = await everyPage((query) => call(this.raw, 'tools', 'apps_list', { query }), { search, ids });
     return cards.filter((c) => only === undefined || connected(c) === only);
   }
 
   get(app: string): Promise<Obj> {
-    return call(this.raw, 'tools', 'apps_get_app', { path: { app_id: app } });
+    return call(this.raw, 'tools', 'apps_get', { path: { app_id: app } });
   }
 
   turnOn(app: string, fields: Obj = {}): Promise<Obj> {
     pluginOf(app);
-    return call(this.raw, 'tools', 'apps_set_team_app', { path: { app_id: app }, body: { enabled: true, ...fields } });
+    return call(this.raw, 'tools', 'apps_set_team', { path: { app_id: app }, body: { enabled: true, ...fields } });
   }
 
   turnOff(app: string): Promise<Obj> {
     pluginOf(app);
-    return call(this.raw, 'tools', 'apps_set_team_app', { path: { app_id: app }, body: { enabled: false } });
+    return call(this.raw, 'tools', 'apps_set_team', { path: { app_id: app }, body: { enabled: false } });
   }
 
   /** The team's agents and workflows that use the app's tools: what turning it off stops. */
   users(app: string): Promise<Obj> {
     pluginOf(app);
-    return call(this.raw, 'tools', 'apps_app_users', { path: { app_id: app } });
+    return call(this.raw, 'tools', 'apps_users', { path: { app_id: app } });
   }
 
   /**
@@ -151,7 +151,7 @@ export class Apps {
    * name. Needs permission to manage the team's apps.
    */
   people({ app, state, search }: { app?: string[]; state?: string[]; search?: string } = {}): Promise<Obj[]> {
-    return everyPage((query) => call(this.raw, 'tools', 'apps_list_app_people', { query }), { app, state, search });
+    return everyPage((query) => call(this.raw, 'tools', 'apps_list_people', { query }), { app, state, search });
   }
 
   /**
@@ -176,8 +176,8 @@ export class Apps {
     name: string,
     o: { baseAddress: string; authKind?: string; settings?: Obj; secrets?: Record<string, string> },
   ): Promise<Obj> {
-    if (kind === 'mcp') return call(this.raw, 'tools', 'apps_add_app', { body: { name, serverUrl: o.baseAddress } });
-    const made = await call(this.raw, 'tools', 'apps_add_app', { body: { name, authKind: o.authKind ?? 'none' } });
+    if (kind === 'mcp') return call(this.raw, 'tools', 'apps_add', { body: { name, serverUrl: o.baseAddress } });
+    const made = await call(this.raw, 'tools', 'apps_add', { body: { name, authKind: o.authKind ?? 'none' } });
     return call(this.raw, 'tools', 'apps_change_account', {
       path: at(made.id, made.id),
       body: { revision: made.revision, settings: { ...(o.settings ?? {}), baseUrl: o.baseAddress }, secretValues: o.secrets ?? {} },
@@ -191,12 +191,12 @@ export class Credentials {
 
   /** The team's app credentials and Ops AI's app of each app using it: permissions, accounts and last test. */
   async list(): Promise<Obj[]> {
-    return call(this.raw, 'tools', 'apps_list_app_credentials', {});
+    return call(this.raw, 'tools', 'apps_list_credentials', {});
   }
 
   /** One app credential with the accounts signing in with it. */
   async get(credential: string): Promise<Obj> {
-    return call(this.raw, 'tools', 'apps_get_app_credential', { path: { credential_id: credential } });
+    return call(this.raw, 'tools', 'apps_get_credential', { path: { credential_id: credential } });
   }
 
   /** The team's own client for an app: its client id, secret and permissions (all when left out), with no account
@@ -206,12 +206,12 @@ export class Credentials {
     if (o.clientSecret) body.clientSecret = o.clientSecret;
     if (o.name) body.name = o.name;
     if (o.scopes) body.scopes = o.scopes;
-    return call(this.raw, 'tools', 'apps_create_app_credential', { body });
+    return call(this.raw, 'tools', 'apps_create_credential', { body });
   }
 
   /** A new client secret for the team's own client; every account on it keeps it. */
   async replaceSecret(credential: string, clientSecret: string): Promise<Obj> {
-    return call(this.raw, 'tools', 'apps_set_app_credential_secret', { path: { credential_id: credential }, body: { clientSecret } });
+    return call(this.raw, 'tools', 'apps_set_credential_secret', { path: { credential_id: credential }, body: { clientSecret } });
   }
 
   /** Signs the app's account (its default unless `account`) in with one of the team's credentials, or with null,
@@ -355,18 +355,18 @@ export class Tools {
     const ids = (page.card?.moduleIds ?? []) as string[];
     let module = ids[0];
     if (ids.length !== 1) {
-      const found = await Promise.all(ids.map((id) => call(this.raw, 'tools', 'tool_modules_get_module', { path: { module_id: id } })));
+      const found = await Promise.all(ids.map((id) => call(this.raw, 'tools', 'tool_modules_get', { path: { module_id: id } })));
       module = found.find((m: Obj) => (m.operations ?? []).some((o: Obj) => o.name === tool))?.id;
     }
     if (!module) throw new TypeError(`no tool named ${tool} on ${app}`);
     // Left out, a Real run is a test run: the app's sandbox account when it has one.
     const body: Obj = { mode: real ? 'real' : 'mock', input, ...(environment ? { environment } : {}) };
-    return call(this.raw, 'tools', 'tool_modules_run_tool', { path: { module_id: module, operation: tool }, body });
+    return call(this.raw, 'tools', 'tool_modules_run', { path: { module_id: module, operation: tool }, body });
   }
 
   /** An empty tool module for the team's builders to import operations into. */
   createModule(name: string, displayName: string, { type = 'openapi' }: { type?: string } = {}): Promise<Obj> {
-    return call(this.raw, 'tools', 'tool_modules_create_blank_module', { body: { name, displayName, type } });
+    return call(this.raw, 'tools', 'tool_modules_create_blank', { body: { name, displayName, type } });
   }
 
   /** Reads an OpenAPI document and lists the operations it would bring, each with the access its method gives it. Nothing is saved. */
@@ -378,7 +378,8 @@ export class Tools {
   async importOpenapi(module: string, specUrl: string, operations?: string[], { connectionId }: { connectionId?: string } = {}): Promise<Obj> {
     const source = sourceOf(specUrl, connectionId);
     const found = await call(this.raw, 'tools', 'tool_modules_discover', { body: source });
-    return call(this.raw, 'tools', 'tool_modules_import_operations', { path: { module_id: module }, body: { source, operations: picked(found, operations) } });
+    const names = await call(this.raw, 'tools', 'tool_modules_list_discovered_names', { path: { discovery_id: found.id } });
+    return call(this.raw, 'tools', 'tool_modules_import_operations', { path: { module_id: module }, body: { source, operations: picked((names.data ?? []) as Obj[], operations) } });
   }
 
   /** Asks the Security team to review the module's draft. */
@@ -395,7 +396,7 @@ export class Tools {
 
   /** The Security team's answer to a module's review; `approved` publishes the module. */
   decideReview(review: string, decision = 'approved', { reason }: { reason?: string } = {}): Promise<Obj> {
-    return call(this.raw, 'agents', 'reviews_decide_publish_request', { path: { request_id: review }, body: { decision, ...(reason ? { reason } : {}) } });
+    return call(this.raw, 'agents', 'publish_requests_decide', { path: { request_id: review }, body: { decision, ...(reason ? { reason } : {}) } });
   }
 
   publishVersion(module: string, note = ''): Promise<Obj> {
@@ -405,7 +406,7 @@ export class Tools {
   /** `run` for a module that is not an app: the test panel's call on the module itself. */
   runModule(module: string, tool: string, input: Obj = {}, { real = false, environment }: { real?: boolean; environment?: string } = {}): Promise<Obj> {
     const body: Obj = { mode: real ? 'real' : 'mock', input, ...(environment ? { environment } : {}) };
-    return call(this.raw, 'tools', 'tool_modules_run_tool', { path: { module_id: module, operation: tool }, body });
+    return call(this.raw, 'tools', 'tool_modules_run', { path: { module_id: module, operation: tool }, body });
   }
 }
 
@@ -418,11 +419,11 @@ function copyOf(made: Obj): { kind: string; record: string; resource: string } {
 
 // The delete each kind's copy goes through, by the service that keeps it, and the path field naming the record.
 const DELETES: Record<string, ['agents' | 'documents' | 'kb', string, string]> = {
-  agent: ['agents', 'agents_delete_agent', 'agent_id'],
-  skill: ['agents', 'agents_delete_skill', 'skill_id'],
+  agent: ['agents', 'agents_delete', 'agent_id'],
+  skill: ['agents', 'skills_delete', 'skill_id'],
   workflow: ['agents', 'workflows_delete_definition', 'workflow_id'],
-  [DOCUMENT_TYPE]: ['documents', 'document_types_delete_type', 'type_id'],
-  knowledge_source: ['kb', 'sources_remove_source', 'source_id'],
+  [DOCUMENT_TYPE]: ['documents', 'document_types_delete', 'type_id'],
+  knowledge_source: ['kb', 'sources_remove', 'source_id'],
 };
 
 /** The agents, skills, workflows, document types and knowledge sources an app brings, each added to the team as a copy. */
@@ -437,14 +438,14 @@ export class Resources {
   /** The preview of adding several: what each brings, what the team holds, the bindings and refusals, in add order. */
   plan(resources: Array<Obj | string>): Promise<Obj> {
     const ids = resources.map((r) => (typeof r === 'string' ? r : `${r.source}:${r.id}`));
-    return call(this.raw, 'agents', 'resources_plan_resources', { body: { resources: ids } });
+    return call(this.raw, 'agents', 'resources_plan', { body: { resources: ids } });
   }
 
   /** Adds a copy to the team: an item of `list`, or its source and id (`plugin:<plugin>:<id>`) with its kind. */
   add(resource: Obj | string, { kind, ...fields }: { kind?: string; [field: string]: unknown } = {}): Promise<Obj> {
     const id = typeof resource === 'string' ? resource : `${resource.source}:${resource.id}`;
     const k = typeof resource === 'string' ? kind : (resource.kind ?? kind);
-    return call(this.raw, k === DOCUMENT_TYPE ? 'documents' : 'agents', 'resources_copy_resource', { path: { resource: id }, body: fields });
+    return call(this.raw, k === DOCUMENT_TYPE ? 'documents' : 'agents', 'resources_copy', { path: { resource: id }, body: fields });
   }
 
   /** Takes the app's current template as a new version of the copy; an edited copy is refused until `confirm`. */
@@ -466,7 +467,7 @@ export class Usage {
 
   /** This team's tool calls, newest first, each saying whom it ran as. */
   async list(query: Record<string, unknown> = {}): Promise<Obj[]> {
-    const found = await call(this.raw, 'tools', 'executions_list_executions', { query });
+    const found = await call(this.raw, 'tools', 'executions_list', { query });
     return Array.isArray(found) ? found : (found?.data ?? []);
   }
 }
@@ -482,7 +483,7 @@ export class Watches {
   constructor(private readonly raw: Raw) {}
 
   list(query: Obj = {}): Promise<Obj[]> {
-    return everyPage((q) => call(this.raw, 'files', 'watches_list_watches', { query: q }), query);
+    return everyPage((q) => call(this.raw, 'files', 'watches_list', { query: q }), query);
   }
 
   get(watchId: string): Promise<Obj> {

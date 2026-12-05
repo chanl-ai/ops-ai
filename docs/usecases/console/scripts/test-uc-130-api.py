@@ -5,9 +5,9 @@ The agents service on the scripted model under dev auth; who may retire is the u
 
 from __future__ import annotations
 
-from usecase_harness import agents, check, data, finish
+from usecase_harness import dev_user, agents, check, data, finish
 
-TEAM = {"X-Team-Id": "team_ops", "X-Dev-User": "j.richardson@harborpine.example"}
+TEAM = dev_user("j.richardson@harborpine.example", team="team_ops")
 INTRANET = "https://intranet.bank.example"
 
 with agents() as api:

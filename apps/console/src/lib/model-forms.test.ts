@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { without } from './schema-values.ts';
-import { aliasSaveErrors, usedByLabel, connectionBody, knobProblems, settingsForAlias } from './model-forms.ts';
+import { aliasSaveErrors, aliasSaveMode, usedByLabel, connectionBody, knobProblems, settingsForAlias } from './model-forms.ts';
 import type { KnobSchema, ProviderTypeInfo } from './types/models.ts';
 
 const secret = { type: 'string', 'x-secret': true } as const;
@@ -77,4 +77,11 @@ test('an alias save refusal lands on the field its code names, never on a word i
   for (const code of ['price_required', 'price_incomplete']) {
     assert.deepEqual(aliasSaveErrors({ message: 'needs a price', code }, true), { inputPerMillion: 'needs a price' });
   }
+});
+
+// Saving an alias the install shares writes the account's own copy: a version of it would be refused (409 alias_shared).
+test('editing an alias only the install shares makes the account its own copy', () => {
+  assert.equal(aliasSaveMode(null), 'new');
+  assert.equal(aliasSaveMode({ shared: false }), 'version');
+  assert.equal(aliasSaveMode({ shared: true }), 'team-copy');
 });

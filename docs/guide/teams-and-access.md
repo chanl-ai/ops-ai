@@ -5,18 +5,16 @@ Status: current. Rows marked planned are designed and not built.
 When several teams share one workspace, you need to decide who sees which work and who may change it. This page shows
 how to draw a data boundary around each team and give each person only the actions their job needs.
 
-## Why each team needs its own space
+## Teams and roles
 
 A card team and a lending team should not read each other's cases. A new joiner should be able to chat with an agent
 before they are allowed to change one, and a claims team may want a reviewer to decide a settlement without being able
-to edit the agent that proposed it. When everyone in the workspace can open everything, your risk review has no basis
-for approving the rollout. When access is arranged by hand for each person, it falls out of date the first time
-someone changes jobs.
+to edit the agent that proposed it.
 
 Ops AI groups people into teams and gives each person one or more roles in each team they belong to. You use teams to
 draw the data boundary, and roles to decide what each person may do inside it.
 
-## Setting up teams and roles
+## Set up teams and roles
 
 <!-- site: steps -->
 1. **Make a team for each group that must be kept separate.** The team owns its agents, workflows, knowledge, files and
@@ -38,11 +36,12 @@ opsai people role builder
 opsai people invite a.osei@example.com --role viewer
 ```
 
-On its own, `invite` prints the invite without sending anything, so you can check it first. Add `--send` when you
-want it delivered. In the console you find the same views under **Govern › Access**, which holds the members, the
+On its own, `invite` prints what it would do and creates nothing, so you can check it first. Add `--send` to create the
+invites. Ops AI sends no email: each invite comes back with a token that the console turns into a link, which you pass on yourself. The link is shown
+once and is valid for 7 days. In the console you find the same views under **Governance › Access**, which holds the members, the
 teams, the **Roles** grid and **Tool access**.
 
-## What a team's boundary covers
+## Team boundary
 
 A team owns its agents, workflows, knowledge, files and cases, together with the work they produce.
 
@@ -65,12 +64,20 @@ to ask.
 - The server checks access on every request. When an admin changes someone's roles, the change applies on that
   person's next request, so they do not need to sign out.
 
-## The roles every team starts with
+## What each person sees
+
+The sidebar has four sections, **Work**, **Agent Builder**, **Data Gateway** and **Governance**, plus **AI Risk** where
+the install turns on `risk_area`. Each person sees only the sections and pages their role allows. If you go to a
+section's own address, such as `/work`, you land on the first page in that section your role lets you open. If your role
+allows no page in a section, you see the not-found page there. Someone with the Chat user role, who may only chat,
+lands on the chat home when they open **Work**.
+
+## Default roles
 
 | Role | What it may do |
 |---|---|
 | Admin | Everything in the team |
-| Builder | Build and run agents, workflows, tools, knowledge, connections and secrets; not manage people or roles |
+| Builder | Build and run agents, workflows, tools and knowledge, read connections, and add, change and remove their own team's secrets; not manage people or roles |
 | Reviewer | Read the team's work and decide its reviews and Human Tasks |
 | Viewer | Read the team's work and chat with its agents. Every invite starts here |
 | Chat user | Chat with the team's published agents and read only their own chats. Given on a first single sign-on |
@@ -82,16 +89,17 @@ save or clear the schedule, a person needs the right to edit the workflow and to
 a paused workflow, they need the right to edit it. A Viewer or Chat user sees the schedule but no buttons to change it
 ([Schedule a workflow or an agent](schedule-a-workflow.md)).
 
-## Settings you can change
+## Settings
 
 | Setting | Where | What it does | Default |
 |---|---|---|---|
-| A cell in the roles grid | Govern › Access › Roles | Allows or refuses one action of one role, for all records or your own | As in the table above |
-| Team policies | Govern › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
-| Approvals | Settings › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
+| A cell in the roles grid | Governance › Access › Roles | Allows or refuses one action of one role, for all records or your own | As in the table above |
+| Team policies | Governance › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
+| Approvals | Settings › Govern › Policies › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
 | Sign-in | Settings | Single sign-on over OIDC or SAML, chosen by verified email domain, or password | Password |
+| Settings pages that show sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies and My security show sample data. While `sample_settings` is off, the sidebar, Find and the user menu leave these pages out, and their addresses return the not-found page | Off |
 
-## What is not built yet
+## Not built yet
 
 - Custom roles are planned. Until they arrive, you change what the Builder, Reviewer, Viewer and Chat user roles may
   do by editing their cells in the grid. The Admin, Security admin and Owner roles are fixed.
@@ -99,14 +107,14 @@ a paused workflow, they need the right to edit it. A Viewer or Chat user sees th
   covers files, documents, agents and platform data today, and the rest is planned.
 - Admins can do everything in their own team, but a few security actions still need someone from the Security team.
 
-## How you know it is working
+## Expected result
 
 A newly invited person starts as a Viewer and can read the team's work and chat with its agents. Records of another
 organisation on the same install are never found. When someone outside a team opens one of its records by direct link,
 the server refuses and names the team that owns it. A change to a person's roles applies on their next request,
 without signing out. When your risk review asks who may do what, the roles grid answers it on one page.
 
-## What happens without teams and roles
+## Without teams and roles
 
 Without teams, every person sees every team's work, and the rollout waits on a risk review that has no grounds to sign
 off. Without roles, access is arranged person by person, so when someone leaves they keep whatever the last admin
@@ -115,6 +123,6 @@ forgot to remove.
 ## Next
 
 <!-- site: cards -->
-- **[Human tasks and approvals](human-tasks.md)**: who decides, and when a person must.
-- **[Security](../security/README.md)**: sign-in, isolation and audit for a security review.
-- **[Tools and apps](apps.md)**: whose account a tool uses when it runs.
+- **[Human tasks and approvals](human-tasks.md)**: Who decides, and when a person must.
+- **[Security](../security/README.md)**: Sign-in, isolation and audit for a security review.
+- **[Tools and apps](apps.md)**: Whose account a tool uses when it runs.

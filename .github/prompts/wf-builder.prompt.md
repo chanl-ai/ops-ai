@@ -4,7 +4,7 @@ description: Draw a workflow from what a developer describes, check it with the 
 agent: agent
 ---
 
-# wf-builder: describe a workflow, get one that runs
+# wf-builder
 
 <!-- Generated from `docs/guide/skills/wf-builder.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

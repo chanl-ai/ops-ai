@@ -8,17 +8,17 @@ import os
 # dev identity carries the policy as a platform token would.
 os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
 
-from usecase_harness import agents, check, data, finish, sse
+from usecase_harness import in_team, dev_user, agents, check, data, finish, sse
 
 # The fixture knowledge bases' team (seed_fixture_knowledge.py, the dev default): a chat sees only its own team's
 # bases, so the chat runs in Operations.
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 
 DANA, LEE = "dana@harborpine.example", "lee@harborpine.example"
 
 
 def as_user(user: str) -> dict[str, str]:
-    return {**TEAM, "X-Dev-User": user}
+    return {**TEAM, **dev_user(user)}
 
 
 with agents() as api:

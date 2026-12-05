@@ -43,7 +43,9 @@ await withUiStack(
     const created = await json(await fetch(`${agentsUrl}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: `Statements desk ${TAG}`, role: 'Reads statements' }) }));
     const granted = await saveAgent(agentsUrl, J, created.id, { toolIds: [tool.id, kept.id] });
     if (!granted.ok) throw new Error(`setup: granting answered ${granted.status}: ${await granted.text()}`);
-    const agent = await json(granted);
+    // A spec save answers { spec, version, digest }, so the agent's id comes from the create.
+    await json(granted);
+    const agent = created;
     // The module goes away, so its operation is no longer offered.
     const removed = await fetch(`${tools}/v1/tool-modules/${mid}`, { method: 'DELETE', headers: J });
     // agents-service drops the module from its cached catalogue within about 30 seconds.
@@ -71,7 +73,7 @@ await withUiStack(
       const shown = await stale.waitFor({ timeout: 120_000 }).then(() => true, () => false);
       check('the tools section lists the grant under "No longer offered"', shown && (await stale.getByText(tool.id).count()) === 1);
       // The removal saves itself into the draft a second later, so the wait is armed before it.
-      const patched = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/agents/${agent.id}`), { timeout: 60_000 });
+      const patched = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 });
       await stale.getByRole('button', { name: `Remove ${tool.id}` }).click();
       check('Remove takes it off the list', (await page.getByTestId('stale-grants').count()) === 0);
       const res = await patched;

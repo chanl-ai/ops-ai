@@ -2,19 +2,14 @@
 
 Status: current.
 
-This guide walks you through a card dispute from intake to a provisional credit. An agent checks the dispute against
-the handbook, and a person approves the money before it moves.
+If your card team works through hundreds of disputes a week, most of the work repeats: find the cardholder, list their
+accounts, read the handbook's rules. This guide walks you through one dispute from intake to a provisional credit, with
+the Card dispute intake workflow in the demo team. Fixed steps do the lookups, then an agent reads the handbook, and
+finally a person approves the credit before the money moves.
 
-## Most of a dispute is lookup work
-
-A card team works through hundreds of disputes a week, and most of that work repeats. Someone finds the cardholder,
-lists their accounts and reads the handbook's rules for this kind of dispute. The judgement that follows is small, but
-it matters. Your team has to decide whether the dispute arrived in time, which rule applies and how much provisional
-credit is allowed. Because the credit moves money, a person has to approve it, and the bank has to be able to show
-later who approved what and what they saw.
-
-In this guide you run one dispute with the Card dispute intake workflow in the demo team. Fixed steps do the lookups,
-then an agent reads the handbook, and finally a person approves the credit.
+The judgement that follows the lookups is small, but it matters. Your team has to decide whether the dispute arrived in
+time, which rule applies and how much provisional credit is allowed. Because the credit moves money, a person has to
+approve it, and the bank has to be able to show later who approved what and what they saw.
 
 ## The plan
 
@@ -96,7 +91,7 @@ console.log((await ops.runs.wait(started.runId)).outcome);   // credited
 When this works, the first wait returns at the approval with a task id. After the decision, the run's outcome is
 `credited`.
 
-## How each run can end
+## Run outcomes
 
 Every run ends in one of five outcomes, and the run's page shows which one. Four of them appear on the path below.
 
@@ -114,21 +109,21 @@ Every run ends in one of five outcomes, and the run's page shows which one. Four
 If a step fails after the lookup, the run ends as Could not finish. The run's page then shows which step failed and
 why.
 
-## What a good run looks like
+## Expected result
 
 The run stops at the approval, and the task shows the approver the dispute, the assessment and the accounts. Once the
 approver decides, the run ends at Credited, and the case holds the credit, the decision and the name of the person who
 made it. If no cardholder matches the dispute, the run ends as Cardholder not found, so the credit never goes to the
 wrong person.
 
-## Why the approval step matters
+## Without the approval step
 
 If you remove the approval step, a provisional credit rests on a lookup and a summary alone. The bank would then have
 no way to show later who approved the credit or what they saw when they did.
 
 ## Limits
 
-- While the team's **Two-person rule** is on (**Settings › Approvals**), the approver cannot be the person who started
+- While the team's **Two-person rule** is on (**Settings › Govern › Policies › Approvals**), the approver cannot be the person who started
   the run. The exception is a team Admin, who can still decide their own request.
 - The workflow, its agent and its tools are records your team owns, and you can change them in the console or through
   the same API. The demo team's copy is a starting point and is not a bank's policy.
@@ -136,6 +131,6 @@ no way to show later who approved the credit or what they saw when they did.
 ## Next
 
 <!-- site: cards -->
-- [Hold a write for approval](approve-a-write.md): the approval settings behind the credit step.
-- [Agents and workflows in the console](../../console/agents-and-workflows.md): build your own workflow.
-- [Start the day from chat](chat-and-human-tasks.md): where the approver finds the task.
+- [Hold a write for approval](approve-a-write.md): The approval settings behind the credit step.
+- [Agents and workflows in the console](../../console/agents-and-workflows.md): Build your own workflow.
+- [Start the day from chat](chat-and-human-tasks.md): Where the approver finds the task.

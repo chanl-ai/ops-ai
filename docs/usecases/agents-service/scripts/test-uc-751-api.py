@@ -18,6 +18,7 @@ from usecase_harness import (
     check,
     data,
     finish,
+    new_agent,
     platform,
 )
 
@@ -88,7 +89,7 @@ with platform() as (identity, _internal), agents(env={**AUTH, **PRICED}) as api:
 
     # S7: a failing case with a judge check, run the way the CLI runs it.
     admin = as_role(identity, "admin")
-    made = data(api.post("/v1/agents", json={"name": "Fee desk", "role": "Answers questions about fees"}, headers=builder))
+    made = data(api.post("/v1/agents", json=new_agent("Fee desk", "Answers questions about fees"), headers=builder))
     judged = {
         "cases": [
             {
@@ -127,7 +128,9 @@ with platform() as (identity, _internal), agents(env={**AUTH, **PRICED}) as api:
     )
 
     on = identity.put("/v1/policies/evalsRequired", json={"value": True}, headers=admin)
-    made_bare = api.post("/v1/agents", json={"name": "Bare desk", "role": "Answers questions about hours"}, headers=builder)
+    # A policy change retires every token issued before it (401 permissions_changed), so the builder signs in again.
+    builder = as_role(identity, "builder")
+    made_bare = api.post("/v1/agents", json=new_agent("Bare desk", "Answers questions about hours"), headers=builder)
     assert made_bare.status_code == 201, f"creating the bare agent: {made_bare.status_code} {made_bare.text[:300]}"
     bare = data(made_bare)
     again = api.post(f"/v1/agents/{bare['id']}/publish-requests", json={"version": bare["version"], "note": "go"}, headers=builder)

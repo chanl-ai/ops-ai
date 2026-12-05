@@ -8,15 +8,16 @@ import { Archive, ArchiveRestore, Bot, Brain, Link2, MessageSquareDashed, MoreHo
 import { toast } from 'sonner';
 
 import { ChatLayout } from '@/components/chat/chat-layout';
+import type { OpenDocument } from '@/components/chat/citation-popover';
 import { ChatHome } from './chat-home';
 import { Composer, KbChips, type KbOption } from '@/components/chat/composer';
 import { ConnectorsPicker } from '@/components/chat/connectors-picker';
 import { useApplyChatConnectors } from '@/hooks/chat-settings-queries';
 import { ThreadSettingsButton } from '@/components/chat/thread-settings';
 import { MemorySheet } from '@/components/memory/memory-sheet';
-import { ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
+import { runningLine, ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
 import { useThreadActions } from '@/components/chat/use-thread-actions';
-import { DocumentPanel } from '@/components/knowledge/document-panel';
+import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-panel';
 import { RetrievalTraceView } from '@/components/knowledge/retrieval-trace';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { DeleteDialog } from '@/components/shared/delete-dialog';
@@ -78,9 +79,8 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
   const remove = useDeleteThread();
   const [deleting, setDeleting] = React.useState<Pick<ChatThreadRow, 'id' | 'title'> | null>(null);
   const deletingShown = useSticky(deleting);
-  const [docId, setDocId] = React.useState<string | null>(null);
+  const doc = useOpenDocument();
   // The page a citation named, so the document opens on it; another item opened from the sheet starts at its top.
-  const [docPage, setDocPage] = React.useState<number | undefined>();
   const [trace, setTrace] = React.useState<RetrievalTrace | null>(null);
   const [editingTitle, setEditingTitle] = React.useState(false);
   const [titleDraft, setTitleDraft] = React.useState('');
@@ -120,7 +120,7 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
           onArchive={archive}
           onDelete={setDeleting}
           onCopy={copy}
-          onOpenDocument={(id, page) => (setDocId(id), setDocPage(page))}
+          onOpenDocument={doc.open}
           onOpenTrace={setTrace}
           onSend={(input, cutFrom) => chat.send(threadId, input, cutFrom)}
           onStop={() => chat.stop(threadId)}
@@ -149,7 +149,7 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
         />
       )}
 
-      <DocumentPanel itemId={docId} page={docPage} onClose={() => setDocId(null)} onOpenItem={(id) => (setDocId(id), setDocPage(undefined))} />
+      <DocumentPanel {...doc.panel} />
       <DetailSheet open={!!trace} onOpenChange={(o) => !o && setTrace(null)} title="How this answer was found" description={trace ? `“${trace.question}”` : undefined} widthClass="sm:max-w-3xl" testId="chat-trace-sheet">
         {trace && <RetrievalTraceView trace={trace} />}
       </DetailSheet>
@@ -220,7 +220,7 @@ function ThreadView({
   onArchive: (t: ChatThread) => void;
   onDelete: (t: ChatThread) => void;
   onCopy: (text: string, what?: string) => void;
-  onOpenDocument: (id: string, page?: number) => void;
+  onOpenDocument: OpenDocument;
   onOpenTrace: (trace: RetrievalTrace) => void;
   onSend: (input: SendInput, cutFrom?: string) => void;
   onStop: () => void;
@@ -422,6 +422,8 @@ function ThreadView({
             mentionExcept={t.agentId}
             onMention={(a) => handTo(a)}
             streaming={streaming}
+            stopping={live?.stopping}
+            runningLine={runningLine(live)}
             onStop={onStop}
             onSend={(text, files, skill) => onSend({ content: text, attachments: files.length ? files : undefined, skill })}
             skillsFor={{ id: t.agentId, name: t.agentName }}

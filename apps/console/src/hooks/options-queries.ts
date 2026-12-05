@@ -64,7 +64,7 @@ export const teamOptions = (allowed?: string[], reason = 'You can’t do this in
     };
   },
 });
-/** The agents the person may hand a chat to, as GET /chat/agents lists them: the composer's `@` list. */
+/** The agents the person may hand a chat to, as GET /v1/chat-targets/options lists them: the composer's `@` list. */
 export const chatAgentOptions: OptionSource = { key: 'chat-agent-options', fetch: (p) => api.chat.agentOptions(p) };
 /** The agents an embed can serve: published ones. */
 export const publishedAgentOptions = agentsWhere('published-agent-options', { availability: ['published'] });
@@ -95,7 +95,7 @@ const appsWhere = (key: string, builtin: boolean): OptionSource => ({
   fetch: async ({ search, cursor, limit = 25, ids }) => {
     const page = Number(cursor ?? 1);
     const res = await sdk((ops) =>
-      ops.raw.tools.apps_list_apps({ query: { page, pageSize: ids?.length ? Math.min(ids.length, 50) : limit, ids: ids?.length ? ids : undefined, search: ids?.length ? undefined : search || undefined, include: builtin ? 'builtin' : undefined } }),
+      ops.raw.tools.apps_list({ query: { page, pageSize: ids?.length ? Math.min(ids.length, 50) : limit, ids: ids?.length ? ids : undefined, search: ids?.length ? undefined : search || undefined, include: builtin ? 'builtin' : undefined } }),
     );
     return { data: res.data.map((c) => ({ id: c.id, label: c.name, hint: c.category ?? null })), nextCursor: !ids?.length && res.pagination.hasNext ? String(page + 1) : null };
   },
@@ -112,7 +112,7 @@ export const connectionOptions: OptionSource<ConnectionOptionsPage> = {
   key: 'connection-options',
   fetch: async ({ search, cursor, limit = 25 }) => {
     const page = Number(cursor ?? 1);
-    const res = await sdk((ops) => ops.raw.tools.apps_list_apps({ query: { page, pageSize: limit, search: search || undefined, hasAccount: ['true'] } }));
+    const res = await sdk((ops) => ops.raw.tools.apps_list({ query: { page, pageSize: limit, search: search || undefined, hasAccount: ['true'] } }));
     const data = res.data.flatMap((c) => (c.connectionId ? [{ id: c.connectionId, label: c.name, hint: c.category ?? null, status: c.status ?? 'draft' }] : []));
     return { data, nextCursor: res.pagination.hasNext ? String(page + 1) : null };
   },
@@ -123,7 +123,7 @@ export const secretOptions: OptionSource = {
   fetch: async ({ search, cursor, limit = 25, ids }) => {
     const page = Number(cursor ?? 1);
     const res = await sdk((ops) =>
-      ops.raw.tools.secrets_list_secrets({ query: { page, pageSize: ids?.length ? Math.min(ids.length, 50) : limit, ids: ids?.length ? ids : undefined, search: ids?.length ? undefined : search || undefined, readOnly: ['false'] } }),
+      ops.raw.tools.secrets_list({ query: { page, pageSize: ids?.length ? Math.min(ids.length, 50) : limit, ids: ids?.length ? ids : undefined, search: ids?.length ? undefined : search || undefined, readOnly: ['false'] } }),
     );
     return { data: res.data.map((s) => ({ id: s.name, label: s.name })), nextCursor: !ids?.length && res.pagination.hasNext ? String(page + 1) : null };
   },
@@ -132,7 +132,7 @@ export const secretOptions: OptionSource = {
 export const guardrailOptions: OptionSource = {
   key: 'guardrail-options',
   fetch: async ({ search, cursor, limit = 25, ids }) => {
-    const res = await sdk((ops) => ops.raw.agents.agents_guardrail_options({ query: { search: ids?.length ? undefined : search || undefined, cursor: ids?.length ? undefined : cursor ?? undefined, limit: ids?.length ? Math.min(ids.length, 50) : limit, ids: ids?.length ? ids : undefined } }));
+    const res = await sdk((ops) => ops.raw.agents.guardrails_options({ query: { search: ids?.length ? undefined : search || undefined, cursor: ids?.length ? undefined : cursor ?? undefined, limit: ids?.length ? Math.min(ids.length, 50) : limit, ids: ids?.length ? ids : undefined } }));
     return { data: res.data.map((o) => ({ id: o.id, label: o.label, hint: o.hint ?? null, disabled: o.disabled ?? null })), nextCursor: res.nextCursor ?? null };
   },
 };

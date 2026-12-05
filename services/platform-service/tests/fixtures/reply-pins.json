@@ -108,6 +108,21 @@
         "description": "The console shows one area at a time, picked from the top bar; off, the sidebar lists every area.",
         "name": "area_tabs",
         "on": false
+      },
+      {
+        "description": "A workflow's agent step runs its agent's own loop, so a plan review pauses the step.",
+        "name": "agents_v2",
+        "on": false
+      },
+      {
+        "description": "The console shows the Risk area: portfolio, project hub and drafts, on sample data.",
+        "name": "risk_area",
+        "on": false
+      },
+      {
+        "description": "The console offers the settings pages still on sample data; off, they are hidden and answer not found.",
+        "name": "sample_settings",
+        "on": false
       }
     ],
     "permissions": {
@@ -11586,7 +11601,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
-            "secrets_egress": "v",
+            "secrets_egress": "cdev",
             "skills": "cxdemprv",
             "tools": "cxdemprv",
             "watches": "cxdemprv",
@@ -11594,7 +11609,7 @@
             "workflows": "cxdemprv"
           },
           "chat_user": {
-            "chat": "rV",
+            "chat": "DErV",
             "memory": "E"
           },
           "owner": {
@@ -11606,7 +11621,7 @@
             "agents": "xv",
             "approvals": "v",
             "cases": "cemv",
-            "chat": "xrV",
+            "chat": "xDErV",
             "connections": "v",
             "deployments": "v",
             "documents": "erv",
@@ -11633,7 +11648,7 @@
             "agents": "v",
             "approvals": "v",
             "cases": "ceMv",
-            "chat": "rV",
+            "chat": "DErV",
             "connections": "v",
             "deployments": "v",
             "documents": "erv",
@@ -11794,10 +11809,10 @@
       },
       {
         "actions": {
-          "create": null,
+          "create": "all",
           "decide": null,
-          "delete": null,
-          "edit": null,
+          "delete": "all",
+          "edit": "all",
           "manage": null,
           "publish": null,
           "run": null,
@@ -12070,7 +12085,7 @@
     "lockedReason": null,
     "name": "Builder",
     "notHeld": [],
-    "permissionCount": 156,
+    "permissionCount": 159,
     "permissions": [
       {
         "action": "view",
@@ -12645,6 +12660,21 @@
       {
         "action": "view",
         "area": "reviews",
+        "scope": "all"
+      },
+      {
+        "action": "create",
+        "area": "secrets_egress",
+        "scope": "all"
+      },
+      {
+        "action": "delete",
+        "area": "secrets_egress",
+        "scope": "all"
+      },
+      {
+        "action": "edit",
+        "area": "secrets_egress",
         "scope": "all"
       },
       {
@@ -13324,7 +13354,7 @@
         "description": "Everything in the team except people and access and the workspace's settings.",
         "id": "builder",
         "name": "Builder",
-        "permissionCount": 156
+        "permissionCount": 159
       },
       {
         "assignmentCount": 0,
@@ -13332,7 +13362,7 @@
         "description": "Reads the team's work and decides its reviews; in the Security team, decides module security reviews.",
         "id": "reviewer",
         "name": "Reviewer",
-        "permissionCount": 40
+        "permissionCount": 42
       },
       {
         "assignmentCount": 1,
@@ -13340,7 +13370,7 @@
         "description": "Reads the team's work and chats with its agents.",
         "id": "viewer",
         "name": "Viewer",
-        "permissionCount": 30
+        "permissionCount": 32
       },
       {
         "assignmentCount": 0,
@@ -13356,7 +13386,7 @@
         "description": "Chats with the agents published to the team and sees only their own threads; nothing else.",
         "id": "chat_user",
         "name": "Chat user",
-        "permissionCount": 3
+        "permissionCount": 5
       },
       {
         "assignmentCount": 0,
@@ -13520,7 +13550,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
-            "secrets_egress": "v",
+            "secrets_egress": "cdev",
             "skills": "cxdemprv",
             "tools": "cxdemprv",
             "watches": "cxdemprv",
@@ -13528,7 +13558,7 @@
             "workflows": "cxdemprv"
           },
           "chat_user": {
-            "chat": "rV",
+            "chat": "DErV",
             "memory": "E"
           },
           "owner": {
@@ -13540,7 +13570,7 @@
             "agents": "xv",
             "approvals": "v",
             "cases": "cemv",
-            "chat": "xrV",
+            "chat": "xDErV",
             "connections": "v",
             "deployments": "v",
             "documents": "erv",
@@ -13567,7 +13597,7 @@
             "agents": "v",
             "approvals": "v",
             "cases": "ceMv",
-            "chat": "rV",
+            "chat": "DErV",
             "connections": "v",
             "deployments": "v",
             "documents": "erv",

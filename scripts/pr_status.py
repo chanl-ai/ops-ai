@@ -119,13 +119,15 @@ def cmd_state(args: list[str]) -> None:
 
 def usecase_failures(run_id: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        run("gh", "run", "download", run_id, "-R", REPO, "-n", "usecase-logs", "-D", tmp, check=False)
-        files = list(Path(tmp).rglob("usecases.json"))
+        run("gh", "run", "download", run_id, "-R", REPO, "-p", "usecase-logs-*", "-D", tmp, check=False)
+        files = sorted(Path(tmp).rglob("usecases.json"))  # one per shard of the job
         if not files:
             print("  no usecase-logs artifact (expired or no use case ran)")
             return
-        data = json.loads(files[0].read_text())
-        rows = data if isinstance(data, list) else data.get("results", data.get("rows", []))
+        rows = []
+        for f in files:
+            data = json.loads(f.read_text())
+            rows += data if isinstance(data, list) else data.get("results", data.get("rows", []))
         failed = [r for r in rows if r.get("status") not in ("passed", "skipped", "quarantined")]
         for r in failed:
             logs = list(Path(tmp).rglob(Path(r.get("log") or "x").name)) if r.get("log") else []
@@ -203,8 +205,7 @@ def cmd_queue(args: list[str]) -> None:
     if why:
         sys.exit(f"queue: refused #{n}: {why}")
     full = pr["headRefOid"]
-    # expectedHeadOid makes GitHub refuse the enqueue if the head moved after the guards; the label comes after, because
-    # auto-queue.yml also enqueues on `reviewed`.
+    # expectedHeadOid makes GitHub refuse the enqueue if the head moved after the guards.
     mutation = (
         f'mutation{{enqueuePullRequest(input:{{pullRequestId:"{pr["id"]}",expectedHeadOid:"{full}"}})'
         "{mergeQueueEntry{position state}}}"

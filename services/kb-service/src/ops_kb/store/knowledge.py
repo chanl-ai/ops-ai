@@ -24,7 +24,7 @@ from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
-from ops_store import Guarantee
+from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.database import open_database, reachable
@@ -58,6 +58,7 @@ ROLE = "ops_kb_tenant"
 SYSTEM_ROLE = "ops_kb_system"
 # The start-up move between file stores reads every tenant's sources before it knows a tenant.
 MOVE_TENANTS = "background process: the start-up move between file stores lists the tenants holding a source"
+READERS = "a base delete counts the other bases, in any team, reading a source it made; only the count is read"
 
 kb_bases = sa.Table(
     "kb_bases",
@@ -85,6 +86,9 @@ kb_bases = sa.Table(
     # The base's own documents source, which Add documents adds files to; found by id, so renaming the base or
     # the source never makes a second one. Null until the first Add documents.
     sa.Column("documents_source_id", sa.String(64)),
+    # The base's own pages source, which Add a page writes into; found by id for the same reason, and so a source
+    # someone adds from Sources under the same name is never taken for it. Null until the first page.
+    sa.Column("pages_source_id", sa.String(64)),
     # Rises with each rename or recolour and once more on delete; `kb.changed` carries it (kb_0025).
     sa.Column("revision", sa.Integer, nullable=False, server_default=sa.text("0")),
     # Name uniqueness per team: two of a team's knowledge bases with one name make a grant ambiguous to the person
@@ -208,6 +212,9 @@ kb_items = sa.Table(
     sa.Column("read_with", sa.String(120)),
     # The digest of the cleaning, splitting and metadata settings its pieces were built under (index_key).
     sa.Column("indexed_with", sa.String(32)),
+    # The PDF documents-service drew a Word file or deck into; the item holds a Files reference on it as its source,
+    # released with the file (KnowledgeService._let_go_unused).
+    sa.Column("rendition_id", sa.String(64)),
     # The digest of its text after cleaning, and the newer item in a base it reads into that holds the same text:
     # search leaves an item out while it names one.
     sa.Column("content_digest", sa.String(80)),
@@ -429,6 +436,10 @@ def outbox_relay(engine: AsyncEngine, targets: Mapping[str, Poster]) -> Relay:
         team_in_token=frozenset({"platform"}),
         path_by_target={"platform": AUDIT_ROUTE},
     )
+
+
+class ItemSettled(Exception):
+    """The item left the status a write was guarded on: another worker settled it first."""
 
 
 class UnitWrite(TypedDict):
@@ -670,6 +681,9 @@ class BaseRow(Out):
     template_id: str | None
     protection: str | None
     documents_source_id: str | None
+    # A nullable column: a base made before it existed, or built in memory by a caller that has none, holds no pages
+    # source.
+    pages_source_id: str | None = None
     revision: int
 
 
@@ -758,6 +772,7 @@ class ItemRow(Out):
     url: str | None
     read_with: str | None
     indexed_with: str | None
+    rendition_id: str | None = None
     content_digest: str | None
     duplicate_of: str | None
     folder: str | None
@@ -906,6 +921,7 @@ class BaseChanges(TypedDict, total=False):
     retrieval: dict[str, JsonValue]
     settings: dict[str, JsonValue]
     documents_source_id: str
+    pages_source_id: str
 
 
 class NewSource(TypedDict):
@@ -1007,6 +1023,7 @@ class ItemChanges(ItemFetched, total=False):
     processed_at: datetime | None
     read_with: str | None
     indexed_with: str | None
+    rendition_id: str | None
     content_digest: str | None
     duplicate_of: str | None
 
@@ -1285,6 +1302,25 @@ class KnowledgeStore(Store):
             )
             return [(r.kb_id, r.source_id) for r in await c.execute(q)]
 
+    async def other_readers(self, tenant: str, source_ids: list[str], kb_id: str) -> dict[str, int]:
+        """How many bases other than `kb_id`, in any team, read each source; a count only, no id or name. The row
+        policy shows a team scope only its own team's links, so the count runs tenant-wide under `READERS`."""
+        if not source_ids:
+            return {}
+        with isolation.tenant_wide(READERS, tenant_id=tenant):
+            async with self.tx() as c:
+                q = (
+                    sa.select(kb_base_sources.c.source_id, sa.func.count())
+                    .where(
+                        kb_base_sources.c.tenant_id == tenant,
+                        kb_base_sources.c.source_id.in_(source_ids),
+                        kb_base_sources.c.kb_id != kb_id,
+                        any_team(kb_base_sources, READERS),
+                    )
+                    .group_by(kb_base_sources.c.source_id)
+                )
+                return {str(r[0]): int(r[1]) for r in await c.execute(q)}
+
     async def create_base(self, row: NewBase, source_ids: list[str]) -> None:
         async with self.tx() as c:
             try:
@@ -1465,10 +1501,12 @@ class KnowledgeStore(Store):
         *,
         new: bool,
         change: ChangeWrite | None = None,
+        only_if: str | None = None,
     ) -> int | None:
         """Writes one version of an item with its chunks, and withdraws the previous version's chunks, in one
         transaction: a reader sees the old version or the new one, never both, and the change row lands with the
-        version it records. Returns the version it replaced."""
+        version it records. Returns the version it replaced. With `only_if`, an existing item is written only while it
+        still has that status; otherwise ItemSettled is raised and nothing is written."""
         async with self.tx() as c:
             # The document, its version, chunks and change take its source's team.
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
@@ -1481,7 +1519,10 @@ class KnowledgeStore(Store):
                 replaced = (
                     await c.execute(sa.select(kb_items.c.version).where(*key, team_visible(kb_items)))
                 ).scalar_one()
-                await c.execute(sa.update(kb_items).where(*key).values(**item, team_id=team))
+                guard = () if only_if is None else (kb_items.c.status == only_if,)
+                written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**item, team_id=team))
+                if written.rowcount == 0:
+                    raise ItemSettled(str(item["id"]))
                 await c.execute(
                     sa.update(kb_item_versions)
                     .where(kb_item_versions.c.tenant_id == tenant, kb_item_versions.c.item_id == item["id"])
@@ -1655,21 +1696,26 @@ class KnowledgeStore(Store):
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
             await c.execute(sa.insert(kb_items).values(**item, team_id=team))
 
-    async def reading_items(self, tenant: str, *, file_id: str | None = None) -> list[ItemRow]:
-        """The visible items waiting for their file's reading, one file's or all of them."""
+    async def reading_items(
+        self, tenant: str, *, file_id: str | None = None, statuses: tuple[str, ...] = ("reading",)
+    ) -> list[ItemRow]:
+        """The visible items waiting for their file's reading (or in `statuses`), one file's or all of them."""
         q = sa.select(*ITEM_COLUMNS).where(
-            kb_items.c.tenant_id == tenant, kb_items.c.status == "reading", team_visible(kb_items)
+            kb_items.c.tenant_id == tenant, kb_items.c.status.in_(statuses), team_visible(kb_items)
         )
         if file_id is not None:
             q = q.where(kb_items.c.file_id == file_id)
         async with self.tx() as c:
             return await rows(c, q.order_by(kb_items.c.created_at, kb_items.c.id), ItemRow)
 
-    async def update_item(self, tenant: str, item_id: str, values: ItemChanges) -> None:
+    async def update_item(self, tenant: str, item_id: str, values: ItemChanges, *, only_if: str | None = None) -> bool:
+        """With `only_if`, written only while the item still has that status, so of two workers settling one reading
+        the second writes nothing; whether a row was written."""
+        q = sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id)
+        if only_if is not None:
+            q = q.where(kb_items.c.status == only_if)
         async with self.tx() as c:
-            await c.execute(
-                sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id).values(**values)
-            )
+            return (await c.execute(q.values(**values))).rowcount > 0
 
     async def update_source(
         self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None

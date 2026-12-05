@@ -6,12 +6,12 @@ Your agents work on real customer data: card numbers, account numbers, national 
 
 This page shows you how to see the masking working, what it covers, where your data is stored and how long it is kept.
 
-## See the masking on a real chat
+## See masking in a chat
 
 <!-- site: steps -->
 1. Open a chat with one of your team's agents and type a message that contains a card number and an email address, for example "Card 4111 1111 1111 1111, contact m.rossi@example.com".
 2. Read the agent's answer, its tool calls and any passages it cites. The card number and the email address appear masked.
-3. Open a tool call the agent made. It acted on the real values, because masking changes what people see and not what the work receives.
+3. Open a tool call the agent made. The agent acted on the real values. Masking changes only what people read, so the agent and its tools still receive the real data.
 
 If your agent echoes the number back, the echo is masked too. A number split across two streamed chunks is masked as one number.
 
@@ -25,21 +25,22 @@ If your agent echoes the number back, the echo is masked too. A number split acr
   - Answers, structured output and tool call records
   - Cited passages from your knowledge bases
   - Output of workflow AI steps and document type examples
+  - The start of a reply quoted in a failed AI step's error
 
-Masking applies to email addresses, national ID numbers (SSNs), card numbers, phone numbers and account numbers. It also masks a value by the name of its field, so a last-four or a lettered account id under a field named account, card, iban, tax or ssn is masked even though no pattern matches it. A field that only mentions one of those words, such as an account name or a card limit, stays readable. Service logs go through the same masking.
+Masking applies to email addresses, national ID numbers (SSNs), card numbers, phone numbers and account numbers. It also masks a value by the name of its field, so the last four digits of a card, or an account id that contains letters, under a field named account, card, iban, tax or ssn is masked even though no pattern matches it. A field that only mentions one of those words, such as an account name or a card limit, stays readable. Service logs go through the same masking.
 
 These settings control masking and the features that send data to a model.
 
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
 | Mask personal data, per agent | Masks what people see of that agent's chats | On | A builder, in the agent's guardrails. Switching it off is a security change, so its publish always waits for a second person's review |
-| Mask personal data in AI steps, per team | Masks what people see of workflow AI steps and document type examples | On | A builder or admin of the team, in Govern › Policies |
-| AI steps in workflows, per team | Lets the team's workflows use the AI steps Classify, Summarise, Extract from text and Draft | Off | A builder or admin of the team, in Govern › Policies |
-| Page images to the model, per team | Lets document types show the model the image of a scanned page | Off | A Security admin, in Govern › Policies |
+| Mask personal data in AI steps, per team | Masks what people see of workflow AI steps and document type examples | On | A builder or admin of the team, in Governance › Policies |
+| AI steps in workflows, per team | Lets the team's workflows use the AI steps Classify, Summarise, Extract from text and Draft | Off | A builder or admin of the team, in Governance › Policies |
+| Page images to the model, per team | Lets document types show the model the image of a scanned page | Off | A Security admin, in Governance › Policies |
 
 Which model may receive the real values is decided per model alias, as [Model calls](model-calls.md) explains.
 
-## If you leave masking off
+## Masking turned off
 
 With agent masking off, a supervisor reading a transcript sees every customer's full card and ID numbers, and so does anyone who gets a copy of the transcript. The setting is on by default for that reason, and turning it off is reviewed before it goes live.
 
@@ -58,10 +59,10 @@ Ops AI sends no telemetry. Keep the installation's secrets key with your backups
 
 | Data | What happens | Who changes it |
 |---|---|---|
-| Files | Each upload purpose has a retention class, and a file cannot be deleted before its date. On S3 and Azure Blob, a write-once class sets the store's object lock in compliance mode | A Security admin, in Settings › Storage |
+| Files | Each upload purpose has a retention class, and a file cannot be deleted before its date. On S3 and Azure Blob, a write-once class sets the store's object lock in compliance mode | A Security admin, in Settings › Workspace › Storage |
 | Legal hold | A held file cannot be deleted by anyone until the hold is lifted, and each hold keeps its history | A person with file management rights |
 | Deleting a file | Also removes what was read from it, such as extractions and their corrections | Members who may delete the file |
-| Agent memories | Kept until the person removes them. With a retention period set, memories older than that are deleted and each deletion is recorded | A builder or admin, in Govern › Policies |
+| Agent memories | Kept until the person removes them. With a retention period set, memories older than that are deleted and each deletion is recorded | A builder or admin, in Governance › Policies |
 | Secret use and change records | Deleted after 90 days | Not configurable |
 | Sign-ins in progress | Expire after ten minutes | Not configurable |
 

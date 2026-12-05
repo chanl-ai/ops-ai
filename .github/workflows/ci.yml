@@ -1,5 +1,6 @@
-# Checks on GitHub-hosted runners only, since a fork's pull request runs its own code. A push to develop, a release/* or
-# a hotfix/* branch that passes ci-ok is then deployed to staging (job `staging`, which calls deploy-staging.yml).
+# Checks on GitHub-hosted runners only, since a fork's pull request runs its own code. A push to develop or a hotfix/*
+# branch that passes ci-ok is then deployed to staging (job `staging`, which calls deploy-staging.yml); a release
+# candidate is deployed by `make release-rc`, which starts deploy-staging.yml for its tag.
 name: ci
 
 on:
@@ -9,17 +10,18 @@ on:
     # ready_for_review: a draft runs no job (plan is skipped, and so is everything that needs it); marking it ready starts
     # the run, and later pushes run as usual.
     types: [opened, synchronize, reopened, ready_for_review]
-    # A pull request into a release or hotfix branch runs the changed-files plan like one into develop; the push that
-    # merges it runs every job. The release's own pull request into main runs release-gate, which reports that push run.
-    branches: [develop, main, "release/[0-9]*", "hotfix/**"]
+    # A pull request into a hotfix branch runs the changed-files plan like one into develop; the push that merges it runs
+    # every job. The rc or hotfix pull request into main runs release-gate, which reports the push run of its commit.
+    branches: [develop, main, "hotfix/**"]
   # The merge queue on develop: the queue's temporary branch (develop plus the queued pull requests) runs the same jobs
   # as a pull request, planned from the queue's base, so ci-ok reports on it and the queue merges only on green.
   merge_group:
     types: [checks_requested]
-  # develop and main run the same checks after a merge; the staging job at the end deploys develop, and a release or
-  # hotfix branch (docs/deploy/release.md) so the release is tested on staging.
+  # develop and main run the same checks after a merge; the staging job at the end deploys develop and a hotfix branch.
+  # A push of rc/X.Y.Z (make release-rc moves it to the candidate's tag) runs every job and release-proof on that
+  # develop commit (docs/deploy/release.md).
   push:
-    branches: [develop, main, "release/[0-9]*", "hotfix/**"]
+    branches: [develop, main, "rc/[0-9]*", "hotfix/**"]
 
 permissions:
   contents: read
@@ -47,10 +49,10 @@ env:
 
 jobs:
   plan:
-    # The pull request of a release or hotfix branch into main plans nothing: the push to that branch already ran every
+    # The pull request of an rc or hotfix branch into main plans nothing: the push to that branch already ran every
     # job on the same commit, and ci-ok below reports that run's result instead of starting a second one.
     # A draft pull request runs nothing; ci-ok below still reports (success), so no required check stays pending.
-    if: ${{ github.event.pull_request.draft != true && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))) }}
+    if: ${{ github.event.pull_request.draft != true && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -72,6 +74,7 @@ jobs:
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
+      usecases: ${{ steps.plan.outputs.usecases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,6 +133,9 @@ jobs:
           # The SDK drift check, the changelog check and the console's standards run on node; the script tests drive
           # the commit hooks, which run pnpm.
           node: "true"
+          # The use case runner's own tests (packages/usecase-runner sample-data.test.ts) drive its chromium; the action
+          # caches the browser by the lockfile, so only a lockfile change downloads it again.
+          browser: "true"
           # The script tests start tools-service (scripts/tests/test_page_stack.py), which loads its review key into
           # OPA at start and exits when none answers; with OPS_INFRA=external that is the side container infra starts.
           infra: ${{ needs.plan.outputs.scripts }}
@@ -243,6 +249,10 @@ jobs:
           python: "false"
           node: "true"
       - run: pnpm verify
+      # Builds the embed app and looks for the console's API client and mock in it; pnpm verify type-checks the embed
+      # but never builds it, so an import that skips the `@/lib/api` alias only shows here.
+      - name: Embed bundle holds no console client
+        run: pnpm -C apps/embed check:bundle
 
   docs:
     needs: plan
@@ -287,6 +297,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.part == 'checks' || matrix.part == 'sdk' || matrix.part == 'scripts' }}
+          # The check list's usecase-runner check drives Chromium (as in the checks job).
+          browser: ${{ matrix.part == 'checks' }}
           infra: "true"
       - env:
           PART: ${{ matrix.part }}
@@ -304,7 +316,7 @@ jobs:
     # SQL Server unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (packages/ops_store/CLAUDE.md), so a run that
     # skips any of them fails here. The image is the pinned one deploy/fly/mssql/Dockerfile builds on.
     # Never on a pull request (heavy is false there, a store change included) unless it carries ci:full: the merge queue
-    # and develop pushes run it whenever the plan says mssql, and a release or hotfix branch runs it with its full plan,
+    # and develop pushes run it whenever the plan says mssql, and an rc or hotfix branch runs it with its full plan,
     # so a SQL Server failure first shows in the queue.
     # One job per unit, side by side, each with its own SQL Server: the shared packages and every service in
     # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs). Run in turn they took 30 minutes.
@@ -381,13 +393,13 @@ jobs:
           exit $failed
 
   release-proof:
-    # A release or hotfix branch: its version file matches its name, the upgrade from the offline floor and from the
+    # An rc or hotfix branch: its version file matches its name, the upgrade from the offline floor and from the
     # latest release on a seeded database, and a fresh install through ./install.sh, on every push to it. The pull
     # request into main is not mergeable unless this job succeeded on its head (ci-ok reads the push run). Both come before the vX.Y.Z tag publishes the images, so the install pulls images built from this commit from
     # a registry inside the runner (BUILD=1); the pull from ghcr.io is a check after the tag
     # (docs/deploy/release.md). Needs the whole history and its tags.
     needs: plan
-    # A pull request skips it (heavy); the push to the release or hotfix branch runs it, and a ci:full label asks for it.
+    # A pull request skips it (heavy); the push to the rc or hotfix branch runs it, and a ci:full label asks for it.
     if: needs.plan.outputs.heavy == 'true' && ((github.event_name == 'pull_request' && github.base_ref == 'main') || needs.plan.outputs.release == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -474,12 +486,18 @@ jobs:
     # config/quarantine.json covers is printed and does not fail the job; the nightly runs every use case
     # (nightly-usecases.yml). A diff that affects more than ci_usecases.MAX_PICK use cases runs none here and prints why.
     needs: plan
-    if: needs.plan.outputs.code == 'true'
-    # Warn-only from 2026-11-27 (owner decision). Back to blocking after 3 develop runs in a row pass the use case job
-    # with nothing quarantined except the documented nightly 621; the same PR reverts this. A job-level
-    # continue-on-error leaves the job's own check red when a use case fails, and reports its result to `ready` and
-    # `ci-ok` (through `needs`) as success, so a failure shows on the run without holding the queue.
-    continue-on-error: true
+    # A queue group of docs and tests only skips them (ci-plan.sh usecases); its pull requests' own runs ran them.
+    if: needs.plan.outputs.code == 'true' && needs.plan.outputs.usecases == 'true'
+    # Blocking again from 2026-12-03: a red shard fails the job, so `needs` and ci-ok both see it (ci-ok also reads the
+    # run's job list, scripts/ci_ok.py, so a continue-on-error added later cannot hide a red shard).
+    # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
+    # inside the limit: a run takes about 50 seconds to boot a stack, on three slots per runner. A runner with no
+    # use case in its slice ends after the pick.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: usecases (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -500,7 +518,7 @@ jobs:
         run: |
           set -o pipefail
           base=$(git merge-base "$BASE_SHA" HEAD)
-          ids=$(python3 scripts/ci_usecases.py pick --base "$base" | tr '\n' ' ' | xargs)
+          ids=$(python3 scripts/ci_usecases.py pick --base "$base" --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
       - if: steps.pick.outputs.ids != ''
@@ -521,12 +539,16 @@ jobs:
           IDS: ${{ steps.pick.outputs.ids }}
         run: |
           scripts/ensure-sdk-ts-built.sh
+          # A pull request honours its base branch's quarantine list (develop's, or a hotfix branch's) and never its own
+          # additions; the merge queue and develop runs already check out a develop-based tree.
+          ref=""
+          if [ "${{ github.event_name }}" = pull_request ]; then ref="origin/${{ github.base_ref }}"; fi
           # shellcheck disable=SC2086
-          python3 scripts/ci_usecases.py run --out "$RUNNER_TEMP/usecases.json" $IDS
+          python3 scripts/ci_usecases.py run --base "$(git merge-base "$BASE_SHA" HEAD)" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: usecase-logs
+          name: usecase-logs-${{ matrix.shard }}
           path: |
             .logs/usecases
             ${{ runner.temp }}/usecases.json
@@ -597,6 +619,14 @@ jobs:
         with:
           name: generated-patch
           path: ${{ runner.temp }}/patch
+      - name: The base revision's copy of the key action
+        # The checkout is the pull request's branch, and the action below runs with the deploy key: the pull request
+        # must not be able to edit it, so the base revision's copy replaces it first.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          git show "$BASE:.github/actions/push-key/action.yml" > .github/actions/push-key/action.yml
       - uses: ./.github/actions/push-key
         with:
           key: ${{ secrets.RELEASE_MAIN_DEPLOY_KEY }}
@@ -617,7 +647,7 @@ jobs:
     # a push are built on develop, and CodeQL reports on pull requests, so there only the jobs are judged.
     # scripts/pr_flow.py ready; its --self-test is in make checks.
     name: ready
-    if: always() && github.event.pull_request.draft != true && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
+    if: always() && github.event.pull_request.draft != true && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')))
     needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review]
     runs-on: ubuntu-24.04
     # CodeQL may still be running when the last job ends; this waits for it (codeql.yml allows it 45 minutes).
@@ -657,8 +687,69 @@ jobs:
     if: always()
     needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      security-events: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The base revision's copy of the gate
+        # A pull request must not be able to edit the check that judges it (as `ready` does for pr_flow.py): ci-ok runs
+        # ci_ok.py from the base's scripts/ (and config/quarantine.json), unpacked into a separate folder so no module
+        # it imports comes from the pull request. The base is the tip of the pull request's base branch (the event's
+        # base sha can be a develop from before the gate's current options), or the queue's base. This workflow file
+        # itself is still the pull request's. A push judges what is already on its branch.
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          gate="$RUNNER_TEMP/gate"
+          mkdir -p "$gate"
+          want=${QUEUE_BASE:-${BASE_REF:+refs/heads/$BASE_REF}}
+          if [ -n "$want" ]; then
+            git fetch -q --depth=1 origin "$want"
+            base=$(git rev-parse FETCH_HEAD)
+            git archive "$base" scripts config/quarantine.json | tar -x -C "$gate"
+            echo "the gate runs from $base's scripts/"
+          else
+            cp -R scripts config "$gate/"
+          fi
+          echo "GATE=$gate/scripts" >> "$GITHUB_ENV"
+      - name: A red job fails this check even where needs says success
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          # A draft and the rc or hotfix pull request into main plan nothing (release-gate judges the latter).
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
+        run: |
+          # A job's conclusion in this run's job list is red when its check is red. A failed lookup fails the gate: it
+          # must not pass a red run.
+          printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
+          python3 "$GATE/ci_ok.py" --fetch "$RUNNER_TEMP/jobs.json"
+          python3 "$GATE/ci_ok.py" "$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"
+      - name: No new high or critical CodeQL alert in shipped code
+        # Alerts open on the pull request's merge ref minus those open on its base branch; scripts, tests and docs are
+        # printed and never gate. A queue group or push has no pull request and skips; an unread alert list fails.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          TRIVIAL: ${{ needs.plan.outputs.trivial }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
+          CODEQL_WAIT: "300"
+        run: |
+          # The base's copy runs here; a pull request based before the gate existed passes, and the queue run, on
+          # develop's current copy, still gates it. Read from the file, so a base copy that crashes fails.
+          if ! grep -q -- --codeql "$GATE/ci_ok.py"; then
+            echo "codeql gate: base predates the gate, skipped"; exit 0
+          fi
+          python3 "$GATE/ci_ok.py" --codeql
       - env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}
@@ -668,44 +759,66 @@ jobs:
           echo "every check that ran passed"
 
   release-gate:
-    # The release or hotfix pull request into main reports the push run of its commit: that run holds every job, the
-    # release-proof (the upgrade from the newest release, 90 minutes at most) and the staging deploy with its click walk.
-    # It has its own name because the push run's ci-ok sits on the same commit; branch protection requires this one on main.
-    # Red, cancelled, skipped, missing or timed out all fail it. The wait is 150 minutes and the job allows 170, so the last
-    # error line always prints.
-    if: github.event_name == 'pull_request' && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
+    # The rc or hotfix pull request into main reports the push run of its commit on that branch: that run holds every job
+    # and the release-proof (the upgrade from the newest release, 90 minutes at most). An rc pull request must carry the
+    # commit of a vX.Y.Z-rc.N tag, and its staging deploy is the deploy-staging.yml run make release-rc started for the
+    # tag; a hotfix's is the staging job of its push run. It has its own name because the push run's ci-ok sits on the
+    # same commit; branch protection requires this one on main. Red, cancelled, skipped, missing or timed out all fail it.
+    # The wait is 150 minutes and the job allows 170, so the last error line always prints.
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 170
     permissions:
       contents: read
       actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+      BRANCH: ${{ github.head_ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: The pull request carries the candidate's tagged commit
+        run: python3 scripts/release.py rc-head
       - name: Wait for the push run of this commit and read its release-proof and staging deploy
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          staging() {
+            # The deploy of the candidate's tag, started by make release-rc with the tag as the workflow's ref (so a hand
+            # deploy of another ref from develop's copy does not count); its job is named deploy.
+            case "$BRANCH" in rc/*) ;; *) echo '{"jobs": []}'; return ;; esac
+            tag=$(git tag --points-at "$SHA" --sort=-v:refname --list "v${BRANCH#rc/}-rc.*" | head -1)
+            [ -n "$tag" ] || { echo '{"jobs": []}'; return; }
+            # inputs.ref and skip_walk are only in the run's title (deploy-staging.yml run-name); another ref or a skipped
+            # walk is not this candidate's deploy.
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-staging.yml/runs?event=workflow_dispatch&branch=$tag&head_sha=$SHA&status=success&per_page=50" \
+              | jq -r --arg title "deploy-staging ref=$tag walk=run" '[.workflow_runs[] | select(.display_title == $title)][0].id // empty')
+            if [ -z "$id" ]; then echo '{"jobs": []}'; return; fi
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '{jobs: [.jobs[] | .name = "staging / " + .name]}'
+          }
           for _ in $(seq 300); do
-            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$SHA&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"' 2>/dev/null || true)
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=$BRANCH&head_sha=$SHA&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"' 2>/dev/null || true)
             id=${found%% *}; run=${found#* }
             case "$run" in
               "completed success")
-                gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" | python3 scripts/release.py proof && exit 0
-                echo "::error title=Release not proven::the push run of $SHA has no passing release-proof and staging deploy"; exit 1 ;;
-              "completed "*) echo "::error title=Candidate not green::the push run of $SHA ended: $run"; exit 1 ;;
+                jq -s '{jobs: (.[0].jobs + .[1].jobs)}' <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100") <(staging) \
+                  | python3 scripts/release.py proof && exit 0
+                echo "::error title=Release not proven::the push run of $SHA on $BRANCH has no passing release-proof, or the candidate has no successful staging deploy"; exit 1 ;;
+              "completed "*) echo "::error title=Candidate not green::the push run of $SHA on $BRANCH ended: $run"; exit 1 ;;
             esac
             sleep 30
           done
-          echo "::error title=Candidate not tested::no finished push run of $SHA after 150 minutes; push the branch or re-run this job"; exit 1
+          echo "::error title=Candidate not tested::no finished push run of $SHA on $BRANCH after 150 minutes; push the branch or re-run this job"; exit 1
 
   staging:
-    # Every merge to develop, and every push to a release or hotfix branch, goes to staging once ci-ok passed for that
-    # commit, so the owner tests the real combination. Pull requests and pushes to main never reach this job.
-    # deploy-staging.yml holds the deploy, the freeze rules (a release or hotfix branch on origin, or STAGING_HOLD, skips
+    # Every merge to develop, and every push to a hotfix branch, goes to staging once ci-ok passed for that commit, so
+    # the owner tests the real combination. Pull requests, pushes to main and rc branches never reach this job: a
+    # candidate is deployed by `make release-rc`, which starts deploy-staging.yml for its tag.
+    # deploy-staging.yml holds the deploy, the freeze rules (an rc or hotfix branch on origin, or STAGING_HOLD, skips
     # a develop deploy and skips the deploy with a notice), the checks, the rollback and the summary.
     needs: ci-ok
-    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/')) && needs.ci-ok.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/hotfix/')) && needs.ci-ok.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/deploy-staging.yml
@@ -714,23 +827,28 @@ jobs:
     secrets: inherit
 
   staging-scan:
-    # A release or hotfix branch's web scan: an OWASP ZAP baseline of staging after that branch's own deploy, so it reads
-    # the release under test (release-security.yml holds the branch's other scans, which need no deploy). Passive rules
+    # An rc or hotfix branch's web scan: an OWASP ZAP baseline of staging after the candidate's deploy, so it reads the
+    # release under test (release-security.yml holds the branch's other scans, which need no deploy). An rc push has no
+    # staging job (make release-rc started the deploy of its tag, which is done before this full run is). Passive rules
     # only: it spiders for a minute and sends no attack. Report only for now: baseline rules warn, and -I keeps a
     # warning from failing the job; the report is the artifact zap-baseline.
     needs: [plan, ci-ok, staging]
-    if: ${{ !cancelled() && needs.plan.outputs.release == 'true' && needs.staging.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.outputs.release == 'true' && (needs.staging.result == 'success' || startsWith(github.ref, 'refs/heads/rc/')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # STG_APP is a variable of the staging environment, not of the repository; without this line it expands empty.
+    environment: staging
     env:
-      # The address the deploy job built: STG_APP lives in the staging environment, which this job does not enter.
-      ORIGIN: ${{ needs.staging.outputs.url }}
+      ORIGIN: https://${{ vars.STG_APP }}.fly.dev
       # By digest, so a moved tag cannot change what runs here.
       ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.16.1@sha256:7840969c7c9fead565bf9734b12f49f6886db90b1d35b1f74d79710bbd081dab
     steps:
+      - name: Require a staging host
+        run: |
+          host="${ORIGIN#https://}"; host="${host%.fly.dev}"
+          [ -n "$host" ] || { echo "::error::STG_APP is empty: set it as a variable of the staging environment (ORIGIN=$ORIGIN)"; exit 1; }
       - name: ZAP baseline scan of staging
         run: |
-          [ -n "$ORIGIN" ] || { echo "::error title=Nothing to scan::the staging job gave no address"; exit 1; }
           mkdir -p zap && chmod 777 zap
           docker run --rm -v "$PWD/zap:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t "$ORIGIN" -m 1 -I -r zap.html -J zap.json
       - if: always()

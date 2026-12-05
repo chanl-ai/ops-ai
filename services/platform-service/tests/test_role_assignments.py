@@ -12,7 +12,7 @@ import pytest
 from ops_access import ANY_TEAM, Grant, can
 from ops_platform.store.groups import GroupStore
 from ops_platform.store.roles import PrivilegedForGroupError, RoleStore
-from ops_platform.store.tables import teams
+from ops_platform.store.tables import teams, tenants
 from ops_service_kit.errors import Forbidden
 from ops_service_kit.ids import new_id, now_iso
 
@@ -73,6 +73,53 @@ async def test_a_groups_role_in_every_team_applies_in_a_team_made_after_it(platf
             )
         )  # fmt: skip
     assert await _may(platform, ana, later, "agents", "edit")
+
+
+async def test_a_group_given_builder_adds_secrets_in_that_team_only(platform: Platform) -> None:
+    """Builder holds the team's secret cells, so a group given it must still be accepted (the cells are not
+    privileged), and the cells apply in the team it was given in and nowhere else."""
+    ana = await platform.person(roles=("chat_user", "chat_user"))
+    team_a, team_b = list(ana.teams)
+    await _give(platform, ana, await _group(platform, ana, ana), "builder", team_a)
+    assert await _may(platform, ana, team_a, "secrets_egress", "create")
+    assert not await _may(platform, ana, team_b, "secrets_egress", "create")
+
+
+async def _security_team(platform: Platform, p: Person) -> str:
+    """The tenant's own Security team: a team id is unique across tenants, so the seed's team_security is not reused."""
+    security = new_id("team")
+    async with seed_tx(platform.engine, p.tenant_id) as c:
+        await c.execute(
+            teams.insert().values(
+                id=security, tenant_id=p.tenant_id, name="Security", owner_groups=[], scope="owned",
+                created_at=now_iso(),
+            )
+        )  # fmt: skip
+    # seed_tx: SQL Server's row policy on `tenants` makes a plain engine's update match no row.
+    async with seed_tx(platform.engine, p.tenant_id) as c:
+        await c.execute(tenants.update().where(tenants.c.id == p.tenant_id).values(security_team_id=security))
+    return security
+
+
+async def test_a_group_builder_in_the_security_team_writes_no_secret_from_it(platform: Platform) -> None:
+    """With securityTeamAddsSecrets on, a secret write asks for the cell in the Security team; Builder given there by
+    an identity provider's group saves, and holds the cell in no team's name from the Security team."""
+    ana = await platform.person(roles=("chat_user",))
+    security = await _security_team(platform, ana)
+    await _give(platform, ana, await _group(platform, ana, ana), "builder", security)
+    assert not await _may(platform, ana, security, "secrets_egress", "create")
+    assert await _may(platform, ana, security, "agents", "edit")
+
+
+async def test_a_builder_everywhere_group_saves_and_writes_secrets_outside_the_security_team_only(
+    platform: Platform,
+) -> None:
+    ana = await platform.person(roles=("chat_user",))
+    security = await _security_team(platform, ana)
+    team = next(iter(ana.teams))
+    await _give(platform, ana, await _group(platform, ana, ana), "builder", ANY_TEAM)
+    assert await _may(platform, ana, team, "secrets_egress", "create")
+    assert not await _may(platform, ana, security, "secrets_egress", "create")
 
 
 async def test_a_group_never_carries_a_privileged_cell(platform: Platform) -> None:

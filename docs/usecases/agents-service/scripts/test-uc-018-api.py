@@ -24,7 +24,7 @@ with models() as models_url, agents(models_url=models_url) as api:
     aid = agent["id"]
 
     # Non-vacuous pair with the chat below: before a publish the agent is not live, so chat refuses it.
-    early = api.post("/chat/threads", json={"agentId": aid, "kbIds": []}, headers=TEAM)
+    early = api.post("/v1/threads", json={"chat": {"agentId": aid, "kbIds": []}}, headers=TEAM)
     check("chat with the unpublished agent is refused", early.status_code >= 400, early.status_code)
 
     res = save_agent(
@@ -80,7 +80,8 @@ with models() as models_url, agents(models_url=models_url) as api:
     graphs = {g["name"] for g in data(api.get("/v1/graphs", headers=TEAM))}
     check("its graph is listed in GET /v1/graphs", f"agent:{aid}" in graphs, sorted(graphs))
 
-    thread = data(api.post("/chat/threads", json={"agentId": aid, "kbIds": []}, headers=TEAM))
+    # A conversation is a thread with a chat start, read, renamed and listed on the thread routes.
+    thread = data(api.post("/v1/threads", json={"chat": {"agentId": aid, "kbIds": []}}, headers=TEAM))
     res = api.post(
         f"/chat/threads/{thread['id']}/messages",
         json={"content": "Look up account CHQ-2219"},
@@ -93,6 +94,18 @@ with models() as models_url, agents(models_url=models_url) as api:
         "chat answered after reading the account",
         "lookup_account" in tools and "found" in text,
         [e["type"] for e in events],
+    )
+
+    renamed = api.patch(f"/v1/threads/{thread['id']}", json={"title": "Payee CHQ-2219"}, headers=TEAM)
+    read = data(api.get(f"/v1/threads/{thread['id']}", headers=TEAM))
+    listed = data(api.get("/v1/threads", params={"conversation": "true", "search": "CHQ-2219"}, headers=TEAM))
+    check(
+        "the conversation is renamed, read with its reply and listed on the thread routes",
+        renamed.status_code == 200
+        and read["title"] == "Payee CHQ-2219"
+        and any("found" in (m.get("content") or "") for m in read["messages"])
+        and [t["id"] for t in listed["data"]] == [thread["id"]],
+        (renamed.status_code, read.get("title"), [t["id"] for t in listed["data"]]),
     )
 
     tid = new_thread(api, f"agent:{aid}")

@@ -18,18 +18,24 @@ export interface IndexRow {
 }
 
 const SHORT = /^Short title:\s*(.+?)\s*$/m;
-const ID = /Id: `(uc-\d{3})`/;
+// `Id: \`uc-001\`` on the older pages, a `| Id | \`uc-001\` |` row in the job-folder pages' table.
+const ID = /Id(?::|\s*\|)\s*`(uc-\d{3})`/;
 
 /** Doc path and short title by use case id; each doc is read once. */
 function scanDocs(root: string, services: string[]): Map<string, { doc: string; short?: string }> {
   const found = new Map<string, { doc: string; short?: string }>();
-  for (const service of services) {
-    const dir = join(root, USECASE_DIR, service);
+  // The service folders first, then the job folders (agents/, workflows/, ...) that newer pages live in.
+  const base = join(root, USECASE_DIR);
+  const jobs = existsSync(base)
+    ? readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
+    : [];
+  for (const folder of [...services, ...jobs.filter((j) => !services.includes(j))]) {
+    const dir = join(base, folder);
     if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir).filter((n) => n.endsWith('.md')).sort()) {
       const text = readFileSync(join(dir, name), 'utf8');
       const id = ID.exec(text)?.[1];
-      if (id && !found.has(id)) found.set(id, { doc: `${USECASE_DIR}/${service}/${name}`, short: SHORT.exec(text)?.[1] });
+      if (id && !found.has(id)) found.set(id, { doc: `${USECASE_DIR}/${folder}/${name}`, short: SHORT.exec(text)?.[1] });
     }
   }
   return found;

@@ -23,6 +23,7 @@ from ops_agents.api.child_runs import ChildRuns, acting_for
 from ops_agents.api.deps import Runtime
 from ops_agents.api.ops_tools import ops_assistant_id
 from ops_agents.api.run_person import person_of_thread
+from ops_agents.api.runs import config, pending, resolve
 from ops_agents.graphs.common import Asker
 from ops_agents.store.agent_registry import registry_agents
 from ops_agents.store.base import metadata
@@ -37,8 +38,9 @@ from ops_metering import Budget
 from ops_service_kit.settings import Settings
 from ops_store.isolation import scope
 from tests.api.test_action_roles import ADMIN, OUTSIDER, REVIEWER, VIEWER, introspect
-from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model, sse_events
+from tests.conftest import SEED, FakeGraphModels, empty_engine, fixture_knowledge, scripted_model, sse_events
 from tests.engine.test_lifecycle_rights import TENANT, jwks, person
+from tests.model_gateway import through_gateway
 from tests.saves import save_agent
 
 URL = "/v1/chat/default-agent"
@@ -71,6 +73,18 @@ async def stack() -> AsyncIterator[Stack]:
         AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c,
     ):
         yield c, cast(Runtime, app.state.runtime)
+
+
+@pytest.fixture
+async def budget_stack(database_url: str) -> AsyncIterator[Stack]:
+    """`stack` with its model calls through the model gateway, which holds the chain's budget."""
+    settings = Settings(database_url=database_url, seed_dir=SEED)
+    auth = Auth(
+        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
+        ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes),
+    )
+    async with empty_engine(database_url) as engine, through_gateway(engine, FakeGraphModels(), auth=auth) as g:
+        yield g.client, g.runtime
 
 
 def live(rt: Runtime, agent_id: str) -> Asker:
@@ -112,7 +126,7 @@ async def say(c: AsyncClient, thread: str, text: str, headers: dict[str, str]) -
 
 async def test_only_a_team_admin_sets_the_default(stack: Stack) -> None:
     c, _ = stack
-    assert "agentId" not in (await c.get(URL, headers=VIEWER)).json()["data"], "no default until one is set"
+    assert (await c.get(URL, headers=VIEWER)).json()["data"]["agentId"] is None, "no default until one is set"
     # The default is team.manage, an admin's: a builder holds chat.manage (D59) yet is refused like a reviewer and a
     # viewer, and is not offered the control.
     builder = person("jo", "team_ops", "builder")
@@ -152,6 +166,9 @@ async def test_the_default_asks_only_specialists_the_person_may_chat_with_and_as
     events = await say(c, thread, 'call agent__ag_dispute {"question": "Can I dispute a card charge?"}', VIEWER)
     ended = [e["call"] for e in events if e.get("type") == "tool_end"]
     assert [(t["name"], t["output"]["status"]) for t in ended] == [("agent__ag_dispute", "answered")], ended
+    # The person reads the helper being asked, then answering, named as the agents list names it.
+    asked = [(e["agentId"], e["status"], bool(e.get("summary"))) for e in events if e.get("type") == "agent_asked"]
+    assert asked == [("ag_dispute", "started", False), ("ag_dispute", "finished", True)], asked
     assert rt.graph_store is not None
     children = [
         t
@@ -282,8 +299,10 @@ async def test_an_asked_agent_asks_no_one_at_the_default_depth(stack: Stack) -> 
     assert not deeper.ok and deeper.output["code"] == "chain_too_deep", deeper.output
 
 
-async def test_a_guarded_agent_asked_at_the_cap_makes_no_model_call_for_its_guardrail_check(stack: Stack) -> None:
-    c, rt = stack
+async def test_a_guarded_agent_asked_at_the_cap_makes_no_model_call_for_its_guardrail_check(
+    budget_stack: Stack,
+) -> None:
+    c, rt = budget_stack
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     rule = {"name": "No investment advice", "topics": ["investment advice"], "message": "I can't advise on that."}
     made = await c.post("/v1/guardrails", json=rule, headers=ADMIN)
@@ -291,7 +310,7 @@ async def test_a_guarded_agent_asked_at_the_cap_makes_no_model_call_for_its_guar
     gid = made.json()["data"]["id"]
     live = await c.post(f"/v1/guardrails/{gid}/publish-requests", json={"version": 1}, headers=ADMIN)
     assert live.status_code == 201, live.text
-    pins = {"guardrailPins": [{"guardrailId": gid, "version": 1}]}
+    pins = {"guardrails": [{"id": gid, "version": 1}]}
     saved = await save_agent(c, "ag_dispute", pins, headers=ADMIN)
     assert saved.status_code == 200, saved.text
     body = {"version": saved.json()["data"]["version"], "note": "go"}
@@ -309,13 +328,17 @@ async def test_a_guarded_agent_asked_at_the_cap_makes_no_model_call_for_its_guar
     assert (asked["status"], asked.get("code"), spent) == ("budget_reached", "chain_budget_reached", 0), asked
 
 
-async def test_an_asked_agents_chain_is_the_same_after_an_approval_pause(stack: Stack) -> None:
-    c, rt = stack
+async def test_an_asked_agents_chain_is_the_same_after_an_approval_pause(budget_stack: Stack) -> None:
+    c, rt = budget_stack
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     thread = (await start(c, VIEWER))["id"]
     events = await say(c, thread, ask("ag_fraud", "Place a 24-hour hold on wire W-88213"), VIEWER)
     (asked,) = [e["call"]["output"] for e in events if e.get("type") == "tool_end"]
-    assert asked["status"] == "waiting_review", asked
+    assert asked["status"] == "awaiting_approval", asked
+    # The asking turn pauses on the helper's review; its interrupt names the helper's thread.
+    _, graph = await resolve(rt, thread)
+    (waiting,) = pending(await graph.aget_state(config(thread)))
+    asked = {"threadId": cast(dict[str, Any], waiting["payload"])["nested"]["threadId"]}
     assert rt.graph_store is not None and rt.usage is not None
     with tenant_scope(TENANT):
         before = await rt.graph_store.thread_row(asked["threadId"])
@@ -421,8 +444,8 @@ async def test_a_service_identity_is_offered_only_the_agents_its_scopes_reach(st
     assert offered == ["agent__ag_dispute"], offered
 
 
-async def test_a_specialist_spends_the_callers_budget_and_stops_when_it_is_spent(stack: Stack) -> None:
-    c, rt = stack
+async def test_a_specialist_spends_the_callers_budget_and_stops_when_it_is_spent(budget_stack: Stack) -> None:
+    c, rt = budget_stack
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     thread = (await start(c, VIEWER))["id"]
     assert rt.usage is not None
@@ -493,9 +516,9 @@ async def test_a_specialist_spends_the_callers_budget_and_stops_when_it_is_spent
 
 
 async def test_a_specialist_makes_no_model_call_past_the_chains_budget_and_the_asking_agent_closes_once(
-    stack: Stack,
+    budget_stack: Stack,
 ) -> None:
-    c, rt = stack
+    c, rt = budget_stack
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     thread = (await start(c, VIEWER))["id"]
     assert rt.usage is not None
@@ -568,3 +591,38 @@ async def test_a_handover_is_checked_like_a_start_and_back_restores_the_start_ag
     answered = [m["agentName"] for m in reloaded if m["role"] == "assistant"]
     assert answered == ["Card Dispute Resolver", "Branch Concierge"], "each reply credits the agent that wrote it"
     assert (await c.patch(url, json={"agentId": "ag_dispute"}, headers=OUTSIDER)).status_code == 404, "not theirs"
+
+
+async def test_a_helpers_steps_open_only_for_a_reader_who_may_view_its_agent(stack: Stack) -> None:
+    """The helper block links to the helper's own run while the reader may open it, and names why not otherwise; the
+    trace route answers 404 for that run, so the link never points at a refusal (k-console.html, test 5)."""
+    c, rt = stack
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    question = ask("ag_dispute", "Can I dispute a card charge?")
+    for who, opens in ((VIEWER, True), (person("vic", "team_ops", "viewer", unticked=(("agents", "view"),)), False)):
+        thread = (await start(c, who))["id"]
+        frames = [e for e in await say(c, thread, question, who) if e.get("type") == "agent_asked"]
+        done = frames[-1]
+        reloaded = (await c.get(f"/v1/chat/threads/{thread}", headers=who)).json()["data"]["messages"][-1]
+        [kept] = reloaded["turn"]["helpers"]
+        assert {k: kept.get(k) for k in ("threadId", "runId", "stepsHidden")} == {
+            k: done.get(k) for k in ("threadId", "runId", "stepsHidden")
+        }, (kept, done)
+        assert kept["question"] == "Can I dispute a card charge?" and kept["summary"], kept
+        if opens:
+            assert done["threadId"] and done["runId"] and not done.get("stepsHidden"), done
+            trace = await c.get(f"/v1/threads/{done['threadId']}/runs/{done['runId']}/trace", headers=who)
+            assert trace.status_code == 200, trace.text
+        else:
+            assert done.get("threadId") is None and done.get("runId") is None and done["stepsHidden"] is True, done
+            assert done["teamId"] == "team_ops", done
+            # The helper's own run, read from the store: the person's own thread, so only the agents.view cell refuses.
+            assert rt.graph_store is not None
+            [helper] = [
+                r
+                for r in await rt.graph_store.thread_rows("agent_wrapper")
+                if r.meta_object().get("startedFor") == "vic@harborpine.example"
+            ]
+            [run] = await rt.graph_store.runs(helper.id)
+            hidden = await c.get(f"/v1/threads/{helper.id}/runs/{run.id}/trace", headers=who)
+            assert hidden.status_code == 404, hidden.text

@@ -3,12 +3,12 @@
 import * as React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Bot, ExternalLink, Pause, Play, Plus, Star, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { AgentAvatar, AgentCard, ChannelList } from '@/components/agents/agent-card';
 import { MakeDefaultAgentDialog } from '@/components/chat/make-default-agent';
-import { NewAgentDialog } from '@/components/agents/new-agent-dialog';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
@@ -24,11 +24,10 @@ import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { AgentAvailabilityBadge, AVAILABILITY_LABEL } from '@/components/status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { type AgentRow, agentsBulkSupported, useAgents, useBulkDeleteAgents, useBulkUpdateAgents, useCreateAgent, useDeleteAgent, useModelAliases } from '@/hooks/queries';
-import { useCreateParam } from '@/hooks/use-create-param';
+import { type AgentRow, agentsBulkSupported, useAgents, useBulkDeleteAgents, useBulkUpdateAgents, useDeleteAgent } from '@/hooks/queries';
 import { useCanSetDefaultAgent, useDefaultAgent } from '@/hooks/chat-queries';
 import { useCanBuild } from '@/hooks/me-queries';
-import { useTeam, useTeamsNamed } from '@/hooks/use-team';
+import { useTeamsNamed } from '@/hooks/use-team';
 import { useSticky } from '@/hooks/use-sticky';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { count, pct, plural, relativeTime } from '@/lib/format';
@@ -130,22 +129,10 @@ export default function AgentsPage() {
   const router = useRouter();
   const list = useListParams<AgentFilters>('name');
   const query = useAgents(list.params);
-  const { team } = useTeam();
   const teams = useTeamsNamed(Object.keys(query.data?.facets?.teamId ?? {}));
   const canBuild = useCanBuild();
   const remove = useDeleteAgent();
-  // Templates have no API yet (docs/console/strategy.md), so `?create` opens the blank one-screen create only.
-  const [createOpen, setCreateOpen] = useCreateParam();
-  const blankOpen = createOpen && canBuild;
-  // Only the New agent dialog chooses a model, so the list asks for none until it opens.
-  const aliases = useModelAliases(blankOpen);
-  const models = aliases.data ?? [];
-  const createBlank = useCreateAgent();
-  const newAgent = () => {
-    const next = new URLSearchParams(window.location.search);
-    next.set('create', '1');
-    router.replace(`/build/agents?${next.toString()}`, { scroll: false });
-  };
+  const newAgent = () => router.push('/build/agents/describe');
   const [deleting, setDeleting] = React.useState<AgentRow | null>(null);
   const bulkUpdate = useBulkUpdateAgents();
   const bulkDelete = useBulkDeleteAgents();
@@ -177,8 +164,11 @@ export default function AgentsPage() {
         canBuild && (
           <>
             <TemplatesGallery kind="agent" href="/build/agents" />
-            <Button onClick={newAgent} data-testid="create-agent-button">
-              <Plus className="size-4" /> New agent
+            {/* New agent starts with the chat builder (owner, 2026-11-28); its start screen links the blank form. */}
+            <Button asChild data-testid="create-agent-button">
+              <Link href="/build/agents/describe">
+                <Plus className="size-4" /> New agent
+              </Link>
             </Button>
           </>
         )
@@ -227,20 +217,6 @@ export default function AgentsPage() {
           }
         />
       )}
-
-      <NewAgentDialog
-        open={blankOpen}
-        onOpenChange={(o) => setCreateOpen(o)}
-        models={models}
-        modelsUnavailable={aliases.isError}
-        team={team?.name ?? ''}
-        isPending={createBlank.isPending}
-        onSubmit={async (input) => {
-          const a = await createBlank.mutateAsync(input);
-          toast.success(`Created ${a.name} as a draft`, { description: 'Write its instructions and grant tools here. Request publish when it is ready.' });
-          router.push(`/build/agents/${a.id}`);
-        }}
-      />
 
       <BulkConfirmDialog
         open={bulk?.kind === 'pause' || bulk?.kind === 'resume'}

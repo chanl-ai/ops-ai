@@ -18,7 +18,7 @@
               "name": "Compliance"
             }
           ],
-          "model": "default",
+          "model": "bank-standard",
           "name": "Wire Fraud Sentinel",
           "role": "Scores outbound wires and places holds",
           "suggestions": [
@@ -39,7 +39,7 @@
               "name": "Cards & disputes"
             }
           ],
-          "model": "default",
+          "model": "bank-standard",
           "name": "Card Dispute Resolver",
           "role": "Investigates and drafts card dispute outcomes",
           "suggestions": [
@@ -60,7 +60,7 @@
               "name": "Retail banking"
             }
           ],
-          "model": "default",
+          "model": "bank-standard",
           "name": "Branch Concierge",
           "role": "Books appointments and answers product questions",
           "suggestions": [
@@ -109,6 +109,8 @@
         "messages": [],
         "owner": "James Richardson",
         "pinned": false,
+        "startAgentId": null,
+        "startAgentName": null,
         "test": false,
         "title": "New chat"
       },
@@ -135,12 +137,39 @@
     "frames": [
       {
         "messageId": "<m>",
+        "runId": "<run>",
         "type": "start",
         "userMessage": {
+          "agentId": null,
+          "agentName": null,
           "at": "<timeZ>",
+          "attachments": null,
+          "budget": null,
+          "canRetry": false,
+          "citations": null,
           "content": "What is the daily wire limit for a personal account?",
+          "error": null,
+          "errorCode": null,
+          "feedback": null,
+          "followUps": null,
+          "guardrail": null,
+          "guardrailAudit": null,
           "id": "<m>",
-          "role": "user"
+          "model": null,
+          "noAnswer": null,
+          "parts": null,
+          "remembered": null,
+          "role": "user",
+          "runId": null,
+          "settings": null,
+          "skillRun": null,
+          "skills": null,
+          "stopped": null,
+          "toolCalls": null,
+          "trace": null,
+          "turn": null,
+          "usage": null,
+          "widgets": null
         }
       },
       {
@@ -176,13 +205,29 @@
         "type": "text"
       },
       {
+        "atStep": 1,
+        "fixed": false,
+        "mode": "direct",
+        "reason": "Answered without a plan, a helper or the workspace.",
+        "type": "mode"
+      },
+      {
         "citations": [
           {
+            "connectionRevoked": null,
             "documentId": "doc_wire_limits",
+            "fileId": null,
+            "inForceOn": null,
             "n": 1,
+            "page": null,
+            "pieceNumber": null,
+            "precedenceNote": null,
             "section": "4.2 Daily limits",
             "snippet": "The daily wire limit for a personal account is $25,000 when sent through online or mobile banking and $100,000 when sent in branch with two pieces of ID. Business accounts have a daily wire limit of $250,000. Limits reset at midnight Eastern time and apply across all of a custome",
+            "stale": null,
+            "supersededToday": null,
             "title": "Wire Transfer Policy",
+            "url": null,
             "version": "v6"
           }
         ],
@@ -193,35 +238,97 @@
           "agentId": "ag_fraud",
           "agentName": "Wire Fraud Sentinel",
           "at": "<timeZ>",
+          "attachments": null,
+          "budget": null,
+          "canRetry": false,
           "citations": [
             {
+              "connectionRevoked": null,
               "documentId": "doc_wire_limits",
+              "fileId": null,
+              "inForceOn": null,
               "n": 1,
+              "page": null,
+              "pieceNumber": null,
+              "precedenceNote": null,
               "section": "4.2 Daily limits",
               "snippet": "The daily wire limit for a personal account is $25,000 when sent through online or mobile banking and $100,000 when sent in branch with two pieces of ID. Business accounts have a daily wire limit of $250,000. Limits reset at midnight Eastern time and apply across all of a custome",
+              "stale": null,
+              "supersededToday": null,
               "title": "Wire Transfer Policy",
+              "url": null,
               "version": "v6"
             }
           ],
           "content": "The daily wire limit for a personal account is $25,000 online [1].",
+          "error": null,
+          "errorCode": null,
+          "feedback": null,
+          "followUps": null,
+          "guardrail": null,
+          "guardrailAudit": null,
           "id": "<m>",
-          "model": "function:scripted:scripted_stream",
+          "model": "bank-standard",
+          "noAnswer": null,
+          "parts": null,
+          "remembered": null,
           "role": "assistant",
+          "runId": "<run>",
           "settings": {
             "addedInstructions": [],
+            "budgetUsd": null,
             "composeOff": false,
             "knowledgeBaseIds": [
               "kb_people"
             ],
-            "model": "default",
+            "model": "bank-standard",
+            "outputSchema": null,
             "sources": {
               "knowledgeBaseIds": "started",
               "model": "agent"
             },
+            "temperature": null,
             "toolsOff": [],
-            "widgetsOff": []
-          }
+            "variables": null,
+            "widgetsOff": [],
+            "widgetsPerTurn": null
+          },
+          "skillRun": null,
+          "skills": null,
+          "stopped": null,
+          "toolCalls": null,
+          "trace": null,
+          "turn": {
+            "handoffs": null,
+            "helpers": null,
+            "mode": {
+              "atStep": 1,
+              "fixed": false,
+              "mode": "direct",
+              "reason": "Answered without a plan, a helper or the workspace.",
+              "type": "mode"
+            },
+            "plan": null
+          },
+          "usage": {
+            "calls": 1,
+            "cost": "0.02",
+            "inputTokens": 10,
+            "model": null,
+            "outputTokens": 5,
+            "seconds": "<seconds>"
+          },
+          "widgets": null
         },
+        "modes": [
+          {
+            "atStep": 0,
+            "fixed": false,
+            "mode": "direct",
+            "reason": "Answered without a plan, a helper or the workspace.",
+            "type": "mode"
+          }
+        ],
         "type": "done"
       }
     ],
@@ -246,54 +353,128 @@
         "messageCount": 2,
         "messages": [
           {
+            "agentId": null,
+            "agentName": null,
             "at": "<timeZ>",
+            "attachments": null,
+            "budget": null,
+            "canRetry": false,
+            "citations": null,
             "content": "What is the daily wire limit for a personal account?",
+            "error": null,
+            "errorCode": null,
+            "feedback": null,
+            "followUps": null,
+            "guardrail": null,
+            "guardrailAudit": null,
             "id": "<m>",
-            "role": "user"
+            "model": null,
+            "noAnswer": null,
+            "parts": null,
+            "remembered": null,
+            "role": "user",
+            "runId": null,
+            "settings": null,
+            "skillRun": null,
+            "skills": null,
+            "stopped": null,
+            "toolCalls": null,
+            "trace": null,
+            "turn": null,
+            "usage": null,
+            "widgets": null
           },
           {
             "agentId": "ag_fraud",
             "agentName": "Wire Fraud Sentinel",
             "at": "<timeZ>",
+            "attachments": null,
+            "budget": null,
+            "canRetry": false,
             "citations": [
               {
+                "connectionRevoked": null,
                 "documentId": "doc_wire_limits",
+                "fileId": null,
+                "inForceOn": null,
                 "n": 1,
+                "page": null,
+                "pieceNumber": null,
+                "precedenceNote": null,
                 "section": "4.2 Daily limits",
                 "snippet": "The daily wire limit for a personal account is $25,000 when sent through online or mobile banking and $100,000 when sent in branch with two pieces of ID. Business accounts have a daily wire limit of $250,000. Limits reset at midnight Eastern time and apply across all of a custome",
+                "stale": null,
+                "supersededToday": null,
                 "title": "Wire Transfer Policy",
+                "url": null,
                 "version": "v6"
               }
             ],
             "content": "The daily wire limit for a personal account is $25,000 online [1].",
+            "error": null,
+            "errorCode": null,
+            "feedback": null,
+            "followUps": null,
+            "guardrail": null,
+            "guardrailAudit": null,
             "id": "<m>",
-            "model": "function:scripted:scripted_stream",
+            "model": "bank-standard",
+            "noAnswer": null,
+            "parts": null,
+            "remembered": null,
             "role": "assistant",
+            "runId": "<run>",
             "settings": {
               "addedInstructions": [],
+              "budgetUsd": null,
               "composeOff": false,
               "knowledgeBaseIds": [
                 "kb_people"
               ],
-              "model": "default",
+              "model": "bank-standard",
+              "outputSchema": null,
               "sources": {
                 "knowledgeBaseIds": "started",
                 "model": "agent"
               },
+              "temperature": null,
               "toolsOff": [],
-              "widgetsOff": []
+              "variables": null,
+              "widgetsOff": [],
+              "widgetsPerTurn": null
+            },
+            "skillRun": null,
+            "skills": null,
+            "stopped": null,
+            "toolCalls": null,
+            "trace": null,
+            "turn": {
+              "handoffs": null,
+              "helpers": null,
+              "mode": {
+                "atStep": 1,
+                "fixed": false,
+                "mode": "direct",
+                "reason": "Answered without a plan, a helper or the workspace.",
+                "type": "mode"
+              },
+              "plan": null
             },
             "usage": {
               "calls": 1,
-              "cost": "0.00",
-              "inputTokens": 50,
-              "outputTokens": 20,
+              "cost": "0.02",
+              "inputTokens": 10,
+              "model": null,
+              "outputTokens": 5,
               "seconds": "<seconds>"
-            }
+            },
+            "widgets": null
           }
         ],
         "owner": "James Richardson",
         "pinned": false,
+        "startAgentId": null,
+        "startAgentName": null,
         "test": false,
         "title": "What is the daily wire limit for a personal acc\u2026"
       },
@@ -324,6 +505,8 @@
             "owner": "James Richardson",
             "pinned": false,
             "preview": "The daily wire limit for a personal account is $25,000 online [1].",
+            "startAgentId": null,
+            "startAgentName": null,
             "test": false,
             "title": "What is the daily wire limit for a personal acc\u2026",
             "widgets": 0
@@ -340,6 +523,7 @@
             "active": 1
           }
         },
+        "nextCursor": null,
         "pagination": {
           "hasNext": false,
           "hasPrev": false,
@@ -377,7 +561,7 @@
         "id": "<evt>",
         "node": null,
         "runId": "<run>",
-        "seq": 16,
+        "seq": 17,
         "threadId": "<th>",
         "type": "finished"
       },
@@ -419,7 +603,7 @@
         "id": "<evt>",
         "node": null,
         "runId": "<run>",
-        "seq": 14,
+        "seq": 15,
         "threadId": "<gth>",
         "type": "waiting_review"
       },
@@ -461,7 +645,7 @@
         "id": "<evt>",
         "node": null,
         "runId": "<run>",
-        "seq": 14,
+        "seq": 15,
         "threadId": "<gth>",
         "type": "waiting_review"
       }

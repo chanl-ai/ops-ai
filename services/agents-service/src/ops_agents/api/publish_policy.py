@@ -24,6 +24,8 @@ from ops_access import publish_mode
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
 
+from ..domain.agent_spec import DOCUMENT_KEY, DOCUMENT_ONLY
+from ..store.agent_registry import ABSENT_AS
 from ..store.tenancy import NoTenantError
 from .deps import Runtime
 from .platform_policies import PolicyUnread
@@ -89,8 +91,23 @@ def is_major(area: Area, old: Json | None, new: Json) -> bool:
         return True
     if area == "workflows":
         old, new = _unplaced(old), _unplaced(new)
+    if area == "agents":
+        old, new = _undocumented(old), _undocumented(new)
     changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
     return bool(changed & ALWAYS_MAJOR) or bool(changed - MINOR_FIELDS[area])
+
+
+def _undocumented(version: Json) -> Json:
+    """An agent version without the spec document it was saved from. The document repeats the version's own keys and
+    changes with any of them, so a rename would read as a change to it; the parts only the document holds (hooks,
+    sandbox, helper agents, ...) are compared one by one, and each is major."""
+    held = version.get(DOCUMENT_KEY)
+    written = cast(Json, held.get("written") or {}) if isinstance(held, dict) else {}
+    # A key a spec save writes at the value an older version reads it as when it is absent is no change.
+    out = {k: v for k, v in version.items() if k != DOCUMENT_KEY and ABSENT_AS.get(k, ...) != v}
+    # A seed's fragments split its instructions; a spec save writes the instructions alone, and they are compared.
+    out.pop("fragments", None)
+    return out | {f"{DOCUMENT_KEY}.{k}": written[k] for k in DOCUMENT_ONLY if k in written}
 
 
 LAYOUT_FIELDS = frozenset({"layout", "positions", "position"})

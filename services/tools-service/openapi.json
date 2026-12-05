@@ -2303,6 +2303,126 @@
         "title": "AppViewCounts",
         "type": "object"
       },
+      "ApprovalBindingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "inputHash": {
+            "minLength": 1,
+            "title": "Inputhash",
+            "type": "string"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid"
+          },
+          "step": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Step",
+            "type": "string"
+          },
+          "system": {
+            "default": false,
+            "title": "System",
+            "type": "boolean"
+          },
+          "threadId": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threadid"
+          },
+          "tool": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Tool",
+            "type": "string"
+          },
+          "workflow": {
+            "default": "",
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "tool",
+          "inputHash"
+        ],
+        "title": "ApprovalBindingIn",
+        "type": "object"
+      },
+      "ApprovalIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "maxProperties": 50,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounts"
+          },
+          "approvers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Approvers",
+            "type": "array"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/ApprovalBindingIn"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "input": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Input",
+            "type": "object"
+          }
+        },
+        "required": [
+          "binding",
+          "input",
+          "approvers"
+        ],
+        "title": "ApprovalIn",
+        "type": "object"
+      },
       "ApprovalRequestIn": {
         "additionalProperties": false,
         "properties": {
@@ -2343,6 +2463,25 @@
           "justification"
         ],
         "title": "ApprovalRequestIn",
+        "type": "object"
+      },
+      "ApprovalToken": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "title": "ApprovalToken",
         "type": "object"
       },
       "AuthConfig": {
@@ -4249,6 +4388,57 @@
         "title": "CredentialSecretIn",
         "type": "object"
       },
+      "DecideResult": {
+        "additionalProperties": false,
+        "description": "`POST /v1/calls/decide`: whether the call would run, wait for a person, or be refused, and what an approval of\nit would be bound to. `code` is the refusal's code, as `POST /v1/calls` would answer it.",
+        "properties": {
+          "approversNeeded": {
+            "title": "Approversneeded",
+            "type": "integer"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "inputHash": {
+            "title": "Inputhash",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "allow",
+              "needs_review",
+              "refuse"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "reason",
+          "inputHash",
+          "approversNeeded",
+          "editable"
+        ],
+        "title": "DecideResult",
+        "type": "object"
+      },
       "DecisionIn": {
         "additionalProperties": false,
         "properties": {
@@ -4908,6 +5098,25 @@
         "title": "Envelope[AppUsers]",
         "type": "object"
       },
+      "Envelope_ApprovalToken_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ApprovalToken"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ApprovalToken]",
+        "type": "object"
+      },
       "Envelope_BulkResult_": {
         "additionalProperties": false,
         "properties": {
@@ -5020,6 +5229,25 @@
           "data"
         ],
         "title": "Envelope[CredentialDeleted]",
+        "type": "object"
+      },
+      "Envelope_DecideResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DecideResult"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[DecideResult]",
         "type": "object"
       },
       "Envelope_DiscoveredNames_": {
@@ -15294,7 +15522,7 @@
     "/health/background": {
       "get": {
         "description": "This service's background processes and their state; counts and error types only, no record's data.",
-        "operationId": "health_health_background",
+        "operationId": "health_background",
         "responses": {
           "200": {
             "content": {
@@ -15307,7 +15535,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health Background",
+        "summary": "Background",
         "tags": [
           "health"
         ],
@@ -15317,7 +15545,7 @@
     "/v1/app-credentials": {
       "get": {
         "description": "The team's app credentials and Ops AI's app of each app using it, for the Credentials page and the pickers\nthat name one (`app` keeps one app's): type, client id, permissions, accounts on it and the last Test with my\naccount. Team admins only; no secret.",
-        "operationId": "apps_list_app_credentials",
+        "operationId": "apps_list_credentials",
         "parameters": [
           {
             "in": "query",
@@ -15523,7 +15751,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List App Credentials",
+        "summary": "List Credentials",
         "tags": [
           "apps"
         ],
@@ -15531,7 +15759,7 @@
       },
       "post": {
         "description": "Adds the team's own OAuth app for one of its apps: name, client id, secret and permissions, with no account\nneeded; an account picks it by credentialId when connected. Team admins only; the answer has no secret.",
-        "operationId": "apps_create_app_credential",
+        "operationId": "apps_create_credential",
         "parameters": [
           {
             "in": "header",
@@ -15730,7 +15958,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create App Credential",
+        "summary": "Create Credential",
         "tags": [
           "apps"
         ],
@@ -15740,7 +15968,7 @@
     "/v1/app-credentials/{credential_id}": {
       "delete": {
         "description": "Deletes the team's own app credential and its client secret. While accounts sign in with it the answer is\n409 credential_in_use naming them; `move=true` moves them first, to `moveTo` (another of the team's credentials\nof the app) or, with none, to Ops AI's app, and each signs in again. Team admins only.",
-        "operationId": "apps_delete_app_credential",
+        "operationId": "apps_delete_credential",
         "parameters": [
           {
             "in": "path",
@@ -15965,7 +16193,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete App Credential",
+        "summary": "Delete Credential",
         "tags": [
           "apps"
         ],
@@ -15973,7 +16201,7 @@
       },
       "get": {
         "description": "One app credential's page: its app, client id, permissions, who made it and the accounts signing in with it,\neach with its state. `ops-ai:<app>` is Ops AI's app of one app. Team admins only; no secret.",
-        "operationId": "apps_get_app_credential",
+        "operationId": "apps_get_credential",
         "parameters": [
           {
             "in": "path",
@@ -16171,7 +16399,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get App Credential",
+        "summary": "Get Credential",
         "tags": [
           "apps"
         ],
@@ -16179,7 +16407,7 @@
       },
       "patch": {
         "description": "Edits the team's own app credential: its name, client id, permissions and the settings its app\nregistration holds (`fields` on its page). A new client id, other permissions or settings mark every account\nsigning in with it to sign in again; `signInAgain` says how many. Team admins only; the secret has its own\nroute.",
-        "operationId": "apps_change_app_credential",
+        "operationId": "apps_change_credential",
         "parameters": [
           {
             "in": "path",
@@ -16387,7 +16615,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Change App Credential",
+        "summary": "Change Credential",
         "tags": [
           "apps"
         ],
@@ -16397,7 +16625,7 @@
     "/v1/app-credentials/{credential_id}/secret": {
       "put": {
         "description": "Replaces the client secret of the team's own app credential. Team admins only; the answer has no secret.",
-        "operationId": "apps_set_app_credential_secret",
+        "operationId": "apps_set_credential_secret",
         "parameters": [
           {
             "in": "path",
@@ -16605,17 +16833,174 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Set App Credential Secret",
+        "summary": "Set Credential Secret",
         "tags": [
           "apps"
         ],
         "x-ops-public": "sdk"
       }
     },
+    "/v1/approvals": {
+      "post": {
+        "description": "Internal (service token): the approval token for one call its approvers decided. The call is decided again,\nthe person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an\nasker decide (403 own_request), and a step that already sent another write is closed (409\ninterrupt_closed). Only a service holding tools:approve (403 scope_required). X-Acting-For is required (403\nasker_required): a person's token, or `no-person` for a thread agents-service records no person for. Every\napprover must have a recorded approval of this input (409 approver_not_recorded). The token is never stored.\nOff the request transaction, as a call.",
+        "operationId": "gateway_approvals",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-acting-for",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Acting-For"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ApprovalToken_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Approvals",
+        "tags": [
+          "gateway"
+        ],
+        "x-ops-public": "internal"
+      }
+    },
     "/v1/apps": {
       "get": {
         "description": "One page of the team's apps for the Apps grid on the shared list contract, by name ignoring case, then id:\nits plugins and the apps a person added. `search` matches the name and category, `ids` names cards exactly.\n`view` picks a tab (connected: appState connected, test_failed or removed; available: the rest), `appState`,\n`category` and `kind` filter, each repeatable; `facets` counts each, and `viewCounts` each tab, over the\nsearched and filtered cards; `accountId` (repeatable) keeps the cards those accounts belong to; `hasAccount`\nkeeps the cards with (true) or without (false) a default account.\n`sortBy=connected` puts the connected cards first, then by name. The view and filters are read from the shared\nlist query; they are named here for the document.\n`include=builtin` adds the built-in apps, for the approval policy's app picker. A service asking for a person\n(X-Acting-For) reads each card's state as that person's. The page and its count are queried, not sliced.",
-        "operationId": "apps_list_apps",
+        "operationId": "apps_list",
         "parameters": [
           {
             "in": "query",
@@ -17050,7 +17435,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Apps",
+        "summary": "List",
         "tags": [
           "apps"
         ],
@@ -17058,7 +17443,7 @@
       },
       "post": {
         "description": "A custom app, as its first account, which the answer is (its id is the app's): by name with a sign-in kind,\nor an MCP server by its address, whose sign-in is found from the server. No request transaction: the server is\nasked how it signs in.",
-        "operationId": "apps_add_app",
+        "operationId": "apps_add",
         "parameters": [
           {
             "in": "header",
@@ -17145,6 +17530,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HeldHost_"
+                }
+              }
+            },
+            "description": "The host is not listed; a Security admin was asked"
           },
           "400": {
             "content": {
@@ -17257,7 +17652,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Add App",
+        "summary": "Add",
         "tags": [
           "apps"
         ],
@@ -17267,7 +17662,7 @@
     "/v1/apps/people": {
       "get": {
         "description": "Apps > People: one page of the people holding their own sign-ins on the team's apps, by name, each with the\napps they signed in to, their sign-ins counted by state (connected, expired, refused), the last call any of\nthem signed, and every sign-in. `search` matches the name; `app` and `state` repeat; `facets` counts people per\napp (`labels` names each app) and per state. Needs connections.manage. The filters are read from the shared\nlist query; they are named here for the document.",
-        "operationId": "apps_list_app_people",
+        "operationId": "apps_list_people",
         "parameters": [
           {
             "description": "an app id: their sign-ins to these apps",
@@ -17597,7 +17992,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List App People",
+        "summary": "List People",
         "tags": [
           "apps"
         ],
@@ -17607,7 +18002,7 @@
     "/v1/apps/{app_id}": {
       "delete": {
         "description": "Deletes a custom app with its accounts and their secrets; 409 app_in_use naming the tools and accounts\nwhile a tool still uses it. No request transaction: agents-service is asked whether a workflow or agent names\neach account.",
-        "operationId": "apps_delete_app",
+        "operationId": "apps_delete",
         "parameters": [
           {
             "in": "path",
@@ -17805,7 +18200,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete App",
+        "summary": "Delete",
         "tags": [
           "apps"
         ],
@@ -17813,7 +18208,7 @@
       },
       "get": {
         "description": "One app's page: its card, accounts, the caller's own sign-in, tools, skills and latest runs. No request\ntransaction: the page is read in one, then agents-service is asked who uses each tool with none open.",
-        "operationId": "apps_get_app",
+        "operationId": "apps_get",
         "parameters": [
           {
             "in": "path",
@@ -18011,7 +18406,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get App",
+        "summary": "Get",
         "tags": [
           "apps"
         ],
@@ -18019,7 +18414,7 @@
       },
       "patch": {
         "description": "A custom app's sign-in kind: every account moves to it, drops what it held for the old one, and is named\nin the answer as needing its new sign-in.",
-        "operationId": "apps_change_app_kind",
+        "operationId": "apps_change_kind",
         "parameters": [
           {
             "in": "path",
@@ -18227,7 +18622,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Change App Kind",
+        "summary": "Change Kind",
         "tags": [
           "apps"
         ],
@@ -20924,7 +21319,7 @@
     "/v1/apps/{app_id}/team": {
       "put": {
         "description": "Turns a plugin's app on or off for the team and saves the team's settings: a team admin's alone. The first\nturn-on makes the team's default account.",
-        "operationId": "apps_set_team_app",
+        "operationId": "apps_set_team",
         "parameters": [
           {
             "in": "path",
@@ -21132,7 +21527,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Set Team App",
+        "summary": "Set Team",
         "tags": [
           "apps"
         ],
@@ -22001,7 +22396,7 @@
     "/v1/apps/{app_id}/used-by": {
       "get": {
         "description": "The team's agents and workflows that use the app's tools, each with the tools it uses: what turning the app\noff stops. A team admin's, as turning it off is. No request transaction: the binding is read and its\ntransaction ends before agents-service is asked, so nothing is held while it answers.",
-        "operationId": "apps_app_users",
+        "operationId": "apps_users",
         "parameters": [
           {
             "in": "path",
@@ -22199,7 +22594,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "App Users",
+        "summary": "Users",
         "tags": [
           "apps"
         ],
@@ -22514,6 +22909,163 @@
           }
         },
         "summary": "Abandon",
+        "tags": [
+          "gateway"
+        ],
+        "x-ops-public": "internal"
+      }
+    },
+    "/v1/calls/decide": {
+      "post": {
+        "description": "Internal (service token): what POST /v1/calls would do with this call, from the same checks, with nothing\nsent, claimed or logged. The kernel asks it before a tool runs, so a write that waits for a person pauses\nthere. Only a service holding tools:approve (403 scope_required). Off the request transaction, as a call.",
+        "operationId": "gateway_decide",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-acting-for",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Acting-For"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DecideResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Decide",
         "tags": [
           "gateway"
         ],
@@ -24410,7 +24962,7 @@
     "/v1/executions": {
       "get": {
         "description": "The log on the shared list contract: `search` matches the tool's name, `result` and `assistant` narrow and\nare counted in `facets`, and the order is newest first, then by id. Off the request transaction: the\nservice reads in one and asks agents-service to name the agents and workflows after it.",
-        "operationId": "executions_list_executions",
+        "operationId": "executions_list",
         "parameters": [
           {
             "in": "query",
@@ -24895,7 +25447,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Executions",
+        "summary": "List",
         "tags": [
           "executions"
         ],
@@ -24905,7 +25457,7 @@
     "/v1/executions/{call_id}": {
       "get": {
         "description": "One call by its id, as the list shows it, so an Activity row opens to its call.",
-        "operationId": "executions_get_execution",
+        "operationId": "executions_get",
         "parameters": [
           {
             "in": "path",
@@ -25103,7 +25655,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get Execution",
+        "summary": "Get",
         "tags": [
           "executions"
         ],
@@ -26164,7 +26716,7 @@
     "/v1/mcp-links": {
       "get": {
         "description": "The links of every team the caller may see channels in, by name ignoring case, a page at a time on the\nshared list contract (`search` on the name), each with its newest call; `teamId` (repeatable) keeps those\nteams' links and is counted in `facets`. A person reads the team they act in; the dev caller and a service\ntoken every team they may see, and a `teamId` outside those answers no rows.",
-        "operationId": "mcp_links_list_mcp_links",
+        "operationId": "mcp_links_list",
         "parameters": [
           {
             "description": "the links' team",
@@ -26468,7 +27020,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Mcp Links",
+        "summary": "List",
         "tags": [
           "mcp-links"
         ],
@@ -26476,7 +27028,7 @@
       },
       "post": {
         "description": "Makes a link in the acting team. Each picked operation must be one the team may run now; a picked workflow\nis checked when it is started, as agents-service decides who may start it. 422 when the name's address is\ntaken in the team.",
-        "operationId": "mcp_links_create_mcp_link",
+        "operationId": "mcp_links_create",
         "parameters": [
           {
             "in": "header",
@@ -26675,7 +27227,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Mcp Link",
+        "summary": "Create",
         "tags": [
           "mcp-links"
         ],
@@ -26685,7 +27237,7 @@
     "/v1/mcp-links/{link_id}": {
       "delete": {
         "description": "Deletes the link: its address answers 404 and no key made for it opens anything. Its calls stay listed in\nActivity.",
-        "operationId": "mcp_links_delete_mcp_link",
+        "operationId": "mcp_links_delete",
         "parameters": [
           {
             "in": "path",
@@ -26876,14 +27428,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Mcp Link",
+        "summary": "Delete",
         "tags": [
           "mcp-links"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
-        "operationId": "mcp_links_get_mcp_link",
+        "operationId": "mcp_links_get",
         "parameters": [
           {
             "in": "path",
@@ -27081,7 +27633,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get Mcp Link",
+        "summary": "Get",
         "tags": [
           "mcp-links"
         ],
@@ -27089,7 +27641,7 @@
       },
       "patch": {
         "description": "Pauses or resumes the link: while paused its address refuses every request with the reason.",
-        "operationId": "mcp_links_pause_mcp_link",
+        "operationId": "mcp_links_pause",
         "parameters": [
           {
             "in": "path",
@@ -27297,7 +27849,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Pause Mcp Link",
+        "summary": "Pause",
         "tags": [
           "mcp-links"
         ],
@@ -28437,7 +28989,7 @@
     "/v1/plugin-templates": {
       "get": {
         "description": "Every template and knowledge source of every installed plugin, with its body, each marked `off` while its\nplugin is off for the caller's team. A person in the team, or a service holding `tools:view` that names the\nteam, may read it; a call naming no team is refused, since templates are listed per team.",
-        "operationId": "plugins_list_plugin_templates",
+        "operationId": "plugins_list_templates",
         "parameters": [
           {
             "in": "query",
@@ -28652,7 +29204,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Plugin Templates",
+        "summary": "List Templates",
         "tags": [
           "plugins"
         ],
@@ -28662,7 +29214,7 @@
     "/v1/secrets": {
       "get": {
         "description": "One page of the team's secrets' metadata on the shared list contract, by name: `search` matches the name,\n`ids` names secrets, the filter `templateId` keeps those filling a template slot and `readOnly` (true or false)\nthose an account or auth config holds. Pickers search or name\nwhat they need rather than loading every secret. The page and its count are queried, not sliced.",
-        "operationId": "secrets_list_secrets",
+        "operationId": "secrets_list",
         "parameters": [
           {
             "in": "query",
@@ -28967,14 +29519,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Secrets",
+        "summary": "List",
         "tags": [
           "secrets"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
-        "operationId": "secrets_create_secret",
+        "operationId": "secrets_create",
         "parameters": [
           {
             "in": "header",
@@ -29153,7 +29705,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Secret",
+        "summary": "Create",
         "tags": [
           "secrets"
         ],
@@ -29162,7 +29714,7 @@
     },
     "/v1/secrets/{name}": {
       "delete": {
-        "operationId": "secrets_delete_secret",
+        "operationId": "secrets_delete",
         "parameters": [
           {
             "in": "path",
@@ -29350,7 +29902,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Secret",
+        "summary": "Delete",
         "tags": [
           "secrets"
         ],
@@ -29360,7 +29912,7 @@
     "/v1/secrets/{name}/rename": {
       "post": {
         "description": "A new name, the value kept. Operations name a secret by `{{name}}`, so one an operation reads is not\nrenamed: the answer names those operations, as a delete does.",
-        "operationId": "secrets_rename_secret",
+        "operationId": "secrets_rename",
         "parameters": [
           {
             "in": "path",
@@ -29565,7 +30117,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rename Secret",
+        "summary": "Rename",
         "tags": [
           "secrets"
         ],
@@ -29574,7 +30126,7 @@
     },
     "/v1/secrets/{name}/rotate": {
       "post": {
-        "operationId": "secrets_rotate_secret",
+        "operationId": "secrets_rotate",
         "parameters": [
           {
             "in": "path",
@@ -29779,7 +30331,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rotate Secret",
+        "summary": "Rotate",
         "tags": [
           "secrets"
         ],
@@ -29789,7 +30341,7 @@
     "/v1/send-policy": {
       "get": {
         "description": "The team's newest sending policy; null when it has none (nothing is judged).",
-        "operationId": "send_policy_get_send_policy",
+        "operationId": "send_policy_get",
         "parameters": [
           {
             "in": "header",
@@ -29978,7 +30530,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get Send Policy",
+        "summary": "Get",
         "tags": [
           "send-policy"
         ],
@@ -29986,7 +30538,7 @@
       },
       "put": {
         "description": "Saves the next version; writes from then on are judged against it.",
-        "operationId": "send_policy_save_send_policy",
+        "operationId": "send_policy_save",
         "parameters": [
           {
             "in": "header",
@@ -30185,7 +30737,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Save Send Policy",
+        "summary": "Save",
         "tags": [
           "send-policy"
         ],
@@ -30525,7 +31077,7 @@
     "/v1/tool-catalog": {
       "get": {
         "description": "One page of the token's tenant's modules, every team's, by id past `after`; `nextCursor` is the next\npage's `after`, null on the last.",
-        "operationId": "tool_catalog_tool_catalog",
+        "operationId": "tool_catalog_get",
         "parameters": [
           {
             "in": "query",
@@ -30675,7 +31227,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Tool Catalog",
+        "summary": "Get",
         "tags": [
           "tool-catalog"
         ],
@@ -30685,7 +31237,7 @@
     "/v1/tool-modules": {
       "get": {
         "description": "The team's modules, one page of a view. The view and the filters are read from the shared list query; they\nare named here for the document. `sortBy` is displayName, name, calls24h, errorRate, updatedAt, operationCount\nor ownerTeam.",
-        "operationId": "tool_modules_list_modules",
+        "operationId": "tool_modules_list",
         "parameters": [
           {
             "description": "all, needs_approval, expiring, expired, failing or security_review",
@@ -31060,7 +31612,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Modules",
+        "summary": "List",
         "tags": [
           "tool-modules"
         ],
@@ -31068,7 +31620,7 @@
       },
       "post": {
         "description": "Off the request transaction: it may fetch the source and send a new host to Security.",
-        "operationId": "tool_modules_create_module",
+        "operationId": "tool_modules_create",
         "parameters": [
           {
             "in": "header",
@@ -31277,7 +31829,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Module",
+        "summary": "Create",
         "tags": [
           "tool-modules"
         ],
@@ -31287,7 +31839,7 @@
     "/v1/tool-modules/blank": {
       "post": {
         "description": "Off the request transaction: a host not yet listed is sent to Security in agents-service.",
-        "operationId": "tool_modules_create_blank_module",
+        "operationId": "tool_modules_create_blank",
         "parameters": [
           {
             "in": "header",
@@ -31496,7 +32048,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Blank Module",
+        "summary": "Create Blank",
         "tags": [
           "tool-modules"
         ],
@@ -31505,7 +32057,7 @@
     },
     "/v1/tool-modules/bulk-delete": {
       "post": {
-        "operationId": "tool_modules_bulk_remove_modules",
+        "operationId": "tool_modules_bulk_remove",
         "parameters": [
           {
             "in": "header",
@@ -31704,7 +32256,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Bulk Remove Modules",
+        "summary": "Bulk Remove",
         "tags": [
           "tool-modules"
         ],
@@ -31801,6 +32353,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HeldHost_"
+                }
+              }
+            },
+            "description": "The host is not listed; a Security admin was asked"
           },
           "400": {
             "content": {
@@ -32916,7 +33478,7 @@
     "/v1/tool-modules/tries": {
       "post": {
         "description": "Off the request transaction: one tool of a skill path or a workflow step, tried by a person. A read runs; a\nwrite answers its plan and is sent only when the same values come back with `planId`. Nothing is stored as a\nversion or a run.",
-        "operationId": "tool_modules_try_one_tool",
+        "operationId": "tool_modules_try_one",
         "parameters": [
           {
             "in": "header",
@@ -33115,7 +33677,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Try One Tool",
+        "summary": "Try One",
         "tags": [
           "tool-modules"
         ],
@@ -33124,7 +33686,7 @@
     },
     "/v1/tool-modules/{module_id}": {
       "delete": {
-        "operationId": "tool_modules_remove_module",
+        "operationId": "tool_modules_remove",
         "parameters": [
           {
             "in": "path",
@@ -33315,14 +33877,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Remove Module",
+        "summary": "Remove",
         "tags": [
           "tool-modules"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
-        "operationId": "tool_modules_get_module",
+        "operationId": "tool_modules_get",
         "parameters": [
           {
             "in": "path",
@@ -33520,14 +34082,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get Module",
+        "summary": "Get",
         "tags": [
           "tool-modules"
         ],
         "x-ops-public": "sdk"
       },
       "patch": {
-        "operationId": "tool_modules_update_module_details",
+        "operationId": "tool_modules_update_details",
         "parameters": [
           {
             "in": "path",
@@ -33735,7 +34297,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Update Module Details",
+        "summary": "Update Details",
         "tags": [
           "tool-modules"
         ],
@@ -33744,7 +34306,7 @@
     },
     "/v1/tool-modules/{module_id}/activity": {
       "get": {
-        "operationId": "tool_modules_module_activity",
+        "operationId": "tool_modules_activity",
         "parameters": [
           {
             "in": "path",
@@ -33942,7 +34504,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Module Activity",
+        "summary": "Activity",
         "tags": [
           "tool-modules"
         ],
@@ -35374,6 +35936,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HeldHost_"
+                }
+              }
+            },
+            "description": "The host is not listed; a Security admin was asked"
+          },
           "400": {
             "content": {
               "application/json": {
@@ -36722,7 +37294,7 @@
     "/v1/tool-modules/{module_id}/operations/{operation}/run": {
       "post": {
         "description": "Off the request transaction: a Real run goes through the gateway to the system. The tool page's Run, in the\nscreen's words: the test console's owner try, Mock on the stub's answer and\nReal as the gateway's call, so the two never decide differently.",
-        "operationId": "tool_modules_run_tool",
+        "operationId": "tool_modules_run",
         "parameters": [
           {
             "in": "path",
@@ -36939,7 +37511,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Run Tool",
+        "summary": "Run",
         "tags": [
           "tool-modules"
         ],

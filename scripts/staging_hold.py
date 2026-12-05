@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Reads the STAGING_HOLD repository variable (env HOLD) for .github/workflows/deploy-staging.yml.
 
-A hold names the release under test: `X.Y.Z: reason`. BRANCHES is the release and hotfix branches on origin, space
-separated; SHA is the commit being deployed (default HEAD). A branch whose head is an ancestor of SHA or of origin/main
-is already merged, protects nothing and is ignored (one `notice=` line each); a head that cannot be read or compared
-keeps the freeze. Prints the lines `state=`, `text=`, `pin=` and any `notice=`; `pin=` is the one reason a develop
-merge is not deployed (a branch freeze, a live hold, or both;
-empty when it is deployed). Exits 1 only for an invalid hold. States: none (no hold),
+A hold names the release under test: `X.Y.Z: reason`. BRANCHES is the rc and hotfix branches on origin, space
+separated; SHA is the commit being deployed (default HEAD). A hotfix branch whose head is an ancestor of SHA or of
+origin/main, or an rc branch whose head is an ancestor of origin/main, is already merged, protects nothing and is
+ignored (one `notice=` line each); an rc branch always points at a develop commit, so a later develop commit holding it
+says nothing. A head that cannot be read or compared keeps the freeze. Prints the lines `state=`, `text=`, `pin=` and
+any `notice=`; `pin=` is the one reason a develop merge is not deployed (a branch freeze, a live hold, or both; empty
+when it is deployed). Exits 1 only for an invalid hold. States: none (no hold),
 active (the release is not tagged yet, so staging stays frozen), ignored (tag vX.Y.Z exists: the hold is stale and the
 deploy goes on), invalid (no `X.Y.Z:` prefix). Run in a checkout that holds the tags. Stdlib only; tests:
 scripts/tests/test_staging_hold.py.
@@ -51,8 +52,8 @@ def head_of(branch: str) -> str:
 
 
 def merged(branch: str, sha: str) -> str:
-    """Where the branch is merged: `develop` (the deployed commit holds its head), `main` (a release or hotfix goes
-    into main first, and develop gets it later through the merge-back pull request), or empty (still open)."""
+    """Where the branch is merged: `develop` (the deployed commit holds a hotfix's head), `main` (an rc or hotfix
+    goes into main first; a hotfix then merges into develop by its own pull request), or empty (still open)."""
     head = head_of(branch)
     if not head:
         return ""
@@ -61,7 +62,7 @@ def merged(branch: str, sha: str) -> str:
         r = subprocess.run(["git", "merge-base", "--is-ancestor", head, target], capture_output=True, check=False)
         return r.returncode == 0
 
-    if within(sha):
+    if not branch.startswith("rc/") and within(sha):
         return "develop"
     main = head_of("main")
     return "main" if main and within(main) else ""
@@ -78,7 +79,7 @@ def main() -> int:
     parts = ([f"staging is frozen for {branches}"] if branches else []) + (
         [f"STAGING_HOLD is set: {text}"] if state == "active" else []
     )
-    # The reason a develop merge is not deployed: a release or hotfix branch on origin, a live hold, or both.
+    # The reason a develop merge is not deployed: an rc or hotfix branch on origin, a live hold, or both.
     print(f"{notices}state={state}\ntext={text}\npin={'; '.join(parts)}")
     return 1 if state == "invalid" else 0
 

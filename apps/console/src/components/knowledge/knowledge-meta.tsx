@@ -111,6 +111,20 @@ export function ItemStatusBadge({ status }: { status: ItemStatus }) {
   return <StatusBadge tone={tone} icon={icon} label={label} spin={status === 'processing'} />;
 }
 
+/**
+ * An item's status with the reason it gives, the reason wrapped in full under the badge, so a reading that failed says
+ * why without a hover at any width. A block, not a flex box: the table's one-line rule truncates a span placed directly
+ * in a flex box.
+ */
+export function ItemStatusReason({ status, reason, className, testId }: { status: ItemStatus; reason: string; className?: string; testId?: string }) {
+  return (
+    <span className={cn('block space-y-0.5', className)} data-testid={testId}>
+      <ItemStatusBadge status={status} />
+      <span className={cn('block text-xs whitespace-normal break-words', status === 'failed' ? 'text-destructive-text' : 'text-warning-text')}>{reason}</span>
+    </span>
+  );
+}
+
 const SENSITIVITY: Record<Sensitivity, [Tone, LucideIcon, string]> = {
   internal: ['neutral', Shield, 'Internal'],
   confidential: ['warn', ShieldCheck, 'Confidential'],

@@ -16,6 +16,8 @@ edited by hand; Python and TypeScript move together; the CLI calls the client.
    `sdk/python/CLAUDE.md`, `sdk/typescript/CLAUDE.md`, `docs/architecture/api.md` and `docs/sdk/`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|
@@ -49,9 +51,17 @@ by addition; ids and `x-ops-public` from the kit); `LY6` (the console and CLI ca
 | TypeScript build and tests | `pnpm --filter @chanl-ai/ops-ai test` |
 | All three as `make verify` runs them | `make sdk-verify` |
 | Packages installed in an empty folder, examples on the stack | `make sdk-check` (`SDK_LIVE=0` skips the stack part) |
-| One call as a person | `make sdk-call CALL='ops.raw.platform.me_me()' AS=builder` |
+| One call as a person | `make sdk-call CALL='ops.raw.platform.me_get()' AS=builder` |
 | The CLI from this checkout | `uv run opsai --help` |
 | Use cases | `make usecase-test UC=<id> LAYER=sdk`, `LAYER=cli` |
+
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Test first: write the failing test, watch it fail locally, then write the fix. Run only the tests the change touches.
 
 ## Checks before committing
 | Check | Fails when |

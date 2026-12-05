@@ -110,7 +110,7 @@ def test_ci_full_runs_every_job_whatever_changed(tmp_path: Path) -> None:
 
 
 def test_a_release_or_hotfix_branch_runs_every_job_whatever_changed(tmp_path: Path) -> None:
-    for ref in ("refs/heads/release/1.2.0", "refs/heads/hotfix/1.2.1"):
+    for ref in ("refs/heads/rc/1.2.0", "refs/heads/hotfix/1.2.1"):
         p = plan(tmp_path, "docs/deploy/release.md", ref=ref)
         assert (p["full"], p["release"], p["console"], p["docs"]) == ("true", "true", "true", "true"), p
         assert {j["service"] for j in json.loads(p["service_jobs"])} >= {"agents-service", "kb-service"}, p
@@ -317,16 +317,14 @@ def test_a_failing_dependants_command_fails_the_plan(tmp_path: Path) -> None:
     (fake / "uv").chmod(0o755)
     listed = tmp_path / "changed.txt"
     listed.write_text("packages/ops_store/src/ops_store/base.py\n")
-    # The ref and flags are blanked: on a release or hotfix push the runner's own GITHUB_REF makes the plan full without
-    # asking for dependants, so the fake would never be called.
+    # GITHUB_REF and CI_FULL are set empty: on an rc branch's runner the inherited ref makes the plan full, and a
+    # full plan never asks for the dependants.
     env = {
         **CLEAN_MAKE_ENV,
         "PATH": f"{fake}:{os.environ['PATH']}",
         "GITHUB_EVENT_NAME": "merge_group",
         "GITHUB_REF": "",
         "CI_FULL": "",
-        "CI_TESTED": "",
-        "CI_TRIVIAL": "",
     }
     done = subprocess.run(
         ["bash", "scripts/ci-plan.sh", str(listed)], cwd=ROOT, env=env, capture_output=True, text=True, check=False
@@ -335,7 +333,7 @@ def test_a_failing_dependants_command_fails_the_plan(tmp_path: Path) -> None:
 
 
 def test_a_release_or_main_push_runs_every_job_even_when_told_it_was_tested(tmp_path: Path) -> None:
-    for ref in ("refs/heads/release/1.2.0", "refs/heads/hotfix/1.2.1", "refs/heads/main"):
+    for ref in ("refs/heads/rc/1.2.0", "refs/heads/hotfix/1.2.1", "refs/heads/main"):
         p = plan(tmp_path, "docs/deploy/release.md", ref=ref, event="push", tested="true")
         assert (p["docs"], p["full"]) == ("true", "false" if ref.endswith("main") else "true"), (ref, p)
 
@@ -343,7 +341,7 @@ def test_a_release_or_main_push_runs_every_job_even_when_told_it_was_tested(tmp_
 def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests(tmp_path: Path) -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
-    for changed in ("scripts/pr_flow.py", ".github/workflows/ci.yml"):
+    for changed in ("scripts/pr_flow.py", ".github/workflows/ci.yml", "docs/usecases/lib/deployed_guard.py"):
         p = plan(tmp_path, changed, event="pull_request")
         assert ci_local.condition(step["if"], p) is True, (changed, p)
     assert ci_local.condition(step["if"], plan(tmp_path, "apps/console/src/x.ts", event="pull_request")) is False
@@ -356,12 +354,12 @@ def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) ->
     assert len(parts) >= 8 and plan(tmp_path, "docs/guide/plugins.md")["repo_jobs"] == "[]"
 
 
-def test_a_merge_back_of_version_fields_plans_no_job_but_a_release_branch_push_still_runs_all(tmp_path: Path) -> None:
+def test_a_version_only_pull_request_plans_no_job_but_an_rc_push_still_runs_all(tmp_path: Path) -> None:
     jobs = ("checks", "service", "package", "console", "docs", "repo", "store-mssql", "usecases")
     for event in ("pull_request", "merge_group"):
         p = plan(tmp_path, "deploy/release/version", event=event, trivial="true")
         assert all(not _runs(j, p) for j in jobs), (event, p)
-    full = plan(tmp_path, "deploy/release/version", ref="refs/heads/release/1.2.1", event="push", trivial="true")
+    full = plan(tmp_path, "deploy/release/version", ref="refs/heads/rc/1.2.1", event="push", trivial="true")
     assert full["full"] == "true", full
     # The decision is made from the diff in the plan step, never from the branch name.
     run = _plan_step()["run"]
@@ -372,19 +370,27 @@ def test_the_release_pull_request_runs_release_gate_alone_and_a_frozen_staging_i
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     for job in ("plan", "ready"):
         cond = str(ci[job]["if"])
-        assert "base_ref == 'main'" in cond and "startsWith(github.head_ref, 'release/')" in cond, (job, cond)
+        assert "base_ref == 'main'" in cond and "startsWith(github.head_ref, 'rc/')" in cond, (job, cond)
         assert "draft != true" in cond, (job, cond)
     gate = ci["release-gate"]
     assert "base_ref == 'main'" in gate["if"] and "needs" not in gate, gate
     # The wait (300 x 30 s) ends before the job's timeout, so the last error line prints.
     wait = next(s for s in gate["steps"] if "push run" in s.get("name", ""))
-    assert "event=push&head_sha=$SHA" in wait["run"] and "seq 300" in wait["run"] and gate["timeout-minutes"] > 150, (
-        gate
-    )
+    assert (
+        "event=push&branch=$BRANCH&head_sha=$SHA" in wait["run"]
+        and "seq 300" in wait["run"]
+        and gate["timeout-minutes"] > 150
+    ), gate
+    # The staging deploy counts only for the candidate's tag with its walk, read from the dispatch run's title.
+    title = yaml.safe_load((ROOT / ".github/workflows/deploy-staging.yml").read_text())["run-name"]
+    assert "inputs.ref" in title and "inputs.skip_walk" in title, title
+    assert "select(.display_title == $title)" in wait["run"] and '"deploy-staging ref=$tag walk=run"' in wait["run"]
     # ci-ok no longer waits for anything outside the suite.
     assert not any("push run" in s.get("name", "") for s in ci["ci-ok"]["steps"]), ci["ci-ok"]["steps"]
-    trigger = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())[True]["pull_request"]
-    assert {"develop", "main", "release/[0-9]*", "hotfix/**"} <= set(trigger["branches"]), trigger
+    on = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())[True]
+    trigger = on["pull_request"]
+    assert {"develop", "main", "hotfix/**"} <= set(trigger["branches"]), trigger
+    assert {"develop", "main", "rc/[0-9]*", "hotfix/**"} <= set(on["push"]["branches"]), on["push"]
     # A label restarts the run and cancels the one in progress, leaving its ci-ok failed on the same commit.
     assert "labeled" not in trigger["types"], trigger
     staging = yaml.safe_load((ROOT / ".github/workflows/deploy-staging.yml").read_text())["jobs"]
@@ -402,3 +408,126 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
     with_store = {p.parents[2].name for p in (ROOT / "services").glob("*/src/*/store")}
     assert with_store and with_store <= entries and "packages" in entries, (with_store, entries)
     assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
+
+
+def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]:
+    """An origin whose develop holds the real gate and whose feat branch replaces `weaken` with an exit 0, cloned to a
+    work tree at feat; returns the work tree, the base sha and the env the base-copy step runs with."""
+    up, work = tmp_path / "up", tmp_path / "work"
+    (up / "scripts" / "agents").mkdir(parents=True)
+    (up / "config").mkdir()
+    for f in [*ROOT.joinpath("scripts").glob("*.py"), *ROOT.joinpath("scripts/agents").glob("*.py")]:
+        (up / f.relative_to(ROOT)).write_text(f.read_text())
+    (up / "config/quarantine.json").write_text((ROOT / "config/quarantine.json").read_text())
+
+    def git(*a: str) -> str:
+        return subprocess.run(["git", "-C", str(up), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    git("init", "-q")
+    git("add", "-A")
+    git(*ident, "commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    git("branch", "develop")
+    git("checkout", "-qb", "feat")
+    (up / "scripts" / weaken).write_text("import sys\nsys.exit(0)\n")
+    git(*ident, "commit", "-qam", "weakened head")
+    subprocess.run(["git", "clone", "-q", str(up), str(work)], check=True)
+    (tmp_path / "runner").mkdir()
+    # A pull request names its base branch: the event's base sha can predate what is on develop now.
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": os.environ["HOME"],
+        "BASE_REF": "develop",
+        "RUNNER_TEMP": str(tmp_path / "runner"),
+    }
+    env["GITHUB_ENV"] = str(tmp_path / "github_env")
+    step = next(s for s in _ci_ok()[0]["steps"] if s.get("name") == "The base revision's copy of the gate")
+    subprocess.run(["bash", "-c", step["run"]], cwd=work, env=env, check=True, capture_output=True)
+    if Path(env["GITHUB_ENV"]).exists():
+        for line in Path(env["GITHUB_ENV"]).read_text().splitlines():
+            key, _, value = line.partition("=")
+            env[key] = value
+    return work, base, env
+
+
+def test_ci_ok_judges_a_pull_request_with_the_base_branchs_gate(tmp_path: Path) -> None:
+    """ci-ok ran the pull request's own gate: a head that made ci_ok.py, or a module it imports, exit 0 passed its own
+    red run."""
+    for weaken in ("ci_ok.py", "atomic_json.py"):
+        work, _, env = _gate_repos(tmp_path / weaken, weaken)
+        (work / "needs.json").write_text('{"plan": {"result": "success"}}')
+        (work / "jobs.json").write_text('{"jobs": [{"name": "usecases (1)", "conclusion": "failure"}]}')
+        run = next(s for s in _ci_ok()[0]["steps"] if s.get("name", "").startswith("A red job fails"))["run"]
+        gate = run.splitlines()[-1].replace(
+            '"$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"', "needs.json jobs.json"
+        )
+        gate = gate.replace('"$GATE', '"${GATE:-scripts}')
+        out = subprocess.run(["bash", "-c", gate], cwd=work, env=env, capture_output=True, text=True, check=False)
+        assert out.returncode == 1, (weaken, "the pull request's weakened gate judged its own run", out.stderr[-300:])
+
+
+def test_ci_ok_codeql_step_passes_when_the_base_gate_predates_it(tmp_path: Path) -> None:
+    """With the base's ci_ok.py, an open pull request based before --codeql existed failed ci-ok with exit 2; and a base
+    gate that has --codeql but crashes must fail, not read as one that predates the gate."""
+    (tmp_path / "scripts").mkdir()
+    step = next(s for s in _ci_ok()[0]["steps"] if "--codeql" in s.get("run", ""))
+    env = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "5"}
+    env["GATE"] = str(tmp_path / "scripts")
+    gate = tmp_path / "scripts/ci_ok.py"
+    gate.write_text('import sys\nprint("usage: ci_ok.py <needs> <jobs> | --self-test", file=sys.stderr)\nsys.exit(2)\n')
+    out = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0 and "codeql gate: base predates the gate, skipped" in out.stdout, out.stdout + out.stderr
+    gate.write_text('"""ci_ok.py --codeql"""\nimport missing_module\n')
+    out = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode != 0 and "predates" not in out.stdout, out.stdout + out.stderr
+
+
+def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path: Path) -> None:
+    """The pull request's own run already ran the use cases its diff picks; in the queue, a group that changes only
+    docs, use-case scripts or tests spent four browser runners again for nothing. A group with any other file runs them,
+    and a pull request's own run always does."""
+    docs = ("docs/architecture/x.md", "docs/usecases/console/scripts/test-uc-1-ui.mjs", "README.md")
+    tests = ("services/agents-service/tests/test_chat.py", "apps/console/src/a.test.tsx", "scripts/tests/test_x.py")
+    mixed = ("docs/architecture/x.md", "services/agents-service/tests/test_chat.py", "services/kb-service/src/a.py")
+    assert plan(tmp_path, *docs, event="merge_group")["usecases"] == "false"
+    assert plan(tmp_path, *tests, event="merge_group")["usecases"] == "false"
+    assert plan(tmp_path, *mixed, event="merge_group")["usecases"] == "true"
+    # A page under a route named tests, and the use-case harness, are code the shards exercise.
+    for code in ("apps/console/src/app/build/skills/[id]/tests/page.tsx", "docs/usecases/lib/runner.mjs"):
+        assert plan(tmp_path, "docs/architecture/x.md", code, event="merge_group")["usecases"] == "true", code
+    assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
+    wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
+    assert wf["plan"]["outputs"]["usecases"] == "${{ steps.plan.outputs.usecases }}"
+
+
+def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:
+    """With rename detection the diff named only the new path under docs/, so a moved module read as a docs change."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "ci-plan.sh").write_text((ROOT / "scripts" / "ci-plan.sh").read_text())
+    (repo / "scripts" / "verify-changed.sh").write_text("#!/bin/sh\n")  # plans no service: only the diff is judged
+    (repo / "scripts" / "verify-changed.sh").chmod(0o755)
+    (repo / "apps" / "x").mkdir(parents=True)
+    (repo / "apps" / "x" / "a.py").write_text("print('a module long enough to be seen as the same file')\n" * 5)
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=repo, check=True)
+    (repo / "docs").mkdir()
+    subprocess.run([*git, "mv", "apps/x/a.py", "docs/a.md"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "move"], cwd=repo, check=True)
+    out = subprocess.run(
+        ["bash", "scripts/ci-plan.sh", "HEAD~1"],
+        cwd=repo,
+        env={**CLEAN_MAKE_ENV, "GITHUB_EVENT_NAME": "merge_group"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "usecases=true" in out.stdout.splitlines(), out.stdout

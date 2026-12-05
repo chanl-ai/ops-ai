@@ -219,7 +219,7 @@ class WorkflowsQuery(BaseModel):
     ids: list[str] | None = Field(default=None, max_length=IDS_MAX)
 
 
-@router.get("", response_model=Envelope[ListResult[Workflow]])
+@router.get("", name="list", tags=["workflows"], response_model=Envelope[ListResult[Workflow]])
 async def list_workflows(rt: Rt, me: Reader, _: Tx, q: Annotated[WorkflowsQuery, Query()]) -> JSONResponse:
     """The team's workflows of both engines, a page at a time, from one statement over both (store.workflow_list).
     `startable` keeps those a person starts by hand (Start run), `takesFiles` those whose start form takes a file
@@ -318,7 +318,7 @@ async def changeable(rt: Runtime, me: Principal, workflow_id: str, action: str) 
     return row
 
 
-@router.post("", response_model=Envelope[Workflow], status_code=201)
+@router.post("", name="create", tags=["workflows"], response_model=Envelope[Workflow], status_code=201)
 async def create_workflow(rt: Rt, me: Me, _: Tx, body: WorkflowInput) -> JSONResponse:
     """Creates the row with the template's graph as its draft. The id is a new graph name."""
     require_builder(me, area="workflows", team_id=me.team_id, action="create", what="a workflow")
@@ -342,7 +342,7 @@ async def route_fields(_: Reader) -> JSONResponse:
     return ok({"fields": fields, "ops": ops})
 
 
-@router.get("/{workflow_id}", response_model=Envelope[WorkflowDetail])
+@router.get("/{workflow_id}", name="get", tags=["workflows"], response_model=Envelope[WorkflowDetail])
 async def get_workflow(rt: Rt, me: Reader, workflow_id: str) -> JSONResponse:
     async with isolation.request_transaction():
         detail = await _detail(rt, workflow_id)
@@ -360,7 +360,7 @@ async def update_settings(rt: Rt, me: Me, _: Tx, workflow_id: str, body: Setting
     return ok(await _view(rt, workflow_id))
 
 
-@router.delete("/{workflow_id}", status_code=204, response_model=None)
+@router.delete("/{workflow_id}", name="delete", tags=["workflows"], status_code=204, response_model=None)
 async def delete_workflow(rt: Rt, me: Me, _: Tx, workflow_id: str) -> Response:
     """Marks the row deleted: it leaves the list and new threads refuse the id; threads already running keep going."""
     await changeable(rt, me, workflow_id, "delete")
@@ -588,7 +588,7 @@ async def list_runs(rt: Rt, _: Tx, __: Reader, workflow_id: str, q: Annotated[Ru
     return ok(page)
 
 
-@refs_router.get("", response_model=Envelope[list[WorkflowRef]])
+@refs_router.get("", name="refs", tags=["workflows"], response_model=Envelope[list[WorkflowRef]])
 async def workflow_refs(rt: Rt, caller: CurrentTenantCaller, _: Tx) -> JSONResponse:
     """Workflows by id, name and owning team: every one for a service holding `workflows:view` that governs calls on
     their behalf, the team's for a person with workflows.view. The registry is not yet partitioned by

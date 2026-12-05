@@ -2,10 +2,10 @@
 
 Status: current.
 
-Your public help pages, rate sheets and product terms change on your website first. An agent that answers from a copy
-pasted months ago quotes the old rate. A website source keeps a knowledge base current with the pages you pick, so agents
-quote today's page and cite it. The source follows the site's sitemaps, and its links if you ask it to, within the rules
-you set. It never requests a page that the site's robots.txt refuses. You do not need to sign in to anything.
+If your public help pages, rate sheets and product terms change on your website first, a website source keeps a
+knowledge base current with the pages you pick, so agents quote today's page and cite it instead of an old copy. The
+source follows the site's sitemaps, and its links if you ask it to, within the rules you set. It never requests a page
+that the site's robots.txt refuses. You do not need to sign in to anything.
 
 ## Add a website source
 
@@ -15,12 +15,12 @@ you set. It never requests a page that the site's robots.txt refuses. You do not
 2. **Set the rules.** Add include and exclude paths such as `/lending/**` and `/archive/**`, how many links deep to
    follow, and the most pages to take in.
 3. **Get the host approved.** If the site's host is not on the egress list, the source reads **Waiting for an admin to
-   approve** the host. A Security admin adds it in **Settings › Security › Egress**.
+   approve** the host. A Security admin adds it in **Settings › Govern › Security › Egress**.
 4. **Preview.** The preview lists the first pages the source would take in, each with its outcome: fetched, excluded by a
    rule, refused by robots.txt, or needing JavaScript. Nothing is stored yet.
 5. **Create and sync.** The **Documents** tab lists each page as it is indexed.
 
-## Check what the source took in
+## Check indexed pages
 
 Pages that match your rules are indexed. Ops AI never requests the pages you excluded or the pages that robots.txt refuses. Ask
 the knowledge base's **Test** panel about a page and the answer cites it. Each later sync reads only what changed, so a
@@ -40,7 +40,7 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
 | Rate | Requests per second to the site, from 0.2 to 5. The site's robots.txt Crawl-delay can make it slower | 1 |
 | Schedule | When the source syncs | Daily at 02:00 |
 
-## How syncs keep it current
+## Keep pages current
 
 <!-- site: decision caption="What the next sync does with a page, by what happened at the site" -->
 - **What happened to the page?**
@@ -48,7 +48,7 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
   - **It left the sitemap**: It leaves the knowledge base and search.
   - **It answers 404 or 410**: It stays after the first miss and is removed after the second.
 
-## Pages the source cannot read
+## Unreadable pages
 
 - Each source covers one site, so add a source for each site.
 - Pages behind a sign-in cannot be read.
@@ -57,5 +57,5 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
 ## Next
 
 <!-- site: cards -->
-- [Answer questions from your documents](../use-cases/answer-from-documents.md): the knowledge base from start to finish.
-- [Integrations](overview.md): every app Ops AI ships with.
+- [Answer questions from your documents](../use-cases/answer-from-documents.md): The knowledge base from start to finish.
+- [Integrations](overview.md): Every app Ops AI ships with.

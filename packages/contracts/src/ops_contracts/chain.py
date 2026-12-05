@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from .chat import WireModel
+from .wire import WireModel
 
 # How many calls deep a chain may go: 1 lets the first agent ask a specialist, which asks no one.
 MAX_DEPTH = 1

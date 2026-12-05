@@ -814,6 +814,9 @@ class ModuleService:
     # A tool page's Real run (`GatewayCalls.console_run`), set by create_gateway_app: Real goes through the gateway's
     # checks, never a path of its own.
     real_runs: Callable[..., Awaitable[ConsoleRan | ConsoleRefused]] | None = None
+    # The code runner's check of a function's imports (CodeExecutor.check_imports), set where the gateway is built.
+    # A registry built without a code executor runs no functions, so it saves them unchecked.
+    imports_check: Callable[..., Awaitable[None]] | None = None
     # The gateway's own reader of the team's approval settings, set by create_gateway_app: a test run waits exactly
     # when the same call from chat would. Left as is, the settings cannot be read and every write without its own
     # answer waits.
@@ -1688,11 +1691,12 @@ class ModuleService:
             # A code module's functions run on runner-service: no endpoint and no egress host of its own.
             if not i.function:
                 raise ValidationFailed("Write the module's first function.")
+            await self._imports_available(who, i.function.code.source)
             ops_in = [_code_operation(i.function)]
         endpoint: str = i.endpoint
         if i.source and ops_in:
             # An MCP server behind sign-in lists its tools only with the connection's token.
-            found = await self._discover(who, i.source, i.connection_id)
+            found = await self._discover(who, i.source, i.connection_id, conn.name if conn else i.display_name)
             ops_in = self._chosen(found, ops_in)
             endpoint = found["endpoint"]
         if i.http and conn is not None:
@@ -2023,6 +2027,8 @@ class ModuleService:
     ) -> ModuleDetail:
         """`fields` names the keys the caller sent, so `binding: null` (remove it) differs from leaving it out."""
         _can(who, "tools", "edit", what="tools")
+        if "code" in fields and patch.code is not None:
+            await self._imports_available(who, patch.code.source)
         levels = await self._levels(who.tenant_id, who.team)
         m = await self._changeable(who, module_id)
         o = next((x for x in m["operations"] if x["id"] == op_id), None)
@@ -2262,9 +2268,14 @@ class ModuleService:
         kind = "binding_changed" if added else "settings"
         return [{"operation": o["name"], "kind": kind, "detail": detail, "major": bool(added)}]
 
+    async def _imports_available(self, who: Caller, source: str) -> None:
+        if self.imports_check is not None:
+            await self.imports_check(source, tenant=who.tenant_id, team=who.team.id)
+
     async def add_function(self, who: Caller, module_id: str, f: CodeOperationIn) -> ModuleDetail:
         """Adds a function to a code module."""
         _can(who, "tools", "edit", what="tools")
+        await self._imports_available(who, f.code.source)
         levels = await self._levels(who.tenant_id, who.team)
         m = await self._changeable(who, module_id)
         if kind_of(m) != "code" or m["connection_id"]:
@@ -2977,7 +2988,8 @@ class ModuleService:
         # transform reads the system's raw answer and is not applied to it. A workbench run trying a drafted sample
         # or transform does apply it, which is what it is for.
         example = not sandbox and answer is None and not {"stub", "response_transform"} & draft.keys()
-        if sandbox and o.get("executor") in ("http", "mcp", "plugin") and self.real_runs is not None:
+        # A code tool's Real run goes through the gateway's sandbox, as an agent's call does; the mock is for Mock runs.
+        if sandbox and o.get("executor") in ("http", "mcp", "plugin", "code") and self.real_runs is not None:
             out.update(
                 await self._real_call(
                     who,
@@ -3104,10 +3116,17 @@ class ModuleService:
             raise Unprocessable(f"The document from {host} is larger than {MAX_SPEC_BYTES // 1_000_000} MB.")
         return res.content
 
-    async def _discover(self, who: Caller, source: ModuleSourceIn, module_connection: str | None = None) -> Discovered:
-        """`source`, read now. Its own connection is used when it names one, else `module_connection`, the module's."""
+    async def _discover(
+        self, who: Caller, source: ModuleSourceIn, module_connection: str | None = None, app: str | None = None
+    ) -> Discovered:
+        """`source`, read now. Its own connection is used when it names one, else `module_connection`, the module's.
+        An address on a host the tenant has not listed is decided first (`hold_unless_listed`), so the person's attempt
+        asks Security rather than ending at the call-time refusal; `app` names the app on Security's task."""
         connection_id = source.connection_id if source.connection_id is not None else module_connection
         await self._connection_ok(who.tenant_id, connection_id)
+        address = source.spec_url if source.kind == "openapi" else source.url
+        host = urlsplit(address).hostname if address else None
+        await self.hold_unless_listed(who, host, app or host or "")
         if source.kind == "openapi":
             if not source.spec_url:
                 if source.file_id or source.file_name:
@@ -3267,7 +3286,7 @@ class ModuleService:
         chosen = [_picked(o) for o in i.operations]
         if not chosen:
             raise ValidationFailed("Choose at least one operation to import.")
-        found = await self._discover(who, i.source, m["connection_id"])
+        found = await self._discover(who, i.source, m["connection_id"], m["display_name"])
         fresh = [o for o in self._chosen(found, chosen) if not any(x["name"] == o["name"] for x in m["operations"])]
         if not fresh:
             raise Conflict("Every chosen operation is already in this module.")

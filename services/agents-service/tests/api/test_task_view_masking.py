@@ -9,7 +9,7 @@ import json
 from typing import cast
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 
 from ops_service_kit.http import Json, JsonList, JsonValue
 from tests.api.test_action_roles import KEY, REVIEWER
@@ -27,6 +27,20 @@ ASK = (
     ' "reason": "SSN 123-45-6789 on file"}'
 )
 REAL = ("BUS-7781", "123-45-6789")
+
+
+def _shown(name: str, r: Response) -> str:
+    """What a read shows of the task. A conversation's run is James's own reply, so his message and the call it typed
+    are his; the task's values reach him only through the approval card, which must show them masked."""
+    if not name.startswith("run "):
+        return r.text
+    frames = sse_events(r.text)
+    cards: JsonList = [e["data"]["widget"] for e in frames if e.get("event") == "chat.widget"]
+    for e in frames:
+        if e.get("event") == "chat.done":
+            cards += cast(JsonList, e["data"]["message"].get("widgets") or [])
+    assert cards, f"{name} carries no approval card"
+    return json.dumps(cards)
 
 
 async def _task(c: AsyncClient) -> tuple[str, str]:
@@ -175,10 +189,10 @@ async def test_a_task_waiting_in_a_thread_reaches_no_one_but_its_deciders_with_r
             f"run events {r}": await c.get(f"/v1/threads/{task}/runs/{r}/events?follow=false", headers=james)
             for r in run_ids
         },
-        # A run id sent again replays the run's frames, the waiting step's included.
+        # A run id sent again replays the run's frames, the waiting step's included; a conversation's turn is a message.
         **{
             f"run replayed {r}": await c.post(
-                f"/v1/threads/{task}/runs/stream", json={"input": {}, "runId": r}, headers=james
+                f"/v1/threads/{task}/runs/stream", json={"message": {"content": ASK}, "runId": r}, headers=james
             )
             for r in run_ids
         },
@@ -186,7 +200,11 @@ async def test_a_task_waiting_in_a_thread_reaches_no_one_but_its_deciders_with_r
     approve = person("usr_amy", ["team_ops"], role="approver")
     decided = await c.post(f"/reviews/{task}/decision", json={"decision": "approved"}, headers=approve)
     assert decided.status_code == 200, decided.text
-    leaks = {name: r.status_code for name, r in reads.items() if r.status_code != 200 or any(v in r.text for v in REAL)}
+    leaks = {
+        name: r.status_code
+        for name, r in reads.items()
+        if r.status_code != 200 or any(v in _shown(name, r) for v in REAL)
+    }
     assert not leaks, leaks
     # A Viewer replaying the decision is refused before the decided task is read back.
     replayed = await c.post(f"/reviews/{task}/decision", json={"decision": "approved"}, headers=vera)

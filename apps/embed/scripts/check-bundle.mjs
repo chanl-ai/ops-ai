@@ -10,7 +10,8 @@ const DIST = process.env.OPS_EMBED_DIST_DIR || '.next-bundle-check';
 
 // Each marker sits in exactly one console file the embed must never load.
 const MARKERS = [
-  ['/chat/agents', 'the console chat client (src/lib/api/chat-http.ts)'],
+  // The generated SDK (sdk/typescript) is in the bundle and holds '/v1/chat-targets', so the marker carries the query the console's client adds.
+  ['/chat-targets/options?', 'the console chat client (src/lib/api/chat-http.ts)'],
   ['northfield-demo', "the console mock's sign-in seed (src/lib/api/mock/auth/seed.ts)"],
   ['REV-3020', "the console mock's fixtures (src/lib/api/mock/fixtures.ts)"],
 ];

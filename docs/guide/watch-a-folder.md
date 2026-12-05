@@ -2,15 +2,13 @@
 
 Status: current. Rows marked planned are designed and not built.
 
-Files that live in an app, such as a SharePoint library of policies or supplier invoices, change all the time, and
-copying them by hand means the copy goes stale. Watch a folder to have Files bring them in for you: one entry per file,
-and a new version each time the file changes in the app.
+If your files live in an app, such as a SharePoint library of policies or supplier invoices, watch a folder to have Files bring them in for you: one entry per file, and a new version each time the file changes in the app. Copying them by hand leaves the copy stale.
 
 ## Try it
 
 You need the app turned on for your team and signed in ([Set up an app](apps-setup.md)), and the Builder or Admin role.
 
-1. Open **Data › Files** and choose the **Watched folders** tab.
+1. Open **Data Gateway › Files** and choose the **Watched folders** tab.
 2. Select **Watch a folder**.
 3. Name it, for example "Supplier invoices", and pick the app. Select **Next**.
 4. Pick the sites, libraries or folders to include. Each list searches by name. Add a rule under **Include** or
@@ -32,7 +30,7 @@ and its place in the app.
 - **A file removed from the folder** is marked as removed at the source. Files keeps it and its versions.
 - **Each check reads from the app on your team's connection.** If the app refuses the sign-in or cannot be reached, the
   check stops, nothing is lost, and the page says why and what to do. Reconnecting the app is on its page under
-  **Data › Apps**.
+  **Data Gateway › Apps**.
 - **Everyone on the team can read the files that arrive,** whatever access they have in the app. Files records who may
   see each file in the app but does not apply it yet. Pick folders the whole team may see.
 
@@ -62,7 +60,7 @@ folder is long. The next check carries on from there.
 Stopping is in the folder's row menu. Files never deletes a brought-in file because you stopped watching; delete a file
 from **All files** if you want it gone.
 
-## Who may do what
+## Permissions
 
 | Who | Can |
 |---|---|
@@ -78,7 +76,7 @@ from **All files** if you want it gone.
 
 ## Next
 
-- [Tools and apps](apps.md): what an app is and how its sign-in works
-- [Set up an app](apps-setup.md): turn on and sign in SharePoint
-- [Knowledge](knowledge.md): read the same folders into a knowledge base instead
-- [Teams and access](teams-and-access.md): what each role may do
+- [Tools and apps](apps.md): What an app is and how its sign-in works
+- [Set up an app](apps-setup.md): Turn on and sign in SharePoint
+- [Knowledge](knowledge.md): Read the same folders into a knowledge base instead
+- [Teams and access](teams-and-access.md): What each role may do

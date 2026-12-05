@@ -9,6 +9,7 @@ so a step on this site is a step that passed.
 | Part | What it tells you |
 |---|---|
 | Who is in it | The people in the story, their roles, and the profile each one signs in with |
+| A file the story uses | A code block with `title="<name>"` and no tab, such as `workflow.yaml`: the run writes it into the folder the code runs in before each tab starts |
 | Before you start | The few lines that connect to Ops AI; the same lines connect to your own deployment |
 | Title and opening | A short task name; then "In this example we will …" and what it assumes |
 | Steps | One heading per step, the code in three tabs, and the result expected in plain words |

@@ -3,7 +3,7 @@
 # console with chat on the agents service.
 # Each runs in the background with its log in $OPS_LOG_DIR/<svc>.log and its pid in $OPS_RUN_DIR/<svc>.pid. Ports and
 # directories come from make/env.mk; run through make, under your secrets manager.
-# Usage: scripts/stack.sh up|down|restart|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|note-migrations|stop-for-reset
+# Usage: scripts/stack.sh up|down|restart|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|head-fresh|note-migrations|stop-for-reset
 set -euo pipefail
 # Job control puts each background service in its own process group, so `down` stops its children (uv, node) too.
 set -m
@@ -34,6 +34,7 @@ KB_PORT=${OPS_KB_PORT:-8740}
 FILES_PORT=${OPS_FILES_PORT:-8750}
 DOCUMENTS_PORT=${OPS_DOCUMENTS_PORT:-8760}
 RUNNER_PORT=${OPS_RUNNER_PORT:-8770}
+CONVERTER_PORT=${OPS_CONVERTER_PORT:-8780}
 PLATFORM_PORT=${OPS_PLATFORM_PORT:-8710}
 CONSOLE_PORT=${OPS_CONSOLE_PORT:-3016}
 EMBED_PORT=${OPS_EMBED_PORT:-3020}
@@ -66,6 +67,9 @@ DATA_DIR=${OPS_DATA_DIR:-$STATE_HOME/.data}
 export OPS_FILES_DIR=${OPS_FILES_DIR:-$DATA_DIR/files} OPS_KB_FILES_DIR=${OPS_KB_FILES_DIR:-$DATA_DIR/kb-files} \
   OPS_RUNNER_CACHE_DIR=${OPS_RUNNER_CACHE_DIR:-$DATA_DIR/runner} OPS_PLUGINS_DIR=${OPS_PLUGINS_DIR:-$STATE_HOME/plugins} \
   OPS_MAIL_FAKE_OUT_DIR=${OPS_MAIL_FAKE_OUT_DIR:-$RUN_DIR/fake-mail-out}
+# Named rather than left to the setting's default: a service that reads it only when set (sign-in's local caller)
+# treats an unset one as an install.
+export OPS_ENVIRONMENT=${OPS_ENVIRONMENT:-dev}
 AUTH=${OPS_STACK_AUTH:-$(cat ".run/stack.auth" 2>/dev/null || echo dev)}
 # Dev-only exception: models-service reads a connection's key from the account's provider keys
 # (Settings > Model providers) first and falls back to these settings in dev; outside dev it refuses them.
@@ -106,6 +110,7 @@ auth_env() { [[ "$AUTH" == platform ]] && echo "env OPS_AUTH_MODE=platform OPS_P
 # The address the browser reaches a service at: this machine's port, or <OPS_PUBLIC_ORIGIN>/api/<name> when the console
 # is served through a proxy on one public address (a cloud box, deploy/fly/Caddyfile routes).
 api_url() { if [[ -n "${OPS_PUBLIC_ORIGIN:-}" ]]; then echo "$OPS_PUBLIC_ORIGIN/api/$1"; else echo "http://localhost:$2"; fi; }
+converter_env() { [[ "${CONVERTER:-}" == 1 ]] && echo "OPS_DOCUMENTS_CONVERTER_URL=http://127.0.0.1:$CONVERTER_PORT " || true; }
 console_auth() { [[ "$AUTH" == platform ]] && echo "NEXT_PUBLIC_AUTH_PROVIDER=platform NEXT_PUBLIC_OPS_PLATFORM_API_URL=$(api_url platform "$PLATFORM_PORT") " || true; }
 # The Feedback button shows only when this machine runs the ui-feedback collector at start.
 ui_feedback() { curl -sf -m 1 http://127.0.0.1:4790/health >/dev/null && echo 1 || echo 0; }
@@ -208,8 +213,9 @@ cmd_of() {
     # files-service delivers its service events (file.deleted, file.read_requested) to agents-service, and refuses to
     # start without tools-service's address, which its watched folders read apps through.
     files) echo "$(auth_env)env OPS_FILES_PORT=$FILES_PORT OPS_FILES_SCANNING=off OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_TOOLS_URL=http://127.0.0.1:$TOOLS_PORT uv run --directory services/files-service python -m ops_files" ;;
+    # CONVERTER=1 points documents-service at the converter container (make converter-up) so Word files and decks get pages.
     # documents-service extracts on its own models-service key, whatever key the root .env hands agents.
-    documents) echo "$(auth_env)env OPS_DOCUMENTS_PORT=$DOCUMENTS_PORT OPS_FILES_URL=http://127.0.0.1:$FILES_PORT OPS_KB_URL=http://127.0.0.1:$KB_PORT OPS_TOOLS_URL=http://127.0.0.1:$TOOLS_PORT OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_MODELS_URL=http://127.0.0.1:$MODELS_PORT OPS_MODELS_KEY=mk_dev_extract uv run --directory services/documents-service python -m ops_documents" ;;
+    documents) echo "$(auth_env)env $(converter_env)OPS_DOCUMENTS_PORT=$DOCUMENTS_PORT OPS_FILES_URL=http://127.0.0.1:$FILES_PORT OPS_KB_URL=http://127.0.0.1:$KB_PORT OPS_TOOLS_URL=http://127.0.0.1:$TOOLS_PORT OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_MODELS_URL=http://127.0.0.1:$MODELS_PORT OPS_MODELS_KEY=mk_dev_extract uv run --directory services/documents-service python -m ops_documents" ;;
     console)
       # OPS_CONSOLE_MODE=prod (cloud boxes) serves a production build; see scripts/console-prod.sh. Local dev keeps next dev.
       if [[ "${OPS_CONSOLE_MODE:-dev}" == prod ]]; then CONSOLE_RUN="env NEXT_PUBLIC_OPS_DEMO_SIGNIN=1 bash scripts/console-prod.sh $CONSOLE_PORT"
@@ -356,6 +362,12 @@ start() {
   # command line is word-split, not parsed by a shell, so this runs here rather than chained in cmd_of.
   if [[ "$svc" == runner ]] && ! uv run --directory services/runner-service python -m ops_runner.fetch >/dev/null; then
     echo "runner: its Python build could not be fetched or checked, not starting it" >&2
+    return 1
+  fi
+  # next dev serves the SDK from its built dist, which make sdk does not rebuild; a dist older than the generated sources
+  # makes every console read through a renamed operation throw while no request fails.
+  if [[ "$svc" == console && "${OPS_CONSOLE_MODE:-dev}" != prod ]] && ! sh scripts/ensure-sdk-ts-built.sh; then
+    echo "console: the TypeScript SDK did not build, not starting it" >&2
     return 1
   fi
   nohup $(cmd_of "$svc") >"$LOG_DIR/$svc.log" 2>&1 &
@@ -675,19 +687,52 @@ health() {
   return "$failed"
 }
 
-# One line per running service whose recorded start commit is not HEAD. Any commit counts, docs and tests included:
-# a service two commits behind its neighbour answered 500 on routes the neighbour had changed. Informational only; the
-# exit status of health stays what the probes decide.
-rev_warnings() {
+# Each running service whose recorded start is not this checkout at HEAD, one "<svc> <why>" line each. Any commit
+# counts, docs and tests included: a service two commits behind its neighbour answered 500 on routes the neighbour had
+# changed, and a use case run against it proves code the branch no longer has.
+off_head() {
   local svc root rev head
   head=$(git rev-parse HEAD 2>/dev/null) || return 0
   for svc in "${CHECKED[@]}"; do
-    [[ -n "$1" && "$1" != "$svc" ]] && continue
+    [[ -n "${1:-}" && "$1" != "$svc" ]] && continue
     alive "$svc" || continue
-    read -r root rev <"$(stampfile "$svc")" 2>/dev/null || continue
-    [[ "$rev" == "$head" ]] && continue
-    echo "  WARNING: $svc runs ${rev:0:8}, tree is at ${head:0:8}; restart with make restart SVC=$svc"
+    if ! read -r root rev <"$(stampfile "$svc")" 2>/dev/null; then echo "$svc started with no record of its commit"; continue; fi
+    # OPS_STACK_TREE: a box runs use cases in ~/uc against the stack started from ~/ops-ai; sprite-lane.sh names that one tree.
+    if [[ "$root" != "$PWD" && "$root" != "${OPS_STACK_TREE:-}" ]]; then echo "$svc runs from $root"; continue; fi
+    [[ "$rev" == "$head" ]] || echo "$svc runs ${rev:0:8}, HEAD is ${head:0:8}"
   done
+}
+
+# Informational only; the exit status of health stays what the probes decide.
+rev_warnings() {
+  local svc why
+  while read -r svc why; do
+    echo "  WARNING: $svc ${why/HEAD is/tree is at}; restart with make restart SVC=$svc"
+  done < <(off_head "${1:-}")
+  return 0
+}
+
+# Before a use case or walk runs against the stack `make up` started: one line a hand-back can quote, FRESH=1 with the
+# commit served, or FRESH=0 per service off HEAD. Warns by default, since most use cases start their own stack;
+# OPS_REQUIRE_FRESH=1 refuses; a stack started from another tree is refused always. Quiet when nothing of the stack runs.
+head_fresh() {
+  local lines line any=0 svc
+  lines=$(off_head)
+  if [[ -n "$lines" ]]; then
+    while read -r line; do echo "FRESH=0 $line; make up restarts it"; done <<<"$lines"
+    # A stack another tree started answers in this tree's name: the run would prove that tree's code. Always refused.
+    if grep -q " runs from " <<<"$lines"; then
+      echo "refused: the stack answering was started from another tree, not this one ($PWD). Start this tree's own: make up OPS_INFRA=shared OPS_PORT_OFFSET=<N> (an offset no other stack uses), then run the use cases with the same OPS_PORT_OFFSET" >&2
+      return 1
+    fi
+    if [[ "${OPS_REQUIRE_FRESH:-0}" == 1 ]]; then
+      echo "refused: the running stack is not this checkout at HEAD (OPS_REQUIRE_FRESH=1)" >&2
+      return 1
+    fi
+    return 0
+  fi
+  for svc in "${CHECKED[@]}"; do alive "$svc" && any=1 && break; done
+  ((any)) && echo "FRESH=1 stack serves $(git rev-parse --short=9 HEAD)"
   return 0
 }
 
@@ -722,6 +767,7 @@ case "${1:-}" in
   stop-stale) stop_stale ;;
   note-migrations) note_migrations ;;
   check-fresh) check_fresh ;;
+  head-fresh) head_fresh ;;
   stop-for-reset) stop_for_reset ;;
   *) echo "usage: scripts/stack.sh up|down|restart [svc]|health [svc]|start <svc>|stop <svc>|logs <svc>" >&2; exit 2 ;;
 esac

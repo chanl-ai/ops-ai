@@ -60,7 +60,7 @@ async def call(who, name, args):
 
 
 def team_skills():
-    skills = priya.raw.agents.agents_list_skills()
+    skills = priya.raw.agents.skills_list()
     return [s["id"] for s in (skills["data"] if isinstance(skills, dict) else skills)]
 ```
 
@@ -113,7 +113,7 @@ Expected: the team's copy exists and is in its skills.
 ### 5. The copy names Priya as its maker
 
 ```python tab="MCP"
-skills = priya.raw.agents.agents_list_skills()
+skills = priya.raw.agents.skills_list()
 row = next(s for s in (skills["data"] if isinstance(skills, dict) else skills) if s["id"] == record)
 assert row["updatedBy"] == "p.shah@harborpine.example"
 ```

@@ -31,7 +31,13 @@ test('a module is made empty and named for the import', async () => {
 
 test('import brings in exactly the ticked operations and refuses a name the document lacks', async () => {
   const seen = [];
-  const ops = client(({ path }) => [200, path.endsWith('/discover') ? SPEC : { id: 'mod_1' }], seen);
+  // Discovery stores the document's operations and answers an id and a total; the names are read from it.
+  const answer = ({ path }) => {
+    if (path.endsWith('/discover')) return [200, { id: 'dsc_1', operationTotal: SPEC.operations.length }];
+    if (path.endsWith('/discoveries/dsc_1/names')) return [200, { data: SPEC.operations.map((o) => ({ name: o.name, access: 'read' })) }];
+    return [200, { id: 'mod_1' }];
+  };
+  const ops = client(answer, seen);
   await ops.tools.importOpenapi('mod_1', 'https://api.bank.test/openapi.json', ['get_account', 'place_hold']);
   const sent = seen.at(-1).body;
   assert.deepEqual(sent.operations.map((o) => o.name), ['get_account', 'place_hold']);
@@ -51,10 +57,15 @@ test('a review decision goes to the review the version waits on', async () => {
 
 test('granting tools keeps the ones the agent already holds', async () => {
   const seen = [];
-  const ops = client(() => [200, { id: 'agt_1', version: 3, digest: 'd3', toolIds: ['op:a', 'op:b'] }], seen);
+  const ops = client(({ path }) => (path.endsWith('/spec')
+    ? [200, { version: 3, digest: 'd3', spec: { name: 'Desk', toolIds: ['op:a', 'op:b'] } }]
+    : [200, { id: 'agt_1', version: 3, digest: 'd3', toolIds: ['op:a', 'op:b'] }]), seen);
   await ops.agents.grantTools('agt_1', ['op:b', 'op:c']);
-  // The save names the copy the grant was added to, so the service refuses it when that copy has moved on.
-  assert.deepEqual(seen.at(-1).body, { toolIds: ['op:a', 'op:b', 'op:c'], baseVersion: 3, baseDigest: 'd3' });
+  // Tools live in the spec, so the grant is a spec save naming the copy it was added to; the service refuses it when
+  // that copy has moved on, and a PATCH carrying toolIds answers use_spec.
+  const saved = seen.at(-1);
+  assert.equal(saved.method, 'PUT');
+  assert.deepEqual(saved.body, { spec: { name: 'Desk', toolIds: ['op:a', 'op:b', 'op:c'] }, baseVersion: 3, baseDigest: 'd3' });
 });
 
 test('a held write asks for the step-up and is retried once with its token', async () => {

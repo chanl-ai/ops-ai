@@ -10,10 +10,10 @@ from contextlib import contextmanager
 from typing import Any
 
 import httpx
-from usecase_harness import AGENTS_DIR, agents, bearer, data, engine_worker, fake_openai, models, platform, signed_in
+from usecase_harness import in_team, AGENTS_DIR, agents, bearer, data, engine_worker, fake_openai, models, platform, signed_in
 
 RULES = AGENTS_DIR / "tests" / "fixtures" / "ai-steps-fake-openai"
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 
 
 @contextmanager

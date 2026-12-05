@@ -32,10 +32,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Health Background
+         * Background
          * @description This service's background processes and their state; counts and error types only, no record's data.
          */
-        get: operations["health_health_background"];
+        get: operations["health_background"];
         put?: never;
         post?: never;
         delete?: never;
@@ -52,19 +52,19 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List App Credentials
+         * List Credentials
          * @description The team's app credentials and Ops AI's app of each app using it, for the Credentials page and the pickers
          *     that name one (`app` keeps one app's): type, client id, permissions, accounts on it and the last Test with my
          *     account. Team admins only; no secret.
          */
-        get: operations["apps_list_app_credentials"];
+        get: operations["apps_list_credentials"];
         put?: never;
         /**
-         * Create App Credential
+         * Create Credential
          * @description Adds the team's own OAuth app for one of its apps: name, client id, secret and permissions, with no account
          *     needed; an account picks it by credentialId when connected. Team admins only; the answer has no secret.
          */
-        post: operations["apps_create_app_credential"];
+        post: operations["apps_create_credential"];
         delete?: never;
         options?: never;
         head?: never;
@@ -79,30 +79,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get App Credential
+         * Get Credential
          * @description One app credential's page: its app, client id, permissions, who made it and the accounts signing in with it,
          *     each with its state. `ops-ai:<app>` is Ops AI's app of one app. Team admins only; no secret.
          */
-        get: operations["apps_get_app_credential"];
+        get: operations["apps_get_credential"];
         put?: never;
         post?: never;
         /**
-         * Delete App Credential
+         * Delete Credential
          * @description Deletes the team's own app credential and its client secret. While accounts sign in with it the answer is
          *     409 credential_in_use naming them; `move=true` moves them first, to `moveTo` (another of the team's credentials
          *     of the app) or, with none, to Ops AI's app, and each signs in again. Team admins only.
          */
-        delete: operations["apps_delete_app_credential"];
+        delete: operations["apps_delete_credential"];
         options?: never;
         head?: never;
         /**
-         * Change App Credential
+         * Change Credential
          * @description Edits the team's own app credential: its name, client id, permissions and the settings its app
          *     registration holds (`fields` on its page). A new client id, other permissions or settings mark every account
          *     signing in with it to sign in again; `signInAgain` says how many. Team admins only; the secret has its own
          *     route.
          */
-        patch: operations["apps_change_app_credential"];
+        patch: operations["apps_change_credential"];
         trace?: never;
     };
     "/v1/app-credentials/{credential_id}/secret": {
@@ -114,10 +114,10 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set App Credential Secret
+         * Set Credential Secret
          * @description Replaces the client secret of the team's own app credential. Team admins only; the answer has no secret.
          */
-        put: operations["apps_set_app_credential_secret"];
+        put: operations["apps_set_credential_secret"];
         post?: never;
         delete?: never;
         options?: never;
@@ -133,7 +133,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Apps
+         * List
          * @description One page of the team's apps for the Apps grid on the shared list contract, by name ignoring case, then id:
          *     its plugins and the apps a person added. `search` matches the name and category, `ids` names cards exactly.
          *     `view` picks a tab (connected: appState connected, test_failed or removed; available: the rest), `appState`,
@@ -145,15 +145,15 @@ export interface paths {
          *     `include=builtin` adds the built-in apps, for the approval policy's app picker. A service asking for a person
          *     (X-Acting-For) reads each card's state as that person's. The page and its count are queried, not sliced.
          */
-        get: operations["apps_list_apps"];
+        get: operations["apps_list"];
         put?: never;
         /**
-         * Add App
+         * Add
          * @description A custom app, as its first account, which the answer is (its id is the app's): by name with a sign-in kind,
          *     or an MCP server by its address, whose sign-in is found from the server. No request transaction: the server is
          *     asked how it signs in.
          */
-        post: operations["apps_add_app"];
+        post: operations["apps_add"];
         delete?: never;
         options?: never;
         head?: never;
@@ -168,14 +168,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List App People
+         * List People
          * @description Apps > People: one page of the people holding their own sign-ins on the team's apps, by name, each with the
          *     apps they signed in to, their sign-ins counted by state (connected, expired, refused), the last call any of
          *     them signed, and every sign-in. `search` matches the name; `app` and `state` repeat; `facets` counts people per
          *     app (`labels` names each app) and per state. Needs connections.manage. The filters are read from the shared
          *     list query; they are named here for the document.
          */
-        get: operations["apps_list_app_people"];
+        get: operations["apps_list_people"];
         put?: never;
         post?: never;
         delete?: never;
@@ -192,28 +192,28 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get App
+         * Get
          * @description One app's page: its card, accounts, the caller's own sign-in, tools, skills and latest runs. No request
          *     transaction: the page is read in one, then agents-service is asked who uses each tool with none open.
          */
-        get: operations["apps_get_app"];
+        get: operations["apps_get"];
         put?: never;
         post?: never;
         /**
-         * Delete App
+         * Delete
          * @description Deletes a custom app with its accounts and their secrets; 409 app_in_use naming the tools and accounts
          *     while a tool still uses it. No request transaction: agents-service is asked whether a workflow or agent names
          *     each account.
          */
-        delete: operations["apps_delete_app"];
+        delete: operations["apps_delete"];
         options?: never;
         head?: never;
         /**
-         * Change App Kind
+         * Change Kind
          * @description A custom app's sign-in kind: every account moves to it, drops what it held for the old one, and is named
          *     in the answer as needing its new sign-in.
          */
-        patch: operations["apps_change_app_kind"];
+        patch: operations["apps_change_kind"];
         trace?: never;
     };
     "/v1/apps/{app_id}/accounts": {
@@ -450,11 +450,11 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set Team App
+         * Set Team
          * @description Turns a plugin's app on or off for the team and saves the team's settings: a team admin's alone. The first
          *     turn-on makes the team's default account.
          */
-        put: operations["apps_set_team_app"];
+        put: operations["apps_set_team"];
         post?: never;
         delete?: never;
         options?: never;
@@ -535,12 +535,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * App Users
+         * Users
          * @description The team's agents and workflows that use the app's tools, each with the tools it uses: what turning the app
          *     off stops. A team admin's, as turning it off is. No request transaction: the binding is read and its
          *     transaction ends before agents-service is asked, so nothing is held while it answers.
          */
-        get: operations["apps_app_users"];
+        get: operations["apps_users"];
         put?: never;
         post?: never;
         delete?: never;
@@ -687,12 +687,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Executions
+         * List
          * @description The log on the shared list contract: `search` matches the tool's name, `result` and `assistant` narrow and
          *     are counted in `facets`, and the order is newest first, then by id. Off the request transaction: the
          *     service reads in one and asks agents-service to name the agents and workflows after it.
          */
-        get: operations["executions_list_executions"];
+        get: operations["executions_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -709,10 +709,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Execution
+         * Get
          * @description One call by its id, as the list shows it, so an Activity row opens to its call.
          */
-        get: operations["executions_get_execution"];
+        get: operations["executions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -791,21 +791,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Mcp Links
+         * List
          * @description The links of every team the caller may see channels in, by name ignoring case, a page at a time on the
          *     shared list contract (`search` on the name), each with its newest call; `teamId` (repeatable) keeps those
          *     teams' links and is counted in `facets`. A person reads the team they act in; the dev caller and a service
          *     token every team they may see, and a `teamId` outside those answers no rows.
          */
-        get: operations["mcp_links_list_mcp_links"];
+        get: operations["mcp_links_list"];
         put?: never;
         /**
-         * Create Mcp Link
+         * Create
          * @description Makes a link in the acting team. Each picked operation must be one the team may run now; a picked workflow
          *     is checked when it is started, as agents-service decides who may start it. 422 when the name's address is
          *     taken in the team.
          */
-        post: operations["mcp_links_create_mcp_link"];
+        post: operations["mcp_links_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -819,23 +819,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Mcp Link */
-        get: operations["mcp_links_get_mcp_link"];
+        /** Get */
+        get: operations["mcp_links_get"];
         put?: never;
         post?: never;
         /**
-         * Delete Mcp Link
+         * Delete
          * @description Deletes the link: its address answers 404 and no key made for it opens anything. Its calls stay listed in
          *     Activity.
          */
-        delete: operations["mcp_links_delete_mcp_link"];
+        delete: operations["mcp_links_delete"];
         options?: never;
         head?: never;
         /**
-         * Pause Mcp Link
+         * Pause
          * @description Pauses or resumes the link: while paused its address refuses every request with the reason.
          */
-        patch: operations["mcp_links_pause_mcp_link"];
+        patch: operations["mcp_links_pause"];
         trace?: never;
     };
     "/v1/me/accounts": {
@@ -956,12 +956,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Plugin Templates
+         * List Templates
          * @description Every template and knowledge source of every installed plugin, with its body, each marked `off` while its
          *     plugin is off for the caller's team. A person in the team, or a service holding `tools:view` that names the
          *     team, may read it; a call naming no team is refused, since templates are listed per team.
          */
-        get: operations["plugins_list_plugin_templates"];
+        get: operations["plugins_list_templates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -978,16 +978,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Secrets
+         * List
          * @description One page of the team's secrets' metadata on the shared list contract, by name: `search` matches the name,
          *     `ids` names secrets, the filter `templateId` keeps those filling a template slot and `readOnly` (true or false)
          *     those an account or auth config holds. Pickers search or name
          *     what they need rather than loading every secret. The page and its count are queried, not sliced.
          */
-        get: operations["secrets_list_secrets"];
+        get: operations["secrets_list"];
         put?: never;
-        /** Create Secret */
-        post: operations["secrets_create_secret"];
+        /** Create */
+        post: operations["secrets_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1004,8 +1004,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Secret */
-        delete: operations["secrets_delete_secret"];
+        /** Delete */
+        delete: operations["secrets_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1021,11 +1021,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rename Secret
+         * Rename
          * @description A new name, the value kept. Operations name a secret by `{{name}}`, so one an operation reads is not
          *     renamed: the answer names those operations, as a delete does.
          */
-        post: operations["secrets_rename_secret"];
+        post: operations["secrets_rename"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1041,8 +1041,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Rotate Secret */
-        post: operations["secrets_rotate_secret"];
+        /** Rotate */
+        post: operations["secrets_rotate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1057,15 +1057,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Send Policy
+         * Get
          * @description The team's newest sending policy; null when it has none (nothing is judged).
          */
-        get: operations["send_policy_get_send_policy"];
+        get: operations["send_policy_get"];
         /**
-         * Save Send Policy
+         * Save
          * @description Saves the next version; writes from then on are judged against it.
          */
-        put: operations["send_policy_save_send_policy"];
+        put: operations["send_policy_save"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1104,18 +1104,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Modules
+         * List
          * @description The team's modules, one page of a view. The view and the filters are read from the shared list query; they
          *     are named here for the document. `sortBy` is displayName, name, calls24h, errorRate, updatedAt, operationCount
          *     or ownerTeam.
          */
-        get: operations["tool_modules_list_modules"];
+        get: operations["tool_modules_list"];
         put?: never;
         /**
-         * Create Module
+         * Create
          * @description Off the request transaction: it may fetch the source and send a new host to Security.
          */
-        post: operations["tool_modules_create_module"];
+        post: operations["tool_modules_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1132,10 +1132,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create Blank Module
+         * Create Blank
          * @description Off the request transaction: a host not yet listed is sent to Security in agents-service.
          */
-        post: operations["tool_modules_create_blank_module"];
+        post: operations["tool_modules_create_blank"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1151,8 +1151,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bulk Remove Modules */
-        post: operations["tool_modules_bulk_remove_modules"];
+        /** Bulk Remove */
+        post: operations["tool_modules_bulk_remove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1260,12 +1260,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Try One Tool
+         * Try One
          * @description Off the request transaction: one tool of a skill path or a workflow step, tried by a person. A read runs; a
          *     write answers its plan and is sent only when the same values come back with `planId`. Nothing is stored as a
          *     version or a run.
          */
-        post: operations["tool_modules_try_one_tool"];
+        post: operations["tool_modules_try_one"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1279,16 +1279,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Module */
-        get: operations["tool_modules_get_module"];
+        /** Get */
+        get: operations["tool_modules_get"];
         put?: never;
         post?: never;
-        /** Remove Module */
-        delete: operations["tool_modules_remove_module"];
+        /** Remove */
+        delete: operations["tool_modules_remove"];
         options?: never;
         head?: never;
-        /** Update Module Details */
-        patch: operations["tool_modules_update_module_details"];
+        /** Update Details */
+        patch: operations["tool_modules_update_details"];
         trace?: never;
     };
     "/v1/tool-modules/{module_id}/activity": {
@@ -1298,8 +1298,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Module Activity */
-        get: operations["tool_modules_module_activity"];
+        /** Activity */
+        get: operations["tool_modules_activity"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1513,12 +1513,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Run Tool
+         * Run
          * @description Off the request transaction: a Real run goes through the gateway to the system. The tool page's Run, in the
          *     screen's words: the test console's owner try, Mock on the stub's answer and
          *     Real as the gateway's call, so the two never decide differently.
          */
-        post: operations["tool_modules_run_tool"];
+        post: operations["tool_modules_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2354,6 +2354,45 @@ export interface components {
             /** Connected */
             connected: number;
         };
+        /** ApprovalBindingIn */
+        ApprovalBindingIn: {
+            /** Inputhash */
+            inputHash: string;
+            /** Runid */
+            runId?: string | null;
+            /** Step */
+            step: string;
+            /**
+             * System
+             * @default false
+             */
+            system: boolean;
+            /** Threadid */
+            threadId?: string | null;
+            /** Tool */
+            tool: string;
+            /**
+             * Workflow
+             * @default
+             */
+            workflow: string;
+        };
+        /** ApprovalIn */
+        ApprovalIn: {
+            /** Accounts */
+            accounts?: {
+                [key: string]: string;
+            } | null;
+            /** Approvers */
+            approvers: string[];
+            binding: components["schemas"]["ApprovalBindingIn"];
+            /** Environment */
+            environment?: string | null;
+            /** Input */
+            input: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
         /** ApprovalRequestIn */
         ApprovalRequestIn: {
             /**
@@ -2369,6 +2408,13 @@ export interface components {
             operations: string[];
             /** Workflowid */
             workflowId: string;
+        };
+        /** ApprovalToken */
+        ApprovalToken: {
+            /** Expiresat */
+            expiresAt: string;
+            /** Token */
+            token: string;
         };
         /**
          * AuthConfig
@@ -3028,6 +3074,28 @@ export interface components {
             /** Clientsecret */
             clientSecret: string;
         };
+        /**
+         * DecideResult
+         * @description `POST /v1/calls/decide`: whether the call would run, wait for a person, or be refused, and what an approval of
+         *     it would be bound to. `code` is the refusal's code, as `POST /v1/calls` would answer it.
+         */
+        DecideResult: {
+            /** Approversneeded */
+            approversNeeded: number;
+            /** Code */
+            code?: string | null;
+            /** Editable */
+            editable: boolean;
+            /** Inputhash */
+            inputHash: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "allow" | "needs_review" | "refuse";
+        };
         /** DecisionIn */
         DecisionIn: {
             /**
@@ -3290,6 +3358,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ApprovalToken] */
+        Envelope_ApprovalToken_: {
+            data: components["schemas"]["ApprovalToken"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[BulkResult] */
         Envelope_BulkResult_: {
             data: components["schemas"]["BulkResult"];
@@ -3338,6 +3415,15 @@ export interface components {
         /** Envelope[CredentialDeleted] */
         Envelope_CredentialDeleted_: {
             data: components["schemas"]["CredentialDeleted"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[DecideResult] */
+        Envelope_DecideResult_: {
+            data: components["schemas"]["DecideResult"];
             /**
              * Success
              * @constant
@@ -6812,7 +6898,7 @@ export interface operations {
             };
         };
     };
-    health_health_background: {
+    health_background: {
         parameters: {
             query?: never;
             header?: never;
@@ -6832,7 +6918,7 @@ export interface operations {
             };
         };
     };
-    apps_list_app_credentials: {
+    apps_list_credentials: {
         parameters: {
             query?: {
                 app?: string | null;
@@ -6953,7 +7039,7 @@ export interface operations {
             };
         };
     };
-    apps_create_app_credential: {
+    apps_create_credential: {
         parameters: {
             query?: never;
             header?: never;
@@ -7076,7 +7162,7 @@ export interface operations {
             };
         };
     };
-    apps_get_app_credential: {
+    apps_get_credential: {
         parameters: {
             query?: never;
             header?: never;
@@ -7197,7 +7283,7 @@ export interface operations {
             };
         };
     };
-    apps_delete_app_credential: {
+    apps_delete_credential: {
         parameters: {
             query?: {
                 moveTo?: string | null;
@@ -7321,7 +7407,7 @@ export interface operations {
             };
         };
     };
-    apps_change_app_credential: {
+    apps_change_credential: {
         parameters: {
             query?: never;
             header?: never;
@@ -7446,7 +7532,7 @@ export interface operations {
             };
         };
     };
-    apps_set_app_credential_secret: {
+    apps_set_credential_secret: {
         parameters: {
             query?: never;
             header?: never;
@@ -7571,7 +7657,7 @@ export interface operations {
             };
         };
     };
-    apps_list_apps: {
+    apps_list: {
         parameters: {
             query?: {
                 include?: "builtin" | null;
@@ -7711,7 +7797,7 @@ export interface operations {
             };
         };
     };
-    apps_add_app: {
+    apps_add: {
         parameters: {
             query?: never;
             header?: never;
@@ -7731,6 +7817,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_AccountDetail_"];
+                };
+            };
+            /** @description The host is not listed; a Security admin was asked */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_HeldHost_"];
                 };
             };
             /** @description Invalid request */
@@ -7834,7 +7929,7 @@ export interface operations {
             };
         };
     };
-    apps_list_app_people: {
+    apps_list_people: {
         parameters: {
             query?: {
                 /** @description an app id: their sign-ins to these apps */
@@ -7964,7 +8059,7 @@ export interface operations {
             };
         };
     };
-    apps_get_app: {
+    apps_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -8085,7 +8180,7 @@ export interface operations {
             };
         };
     };
-    apps_delete_app: {
+    apps_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -8206,7 +8301,7 @@ export interface operations {
             };
         };
     };
-    apps_change_app_kind: {
+    apps_change_kind: {
         parameters: {
             query?: never;
             header?: never;
@@ -9771,7 +9866,7 @@ export interface operations {
             };
         };
     };
-    apps_set_team_app: {
+    apps_set_team: {
         parameters: {
             query?: never;
             header?: never;
@@ -10389,7 +10484,7 @@ export interface operations {
             };
         };
     };
-    apps_app_users: {
+    apps_users: {
         parameters: {
             query?: never;
             header?: never;
@@ -11363,7 +11458,7 @@ export interface operations {
             };
         };
     };
-    executions_list_executions: {
+    executions_list: {
         parameters: {
             query?: {
                 tool?: string | null;
@@ -11502,7 +11597,7 @@ export interface operations {
             };
         };
     };
-    executions_get_execution: {
+    executions_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -11970,7 +12065,7 @@ export interface operations {
             };
         };
     };
-    mcp_links_list_mcp_links: {
+    mcp_links_list: {
         parameters: {
             query?: {
                 /** @description the links' team */
@@ -12098,7 +12193,7 @@ export interface operations {
             };
         };
     };
-    mcp_links_create_mcp_link: {
+    mcp_links_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -12221,7 +12316,7 @@ export interface operations {
             };
         };
     };
-    mcp_links_get_mcp_link: {
+    mcp_links_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -12342,7 +12437,7 @@ export interface operations {
             };
         };
     };
-    mcp_links_delete_mcp_link: {
+    mcp_links_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -12461,7 +12556,7 @@ export interface operations {
             };
         };
     };
-    mcp_links_pause_mcp_link: {
+    mcp_links_pause: {
         parameters: {
             query?: never;
             header?: never;
@@ -13125,7 +13220,7 @@ export interface operations {
             };
         };
     };
-    plugins_list_plugin_templates: {
+    plugins_list_templates: {
         parameters: {
             query?: {
                 kind?: ("agent" | "skill" | "workflow" | "document_type" | "case_type" | "task_type" | "guardrail" | "knowledge_source") | null;
@@ -13246,7 +13341,7 @@ export interface operations {
             };
         };
     };
-    secrets_list_secrets: {
+    secrets_list: {
         parameters: {
             query?: {
                 teamId?: string | null;
@@ -13357,7 +13452,7 @@ export interface operations {
             };
         };
     };
-    secrets_create_secret: {
+    secrets_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -13462,7 +13557,7 @@ export interface operations {
             };
         };
     };
-    secrets_delete_secret: {
+    secrets_delete: {
         parameters: {
             query?: {
                 teamId?: string | null;
@@ -13565,7 +13660,7 @@ export interface operations {
             };
         };
     };
-    secrets_rename_secret: {
+    secrets_rename: {
         parameters: {
             query?: {
                 teamId?: string | null;
@@ -13674,7 +13769,7 @@ export interface operations {
             };
         };
     };
-    secrets_rotate_secret: {
+    secrets_rotate: {
         parameters: {
             query?: {
                 teamId?: string | null;
@@ -13783,7 +13878,7 @@ export interface operations {
             };
         };
     };
-    send_policy_get_send_policy: {
+    send_policy_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -13902,7 +13997,7 @@ export interface operations {
             };
         };
     };
-    send_policy_save_send_policy: {
+    send_policy_save: {
         parameters: {
             query?: never;
             header?: never;
@@ -14130,7 +14225,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_list_modules: {
+    tool_modules_list: {
         parameters: {
             query?: {
                 /** @description all, needs_approval, expiring, expired, failing or security_review */
@@ -14264,7 +14359,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_create_module: {
+    tool_modules_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -14396,7 +14491,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_create_blank_module: {
+    tool_modules_create_blank: {
         parameters: {
             query?: never;
             header?: never;
@@ -14528,7 +14623,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_bulk_remove_modules: {
+    tool_modules_bulk_remove: {
         parameters: {
             query?: never;
             header?: never;
@@ -14671,6 +14766,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_DiscoveryResult_"];
+                };
+            };
+            /** @description The host is not listed; a Security admin was asked */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_HeldHost_"];
                 };
             };
             /** @description Invalid request */
@@ -15166,7 +15270,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_try_one_tool: {
+    tool_modules_try_one: {
         parameters: {
             query?: never;
             header?: never;
@@ -15289,7 +15393,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_get_module: {
+    tool_modules_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -15410,7 +15514,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_remove_module: {
+    tool_modules_remove: {
         parameters: {
             query?: never;
             header?: never;
@@ -15529,7 +15633,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_update_module_details: {
+    tool_modules_update_details: {
         parameters: {
             query?: never;
             header?: never;
@@ -15654,7 +15758,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_module_activity: {
+    tool_modules_activity: {
         parameters: {
             query?: never;
             header?: never;
@@ -16559,6 +16663,15 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_ToolModuleDetail_"];
                 };
             };
+            /** @description The host is not listed; a Security admin was asked */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_HeldHost_"];
+                };
+            };
             /** @description Invalid request */
             400: {
                 headers: {
@@ -17290,7 +17403,7 @@ export interface operations {
             };
         };
     };
-    tool_modules_run_tool: {
+    tool_modules_run: {
         parameters: {
             query?: never;
             header?: never;

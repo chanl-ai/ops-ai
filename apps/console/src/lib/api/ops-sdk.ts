@@ -10,7 +10,7 @@
 import { OpsAI, OpsError, type Service } from '@chanl-ai/ops-ai';
 
 import { ApiError } from './contract';
-import { serviceUrls } from './index';
+import { serviceUrls } from '@/lib/api';
 import { fetchWithIdentity } from './request-identity';
 
 /** Each service's origin; the SDK adds each operation's own `/v1/...` path. */

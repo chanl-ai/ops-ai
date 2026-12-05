@@ -3,6 +3,8 @@
 Status: current. Plugins load from the install's plugins folder, with no switch. What is not built yet is listed at
 the end. Installing a plugin and turning it on for a team are in [Install and turn on a plugin](plugins-install.md).
 
+If your team needs a system that Ops AI does not ship with, this page shows how to write a plugin for it.
+
 A plugin brings one outside system to Ops AI as a single installable package: how a team signs in to it, the tools
 agents may call on it, the knowledge it can feed into a knowledge base, and agent templates that use those tools. It is
 a Python package holding a manifest file. Most plugins are only that file: the tools service runs each tool from
@@ -132,7 +134,7 @@ uv run opsai plugin test ../ticketdesk
 
 `validate` prints `OK acme.ticketdesk 0.1.0: 1 tools, 0 knowledge sources, 0 templates` and `test` prints `1 passed`.
 The test runner sends the key as a bearer token whatever `connection.api_key` names, so assert the key's header on a
-local stack ([Try a plugin on a local stack](#try-a-plugin-on-a-local-stack)), not in the test. To see it in the console, install it ([Install a plugin](plugins-install.md#install-a-plugin))
+local stack ([Try a plugin on a local stack](#try-a-plugin-locally)), not in the test. To see it in the console, install it ([Install a plugin](plugins-install.md#install-a-plugin))
 and connect it from Apps. Salesforce and GitHub in the plugins repository are the fuller examples: OAuth sign-in,
 paging, knowledge sources and templates.
 
@@ -176,6 +178,36 @@ its operation name.
 | `body` | One string of JSON. Each `{{input}}` is written as JSON, quotes included, so it is never put inside quotes; validate refuses one in quotes, one naming no input, and a body that is not JSON once the inputs are written in | `'{"body": {{body}}}'` sends `{"body": "Seen again on \"Leeds\"."}`; `"{{fields}}"` sends a whole object input |
 | `form` | A map for a form-encoded body (Headers, forms and sign-in steps) | Slack's `chat.postMessage` |
 
+
+## Package apps
+
+A package app is a plugin whose tools run inside another app, such as a lending or life-sciences package installed in a
+Salesforce org. It has no accounts of its own. Each call signs in with the chosen account of the app it runs on and
+reaches that account's address. The manifest says so in `connection`:
+
+| Field | What it does |
+|---|---|
+| `kinds: [none]` | Required with `runs_on`, because the package never signs in by itself |
+| `runs_on` | The plugin id of the app it runs inside (`opsai.salesforce`). `endpoint`, `egress` and headers are filled in with that app's settings for the chosen account, so `{instance_url}` is the org's |
+| `requires` | The objects the package installs in the app. Optional |
+| `requires_check` | A path from `/`, with `{name}` for each required object, that answers 404 or 400 where the object is missing (`/services/data/v{api_version}/sobjects/{name}/describe`). Required with `requires` |
+
+`opsai plugin validate` refuses `runs_on` with another kind, `runs_on` naming the plugin itself, `requires` without
+`runs_on`, and a check path that names no object. Turning a package on for a team makes no account, and it is refused
+with 400 `host_app_missing` when the install lacks the app it runs on.
+
+| Case | What happens |
+|---|---|
+| A call names an account under the app it runs on (`runContext.accounts: {"plugin:opsai.salesforce": "EU org"}`) | The package's tool signs in with that account, chosen as that app's own calls choose one |
+| A call names an account under the package's own app id | 404 `ACCOUNT_NOT_FOUND`, because the package has none |
+| The app it runs on is off for the team, or not installed | 403 `APP_OFF_FOR_TEAM` naming that app, or `PLUGIN_DISABLED` |
+| The chosen account's last Test found a required object missing | 409 `PACKAGE_MISSING` naming the account, before any request leaves the tools service |
+| The account was never checked (it signed in before the package was installed) | The call runs, and its next Test records the check |
+
+The check runs with every passing Test, which also runs after each sign-in. It reads each object's path through the
+account's sign-in and saves `health.packages` on the account, by package id, with the objects missing.
+`GET /v1/apps/plugin:{package}/accounts` lists the accounts of the app it runs on, each with `appId` (the key a step or
+agent names it under) and `missingObjects`, so a picker can show an account as unavailable.
 
 ## Paging and queries
 
@@ -271,7 +303,7 @@ and `:`. The team admin's own sign-in sets or replaces the value; a person's own
 and one that reaches a different site is refused as "signed in to another site", so one person cannot point the team's
 calls at another tenant. That rule is `settle_at_sign_in` in tools-service's `plugins/host.py`, the one place it lives.
 
-## Where a team signs in, and what a refused sign-in says
+## Team sign-in and refusals
 
 A setting with `choices` takes only one of them, or, with `other`, a host the person types: `other.value` is the
 setting's value with `{host}` where the host goes, and the host must end in one of `other.hosts`. tools-service refuses
@@ -371,7 +403,7 @@ settings:
 
 `opsai plugin validate` refuses `asked` on a setting the sign-in fills (`from_token` or `after_sign_in`).
 
-## Writing a Python tool
+## Write a Python tool
 
 A function receives a `Context` and its inputs as keyword arguments, and returns what the tool answers. Every
 parameter after `ctx` is declared under the tool's `input`, since tools-service checks each call against the declared
@@ -524,7 +556,7 @@ Fake(client, token))`, where `client` is an `httpx.Client` bound to a fake of th
 which wins a name they share. A paged tool answers one page and a `next_cursor` that is the page state as plain JSON,
 which a test passes back as `{"cursor": ...}`.
 
-## Try a plugin on a local stack
+## Try a plugin locally
 
 A local stack calls a plugin's system the way it calls any outside system: over https on port 443, to a host on the
 workspace's egress list. To point it at a fake of the system instead, serve the fake over https on this machine's
@@ -537,7 +569,7 @@ names are and to trust that certificate. GitHub's `tests/fake_github.py` does th
 | 2. Install the plugin | `uv run opsai plugin install <plugin folder>`, then `make restart SVC=tools` and `make restart SVC=kb` |
 | 3. Serve the fake | `uv run --directory services/tools-service python <plugin>/tests/fake_github.py --dir .run/fake-github`; it prints its address, certificate and host map |
 | 4. Point tools-service at it | In `.env`, set `OPS_EGRESS_EXTRA_CA=<certificate>` and add the fake's names to `OPS_EGRESS_RESOLVE`, for example `'{"github.test":"<address>","api.github.test":"<address>"}'`, then `make restart SVC=tools`. The stack bundles that certificate with the fake bank's and merges the map with its own; the map is used in development only |
-| 5. Allow the hosts | As a Security admin, Settings › Security › Egress: Add host for each name, and Add range for `<address>/32` |
+| 5. Allow the hosts | As a Security admin, Settings › Govern › Security › Egress: Add host for each name, and Add range for `<address>/32` |
 | 6. Turn it on and connect | [Turn a plugin on](plugins-install.md#turn-a-plugin-on), then the App's Connect window ([Apps](apps.md#turn-an-app-on)) with the fake's client id and secret, and the system's settings pointed at the fake's names |
 
 A person's browser opens the sign-in page at the fake's name too, which no DNS answers. In a browser test, route that
@@ -570,7 +602,7 @@ limit to Stripe in test mode.
 | Gap | Today |
 |---|---|
 | A console page for the install's plugins and locked settings | Install config only (`OPS_PLUGINS_DIR`, `OPS_PLUGIN_LOCKED`); the team's switch and sign-in are the App's Connect window |
-| An end-to-end use case in a plugin's own repository | A plugin repository has `opsai plugin test`; end-to-end proof is ops-ai's use cases above, or a walk through [Try a plugin on a local stack](#try-a-plugin-on-a-local-stack) |
+| An end-to-end use case in a plugin's own repository | A plugin repository has `opsai plugin test`; end-to-end proof is ops-ai's use cases above, or a walk through [Try a plugin on a local stack](#try-a-plugin-locally) |
 | Per-person access lists | Stored on the binding, not enforced |
 | Adding a plugin knowledge source from the console | kb-service API only; the source page syncs and shows it |
 | Plugins running out of process | Python tools run inside tools-service |

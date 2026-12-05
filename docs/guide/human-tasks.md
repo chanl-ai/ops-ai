@@ -2,20 +2,9 @@
 
 Status: current. Rows marked planned are designed and not built.
 
-When an agent or workflow reaches a step that matters, you can pause it there, show a person exactly what is about to
-happen, and let it carry on only once that person has decided.
+If an agent or workflow reaches an action that should wait for a person, such as a payment, a hold on an account, a reply to a customer or a field read from a blurry scan, a human task pauses it at that step, shows a person exactly what will happen, and carries on only with their decision. Use one wherever your process needs a named person on the record. A claims team might approve a settlement this way, a lender might confirm a payoff quote, and a support team might check a refund.
 
-## Some steps need a named person on the record
-
-Some actions should wait until a person has looked at them: a payment, a hold on an account, a reply to a customer, or a
-field read from a blurry scan. If the agent runs straight through, a mistake in any of these lands in a customer's
-account before anyone has checked it. Asking for approval by email does not close the gap, because nobody can later show
-what the approver was looking at when they agreed. The same is true when a reviewer signs off on a summary, since the
-summary does not show what the agent was about to send.
-
-A human task pauses the agent or workflow at that step, shows a person exactly what will happen, and carries on only
-with their decision. Use one wherever your process needs a named person on the record. A claims team might approve a
-settlement this way, a lender might confirm a payoff quote, and a support team might check a refund.
+Approval by email, or a sign-off on a summary, does not show later what the approver was looking at when they agreed, because the summary does not show what the agent was about to send.
 
 ## How an approval works
 
@@ -34,7 +23,7 @@ settlement this way, a lender might confirm a payoff quote, and a support team m
 In this walkthrough you make every action that changes data in your team wait for a person, and then you approve one.
 
 <!-- site: steps -->
-1. **Turn on approvals.** As a team admin, open **Settings › Approvals**, turn on **Ask before an agent changes anything in
+1. **Turn on approvals.** As a team admin, open **Settings › Govern › Policies › Approvals**, turn on **Ask before an agent changes anything in
    an app** in the console, set **Who answers** to **Ask a reviewer**, and pick the role that reviews.
 2. **Ask the agent to change something.** You need an agent that holds a write tool from an app your team has turned
    on ([Tools and apps](apps.md)). In a chat, ask it to do something, for example "Add a note to case 1042
@@ -50,14 +39,14 @@ In this walkthrough you make every action that changes data in your team wait fo
    Once the task is approved, the write runs once and the chat carries on with its result. To reject the task instead,
    run `opsai tasks decide <task-id> reject --reason "..."`, and nothing is written.
 
-## How a decision is protected
+## Decision protection
 
 Each decision is tied to exactly what the reviewer saw, and it counts only once.
 
 <!-- site: annotated caption="A claims settlement waiting for a person, with each protection numbered where it applies on the task" -->
 - **Human task · Approve a write: pay a claim settlement**: The claims agent wants to pay a repair shop. Nothing is paid until a reviewer decides.
 - **Requested by**: Claims agent, in a chat with a claims handler
-  - Nobody approves their own request, unless the team allows it.
+  - The person who asked may also decide, unless the team turns on the two-person rule.
 - **Tool**: Pay settlement, in the claims system (a write)
 - **Input**:
   ```json
@@ -76,7 +65,7 @@ Here is when a task is opened, and who can open one:
 - **Workflows and other systems can ask too.** A workflow asks a person with a **Human review** step, or with an **Ask**
   step when it needs a free-text answer. Another system can open a task through the API and read the decision back.
 
-## What a task looks like
+## Task types
 
 Each task is drawn from a task type, which sets the question, the evidence, any fields to check and the actions a person
 can take. Ops AI comes with five types. A builder can copy one to make a more specialised type, and no type needs code.
@@ -89,19 +78,19 @@ can take. Ops AI comes with five types. A builder can copy one to make a more sp
 | Acknowledgement | A person confirms they have seen something |
 | Data entry | A form a person fills in before the run goes on |
 
-## Settings that control approvals
+## Approval settings
 
 | Setting | Where | What it does | Default |
 |---|---|---|---|
-| Ask before an agent changes anything in an app | Settings › Approvals | Writes wait for a person, for the whole team | Off |
-| Per app | Settings › Approvals | A different answer for the apps you pick | The team setting |
+| Ask before an agent changes anything in an app | Settings › Govern › Policies › Approvals | Writes wait for a person, for the whole team | Off |
+| Per app | Settings › Govern › Policies › Approvals | A different answer for the apps you pick | The team setting |
 | Per tool | The tool's page, **Access and approval** | A different answer for one tool; the most specific level wins | The app's setting |
 | Who answers | Each level above | Don't ask, ask the person in the chat, or ask a reviewer with a role you choose | Don't ask |
-| People can approve their own requests | Settings › Approvals | The person who asked may also decide | Off |
-| Test runs on live accounts ask first | Settings › Approvals | A test run that has no sandbox account asks before each write | On |
-| Step-up | Govern › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
+| Two-person rule | Settings › Govern › Policies › Approvals › Advanced | When on, someone other than the person who asked must decide. Team admins can still decide their own requests | Off, so the person who asked may decide |
+| Test runs on live accounts ask first | Settings › Govern › Policies › Approvals | A test run that has no sandbox account asks before each write | On |
+| Step-up | Governance › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
 | Two approvers | A tool's approval policy | Two different people must approve; the same person twice is refused. Use it for anything that moves money | Off |
-| Task assist | Govern › Policies | A model summarises the task and suggests an action, marked as AI | Off |
+| Task assist | Governance › Policies | A model summarises the task and suggests an action, marked as AI | Off |
 
 Whatever these settings say, every write an AI assistant makes over MCP waits for a person. Whether someone may decide
 at all depends on their role's decide permission ([Teams and access](teams-and-access.md)).
@@ -114,7 +103,7 @@ at all depends on their role's decide permission ([Teams and access](teams-and-a
   the command line or through the API.
 - Resuming several pauses in one run with a single decision is planned.
 
-## When approvals are working
+## Expected result
 
 An action that changes data waits as a task that shows the exact input. A reviewer approves or rejects it with a reason,
 and the record keeps who decided and when. If they approve, the write runs once and the chat or workflow carries on. If
@@ -129,7 +118,7 @@ to rebuild the answer by hand.
 ## Next
 
 <!-- site: cards -->
-- **[Cases](cases.md)**: the record a task belongs to, and what it waits on.
-- **[Workflows](workflows.md)**: add a human review step to a process.
-- **[Teams and access](teams-and-access.md)**: who may decide.
-- **[Tools and apps](apps.md)**: which tools write, and their approval settings.
+- **[Cases](cases.md)**: The record a task belongs to, and what it waits on.
+- **[Workflows](workflows.md)**: Add a human review step to a process.
+- **[Teams and access](teams-and-access.md)**: Who may decide.
+- **[Tools and apps](apps.md)**: Which tools write, and their approval settings.

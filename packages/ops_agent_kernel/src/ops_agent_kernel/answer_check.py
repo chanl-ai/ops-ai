@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .context import cited_numbers
+from ops_contracts.knowledge_answer import cited_numbers
 
 # An error code: an upper-case token joined by underscores (CONNECTION_NOT_LINKED, RATE_LIMITED), an upper-case word
 # of five or more letters straight after "error", or one inside braces. A plain upper-case word, or an id with

@@ -31,6 +31,7 @@ uc-055's last step belongs to the agent page.
 | James Richardson, who builds the agent | Builder | the `builder` profile |
 | Maya Okafor, who approves the write | Approver | the `approver` profile |
 | Sam Adeyemi, Security admin | Security admin | the `security` profile |
+| Priya Shah, who keeps the team's secrets | Admin | the `priya` profile |
 
 ## Before you start
 
@@ -40,6 +41,7 @@ from ops_ai import OpsAI
 security = OpsAI(profile="security")
 builder = OpsAI(profile="builder")
 approver = OpsAI(profile="approver")
+admin = OpsAI(profile="priya")
 ```
 
 ```ts tab="TypeScript"
@@ -50,6 +52,7 @@ import { OpsAI } from '@chanl-ai/ops-ai';
 const security = new OpsAI({ profile: 'security' });
 const builder = new OpsAI({ profile: 'builder' });
 const approver = new OpsAI({ profile: 'approver' });
+const admin = new OpsAI({ profile: 'priya' });
 ```
 
 ```bash tab="CLI"
@@ -88,18 +91,21 @@ Expected: both accepted. The saved sign-in names the private range the bank serv
 ### 2. Store the bank's two keys as secrets
 
 ```python tab="Python" tab-group="language"
-builder.secrets.create("BANK_API_KEY", "dev-bank-key")
-builder.secrets.create("STATEMENTS_API_KEY", "dev-bank-key")
+# Only a Security admin or an Admin of the team stores a secret, so the builder does not.
+admin.secrets.create("BANK_API_KEY", "dev-bank-key")
+admin.secrets.create("STATEMENTS_API_KEY", "dev-bank-key")
 ```
 
 ```ts tab="TypeScript"
-await builder.secrets.create('BANK_API_KEY', 'dev-bank-key');
-await builder.secrets.create('STATEMENTS_API_KEY', 'dev-bank-key');
+// Only a Security admin or an Admin of the team stores a secret, so the builder does not.
+await admin.secrets.create('BANK_API_KEY', 'dev-bank-key');
+await admin.secrets.create('STATEMENTS_API_KEY', 'dev-bank-key');
 ```
 
 ```bash tab="CLI"
-printf %s dev-bank-key | opsai secrets create BANK_API_KEY
-printf %s dev-bank-key | opsai secrets create STATEMENTS_API_KEY
+# Only a Security admin or an Admin of the team stores a secret, so the builder does not.
+printf %s dev-bank-key | opsai secrets --profile priya create BANK_API_KEY
+printf %s dev-bank-key | opsai secrets --profile priya create STATEMENTS_API_KEY
 ```
 
 Expected: 201 each; no response shows the value.
@@ -193,7 +199,8 @@ agent = next(a for a in builder.agents.list() if a["name"] == "Branch Concierge"
 wanted = ["get_account", "get_statement", "place_hold"]
 offered = {o["id"] for o in builder.agents.tool_options("Core banking")}
 assert offered >= set(wanted), offered
-builder.agents.grant_tools(agent["id"], wanted)
+# The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+builder.agents.update(agent["id"], {"toolIds": wanted})
 assert builder.agents.publish(agent["id"])["status"] == "approved"
 ```
 
@@ -205,14 +212,17 @@ const agent = found.find((a: { name: string }) => a.name === 'Branch Concierge')
 const wanted = ['get_account', 'get_statement', 'place_hold'];
 const offered = new Set((await builder.agents.toolOptions('Core banking')).map((o: { id: string }) => o.id));
 assert.ok(wanted.every((id) => offered.has(id)));
-await builder.agents.grantTools(agent.id, wanted);
+// The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+await builder.agents.update(agent.id, { toolIds: wanted });
 assert.equal((await builder.agents.publish(agent.id)).status, 'approved');
 ```
 
 ```bash tab="CLI"
 opsai policies set toolWritesNeedApproval true --profile security --team team_ops
 AGENT=$(opsai agents --json list | jq -r '.[] | select(.name == "Branch Concierge") | .id')
-opsai agents grant-tools "$AGENT" get_account get_statement place_hold
+# The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+opsai agents --json export "$AGENT" | jq '.toolIds = ["get_account", "get_statement", "place_hold"]' > branch-concierge.json
+opsai agents apply branch-concierge.json
 opsai agents --json publish "$AGENT" | jq -e '.status == "approved"'
 ```
 
@@ -345,7 +355,7 @@ script checks that the clip is under 15 s and 2 MB.
 | # | Step | Expected |
 |---|---|---|
 | 1 | Sam (Security admin) allows the bank's host and range | 201 |
-| 2 | James adds `BANK_API_KEY` and `STATEMENTS_API_KEY` in Settings > Secrets, as Operations' secrets: a secret belongs to the team that uses it | 201 each; no response or page shows the value |
+| 2 | James adds `BANK_API_KEY` and `STATEMENTS_API_KEY` in Data > Secrets, as Operations' secrets: a secret belongs to the team that uses it | 201 each; no response or page shows the value |
 | 3 | James imports `https://api.bank.test/openapi.json`, ticks `place_hold`, unticks `get_statement`, saves the draft | 201; reads are Read, `place_hold` is Write |
 | 4 | James requests a security review; Nadia approves it on the module's Approval tab | the module is published |
 | 5 | James imports `get_statement` into the module and publishes a version | the version is listed on the Versions tab; `get_statement` has no `api_key` input |

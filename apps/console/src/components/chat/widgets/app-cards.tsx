@@ -191,7 +191,7 @@ function ActionButtons({ actions, onReply }: { actions?: KindAction[]; onReply?:
  */
 export function EntityKind({ node, onReply }: { node: Extract<KindNode, { type: 'entity' }>; onReply?: (t: string) => void }) {
   const app = useCardApp(node.app);
-  const changes = node.fields.some((f) => f.was !== undefined);
+  const changes = node.fields.some((f) => f.was != null);
   const subtitle = [node.category, node.subtitle].filter(Boolean).join(' · ');
   return (
     <AppCard
@@ -218,7 +218,7 @@ export function EntityKind({ node, onReply }: { node: Extract<KindNode, { type: 
               <li key={i} className="grid grid-cols-[minmax(0,7rem)_1fr] gap-x-3 text-sm">
                 <span className="text-xs leading-5 text-muted-foreground">{f.label}</span>
                 <span className="min-w-0 break-words">
-                  {f.was !== undefined && f.was !== null && (
+                  {f.was != null && (
                     <>
                       <span className="text-muted-foreground line-through" data-testid="field-was">
                         {text(f.was)}

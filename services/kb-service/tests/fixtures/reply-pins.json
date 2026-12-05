@@ -906,6 +906,7 @@
                 "sensitivity": "internal"
               },
               "page": 1,
+              "pieceNumber": 1,
               "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
               "tokens": 27,
               "units": [
@@ -925,6 +926,7 @@
                 "sensitivity": "internal"
               },
               "page": 2,
+              "pieceNumber": 2,
               "text": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
               "tokens": 25,
               "units": [
@@ -986,7 +988,7 @@
               "removedChars": 0
             }
           ],
-          "readerVersion": "reading-4"
+          "readerVersion": "reading-6"
         },
         "reviewBy": "",
         "sensitivity": "internal",
@@ -2192,6 +2194,7 @@
     "body": {
       "data": {
         "answer": "A borrower who lost their job may defer up to three mortgage payments in a year.",
+        "answerSkipped": "no_query_model",
         "chunks": [
           {
             "chunkId": "<chk>",
@@ -2213,6 +2216,7 @@
             "documentId": "<itm>",
             "n": 1,
             "page": 1,
+            "pieceNumber": 1,
             "section": "1 Eligibility",
             "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
             "title": "Mortgage Hardship Policy",
@@ -2241,14 +2245,17 @@
         "matchers": [],
         "passages": [
           {
+            "chunkIndex": 0,
             "fileId": "<fil>",
             "itemId": "<itm>",
             "kbId": "<kb>",
             "lanes": {
               "keyword": 1.0
             },
+            "location": "p. 1, 1 Eligibility",
             "matched": "self",
             "page": 1,
+            "pieceNumber": 1,
             "score": 0.01639,
             "section": "1 Eligibility",
             "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
@@ -2429,14 +2436,17 @@
         },
         "passages": [
           {
+            "chunkIndex": 0,
             "fileId": "<fil>",
             "itemId": "<itm>",
             "kbId": "<kb>",
             "lanes": {
               "keyword": 1.0
             },
+            "location": "p. 1, 1 Fixed rates",
             "matched": "self",
             "page": 1,
+            "pieceNumber": 1,
             "score": 0.01639,
             "section": "1 Fixed rates",
             "snippet": "The five-year fixed mortgage rate is now 5.19 percent.",
@@ -2481,14 +2491,17 @@
         },
         "passages": [
           {
+            "chunkIndex": 0,
             "fileId": "<fil>",
             "itemId": "<itm>",
             "kbId": "<kb>",
             "lanes": {
               "keyword": 1.0
             },
+            "location": "p. 1, 1 Fixed rates",
             "matched": "self",
             "page": 1,
+            "pieceNumber": 1,
             "score": 0.01639,
             "section": "1 Fixed rates",
             "snippet": "The five-year fixed mortgage rate is now 5.19 percent.",

@@ -31,9 +31,18 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ops_agents.api.app import create_app  # noqa: E402
+from ops_agents.api.model_aliases import StaticModelAliases  # noqa: E402
+from ops_service_kit.http import Json  # noqa: E402
 from ops_service_kit.logging import configure_logging  # noqa: E402
 from ops_service_kit.settings import Settings  # noqa: E402
 from tests.conftest import SEED, FakeGraphModels, scripted_model  # noqa: E402
+
+# What models-service says a catalogued chat model takes (catalog.knob_schema), cut to the setting the console saves.
+SCRIPTED_KNOBS: Json = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {"temperature": {"type": "number", "title": "Temperature", "minimum": 0, "maximum": 2}},
+}
 
 
 def _external_host() -> str:
@@ -92,7 +101,15 @@ def main() -> None:
     # With OPS_MODELS_URL and OPS_MODELS_KEY in the environment, turns go to models-service, whose dev seed answers
     # every alias with its scripted provider; still no provider call.
     through_models = settings.models_url is not None and settings.models_key is not None
-    app = create_app(settings, model=None if through_models else scripted_model(), graph_models=FakeGraphModels())
+    # With OPS_MODELS_URL alone models-service still says which aliases an agent may name. Without it the runtime alias
+    # stands for a catalogued chat model, so its settings save and are checked as on a real stack (temperature 0 to 2).
+    aliases = None if settings.models_url is not None else StaticModelAliases({settings.model_alias}, SCRIPTED_KNOBS)
+    app = create_app(
+        settings,
+        model=None if through_models else scripted_model(),
+        graph_models=FakeGraphModels(),
+        model_aliases=aliases,
+    )
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_config=None, access_log=False)
 
 

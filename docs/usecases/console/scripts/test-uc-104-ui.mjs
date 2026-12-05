@@ -72,7 +72,7 @@ await withUiStack(async (consoleUrl) => {
     const link = await pin.getByTestId('guardrail-pin-link').getAttribute('href');
     await pin.getByRole('combobox', { name: `${NAME} version` }).click();
     // The agent page saves each edit into its draft by itself; the version pick is the last edit, so its save holds v1.
-    const patched = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/agents/${agent.id}`) && (r.request().postData() ?? '').includes(`"guardrailId":"${g.id}","version":1`), { timeout: 60_000 }));
+    const patched = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`) && (r.request().postData() ?? '').includes(`"guardrailId":"${g.id}","version":1`), { timeout: 60_000 }));
     await page.getByRole('option', { name: 'v1', exact: true }).click();
     const res = await patched;
     const after = await api(`/v1/agents/${agent.id}`);

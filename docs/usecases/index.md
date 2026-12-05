@@ -56,7 +56,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | `agents-service/agent-runs-a-workflow-by-search.md` |
 | uc-081 | agents-service | Basic workflow nodes run through the queue, and a worker killed after the tool step leaves the tool called once | api, ui | `agents-service/workflow-runner-basic-nodes.md` |
 | uc-085 | agents-service | An agent refuses a blocked topic before answering, through a guardrail it pins by version | api, ui | `agents-service/agent-guardrails-blocked-topics.md` |
-| uc-086 | console | An agent with three tools | ui | `(no doc)` |
+| uc-086 | console | An agent with three tools | ui | `agents/an-agent-with-three-tools.md` |
 | uc-087 | console | A banker finds, starts and continues chats: suggested prompt, regenerate, stop, retry, server search and paging | ui | `console/chat-find-start-continue.md` |
 | uc-088 | agents-service | A builder sets the limits callers override within and publishes them with the agent | ui | `agents-service/agent-limits-published.md` |
 | uc-089 | console | An agent shows a table and a figure in chat with no tool behind them | ui | `console/agent-presents-widgets.md` |
@@ -66,7 +66,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-095 | console | An agent fills a pinned widget and lays out its own in chat | ui | `console/agent-fills-widgets.md` |
 | uc-093 | files-service | A member stores a file once and it is downloaded, held and deleted under its rules | api | `files-service/file-lifecycle.md` |
 | uc-094 | files-service | Another team's file is missing on every files-service route | api, ui | `files-service/file-team-boundary.md` |
-| uc-096 | console | Make, fill, ask and retire a knowledge base | ui | `(no doc)` |
+| uc-096 | console | Make, fill, ask and retire a knowledge base | ui | `knowledge/knowledge-base-end-to-end.md` |
 | uc-097 | console | A builder saves create dialogs and account settings with Enter, and Cancel never saves | ui | `console/forms-save-on-enter.md` |
 | uc-098 | console | A builder pages and searches a growing list on the server | ui | `console/lists-page-on-the-server.md` |
 | uc-099 | console | A viewer sees the team's records read-only | api, ui | `console/viewer-sees-read-only-pages.md` |
@@ -74,7 +74,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-103 | console | A builder edits a widget with forms; JSON stays the advanced view | ui | `console/widget-edited-with-forms.md` |
 | uc-104 | console | A guardrail has its own page and an agent pins one of its versions | ui | `console/guardrail-record-page.md` |
 | uc-105 | console | A Security admin sets where each purpose stores its files and with which credential | ui | `console/storage-settings-per-purpose.md` |
-| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui | `console/chat-budget-continue.md` |
+| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | sdk, ui | `console/chat-budget-continue.md` |
 | uc-109 | console | An agent embedded on an intranet page answers from another origin; an unlisted origin is refused | ui | `console/widget-embed-second-origin.md` |
 | uc-116 | console | A builder issues and revokes the mint key a bank's server starts widget sessions with; a viewer sees no key controls | ui | `console/widget-mint-keys.md` |
 | uc-119 | console | A bank page shows the full chat through the loader and the embed app; approvals wait for Human Tasks; forged messages and other pages are refused | ui | `console/embedded-chat-on-a-bank-page.md` |
@@ -111,7 +111,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-141 | console | The one Activity page lists a run by name, filters by kind on the server, narrows to a source, and opens the run | ui | `console/activity-page.md` |
 | uc-142 | console | Channels on real data: the hub, tab dots and an email landing match /v1/channels; Deployments lands on Channels; an embed's version changes in its row | ui | `console/channels-real.md` |
 | uc-143 | console | Access › Tool access lists every workflow's tool access by view, counted on the server | ui | `console/tool-access.md` |
-| uc-129 | kb-service | Add files from Files to a knowledge base | ui | `(no doc)` |
+| uc-129 | kb-service | Add files from Files to a knowledge base | ui | `knowledge/add-documents-from-files.md` |
 | uc-160 | platform-service | A person resets their password by a mailed link and signs in with it; the demo password stops working for them | api, ui | `platform-service/password-sign-in-and-reset.md` |
 | uc-161 | platform-service | A first OIDC sign-in creates a chat-only member once, and the console offers SSO for that email | api, ui | `platform-service/oidc-sign-in-creates-a-chat-user.md` |
 | uc-162 | platform-service | A person signs in through SAML and steps up at the same provider, which must ask again | api | `platform-service/saml-sign-in-and-step-up.md` |
@@ -121,7 +121,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-163 | platform-service | A password in an SSO-only workspace, another provider's answer and a reused code are refused | api | `platform-service/wrong-sign-in-provider-refused.md` |
 | uc-164 | platform-service | Workspace admins create a team with its first admin, rename, archive and restore it; others cannot | api, ui | `platform-service/workspace-admins-manage-teams.md` |
 | uc-212 | platform-service | A workspace sets its security and default teams, and SSO groups put new people in mapped teams | api | `platform-service/workspace-security-default-teams-and-groups.md` |
-| uc-213 | platform-service | A Security admin sets an OIDC provider on Settings > Sign-in, and its domain routes sign-in only once its DNS TXT record is verified | api, ui | `platform-service/sign-in-providers-and-domain-proof.md` |
+| uc-213 | platform-service | A Security admin sets an OIDC provider on Settings > Govern > Security > Sign-in, and its domain routes sign-in only once its DNS TXT record is verified | api, ui | `platform-service/sign-in-providers-and-domain-proof.md` |
 | uc-214 | platform-service | Five wrong passwords lock sign-in and step-up for fifteen minutes, reset mail is capped at three an hour, and a reset ends the lock | api, ui | `platform-service/wrong-passwords-lock-sign-in.md` |
 | uc-215 | platform-service | A SAML provider with signed requests and required encryption signs a person in; another key, old key transport and a plain assertion are refused | api | `platform-service/saml-signed-requests-and-encrypted-assertions.md` |
 | uc-216 | platform-service | A person invited as a viewer reads the team's work, changes none of it, invites nobody and acts in no other team | api, ui | `platform-service/role-viewer.md` |
@@ -193,7 +193,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `console/start-run-form.md` |
 | uc-466 | console | Start run draws the trigger's start form: a test email runs as a mailbox email does and reaches a Human Task; Files starts a workflow with a file; sub-workflows are not offered; a re-upload under another purpose reuses the file | ui | `console/start-from-the-trigger.md` |
 | uc-469 | console | A person lands on Chat's home, asks what needs them, approves a Human Task from its card and sees the run move on | ui | `console/chat-home.md` |
-| uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there | ui | `console/human-tasks-queue.md` |
+| uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there; each task says its step in words, the approvals it needs and what the reader may do, and search runs on the server | api, ui | `console/human-tasks-queue.md` |
 | uc-477 | console | An email-started run's page tells the email, the read beside the document and a row per run it started, named, with its case and Human Task; an unmatched debtor gets a No customer matched case and task | ui | `console/follow-an-email-run.md` |
 | uc-500 | console | A case says what is left, on whom and by when, how its work began (form, email or by hand), one timer, and one feed of what happened in the run page's sentences | ui | `console/case-story.md` |
 | uc-508 | console | Activity, a Human Task's write preview, the case list's first response and the run page read a step in the API's words: no tool, node or workflow id, the outcome in words | ui | `console/steps-in-sentences.md` |
@@ -208,7 +208,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-532 | models-service | An account admin saves a model provider key on Settings and a model call signs in to the provider with it; no other person sees or sets one | ui | `models-service/an-account-admin-saves-a-model.md` |
 | uc-552 | console | A person works from one Chat, with Overview, their chats and the pages of one area in a folding sidebar, and an ended session keeps their draft | api, ui | `console/chat-first.md` |
 | uc-560 | console | Screens open from saved data, and every request logs its time and returns Server-Timing, with one request id across services | api, ui | `console/screen-speed.md` |
-| uc-558 | tools-service | Connect your own Salesforce account | api, ui | `(no doc)` |
+| uc-558 | tools-service | Connect your own Salesforce account | api, ui | `tools-service/per-person-sign-in.md` |
 | uc-561 | agents-service | Memory follows a person across a team's agents and they take it back | api | `agents-service/memory-follows-a-person-across-a.md` |
 | uc-562 | console | Every list, record and settings page reads well on a phone and on a desktop: no preselected decision, phone lists show the name, search boxes and descriptions read in full, tab strips scroll with a cue, a way back on record pages | ui | `console/phone-and-desktop.md` |
 | uc-563 | platform-service | A developer installs the sample team with one command, and a second run makes nothing | cli | `platform-service/a-developer-installs-the-sample-team.md` |
@@ -253,14 +253,14 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | `tools-service/app-page-one-state.md` |
 | uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | `kb-service/a-website-source-keeps-a-knowledge.md` |
 | uc-676 | kb-service | Push knowledge from another system | api, ui | `kb-service/typed-text-and-pushed-items.md` |
-| uc-677 | kb-service | Turn on rerank and query rewrite | api, ui | `(no doc)` |
-| uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, ui | `(no doc)` |
+| uc-677 | kb-service | Turn on rerank and query rewrite | api, ui | `knowledge/rerank-and-rewrite.md` |
+| uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, ui | `knowledge/sharepoint-and-confluence.md` |
 | uc-691 | tools-service | A second live org signs in at its own address and a call naming it reaches it | api | `tools-service/a-second-org-signs-in-at-its-own-address.md` |
 | uc-692 | tools-service | A second account of an app that is not Salesforce signs in at its own server | api | `tools-service/a-second-server-signs-in-at-its-own-address.md` |
 | uc-693 | tools-service | Every account row says what it points at, also for an app that declares nothing and a custom app | api | `tools-service/every-account-says-what-it-points-at.md` |
 | uc-694 | tools-service | A call naming another person's own account or another team's account is refused | api | `tools-service/a-call-never-uses-someone-elses-account.md` |
 | uc-695 | agents-service | A workflow step that names an account runs in that account | api | `agents-service/a-step-runs-in-the-account-it-names.md` |
-| uc-696 | agents-service | An agent runs in the account it names, and a step it starts runs in the step's | api | `(no doc)` |
+| uc-696 | agents-service | An agent runs in the account it names, and a step it starts runs in the step's | api | `agents-service/an-agent-runs-in-the-account-it-names.md` |
 | uc-697 | agents-service | A chat uses the account picked for it, and a new chat starts on the default | ui | `agents-service/a-chat-uses-the-account-picked-for-it.md` |
 | uc-698 | tools-service | A call naming an account that no longer exists is refused, never sent to the default | api | `tools-service/a-deleted-account-name-is-refused.md` |
 | uc-699 | tools-service | Two accounts of one app in one team never share a name | api | `tools-service/two-accounts-never-share-a-name.md` |
@@ -280,17 +280,17 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-730 | console | A team admin decides whether agents ask before changing an app with one switch on Approvals, who answers once it is on, and a test-account checkbox under Advanced | ui | `console/an-admin-decides-approvals-with-one-switch.md` |
 | uc-731 | agents-service | A team that makes a second guardrail of the same name is refused with name_taken, and the first keeps the plain slug | api | `agents-service/guardrail-names-per-team.md` |
 | uc-733 | platform-service | A person connects an assistant to a team's MCP address with their company sign-in; a console token, another address and a person who left the team are refused | api, ui | `platform-service/mcp-company-sign-in.md` |
-| uc-740 | agents-service | Start a skill from a template | none | `(no doc)` |
-| uc-741 | agents-service | List and install templates from an assistant | none | `(no doc)` |
-| uc-742 | agents-service | A team's skill is an assistant's prompt | none | `(no doc)` |
-| uc-743 | agents-service | Prepare a client meeting from the slash menu | api, ui | `(no doc)` |
-| uc-744 | agents-service | Update an opportunity from the same skill | api, ui | `(no doc)` |
-| uc-745 | agents-service | Skills stay out of reach without the right | api | `(no doc)` |
-| uc-746 | agents-service | Only published skills are offered | api | `(no doc)` |
-| uc-747 | agents-service | A required input must be filled | api | `(no doc)` |
-| uc-748 | agents-service | A pick over the reply's budget is refused | api | `(no doc)` |
-| uc-749 | agents-service | A part needing a tool the agent lacks is locked | api | `(no doc)` |
-| uc-750 | agents-service | An admin limits what the menu offers | api | `(no doc)` |
+| uc-740 | agents-service | Start a skill from a template | none | `agents-service/start-from-a-template-sdk.md` |
+| uc-741 | agents-service | List and install templates from an assistant | none | `agents-service/templates-over-mcp.md` |
+| uc-742 | agents-service | A team's skill is an assistant's prompt | none | `agents-service/skills-as-mcp-prompts.md` |
+| uc-743 | agents-service | Prepare a client meeting from the slash menu | api, ui | `agents-service/prepare-a-meeting-from-the-slash-menu.md` |
+| uc-744 | agents-service | Update an opportunity from the same skill | api, ui | `agents-service/update-an-opportunity-from-the-same-skill.md` |
+| uc-745 | agents-service | Skills stay out of reach without the right | api | `agents-service/no-skills-view-no-menu.md` |
+| uc-746 | agents-service | Only published skills are offered | api | `agents-service/only-published-skills-in-the-menu.md` |
+| uc-747 | agents-service | A required input must be filled | api | `agents-service/a-missing-input-stops-the-send.md` |
+| uc-748 | agents-service | A pick over the reply's budget is refused | api | `agents-service/a-reply-over-the-skill-budget-is-refused.md` |
+| uc-749 | agents-service | A part needing a tool the agent lacks is locked | api | `agents-service/a-skill-needing-a-tool-the-agent-lacks.md` |
+| uc-750 | agents-service | An admin limits what the menu offers | api | `agents-service/an-admin-limits-the-menu.md` |
 | uc-723 | console | The console lists every area as an open sidebar section, offered only by what the person may open: admin, builder, reviewer, viewer, a chat-only person and a person in two teams; with the area_tabs flag on, the area tabs come back | ui | `console/console-areas.md` |
 | uc-722 | console | The areas rest on server facts: the seeded people hold the cells the areas are built from, and the tool-call list shows one call by its id | api | `console/console-areas-server-facts.md` |
 | uc-workflows-1 | agents-service | A Schedule trigger starts one run when its tick is due and once per key, and a saved schedule starts one run at each slot from the worker's clock | api, sdk, cli, ui | `(no doc)` |
@@ -325,3 +325,35 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | `models-service/a-provider-type-added-as-a.md` |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | `models-service/an-admin-connects-anthropic-and-an.md` |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | `(no doc)` |
+| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, sdk, cli, ui | `(no doc)` |
+| uc-agents-3 | agents-service | An agent answers only from the knowledge bases it was given, never from the team's other bases | api | `(no doc)` |
+| uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | `agents-service/a-workflow-stops-on-a-value.md` |
+| uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | `agents-service/a-builder-adds-steps-that-join.md` |
+| uc-952 | models-service | Every account chats on the install's shared default model | api, sdk, ui | `models-service/every-account-chats-on-the-install.md` |
+| uc-953 | models-service | Only the install's holder changes the shared default model | api | `models-service/only-the-install-s-holder-changes.md` |
+| uc-955 | models-service | A key at its spending cap refuses the call that could pass it | api | `models-service/a-key-at-its-spending-cap.md` |
+| uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | `tools-service/turning-an-app-on-again-with.md` |
+| uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | `kb-service/open-a-document-beside-the-text.md` |
+| uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | `kb-service/open-a-deck-or-word-file-as-pages.md` |
+| uc-958 | platform-service | A signed-in role reads its own profile | api | `platform-service/a-signed-in-role-reads-its.md` |
+| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk, ui | `agents-service/a-test-chat-streams-typed-events.md` |
+| uc-960 | tools-service | Upload a Python function as a code tool | sdk, ui | `tools-service/a-developer-uploads-a-python-function.md` |
+| uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | `agents-service/a-chat-answer-from-a-code.md` |
+| uc-962 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli, ui | `agents-service/a-builder-describes-an-agent-and.md` |
+| uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | `agents-service/a-builder-brings-an-agent-in.md` |
+| uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | `agents-service/a-workflow-step-waits-for-its.md` |
+| uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
+| uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | `workflows/an-agent-step-holds-a-write-for-approval.md` |
+| uc-980 | tools-service | A builder finds a tool by describing its job | api | `(no doc)` |
+| uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | `(no doc)` |
+| uc-982 | tools-service | Each app shows the state its test call proves | api | `(no doc)` |
+| uc-983 | tools-service | An app on an address not yet allowed sends Security a request | api | `(no doc)` |
+| uc-967 | platform-service | One caller cannot spend everyone's limits | none | `platform-service/one-caller-cannot-spend-everyone-s.md` |
+| uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | `kb-service/a-knowledge-base-writes-a-cited.md` |
+| uc-986 | kb-service | Delete one document from a knowledge base | api | `kb-service/delete-one-document-from-a-knowledge.md` |
+| uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | `platform-service/a-person-of-another-team-cannot.md` |
+| uc-990 | kb-service | Delete a knowledge base and free its documents | api | `kb-service/delete-a-knowledge-base-and-free.md` |
+| uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | none | `workflows/sort-a-support-email-and-draft-the-reply.md` |
+| uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | none | `workflows/read-an-invoice-file-into-fields.md` |
+| uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |
+| uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | `(no doc)` |

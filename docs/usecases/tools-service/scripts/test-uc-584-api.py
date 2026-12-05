@@ -21,7 +21,7 @@ from uuid import uuid4
 import httpx
 from fake_multi_auth import CLIENTS, SECRETS, SITE, digest, multi_auth
 from fake_salesforce import salesforce
-from usecase_harness import PLUGINS_REPO
+from usecase_harness import in_team, PLUGINS_REPO
 from usecase_harness import (
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
@@ -60,7 +60,7 @@ def call(gw: httpx.Client, tool: str, args: dict[str, Any] | None = None) -> htt
     """A call as agents-service makes it for a run in team_ops with nobody behind it."""
     headers = service_headers("tools", tenant=TENANT["id"], service="agents", team="team_ops")
     body = {"tool": tool, "input": args or {}, "key": uuid4().hex, "runContext": {"environment": "live"}}
-    return kept(gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": "team_ops"}))
+    return kept(gw.post("/v1/calls", json=body, headers=headers | in_team("team_ops")))
 
 
 def output(r: httpx.Response) -> dict[str, Any]:

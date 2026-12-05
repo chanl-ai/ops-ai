@@ -26,6 +26,8 @@ import httpx
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 from usecase_harness import (
+    in_team,
+    dev_user,
     AGENTS_DIR,
     AGENTS_PORT,
     DB,
@@ -45,8 +47,8 @@ from usecase_harness import (
 DOCS = ROOT / "services" / "documents-service"
 RULES = DOCS / "tests" / "fixtures" / "fake-model"
 INVOICES = DOCS / "tests" / "fixtures" / "invoice"
-OPS = {"X-Team-Id": "team_ops"}
-MAYA = {**OPS, "X-Dev-User": "m.okafor@harborpine.example"}
+OPS = in_team("team_ops")
+MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
 SETTLED = {"succeeded", "failed", "cancelled"}
 
 

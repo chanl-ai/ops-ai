@@ -18,7 +18,7 @@ from typing import Literal, NamedTuple, get_args
 
 from pydantic import Field
 
-from .chat import WireModel
+from .wire import WireModel
 
 # A detail is one plain value (`clock`, `end`, `reported`), so the record stays the same JSON in every language.
 Detail = str | int | float | bool | None
@@ -73,6 +73,13 @@ CODES: dict[str, Code] = {
     "key_not_registered": Code("refused", False, "The assistant has no model key yet."),
     "invalid_key": Code("refused", False, "The assistant's model key was not accepted."),
     "tenant_budget_exhausted": Code("refused", False, "The team's budget for the assistant is spent for now."),
+    # A conversation's or run's budget in models-service: the check calls past it are capped per reply, and a caller
+    # that names a budget wrongly or not at all is a bug in the caller, never retried.
+    "check_cap_reached": Code("refused", False, "This reply used all the checks its budget allows."),
+    "budget_not_found": Code("input", False, "The assistant's budget for this was not set up."),
+    "budget_header_invalid": Code("input", False, "The assistant named its budget in a form that was not accepted."),
+    "budget_required": Code("input", False, "The assistant called its model without a budget."),
+    "replay_key_required": Code("input", False, "The assistant called its model without a replay key."),
     "images_not_cleared": Code("refused", False, "This assistant may not read images or files."),
     "provider_key_missing": Code("refused", False, "The assistant's model provider is not set up yet."),
     "provider_auth_failed": Code("refused", False, "The assistant's model provider refused its key."),
@@ -106,6 +113,8 @@ CODES: dict[str, Code] = {
     # 409s that name their clash: the base an edit started from moved, or the version is no longer a draft.
     "stale_base": Code("input", False, "This was changed since you opened it. Please reload and try again."),
     "not_a_draft": Code("input", False, "Only a draft can be changed this way."),
+    # A 422 naming each field of an agent spec that breaks a rule: the file is the caller's to fix.
+    "spec_invalid": Code("input", False, "The agent file breaks a rule. Fix the fields named and apply it again."),
     # 409s a rule decides: a review is still open, a role is set by a team rule, or Admin keeps every permission.
     "review_open": Code("refused", False, "A review of this is still open. Decide it first."),
     "role_set_by_rule": Code("refused", False, "This role is set by a team rule, so it cannot be changed here."),
@@ -135,6 +144,14 @@ class FailedStep(WireModel):
     name: str | None = None
 
 
+class ModelUsed(WireModel):
+    """The model alias a failed AI or agent step called, and the model that answered (the alias when the provider's
+    own id is not known)."""
+
+    alias: str
+    model: str
+
+
 class RunError(WireModel):
     """What failed, in one shape everywhere. `message` is for the builder; `user_message` is the only part an end user
     reads. `retry_after_seconds` is set when the caller should wait before trying again (a provider's retry-after, a
@@ -151,6 +168,7 @@ class RunError(WireModel):
     of: int | None = None
     trace_id: str | None = None
     details: dict[str, Detail] = Field(default_factory=dict)
+    model: ModelUsed | None = None
 
 
 def run_error(
@@ -164,6 +182,7 @@ def run_error(
     retry_after_seconds: float | None = None,
     trace_id: str | None = None,
     details: dict[str, Detail] | None = None,
+    model: ModelUsed | None = None,
 ) -> RunError:
     """A RunError for `code`, its kind, retryable and customer sentence from `CODES`; an unknown code becomes
     `internal_error` with the given code kept in `details.reported` for the builder."""
@@ -184,4 +203,5 @@ def run_error(
         of=of,
         trace_id=trace_id,
         details=extra,
+        model=model,
     )
