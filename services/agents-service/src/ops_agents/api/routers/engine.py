@@ -2112,7 +2112,9 @@ async def _repin_to_live(rt: Runtime, run: StoredRun) -> Repin | None:
     new = parse(live.definition)
     failure = run.failure or {}
     step = cast(Json | None, failure.get("step")) or {}
-    if step.get("id") and new.node(str(step["id"])) is None:
+    # A stuck run records no failed step; the node it waits at is the one it would go on from.
+    at = step.get("id") or (run.waiting or {}).get("node")
+    if at and new.node(str(at)) is None:
         raise Conflict(
             f"Version {live.version} no longer has the step that failed, so the item cannot run on from it.",
             code="step_not_in_version",
