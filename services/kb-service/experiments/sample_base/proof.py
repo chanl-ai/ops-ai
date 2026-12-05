@@ -28,6 +28,7 @@ import mimetypes
 import statistics
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -218,6 +219,12 @@ def _embedder(ops: Any, kb_id: str) -> dict[str, str]:
     return {"role": "embedding", "alias": "kb-service", "modelId": model or "none", "baseUrl": ""}
 
 
+def _drop(signed_in: Callable[[], OpsAI], kb_id: str) -> None:
+    """Removes the base a run made, so repeated runs leave nothing behind."""
+    with signed_in() as ops:
+        ops.raw.kb.knowledge_bases_remove(kb_id)
+
+
 def _wait_indexed(ops: Any, kb_id: str, expected: int) -> dict[str, str]:
     """Each indexed document's id to its file name, once every document has left processing."""
     deadline = time.monotonic() + WAIT_S
@@ -322,6 +329,7 @@ def main(argv: list[str]) -> int:
         models.append(_embedder(ops, kb["id"]))
         if why := refusal(models):
             print(why)
+            ops.raw.kb.knowledge_bases_remove(kb["id"])
             return 2
         print(f"base {kb['id']}: {len(files)} documents; " + "; ".join(f"{m['role']} {m['modelId']}" for m in models))
 
@@ -331,9 +339,12 @@ def main(argv: list[str]) -> int:
         return OpsAI(base_url=urls["platform"], services=urls, access_token=who["token"], team=who["team"])
 
     runs: list[list[Row]] = []
-    for _ in range(2):
-        with signed_in() as asking:
-            runs.append(_ask_all(asking, kb["id"], asked, names))
+    try:
+        for _ in range(2):
+            with signed_in() as asking:
+                runs.append(_ask_all(asking, kb["id"], asked, names))
+    finally:
+        _drop(signed_in, kb["id"])
     first, second = runs
     _report("run 1", asked, first)
     _report("run 2", asked, second)
