@@ -232,16 +232,41 @@ cmd_of() {
 known() { [[ " ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]} " == *" ${1:-} "* ]] || { echo "unknown service '${1:-}'; one of: ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]}" >&2; exit 2; }; }
 pidfile() { echo "$RUN_DIR/$1.pid"; }
 # Running, and the process this script started: a pid file outlives its process when that dies without `stop` (a
-# crash, a killed session), and the system reuses the pid. A process that started after the file was written is
-# someone else's, so it is never taken for the service and never signalled (stop kills the pid's whole group).
+# crash, a killed session), and the system reuses the pid. The pid counts only while it runs the service's command
+# from this checkout, so someone else's process is never taken for the service and never signalled (stop kills the
+# pid's whole group). No clock is read: a suspended cloud box leaves the time it slept out of a process's elapsed time.
 alive() {
-  local file pid age
+  local file pid cmd cwd needle
   file=$(pidfile "$1")
   [[ -f "$file" ]] || return 1
   pid=$(cat "$file")
   kill -0 "$pid" 2>/dev/null || return 1
-  age=$(age_of "$pid") || return 1
-  (($(date +%s) - age <= $(mtime_of "$file") + 5))
+  cmd=$(ps -p "$pid" -o command= 2>/dev/null) || return 1
+  cwd=$(pid_cwd "$pid") || return 1
+  [[ "$cwd" == "$PWD" || "$cwd" == "$PWD"/* ]] || return 1
+  # The name ends at a space or the line's end: agents' `-m ops_agents.api` is a prefix of the worker's module.
+  while read -r needle; do [[ "$cmd " == *"$needle "* ]] && return 0; done < <(cmd_needle "$1")
+  return 1
+}
+# What names a service in its pid's command line: its Python module, else the words its start command gives it.
+cmd_needle() {
+  local mod
+  mod=$(module_of "$1")
+  if [[ -n "$mod" ]]; then echo "$mod"; return; fi
+  case "$1" in
+    fakeai) echo "-m fake_openai" ;;
+    apidocs) echo scripts/api_docs.py ;;
+    console) printf '%s\n' @ops-ai/console scripts/console-prod.sh ;;
+    embed) echo @ops-ai/embed ;;
+  esac
+}
+# A pid's working folder: Linux /proc, else lsof (macOS). `uv run --directory` runs from a folder under the checkout.
+pid_cwd() {
+  local out
+  if [[ -e "/proc/$1/cwd" ]]; then readlink "/proc/$1/cwd"; return; fi
+  out=$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null) || return 1
+  out=${out#*$'\n'n}
+  echo "${out%%$'\n'*}"
 }
 mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 # The auth mode a running service was started with. A file missing from before modes were recorded means dev.
