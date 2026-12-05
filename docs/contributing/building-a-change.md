@@ -22,7 +22,7 @@ or a guide links here and does not copy them. Code and architecture rules are in
 | Write the failing test first and keep its red output | Hand over or push with a red or unrun test |
 | Run the touched tests and the affected use cases before review | Rerun CI hoping for green; read the first error line instead |
 | Fix the same problem everywhere it occurs | Change files the task does not name |
-| Keep one job per pull request; put unfinished work behind an off switch | Open a pull request over 400 changed lines |
+| Keep one job per pull request; put unfinished work behind an off switch | Bundle several jobs in one pull request |
 | Say in one line what other lanes must know when you hand back | Weaken, skip or delete a test to make it pass, or add a check that cannot fail |
 | Ask a stronger model on a merge conflict | Use the cloud box to debug |
 
@@ -30,11 +30,12 @@ or a guide links here and does not copy them. Code and architecture rules are in
 
 | Limit | Value |
 |---|---|
-| Changed lines | 400 |
 | CI runs | 3 |
 | Review rounds | 2 |
 
-When a limit is reached, stop and hand the work back with the output line that shows where it stands.
+When one of these limits is reached, stop and hand the work back with the output line that shows where it stands.
+
+A pull request's size depends on the work. At 400 changed lines, split the pull request if the work allows; if it is one piece, say in the body why. This is a prompt to split, not a limit, and it is not a stop.
 
 A rule is deleted from this page when a check enforces it. Code and architecture rules are in
 [engineering standards](../architecture/engineering-standards.md).
