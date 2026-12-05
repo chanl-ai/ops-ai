@@ -18,7 +18,8 @@ when a note or an approver has to be named).
 A branch with an open pull request created before GATE_FROM is exempt (OPS_GH names another gh program, tests).
 A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
 origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the gate.
-Housekeeping, a diff inside .github/, scripts/, make/, Makefile, docs/ and .githooks/ only, needs no card either.
+Housekeeping, a diff inside .github/, scripts/, make/, Makefile and docs/ only, needs no card either, except the gate's
+own files, hooks, workflows, owner list, agent guides and use-case pages (LOCKED).
 With a card, a diff under SMALL_LINES changed lines that touches no console route or page, OpenAPI document, migration
 or access package skips the plan and design-review checks; a diff over MAX_LINES is refused unless a card note starts
 `size-ok:`. Lines exclude generated files and test fixtures.
@@ -194,10 +195,21 @@ def docs_only(files: list[str]) -> bool:
     return all(DOC_FILE.match(f) and not GUARDED.search(f) for f in files)
 
 
-HOUSEKEEPING = re.compile(r"^(\.github/|scripts/|make/|Makefile$|docs/|\.githooks/)")
-# Not counted: lockfiles and OpenAPI documents (leak_scan.py SKIP), the SDKs' `_generated` layer (`make openapi`), test
-# fixtures and changelog entries.
-UNCOUNTED = re.compile(r"(^|/)(pnpm-lock\.yaml|uv\.lock|openapi\.json)$|(^|/)_?generated/|(^|/)fixtures/|^changelog/")
+HOUSEKEEPING = re.compile(r"^(\.github/|scripts/|make/|Makefile$|docs/)")
+# Rule files and guides keep the full gate inside the housekeeping folders: the gate, the hooks, the workflows, the
+# owner list, agent guides and use-case pages.
+LOCKED = re.compile(
+    r"^\.githooks/|^\.github/(workflows|rulesets|prompts)/|^\.github/CODEOWNERS$"
+    r"|^scripts/(ci_ok|push_gate|box_gate|local_verify)\.py$|^[.]claude/(agents|skills)/|(^|/)(CLAUDE|AGENTS)\.md$"
+    r"|^docs/usecases/"
+)
+# Not counted: lockfiles, the committed OpenAPI documents and the SDKs' generated layer (`make openapi`), test fixtures
+# and changelog entries, each at the place the repository keeps them.
+UNCOUNTED = re.compile(
+    r"(^|/)(pnpm-lock\.yaml|uv\.lock)$|^services/[^/]+/openapi\.json$"
+    r"|^sdk/python/src/ops_ai/_generated/|^sdk/typescript/src/generated/"
+    r"|(^|/)tests/fixtures/|^examples/.+/fixtures/|^changelog/"
+)
 # Paths where a small change still needs a plan: a console route or page, an OpenAPI document, a migration, access.
 SENSITIVE = re.compile(
     r"^apps/console/src/app/.*(page|route|layout)\.tsx?$|(^|/)openapi\.json$|(^|/)migrations/|^packages/ops_access/"
@@ -208,7 +220,7 @@ EXIT_TOO_BIG = "push_gate: {n} changed lines; the limit is {m}. Split it, or add
 
 
 def housekeeping_only(files: list[str]) -> bool:
-    return bool(files) and all(HOUSEKEEPING.match(f) for f in files)
+    return bool(files) and all(HOUSEKEEPING.match(f) and not LOCKED.search(f) for f in files)
 
 
 def changed_lines(head: str) -> int | None:
@@ -233,9 +245,12 @@ def changed_lines(head: str) -> int | None:
     return total
 
 
-def size_ok(story: dict[str, Any]) -> bool:
+def size_ok(story: dict[str, Any], pushers: set[str]) -> bool:
+    """A `size-ok:` note from anyone but the pusher's own agent: the builder cannot lift its own cap."""
     return any(
-        e.get("action") in ("comment", "note") and re.match(r"\s*size-ok:", e.get("note") or "")
+        e.get("action") in ("comment", "note")
+        and e.get("actor") not in pushers
+        and re.match(r"\s*size-ok:", e.get("note") or "")
         for e in story.get("events") or []
     )
 
@@ -294,19 +309,25 @@ def gate(remote_branch: str, local_branch: str = "", head: str = "") -> tuple[in
     if not card:
         log_decision(remote_branch, "", "no-card")
         return 1, EXIT_NO_CARD.format(b=remote_branch)
-    lines = changed_lines(head) if head and files is not None else None
-    small = lines is not None and lines < SMALL_LINES and not any(SENSITIVE.search(f) for f in files or [])
-    if small:
-        log_decision(remote_branch, card, "small-fix")
-        return 0, ""
+    # The card must exist and be readable even for a small fix: only the plan and review checks are skipped.
     try:
         story = cl_story(card)
     except RuntimeError as e:
         log_decision(remote_branch, card, "cl-down")
-        return 1, f"push_gate: refused, {e}; check that cl is running, then push again"
-    if lines is not None and lines > MAX_LINES and not size_ok(story):
-        log_decision(remote_branch, card, "too-big")
-        return 1, EXIT_TOO_BIG.format(n=lines, m=MAX_LINES)
+        return 1, f"push_gate: refused, {e}; check that cl is running and card {card} exists, then push again"
+    lines = changed_lines(head) if head and files is not None else None
+    if lines is not None and lines < SMALL_LINES and not any(SENSITIVE.search(f) for f in files or []):
+        log_decision(remote_branch, card, "small-fix")
+        return 0, ""
+    if lines is not None and lines > MAX_LINES:
+        pushers = (
+            pusher_ids(Names())
+            if any(e.get("action") in ("comment", "note") for e in story.get("events") or [])
+            else set()
+        )
+        if not size_ok(story, pushers):
+            log_decision(remote_branch, card, "too-big")
+            return 1, EXIT_TOO_BIG.format(n=lines, m=MAX_LINES)
     found = problems(story)
     if found:
         log_decision(remote_branch, card, "refused")
