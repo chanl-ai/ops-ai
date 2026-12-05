@@ -1,0 +1,78 @@
+"""Who may read a base, by failure mode: a person refused search on a base (no knowledge.view, as a chat user) still
+reading it another way: a document's text, its pieces, the document a citation opens, the Playground's query, the FAQ
+drafts that quote it, or the lists and details that name its documents, files, sources, runs and owners. Each route
+answers as search does: 403 `role_required`. The control is a viewer of the same team, whom none of them refuses."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_identity.fastapi import DEV_TEAM
+
+from .test_bases_and_sources import data
+from .test_ownership import _signed_in  # pyright: ignore[reportPrivateUsage]
+
+TEAM = DEV_TEAM
+PAGE = {"title": "Travel policy", "text": "## Lodging\n\nThe nightly lodging cap is 180 dollars."}
+
+ROUTES: dict[str, tuple[str, str]] = {
+    "text": ("GET", "/v1/items/{item}/text"),
+    "pieces": ("GET", "/v1/items/{item}/chunks"),
+    "citation": ("GET", "/v1/items/{item}"),
+    "query": ("POST", "/v1/knowledge-bases/{kb}/query"),
+    "drafts": ("GET", "/v1/knowledge-changes?view=all&kbId={kb}"),
+    "draft": ("GET", "/v1/knowledge-changes/{change}"),
+    "bases": ("GET", "/v1/knowledge-bases"),
+    "base options": ("GET", "/v1/knowledge-bases/options"),
+    "base": ("GET", "/v1/knowledge-bases/{kb}"),
+    "documents": ("GET", "/v1/knowledge-bases/{kb}/documents"),
+    "sources": ("GET", "/v1/sources"),
+    "plugin sources": ("GET", "/v1/sources/from-plugin?plugin=sharepoint"),
+    "source": ("GET", "/v1/sources/{source}"),
+    "removed addresses": ("GET", "/v1/sources/{source}/tombstones"),
+    "ai estimate": ("GET", "/v1/sources/{source}/ai-estimate"),
+    "runs": ("GET", "/v1/sources/{source}/runs"),
+    "source documents": ("GET", "/v1/sources/{source}/items"),
+    "run": ("GET", "/v1/sync-runs/{run}"),
+    "source kinds": ("GET", "/v1/knowledge/source-kinds"),
+    "lookups": ("GET", "/v1/knowledge/lookups"),
+}
+
+
+async def _base_with_a_page(client: httpx.AsyncClient) -> dict[str, str]:
+    """A base of the dev team with one indexed page, made by the dev user, and the ids its routes take."""
+    kb = data(
+        await client.post("/v1/knowledge-bases", json={"name": "Travel", "owner": "james@harborpine.example"}), 201
+    )
+    page = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=PAGE), 201)
+    assert page["status"] == "indexed", page
+    source = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["sources"][0]["sourceId"]
+    run = data(await client.post(f"/v1/sources/{source}/sync", json={}))["id"]
+    # No draft is needed to show the refusal: the check runs before the draft is looked up.
+    return {"kb": kb["id"], "item": page["id"], "source": source, "run": run, "change": "kch_missing"}
+
+
+async def _call(c: httpx.AsyncClient, route: str, ids: dict[str, str]) -> httpx.Response:
+    method, path = ROUTES[route]
+    url = path.format(**ids)
+    if method == "POST":
+        return await c.post(url, json={"question": "lodging cap"})
+    return await c.get(url)
+
+
+@pytest.mark.parametrize("route", list(ROUTES))
+async def test_a_person_refused_search_cannot_read_the_base_another_way(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient, route: str
+) -> None:
+    ids = await _base_with_a_page(client)
+    async with _signed_in(engine, tenant, "lena@harborpine.example", TEAM, {TEAM: "chat_user"}) as lena:
+        searched = await lena.post("/v1/knowledge-bases/search", json={"kbIds": [ids["kb"]], "question": "lodging cap"})
+        assert searched.status_code == 403 and searched.json()["error"]["code"] == "role_required", searched.text
+        r = await _call(lena, route, ids)
+        assert r.status_code == 403 and r.json()["error"]["code"] == "role_required", (route, r.status_code, r.text)
+    # The control: a viewer of the team reads the same route (the made-up draft id is not found, not refused).
+    async with _signed_in(engine, tenant, "ravi@harborpine.example", TEAM, {TEAM: "viewer"}) as ravi:
+        ok = await _call(ravi, route, ids)
+        assert ok.status_code == (404 if route == "draft" else 200), (route, ok.text)

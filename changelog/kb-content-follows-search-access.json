@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-04",
+  "title": "Knowledge bases follow search access",
+  "description": "A person who may not search knowledge, such as a chat user, can no longer list its bases, sources, documents or runs, or read them.",
+  "tag": "fix"
+}

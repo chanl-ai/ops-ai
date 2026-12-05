@@ -21,7 +21,7 @@ export function useOpenDocument() {
 /** `page` and `piece`: open on the cited piece, or the passages of the cited page, as a citation names them. */
 export function DocumentPanel({ itemId, page, piece, onClose, navigation, onOpenItem }: { itemId: string | null; page?: number; piece?: CitedPiece; onClose: () => void; navigation?: DetailSheetNavigation; onOpenItem?: (id: string) => void }) {
   const item = useItem(itemId);
-  const lookups = useKnowledgeLookups();
+  const lookups = useKnowledgeLookups(itemId !== null);
   const verify = useVerifyItem();
   const owner = useSetItemOwner();
   const remove = useDeleteItem();
