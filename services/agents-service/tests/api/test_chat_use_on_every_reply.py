@@ -43,3 +43,19 @@ async def test_a_person_without_chat_run_cannot_start_a_reply_in_their_own_conve
     assert len(models.reply_calls()) == paid, "a refused reply ran the model"
     shown = await _messages(client, thread, VIEWER_WITHOUT_CHAT_RUN)
     assert shown[-1]["id"] == reply, "a refused reply changed the conversation"
+
+
+async def test_a_person_without_chat_run_cannot_stop_a_reply_in_their_own_conversation(
+    signed_in: Stack,  # noqa: F811
+) -> None:
+    # The reply check runs before the run's state is read, so an ended run answers 403 here and 409 run_finished
+    # only for a person who may stop it.
+    client, _, _ = signed_in
+    thread = await _ask(client, VIEWER)
+    runs = await client.get(f"/v1/threads/{thread}/runs", headers=VIEWER_WITHOUT_CHAT_RUN)
+    assert runs.status_code == 200, runs.text
+    run_id = runs.json()["data"][-1]["runId"]
+    refused = await client.post(f"/v1/threads/{thread}/runs/{run_id}/cancel", headers=VIEWER_WITHOUT_CHAT_RUN)
+    assert refused.status_code == 403, refused.text
+    allowed = await client.post(f"/v1/threads/{thread}/runs/{run_id}/cancel", headers=VIEWER)
+    assert allowed.status_code == 409 and allowed.json()["error"]["code"] == "run_finished", allowed.text

@@ -68,27 +68,30 @@ with people_stack() as (api, agents):
     check("the viewer chats with the team's default agent (200)", sent.status_code == 200, sent.text[:200])
     wanjiru = bearer(signed_in(api, WANJIRU))
     role = data(api.get("/v1/roles/viewer", headers=wanjiru))
-    cells = [c for c in role.get("permissions", []) if (c["area"], c["action"]) != ("chat", "run")]
-    r = api.put("/v1/roles/viewer/permissions", json={"permissions": cells}, headers=wanjiru)
-    check("Wanjiru, the workspace admin, takes chat run off the viewer role (200)", r.status_code == 200, r.text[:200])
-    h = bearer(signed_in(api, email, INVITED_PASSWORD), "team_ops")
-    stream = {**h, "Accept": "text/event-stream"}
-    read = agents.get(f"/v1/chat/threads/{thread}", headers=h)
-    shown = data(read).get("messages", []) if read.status_code == 200 else []
-    check("the viewer still reads their conversation (200)", read.status_code == 200 and len(shown) >= 2, read.text[:200])
-    reply = str(shown[-1]["id"]) if shown else "m_missing"
-    asks = {
-        "send": (f"/v1/chat/threads/{thread}/messages", {"content": "And again?"}),
-        "regenerate": (f"/v1/chat/threads/{thread}/messages", {"content": "", "regenerate": reply}),
-        "retry": (f"/v1/threads/{thread}/messages/{reply}/retry", {}),
-    }
-    for name, (path, body) in asks.items():
-        r = agents.post(path, json=body, headers=stream, timeout=120)
-        check(f"the viewer without chat run cannot {name} a reply (403)", r.status_code == 403, r.text[:200])
-    after = agents.get(f"/v1/chat/threads/{thread}", headers=h)
-    kept = data(after).get("messages", []) if after.status_code == 200 else None
-    check("no refused reply changed the conversation", kept is not None and len(kept) == len(shown), after.text[:200])
-    r = api.put("/v1/roles/viewer/permissions", json={"permissions": role.get("permissions", [])}, headers=wanjiru)
-    check("Wanjiru puts chat run back on the viewer role (200)", r.status_code == 200, r.text[:200])
+    # Chat run goes back on the role whatever happens between, so a failed step leaves no later run without it.
+    try:
+        cells = [c for c in role.get("permissions", []) if (c["area"], c["action"]) != ("chat", "run")]
+        r = api.put("/v1/roles/viewer/permissions", json={"permissions": cells}, headers=wanjiru)
+        check("Wanjiru, the workspace admin, takes chat run off the viewer role (200)", r.status_code == 200, r.text[:200])
+        h = bearer(signed_in(api, email, INVITED_PASSWORD), "team_ops")
+        stream = {**h, "Accept": "text/event-stream"}
+        read = agents.get(f"/v1/chat/threads/{thread}", headers=h)
+        shown = data(read).get("messages", []) if read.status_code == 200 else []
+        check("the viewer still reads their conversation (200)", read.status_code == 200 and len(shown) >= 2, read.text[:200])
+        reply = str(shown[-1]["id"]) if shown else "m_missing"
+        asks = {
+            "send": (f"/v1/chat/threads/{thread}/messages", {"content": "And again?"}),
+            "regenerate": (f"/v1/chat/threads/{thread}/messages", {"content": "", "regenerate": reply}),
+            "retry": (f"/v1/threads/{thread}/messages/{reply}/retry", {}),
+        }
+        for name, (path, body) in asks.items():
+            r = agents.post(path, json=body, headers=stream, timeout=120)
+            check(f"the viewer without chat run cannot {name} a reply (403)", r.status_code == 403, r.text[:200])
+        after = agents.get(f"/v1/chat/threads/{thread}", headers=h)
+        kept = data(after).get("messages", []) if after.status_code == 200 else None
+        check("no refused reply changed the conversation", kept is not None and len(kept) == len(shown), after.text[:200])
+    finally:
+        r = api.put("/v1/roles/viewer/permissions", json={"permissions": role.get("permissions", [])}, headers=wanjiru)
+        check("Wanjiru puts chat run back on the viewer role (200)", r.status_code == 200, r.text[:200])
 
 finish()

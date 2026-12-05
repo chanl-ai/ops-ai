@@ -12,12 +12,15 @@ async function channelControls(page, consoleUrl) {
   await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
   const connect = await page.getByTestId('connect-channel').count();
   const cards = await page.locator('[data-testid^="gallery-action-"]', { hasText: /^(Connect|Manage)$/ }).count();
+  // Embed is drawn from the person's permissions (GET /v1/me). The console keeps that read in a saved cache, so the
+  // cache is dropped first: the chat page then has to read it again, and the count waits for that answer.
+  await page.evaluate(() => new Promise((done) => { const q = indexedDB.deleteDatabase('ops-console'); q.onsuccess = q.onerror = q.onblocked = () => done(null); }));
+  const me = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/v1/me'), { timeout: 90_000 });
   await page.goto(`${consoleUrl}/channels/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  const answered = await me;
+  if (answered.status() !== 200) throw new Error(`the chat page's permission read answered ${answered.status()}`);
   await page.getByRole('heading', { name: 'Chat embed' }).first().waitFor({ timeout: 90_000 });
-  await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
-  // Embed shows once the page's permission read answers, which can land after the network goes quiet; a person who
-  // may not embed waits the full 15 seconds and still counts none.
-  await page.getByTestId('widget-embed-open').waitFor({ timeout: 15_000 }).catch(() => {});
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   return { connect, cards, embed: await page.getByTestId('widget-embed-open').count() };
 }
 
