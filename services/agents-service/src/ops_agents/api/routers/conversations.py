@@ -8,6 +8,7 @@ from typing import Annotated, TypeAlias
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse, Response
+from sse_starlette import EventSourceResponse
 
 from ops_contracts.chat import (
     BulkDeleteInput,
@@ -31,7 +32,7 @@ from ..chat_threads import CHAT_GRAPH
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..runs import graph_store
-from ..schemas import ThreadView
+from ..schemas import SSE_RESPONSE, ThreadView
 from . import chat, chat_connectors, chat_settings
 from .graphs import thread_for, thread_view
 
@@ -78,6 +79,12 @@ class FeedbackIn(In, FeedbackInput):
 
 class OverridesIn(In, ChatOverrides):
     pass
+
+
+class RetryIn(In):
+    """A retry's own run id, so a dropped stream reattaches to it as a message's does."""
+
+    run_id: str | None = None
 
 
 # ── the chat's pickers ──
@@ -189,6 +196,23 @@ async def update_message(  # noqa: PLR0917 - FastAPI reads each parameter from t
     """Rate a reply in one's conversation (chat.edit)."""
     await chat.feedback(rt, me, thread_id, message_id, body, tx)
     return Response(status_code=204)
+
+
+@router.post(
+    "/{thread_id}/messages/{message_id}/retry",
+    name="messages_retry",
+    tags=["threads"],
+    response_model=None,
+    response_class=EventSourceResponse,
+    responses=SSE_RESPONSE,
+)
+async def retry_message(rt: Rt, me: Me, thread_id: str, message_id: str, body: RetryIn) -> EventSourceResponse:
+    """Run a failed reply again from the call that failed, streamed as a message's reply is: the checks of sending a
+    message (chat.run, the conversation's owner rule), then 409 when the reply is not the latest, did not fail on a
+    retryable error, or its run or its queue row is still open. No request transaction: the reply calls models while
+    it streams."""
+    run_id = body.run_id
+    return EventSourceResponse(await chat.chat_retry(rt, me, thread_id, message_id, run_id=run_id), sep="\n", ping=15)
 
 
 @router.get("/{thread_id}/settings", name="settings_get", tags=["threads"], response_model=Envelope[ThreadSettings])

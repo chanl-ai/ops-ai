@@ -25,11 +25,11 @@ domain that **Settings › Govern › Security › Sign-in** allows.
 
 | Step | Where | Expected |
 |---|---|---|
-| Create the team | **Govern › Access › Teams**, **Create team**. Name it and pick its **First admin**, who must already have an account in the workspace | The team appears in the list, and the first admin sees it in their team list on their next request. A second team with the same name is refused |
-| Invite people | **Govern › Access**, **Invite**. Enter one or more email addresses and choose a role, such as Viewer | Ops AI says that no email is sent and shows one link per person, once. Each link works for 7 days |
+| Create the team | **Governance › Access › Teams**, **Create team**. Name it and pick its **First admin**, who must already have an account in the workspace | The team appears in the list, and the first admin sees it in their team list on their next request. A second team with the same name is refused |
+| Invite people | **Governance › Access**, **Invite**. Enter one or more email addresses and choose a role, such as Viewer | Ops AI says that no email is sent and shows one link per person, once. Each link works for 7 days |
 | Join | Send each person their link. They open it in a private window, or a browser where nobody is signed in | The page names the team and the role, and the person joins the team with that role |
-| Change a role | On **Govern › Access**, the person's row, **Change role**, then Reviewer, for example | The members list shows the new role, and it applies from the person's next page or call |
-| Remove a person | On **Govern › Access**, the person's row, **Remove** | The person loses access to the team at once, and their API keys in it stop working. A removed person's next call is refused |
+| Change a role | On **Governance › Access**, the person's row, **Change role**, then Reviewer, for example | The members list shows the new role, and it applies from the person's next page or call |
+| Remove a person | On **Governance › Access**, the person's row, **Remove** | The person loses access to the team at once, and their API keys in it stop working. A removed person's next call is refused |
 
 From the command line, a team admin can list and invite. `opsai people list` shows the members, and
 `opsai people invite sched@clinic.example billing@clinic.example --role viewer --send` creates the invites and prints an invite token
@@ -60,7 +60,9 @@ leaver keeps their access until somebody remembers to remove it.
 - Removing a person ends their access to one team. How long a sign-in lasts and which email domains may be invited are
   set under **Settings › Govern › Security › Sign-in**. The domain rule is tested end to end, and the sign-in length is not.
 - This page doesn't cover people seeing where they are signed in, signing one device out or changing their password. It
-  also doesn't cover a team admin choosing where team alerts and webhooks go. None of these is tested end to end yet.
+  also doesn't cover a team admin choosing where team alerts and webhooks go. None of these is tested end to end
+  yet. The pages for them, **Notifications**, **Webhooks** and **My security**, show sample data for now, so they stay
+  hidden unless your operator turns on the `sample_settings` feature flag.
 - You can change a role, remove a person and accept an invite only in the console. The command line can list members
   and create invites, but neither the SDKs nor the command line can change a role, remove a person or accept an
   invite, so this page shows no code for them.

@@ -697,7 +697,8 @@ off_head() {
     [[ -n "${1:-}" && "$1" != "$svc" ]] && continue
     alive "$svc" || continue
     if ! read -r root rev <"$(stampfile "$svc")" 2>/dev/null; then echo "$svc started with no record of its commit"; continue; fi
-    if [[ "$root" != "$PWD" ]]; then echo "$svc runs from $root"; continue; fi
+    # OPS_STACK_TREE: a box runs use cases in ~/uc against the stack started from ~/ops-ai; sprite-lane.sh names that one tree.
+    if [[ "$root" != "$PWD" && "$root" != "${OPS_STACK_TREE:-}" ]]; then echo "$svc runs from $root"; continue; fi
     [[ "$rev" == "$head" ]] || echo "$svc runs ${rev:0:8}, HEAD is ${head:0:8}"
   done
 }
@@ -713,12 +714,17 @@ rev_warnings() {
 
 # Before a use case or walk runs against the stack `make up` started: one line a hand-back can quote, FRESH=1 with the
 # commit served, or FRESH=0 per service off HEAD. Warns by default, since most use cases start their own stack;
-# OPS_REQUIRE_FRESH=1 refuses. Quiet when nothing of the stack runs.
+# OPS_REQUIRE_FRESH=1 refuses; a stack started from another tree is refused always. Quiet when nothing of the stack runs.
 head_fresh() {
   local lines line any=0 svc
   lines=$(off_head)
   if [[ -n "$lines" ]]; then
     while read -r line; do echo "FRESH=0 $line; make up restarts it"; done <<<"$lines"
+    # A stack another tree started answers in this tree's name: the run would prove that tree's code. Always refused.
+    if grep -q " runs from " <<<"$lines"; then
+      echo "refused: the stack answering was started from another tree, not this one ($PWD). Start this tree's own: make up OPS_INFRA=shared OPS_PORT_OFFSET=<N> (an offset no other stack uses), then run the use cases with the same OPS_PORT_OFFSET" >&2
+      return 1
+    fi
     if [[ "${OPS_REQUIRE_FRESH:-0}" == 1 ]]; then
       echo "refused: the running stack is not this checkout at HEAD (OPS_REQUIRE_FRESH=1)" >&2
       return 1
