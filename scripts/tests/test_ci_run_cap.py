@@ -99,7 +99,19 @@ def test_a_run_counts_from_the_second_the_cap_started_and_a_failed_real_run_stil
 
 
 def run_listing(ids: range, created: str = AFTER) -> dict[str, Any]:
-    return {"workflow_runs": [{"id": i, "created_at": created, "pull_requests": [{"number": 7}]} for i in ids]}
+    return {
+        "workflow_runs": [
+            {
+                "id": i,
+                "created_at": created,
+                "status": "completed",
+                "conclusion": "success",
+                "head_sha": f"h{i}",
+                "pull_requests": [{"number": 7}],
+            }
+            for i in ids
+        ]
+    }
 
 
 def test_main_pages_until_a_short_page_and_refuses_the_fourth_with_an_error_annotation(
@@ -114,6 +126,12 @@ def test_main_pages_until_a_short_page_and_refuses_the_fourth_with_an_error_anno
         asked.append(path)
         if "/labels" in path:
             return []
+        if "/pulls/" in path:
+            return [{"filename": "services/a.py"}]
+        if "/compare/" in path:
+            return {"files": [{"filename": "services/a.py"}]}
+        if "/commits/" in path:
+            return {"parents": [{"sha": "p"}]}
         if path.endswith("/jobs?per_page=100"):
             return {"jobs": [plan_job("success")]}
         page = int(path.rsplit("page=", 1)[1])
@@ -129,3 +147,45 @@ def test_main_pages_until_a_short_page_and_refuses_the_fourth_with_an_error_anno
 def test_the_plan_job_has_a_step_named_exactly_as_the_cap_counts() -> None:
     workflow = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text())
     assert STEP in [s.get("name") for s in workflow["jobs"]["plan"]["steps"]]
+
+
+def pushed(run_id: int, head: str, changed: list[str] | None, **facts: Any) -> dict[str, Any]:
+    """A finished run with the facts the cap reads about its push."""
+    base = {"status": "completed", "conclusion": "success", "head_sha": head, "changed": changed}
+    return ran(run_id) | base | facts
+
+
+def test_a_run_on_a_develop_merge_head_does_not_count() -> None:
+    merge = pushed(1, "m", ["services/a.py"], develop_merge=True)
+    assert decide([pushed(2, "a", ["services/a.py"]), merge, merge | {"id": 3, "head_sha": "n"}], [], current=4) == (
+        True,
+        2,
+    )
+
+
+def test_a_docs_markdown_or_config_push_does_not_count_and_a_code_push_does() -> None:
+    docs = ["docs/x.html", "README.md", "config/pm/a.json"]
+    assert decide([pushed(1, "a", docs), pushed(2, "b", docs), pushed(3, "c", docs)], [], current=4) == (True, 1)
+    code = pushed(1, "a", ["services/a.py"]), pushed(2, "b", ["scripts/x.py"]), pushed(3, "c", ["Makefile"])
+    assert decide(list(code), [], current=4) == (False, 4)
+
+
+def test_a_cancelled_run_and_a_repeat_of_a_finished_head_do_not_count() -> None:
+    cancelled = pushed(1, "a", ["services/a.py"], conclusion="cancelled")
+    repeat = pushed(3, "b", ["services/a.py"])
+    assert decide([cancelled, pushed(2, "b", ["services/a.py"]), repeat], [], current=4) == (True, 2)
+
+
+def test_a_file_the_pull_request_no_longer_changes_does_not_make_a_push_count() -> None:
+    gone = pushed(1, "a", ["services/gone.py"], final=["services/kept.py"])
+    assert decide([gone, pushed(2, "b", ["services/kept.py"], final=["services/kept.py"])], [], current=3) == (True, 2)
+
+
+def test_an_api_error_counts_the_run() -> None:
+    unknown = {"id": 1, "created_at": AFTER, "jobs": [plan_job("success")], "head_sha": "a", "changed": None}
+    assert decide(
+        [unknown, unknown | {"id": 2, "head_sha": "b"}, unknown | {"id": 3, "head_sha": "c"}], [], current=4
+    ) == (
+        False,
+        4,
+    )

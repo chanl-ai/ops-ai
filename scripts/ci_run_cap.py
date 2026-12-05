@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """At most 3 CI runs per pull request: the plan job of a pull_request run calls this first.
 
-A run counts when it was created at or after COUNT_FROM and the step "At most 3 CI runs per pull request" of its
-`plan` job passed. A draft pull request's run skips the plan, a run cancelled by a newer push before a runner picked it
-up never reaches the step, and a run this cap refused fails it, so none of them counts. The run being judged is not
+A run counts when it was created at or after COUNT_FROM, the step "At most 3 CI runs per pull request" of its `plan`
+job passed, it finished (not cancelled), and its push added pull request code: its head is not a merge of develop, the
+push changed a file outside docs/, `*.md` and config/ that is still in the pull request's diff, and it is the first
+finished run of that head. A draft's run, a run cancelled before a runner started and a run this cap refused never
+count. A fact the API does not give (a missing field, a failed call) counts the run. The run being judged is not
 counted (`current`). The label `ci-runs-ok` lifts the limit for that pull request.
 
   GITHUB_REPOSITORY=<owner/repo> PR=<number> BRANCH=<head ref> RUN_ID=<this run> python3 scripts/ci_run_cap.py
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime
@@ -28,12 +31,13 @@ COUNT_FROM = datetime.fromisoformat("2026-12-05T21:02:27+00:00")
 
 STEP = "At most 3 CI runs per pull request"
 PAGE = 100
+# Files that are not pull request code: documentation, markdown anywhere, and config/.
+NOT_CODE = re.compile(r"(\.md$|^docs/|^config/)")
 
 
-def counts(run: dict[str, Any]) -> bool:
-    """A run counts when it was created at or after COUNT_FROM and the cap's own step in its `plan` job passed (or is
-    running). A refused run fails that step; a draft's run and one cancelled before a runner started never reach it.
-    Another job failing or being cancelled does not change the answer."""
+def ran_cap_step(run: dict[str, Any]) -> bool:
+    """The cap's own step in the run's `plan` job passed (or is running). A refused run fails it; a draft's run and one
+    cancelled before a runner started never reach it."""
     if datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")) < COUNT_FROM:
         return False
     return any(
@@ -46,10 +50,42 @@ def counts(run: dict[str, Any]) -> bool:
     )
 
 
+def finished(run: dict[str, Any]) -> bool:
+    """Completed with a verdict. A run with no status or conclusion field counts."""
+    if "status" not in run and "conclusion" not in run:
+        return True
+    return run.get("status") == "completed" and run.get("conclusion") in ("success", "failure")
+
+
+def adds_code(run: dict[str, Any]) -> bool:
+    """The push brings pull request code. `develop_merge` (True when the head merges develop), `changed` (files the push
+    changed) and `final` (files of the pull request's diff) are None when unknown, and unknown counts."""
+    if run.get("develop_merge") is True:
+        return False
+    changed = run.get("changed")
+    if changed is None:
+        return True
+    final = run.get("final")
+    return any(not NOT_CODE.search(f) and (final is None or f in final) for f in changed)
+
+
+def counts(run: dict[str, Any]) -> bool:
+    return ran_cap_step(run) and finished(run) and adds_code(run)
+
+
 def decide(runs: list[dict[str, Any]], labels: list[str], current: int, limit: int = LIMIT) -> tuple[bool, int]:
     """(allowed, k): this run is the k-th that did anything on the pull request. `runs` are the others (and may hold
-    this one, which is skipped by id)."""
-    before = sum(1 for r in runs if r["id"] != current and counts(r))
+    this one, which is skipped by id). Only the first finished run of a head counts."""
+    before, seen = 0, set[str]()
+    for r in sorted(runs, key=lambda r: r["created_at"]):
+        if r["id"] == current or not ran_cap_step(r) or not finished(r):
+            continue
+        head = r.get("head_sha")
+        if head is not None and head in seen:
+            continue
+        if head is not None:
+            seen.add(head)
+        before += adds_code(r)
     k = before + 1
     return (k <= limit or LABEL in labels), k
 
@@ -59,9 +95,35 @@ def _gh(path: str) -> Any:
     return json.loads(done.stdout)
 
 
+def _run_facts(repo: str, run: dict[str, Any], before: str | None, final: list[str] | None) -> None:
+    """Fill develop_merge and changed for one run, leaving a fact None when its call fails (unknown counts)."""
+    head = run["head_sha"]
+    try:
+        parents = _gh(f"repos/{repo}/commits/{head}")["parents"]
+        if len(parents) == 2:
+            # The second parent is part of develop: compare develop...parent says "behind" or "identical".
+            state = _gh(f"repos/{repo}/compare/develop...{parents[1]['sha']}")["status"]
+            run["develop_merge"] = state in ("behind", "identical")
+    except (subprocess.CalledProcessError, KeyError, ValueError):
+        pass
+    if run.get("develop_merge"):
+        return
+    if before is None:
+        run["changed"] = final  # the branch's first push: the pull request's own diff
+        return
+    try:
+        files = _gh(f"repos/{repo}/compare/{before}...{head}")["files"]
+        # A compare lists at most 300 files; a full list may hide code, so it stays unknown.
+        run["changed"] = None if len(files) >= 300 else [f["filename"] for f in files]
+        run["final"] = final
+    except (subprocess.CalledProcessError, KeyError, ValueError):
+        pass
+
+
 def _runs(repo: str, pr: int, branch: str, current: str) -> list[dict[str, Any]]:
     """This pull request's earlier runs that can count, newest first, paged until a short page or a page wholly older
-    than COUNT_FROM; jobs are read only for runs created at or after it."""
+    than COUNT_FROM; jobs are read only for runs created at or after it, and the facts for a run that passed the cheap
+    tests."""
     found: list[dict[str, Any]] = []
     page = 1
     while True:
@@ -72,10 +134,31 @@ def _runs(repo: str, pr: int, branch: str, current: str) -> list[dict[str, Any]]
         for r in recent:
             if pr in [p["number"] for p in r.get("pull_requests") or []] and str(r["id"]) != current:
                 jobs = _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
-                found.append({"id": r["id"], "created_at": r["created_at"], "jobs": jobs})
+                found.append(
+                    {k: r[k] for k in ("id", "created_at", "status", "conclusion", "head_sha")} | {"jobs": jobs}
+                )
         if len(listing) < PAGE or not recent:
-            return found
+            break
         page += 1
+    _enrich(repo, pr, found)
+    return found
+
+
+def _enrich(repo: str, pr: int, runs: list[dict[str, Any]]) -> None:
+    final: list[str] | None = None
+    try:
+        files = _gh(f"repos/{repo}/pulls/{pr}/files?per_page=100")
+        final = None if len(files) >= 100 else [f["filename"] for f in files]
+    except (subprocess.CalledProcessError, ValueError):
+        pass
+    previous, seen = None, set[str]()
+    for r in sorted(runs, key=lambda r: r["created_at"]):
+        if ran_cap_step(r) and finished(r) and r["head_sha"] not in seen:
+            _run_facts(repo, r, previous, final)
+        if finished(r):
+            seen.add(r["head_sha"])
+        if r["head_sha"] != previous:
+            previous = r["head_sha"]
 
 
 def main() -> int:
