@@ -24,7 +24,7 @@ A test turn answers from the endpoint you chose, and the call log records its co
 
 ## A retried chat reply
 
-When a chat reply fails and a person presses **Retry**, the gateway answers each call the first attempt already made from its record, so only the call that failed is made again. Those repeated calls are not charged again. One exception is a reply whose agent read from an app and read the same thing again within five minutes. The next call after that read is made and charged again.
+When a chat reply fails and someone presses **Retry**, the gateway does not call the model again for the steps that already succeeded. It answers those calls from its record of the first attempt, so only the call that failed goes to the model again, and the answered calls are not charged a second time. There is one exception. If the agent read the same thing from an app twice within five minutes, on the person's own sign-in and in the same process, the model call after that second read is made and charged again.
 
 ## Direct model calls
 
