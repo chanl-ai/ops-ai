@@ -205,7 +205,13 @@ def page_text(blocks: list[Block]) -> str:
 
 
 ReadingErrorCode = Literal[
-    "unsupported_format", "legacy_format", "too_large", "too_many_pages", "ocr_unavailable", "unreadable_file"
+    "unsupported_format",
+    "legacy_format",
+    "too_large",
+    "too_many_pages",
+    "ocr_unavailable",
+    "unreadable_file",
+    "locked_file",
 ]
 
 

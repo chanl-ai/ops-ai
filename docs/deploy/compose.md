@@ -134,7 +134,11 @@ page, and the first admin can sign in. Health is also at `/api/platform/v1/healt
 
 ## Limits
 
-- Ops AI has no TLS inside. Put your own TLS terminator or load balancer in front of the published port.
+- Ops AI has no TLS inside. Put your own TLS terminator or load balancer in front of the published port, and add its
+  address, as the services see it, to `OPS_FORMS_TRUSTED_PROXIES`. The default trusts `172.16.0.0/12` and loopback.
+  With the terminator missing from the list, every caller counts as the terminator, and 50 wrong passwords from anyone
+  lock password sign-in for everyone for 15 minutes. If your terminator cannot add `X-Forwarded-For`, set
+  `OPS_SIGNIN_ADDRESS_MAX_FAILURES=0`. The rules are on [Sign-in behind a load balancer](../security/identity-and-sign-in.md#sign-in-behind-a-load-balancer).
 - With a release package, the default plugins folder is two levels above the package's `compose/` folder, outside the
   package. Set `OPS_PLUGINS_HOST_DIR` to a folder you own, even an empty one, or Docker creates the default folder
   there as root.

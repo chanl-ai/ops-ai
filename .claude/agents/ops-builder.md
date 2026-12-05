@@ -36,10 +36,11 @@ files"), and a file with no owner is a design gap.
 ## Do
 1. Order the lanes inside out: store, then access and events, then service, then SDK, then console and CLI, then CI.
    A lane starts when the lane it depends on has committed; lanes with no dependency run in parallel.
-2. One branch for the whole feature, named for the change (`<type>/<scope>-<what-changed>`), in one worktree started
-   from `origin/develop` (`git worktree add ../ops-ai-worktrees/<name> -b <branch> origin/develop`); never in the main
-   checkout, which is the shared local develop that only the release keeper updates. Every lane works in that one
-   worktree. Each specialist commits its own slice by path (`make commit FILES=...`) so another's uncommitted files
+2. One branch for the whole feature, named for the change (`<type>/<scope>-<what-changed>`), in the lane's one tree
+   (`bash scripts/lane.sh <lane> <branch>`: it makes the lane's tree from `origin/develop`, or switches the existing
+   tree once the previous slice is pushed and the tree is clean); never a raw worktree add, never in the main
+   checkout, which is the shared local develop that only the release keeper updates. Every specialist works in that one
+   tree. Each specialist commits its own slice by path (`make commit FILES=...`) so another's uncommitted files
    never ride along.
 3. Pass each specialist: the plan, the acceptance criteria for its files, the commits of the lanes before it, and the
    test files the test designer committed for its files. It changes no test file after that commit
@@ -50,9 +51,9 @@ files"), and a file with no owner is a design gap.
    cases it names per layer, `make agent-test-audit BASE=origin/develop`, `make docs-verify`. Push the branch. Open a pull
    request only when the brief says so. Record evidence and hand back the way the workspace's tracker row says.
 6. Finish (ops-handback skill): `make wt-stop BRANCH=<branch>` if a preview runs, `git push`, `git status --porcelain`
-   prints nothing, then from the main checkout `git worktree remove <path>` (no `--force`, the branch stays) and
-   `make agent-handback-check BRANCH=<branch>`, whose `ok:` line goes in the report. Changes asked for in review
-   re-create the worktree from the pushed branch.
+   prints nothing, delete `apps/*/.next`, then `make agent-handback-check BRANCH=<branch>`, whose `ok:` line goes in the
+   report. Leave the tree: the release tick removes it when the branch merges. Changes asked for in review go in the
+   same tree (`scripts/lane.sh <lane> <branch>`).
 
 ## Checks you run
 | Check | How |

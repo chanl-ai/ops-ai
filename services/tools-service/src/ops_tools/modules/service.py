@@ -1696,7 +1696,7 @@ class ModuleService:
         endpoint: str = i.endpoint
         if i.source and ops_in:
             # An MCP server behind sign-in lists its tools only with the connection's token.
-            found = await self._discover(who, i.source, i.connection_id)
+            found = await self._discover(who, i.source, i.connection_id, conn.name if conn else i.display_name)
             ops_in = self._chosen(found, ops_in)
             endpoint = found["endpoint"]
         if i.http and conn is not None:
@@ -3116,10 +3116,17 @@ class ModuleService:
             raise Unprocessable(f"The document from {host} is larger than {MAX_SPEC_BYTES // 1_000_000} MB.")
         return res.content
 
-    async def _discover(self, who: Caller, source: ModuleSourceIn, module_connection: str | None = None) -> Discovered:
-        """`source`, read now. Its own connection is used when it names one, else `module_connection`, the module's."""
+    async def _discover(
+        self, who: Caller, source: ModuleSourceIn, module_connection: str | None = None, app: str | None = None
+    ) -> Discovered:
+        """`source`, read now. Its own connection is used when it names one, else `module_connection`, the module's.
+        An address on a host the tenant has not listed is decided first (`hold_unless_listed`), so the person's attempt
+        asks Security rather than ending at the call-time refusal; `app` names the app on Security's task."""
         connection_id = source.connection_id if source.connection_id is not None else module_connection
         await self._connection_ok(who.tenant_id, connection_id)
+        address = source.spec_url if source.kind == "openapi" else source.url
+        host = urlsplit(address).hostname if address else None
+        await self.hold_unless_listed(who, host, app or host or "")
         if source.kind == "openapi":
             if not source.spec_url:
                 if source.file_id or source.file_name:
@@ -3279,7 +3286,7 @@ class ModuleService:
         chosen = [_picked(o) for o in i.operations]
         if not chosen:
             raise ValidationFailed("Choose at least one operation to import.")
-        found = await self._discover(who, i.source, m["connection_id"])
+        found = await self._discover(who, i.source, m["connection_id"], m["display_name"])
         fresh = [o for o in self._chosen(found, chosen) if not any(x["name"] == o["name"] for x in m["operations"])]
         if not fresh:
             raise Conflict("Every chosen operation is already in this module.")

@@ -7317,6 +7317,11 @@
             ],
             "default": null
           },
+          "canRetry": {
+            "default": false,
+            "title": "Canretry",
+            "type": "boolean"
+          },
           "citations": {
             "anyOf": [
               {
@@ -7669,7 +7674,8 @@
           "followUps",
           "skillRun",
           "turn",
-          "runId"
+          "runId",
+          "canRetry"
         ],
         "title": "ChatMessage",
         "type": "object"
@@ -8232,6 +8238,18 @@
             "default": null,
             "title": "Page"
           },
+          "pieceNumber": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Piecenumber"
+          },
           "precedenceNote": {
             "anyOf": [
               {
@@ -8303,6 +8321,7 @@
           "title",
           "section",
           "page",
+          "pieceNumber",
           "version",
           "snippet",
           "fileId",
@@ -8351,6 +8370,17 @@
               }
             ],
             "title": "Page"
+          },
+          "pieceNumber": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Piecenumber"
           },
           "quote": {
             "anyOf": [
@@ -23745,6 +23775,25 @@
           "retried"
         ],
         "title": "Retried",
+        "type": "object"
+      },
+      "RetryIn": {
+        "additionalProperties": false,
+        "description": "A retry's own run id, so a dropped stream reattaches to it as a message's does.",
+        "properties": {
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid"
+          }
+        },
+        "title": "RetryIn",
         "type": "object"
       },
       "RetryView": {
@@ -77538,6 +77587,213 @@
           }
         },
         "summary": "Messages Update",
+        "tags": [
+          "threads"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/threads/{thread_id}/messages/{message_id}/retry": {
+      "post": {
+        "description": "Run a failed reply again from the call that failed, streamed as a message's reply is: the checks of sending a\nmessage (chat.run, the conversation's owner rule), then 409 when the reply is not the latest, did not fail on a\nretryable error, or its run or its queue row is still open. No request transaction: the reply calls models while\nit streams.",
+        "operationId": "threads_messages_retry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-Sent Events"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Messages Retry",
         "tags": [
           "threads"
         ],

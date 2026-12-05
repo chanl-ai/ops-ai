@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "A held tool call reads as waiting",
-  "description": "A chat tool call held for approval shows as waiting for its reviewers until someone decides it.",
-  "tag": "fix"
-}

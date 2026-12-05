@@ -28,6 +28,7 @@ OpenAI stands in for the provider.
 | S1 | Maya asks her base a question and reads a written answer that states the fee and cites the page | api | 1 | 1 |
 | S2 | An answer that cites none of the pieces is withheld and the base's no-answer message is said | api | 2 | 2 |
 | S3 | With the base set to give back pieces, no answer is written and the passages come back | api | 3 | 3 |
+| S4 | A question answered by one row of a long fee table gets the whole row back, not a value cut off partway through it | api | 4 | 4 |
 
 ## Preconditions
 
@@ -35,6 +36,7 @@ OpenAI stands in for the provider.
 |---|---|
 | PostgreSQL with pgvector | `make db-up` |
 | A target stack (a box or staging) whose `default` chat alias answers from the demo fake OpenAI; the base names it as its query model | `make usecase-test UC=uc-985 LAYER=api` on the box; the knowledge rules are in `services/models-service/seed/demo-fake-openai/script.json` |
+| Staging | `make usecase-test UC=uc-985 LAYER=api ENV=staging`; signs in as the builder role account, writes only in the roles team, names everything with the run's prefix, and deletes it all when the run ends, also when a step fails; the last check lists the team and fails if anything under the prefix is left |
 
 ## Steps and expected results
 
@@ -43,6 +45,7 @@ OpenAI stands in for the provider.
 | 1 | Ask "what does an international wire cost" (`POST /v1/knowledge-bases/{id}/query`) | The answer states the 45 dollar fee with `[1]`, citation 1 is Wire fees, `shape` is `answer_with_citations` |
 | 2 | Ask "who signs off an international wire"; the model answers without a citation | The answer is the base's no-answer message |
 | 3 | Set the base's answer shape to `chunks` and ask step 1's question again | `shape` is `chunks`, `synthesisMs` is 0, the chunks are returned |
+| 4 | Add a long fee table and ask for one currency's fee | A returned piece holds that currency's whole row, up to its last cell |
 
 ## Acceptance layers
 

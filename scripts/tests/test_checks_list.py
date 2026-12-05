@@ -95,6 +95,19 @@ def test_every_other_place_that_checks_runs_the_same_list(tmp_path: Path) -> Non
         assert old not in (ROOT / "scripts/verify-changed.sh").read_text(), old
 
 
+def test_every_job_that_runs_the_list_has_the_browser_the_list_needs() -> None:
+    """The use-case runner's check (usecase-runner) drives Chromium. The repo job's `checks` part ran the list with no
+    browser, so every full plan in the merge queue failed there while pull requests and develop stayed green."""
+    runs_list = re.compile(r"make (-s )?checks(\s|$)|python-checks|python-verify")
+    for name, job in CI["jobs"].items():
+        steps = job.get("steps") or []
+        if not any(runs_list.search(step.get("run") or "") for step in steps):
+            continue
+        setup = next(s for s in steps if s.get("uses") == "./.github/actions/setup")
+        browser = str(setup.get("with", {}).get("browser", "false"))
+        assert browser == "true" or "'checks'" in browser, f"job {name} runs the check list with browser {browser}"
+
+
 def staged_names(tmp_path: Path, *paths: str) -> list[str]:
     """The checks `make checks STAGED=1` starts for these staged paths, with every tool replaced by `echo`."""
     staged = tmp_path / "staged.txt"

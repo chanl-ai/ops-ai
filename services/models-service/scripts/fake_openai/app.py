@@ -5,7 +5,10 @@ When the request offers tools and its last message is the user's, the first rule
 message and whose `tool` is offered becomes a tool call with the rule's arguments (with `tools`, several calls in
 one answer); a rule with `text` instead answers that text (a cited answer, or the not-in-the-knowledge-base reply).
 A rule with `after` applies once a tool result is back: when the assistant's last call was that tool and the result
-matches `result`, the rule's `tool` call or `text` follows, so a turn can chain reads. Named groups in `when` (which
+matches `result`, the rule's `tool` call or `text` follows, so a turn can chain reads. A rule with `refuse`
+({"status": 429, "times": 1}) answers its first `times` matches per question with that status and an OpenAI error, then
+as written: a provider that is busy once, so a reply fails part-way and the same request answers when made again.
+Named groups in `when` (which
 sees the knowledge block ahead of the question) and `result` fill `{name}` in the text and the arguments: a rule
 fires only on its evidence and quotes it. With no rule matching, the scripted provider's `call <tool> {json}`
 convention applies. Otherwise the reply is text naming the agent from the system prompt (`You are <name>,`) and the
@@ -61,6 +64,9 @@ class Rule:
     # Several calls in one answer, each {"tool", "arguments"}, as a model makes independent reads in one step; the rule
     # applies when every one is offered.
     calls: list[dict[str, Any]] = field(default_factory=lambda: [])
+    # The status the rule's first `refuse_times` matches per question are refused with, in place of its answer.
+    refuse_status: int | None = None
+    refuse_times: int = 1
 
 
 @dataclass(frozen=True)
@@ -86,12 +92,19 @@ def load_script(folder: Path) -> Script:
             bool(r.get("force")),
             str(r["before"]) if r.get("before") else None,
             [dict(c) for c in cast(list[dict[str, Any]], r.get("tools") or [])],
+            int(_refuse(r)["status"]) if _refuse(r) else None,
+            int(_refuse(r).get("times") or 1),
         )
         for r in listed
     ]
     models = [str(m) for m in raw.get("models") or ["default"]]
     port = raw.get("port")
     return Script(rules, models, int(port) if port is not None else None)
+
+
+def _refuse(rule: dict[str, Any]) -> dict[str, Any]:
+    """A rule's `refuse` ({"status", "times"?}), empty when it has none."""
+    return dict(cast(dict[str, Any], rule.get("refuse") or {}))
 
 
 def _text(message: dict[str, Any]) -> str:
@@ -244,6 +257,26 @@ def _rule_for(script: Script, messages: list[dict[str, Any]], offered: set[str])
     return None
 
 
+def refusal(script: Script, body: dict[str, Any], refused: dict[tuple[int, str], int]) -> int | None:
+    """The status this request is refused with, when the rule that would answer it refuses and has not yet refused
+    this question `refuse_times` times; `refused` counts by rule and question, so each conversation meets the busy
+    provider once however many ran before it."""
+    messages: list[dict[str, Any]] = list(body.get("messages") or [])
+    tools: list[dict[str, Any]] = list(body.get("tools") or [])
+    functions: list[dict[str, Any]] = [t.get("function") or {} for t in tools]
+    offered = {str(f.get("name")) for f in functions}
+    hit = _rule_for(script, messages, offered)
+    if hit is None or hit[0].refuse_status is None:
+        return None
+    rule = hit[0]
+    asked = next((_text(m) for m in reversed(messages) if m.get("role") == "user"), "")
+    key = (script.rules.index(rule), asked)
+    if refused.get(key, 0) >= rule.refuse_times:
+        return None
+    refused[key] = refused.get(key, 0) + 1
+    return rule.refuse_status
+
+
 async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion:
     messages: list[dict[str, Any]] = list(body.get("messages") or [])
     prompt_tokens = sum(len(_text(m).split()) for m in messages)
@@ -307,7 +340,9 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
                 "function": {"name": workflows[0], "arguments": json.dumps(args)},
             }
             return Completion(None, prompt_tokens, 1, [call])
-    if offered and last.get("role") == "user":
+    # Only a turn that scripts its own call or answer reaches the scripted model: its default for a forced call (the
+    # smallest valid arguments) would make a request no rule matches succeed with empty values instead of failing.
+    if offered and last.get("role") == "user" and re.search(r"\b(call \w+|answer \{)", _text(last)):
         scripted = await ScriptedProvider().complete(model, body)
         # A call, or its refusal of arguments that are not one JSON object ("call <tool>: ..."), is the answer.
         if scripted.tool_calls or (scripted.text or "").startswith("call "):
@@ -368,6 +403,8 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
     # The sampling and thinking settings of each chat request, newest last, never its messages: a use case reads them
     # to see that settings saved on an agent reached the provider as models-service fitted them.
     received: list[dict[str, Any]] = []
+    # How often each refusing rule has refused each question (`refusal`).
+    refused: dict[tuple[int, str], int] = {}
 
     def wrong_key(request: Request) -> JSONResponse | None:
         sent = request.headers.get("authorization")
@@ -387,6 +424,9 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
         return None
 
     async def reply(body: dict[str, Any], model: str, *, azure: bool, stream_usage: bool = True) -> Response:
+        if (status := refusal(script, body, refused)) is not None:
+            busy = {"message": "The model is busy. Try again shortly.", "type": "rate_limit_error", "code": "busy"}
+            return JSONResponse({"error": busy}, status_code=status)
         done = await answer(script, model, body)
         messages: list[Any] = list(body.get("messages") or [])
         base = {"id": f"chatcmpl-fake-{len(messages)}", "created": 0, "model": model}

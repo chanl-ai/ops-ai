@@ -1,1 +1,0 @@
-{"date": "2026-12-02", "title": "Agent steps wait for approval of a write", "description": "An agent step's write that needs approval now waits in Human Tasks, runs once when approved, or stops with the reviewer's reason.", "tag": "new"}

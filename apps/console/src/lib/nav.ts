@@ -1,6 +1,7 @@
 import type { Icon } from '@tabler/icons-react';
+import type { FlagName } from './types/flags.ts';
 import { PERSONAL_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
-import { IconChecklist, IconCpu, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
+import { IconChecklist, IconCpu, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
 export interface NavChild {
@@ -40,7 +41,12 @@ export interface NavItem {
   or?: NavNeed[];
   /** What the parent page itself needs; a person who may open neither it nor any child is not offered the row. */
   needs?: NavNeed;
+  /** The install flag the row exists under: off, nobody is offered it, whatever their cells. */
+  flag?: FlagName;
 }
+
+/** What the sidebar asks `Allows`: a cell of the roles grid, or whether the install turns a flag on. */
+export type NavGate = NavNeed | { flag: FlagName };
 
 /** platform-service reads the audit log for whoever holds audit.view in the team (GET /v1/audit). */
 export const AUDIT_LOG: NavNeed = { area: 'audit', action: 'view' };
@@ -57,10 +63,10 @@ export const CONNECTORS = 'Apps';
 export const MY_APPS = 'My apps';
 
 /** The four areas the sidebar shows one at a time, in the order the header offers them and ⌘1 to ⌘4 reach them. */
-export const AREAS = ['Work', 'Build', 'Data', 'Govern'] as const;
+export const AREAS = ['Work', 'Build', 'Data', 'Govern', 'Risk'] as const;
 export type AreaName = (typeof AREAS)[number];
 /** What each area is called on screen: the sidebar, the header trail, search and the area tabs. */
-export const AREA_LABEL: Record<AreaName, string> = { Work: 'Work', Build: 'Agent Builder', Data: 'Data Gateway', Govern: 'Governance' };
+export const AREA_LABEL: Record<AreaName, string> = { Work: 'Work', Build: 'Agent Builder', Data: 'Data Gateway', Govern: 'Governance', Risk: 'AI Risk' };
 
 export interface NavGroup {
   label: AreaName;
@@ -77,15 +83,15 @@ export const NAV: NavGroup[] = [
   {
     label: 'Work',
     items: [
-      // A person's own app sign-ins, for everyone who can chat: first, under New chat, the sidebar's lead row.
-      { title: MY_APPS, url: '/work/apps', icon: IconPlugConnected, needs: cell('chat', 'run') },
       { title: 'Overview', url: '/overview', icon: IconHome, needs: OVERVIEW_NEEDS[0], or: OVERVIEW_NEEDS.slice(1) },
-      // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
-      { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
+      // The sidebar draws this as New chat and the Chats group, right after Overview, where this row sits; All chats lists every conversation the person has had.
+      { title: 'Chat', url: '/chat', icon: IconMessages, tabIcon: IconMessage, hidden: true, needs: cell('chat', 'run'), children: [{ title: 'All chats', url: '/chat/conversations', icon: IconHistory }] },
       // Reviews is daily work for reviewers, so it sits with Cases and Chat rather than with configuration.
       { title: 'Human Tasks', url: '/work/tasks', icon: IconUserCheck, needs: cell('reviews', 'view') },
-      // The sidebar draws this as New chat and the Chats group; All chats lists every conversation the person has had.
-      { title: 'Chat', url: '/chat', icon: IconMessages, tabIcon: IconMessage, hidden: true, needs: cell('chat', 'run'), children: [{ title: 'All chats', url: '/chat/conversations', icon: IconHistory }] },
+      // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
+      { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
+      // A person's own app sign-ins, for everyone who can chat: last in Work, below every other row.
+      { title: MY_APPS, url: '/work/apps', icon: IconPlugConnected, needs: cell('chat', 'run') },
     ],
   },
   {
@@ -132,11 +138,18 @@ export const NAV: NavGroup[] = [
       { title: 'Settings', url: '/settings', icon: IconSettings, needs: SETTINGS_VIEW, or: [cell('access', 'manage')], also: ['/account'] },
     ],
   },
+  // The second line's view of risk across projects (flag risk_area). Any member of the team reads it: platform-service
+  // checks no cell for it yet, so the row names none.
+  {
+    label: 'Risk',
+    items: [{ title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area' }],
+  },
 ];
 
 /** A row is offered when its own cell, an alternative cell or any child page is open to the person. Undefined cells (still loading) offer nothing. */
-export type Allows = (needs?: NavNeed) => boolean | undefined;
+export type Allows = (needs?: NavGate) => boolean | undefined;
 export function itemOffered(allows: Allows, item: NavItem): boolean {
+  if (item.flag && allows({ flag: item.flag }) !== true) return false;
   return ownOffered(allows, item) || childrenOffered(allows, item).length > 0;
 }
 
@@ -176,6 +189,7 @@ export function sidebarSections(allows: Allows): SidebarSection[] {
     { label: AREA_LABEL.Build, items: links('Build') },
     { label: AREA_LABEL.Data, items: links('Data') },
     { label: AREA_LABEL.Govern, items: links('Govern') },
+    { label: AREA_LABEL.Risk, items: links('Risk') },
   ];
   return sections.filter((s) => s.items.length > 0);
 }
@@ -185,9 +199,12 @@ export function offeredAreas(allows: Allows): AreaName[] {
   return AREAS.filter((a) => rowsOfArea(a, allows).length > 0 || (a === 'Work' && allows(cell('chat', 'run')) === true));
 }
 
-/** The page an area opens when the person has not been in it: its first row, or New chat for the chat-only. */
+/**
+ * The page an area opens when the person has not been in it: its first row, or New chat for the chat-only. My apps
+ * leads the sidebar for everyone who can chat but is somewhere to go from Chat, not where a person starts.
+ */
 export function firstPageOf(area: AreaName, allows: Allows): string {
-  const first = rowsOfArea(area, allows)[0];
+  const first = rowsOfArea(area, allows).find((i) => i.title !== MY_APPS);
   if (!first) return '/chat';
   return ownOffered(allows, first) ? first.url : (childrenOffered(allows, first)[0]?.url ?? first.url);
 }

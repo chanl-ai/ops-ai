@@ -25,7 +25,7 @@ these steps start from.
 |---|---|
 | The Builder role in your team | Builders make and edit tools |
 | An Admin in your team | Admins add apps, and the app's account holds the key |
-| The app's host on the egress list | Security keeps a list of every host a tool may call |
+| The app's host on the egress list | Security keeps a list of every host a tool may call. If your workspace asks Security about new addresses, adding an app on an unlisted host waits for a Security admin to approve it in **Human Tasks**, and you repeat the step afterwards ([Egress and connections](../security/egress-and-connections.md#when-an-address-is-not-on-the-list)) |
 
 ## Try it
 

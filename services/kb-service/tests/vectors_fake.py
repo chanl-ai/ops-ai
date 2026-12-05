@@ -26,8 +26,9 @@ _WORD = re.compile(r"[a-z]+")
 
 
 def concept_vector(text: str, width: int) -> list[float]:
-    trace = scripted_vector(text, width)
-    v = [0.15 * x for x in trace]
+    # The trace without the scripted model's shared last dimension, so texts with no word in common stay apart here.
+    trace = scripted_vector(text, width)[:-1]
+    v = [0.15 * x for x in trace] + [0.0]
     for word in _WORD.findall(text.lower()):
         if (i := _BY_WORD.get(word)) is not None:
             v[i] += 1.0

@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "Agent steps can wait for plan approval, behind a flag",
-  "description": "Behind the agents_v2 install flag: an agent step whose agent reviews plans waits in Human Tasks for approval. Off, steps run as before.",
-  "tag": "improved"
-}

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tarfile
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +32,15 @@ def fake_box_sprite(bin_dir: Path, log: Path, existing: str, status: str) -> Non
     exe.chmod(0o755)
 
 
-def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+@dataclass
+class Run:
+    returncode: int
+    stdout: str
+    stderr: str
+    log: str
+
+
+def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None, **extra: str) -> Run:
     log = tmp_path / "log"
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True)
@@ -44,6 +54,8 @@ def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> subpr
         "SPRITE_ORG": "chanl",
         "BOX_SLEEP_WAIT": "1",
         "BOX_SLEEP_POLL": "1",
+        "OWNER": "builder-a",
+        **extra,
     }
     result = subprocess.run(
         ["bash", str(SCRIPT), *args],
@@ -53,8 +65,7 @@ def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> subpr
         text=True,
         check=False,
     )
-    result.log = log.read_text() if log.exists() else ""  # type: ignore[attr-defined]
-    return result
+    return Run(result.returncode, result.stdout, result.stderr, log.read_text() if log.exists() else "")
 
 
 def test_add_creates_one_sprite_and_does_not_attach(tmp_path: Path) -> None:
@@ -109,10 +120,71 @@ def test_sleep_leaves_the_stack_running_and_stop_does_not(tmp_path: Path) -> Non
 def test_usecases_puts_the_stand_in_address_back_before_the_run(tmp_path: Path) -> None:
     """A wake or restore drops the address on lo, so a use-case run on a woken box could not reach the fake bank."""
     result = run(tmp_path, "usecases", "ops-ai-b-x", "develop", "uc-568", "api", box=("ops-ai-b-x", "warm"))
-    calls = result.log.splitlines()  # type: ignore[attr-defined]
+    calls = result.log.splitlines()
     standin = [i for i, c in enumerate(calls) if "BOX_STEP=standin-address" in c]
     run_at = [i for i, c in enumerate(calls) if "usecase-test" in c]
     assert standin and run_at and standin[0] < run_at[0], calls
+
+
+def test_usecases_passes_the_approved_real_calls_to_the_run_on_the_box(tmp_path: Path) -> None:
+    """The runner drops the model keys unless APPROVED_REAL_CALLS reaches it, so a box run stayed on the scripted model.
+    Unset stays unset: a page reads any value, even 0, as a real run."""
+    for approved in ("3", ""):
+        args = ("usecases", "ops-ai-b-x", "develop", "uc-988", "sdk")
+        result = run(tmp_path / (approved or "unset"), *args, box=("ops-ai-b-x", "warm"), APPROVED_REAL_CALLS=approved)
+        run_line = [c for c in result.log.splitlines() if "env UC=uc-988" in c]
+        assert run_line, result.log
+        forwarded = [w for w in run_line[0].split() if w.startswith("APPROVED_REAL_CALLS=")]
+        assert forwarded == ([f"APPROVED_REAL_CALLS={approved}"] if approved else []), run_line
+
+
+def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None, approved: str = "") -> list[str]:
+    """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make. A box
+    with a token also has the secrets runner `make box-secrets-token` writes. Every other exec is only logged."""
+    home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
+    (home / "uc").mkdir(parents=True)
+    (home / "box").mkdir()
+    if token is not None:
+        (home / "box" / "secrets-token").write_text(token + "\n")
+        runner = home / "box" / "secrets-run"
+        runner.write_text(f'#!/usr/bin/env bash\necho "secrets-run $(cat ~/box/secrets-token)" >>"{log}"\nexec "$@"\n')
+        runner.chmod(0o755)
+    bin_dir.mkdir()
+    tools = {
+        "sprite": 'case "$1" in\n'
+        '  list) echo "ops-ai-b-x" ;;\n'
+        '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
+        '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
+        f'    case "$*" in *usecase-test*) HOME="{home}" "$@" ;; *) echo "exec $*" >>"{log}" ;; esac ;;\n'
+        "esac",
+        "make": f'echo "make $*" >>"{log}"',
+    }
+    for name, body in tools.items():
+        (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "a"}
+    env["APPROVED_REAL_CALLS"] = approved
+    subprocess.run(
+        ["bash", str(SCRIPT), "usecases", "ops-ai-b-x", "develop", "uc-988", "sdk"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make "))]
+
+
+def test_usecases_reads_the_box_secrets_only_for_an_approved_run_on_a_box_with_a_token(tmp_path: Path) -> None:
+    """The secrets runner puts the whole config in the run's env, so only an approved real-call run goes through it;
+    a box without a token, or a run without APPROVED_REAL_CALLS, runs as before."""
+    plain = ["make usecase-test UC=uc-988 LAYER=sdk"]
+    assert box_usecases_in_a_fake_home(tmp_path / "approved", "tok-box-1", approved="3") == [
+        "secrets-run tok-box-1",
+        *plain,
+    ]
+    assert box_usecases_in_a_fake_home(tmp_path / "scripted", "tok-box-1") == plain
+    assert box_usecases_in_a_fake_home(tmp_path / "no-token", None, approved="3") == plain
 
 
 def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
@@ -128,3 +200,134 @@ def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
         for f in (whole, fewer)
     ]
     assert keys[0].strip() and keys[0] != keys[1], keys
+
+
+def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
+    """The lock is taken inside the box before anything moves its checkout; a refused take stops the run there."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "log"
+    exe = bin_dir / "sprite"
+    exe.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  exec) case "$*" in *VERB=take*) echo "box held by builder-a for 3 min" >&2; exit 1 ;; esac;'
+        f' printf "%s\\n" "$*" >> "{log}" ;;\n'
+        f'  *) printf "%s\\n" "$*" >> "{log}" ;;\n'
+        "esac\n"
+    )
+    exe.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa-b"}
+    for args in (["usecases", "ops-ai-box-1", "develop"], ["branch", "ops-ai-box-1", "feat/x"]):
+        out = subprocess.run(
+            ["bash", str(SCRIPT), *args], cwd=ROOT, env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode != 0 and "held by builder-a" in out.stderr, (args, out.stderr)
+        assert "checkout" not in (log.read_text() if log.exists() else ""), args
+        assert "restore" not in (log.read_text() if log.exists() else ""), args
+
+
+def box_run(tmp_path: Path, *args: str, owner: str | None = "builder-a", **extra: str) -> tuple[int, str, str]:
+    """sprite-lane against a sprite CLI that knows ops-ai-box-1 (cold), logs each call, answers a lock take, and
+    sleeps SLOW seconds on the use-case run."""
+    bin_dir, log = tmp_path / "bin", tmp_path / "log"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  checkpoint) [ "$2" = list ] && [ -n "$BASE_LISTED" ] && printf "v1  box-base old\\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        '  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *usecase-test*) sleep "${SLOW:-0}" ;; esac ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", **extra}
+    env.pop("OWNER", None)
+    if owner:
+        env["OWNER"] = owner
+    env.update({"BOX_SLEEP_WAIT": "1", "BOX_SLEEP_POLL": "1"})
+    out = subprocess.run(["bash", str(SCRIPT), *args], cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    return out.returncode, out.stdout + out.stderr, log.read_text() if log.exists() else ""
+
+
+def test_the_base_checkpoint_holds_no_lock_and_a_restore_puts_the_holders_back(tmp_path: Path) -> None:
+    """The base was saved with its builder's lock inside, so box-branch's restore brought that lock back."""
+    _, _, log = box_run(tmp_path, "base", "ops-ai-box-1")
+    calls = log.splitlines()
+    saved = next(i for i, c in enumerate(calls) if c.startswith("checkpoint create"))
+    assert any("VERB=release" in c for c in calls[:saved]), calls
+    (tmp_path / "log").unlink()
+    _, _, log = box_run(tmp_path, "branch", "ops-ai-box-1", "feat/x", BASE_LISTED="1")
+    calls = log.splitlines()
+    restored = next((i for i, c in enumerate(calls) if c.startswith("restore")), None)
+    assert restored is not None and any("VERB=put" in c for c in calls[restored:]), calls
+
+
+def test_a_long_run_renews_its_lock(tmp_path: Path) -> None:
+    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", SLOW="3", BOX_LOCK_RENEW="1")
+    assert log.count("VERB=renew") >= 1, log
+
+
+def test_sleep_and_stop_take_the_lock_and_no_owner_defaults_to_user_and_folder(tmp_path: Path) -> None:
+    for verb in ("sleep", "stop"):
+        _, out, log = box_run(tmp_path, verb, "ops-ai-box-1", owner=None, USER="dev")
+        assert "VERB=take OWNER=dev@" in log, (verb, log)
+        assert "OWNER unset; driving ops-ai-box-1 as dev@" in out, out
+
+
+def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_back(tmp_path: Path) -> None:
+    """qa could not walk console screens: the Mac may not run a console, and the box's public address shows the demo
+    picker. The walk runs inside the box against its own console and its screenshots and report come back here."""
+    evidence = tmp_path / "evidence"
+    (evidence / ".logs" / "agents" / "box-walk").mkdir(parents=True)
+    (evidence / ".logs" / "agents" / "box-walk" / "report.md").write_text("OK /work admin 390\n")
+    archive, shipped = tmp_path / "walk.tgz", tmp_path / "walker.tgz"
+    with tarfile.open(archive, "w:gz") as t:
+        t.add(evidence / ".logs", arcname=".logs")
+    bin_dir, log, here = tmp_path / "bin", tmp_path / "log", tmp_path / "checkout"
+    bin_dir.mkdir()
+    here.mkdir()
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
+        f'  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *"tar -xz -C"*) cat > "{shipped}" ;;'
+        f' *"tar -cz"*) cat "{archive}" ;;'
+        ' *ui_walk.mjs*) echo "OK /work admin 390" ;; esac ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa"}
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "walk", "ops-ai-box-1", "/work /tools", "admin", "390"],
+        cwd=here,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+    calls = log.read_text()
+    walk = calls.index("env ROUTES=/work /tools AS=admin WIDTHS=390 bash -c")
+    assert (
+        -1 < calls.find("VERB=take OWNER=qa") < calls.find("tar -xz -C") < walk < calls.index("walk-bin/ui_walk.mjs")
+    ), calls
+    with tarfile.open(shipped) as t:
+        assert {"ui_walk.mjs", "project_profile.mjs"} <= set(t.getnames()), t.getnames()
+    copied = list(here.glob(".logs/agents/box-walk-ops-ai-box-1-*/report.md"))
+    assert len(copied) == 1 and copied[0].read_text() == "OK /work admin 390\n", out.stdout
+    assert (copied[0].parent / "run.log").read_text().strip() == "OK /work admin 390"
+
+
+def test_usecases_brings_the_boxs_stack_up_before_the_run(tmp_path: Path) -> None:
+    """Use cases on client() run against the stack `make up` started. After the box restarted, its stack was down and
+    nothing brought it back, so a run went straight to the script and met Connection refused at sign-in."""
+    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
+    start, run_at = log.find("make -s up AUTH=platform DEMO_MODEL=fake"), log.find("make usecase-test")
+    assert -1 < start < run_at, log
+    assert "make -s health" in log[:start], log

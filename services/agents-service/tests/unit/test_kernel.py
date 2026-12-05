@@ -535,3 +535,70 @@ async def test_a_write_answered_from_its_record_is_not_refused_by_a_spent_tool_b
     noted = [r.status for r in done.tool_calls if r.tool == "note_case"]
     assert (done.status, noted) == ("completed", ["ok"]), (done.status, noted, done.text)
     assert [c[0] for c in tools.calls] == ["note_case", "get_human_task"], "the note was sent again"
+
+
+class SearchingTools(RecordingTools):
+    """search_knowledge answers one passage as tools-service returns it from kb-service, piece number included."""
+
+    async def execute(
+        self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
+    ) -> ToolOutcome:
+        self.calls.append((tool, arguments, key, approval_token))
+        passage: Json = {
+            "itemId": "itm_limits",
+            "title": "Wire Transfer Policy",
+            "section": "4.2 Daily limits",
+            "version": "v6",
+            "text": "The daily wire limit for a personal account is $25,000.",
+            "knowledgeBase": "kb_people",
+            "page": 2,
+            "pieceNumber": 3,
+        }
+        return ToolOutcome(True, {"passages": [passage]})
+
+
+async def test_a_passage_the_search_tool_found_is_cited_with_its_piece_number() -> None:
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        if first_step(messages):
+            return Reply(tool_calls=[ToolCall("search_knowledge", {"query": "wire limits"}, id="s1")])
+        return "The daily limit is $25,000 [1]."
+
+    req = TurnRequest("t1", "th1", SETTINGS, [SEARCH], user_turn="What is my wire limit?", kb_ids=["kb_people"])
+    _, result = await run(
+        req, KernelPorts(model=model_on(script), tools=SearchingTools(), knowledge=FixedKnowledge([]))
+    )
+    cited = [(c.n, c.passage.document_id, c.passage.page, c.passage.piece_number) for c in result.citations]
+    assert cited == [(1, "itm_limits", 2, 3)], result.citations
+
+
+class SearchFailsOnce:
+    """search_knowledge that fails its first call, as a gateway or kb-service error does, then finds one PDF passage."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def execute(
+        self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
+    ) -> ToolOutcome:
+        self.calls += 1
+        if self.calls == 1:
+            return ToolOutcome(False, {"code": "upstream_unavailable", "message": "kb-service did not answer"})
+        found = {"itemId": "itm_wire", "title": "Wire Transfer Policy", "section": "3 Limits", "page": 3}
+        return ToolOutcome(True, {"passages": [{**found, "text": "The daily wire limit is $10,000.", "version": "v2"}]})
+
+
+async def test_a_citation_after_a_failed_search_keeps_its_page_and_section() -> None:
+    """The failed call's result takes no passage number, so the answer's [1] is the found passage, with its page."""
+
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        searches = sum(1 for m in messages if m.get("role") == "tool")
+        if searches < 2:
+            return Reply(tool_calls=[ToolCall("search_knowledge", {"query": "wire limit"}, id=f"s{searches}")])
+        return "The daily wire limit is $10,000 [1]."
+
+    tools = SearchFailsOnce()
+    req = TurnRequest("t1", "th1", SETTINGS, [SEARCH], user_turn="What is my wire limit?", kb_ids=["kb_people"])
+    _, result = await run(req, KernelPorts(model=model_on(script), tools=tools, knowledge=FixedKnowledge([])))
+    assert tools.calls == 2, tools.calls
+    cited = [(c.n, c.passage.document_id, c.passage.page, c.passage.section) for c in result.citations]
+    assert cited == [(1, "itm_wire", 3, "3 Limits")], result

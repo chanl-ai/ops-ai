@@ -18,6 +18,8 @@ runs the same locally and in CI; a deploy migrates, checks every process and wal
    and `docs/deploy/`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|
@@ -59,6 +61,14 @@ check's name goes on that rule's "Check" line in the same change (`DL8`).
 | Staging | `make stg-deploy-ci REF=`, `make stg-deploy`, `make stg-health`, `make stg-rollback` (changes a live app; only when the brief says so) |
 | Upgrade proof | `make db-scripts-proof FROM=<last tag>` (needs Docker) |
 | Release | `make release-start V=X.Y.Z` (prints the plan); `DRY=0` only when the brief says so; `make release-doctor` |
+
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Test first: write the failing test, watch it fail locally, then write the fix. Run only the tests the change touches.
 
 ## Checks before committing
 | Check | Fails when |

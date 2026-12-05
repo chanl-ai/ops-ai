@@ -29,6 +29,15 @@ the guide of the folder you change before changing it.
 | Design in layers | Inside a service: domain, then app, then adapters, then api, each depending only inward. Across the product: services, then API, then SDK, then console and CLI as thin peers. Subsystems never call each other to act; workflows compose them (`docs/architecture/service-map.md`). Anything that may later live outside us (a vault, models, search) sits behind a port with ours as one adapter. |
 
 
+## Before any push
+
+| Rule | What it means here |
+|---|---|
+| Plan first | No push and no PR without an approved plan and an architecture review on the work's card. |
+| Local first | The builder runs its own checks locally on the commit: UI use cases at 1440 and 390 for console work, failing test first for services and packages. |
+| Measure, never guess | A failing check is read in full and every problem it shows is fixed in one round. |
+| The cloud box is scarce | It is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. |
+
 ## Service map
 
 `services/` holds the deployables, each named after the console section it serves; `packages/` holds the libraries

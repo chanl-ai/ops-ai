@@ -3,7 +3,7 @@
 Status: current (decided 2026-12-02: release branches end). Feature pull requests merge into `develop` through the merge
 queue. A release candidate is a tag `vX.Y.Z-rc.N` on a `develop` commit; staging deploys that tag; the pull request into
 `main` carries exactly that commit, from the pointer branch `rc/X.Y.Z`, which is deleted once `main` is tagged `vX.Y.Z`.
-There is no merge-back. A hotfix is a `hotfix/<what>` branch from the newest tag into `main`, and the same fix merges into
+There is no merge-back. A short `release/<version>` branch cut from an rc tag is allowed for fixes after develop moves (decided 2026-12-03). A hotfix is a `hotfix/<what>` branch from the newest tag into `main`, and the same fix merges into
 `develop` by its own pull request the same day. What runs on which event is in [Delivery](../architecture/delivery.md).
 `make release-doctor` checks the flow stays one path (`LIVE=1` also reads GitHub).
 

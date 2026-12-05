@@ -39,6 +39,7 @@ Run: `OPS_PLUGINS_REPO=<path> make usecase-test UC=uc-675 LAYER=api`.
 | 6 | Delete a page and drop it from the sitemap, sync | It leaves the items and search on that sync |
 | 7 | A listed page answers 404 on two syncs | Still there after the first, removed and tombstoned after the second |
 | 8 | Read the query's lanes | Keyword and meaning both ran; none skipped |
+| 8b | Read the query's passages | At least one passage was found by the meaning lane, also on the scripted embedding model |
 | 9 | An agent given the base answers in chat | Its citation names the crawled page |
 | 10 | An agent not given the base opens a chat on it | Refused: it cannot search that base |
 | 11 | Turn on likely questions and FAQ drafts, read the estimate, approve | The estimate counts calls with no model called; the rebuild that follows records model calls |

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# `make lane BRANCH=x`: a worktree for one lane of work, on a new branch off origin/develop, under ops-ai-worktrees beside
-# the main checkout. The main checkout's .venv and node_modules are linked in (a second install costs minutes and
+# `make lane LANE=l BRANCH=x`: the one tree of lane l, at ops-ai-worktrees/<lane> beside the main checkout, on branch x. A
+# lane has one tree for all its slices: a later slice switches branch in that tree, after the previous slice is pushed and
+# the tree is clean. This script is the only way a lane tree is made (the machine guard refuses a raw `git worktree add`).
+# A new branch starts from origin/develop. The main checkout's .venv and node_modules are linked in (a second install costs minutes and
 # gigabytes), and the lane is written to <git common dir>/lanes.tsv (time, branch, path), which `git worktree list` cannot
 # tell apart from a review or throwaway tree.
-#   lane.sh <branch>        create the lane
+#   lane.sh <lane> <branch>  create the lane's tree on a new branch, or switch the existing tree to the branch
 #   lane.sh --link <dir>    link the main checkout's environments into an existing worktree (verify-staged.sh calls
 #                           this when a worktree has no .venv)
 #   lane.sh --self-test     both, in a throwaway repository
@@ -66,17 +68,64 @@ link_envs() {
   done
 }
 
+# The most trees allowed under ops-ai-worktrees; the machine guard's cap is the same number.
+LANE_CAP=${LANE_CAP:-12}
+
+# Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
+# parse for the gate and for this check). That checkout is named by LANE_PLATFORM or by `git config ops.planning` in this
+# clone; no path is built in, so nothing here names it.
+known_lanes() {
+  local plat=${LANE_PLATFORM:-$(git -C "$1" config --get ops.planning || true)} out err
+  [ -n "$plat" ] || { echo "lane: cannot check the lane name: set LANE_PLATFORM, or run git config ops.planning <path> once, to the planning checkout" >&2; return 1; }
+  [ -f "$plat/scripts/pm/lane-gate.py" ] || { echo "lane: cannot check the lane name: $plat/scripts/pm/lane-gate.py not found (LANE_PLATFORM or ops.planning must name the planning checkout)" >&2; return 1; }
+  err=$(mktemp)
+  if ! out=$(python3 "$plat/scripts/pm/lane-gate.py" --names 2>"$err"); then
+    if grep -q "no lane '--names'" "$err"; then echo "lane: the gate in $plat is too old: it has no --names; update that checkout" >&2
+    else echo "lane: cannot read the lanes list in $plat/config/pm/lanes.tsv: $(tail -1 "$err")" >&2; fi
+    rm -f "$err"; return 1
+  fi
+  rm -f "$err"
+  [ -n "$out" ] || { echo "lane: the lanes list in $plat/config/pm/lanes.tsv has no lanes (no 'epic lane <name>' rows)" >&2; return 1; }
+  echo "$out"
+}
+
 create() {
-  local branch=$1 main dir
+  local lane=$1 branch=$2 main dir base n cur phys names
   main=$(main_checkout .)
-  dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${branch//\//-}"
-  [ ! -e "$dir" ] || { echo "lane: $dir exists"; exit 2; }
+  names=$(known_lanes "$main") || exit 2
+  echo "$names" | grep -qxF -- "$lane" || { echo "lane: '$lane' is not a known lane; known lanes: $(echo "$names" | paste -sd, - | sed 's/,/, /g'). A new lane starts with a row 'epic lane $lane' in the planning checkout's config/pm/lanes.tsv" >&2; exit 2; }
+  dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${lane//\//-}"
+  base=${LANE_BASE:-origin/develop}
   [ -n "${LANE_BASE:-}" ] || git -C "$main" fetch -q origin develop
-  # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
-  git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "${LANE_BASE:-origin/develop}"
-  link_envs "$dir"
+  if [ -e "$dir/.git" ]; then
+    # A later slice of the lane: the tree is reused so the count follows the lanes, not the open pull requests.
+    [ -z "$(git -C "$dir" status --porcelain)" ] || { echo "lane: $dir has uncommitted changes; commit or drop them before the next slice"; exit 2; }
+    cur=$(git -C "$dir" branch --show-current)
+    if [ "$cur" = "$branch" ]; then echo "lane: $dir is already on $branch"; return 0; fi
+    # Pushed means the slice's head is on origin under its own name, or already in develop; switching away from anything
+    # else leaves commits that only a branch name in this clone points at.
+    if ! git -C "$dir" merge-base --is-ancestor HEAD origin/develop 2>/dev/null; then
+      [ -n "${LANE_BASE:-}" ] || { [ -z "$cur" ] || git -C "$main" fetch -q origin "$cur" 2>/dev/null || true; }
+      [ -n "$cur" ] && git -C "$dir" merge-base --is-ancestor HEAD "origin/$cur" 2>/dev/null \
+        || { echo "lane: ${cur:-detached HEAD} in $dir has commits that are not pushed; push the previous slice first"; exit 2; }
+    fi
+    if git -C "$dir" show-ref -q --verify "refs/heads/$branch"; then
+      git -C "$dir" switch -q "$branch"
+    else
+      git -C "$dir" switch -q --no-track -c "$branch" "$base"
+    fi
+  else
+    [ ! -e "$dir" ] || { echo "lane: $dir exists and is not a worktree"; exit 2; }
+    # git prints physical paths, so the folder is resolved the same way before matching.
+    n=0; phys=$(cd "${dir%/*}" 2>/dev/null && pwd -P) || phys=
+    [ -z "$phys" ] || n=$(git -C "$main" worktree list --porcelain | grep -c "^worktree $phys/" || true)
+    [ "$n" -lt "$LANE_CAP" ] || { echo "lane: $n trees under ${dir%/*} (limit $LANE_CAP); finish a lane or run scripts/pm/worktree-cleanup.sh --apply"; exit 2; }
+    # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
+    git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base"
+    link_envs "$dir"
+  fi
   printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$branch" "$dir" >> "$(git -C "$main" rev-parse --path-format=absolute --git-common-dir)/lanes.tsv"
-  echo "lane: $branch at $(git -C "$dir" rev-parse --short HEAD) in $dir"
+  echo "lane: $lane is on $branch at $(git -C "$dir" rev-parse --short HEAD) in $dir"
 }
 
 self_test() {
@@ -94,8 +143,12 @@ self_test() {
   ln -s ../../packages/usecase-runner "$m/node_modules/@ops-ai/usecase-runner"
   ln -s ../../../../sdk/typescript "$m/apps/console/node_modules/@chanl-ai/ops-ai"
   git -C "$m" add packages sdk apps/console/package.json && git -C "$m" -c user.name=t -c user.email=t@t commit -q -m packages
-  (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" fix/console-thing >/dev/null)
-  local dir="$tmp/wt/fix-console-thing"
+  export LANE_PLATFORM="$tmp/plat"
+  mkdir -p "$tmp/plat/scripts/pm"; printf 'console\nmodels\n' > "$tmp/plat/names.txt"
+  # Stand-in for the planning checkout's gate: one lane name per line, as `lane-gate.py --names` prints; PLAT_MODE sets a failure.
+  printf 'import os, sys\nif sys.argv[1:] != ["--names"]: sys.exit(2)\nif os.environ.get("PLAT_MODE") == "old": print("lane-gate: no lane \x27--names\x27 in lanes.tsv", file=sys.stderr); sys.exit(2)\nsys.stdout.write(open(os.environ.get("PLAT_NAMES", os.path.dirname(__file__) + "/../../names.txt")).read())\n' > "$tmp/plat/scripts/pm/lane-gate.py"
+  (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-thing >/dev/null)
+  local dir="$tmp/wt/console"
   check() { if ! eval "$2"; then echo "lane self-test FAILED: $1"; fail=1; fi; }
   check "the worktree is on the new branch" '[ "$(git -C "$dir" branch --show-current)" = fix/console-thing ]'
   check "the branch has no upstream, so a push cannot go to develop" '! git -C "$dir" rev-parse -q --verify "@{upstream}" >/dev/null 2>&1'
@@ -110,14 +163,32 @@ self_test() {
   check "the lane is written down" 'grep -q "fix/console-thing	$dir\$" "$tmp/main/.git/lanes.tsv"'
   rm "$dir/.venv"; bash "$self" --link "$dir" >/dev/null
   check "--link restores a missing .venv" '[ -L "$dir/.venv" ]'
-  check "an existing lane is refused" '! (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" fix/console-thing >/dev/null 2>&1)'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 12 cases passed"
+  local cap='' run='(cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" env $cap bash "$self"'
+  git -C "$dir" -c user.name=t -c user.email=t@t commit -q --allow-empty -m slice1
+  check "a second slice is refused while the first is not pushed" '! eval "$run console fix/console-next >/dev/null 2>&1)"'
+  git init -q --bare "$tmp/origin"; git -C "$m" remote add origin "$tmp/origin"; git -C "$dir" push -q origin fix/console-thing
+  echo dirt > "$dir/stray.txt"
+  check "a dirty tree is refused" '! eval "$run console fix/console-next >/dev/null 2>&1)"'
+  rm "$dir/stray.txt"
+  check "the next slice switches branch in the same tree" 'eval "$run console fix/console-next >/dev/null)" && [ "$(git -C "$dir" branch --show-current)" = fix/console-next ] && [ ! -e "$tmp/wt/fix-console-next" ]'
+  check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
+  check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
+  check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
+  check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'
+  git -C "$tmp/main" config ops.planning "$tmp/plat"
+  check "the planning checkout is found through git config ops.planning" 'env -u LANE_PLATFORM bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wt\" bash \"$self\" models fix/models-cfg >/dev/null 2>&1" && [ -d "$tmp/wt/models" ]'
+  git -C "$tmp/main" config --unset ops.planning
+  check "with neither LANE_PLATFORM nor ops.planning set the lane is refused and both are named" 'out=$(env -u LANE_PLATFORM bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wt2\" bash \"$self\" console fix/x-q 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q LANE_PLATFORM && echo "$out" | grep -q ops.planning && [ ! -e "$tmp/wt2" ]'
+  : > "$tmp/none-names"
+  check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
+  check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
+  [ "$fail" -eq 0 ] && echo "lane self-test: 22 cases passed"
   return "$fail"
 }
 
 case "${1:-}" in
   --self-test) self_test ;;
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
-  "" | -*) echo "usage: lane.sh <branch> | --link <worktree> | --self-test"; exit 2 ;;
-  *) create "$1" ;;
+  "" | -*) echo "usage: lane.sh <lane> <branch> | --link <worktree> | --self-test"; exit 2 ;;
+  *) create "$1" "${2:?usage: lane.sh <lane> <branch>}" ;;
 esac

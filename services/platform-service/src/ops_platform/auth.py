@@ -175,19 +175,21 @@ class Auth:
     # The workspace's security team for the token; unset in tests that build Auth by hand.
     workspace: WorkspaceStore | None = None
 
-    async def sign_in(self, email: str, password: str, *, request_id: str) -> Issued:
+    async def sign_in(self, email: str, password: str, *, request_id: str, source: str | None = None) -> Issued:
+        """`source` is the caller's address behind the install's proxies; its wrong passwords are counted beside the
+        email's, so rotating emails from one address locks it too."""
         # Wrong passwords are counted per address before anything says whether it has an account, so an
         # unknown address gets the same 401s and then the same 429 as a known one.
-        await self.passwords.screen_email(email, password)
+        await self.passwords.screen_email(email, password, source=source)
         found = await self.store.users_by_email(email)
         # The same address in two tenants: sign-in names no tenant (I1), so it refuses rather than picking one.
         if len(found) != 1:
             await self.passwords.refuse_unknown(password)
-            await self.passwords.count_email_failure(email)
+            await self.passwords.count_email_failure(email, source=source)
             raise _refused()
         method = await self.passwords.check(found[0], password, request_id=request_id)
         if method is None:
-            await self.passwords.count_email_failure(email)
+            await self.passwords.count_email_failure(email, source=source)
             raise _refused()
         await self.passwords.clear_email_failures(email)
         return await self.start_session(found[0], request_id=request_id, method=method)
