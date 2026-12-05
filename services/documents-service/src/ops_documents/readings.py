@@ -53,6 +53,7 @@ from ops_ingest.reading import (
 )
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
+from ops_service_kit.settings import Settings
 from ops_store import background, isolation
 
 log = get_logger("ops_documents.readings")
@@ -237,6 +238,8 @@ class Readings:
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     slots: int = SLOTS
     page_timeout_s: float = PAGE_TIMEOUT_S
+    # How long pandoc may take to turn one Word, HTML or other text file into Markdown (OPS_DOCUMENTS_PANDOC_TIMEOUT_S).
+    pandoc_timeout_s: float = Settings.model_fields["documents_pandoc_timeout_s"].default
     # Describes pages that came out with no text; None reads text and OCR only.
     pictures: PictureReading | None = None
     # Draws Word files and decks as pages for a knowledge read; None reads them as text only.
@@ -425,7 +428,7 @@ class Readings:
         if not md.paged(file.mime):
             data = await self.files.read(who, file)
             try:
-                units = await asyncio.to_thread(md.native, data, file.name, file.mime)
+                units = await asyncio.to_thread(md.native, data, file.name, file.mime, timeout_s=self.pandoc_timeout_s)
             except Exception as e:
                 log.warning("native conversion failed", extra={"run": run, "error": type(e).__name__})
                 units = None
@@ -456,8 +459,13 @@ class Readings:
 
         out: dict[int, str] = {}
         missed: dict[int, str] = {}
-        async with asyncio.TaskGroup() as group:
-            sent = [group.create_task(one(n)) for n in numbers[:MARKDOWN_PAGES]]
+        try:
+            async with asyncio.TaskGroup() as group:
+                sent = [group.create_task(one(n)) for n in numbers[:MARKDOWN_PAGES]]
+        except ExceptionGroup as failed:
+            # The first page's error as itself, so an unreadable file or a deleted one keeps its own answer; the
+            # group has already cancelled the other pages.
+            raise failed.exceptions[0] from None
         for n, text, ended in (t.result() for t in sent):
             # "" is a page with no picture to send; None is one the vision model never answered.
             if ended is not None:

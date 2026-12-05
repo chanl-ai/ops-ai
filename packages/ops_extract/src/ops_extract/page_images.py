@@ -36,7 +36,6 @@ IMAGE_MIMES = ("image/png", "image/jpeg", "image/tiff", "image/webp")
 # Tesseract's orientation answer is trusted from this confidence up; a page with little text gives a random angle below.
 UPRIGHT_CONFIDENCE = 2.0
 UPRIGHT_SIDE = 1600
-UPRIGHT_TIMEOUT_S = 20
 
 
 @dataclass(frozen=True)
@@ -110,13 +109,13 @@ def turned(image: Image.Image, turn: int) -> Image.Image:
     return image.rotate(-turn, expand=True) if turn % 360 else image
 
 
-def upright(image: Image.Image, turn: int | None = None) -> Image.Image:
+def upright(image: Image.Image, turn: int | None = None, *, timeout_s: float) -> Image.Image:
     """The page turned the right way up: by `turn`, the clockwise turn its reading recorded, else by `turn_of`. A page
     scanned on its side otherwise comes back empty from a vision model."""
-    return turned(image, turn_of(image) if turn is None else turn)
+    return turned(image, turn_of(image, timeout_s=timeout_s) if turn is None else turn)
 
 
-def turn_of(image: Image.Image, *, timeout_s: float = UPRIGHT_TIMEOUT_S) -> int:
+def turn_of(image: Image.Image, *, timeout_s: float) -> int:
     """The clockwise turn that shows the page upright, by Tesseract's orientation check (`--psm 0`, which needs
     osd.traineddata); 0 without Tesseract or on an answer below UPRIGHT_CONFIDENCE."""
     tesseract = shutil.which("tesseract")

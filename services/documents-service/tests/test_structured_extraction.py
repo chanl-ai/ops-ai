@@ -13,6 +13,7 @@ text read as current."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 from typing import Annotated, Any, cast
@@ -28,11 +29,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_access.catalogue import encode_grid
 from ops_documents import extraction
+from ops_documents.errors import FileMissingError
 from ops_documents.extraction import PlatformPageImages
 from ops_documents.store.extractions import extractions
 from ops_extract import shapes
 from ops_identity import Principal, ServiceUnreachable, dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_caller
+from ops_ingest.reading.models import ReadingError
 from ops_store import isolation
 
 from .conftest import OPS, Make
@@ -505,6 +508,26 @@ async def test_12b_a_call_naming_accurate_where_page_images_are_off_is_refused(m
     assert models.calls == [], models.calls
 
 
+async def test_12b2_a_call_naming_accurate_while_the_policy_cannot_be_read_is_503(make: Make) -> None:
+    # platform-service down says nothing about the team's setting; a 400 would tell the caller to change its request.
+    class Unreachable:
+        async def get(self, path: str) -> Any:
+            raise ServiceUnreachable("platform-service did not answer")
+
+    models = Models({1: "Rate 3.9%"}, extract={"rate": leaf("3.9%", "Rate 3.9%")})
+    s = make(models, None, second_opinion=False)
+    s.extractor.page_image_policy = PlatformPageImages(lambda tenant, team: cast(Any, Unreachable()))
+    fid = await s.stored(b"Rate 3.9%", name="rate.txt")
+    async with s.client as c:
+        r = await c.post(
+            "/v1/documents/extractions",
+            json={"fileId": fid, "fields": [{"key": "rate", "type": "text"}], "readingTier": "accurate"},
+            headers=OPS,
+        )
+    assert (r.status_code, r.json()["error"]["code"]) == (503, "policy_unread"), r.text
+    assert models.calls == [], models.calls
+
+
 async def test_12c_the_reading_serves_the_kept_markdown_and_its_tier_without_a_model_call(make: Make) -> None:
     need("tesseract")
     models = Models({1: "Rate **3.9%**"}, extract={"rate": leaf("3.9%", "Rate 3.9%")})
@@ -793,3 +816,38 @@ async def test_16d_a_picture_file_past_the_vision_cap_with_ocr_off_fails_and_kee
         assert (body["status"], body["error"]["code"]) == ("failed", "page_limit"), body
         assert "Pages 51, 52" in body["error"]["message"] and not body.get("fields"), body
     assert len(models.seen("read:markdown")) == 100, "the first read's Markdown was kept as if it held every page"
+
+
+@pytest.mark.parametrize(
+    ("raised", "answer"),
+    [
+        (ReadingError("unsupported_format", "page 1 cannot be drawn"), (200, "unreadable")),
+        (FileMissingError("the file was deleted"), (404, None)),
+    ],
+)
+async def test_16e_a_page_that_cannot_be_drawn_keeps_its_answer_and_stops_the_other_pages(
+    make: Make, monkeypatch: pytest.MonkeyPatch, raised: Exception, answer: tuple[int, str | None]
+) -> None:
+    # The vision pages run at once; one page's error must reach the caller as itself, not wrapped with the others'.
+    monkeypatch.setattr(extraction, "SYNC_BYTES", 10**9)
+    drawn: list[int] = []
+
+    def render(data: bytes, mime: str, pages: list[int]) -> Any:
+        drawn.extend(pages)
+        raise raised
+
+    monkeypatch.setattr(extraction.page_images, "render", render)
+    models = Models(extract={"mark": leaf("MARK001", "page 1")})
+    s = service(make, models)
+    fid = await s.stored(image_pdf(4), name="scan.pdf", mime=PDF)
+    async with s.client as c:
+        r = await c.post(
+            "/v1/documents/extractions",
+            json={"fileId": fid, "fields": MARK, "ocr": False, "pageImages": True},
+            headers=OPS,
+        )
+        await asyncio.sleep(0.05)
+    got = (r.status_code, r.json().get("data", {}).get("status") if r.status_code == 200 else None)
+    assert got == answer, r.text
+    # A page already drawing may finish; the other pages are never drawn and no page reaches the model.
+    assert len(drawn) < 4 and models.seen("read:markdown") == [], (drawn, models.seen("read:markdown"))

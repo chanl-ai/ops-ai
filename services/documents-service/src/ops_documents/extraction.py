@@ -30,7 +30,7 @@ from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents import markdown, second_read
-from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, StateError
+from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, PolicyUnreadError, StateError
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
@@ -169,6 +169,7 @@ FAST, ACCURATE = "fast", "accurate"
 TIERS = (FAST, ACCURATE)
 IMAGES_OFF = "Page images are not allowed in this team, so the pages were read from their text layer and OCR."
 # A call that names accurate itself is refused rather than read fast: it asked for page images the team does not allow.
+IMAGES_UNREAD = "The team's page images policy could not be read, so an accurate read cannot start. Try again shortly."
 IMAGES_REFUSED = "Page images are not allowed in this team, so an accurate read cannot run. Ask for fast instead."
 
 
@@ -350,6 +351,8 @@ class Pictures:
     allow: Callable[[], Awaitable[bool]]
     # Each page's clockwise turn to upright, as its reading recorded it; a page not listed is checked once when drawn.
     turns: dict[int, int] = field(default_factory=dict[int, int])
+    # How long Tesseract's orientation check may take on one page (OPS_DOCUMENTS_UPRIGHT_TIMEOUT_S).
+    upright_timeout_s: float = Settings.model_fields["documents_upright_timeout_s"].default
     _allowed: bool | None = None
     _data: bytes | None = None
     _drawn: dict[int, Any] = field(default_factory=dict[int, Any])
@@ -392,7 +395,7 @@ class Pictures:
         """Page `n`'s turn to upright: the reading's, else one orientation check kept for the rest of the read, so the
         vision reader, the second reader, the judge and every crop see the page the same way up."""
         if n not in self.turns:
-            self.turns[n] = await asyncio.to_thread(page_images.turn_of, image)
+            self.turns[n] = await asyncio.to_thread(page_images.turn_of, image, timeout_s=self.upright_timeout_s)
         return self.turns[n]
 
     async def crops(self, boxed: dict[str, list[Box]]) -> dict[str, page_images.PageImage]:
@@ -692,6 +695,7 @@ class Extractor:
     readings: Readings | None = None
     # The team's pageImages policy; without it no read sends a page image.
     page_image_policy: PageImagePolicy | None = None
+    upright_timeout_s: float = Settings.model_fields["documents_upright_timeout_s"].default
     # The team's readingTier policy; without it a read with no tier of its own goes by pageImages alone.
     reading_tier_policy: ReadingTierPolicy | None = None
     # The team's masking of personal data in what people see; without it, masked.
@@ -721,8 +725,8 @@ class Extractor:
         `detect` classifies the file over the team's types first, and reads with the kind it found, or
         answers outcome unknown, for a person, when no kind fits or the model is less sure than the floor."""
         # Checked first, so a refused call pays for no classification and writes no row.
-        if _called_tier(body) == ACCURATE and not await self._images_allowed(who):
-            raise InvalidRequestError(IMAGES_REFUSED)
+        if _called_tier(body) == ACCURATE:
+            await self._accurate_allowed(who)
         if body.get("detect") and not body.get("documentTypeId") and not body.get("fields"):
             if idempotency_key is not None:
                 held = await self.store.held(_key_hash(who, idempotency_key))
@@ -840,6 +844,19 @@ class Extractor:
         if await self._images_allowed(who):
             return {"asked": asked, "used": ACCURATE}
         return {"asked": asked, "used": FAST, **({"reason": IMAGES_OFF} if asked == ACCURATE else {})}
+
+    async def _accurate_allowed(self, who: Who) -> None:
+        """Refuses a call naming accurate: 400 where the team's pageImages policy is off, 503 where platform-service
+        could not say, since the caller's request is not what is wrong then."""
+        policy = self.page_image_policy
+        if isinstance(policy, PlatformPageImages):
+            state = await policy.read(who.tenant_id, who.team)
+            if state is None:
+                raise PolicyUnreadError(IMAGES_UNREAD)
+        else:
+            state = policy is not None and await policy.allowed(who.tenant_id, who.team)
+        if not state:
+            raise InvalidRequestError(IMAGES_REFUSED)
 
     async def _images_allowed(self, who: Who) -> bool:
         policy = self.page_image_policy
@@ -1707,7 +1724,7 @@ class Extractor:
             return await policy.allowed(row.tenant_id, row.team)
 
         turns = {p["number"]: p["turn"] for p in (layout or {"pages": []})["pages"] if "turn" in p}
-        return Pictures(load, file.mime, allow, turns=turns)
+        return Pictures(load, file.mime, allow, turns=turns, upright_timeout_s=self.upright_timeout_s)
 
     async def layout_of(self, who: Who, row: ExtractionRow) -> Layout:
         """The layout an extraction read: from the stored reading of its file's bytes, else read again from the file."""
@@ -1842,5 +1859,5 @@ def default_extractor(files: Files, engine: Any, settings: Settings, *, readings
             log.warning("no service signing key; extractions cannot read the floor", extra={"error": str(e)})
     return Extractor(
         files, ExtractionsStore(engine), models, floors, readings=readings, page_image_policy=pictures,
-        reading_tier_policy=tiers, masking=masking,
+        reading_tier_policy=tiers, masking=masking, upright_timeout_s=settings.documents_upright_timeout_s,
     )  # fmt: skip

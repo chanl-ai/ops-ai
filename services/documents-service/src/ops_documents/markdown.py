@@ -42,7 +42,6 @@ PASSING = {"provider_error", "provider_timeout", "models_timeout", "rate_limited
 TEXT_LAYER = "<!-- read: text layer -->"
 # The models-service alias that transcribes page images; part of an accurate Markdown reading's key.
 ALIAS = "extract-vision"
-PANDOC_TIMEOUT_S = 60
 
 VISION = """Transcribe this document page into Markdown, completely and exactly.
 Structure: before each block write an HTML comment naming its region, one of header, footer, sidebar, body, table,
@@ -145,7 +144,7 @@ async def vision_page(
     return None, code
 
 
-def native(data: bytes, name: str, mime: str) -> dict[int, str] | None:
+def native(data: bytes, name: str, mime: str, *, timeout_s: float) -> dict[int, str] | None:
     """A native file as Markdown (one unit, or one per visible sheet); None for a format this does not convert."""
     ext = Path(name).suffix.lower()
     if ext in (".xlsx", ".xlsm") or mime == SHEET:
@@ -153,19 +152,19 @@ def native(data: bytes, name: str, mime: str) -> dict[int, str] | None:
     if ext == ".pptx" or mime == DECK:
         return {1: deck(data)}
     if ext == ".eml" or mime == "message/rfc822":
-        return {1: mail(data)}
+        return {1: mail(data, timeout_s=timeout_s)}
     if ext in (".txt", ".md", ".csv") or mime in ("text/plain", "text/markdown", "text/csv"):
         return {1: data.decode("utf-8", errors="replace")}
     if ext == ".docx" or mime == WORD:
-        return {1: "\n\n".join([pandoc(data, "docx"), *word_furniture(data)])}
+        return {1: "\n\n".join([pandoc(data, "docx", timeout_s=timeout_s), *word_furniture(data)])}
     if ext in (".html", ".htm") or mime == "text/html":
-        return {1: "\n\n".join([pandoc(data, "html"), *html_furniture(data)])}
+        return {1: "\n\n".join([pandoc(data, "html", timeout_s=timeout_s), *html_furniture(data)])}
     if ext in PANDOC_INPUT:
-        return {1: pandoc(data, PANDOC_INPUT[ext])}
+        return {1: pandoc(data, PANDOC_INPUT[ext], timeout_s=timeout_s)}
     return None
 
 
-def pandoc(data: bytes, fmt: str, *, timeout_s: float = PANDOC_TIMEOUT_S) -> str:
+def pandoc(data: bytes, fmt: str, *, timeout_s: float) -> str:
     binary = shutil.which("pandoc")
     if binary is None:
         raise RuntimeError("pandoc is not installed; documents-service's image carries it")
@@ -289,7 +288,7 @@ def deck(data: bytes) -> str:
     return "\n\n".join(out)
 
 
-def mail(data: bytes) -> str:
+def mail(data: bytes, *, timeout_s: float) -> str:
     """Headers and body, then each attachment a native converter reads; a scanned attachment is named, unread."""
     msg = email.message_from_bytes(data, policy=policy.default)
     head = "\n".join(f"{k}: {msg[k]}" for k in ("From", "To", "Date", "Subject") if msg[k])
@@ -298,7 +297,9 @@ def mail(data: bytes) -> str:
     for part in msg.iter_attachments():  # pyright: ignore[reportAttributeAccessIssue]
         name = part.get_filename() or "attachment.bin"
         payload = part.get_payload(decode=True)
-        units = native(payload, name, part.get_content_type()) if isinstance(payload, bytes) else None
+        units = (
+            native(payload, name, part.get_content_type(), timeout_s=timeout_s) if isinstance(payload, bytes) else None
+        )
         if units is None:
             out.append(f"<!-- region: attachment {name} (not read) -->")
             continue
