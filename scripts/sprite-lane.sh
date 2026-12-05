@@ -60,10 +60,10 @@ standin_address() {
   "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env BOX_STEP=standin-address bash -s \
     <"$(dirname "$0")/box-standin-address.sh" || die "could not set the stand-in address in $1"
 }
-# Side services a sleep or restart left "failed"; box-setup.sh defines them, nothing else restarts them.
+# Side services a sleep or restart left "failed"; box-stack.sh's box_side_up is the one place that starts them.
 resume_services() {
-  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- bash -s \
-    <"$(dirname "$0")/box-services-resume.sh" || die "could not restart the side services in $1"
+  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- bash -s side \
+    <"$(dirname "$0")/box-stack.sh" || die "could not restart the side services in $1"
 }
 # The newest checkpoint of the box tagged as a base for this hash (any hash when none is given).
 base_id() {

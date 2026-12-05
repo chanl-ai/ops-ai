@@ -5,6 +5,7 @@
 #
 #   bash -s ensure <box-stack.sh   start the stack if it is not up, else leave it running
 #   bash -s start  <box-stack.sh   start it whatever its state (setup, after an install or a reset)
+#   bash -s side   <box-stack.sh   only start the side services a sleep or restart left stopped (box-usecases, box-walk)
 
 # Up means every row of `make health` that has a port answers ok, the app answers 200, and the worker's process is
 # running (its row has no port: `worker - - running`). `make health` itself also fails on a background loop whose first
@@ -28,7 +29,7 @@ box_side_up() {
   for s in $(sprite-env services list 2>/dev/null | grep -o '"name": *"[^"]*"' | cut -d'"' -f4); do
     [ "$s" = postgres ] && pg=1
     sprite-env services get "$s" 2>/dev/null | grep -q '"status": *"running"' && continue
-    sprite-env services start "$s" >/dev/null 2>&1 || true
+    sprite-env services start "$s" >/dev/null 2>&1 || echo "box: could not start $s" >&2
   done
   [ "$pg" = 1 ] || return 0
   for _ in $(seq "${BOX_SIDE_WAIT:-40}"); do pg_isready -q -h 127.0.0.1 -p 5432 && return 0; sleep 1; done
@@ -63,6 +64,7 @@ box_stack_up() {
 if [ -n "${1:-}" ]; then
   cd ~/ops-ai || exit 1
   export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external
+  if [ "$1" = side ]; then box_side_up; exit $?; fi
   box_stack_up "$1"
   exit $?
 fi
