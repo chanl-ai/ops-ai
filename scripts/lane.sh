@@ -70,7 +70,7 @@ link_envs() {
 }
 
 # The most trees allowed under ops-ai-worktrees; the machine guard's cap is the same number.
-LANE_CAP=${LANE_CAP:-12}
+LANE_CAP=${LANE_CAP:-25}
 
 # Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
 # parse for the gate and for this check). That checkout is named by LANE_PLATFORM or by `git config ops.planning` in this
@@ -174,6 +174,8 @@ self_test() {
   check "the next slice switches branch in the same tree" 'eval "$run console fix/console-next >/dev/null)" && [ "$(git -C "$dir" branch --show-current)" = fix/console-next ] && [ ! -e "$tmp/wt/fix-console-next" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
+  for i in $(seq 1 12); do git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill$i" HEAD; done
+  check "the default limit lets a thirteenth tree in" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
   check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
   check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'
   git -C "$tmp/main" config ops.planning "$tmp/plat"
@@ -183,7 +185,7 @@ self_test() {
   : > "$tmp/none-names"
   check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
   check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 22 cases passed"
+  [ "$fail" -eq 0 ] && echo "lane self-test: 23 cases passed"
   return "$fail"
 }
 

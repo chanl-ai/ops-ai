@@ -161,8 +161,8 @@ is replaced by a newer one, a running one finishes). It starts two ways:
 
 | Trigger | When | Pin |
 |---|---|---|
-| A merge to `develop` | `ci.yml` job `staging` calls it once `ci-ok` passed for that commit | Not deployed, and the `staging` job is skipped with a notice naming the reason, while an `rc/*` or `hotfix/*` branch exists on origin or a live `STAGING_HOLD` is set (docs/deploy/release.md) |
-| A push to `hotfix/*` | The same job | Not frozen by a branch: it is the hotfix being tested. A live `STAGING_HOLD` still stops it, whatever the ref |
+| A merge to `develop` | `ci.yml` job `staging` calls it once `ci-ok` passed for that commit | Deployed, whatever `rc/*`, `release/*` or `hotfix/*` branches exist on origin. Not deployed, with a notice naming the hold, only while a live `STAGING_HOLD` is set |
+| A push to `hotfix/*` | The same job | Deployed. A live `STAGING_HOLD` still stops it, whatever the ref |
 | A release candidate | `make release-rc` starts the run for the tag `vX.Y.Z-rc.N` | A run started by hand: deploys anyway |
 | By hand | `make stg-deploy-ci REF=<branch, tag or commit>` (`SKIP_WALK=1`, `REASON=`), or Actions, deploy-staging, Run workflow | Deploys anyway; the summary says which pin it overrode |
 
@@ -170,8 +170,8 @@ is replaced by a newer one, a running one finishes). It starts two ways:
 |---|---|
 | Put another commit, tag or branch on staging | `make stg-deploy-ci REF=<ref>`; it starts the run and watches it to the end |
 | Keep it there through later merges | Set the repository variable `STAGING_HOLD` to `X.Y.Z: reason` (the release it waits for; ignored once tag `vX.Y.Z` exists); merges are still checked but not deployed |
-| Test a release on staging | `make release-rc V=X.Y.Z` tags a develop commit and deploys the tag; a push to `hotfix/*` deploys the hotfix. `rc/X.Y.Z` or the hotfix branch freezes merges to `develop` until it is finished (`docs/deploy/release.md`) |
-| Go back to `develop` | The merge into `main` deletes `rc/X.Y.Z`; delete the hotfix branch after its merge and clear `STAGING_HOLD`; the next merge to `develop` deploys, or `make stg-deploy-ci` now |
+| Test a release on staging | `make release-rc V=X.Y.Z` tags a develop commit and deploys the tag; a push to `hotfix/*` deploys the hotfix. The next merge to `develop` replaces either; set `STAGING_HOLD` to keep it (`docs/deploy/release.md`) |
+| Go back to `develop` | Clear `STAGING_HOLD`; the next merge to `develop` deploys, or `make stg-deploy-ci` now |
 
 `REF` is what is deployed; the workflow file runs from `develop` (`WORKFLOW_REF=` changes that). GitHub offers a
 hand-started run only for a workflow that is also on the default branch, `main`, so the button and `make stg-deploy-ci`
@@ -184,7 +184,7 @@ shows the commit, the trigger, the reason, any pin it overrode, the URL, each st
 check's last line (passed and failed counts, and the step and reason when a request stopped it) and the rollback's result. A release is tagged by `release-finish.yml` when its pull request merges into `main`.
 
 The local pin (`staging-pin` in the config folder, written by `repo.sh snapshot`) still stops `make stg-deploy` on the
-owner's machine; the runner has no such file, so it lists the rc and hotfix branches on origin (`git ls-remote`) and reads `STAGING_HOLD` instead.
+owner's machine; the runner has no such file, so it reads `STAGING_HOLD` instead.
 
 The job runs in the GitHub environment `staging` (Settings, Environments) and fails, naming what is missing, while any of
 these is unset. The variables are the app names, written into `staging.env` on the runner; the secrets are written to
