@@ -781,9 +781,12 @@ class FilesStore(Store):
         async with self.tx() as c:
             await c.execute(sa.update(files).where(files.c.tenant_id == tenant, files.c.id == file_id).values(**values))
 
-    async def make_available(self, file_id: str, values: UploadCompleted, version: NewVersion) -> str | None:
+    async def make_available(
+        self, file_id: str, values: UploadCompleted, version: NewVersion, *, claim: bool = True
+    ) -> str | None:
         """Marks an upload available and claims its digest for the team in one transaction. When another file of the
-        team already holds the digest, nothing is written and that file's id is returned."""
+        team already holds the digest, nothing is written and that file's id is returned. `claim=False` makes it
+        available beside the holder without the claim: bytes kept apart from the file that holds them."""
         tenant = isolation.tenant()
         async with self.tx() as c:
             row = await self._get(c, tenant, file_id)
@@ -791,11 +794,12 @@ class FilesStore(Store):
             team = row.file.team
             try:
                 async with self.attempt(c):
-                    await c.execute(
-                        sa.insert(file_blobs).values(
-                            tenant_id=tenant, team=team, digest=values["digest"], file_id=file_id
+                    if claim:
+                        await c.execute(
+                            sa.insert(file_blobs).values(
+                                tenant_id=tenant, team=team, digest=values["digest"], file_id=file_id
+                            )
                         )
-                    )
                     await c.execute(
                         sa.update(files)
                         .where(files.c.tenant_id == tenant, files.c.id == file_id, files.c.status == "uploading")
@@ -811,6 +815,11 @@ class FilesStore(Store):
                         )
                     )
             except IntegrityError:
+                now = await self._get(c, tenant, file_id)
+                if now is not None and now.file.status != "uploading":
+                    # A concurrent complete of this ticket made it available first. Unclaimed, the conflict is on its
+                    # version row, and the digest's holder is another file: answering that would fold this file into it.
+                    return file_id
                 b = file_blobs
                 held = sa.select(b.c.file_id).where(
                     b.c.tenant_id == tenant, b.c.team == team, b.c.digest == values["digest"], team_visible(b)

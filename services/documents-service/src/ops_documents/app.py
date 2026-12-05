@@ -164,6 +164,7 @@ async def who(p: CurrentCaller, request: Request) -> Who:
         creates=_holds(p, "create"),
         edits=_holds(p, "edit"),
         manages=_holds(p, "manage"),
+        person=p,
     )
 
 
