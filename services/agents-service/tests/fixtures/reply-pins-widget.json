@@ -426,6 +426,7 @@
           "at": "<timeZ>",
           "attachments": null,
           "budget": null,
+          "canRetry": false,
           "citations": null,
           "content": "What is the daily wire limit for a personal account?",
           "error": null,
@@ -500,6 +501,7 @@
             "inForceOn": null,
             "n": 1,
             "page": null,
+            "pieceNumber": null,
             "precedenceNote": null,
             "section": "4.2 Daily limits",
             "snippet": "The daily wire limit for a personal account is $25,000 when sent through online or mobile banking and $100,000 when sent in branch with two pieces of ID. Business accounts have a daily wire limit of $250,000. Limits reset at midnight Eastern time and apply across all of a custome",
@@ -519,6 +521,7 @@
           "at": "<timeZ>",
           "attachments": null,
           "budget": null,
+          "canRetry": false,
           "citations": [
             {
               "connectionRevoked": null,
@@ -527,6 +530,7 @@
               "inForceOn": null,
               "n": 1,
               "page": null,
+              "pieceNumber": null,
               "precedenceNote": null,
               "section": "4.2 Daily limits",
               "snippet": "The daily wire limit for a personal account is $25,000 when sent through online or mobile banking and $100,000 when sent in branch with two pieces of ID. Business accounts have a daily wire limit of $250,000. Limits reset at midnight Eastern time and apply across all of a custome",

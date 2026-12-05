@@ -101,6 +101,8 @@ async def test_a_search_passage_names_its_page_and_where_it_sits_in_the_document
     piece = next(p for p in pieces if p["text"] == top["text"])
     assert (top["page"], top["location"], top["chunkIndex"]) == (piece["page"], piece["location"], piece["index"]), top
     assert top["location"].startswith("p. 1, ") and "Eligibility" in top["location"], top
+    # The number a citation names is the one the pieces tab shows, counted from 1.
+    assert top["pieceNumber"] == piece["pieceNumber"] == piece["index"] + 1, (top, piece)
 
 
 async def test_agents_list_the_tokens_tenants_knowledge_bases(client: httpx.AsyncClient, tenant: str) -> None:

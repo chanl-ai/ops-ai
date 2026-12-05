@@ -39,14 +39,14 @@ opsai tools run <app-id> <tool> --input '{"accountId": "ACC-1001"}' --real
 By default, `tools run` replies from the tool's mock answers and sends nothing to the app. Adding `--real` sends the
 call as a test run, and it passes through every check the gateway applies.
 
-The console has the same views under **Data › Apps**, which lists the team's apps, and **Data › Tools**. On a tool's
+The console has the same views under **Data Gateway › Apps**, which lists the team's apps, and **Data Gateway › Tools**. On a tool's
 page, **Run** offers two choices. **Mock** replies from the saved mock answers and sends nothing, while **Real** sends
 the request and shows you exactly what was sent, with every key hidden.
 
 ## Turn an app on
 
 <!-- site: steps -->
-1. A team admin opens **Data › Apps**, view **Team setup**, and presses **Turn on** on the app's card.
+1. A team admin opens **Data Gateway › Apps**, view **Team setup**, and presses **Turn on** on the app's card.
 2. They choose who signs in, either **Everyone uses the team's login** or **Each person signs in**. Saving this choice
    does not sign anyone in yet.
 3. Pressing **Sign in with my login** or **Sign in the team login** opens the app's own sign-in page. Once a login has
@@ -86,7 +86,8 @@ admins have by default.
 
 ### Your own sign-ins
 
-You manage your own sign-ins on **Apps › Mine**, which you can also reach as **My apps** in the user menu. It shows one
+You manage your own sign-ins on **Apps › Mine**. You can also reach it from **My apps** in the user menu, or from the
+last row of **Work** in the sidebar, below **Cases**. Everyone who can chat sees that row. The page shows one
 card for each app the team has turned on, with Connect, Reconnect or Add another account. If you have two accounts in
 one app and neither is set as the default, the assistant asks you which one to use.
 

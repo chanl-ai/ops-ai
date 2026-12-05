@@ -35,7 +35,7 @@ from typing import Any
 PROJECT = "ops-ai"
 EXIT_NO_CARD = (
     "push_gate: branch {b} has no card link; run `scripts/lane.sh --set-card {b} <card id>` "
-    "(or create the lane with scripts/lane.sh --card <card id> {b}), then push again"
+    "(or create the lane with scripts/lane.sh --card <card id> <lane> {b}), then push again"
 )
 
 

@@ -20,6 +20,8 @@ secret, names no host outside its manifest, and runs only through tools-service.
    and `builtin-plugins/README.md`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|
@@ -57,6 +59,14 @@ model, no real host).
 | Try a plugin's app as a person | `make apps-list AS=admin`, `make apps-connect APP=... AS=admin`, `make apps-test APP=... AS=admin`, `make tools-run ...` |
 | Use cases | `make usecase-test UC=<id> LAYER=api` (area `tools-and-apps`) |
 
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Test first: write the failing test, watch it fail locally, then write the fix. Run only the tests the change touches.
+
 ## Checks before committing
 | Check | Fails when |
 |---|---|
@@ -93,7 +103,7 @@ Fixes follow the ops-fix-the-class skill (`docs/guide/skills/ops-fix-the-class.m
 
 ## Local first
 
-Work test first: a failing test committed alone with a `Red:` line, then the fix, then `make local-verify` on the committed branch. A push needs the card's approved plan and architecture review (`scripts/lane.sh --card <id> <branch>` links the branch to its card). The cloud box starts only for a sha with that green, 2 runs per pull request; a third needs a `box-runs: 3` comment on the card from the orchestrator.
+Work test first: a failing test committed alone with a `Red:` line, then the fix, then `make local-verify` on the committed branch. A push needs the card's approved plan and architecture review (`scripts/lane.sh --card <id> <lane> <branch>` links the branch to its card). The cloud box starts only for a sha with that green, 2 runs per pull request; a third needs a `box-runs: 3` comment on the card from the orchestrator.
 
 ## Finish
 The last step of every hand-back, when you made the worktree (ops-handback skill, `docs/guide/skills/ops-handback.md`).

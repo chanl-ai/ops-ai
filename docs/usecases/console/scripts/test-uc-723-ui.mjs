@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import { check, chromium, consoleSignIn, evidenceDir, expectSampleDataOn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 // No service answers the header search's recent and query reads or the wiki's pages yet (api/index.ts serves neither), so the
-// console's mock answers them on these pages only, as it does Gate policies (step 15's crumbs); this use case walks the sidebar, not that data.
-expectSampleDataOn('/chat', '/data/wiki', '/settings/policies/gates');
+// console's mock answers them on these two pages only; this use case walks the sidebar and search's page list, not that data.
+expectSampleDataOn('/chat', '/data/wiki');
 const PASSWORD = 'northfield-demo';
 const PRIYA = 'p.shah@harborpine.example';
 const JAMES = 'j.richardson@harborpine.example';
@@ -339,7 +339,7 @@ async function walk(consoleUrl, browser, errors, mode) {
     await priya.setViewportSize({ width: 1440, height: 1000 });
     const seen = {};
     // The settings trails are the longest (four crumbs), then a Governance child page.
-    for (const route of ['/policies', '/settings/policies/gates', '/settings/security/egress', '/settings/workspace/model-providers', '/tools/calls', '/logs/background']) {
+    for (const route of ['/policies', '/settings/policies/publish-reviews', '/settings/security/egress', '/settings/workspace/model-providers', '/tools/calls', '/logs/background']) {
       await open(priya, route);
       seen[route] = await priya.evaluate(() => {
         const nav = document.querySelector('header nav[aria-label=Breadcrumb]');
@@ -350,6 +350,33 @@ async function walk(consoleUrl, browser, errors, mode) {
     await open(priya, '/policies');
     await priya.screenshot({ path: join(SHOTS, 'trail-policies-1440.png') });
     check('15 no crumb is cut at 1440, and Policies reads as a trail ending in Policies', Object.values(seen).every((v) => v.cut.length === 0) && seen['/policies'].text.at(-1) === 'Policies', seen);
+  });
+
+  await step('17 a section address (/work, /build, /data, /govern) opens the first page of it the person may open, for an admin and a member', async () => {
+    const seen = {};
+    let ok = true;
+    for (const email of [PRIYA, JAMES]) {
+      const page = await signedIn(email);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await settle(page);
+      // The first page the sidebar draws in each section. Work's start is Overview, drawn above the Work group beside New chat; Chat is its own entry and My apps is where to go from Chat, so neither is a start.
+      const first = await page.evaluate(() => {
+        const start = (links) => links.map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat') && h !== '/work/apps');
+        const groups = [...document.querySelectorAll('[data-sidebar=content] [data-nav-group]')];
+        const top = [...document.querySelectorAll('[data-sidebar=header] a')];
+        return Object.fromEntries(groups.map((g) => [g.getAttribute('data-nav-group'), start(g.getAttribute('data-nav-group') === 'Work' ? [...top, ...g.querySelectorAll('a')] : [...g.querySelectorAll('a')])]));
+      });
+      for (const [root, label] of [['/work', 'Work'], ['/build', 'Agent Builder'], ['/data', 'Data Gateway'], ['/govern', 'Governance']]) {
+        await page.goto(`${consoleUrl}${root}`, { waitUntil: 'domcontentloaded' });
+        await page.waitForURL((u) => u.pathname !== root, { timeout: 20_000 }).catch(() => undefined);
+        seen[`${email} ${root}`] = { landed: path(page), want: first[label] };
+        if (root === '/work') seen[`${email} sidebar`] = await page.locator('[data-sidebar=header] a, [data-sidebar=content] [data-nav-group=Work] a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+        ok = ok && !!first[label] && path(page) === first[label];
+      }
+      await page.screenshot({ path: join(SHOTS, `section-roots-${email[0]}-1440.png`) });
+      await page.context().close();
+    }
+    check('17 a section address (/work, /build, /data, /govern) opens the first page of it the person may open, for an admin and a member', ok, seen);
   });
 
   await priya.context().close();

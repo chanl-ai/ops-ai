@@ -27,7 +27,7 @@ The console runs on port 3016. One proxy gives every browser-facing service a pa
 runner-service are reached only by other services. Each service owns its tables and migrations, reads no other
 service's tables, and verifies every caller's token itself against platform-service's published keys. How the eight
 run as containers is in [system components](../guide/system-components.md); boundaries, calls between services and
-deployment targets are in the [service map](service-map.md).
+deployment targets are in the [service map](service-map.md). Each service's owner, contracts, invariants and traps are on one page in [services/](services/agents-service.md).
 
 ## One request, start to finish
 

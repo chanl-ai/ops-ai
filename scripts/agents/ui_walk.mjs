@@ -156,6 +156,27 @@ export async function inspect(page, url, { settleMs = 800 } = {}) {
   return { url, status, ok, errors, consoleErrors: consoleReal, failed: real, ...facts };
 }
 
+/** Sends the page's calls to OPS_WALK_API_FROM to OPS_WALK_API_TO instead. A box's console is built to call the box's
+ * public address, which from inside the box is behind its gate and on another origin, so those calls fail; inside the
+ * box they go to the local front door, and the answer carries the headers a cross-origin call needs. */
+export async function routeApi(ctx, env, pageOrigin) {
+  const from = (env.OPS_WALK_API_FROM ?? '').replace(/\/$/, '');
+  const to = (env.OPS_WALK_API_TO ?? '').replace(/\/$/, '');
+  if (!from || !to) return;
+  await ctx.route(`${from}/**`, async (route) => {
+    const req = route.request();
+    const cors = {
+      'access-control-allow-origin': pageOrigin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '*',
+      'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const res = await route.fetch({ url: to + req.url().slice(from.length), maxRedirects: 0 });
+    return route.fulfill({ response: res, headers: { ...res.headers(), ...cors } });
+  });
+}
+
 async function signIn(page, s, role) {
   await page.goto(`${s.origin}${s.loginPath}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   // The form renders only after the sign-in policy request answers, which is slow on a cold start.
@@ -204,11 +225,22 @@ async function walk() {
     for (const role of s.roles) {
       for (const width of s.widths) {
         const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce', deviceScaleFactor: 1 });
+        await routeApi(ctx, process.env, s.origin);
         const page = await ctx.newPage();
+        // A sign-in that never leaves the login page says only "timeout"; the calls that failed say why.
+        const signInFailed = [];
+        const onSignInResponse = (r) => r.status() >= 400 && signInFailed.push(`${r.status()} ${r.url()}`);
+        const onSignInFailed = (r) => signInFailed.push(`${r.failure()?.errorText ?? 'failed'} ${r.url()}`);
+        page.on('response', onSignInResponse);
+        page.on('requestfailed', onSignInFailed);
         try {
           await signIn(page, s, role);
+          page.off('response', onSignInResponse);
+          page.off('requestfailed', onSignInFailed);
         } catch (e) {
-          const r = { url: `${s.origin}${s.loginPath}`, status: 0, ok: false, errors: [`sign in as ${role.role}: ${String(e.message).slice(0, 120)}`], consoleErrors: [], failed: [], scrollsSideways: false, overflowing: [], errorText: '', role: role.role, width, route: s.loginPath, state: '' };
+          const name = `signin-${role.role}-${width}`;
+          await page.screenshot({ path: join(out, `${name}.png`), fullPage: true }).catch(() => {});
+          const r = { url: `${s.origin}${s.loginPath}`, status: 0, ok: false, errors: [`sign in as ${role.role}: ${String(e.message).split('\n')[0].slice(0, 120)}`], consoleErrors: [], failed: signInFailed.slice(0, 5), scrollsSideways: false, overflowing: [], errorText: '', role: role.role, width, route: s.loginPath, state: '', screenshot: `${name}.png` };
           results.push(r);
           console.log(line(r, `${s.loginPath} ${role.role} ${width}`));
           await ctx.close();

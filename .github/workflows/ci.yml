@@ -297,6 +297,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.part == 'checks' || matrix.part == 'sdk' || matrix.part == 'scripts' }}
+          # The check list's usecase-runner check drives Chromium (as in the checks job).
+          browser: ${{ matrix.part == 'checks' }}
           infra: "true"
       - env:
           PART: ${{ matrix.part }}
@@ -679,7 +681,7 @@ jobs:
   ci-ok:
     # The one required check: it always runs, waits for every other job, and fails when any of them failed or was
     # cancelled. A job the plan skipped counts as passed, so a narrow change is not held up by suites it did not touch;
-    # a draft pull request skips the plan and so every job, and this reports success without waiting for any.
+    # a draft pull request skips the plan and so every job, and this fails it (last step), so a green ci-ok always means a run.
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
     if: always()
@@ -751,8 +753,16 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          EVENT: ${{ github.event_name }}
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
         run: |
           if grep -qE '"result": "(failure|cancelled)"' <<<"$NEEDS"; then echo "$NEEDS"; exit 1; fi
+          # On a pull request a skipped plan or ready means nothing was tested (a draft, mostly), and a green here would read
+          # as a pass. It fails until the pull request is marked ready and the run starts again; release-gate judges rc and hotfix.
+          if [ "$EVENT" = pull_request ] && [ "$PLAN_MAY_SKIP" != true ] \
+            && tr -d '\n' <<<"$NEEDS" | grep -qE '"(plan|ready)": \{[^}]*"result": "skipped"'; then
+            echo "ci-ok: plan or ready was skipped, so no check ran on this commit (a draft: mark it ready to start the run)"; exit 1
+          fi
           if [ "$DRAFT" = true ]; then echo "draft pull request: no job ran; the checks start when it is marked ready"; exit 0; fi
           echo "every check that ran passed"
 
