@@ -27,6 +27,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | An agent as one file: check, preview, save a draft, apply, export | Built |
 | Eval cases saved on an agent, run before it publishes | Built |
 | Stopping a reply while it runs | Built: SDKs and command line |
+| Retrying a failed chat reply from the step that failed | Built in the console. Model calls that already returned an answer are reused, and a change already sent to an app is not sent again. If the agent read the same thing from an app twice within five minutes, the model call after that read is made again. No command line retry, and the SDKs reach it only through the raw route. A reply that followed an approval or a budget answer is asked again from the start instead |
 | An agent as a workflow step, and a published workflow as an agent's tool | Built: a write the step needs approved waits in Human Tasks and runs once when approved |
 | Starting a published agent from code, waiting for it, streaming it or running it in the background | Built: REST API, Python and the command line; TypeScript planned. A background run is lost if the program that started it exits first |
 | Chat widgets on your other web pages ([Chat on your own pages](../console/embedding-the-chat.md)) | Partial: widgets are configured, published and keyed in the console, and the embed app is built; the installer does not run it yet |
