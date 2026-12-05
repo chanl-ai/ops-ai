@@ -100,20 +100,21 @@ await withUiStack(
         check('1 Maya lands on Chat with hints from her own work', url === '/chat' && task.length > 0 && cases === 1 && starts === 0, { url, task, cases, starts });
       });
 
-      await step('2 the sidebar holds New chat, then Work with Overview, Cases, Human Tasks with her count and Chat, then every other area as a section', async () => {
+      await step('2 the sidebar holds Work with Overview, New chat, Chat, Human Tasks with her count, Cases and My apps, then every other area as a section', async () => {
         // One count: on Human Tasks, the tasks waiting for her; Overview carries none.
         const count = Number(await page.getByTestId('sidebar-count-work-tasks').innerText());
         const overviewCount = await page.locator('[data-testid^="sidebar-count-overview"]').count();
         const mine = (await json(await fetch(`${agents}/reviews?view=mine&pageSize=1`, { headers: maya })))?.viewCounts?.mine;
-        const newChat = await page.locator('[data-sidebar=header]').getByTestId('sidebar-new-chat').count();
+        const newChat = await page.locator('[data-sidebar=content] [data-nav-group="Work"]').getByTestId('sidebar-new-chat').count();
         const work = (await page.locator('[data-sidebar=content] [data-nav-group="Work"] [data-sidebar=menu-button]').allInnerTexts()).map((t) => t.replace(/\s*\d+$/, '').trim()).filter(Boolean);
         const sections = await page.locator('[data-sidebar=content] [data-nav-group]').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-nav-group')));
         const search = await page.getByTestId('sidebar-search').count();
         // Her chats are a column on the chat pages, not a group in the sidebar; no area control is drawn.
         const chatsInSidebar = await page.locator('[data-sidebar=content]').first().getByTestId('sidebar-chats').count();
         const areaControl = await page.getByRole('group', { name: 'Area' }).count();
-        const want = ['Overview', 'Cases', 'Human Tasks', 'Chat'];
-        check('2 the sidebar holds New chat, then Work with Overview, Cases, Human Tasks with her count and Chat, then every other area as a section', count === mine && count >= 1 && overviewCount === 0 && newChat === 1 && JSON.stringify(work) === JSON.stringify(want) && JSON.stringify(sections) === JSON.stringify(['Work', 'Agent Builder', 'Data Gateway', 'Governance']) && search === 0 && chatsInSidebar === 0 && areaControl === 0, { count, overviewCount, mine, newChat, work, sections, search, chatsInSidebar, areaControl });
+        // Decided 2026-12-04: Overview, New chat and Chat, Human Tasks, Cases, My apps last (lib/nav.ts).
+        const want = ['Overview', 'New chat', 'Chat', 'Human Tasks', 'Cases', 'My apps'];
+        check('2 the sidebar holds Work with Overview, New chat, Chat, Human Tasks with her count, Cases and My apps, then every other area as a section', count === mine && count >= 1 && overviewCount === 0 && newChat === 1 && JSON.stringify(work) === JSON.stringify(want) && JSON.stringify(sections) === JSON.stringify(['Work', 'Agent Builder', 'Data Gateway', 'Governance']) && search === 0 && chatsInSidebar === 0 && areaControl === 0, { count, overviewCount, mine, newChat, work, sections, search, chatsInSidebar, areaControl });
       });
 
       await step('2c the trail names no Work group, and the agent picker shows its name whole', async () => {
@@ -196,7 +197,8 @@ await withUiStack(
           await page.getByTestId('home-agent').filter({ hasText: list.find((a) => a.id === wanted)?.name ?? '' }).waitFor({ timeout: 30_000 }).catch(() => undefined);
           await box.press('Enter').catch(() => undefined);
         }
-        const sent = JSON.parse((await created).postData() ?? '{}');
+        // POST /v1/threads carries the new chat under `chat`.
+        const sent = JSON.parse((await created).postData() ?? '{}').chat ?? {};
         check('3d a chat opened for one agent starts on that agent, even when she sends before the agent list loads', !!wanted && sent.agentId === wanted, { wanted, defaultId, sent: sent.agentId });
       });
 
