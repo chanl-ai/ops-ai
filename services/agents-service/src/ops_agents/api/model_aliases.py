@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NotRequired, Protocol, TypedDict, cast
 
+from ops_agents.activities.agent_limits import limits_of
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_identity.client import segment
 from ops_service_kit.errors import ApiError, Unprocessable
@@ -160,3 +161,27 @@ def model_setting_problem(values: Mapping[str, float | int | str], schema: Json,
         if on is not None and 0 < value < on:
             return f"{title} is 0 (off) or at least {on}."
     return None
+
+
+async def check_temperature_range(aliases: ModelAliases, stored: Json, runtime_alias: str, *, at_publish: bool) -> None:
+    """A temperature range callers may pick from is a temperature every turn carries, on whichever allowed model the
+    turn switches to (activities/overrides.py), so the agent's own model and each allowed one must take it: 422
+    `model_setting_invalid` naming the model and setting. A draft may name an alias models-service does not serve yet,
+    so a save judges only served ones; a publish refuses an unserved alias and judges every one, since the alias may
+    have been created on a model that takes no temperature after the save. Both need models-service
+    (503 `models_unavailable` when it does not answer): a save that names a model alias already asks it for the alias
+    list, so the range check adds no new dependency."""
+    if "limits" not in stored or (t := limits_of(stored).temperature) is None:
+        return
+    own = str(stored.get("model") or "") or runtime_alias
+    allowed = [m or runtime_alias for m in limits_of(stored).allowed_models]
+    served = await chat_aliases(aliases)
+    for alias in dict.fromkeys(a for a in [own, *allowed] if a):
+        if alias not in served:
+            if at_publish:
+                raise _unknown(alias, served)
+            continue
+        held = await aliases.knobs(alias)
+        model = str(held.get("modelId") or alias)
+        if (why := model_setting_problem({"temperature": t.default}, cast(Json, held["knobs"]), model)) is not None:
+            raise Unprocessable(why, code="model_setting_invalid", details={"alias": alias})

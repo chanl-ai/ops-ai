@@ -62,7 +62,7 @@ from ..child_runs import engine_workflows, refusal, team_workflows
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..eval_runs import judge_for, prices_of, run_saved, version_turn
-from ..model_aliases import chat_aliases
+from ..model_aliases import chat_aliases, check_temperature_range
 from ..publish_policy import Decision, decide, team_document
 from ..review_sla import sla_hours
 from ..rights import rights
@@ -771,11 +771,10 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
             code="cannot_publish",
             details={"problems": cast(JsonList, problems)},
         )
-    from .agent_spec import check_temperature_range  # noqa: PLC0415 - agent_spec imports this module's changeable
-
     for alias in limits_of(spec).allowed_models:
         await require_known_alias(rt, alias)
-    await check_temperature_range(rt, spec, at_publish=True)
+    assert rt.model_aliases is not None
+    await check_temperature_range(rt.model_aliases, spec, rt.settings.model_alias, at_publish=True)
     named = cast(dict[str, str], spec.get("accounts") or {})
     await require_team_accounts(rt, str(row.team_id or ""), [("The agent", a, n) for a, n in named.items()])
     decision = await _publish_decision(rt, agent_id, row, body.version)
