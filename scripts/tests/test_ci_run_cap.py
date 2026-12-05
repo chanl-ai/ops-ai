@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_run_cap
@@ -123,3 +124,8 @@ def test_main_pages_until_a_short_page_and_refuses_the_fourth_with_an_error_anno
     assert ci_run_cap.main() == 1
     assert capsys.readouterr().out.startswith("::error title=CI run limit::this is CI run 4 on #7; the limit is 3.")
     assert not [a for a in asked if a.endswith("page=3")]
+
+
+def test_the_plan_job_has_a_step_named_exactly_as_the_cap_counts() -> None:
+    workflow = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text())
+    assert STEP in [s.get("name") for s in workflow["jobs"]["plan"]["steps"]]
