@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """At most 3 CI runs per pull request: the plan job of a pull_request run calls this first.
 
-A run counts when it was created at or after COUNT_FROM, its `plan` job executed a step, and a job other than `plan`
-and `ci-ok` was not skipped. A draft pull request's run skips the plan, a run cancelled by a newer push before a
-runner picked it up executes nothing, and a run this cap refused skips everything but `plan` (and `ci-ok`, which always
-reports), so none of them counts. The run being judged is not counted (`current`).
-The label `ci-runs-ok` lifts the limit for that pull request.
+A run counts when it was created at or after COUNT_FROM and the step "At most 3 CI runs per pull request" of its
+`plan` job passed. A draft pull request's run skips the plan, a run cancelled by a newer push before a runner picked it
+up never reaches the step, and a run this cap refused fails it, so none of them counts. The run being judged is not
+counted (`current`). The label `ci-runs-ok` lifts the limit for that pull request.
 
   GITHUB_REPOSITORY=<owner/repo> PR=<number> BRANCH=<head ref> RUN_ID=<this run> python3 scripts/ci_run_cap.py
 
@@ -27,20 +26,23 @@ LABEL = "ci-runs-ok"
 COUNT_FROM = datetime.fromisoformat("2026-12-05T21:02:27+00:00")
 
 
-def _executed(job: dict[str, Any]) -> bool:
-    return any(
-        s.get("conclusion") in ("success", "failure") or s.get("status") == "in_progress"
-        for s in job.get("steps") or []
-    )
+STEP = "At most 3 CI runs per pull request"
+PAGE = 100
 
 
 def counts(run: dict[str, Any]) -> bool:
+    """A run counts when it was created at or after COUNT_FROM and the cap's own step in its `plan` job passed (or is
+    running). A refused run fails that step; a draft's run and one cancelled before a runner started never reach it.
+    Another job failing or being cancelled does not change the answer."""
     if datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")) < COUNT_FROM:
         return False
-    jobs = run.get("jobs") or []
-    others = [j for j in jobs if j.get("name") not in ("plan", "ci-ok")]
-    return any(j.get("name") == "plan" and _executed(j) for j in jobs) and any(
-        j.get("conclusion") != "skipped" for j in others
+    return any(
+        j.get("name") == "plan"
+        and any(
+            st.get("name") == STEP and (st.get("conclusion") == "success" or st.get("status") == "in_progress")
+            for st in j.get("steps") or []
+        )
+        for j in run.get("jobs") or []
     )
 
 
@@ -57,20 +59,28 @@ def _gh(path: str) -> Any:
     return json.loads(done.stdout)
 
 
+def _runs(repo: str, pr: int, branch: str, current: str) -> list[dict[str, Any]]:
+    """This pull request's earlier runs that can count, newest first, paged until a short page or a page wholly older
+    than COUNT_FROM; jobs are read only for runs created at or after it."""
+    found: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        listing = _gh(
+            f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&branch={branch}&per_page={PAGE}&page={page}"
+        )["workflow_runs"]
+        recent = [r for r in listing if datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) >= COUNT_FROM]
+        for r in recent:
+            if pr in [p["number"] for p in r.get("pull_requests") or []] and str(r["id"]) != current:
+                jobs = _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+                found.append({"id": r["id"], "created_at": r["created_at"], "jobs": jobs})
+        if len(listing) < PAGE or not recent:
+            return found
+        page += 1
+
+
 def main() -> int:
     repo, pr, branch, run_id = (os.environ[k] for k in ("GITHUB_REPOSITORY", "PR", "BRANCH", "RUN_ID"))
-    listing = _gh(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&branch={branch}&per_page=30")
-    runs = []
-    for r in listing["workflow_runs"]:
-        if int(pr) not in [p["number"] for p in r.get("pull_requests") or []] or str(r["id"]) == run_id:
-            continue
-        runs.append(
-            {
-                "id": r["id"],
-                "created_at": r["created_at"],
-                "jobs": _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"],
-            }
-        )
+    runs = _runs(repo, int(pr), branch, run_id)
     labels = [label["name"] for label in _gh(f"repos/{repo}/issues/{pr}/labels")]
     allowed, k = decide(runs, labels, current=int(run_id))
     if not allowed:
