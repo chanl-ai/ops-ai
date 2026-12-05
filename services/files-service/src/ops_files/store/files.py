@@ -815,6 +815,11 @@ class FilesStore(Store):
                         )
                     )
             except IntegrityError:
+                now = await self._get(c, tenant, file_id)
+                if now is not None and now.file.status != "uploading":
+                    # A concurrent complete of this ticket made it available first. Unclaimed, the conflict is on its
+                    # version row, and the digest's holder is another file: answering that would fold this file into it.
+                    return file_id
                 b = file_blobs
                 held = sa.select(b.c.file_id).where(
                     b.c.tenant_id == tenant, b.c.team == team, b.c.digest == values["digest"], team_visible(b)
