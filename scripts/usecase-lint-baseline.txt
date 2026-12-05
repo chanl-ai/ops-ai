@@ -116,6 +116,7 @@ target docs/usecases/agents-service/scripts/test-uc-961-api.py: not on the runne
 target docs/usecases/agents-service/scripts/test-uc-962-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-963-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-964-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/agents-service/scripts/test-uc-968-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-966-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-agents-2-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-workflows-1-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
