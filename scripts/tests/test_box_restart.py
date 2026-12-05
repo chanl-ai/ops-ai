@@ -64,3 +64,27 @@ def test_every_run_puts_back_the_side_service_names(tmp_path: Path) -> None:
     assert lines.count("127.0.0.1 postgres opa # ops-ai-box") == 1, lines
     assert lines.count("10.1.2.3 mailpit greenmail api.bank.test # ops-ai-box") == 1, lines
     assert "127.0.0.1   localhost" in lines
+
+
+def test_a_branch_change_stops_the_console_and_clears_its_build(tmp_path: Path) -> None:
+    """The stack's stop reaches only the console's pnpm parent; the next-server child kept serving the old build while
+    the new branch's build wrote .next under it, so the page named chunks the server no longer had and every walk failed
+    at /login with 'Failed to load chunk'."""
+    text = SETUP.read_text()
+    body = re.search(r"^reset_console\(\) \{\n(.*?)^\}\n", text, re.S | re.M)
+    assert body, "box-setup.sh defines no reset_console"
+    repo = tmp_path / "repo"
+    (repo / "apps/console/.next/static/chunks").mkdir(parents=True)
+    (repo / "apps/console/.next/static/chunks/old.js").write_text("old")
+    log = tmp_path / "kills"
+    path = fake_bin(tmp_path, {"pkill": f'echo "$@" >> {log}'})
+    script = tmp_path / "run.sh"
+    script.write_text(f"set -e\nREPO={repo}\nreset_console() {{\n{body.group(1)}}}\nreset_console\n")
+    out = subprocess.run(
+        ["bash", str(script)], env={**os.environ, "PATH": path}, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0, out.stderr
+    assert "next-server" in log.read_text() and "next start" in log.read_text()
+    assert not (repo / "apps/console/.next").exists()
+    # It runs after the checkout, only when the checkout moved.
+    assert re.search(r'CHECKOUT_MOVED=1.*?git checkout.*?\[ "\$CHECKOUT_MOVED" = 1 \] && reset_console', text, re.S)

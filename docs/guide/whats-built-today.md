@@ -14,7 +14,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 |---|---|
 | Chat with an agent: streamed answers, citations, tables and charts in the conversation | Built |
 | Tool calls from chat, with a person approving each write and a fresh sign-in for payments | Built |
-| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which ran and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server |
+| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server. A citation in chat opens the document at the cited piece, and an uploaded file with no title of its own is cited by its file name |
 | A base's own written answer in the Test sheet and on the query route | Built for bases on the Balanced or Precise preset. When no model can write the answer, the passages come back with the reason |
 | Deleting one document from a knowledge source | Built. A builder or admin of the team can do it, and the document leaves search in every base the source feeds |
 | Skills: versioned instructions an agent loads when they match, published through review | Built |
@@ -27,6 +27,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | An agent as one file: check, preview, save a draft, apply, export | Built |
 | Eval cases saved on an agent, run before it publishes | Built |
 | Stopping a reply while it runs | Built: SDKs and command line |
+| Retrying a failed chat reply from the step that failed | Built in the console. Model calls that already returned an answer are reused, and a change already sent to an app is not sent again. If the agent read the same thing from an app twice within five minutes, the model call after that read is made again. No command line retry, and the SDKs reach it only through the raw route. A reply that followed an approval or a budget answer is asked again from the start instead |
 | An agent as a workflow step, and a published workflow as an agent's tool | Built: a write the step needs approved waits in Human Tasks and runs once when approved |
 | Starting a published agent from code, waiting for it, streaming it or running it in the background | Built: REST API, Python and the command line; TypeScript planned. A background run is lost if the program that started it exits first |
 | Chat widgets on your other web pages ([Chat on your own pages](../console/embedding-the-chat.md)) | Partial: widgets are configured, published and keyed in the console, and the embed app is built; the installer does not run it yet |
@@ -115,6 +116,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | A publish review for every definition, with a team policy for which publishes need one | Built |
 | The audit log and the security audits | Built |
 | A tamper-evident audit chain, retention settings and export to WORM storage | Planned |
+| Settings pages for usage and cost, notifications, webhooks, gate policies and a person's own security | Partial: the pages show sample data, so they are hidden unless an install turns on the `sample_settings` feature flag |
 | An AI Risk area: a portfolio of risk projects, each project's hub and an assessment draft | Partial: an install turns it on with the `risk_area` feature flag, and it shows fictional sample data marked as such until a stored source replaces it; any member of the team can read it |
 
 ## Deployment and operations

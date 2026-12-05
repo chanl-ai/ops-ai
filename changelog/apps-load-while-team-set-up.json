@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-03",
-  "title": "Apps load while a new team is set up",
-  "description": "Turning on an app in a team still receiving its built-in apps could fail with an error; it now works.",
-  "tag": "fix"
-}

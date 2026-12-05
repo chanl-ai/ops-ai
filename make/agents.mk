@@ -39,4 +39,5 @@ agent-scripts-test: ## Every agent script's own red and green cases
 	node scripts/agents/ui_walk.mjs --self-test
 	python3 scripts/agents/test_audit.py --self-test
 	python3 scripts/agents/affected_usecases.py --self-test
+	python3 scripts/qa_batch.py --self-test
 	cd scripts/agents && uv run --no-project --with pytest python -m pytest -q test_handback_check.py
