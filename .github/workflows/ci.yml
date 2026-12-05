@@ -823,8 +823,8 @@ jobs:
     # Every merge to develop, and every push to a hotfix branch, goes to staging once ci-ok passed for that commit, so
     # the owner tests the real combination. Pull requests, pushes to main and rc branches never reach this job: a
     # candidate is deployed by `make release-rc`, which starts deploy-staging.yml for its tag.
-    # deploy-staging.yml holds the deploy, the freeze rules (an rc or hotfix branch on origin, or STAGING_HOLD, skips
-    # a develop deploy and skips the deploy with a notice), the checks, the rollback and the summary.
+    # deploy-staging.yml holds the deploy, the one hold (STAGING_HOLD skips
+    # a develop deploy with a notice; no branch on origin does), the checks, the rollback and the summary.
     needs: ci-ok
     if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/hotfix/')) && needs.ci-ok.result == 'success' }}
     permissions:
