@@ -73,12 +73,20 @@ jobs:
           browser: "true"
           infra: "true"
           usecase_tools: "true"
-      - name: Run this shard
+      - name: List this shard's use cases
+        id: shard
         env:
           SHARD: ${{ matrix.shard }}/8
+        run: echo "ids=$(python3 scripts/ci_usecases.py all --shard "$SHARD" | tr '\n' ' ' | xargs)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/usecase-stack
+        with:
+          ids: ${{ steps.shard.outputs.ids }}
+      - name: Run this shard
+        env:
+          IDS: ${{ steps.shard.outputs.ids }}
         run: |
           scripts/ensure-sdk-ts-built.sh
-          mapfile -t ids < <(python3 scripts/ci_usecases.py all --shard "$SHARD")
+          read -ra ids <<< "$IDS"
           # --no-gate: the job records failures in its result file and the report job below turns them into the issue.
           python3 scripts/ci_usecases.py run --shard 1/1 --no-gate --out "$RUNNER_TEMP/shard.json" "${ids[@]}"
       - if: always()
@@ -88,6 +96,7 @@ jobs:
           path: |
             ${{ runner.temp }}/shard.json
             .logs/usecases
+            .logs/*.log
           if-no-files-found: ignore
           retention-days: 14
 
