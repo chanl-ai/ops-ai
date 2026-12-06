@@ -66,7 +66,11 @@ await withUiStack(
         const open = async () => {
           await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });
+          const narrow = (page.viewportSize()?.width ?? 1440) < 768;
+          const tab = (name) => page.getByTestId('document-switch').getByRole('tab', { name });
+          if (narrow) await tab('Original').click();
           await page.getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 120_000 });
+          if (narrow) await tab('Text').click();
         };
         await open();
         check(`6 as ${role}, the deck opens as its drawn slides`, (await page.getByText('Page 1 of 3').count()) === 1, { url: page.url() });
@@ -82,11 +86,15 @@ await withUiStack(
         check(`7 as ${role}, slide 2 is described by a model, and choosing the description lights the whole slide`, byModel === 1 && (await described.first().getAttribute('aria-pressed')) === 'true' && (await lit.count()) === 1 && box?.w === '100%' && box?.h === '100%', { key, box, byModel });
         await shootBothWidths(page, 'knowledge', `uc-957-deck-${role}`, async () => {
           await open();
+          // At phone width the original and its page stepper are behind the Text and Original switch.
+          const narrow = (page.viewportSize()?.width ?? 1440) < 768;
+          const tab = (name) => page.getByTestId('document-switch').getByRole('tab', { name });
+          if (narrow) await tab('Original').click();
           await page.getByTestId('document-page-next').click();
+          if (narrow) await tab('Text').click();
           await described.first().waitFor({ timeout: 60_000 });
           await described.first().click();
-          // At phone width the original is behind the Text and Original switch.
-          if ((page.viewportSize()?.width ?? 1440) < 768) await page.getByTestId('document-switch').getByRole('tab', { name: 'Original' }).click();
+          if (narrow) await tab('Original').click();
           await page.getByTestId('viewer-page-2').scrollIntoViewIfNeeded();
         });
         await context.close();
