@@ -133,6 +133,11 @@ async def test_a_page_described_on_a_retry_reaches_search(engine: AsyncEngine, t
     assert any(c.get("page") == 2 for c in answer["citations"]), answer
 
 
+def test_a_failed_reading_is_not_called_still_being_read() -> None:
+    got = item_text("it1", "f1", PPTX, {"status": "failed"}, Cleaning())
+    assert got["status"] == "none" and got["notes"] == [], got
+
+
 def test_a_slide_with_only_a_title_shows_its_title() -> None:
     title: Json = {"id": "p1.b0", "kind": "heading", "level": 1, "text": "Claims intake review", "box": [0, 0, 1, 1]}
     body: Json = {"id": "p2.b1", "kind": "paragraph", "text": "Refunds move in March.", "box": [0, 0, 1, 1]}

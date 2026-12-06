@@ -133,9 +133,11 @@ export function DocumentSheet({
                   <BadgeCheck className="size-3 text-success-text" /> Verified
                 </Badge>
               )}
-              <Badge variant="outline" className="font-mono text-[11px] font-normal">
-                {item.version}
-              </Badge>
+              {item.version && item.version !== 'v0' && (
+                <Badge variant="outline" className="font-mono text-[11px] font-normal">
+                  {item.version}
+                </Badge>
+              )}
             </>
           )
         }
@@ -427,13 +429,15 @@ export function DocumentSheet({
                           <TableCell className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{ver.digest}</TableCell>
                           <TableCell className="text-right">
                             {ver.itemId === item.id ? (
-                              <span className="text-xs text-muted-foreground">Open</span>
+                              <span className="text-xs text-muted-foreground">Shown</span>
+                            ) : onOpenItem ? (
+                              <Button variant="ghost" size="sm" className="h-7" onClick={() => onOpenItem(ver.itemId)}>
+                                Open
+                              </Button>
                             ) : (
-                              onOpenItem && (
-                                <Button variant="ghost" size="sm" className="h-7" onClick={() => onOpenItem(ver.itemId)}>
-                                  Open
-                                </Button>
-                              )
+                              <Button asChild variant="ghost" size="sm">
+                                <Link href={`/data/knowledge/documents/${ver.itemId}`}>Open</Link>
+                              </Button>
                             )}
                           </TableCell>
                         </TableRow>

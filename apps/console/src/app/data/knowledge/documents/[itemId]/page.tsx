@@ -114,7 +114,7 @@ export default function KnowledgeDocumentPage() {
   const fromBox = (key: string) => {
     if (t && blockById(t, key)) setSelected(key);
   };
-  const facts = [mimeLabel(it.mimeType), it.pageCount ? plural(it.pageCount, 'page') : null, it.version ? `version ${it.version}` : null, it.modifiedAt ? `changed ${shortDate(it.modifiedAt)}` : null].filter(Boolean).join(' · ');
+  const facts = [mimeLabel(it.mimeType), it.pageCount ? plural(it.pageCount, 'page') : null, it.version && it.version !== 'v0' ? `version ${it.version}` : null, it.modifiedAt ? `changed ${shortDate(it.modifiedAt)}` : null].filter(Boolean).join(' · ');
 
   const originalPane = it.fileId ? <Original fileId={t?.renditionId ?? it.fileId} text={t} page={page} onPage={setPage} selected={selected} onSelect={fromBox} /> : <p className="rounded-lg border p-6 text-sm text-muted-foreground">This document has no original file; its text is on the right.</p>;
   const textPane = (

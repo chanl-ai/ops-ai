@@ -111,6 +111,9 @@ def item_text(
         return {**empty, "status": "none", "notes": [NO_FILE]}
     if answer is None:
         return {**empty, "status": "none", "notes": [NO_READING]}
+    if answer.get("status") == "failed":
+        # The document's own failed notice says why; a line that it is still being read would contradict it.
+        return {**empty, "status": "none", "notes": []}
     if answer.get("status") != "done":
         return {**empty, "status": "reading", "notes": [NOT_READ_YET]}
     pages = [json_object(p) for p in json_list(answer.get("pages"))]

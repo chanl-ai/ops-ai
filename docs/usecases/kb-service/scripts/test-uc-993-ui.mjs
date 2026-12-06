@@ -72,6 +72,8 @@ await withUiStack(
       check('1b the first Tab after a row opens the sheet stays inside the sheet', tabbedInto, 'focus went to the page behind');
       await onPage(badRow.id);
       const inPage = await noticeText();
+      const failedPage = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
+      check('1c a failed document is not also called still being read, and has no v0', !/still being read/i.test(failedPage) && !/\bv0\b/.test(failedPage), failedPage.slice(0, 300));
       check('1 the sheet and the page say the same about a failed document', inSheet !== '' && inSheet === inPage, { inSheet, inPage });
 
       // 2 the same text
