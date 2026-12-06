@@ -135,6 +135,22 @@ async def test_a_drawing_over_the_page_limit_is_read_as_text_only(make: Make, mo
     assert [b["text"] for p in got["pages"] for b in p["blocks"]] == list(NOTE_PAGES)
 
 
+async def test_a_drawing_that_cannot_be_opened_is_read_as_text_only(make: Make) -> None:
+    """An encrypted or damaged PDF from the converter leaves the file's text readable, not a failed reading."""
+
+    class Damaged(Converter):
+        async def to_pdf(self, data: bytes, *, name: str) -> bytes:
+            self.calls += 1
+            return b"%PDF-1.7 not a document"
+
+    s = make(converter=Damaged())
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    assert got["status"] == "done" and got["renditionId"] is None, got
+    assert [b["text"] for p in got["pages"] for b in p["blocks"]] == list(NOTE_PAGES)
+
+
 @pytest.mark.parametrize("converter", [None, Converter(fails=True)], ids=["off", "failing"])
 async def test_without_a_drawing_the_file_still_shows_its_text(make: Make, converter: Any) -> None:
     s = make(converter=converter)

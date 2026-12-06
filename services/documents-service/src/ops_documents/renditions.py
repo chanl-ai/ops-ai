@@ -128,13 +128,18 @@ class Renditions:
 
 def page_texts(pdf: bytes) -> list[str] | None:
     """Each drawn page's text, squeezed to single spaces, for finding where a paragraph landed; None for a drawing of
-    more than MAX_PAGES pages, the same limit a PDF upload has, which is then read as text only. Blocking: call it
+    more than MAX_PAGES pages, the same limit a PDF upload has, or one that cannot be opened (encrypted, damaged), which
+    are read as text only. Blocking: call it
     off the event loop."""
-    with pdfplumber.open(io.BytesIO(pdf)) as doc:
-        if len(doc.pages) > MAX_PAGES:
-            log.warning("rendition_too_long", extra={"pages": len(doc.pages), "limit": MAX_PAGES})
-            return None
-        return [_squeeze(p.extract_text() or "") for p in doc.pages]
+    try:
+        with pdfplumber.open(io.BytesIO(pdf)) as doc:
+            if len(doc.pages) > MAX_PAGES:
+                log.warning("rendition_too_long", extra={"pages": len(doc.pages), "limit": MAX_PAGES})
+                return None
+            return [_squeeze(p.extract_text() or "") for p in doc.pages]
+    except Exception as e:  # an encrypted or damaged drawing is read as text only, whatever opened it
+        log.warning("rendition_unopenable", extra={"error": type(e).__name__})
+        return None
 
 
 def on_pages(mime: str, pages: list[Page], texts: list[str]) -> list[Page]:
