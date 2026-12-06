@@ -40,6 +40,7 @@ class ScriptedChat:
         names_passages: bool = False,
         found: bool = True,
         says: str | None = None,
+        no_temperature: bool = False,
     ) -> None:
         # names_passages: the model lists the passage numbers it used and leaves [n] out of its sentence, as
         # gpt-4.1-mini does when a tool call forces the shape of its answer.
@@ -47,12 +48,17 @@ class ScriptedChat:
         # found: whether the model says the passages state the answer for the very subject the question names.
         self.found = found
         self.says = says
+        self.no_temperature = no_temperature
         self.asked: list[dict[str, Any]] = []
 
     async def answer(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         self.asked.append(body)
         await asyncio.sleep(self.delay_s)
+        if self.no_temperature and "temperature" in body:
+            return httpx.Response(
+                400, json={"error": {"code": "bad_request", "message": "temperature is not supported"}}
+            )
         if self.down:
             return httpx.Response(503, json={"error": {"code": "provider_unreachable", "message": "down"}})
         sent = body["messages"][-1]["content"]
@@ -132,6 +138,15 @@ async def test_a_not_found_verdict_with_no_sentence_is_a_decline_not_a_failed_an
 ) -> None:
     got = await ask(engine, tenant, tmp_path, ScriptedChat(found=False, cite=False, says=" "))
     assert got["noAnswer"] is True and got["answer"] == NO_ANSWER and "answerSkipped" not in got, got
+
+
+async def test_the_answer_is_asked_at_temperature_zero_and_again_without_it_for_a_model_that_takes_none(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    chat = ScriptedChat(no_temperature=True)
+    got = await ask(engine, tenant, tmp_path, chat)
+    assert FACT in got["answer"] and "answerSkipped" not in got, got
+    assert chat.asked[0]["temperature"] == 0 and "temperature" not in chat.asked[-1], chat.asked
 
 
 async def test_a_declined_answer_is_marked_and_cites_no_passage(

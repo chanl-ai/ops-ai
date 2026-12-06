@@ -152,8 +152,9 @@ class ModelsQuery:
 
     async def _ask(self, system: str, user: str, schema: dict[str, JsonValue], *, alias: str, tenant: str) -> object:
         try:
+            # Pinned at 0 so the same question and passages order and read the same way each time.
             return await replace(self.calls, alias=alias).structured(
-                system, user, schema, tenant=tenant, step=QUERY_STEP
+                system, user, schema, tenant=tenant, step=QUERY_STEP, temperature=0.0
             )
         except ModelCallError as e:
             raise QueryStepFailed(f"model_unavailable: {e.code}") from e

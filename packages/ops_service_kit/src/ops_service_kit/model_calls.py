@@ -256,6 +256,7 @@ class ModelCalls:
         parts: Sequence[dict[str, Any]] = (),
         usage: Usage | None = None,
         max_tokens: int | None = None,
+        temperature: float | None = None,
     ) -> Any:
         """The answer's arguments; {} when the model answered with something unreadable, which fails the caller's own
         schema check rather than raising. `parts` go after the user text in its message (a page image's
@@ -265,16 +266,19 @@ class ModelCalls:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
         tools = [{"type": "function", "function": {"name": "final_result", "parameters": schema}}]
         headers = {**_headers(self.key, tenant, step, sensitivity), **({"X-Run-Id": run} if run else {})}
-        limit = {"max_completion_tokens": max_tokens} if max_tokens is not None else {}
+        limit: dict[str, Any] = {"max_completion_tokens": max_tokens} if max_tokens is not None else {}
         for name in dict.fromkeys((self.alias, FALLBACK_ALIAS)):
-            try:
-                r = await self.http.post(
-                    CHAT_ROUTE,
-                    headers=headers,
-                    json=_chat_body(name, messages, tools=tools, tool_choice="required", **limit),
-                )
-            except httpx.HTTPError as e:
-                raise _unreached(e) from e
+            # A pinned temperature makes a scoring call repeatable; a model that takes none (400 naming it) is asked
+            # again without it.
+            r = await self._post_chat(
+                headers,
+                name,
+                messages,
+                tools,
+                {**limit, "temperature": temperature} if temperature is not None else limit,
+            )
+            if temperature is not None and r.status_code == 400 and "temperature" in r.text:
+                r = await self._post_chat(headers, name, messages, tools, limit)
             if r.status_code == 404 and "alias_not_found" in r.text and name != FALLBACK_ALIAS:
                 continue
             if r.status_code >= 400:
@@ -283,6 +287,23 @@ class ModelCalls:
                 raise refused
             return _structured_answer(r, name, usage)
         raise ModelCallError(f"models-service has neither {self.alias} nor {FALLBACK_ALIAS}", code="alias_not_found")
+
+    async def _post_chat(
+        self,
+        headers: dict[str, str],
+        name: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        extra: dict[str, Any],
+    ) -> httpx.Response:
+        try:
+            return await self.http.post(
+                CHAT_ROUTE,
+                headers=headers,
+                json=_chat_body(name, messages, tools=tools, tool_choice="required", **extra),
+            )
+        except httpx.HTTPError as e:
+            raise _unreached(e) from e
 
     async def embed(
         self,
