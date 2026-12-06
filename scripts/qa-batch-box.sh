@@ -204,10 +204,15 @@ case "$cmd" in
     check_id "$id"
     d=$RUNS/$id
     if [ ! -f "$d/status" ]; then echo "state=missing code=- size=0 from=$offset chunk=0 elapsed=0 limit=0"; exit 0; fi
-    # The status is read first: an `exit` is written after the last byte of the log, so the size read next is final.
+    # Whether the process is there is asked before the status is read: the process ends only after it wrote its `exit`,
+    # so a process already gone with the status still `running` is a lost run. Asked after, a run that ends between the
+    # two reads would be called lost, and the batch gives up on it.
+    up=false
+    if alive "$d"; then up=true; fi
+    # The status is read before the size: an `exit` is written after the last byte of the log, so the size read next is final.
     read -r state code <"$d/status" || true
     if [ "$state" = running ]; then
-      alive "$d" || state=lost
+      "$up" || state=lost
       code=-
     fi
     size=$(wc -c <"$d/log" | tr -d ' ')

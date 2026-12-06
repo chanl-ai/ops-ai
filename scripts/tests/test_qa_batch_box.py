@@ -209,6 +209,19 @@ def test_a_dropped_or_hung_poll_is_retried_and_the_run_completes(tmp_path: Path)
     assert int((box.state / "polls").read_text()) > 4
 
 
+def test_a_run_that_ends_between_the_polls_two_reads_is_not_lost(tmp_path: Path) -> None:
+    """The poll asks whether the process is there before it reads the status. Asked after, a run that ends in between
+    has the status `running` and no process, which is what a box restart leaves and the batch gives up on."""
+    box = Box(tmp_path)
+    slow = tmp_path / "slow-cat"  # a `cat` that is slow over the pid file, which is the poll's process check
+    slow.mkdir()
+    (slow / "cat").write_text('#!/bin/sh\ncase "$1" in */pid) sleep 1.5 ;; esac\nexec /bin/cat "$@"\n')
+    (slow / "cat").chmod(0o755)
+    assert box.box("run", "ending", "600", "sleep 0.5").returncode == 0
+    head = box.box("poll", "ending", "0", PATH=f"{slow}:{os.environ['PATH']}").stdout.splitlines()[0]
+    assert head.startswith("state=exit code=0 "), head
+
+
 def test_a_second_run_is_refused_and_names_the_first(tmp_path: Path) -> None:
     box = Box(tmp_path)
     started = time.monotonic()
