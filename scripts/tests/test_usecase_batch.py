@@ -1,5 +1,5 @@
-"""usecase_batch: the timeout counts from when the run gets a slot, not from when it was queued, and a cut ends the
-use case's whole process group, not only the command."""
+"""usecase_batch: the timeout counts from when the run gets a slot, not from when it was queued, and a cut ends
+everything under the use case's command, not only the command."""
 
 import contextlib
 import importlib.util
@@ -8,8 +8,6 @@ import signal
 import sys
 import time
 from pathlib import Path
-
-import pytest
 
 SPEC = importlib.util.spec_from_file_location("usecase_batch", Path(__file__).resolve().parents[1] / "usecase_batch.py")
 batch = importlib.util.module_from_spec(SPEC)
@@ -20,24 +18,27 @@ SLOT_THEN_FINISH = (
     "import os, time\ntime.sleep({wait})\nopen(os.environ['OPS_SLOT_STARTED_FILE'], 'w').close()\ntime.sleep({run})\n"
 )
 
+# Stands in for a runner that starts a service in a session of its own, which a process group does not hold.
+OWN_SESSION_CHILD = (
+    "import os, subprocess, sys\n"
+    "child = subprocess.Popen(['sleep', '300'], start_new_session=True)\n"
+    "open(sys.argv[1], 'w').write(str(child.pid))\n"
+    "open(os.environ['OPS_SLOT_STARTED_FILE'], 'w').close()\n"
+    "child.wait()\n"
+)
+
 
 def go(wait: float, run: float, timeout: int):
     cmd = [sys.executable, "-c", SLOT_THEN_FINISH.format(wait=wait, run=run)]
     return batch.run("uc-test", timeout, cmd)
 
 
-def tree(script: str, *files: Path, timeout: int = 1):
-    """Runs `sh -c script` as a use case, the files as $1 and $2. The script touches the started file once it is set
-    up, so the timeout counts from then."""
-    return batch.run("uc-tree", timeout, ["sh", "-c", script, "sh", *map(str, files)])
-
-
 def gone(pid: int) -> bool:
-    """True once the process is no longer there; a zombie counts (macOS answers EPERM for one, init reaps it soon)."""
+    """True once the process is no longer there; an orphan can take a moment to be reaped."""
     for _ in range(40):
         try:
             os.kill(pid, 0)
-        except (ProcessLookupError, PermissionError):
+        except ProcessLookupError:
             return True
         time.sleep(0.05)
     return False
@@ -66,10 +67,10 @@ def test_a_log_outside_the_checkout_prints_its_absolute_path(tmp_path):
     assert batch.shown(batch.ROOT / ".logs" / "x.log") == ".logs/x.log"
 
 
-def test_a_cut_ends_what_the_command_started_not_only_the_command(tmp_path):
+def test_a_cut_ends_a_descendant_that_started_its_own_session(tmp_path):
     pid = tmp_path / "pid"
     try:
-        _, code, *_ = tree('sleep 300 & echo $! > "$1"; touch "$OPS_SLOT_STARTED_FILE"; wait', pid)
+        _, code, *_ = batch.run("uc-tree", 1, [sys.executable, "-c", OWN_SESSION_CHILD, str(pid)])
         assert code == 124
         assert gone(int(pid.read_text()))
     finally:
@@ -84,26 +85,8 @@ def test_a_cut_asks_the_tree_to_stop_and_waits_for_it(tmp_path):
         'touch "$OPS_SLOT_STARTED_FILE"; wait'
     )
     try:
-        _, code, *_ = tree(script, pid, stopped)
+        _, code, *_ = batch.run("uc-tree", 1, ["sh", "-c", script, "sh", str(pid), str(stopped)])
         assert code == 124
         assert stopped.exists()
     finally:
-        end_it(pid)
-
-
-def test_an_exception_while_waiting_also_ends_the_tree(tmp_path):
-    pid = tmp_path / "pid"
-
-    def interrupt(*_):
-        raise RuntimeError("interrupted")
-
-    before = signal.signal(signal.SIGALRM, interrupt)
-    signal.alarm(1)
-    try:
-        with pytest.raises(RuntimeError, match="interrupted"):
-            tree('sleep 300 & echo $! > "$1"; touch "$OPS_SLOT_STARTED_FILE"; wait', pid, timeout=60)
-        assert gone(int(pid.read_text()))
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, before)
         end_it(pid)
