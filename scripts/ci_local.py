@@ -265,7 +265,7 @@ def red_lines(text: str, n: int = 15) -> str:
         return "\n".join(rows[-n:])
     start = next((i for i in range(fatal, max(fatal - 40, 0) - 1, -1) if "Last few GCs" in rows[i]), fatal)
     if fatal >= len(rows) - n:
-        return "\n".join(rows[min(start, len(rows) - n) :])
+        return "\n".join(rows[max(min(start, len(rows) - n), 0) :])
     return "\n".join([*rows[start : fatal + 1], "...", *rows[-n:]])
 
 
@@ -484,15 +484,22 @@ def self_test() -> int:
         by = {r.job.label: r.status for r in results}
         print(table(results, 0).splitlines()[-1], by)
         ok.append(by == {"x: green": "passed", "x: red": "failed"})
+
         # A Node process that runs out of heap prints V8's own account far above the native stack that ends its log, so
         # the lines kept for a red job lead with it; a log with no abort keeps only its last lines.
-        abort = (
-            "echo '<--- Last few GCs --->'; echo '[1:0x1] 2599 ms: Mark-Compact 1021.4 (1041.0) -> 1020.9 (1041.8) MB';"
-            " echo 'FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed';"
-            ' for i in $(seq 1 60); do echo "$i: 0x1 frame"; done; false'
+        def abort(frames: int) -> str:
+            return (
+                "echo '<--- Last few GCs --->'; echo '[1:0x1] 2599 ms: Mark-Compact 1021.4 (1041.0) -> 1020.9 MB';"
+                " echo 'FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed';"
+                f' for i in $(seq 1 {frames}); do echo "$i: 0x1 frame"; done; false'
+            )
+
+        long_log, short_log = (
+            run_all([Job("x", f"x: abort {n}", commands=[abort(n)])], 1, Path(tmp), "HEAD")[0].tail for n in (60, 6)
         )
-        aborted = run_all([Job("x", "x: abort", commands=[abort])], 1, Path(tmp), "HEAD")[0].tail
-        ok.append("Last few GCs" in aborted and "FATAL ERROR" in aborted and aborted.endswith("60: 0x1 frame"))
+        ok.append("Last few GCs" in long_log and "FATAL ERROR" in long_log and long_log.endswith("60: 0x1 frame"))
+        # A log shorter than the lines kept is shown whole: the block and every frame, each once.
+        ok.append(short_log.splitlines()[:1] == ["<--- Last few GCs --->"] and len(short_log.splitlines()) == 9)
         ok.append(next(r.tail for r in results if r.job.label == "x: red") == "boom")
     # The shards of one suite share a long label prefix; each still needs its own database and ports.
     env = {"OPS_TEST_DATABASE_URL": "postgresql://x/ops_test_r1_ab", "OPS_AGENTS_PORT": "8700"}
