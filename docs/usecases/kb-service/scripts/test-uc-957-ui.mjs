@@ -85,6 +85,8 @@ await withUiStack(
           await page.getByTestId('document-page-next').click();
           await described.first().waitFor({ timeout: 60_000 });
           await described.first().click();
+          // At phone width the original is behind the Text and Original switch.
+          if ((page.viewportSize()?.width ?? 1440) < 768) await page.getByTestId('document-switch').getByRole('tab', { name: 'Original' }).click();
           await page.getByTestId('viewer-page-2').scrollIntoViewIfNeeded();
         });
         await context.close();
