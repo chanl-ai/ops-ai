@@ -1015,18 +1015,17 @@
    "id": "q43",
    "kind": "fact",
    "project": "sb-lending",
-   "question": "What share of small business lending applications must be decided within two days?",
-   "expected_answer": "80 percent",
+   "question": "Who owns the time to recover the Credit decision engine target for the small business lending portal?",
+   "expected_answer": "Marcus Bell",
    "facts": [
     {
      "docs": [
       "sb-lending-service-levels.xlsx"
      ],
-     "piece_has": "applications decided within two days | 80 percent | Yuki Tanaka",
+     "piece_has": "Time to recover the Credit decision engine | fifteen minutes | Marcus Bell",
      "answer_has": [
       [
-       "80 percent",
-       "80%"
+       "Marcus Bell"
       ]
      ],
      "also_in_other_projects": []

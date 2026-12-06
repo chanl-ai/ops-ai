@@ -60,6 +60,7 @@ class Row:
     seconds: float
     top_ok: bool = True  # the first piece returned holds the expected passage
     skipped: str = ""  # why the answer step did not run, when it did not
+    said: str = ""  # the written answer, for a miss to print
 
 
 def points(rows: list[Row]) -> int:
@@ -175,7 +176,8 @@ def _graded(q: dict[str, Any], resp: dict[str, Any], names: dict[str, str], seco
     skipped = str(resp.get("answerSkipped") or "")
     if not q["facts"]:
         declined = bool(resp.get("noAnswer")) or _flat(str(resp.get("answer"))) == _flat(NO_ANSWER)
-        return Row(q["id"], "decline", not declined, False, False, seconds, skipped=skipped)
+        said = _flat(str(resp.get("answer")))[:200]
+        return Row(q["id"], "decline", not declined, False, False, seconds, skipped=skipped, said=said)
     cited = [(names.get(c["documentId"]), c.get("page")) for c in resp.get("citations", [])]
     chunks: list[dict[str, Any]] = resp.get("chunks") or []
     first = _flat(str(chunks[0]["text"])) if chunks else ""
@@ -189,7 +191,9 @@ def _graded(q: dict[str, Any], resp: dict[str, Any], names: dict[str, str], seco
     answer_ok = all(any(_flat(alt) in answer for alt in g) for f in facts for g in f["answer_has"]) and not any(
         _flat(w) in answer for f in facts for w in f.get("answer_lacks", [])
     )
-    return Row(q["id"], "answer", bool(cited), answer_ok, cite_ok, seconds, top_ok=top_ok, skipped=skipped)
+    return Row(
+        q["id"], "answer", bool(cited), answer_ok, cite_ok, seconds, top_ok=top_ok, skipped=skipped, said=answer[:200]
+    )
 
 
 def _answer_model(models_url: str, token: str, team: str, alias: str) -> dict[str, str]:
@@ -274,6 +278,7 @@ def _report(label: str, asked: list[dict[str, Any]], rows: list[Row]) -> None:
                 f"answer {'ok' if r.answer_ok else 'wrong'}"
             )
             print(f"  miss {r.id} {by[r.id]['kind']}: {by[r.id]['question']} ({why})")
+            print(f"    said: {r.said}")
 
 
 def main(argv: list[str]) -> int:
