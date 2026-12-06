@@ -16,6 +16,7 @@ These documents design an operational AI platform for banks and describe the con
 | Reference | `reference/README.md` | The HTTP API, the SDKs, the CLI and MCP, and the changelog |
 | Contributing | `contributing/README.md` | How Ops AI is built: architecture, standards, services, packages, the use-case catalogue, designs, agent skills, releases |
 | Background | `contributing/figure-guide.md` | Which figure fits which content, the tokens, caption and size rules, and how a figure reads at 390 wide |
+| Contributing | `contributing/building-a-change.md` | The rules for building a change: confirm the criteria first, limits per pull request, dos and nevers |
 | `background/problem-statement.md` | Why bank AI workflows stall and what the platform needs |
 | Architecture | `architecture/README.md` | The system as built: services, runtime, human in the loop, identity, data, operations, and the decision records in `architecture/decisions/` |
 | Design, by area | The design table below | Proposed and approved designs with their wireframes and mocks: workflows and agents, tools, human tasks, cases, chat, data, and the prior-art research behind them |
@@ -742,4 +743,5 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
+| `usecases/models-service/a-rate-limited-model-call-is.md` | uc-992: A rate-limited model call is retried and answered once |
 | `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |

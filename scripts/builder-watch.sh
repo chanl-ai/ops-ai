@@ -23,14 +23,9 @@ worktrees_dir() {
   echo "$(dirname "$main")/ops-ai-worktrees"
 }
 
-# One line per working directory of a running process (lsof on macOS, /proc on Linux), taken once per snapshot.
-process_dirs() {
-  if [ -d /proc/self ]; then
-    for p in /proc/[0-9]*; do readlink "$p/cwd" 2>/dev/null || true; done
-  else
-    lsof -a -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' || true
-  fi
-}
+# One line per working directory of a running process, taken once per snapshot: the scan in process-dirs.sh, which lane.sh
+# reads too, without its pids.
+process_dirs() { bash "$(dirname "${BASH_SOURCE[0]}")/process-dirs.sh" | cut -f2; }
 
 # name<TAB>branch<TAB>age_min<TAB>dirty<TAB>procs<TAB>state, for each folder under the worktrees dir that is a git worktree.
 snapshot() {

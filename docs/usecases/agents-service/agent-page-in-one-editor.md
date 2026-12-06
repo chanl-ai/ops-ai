@@ -45,7 +45,7 @@ can read what they may and change none of it.
 | 11 | Each tab is pressed; Compare is opened | Each tab has its own address; Compare is its own page with no test panel |
 | 12 | James opens the channels of a published agent | One list of seven places (Chat, API and SDK, MCP, Embed on a page, Email, Slack, Teams), each On or Not set up |
 | 13 | James and Ravi press View prompt | The prompt is read-only and Never comes last |
-| 14 | The brief's footer | It holds the uses link and View prompt |
+| 14 | James and Ravi look at the brief's top row | It holds the uses link and View prompt |
 | 15 | James renames the agent and presses Cmd+S | The header says Unsaved, then Saved, in the four words |
 | 16 | The header | Save state, Save, Test, Publish, menu in that order; no label over two words |
 | 17 | The page | Tools, Knowledge and Skills are sections on it |
