@@ -456,6 +456,10 @@ class Settings(BaseSettings):
     models_replay_strip_fields: list[str] = Field(default_factory=list[str])
     # Life of a reservation whose call never settled.
     models_reservation_seconds: int = Field(default=300, ge=1)
+    # The most one model call may take before its answer starts, its retries and their waits included; below
+    # models_reservation_seconds, so the reservation outlives the call. A provider's Retry-After longer than the time
+    # left ends the call with the provider's refusal.
+    models_call_deadline_s: float = Field(default=240, gt=0)
     # Output tokens a reservation assumes when the request sets no max_tokens.
     models_reserve_output_tokens: int = Field(default=1024, ge=1)
     # Calls of purpose check or judge admitted past a spent budget, per replay key.
@@ -465,6 +469,12 @@ class Settings(BaseSettings):
     # Refuse a model key of kind agent, workflow or purpose that sends no X-Budget-Id (422 budget_required). Off
     # until every caller sends the budget headers.
     models_require_budget: bool = False
+    # How many times LiteLLM sends again an openai-compatible call the provider failed as passing (a 429, a 5xx, a
+    # timeout, a dropped connection).
+    models_litellm_retries: int = Field(default=2, ge=0, le=5)
+    # How long one LiteLLM attempt waits on the provider (to connect, and between the parts of its answer) before it is
+    # refused as provider_timeout; a stream that keeps sending runs past it.
+    models_provider_wait_s: float = Field(default=PROVIDER_WAIT_S, gt=0)
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.
     platform_url: str | None = None
@@ -851,6 +861,15 @@ class Settings(BaseSettings):
         return bool(self.plugin_folders) or _installed_plugins()
 
     @model_validator(mode="after")
+    def _call_inside_its_reservation(self) -> Settings:
+        if self.models_call_deadline_s >= self.models_reservation_seconds:
+            raise ValueError(
+                f"models_call_deadline_s ({self.models_call_deadline_s:g}) must be below models_reservation_seconds "
+                f"({self.models_reservation_seconds}): a reservation that lapses mid-call frees budget the call spends"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _signup_and_reserved_tenant(self) -> Settings:
         if self.public_signup and self.tenancy_mode == "single":
             raise ValueError("public_signup is on, but tenancy_mode is single: sign-up makes accounts, set multi")
@@ -928,6 +947,13 @@ def unanswered_endpoints(*names: str) -> None:
 
 # The live stack's database name; tests refuse it (testdb.refusal).
 LIVE_DATABASE = "ops_runtime"
+
+
+def litellm_import_switches() -> None:
+    """Set before LiteLLM is first imported, through the environment, which is where it reads them: its price map is
+    read from the copy it ships with, never fetched from GitHub, and it loads no `.env` file from the working folder."""
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
 
 
 def migration_test_urls() -> tuple[str | None, str | None]:

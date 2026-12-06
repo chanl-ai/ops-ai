@@ -67,7 +67,7 @@ flowchart LR
 | Budgets | A conversation's, run's, step's, group's, eval run's or draft's caps on cost, calls and tokens (`model_budgets`), created with `PUT /v1/models/budgets/{id}` and read with `GET` or `POST /v1/models/budgets/query` by a service token holding `models:budgets`, held to the token's tenant. A call names one to four in `X-Budget-Id` with `X-Replay-Key` and `X-Tenant-Id` (embeddings name only the budget). Last in the gate, before the provider is called, the call reserves its estimate (prompt tokens at about four characters each, plus `max_tokens` or `OPS_MODELS_RESERVE_OUTPUT_TOKENS`) on each, in id order, with one conditional update per budget that names the room it needs, so two calls at once cannot both take the last of it (`ops_models.store.budgets`). A budget that cannot cover it answers 429 `budget_reached` with `{budgetId, limit, spent, cap}`, an id the tenant does not hold 404 `budget_not_found`, and the budgets reserved before it are given back. The settle moves each reservation to the actual cost in the transaction that charges the key; a provider failure or a stream cut short gives it back. Past a spent budget, `X-Call-Purpose: closing` is admitted once per replay key without tools and with `max_tokens` forced to `OPS_MODELS_CLOSING_MAX_TOKENS`, and `check` or `judge` up to `OPS_MODELS_CHECK_CALLS_PER_KEY` per replay key, then 429 `check_cap_reached`. With `OPS_MODELS_REQUIRE_BUDGET` on (off by default) an agent, workflow or purpose key without a budget is refused 422 `budget_required` |
 | Replay record | Under `X-Replay-Key`, the provider's final answer is kept in `model_replays` for `OPS_MODELS_REPLAY_HOURS`, keyed by the SHA-256 of the request body as sent (keys sorted, `stream`, `user`, `metadata`, `stream_options` and `OPS_MODELS_REPLAY_STRIP_FIELDS` left out), written with the settle. The same request again is answered from it right after the key is authenticated, marked `X-Replayed: true`, as a reply or as stream chunks an OpenAI client reads into the same message, with a call-log row of outcome `replayed` and cost 0. A changed request is a new call. `DELETE /v1/models/replays?prefix=` removes a finished run's records. The one table holding completion text: never listed or logged |
 | Replay and reservation upkeep | A replayed answer still passes the rate limit and the alias, kind, sensitivity and images checks; only the spend checks are skipped. The next reserve on a budget gives back its reservations past `expires_at`, and the tenant's next replay record deletes its rows past `expires_at` (`store/budgets.py`, `store/replays.py`) |
-| Call log | `model_call_log`, one row per authenticated completion, denials included: key, alias and version, provider model, tokens, cost, latency, outcome and reason, run, step and thread ids, and the caller's request hash. No prompt or completion text. `GET /v1/models/calls?keyId&alias&outcome&threadId` answers one page on the shared list contract (`data`, `pagination`, newest first, then by id) and `byKey`, each key's count and cost over every matching call |
+| Call log | `model_call_log`, one row per authenticated completion, denials included (plus one `retried` row per attempt LiteLLM retried, see below): key, alias and version, provider model, tokens, cost, latency, outcome and reason, run, step and thread ids, and the caller's request hash. No prompt or completion text. `GET /v1/models/calls?keyId&alias&outcome&threadId` answers one page on the shared list contract (`data`, `pagination`, newest first, then by id) and `byKey`, each key's count and cost over every matching call |
 
 Admin and admission routes take a service token. Provider types, connections, provider keys and reading aliases also take an account admin's token (`settings.manage`); a connection's `secrets` are saved as the provider key its `keyRef` names and never returned. Each account has its own aliases, so two accounts may hold the same name: another account's call through one, its knobs and its versions answer 404 `alias_not_found`, and binding a version to another account's connection answers 404 `provider_not_found`. A completion or embedding that names no account (`X-Tenant-Id`) is refused 400 `tenant_required`. Creating an alias, adding a version and choosing the chat model take the same `settings.manage` cell from the roles matrix, so an account admin changes them and a person without the cell is refused (403 `admin_only`). Builders read an alias's knobs through agents-service (`GET /v1/model-aliases/{name}/knobs`).
 
@@ -136,6 +136,49 @@ is `PROVIDER_FAILURES` and `answered()` in `src/ops_models/providers.py`, the on
 Two refusals come before any provider call: 503 `provider_key_missing` when the account has not saved the key the
 connection names, and 404 `alias_not_found`. A caller's own problem is never answered 401 or 403 for a provider's
 refusal: those statuses mean the caller's model key or clearance.
+
+### Retries through LiteLLM
+
+An `openai-compatible` connection's whole chat, stream and embedding calls go through LiteLLM 1.108.0, embedded in models-service as a package (`LiteLLMProvider` in
+`providers.py`). Azure OpenAI, Bedrock and the scripted provider keep models-service's own client, and nothing
+of ours retries. A stream is retried only until its first chunk; a failure after it ends the stream as before, never
+sent again, since the caller already has part of the answer. Each call builds a LiteLLM router holding the one deployment the alias serves, discarded after the call, and sends it on an
+OpenAI client built on the app's own HTTP client with the account's key, so LiteLLM reads no key from the
+environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2), and one attempt waits `OPS_MODELS_PROVIDER_WAIT_S` seconds (default 60) to connect and between the parts of its
+answer, so a stream that keeps sending runs past it:
+
+| The provider | Retried |
+|---|---|
+| 429 | Yes, after its `Retry-After` when that is 60 seconds or less, else after LiteLLM's own backoff |
+| 502, 503, or a connection that failed before the request was sent | Yes |
+| 500, 504, a read timeout, a connection dropped after sending, an unreadable answer | No: the provider had the request and may be generating and billing it still, so a resend could be billed twice |
+| 400, 401, 403, 404 | No |
+
+Only attempts the provider reported it did not process are retried (`_resendable` in `providers.py`, which reads only
+that attempt's own failure, not one before it), so a `retried` row records cost 0. That cost is assumed from what the
+provider reported, not known: a gateway in front of a provider can answer 502 after the provider started work.
+
+A call has `OPS_MODELS_CALL_DEADLINE_S` seconds (default 240, refused at start unless below
+`OPS_MODELS_RESERVATION_SECONDS`) until its answer starts, retries and waits included. A `Retry-After` or backoff longer
+than the time left is not waited: the call ends with that attempt's code, a 429 with the provider's `Retry-After`.
+
+When the retries run out the caller gets the code in the table above, and a 429 carries the provider's last
+`Retry-After` (90 stays 90). Each attempt that failed and was retried writes a call-log row of outcome `retried`, its
+reason the attempt's code, at no cost and outside the key's rate limit, with `attempt_of` naming the call's own row.
+The call list and its `byKey` counts read only rows whose `attempt_of` is null, so a call is counted once.
+The `retried` rows are written in the transaction that writes the call's own row. An attempt still running when the
+deadline ends the call is not retried: the call's row is the 504 `provider_timeout` and every earlier failure is a
+`retried` row. A request whose `extra_body` is not a JSON object is refused 400 `validation_failed` before the
+provider is called.
+
+A stream through LiteLLM reaches the caller as LiteLLM rebuilds each chunk, which an OpenAI client reads into the same
+message. Compared with the provider's own chunks: the usage chunk carries `choices: [{index: 0, delta: {}}]` where the
+provider sent `[]`; a chunk holding both content and `finish_reason` is split, the `finish_reason` arriving in a chunk
+of its own with an empty delta; null `finish_reason` and `content`, `logprobs` and `system_fingerprint` are left out;
+`delta.reasoning` is named `delta.reasoning_content`; `usage` gains `completion_tokens_details` with LiteLLM's count of
+`reasoning_tokens`. Other top-level fields the provider adds still reach the caller. Strands and the openai client read
+these chunks unchanged; an outside worker that reads raw SSE should take usage from the last chunk that carries it and
+the end from the first `finish_reason`.
 Use case uc-060 drives this path, including the rebind to a closed port and back.
 
 ## Tests
