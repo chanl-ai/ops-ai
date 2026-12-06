@@ -36,6 +36,7 @@ from ops_service_kit.scripted_vectors import SCRIPTED_WIDTH, scripted_vector
 GIST_WORDS = 12
 # The output tool a structured call (a guardrail or memory check) offers for its answer: not a tool to act with.
 ANSWER_TOOL = "final_result"
+_THROTTLED = re.compile(r"throttled-(\d+)-")
 _AGENT = re.compile(r"\bYou are ([^,.\n]+)")
 # The line the agents kernel answers a change with when the turn has no plan yet (ops_agent_kernel/modes.py PLAN_FIRST),
 # and its built-in plan tool. The fake does what a model does on reading it: writes a plan, then makes the call again.
@@ -470,6 +471,20 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
             out["prompt_filter_results"] = _PROMPT_FRAME["prompt_filter_results"]
         return JSONResponse(out, headers=headers)
 
+    # A model named `throttled-<n>-...` is refused with OpenAI's 429 on its first n requests, then answered: how a test
+    # proves a caller retries a rate limit, and with n past its retries, that the limit reaches the caller.
+    throttled: dict[str, int] = {}
+
+    def rate_limited(model: str) -> JSONResponse | None:
+        found = _THROTTLED.match(model)
+        if found is None:
+            return None
+        throttled[model] = throttled.get(model, 0) + 1
+        if throttled[model] > int(found.group(1)):
+            return None
+        error = {"message": "Rate limit reached.", "type": "requests", "code": "rate_limit_exceeded"}
+        return JSONResponse({"error": error}, status_code=429, headers={"retry-after": "0"})
+
     @app.get("/health")
     async def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
         return {"status": "ok"}
@@ -487,6 +502,8 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
             return refused
         body: dict[str, Any] = await request.json()
         received.append({k: body[k] for k in _SETTINGS if k in body})
+        if (limited := rate_limited(str(body.get("model") or ""))) is not None:
+            return limited
         return await reply(body, str(body.get("model") or "unknown"), azure=False)
 
     @app.post("/v1/embeddings")
@@ -494,6 +511,8 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
         if (refused := wrong_key(request)) is not None:
             return refused
         body: dict[str, Any] = await request.json()
+        if (limited := rate_limited(str(body.get("model") or ""))) is not None:
+            return limited
         given = body.get("input")
         texts = [given] if isinstance(given, str) else [str(t) for t in json_list(given)]
         width = int(body.get("dimensions") or SCRIPTED_WIDTH)
