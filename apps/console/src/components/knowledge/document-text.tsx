@@ -75,7 +75,7 @@ export function DocumentText({ text, selected, onSelect, drawn = true }: { text:
             // A paragraph with no place on a page has nothing to highlight, so it is plain text and not a button.
             if (b.boxes.length === 0)
               return (
-                <div key={b.id} data-block={b.id} className={shape}>
+                <div key={b.id} data-block={b.id} data-selected={selected === b.id} className={cn(shape, selected === b.id && 'bg-primary/10 ring-1 ring-primary/40')}>
                   {inner}
                 </div>
               );

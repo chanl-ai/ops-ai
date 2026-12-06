@@ -45,6 +45,8 @@ function kept(kb: string): Turn[] {
   }
 }
 const NO_AGENT = 'none';
+/** How a cited page was read, for the line under an answer: the model's pictures are marked so they are checked. */
+const readByWords = (r: string) => (r === 'model' ? 'Read by a model' : r === 'ocr' ? 'Text read from the page' : 'Text');
 const ALL = 'all';
 
 /**
@@ -271,6 +273,7 @@ function WrittenAnswer({ result: r }: { result: PlaygroundAnswer }) {
                   <span className="font-mono">[{c.n}]</span> {c.title} › {c.section}
                   {c.page ? ` · page ${c.page}` : ''}
                 </Link>
+                {c.readBy && <span className="text-muted-foreground" data-testid="pg-read-by"> · {readByWords(c.readBy)}</span>}
               </li>
             ))}
           </ol>
@@ -375,7 +378,7 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
               leading={<FileText className="size-4 text-muted-foreground" />}
               title={
                 <Link href={documentHref(c.documentId)} className="underline underline-offset-4" data-testid="pg-piece-link">
-                  {c.documentTitle} <span className="text-muted-foreground">· {c.version}{c.location ? ` · ${c.location}` : ''}</span>
+                  {c.documentTitle} <span className="text-muted-foreground">· {c.version}{c.location ? ` · ${c.location}` : ''}{c.readBy && c.readBy !== 'text' ? ` · ${readByWords(c.readBy)}` : ''}</span>
                 </Link>
               }
               description={<Quote text={c.text} source={c.sourceName} />}

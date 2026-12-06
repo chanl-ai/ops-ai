@@ -68,9 +68,20 @@ export default function KnowledgeDocumentPage() {
     [pathname, router],
   );
   const text = useItemText(itemId, page);
+  const [wanted, setWanted] = React.useState<string | null>(null);
   const verify = useVerifyItem();
   const canVerify = useCan('knowledge', 'edit') === true;
   const [selected, setSelected] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    // Select the paragraph a card's claim quotes once the page it is on has been read (not the page before it).
+    const data = text.data;
+    if (!wanted || !data || text.isPlaceholderData) return;
+    const squash = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
+    const needle = squash(wanted);
+    const hit = data.sections.flatMap((sec) => sec.blocks).find((b) => squash(b.text).includes(needle));
+    if (hit) setSelected(hit.id);
+    setWanted(null);
+  }, [wanted, text.data, text.isPlaceholderData]);
   const wide = useWide();
   const [view, setView] = React.useState('text');
   React.useEffect(() => {
@@ -126,6 +137,12 @@ export default function KnowledgeDocumentPage() {
     if (b.page) goTo(b.page);
     // At phone width the original is on another tab: say the page turned there, with a way to see it.
     if (!wide && drawn && b.page && b.page !== page) toast.message(`The original turned to page ${b.page}`, { action: { label: 'Show', onClick: () => setView('original') } });
+  };
+  // A card's claim opens the paragraph holding its words: the page first, then the paragraph on that page's text.
+  const openClaim = (claim: { page: number | null; quote: string }) => {
+    if (claim.page) goTo(claim.page);
+    setWanted(claim.quote);
+    setView('text');
   };
   const fromBox = (key: string) => {
     if (t && blockById(t, key)) setSelected((cur) => (cur === key ? null : key));
@@ -191,7 +208,7 @@ export default function KnowledgeDocumentPage() {
       }
     >
       <DocumentNotices item={it} />
-      <DocumentCard itemId={itemId} onPage={goTo} />
+      <DocumentCard itemId={itemId} onOpen={openClaim} />
       {!wide && it.fileId && !drawn && view === 'text' && (
         <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-undrawn-note">{documentCore.undrawn(it.mimeType)}</p>
       )}

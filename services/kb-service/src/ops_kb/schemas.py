@@ -744,6 +744,7 @@ class CardClaim(Out):
     text: str
     piece_id: str
     page: int | None
+    quote: str = ""
 
 
 class ItemCard(Out):
@@ -931,6 +932,9 @@ class PlaygroundCitation(Out):
     page: int | None = None
     # The piece's number as the document's pieces tab shows it, when the passage has a position.
     piece_number: int | None = None
+    # How the page was read: text (its own text layer), ocr (text read from the page picture) or model (a model
+    # described the picture); None when the reading is not at hand.
+    read_by: str | None = None
     version: str
     snippet: str
 
@@ -947,6 +951,7 @@ class PlaygroundChunk(Out):
     location: str
     text: str
     rejected: bool
+    read_by: str | None = None
     version: str
 
 

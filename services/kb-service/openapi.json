@@ -343,6 +343,11 @@
             "title": "Pieceid",
             "type": "string"
           },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -5152,6 +5157,17 @@
             "title": "Location",
             "type": "string"
           },
+          "readBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readby"
+          },
           "rejected": {
             "title": "Rejected",
             "type": "boolean"
@@ -5221,6 +5237,17 @@
               }
             ],
             "title": "Piecenumber"
+          },
+          "readBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readby"
           },
           "section": {
             "title": "Section",

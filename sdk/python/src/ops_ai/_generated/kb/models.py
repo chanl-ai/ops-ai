@@ -51,6 +51,7 @@ class BackgroundProcessOut(TypedDict, closed=True):
 class CardClaim(TypedDict, closed=True):
     page: int | None
     pieceId: str
+    quote: NotRequired[str]
     text: str
 
 
@@ -390,6 +391,7 @@ class PlaygroundChunk(TypedDict, closed=True):
     documentTitle: str
     lanes: dict[str, float]
     location: str
+    readBy: NotRequired[str | None]
     rejected: bool
     score: float
     sourceName: str
@@ -402,6 +404,7 @@ class PlaygroundCitation(TypedDict, closed=True):
     n: int
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
+    readBy: NotRequired[str | None]
     section: str
     snippet: str
     title: str

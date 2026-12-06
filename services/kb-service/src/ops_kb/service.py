@@ -20,7 +20,7 @@ from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -2384,7 +2384,7 @@ class KnowledgeService:
             "author": card.author,
             "doc_date": card.date,
             "summary": card.summary,
-            "claims": [{"text": c.text, "pieceId": c.piece_id, "page": c.page} for c in card.claims],
+            "claims": [{"text": c.text, "pieceId": c.piece_id, "page": c.page, "quote": c.quote} for c in card.claims],
         }
         await self.store.put_card(who.tenant_id, s.team_id, item_id, version, stored)
 
@@ -2605,6 +2605,7 @@ class KnowledgeService:
             return sources[item.source_id].name if item and item.source_id in sources else ""
 
         retrieval_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+        read_by = await self._read_by(who, passages, items, sources)
         rule = settings_of(b)["answer"]
         answer = passages[0].snippet if passages else rule["noAnswerMessage"]
         shape, synthesis_ms, skipped, declined = "chunks", 0, None, False
@@ -2644,6 +2645,7 @@ class KnowledgeService:
                     "section": p.section,
                     **cast(CitationParts, {"page": p.page} if p.page else {}),
                     **piece_parts(p.position),
+                    **cast(CitationParts, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
                     "version": f"v{p.version}",
                     "snippet": p.snippet,
                 }
@@ -2661,6 +2663,7 @@ class KnowledgeService:
                     "text": p.text,
                     "rejected": declined,
                     "version": f"v{p.version}",
+                    **cast(ChunkView, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
                 }
                 for n, p in enumerate(passages)
             ],
@@ -2671,6 +2674,34 @@ class KnowledgeService:
             "shape": shape,
             **cast(FoundParts, {"answerSkipped": skipped} if skipped else {}),
         }
+
+    async def _read_by(
+        self, who: Who, passages: list[Passage], items: dict[str, ItemRow], sources: dict[str, SourceRow]
+    ) -> dict[tuple[str, int], str]:
+        """How each returned page was read (text, ocr or model), by (item, page), from documents-service's reading of
+        each file once; a file with no reading at hand has no entry, and its citations say nothing about it."""
+        if self.readings is None:
+            return {}
+        out: dict[tuple[str, int], str] = {}
+        for item_id in dict.fromkeys(p.item_id for p in passages):
+            i = items.get(item_id)
+            s = sources.get(i.source_id) if i else None
+            if i is None or s is None or not i.file_id:
+                continue
+            try:
+                answer = await self.readings.reading(
+                    who.tenant_id,
+                    source_team(s),
+                    i.file_id,
+                    ocr=self.settings_of(s).parsing.ocr,
+                    pictures=s.sensitivity,
+                )
+            except (DocumentsRefused, ServiceUnreachable):
+                continue
+            for page in json_list(answer.get("pages")):
+                row = json_object(page)
+                out[(item_id, narrow.field(row, "number", int, 0))] = str(row.get("source") or "text")
+        return out
 
     async def _written(self, tenant: str, question: str, passages: list[Passage], alias: str) -> str:
         """The answer a chat model writes from the passages, numbered as the citations are, so its [n] is citation n.
@@ -4433,6 +4464,7 @@ class ChangeListView(TypedDict):
 class CitationParts(TypedDict, total=False):
     page: int
     pieceNumber: int
+    readBy: str
 
 
 def piece_parts(position: int | None) -> CitationParts:
@@ -4461,6 +4493,7 @@ class ChunkView(TypedDict):
     text: str
     rejected: bool
     version: str
+    readBy: NotRequired[str]
 
 
 class FoundParts(TypedDict, total=False):

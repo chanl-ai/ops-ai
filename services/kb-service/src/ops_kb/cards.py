@@ -56,6 +56,9 @@ class Claim:
     text: str
     piece_id: str
     page: int | None
+    # The document's own words that state it, as the model quoted them: the console finds the paragraph holding them,
+    # which a document with no pages (no page number to open) needs to open the passage.
+    quote: str
 
 
 @dataclass
@@ -95,7 +98,7 @@ def write_card(client: AiClient, title: str, pieces: list[PieceWrite], *, alias:
             continue
         home = next(((pid, page) for pid, page, held_text in held if quote in held_text), None)
         if home is not None:
-            claims.append(Claim(text=text, piece_id=home[0], page=home[1]))
+            claims.append(Claim(text=text, piece_id=home[0], page=home[1], quote=raw.quote.strip()))
     return Card(
         type=read.type.strip()[:80],
         author=read.author.strip()[:200],

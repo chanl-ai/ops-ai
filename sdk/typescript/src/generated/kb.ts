@@ -948,6 +948,11 @@ export interface components {
             page: number | null;
             /** Pieceid */
             pieceId: string;
+            /**
+             * Quote
+             * @default
+             */
+            quote: string;
             /** Text */
             text: string;
         };
@@ -2592,6 +2597,8 @@ export interface components {
             };
             /** Location */
             location: string;
+            /** Readby */
+            readBy?: string | null;
             /** Rejected */
             rejected: boolean;
             /** Score */
@@ -2616,6 +2623,8 @@ export interface components {
             page?: number | null;
             /** Piecenumber */
             pieceNumber?: number | null;
+            /** Readby */
+            readBy?: string | null;
             /** Section */
             section: string;
             /** Snippet */

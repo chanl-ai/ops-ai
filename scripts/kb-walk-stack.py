@@ -67,6 +67,12 @@ def sign_in(platform: str, email: str) -> dict[str, str]:
     return {"token": r.json()["data"]["token"]}
 
 
+def scan_pdf() -> bytes:
+    """The scanned page, made new on each run: a reading is kept by the file's digest, so a file read once before the
+    picture model was cleared would keep its old "not cleared" result."""
+    return (ROOT / "packages/ops_ingest/tests/fixtures/scanned.pdf").read_bytes() + f"\n%walk {time.time()}\n".encode()
+
+
 def word_file() -> bytes:
     """A short Word file of its own text (a copy of another file's content is refused as a duplicate)."""
     code = (
@@ -105,7 +111,8 @@ def main() -> int:
         fake = f"http://127.0.0.1:{int(os.environ.get('OPS_FAKE_OPENAI_PORT') or 8746 + int(os.environ.get('OPS_PORT_OFFSET') or 0))}/v1"  # noqa: E501
         aliases = call("GET", f"{models}/v1/models/aliases", admin)
         listed = aliases.get("data", aliases) if isinstance(aliases, dict) else aliases
-        if not any(a.get("name") == "extract" for a in (listed if isinstance(listed, list) else [])):
+        extract = next((a for a in (listed if isinstance(listed, list) else []) if a.get("name") == "extract"), None)
+        if extract is None:
             provider = call(
                 "POST",
                 f"{models}/v1/models/providers",
@@ -124,6 +131,21 @@ def main() -> int:
                     "clearedSensitivity": "confidential",
                     "inputPerMillion": "1.25",
                     "outputPerMillion": "10",
+                },
+            )
+        elif not extract.get("images"):
+            # A page picture goes only to a model alias that is cleared for images; the stack's own alias is not.
+            call(
+                "POST",
+                f"{models}/v1/models/aliases/extract/versions",
+                admin,
+                {
+                    "providerId": extract["providerId"],
+                    "modelId": extract["modelId"],
+                    "images": True,
+                    "clearedSensitivity": extract.get("clearedSensitivity") or "confidential",
+                    "inputPerMillion": "0.25",
+                    "outputPerMillion": "2",
                 },
             )
         call("PUT", f"{platform}/v1/policies/pageImages", admin, {"value": True})
@@ -150,7 +172,7 @@ def main() -> int:
         files = [
             (
                 "site-scan.pdf",
-                (ROOT / "packages/ops_ingest/tests/fixtures/scanned.pdf").read_bytes(),
+                scan_pdf(),
                 "application/pdf",
             ),
             ("claims-intake-change-log.md", CHANGE_LOG.encode(), "text/markdown"),

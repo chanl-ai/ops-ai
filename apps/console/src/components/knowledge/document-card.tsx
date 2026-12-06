@@ -9,7 +9,7 @@ import { useItemCard } from '@/hooks/knowledge-queries';
 
 /** What the document is, written by a model from the document itself: type, author, date, a summary, and the claims it
  *  makes, each opening the page that states it. Says why when there is no card (steps not approved, nothing written yet). */
-export function DocumentCard({ itemId, onPage }: { itemId: string; onPage: (page: number) => void }) {
+export function DocumentCard({ itemId, onOpen }: { itemId: string; onOpen: (claim: { page: number | null; quote: string }) => void }) {
   const card = useItemCard(itemId);
   if (card.isPending) return <Skeleton className="h-24 w-full" data-testid="document-card-loading" />;
   if (card.isError || !card.data) return null;
@@ -38,11 +38,9 @@ export function DocumentCard({ itemId, onPage }: { itemId: string; onPage: (page
           {c.claims.map((claim) => (
             <li key={`${claim.pieceId}-${claim.text}`} className="flex flex-wrap items-baseline gap-x-2">
               <span>{claim.text}</span>
-              {claim.page ? (
-                <Button variant="link" size="sm"onClick={() => onPage(claim.page as number)}>
-                  Page {claim.page}
-                </Button>
-              ) : null}
+              <Button variant="link" size="sm" onClick={() => onOpen({ page: claim.page ?? null, quote: claim.quote })} data-testid="document-card-open">
+                {claim.page ? `Page ${claim.page}` : 'Show in text'}
+              </Button>
             </li>
           ))}
         </ul>

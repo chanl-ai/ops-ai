@@ -403,6 +403,8 @@ export interface Citation {
   page?: number;
   /** The cited piece counted from 1, as the document's pieces tab numbers it; absent for attached files and older answers. */
   pieceNumber?: number | null;
+  /** How the cited page was read: text, ocr (text read from the page) or model; absent when the reading is not at hand. */
+  readBy?: string | null;
   version: string;
   snippet: string;
   /** Set when the passage is from a file attached in the conversation: the citation opens it in Files. */
@@ -427,6 +429,7 @@ export interface ScoredChunk {
   location: string;
   text: string;
   rejected: boolean;
+  readBy?: string | null;
   version: string;
 }
 
