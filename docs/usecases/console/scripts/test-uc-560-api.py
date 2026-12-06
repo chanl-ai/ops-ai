@@ -206,10 +206,13 @@ with platform() as (api, _), agents(env=AUTH) as ag:
     at = mark(AGENTS_LOG)
     long_r = ag.get("/v1/workflows/definitions", headers=J | {"X-Request-Id": long_id})
     spaced_r = ag.get("/v1/workflows/definitions", headers=J | {"X-Request-Id": spaced})
+    # Each request's own line, under the id it was given, is the proof the log has caught up before absence is asserted.
+    own = [logged_line(AGENTS_LOG, at, resp.headers.get("x-request-id", "")) for resp in (long_r, spaced_r)]
     after = "\n".join(lines_since(AGENTS_LOG, at))
     check(
         "2 a 10 kB id and one with a space are each replaced by a minted req_ id, and neither is logged",
-        long_r.headers.get("x-request-id", "").startswith("req_")
+        all(len(lines) == 1 for lines in own)
+        and long_r.headers.get("x-request-id", "").startswith("req_")
         and spaced_r.headers.get("x-request-id", "").startswith("req_")
         and long_id not in after
         and spaced not in after,
