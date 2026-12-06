@@ -1,5 +1,7 @@
 import type { ItemWithDetail } from '@/lib/types/knowledge';
 
+import { ERROR_CLASS_LABEL } from './error-class-label.ts';
+
 /** What a document's two views, the sheet and the full page, both say about it before any text: why it was not read,
  * why it is not searched, and what a refusal says. One model, drawn by `DocumentNotices`, so one document reads the
  * same in either view. */
@@ -11,15 +13,13 @@ export type CoreNotice = {
   retry: boolean;
 };
 
-const ERROR_CLASS = { parse: 'Parse', fetch: 'Fetch', permission: 'Permission', too_large: 'Too large', rate_limited: 'Rate limited', scan: 'Virus scan' } as const;
-
 type CoreItem = Pick<ItemWithDetail, 'status' | 'versionStatus'> &
   Partial<Pick<ItemWithDetail, 'error' | 'errorClass' | 'held' | 'excludedBy' | 'duplicateOf' | 'duplicateCopy' | 'supersededBy'>>;
 
 export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
   const notices: CoreNotice[] = [];
   if (item.status === 'failed') {
-    const kind = item.errorClass ? `${ERROR_CLASS[item.errorClass]} error. ` : '';
+    const kind = item.errorClass ? `${ERROR_CLASS_LABEL[item.errorClass]} error. ` : '';
     notices.push({ kind: 'failed', title: item.error || 'This document could not be read.', body: `${kind}Fix the file at the source or upload an unlocked copy, then sync the source.`, retry: true });
   }
   if (item.status === 'held' && item.held) {

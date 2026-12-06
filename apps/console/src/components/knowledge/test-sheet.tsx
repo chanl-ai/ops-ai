@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { noAnswerReason } from './no-answer-reason';
 import { Bot, Copy, FileText, FlaskConical, Send } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -198,7 +199,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
           ) : (
             <>
               {t.search.noAnswer && (
-                <Section title="Answer" description="Nothing passed the base’s floors, so it says its no-answer message">
+                <Section title="Answer" description={noAnswerReason(t.search.chunks?.length ?? 0)}>
                   <p className="text-sm" data-testid="pg-no-answer">
                     {t.search.answer}
                   </p>
