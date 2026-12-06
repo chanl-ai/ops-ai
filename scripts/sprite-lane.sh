@@ -339,8 +339,17 @@ case "${1:-}" in
       # was stopped or restarted comes back with it down, so it is started here as box-setup.sh starts it. A box that
       # slept comes back with its background loops hours late; health then only warns on them (OPS_HEALTH_BACKGROUND=warn),
       # and a service or fake that does not answer still fails it.
+      # The box's disk syncs take 50 to 200 ms (a commit 49 ms, CREATE DATABASE 13 s, DROP DATABASE 15 s) and its database
+      # holds scratch data that a reset rebuilds, so syncing is switched off here while it is on. It is not in box-setup.sh:
+      # box-base checkpoints the database files after a stop, and those must stay synced. postgresql.auto.conf keeps the
+      # setting, so a base saved after a run on the same box is not covered. A psql that cannot connect changes nothing;
+      # the stack check below reports a database that is down.
       "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
         'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_HEALTH_BACKGROUND=warn &&
+         pg() { PGPASSWORD=ops PGCONNECT_TIMEOUT=5 psql -h 127.0.0.1 -U ops -d postgres "$@"; } &&
+         { [ "$(pg -tAc "show fsync" 2>/dev/null)" = on ] &&
+           pg -qc "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" \
+              -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()" >/dev/null 2>&1 || true; } &&
          if make -s health >/dev/null 2>&1; then echo "stack: up"; else echo "stack: down, starting it";
            make -s up AUTH=platform DEMO_MODEL=fake >"$HOME/box/up.log" 2>&1 || { sleep 30; make -s health >/dev/null 2>&1; } ||
            { tail -15 "$HOME/box/up.log"; exit 1; }; echo "stack: up"; fi' \
@@ -354,11 +363,15 @@ case "${1:-}" in
     # The runner keeps the model keys only when APPROVED_REAL_CALLS reaches it. Unset stays unset, because a page reads
     # any value, even 0, as a real run. Only such a run on a box given its own read-only token (make box-secrets-token)
     # goes through ~/box/secrets-run, since that puts the whole config in the run's env.
-    script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm .logs/usecases/*.log 2>/dev/null
+    # Each run starts from empty results: the box copies ~/uc/.logs/usecases into the run's folder when the script ends, so
+    # every earlier run's files would come along (2591 files, 91 MB took 28 minutes on the box's disk), and a use case that
+    # did not run this time would leave an older result to be mistaken for this run's. The folder is made again because
+    # ci_usecases.py writes its result file into it.
+    script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external
        case "$UC" in
-         *[\ :]*) rm -rf .logs/usecases/batch .logs/usecases/qa-batch.json; "${secrets[@]}" python3 scripts/ci_usecases.py run --no-gate --out .logs/usecases/qa-batch.json $UC ;;
+         *[\ :]*) "${secrets[@]}" python3 scripts/ci_usecases.py run --no-gate --out .logs/usecases/qa-batch.json $UC ;;
          *) "${secrets[@]}" make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER} ;;
        esac'
     rc=0
