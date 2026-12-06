@@ -75,7 +75,7 @@ from ..child_runs import refusal
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..guardrails import guardrails, resolve_pins
-from ..model_aliases import ModelsUnavailable, chat_aliases, model_setting_problem
+from ..model_aliases import ModelsUnavailable, chat_aliases, check_temperature_range, model_setting_problem
 from ..rights import rights
 from ..skills import check_pins_hold, skills
 from ..skills import pin as pin_skill
@@ -288,7 +288,8 @@ async def _checked_model_settings(rt: Runtime, alias: str, wanted: dict[str, flo
         raise Unprocessable("Model settings apply to the agent's model alias; pick one first.", code="no_model_alias")
     assert rt.model_aliases is not None
     held = await rt.model_aliases.knobs(alias)
-    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]))) is not None:
+    model = str(held.get("modelId") or alias)
+    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]), model)) is not None:
         raise Unprocessable(why, code="model_setting_invalid", details={"alias": alias})
     return dict(wanted)
 
@@ -453,8 +454,12 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
         check_limits(limits_of(stored), stored)
     _check_widget_tools(stored)
     check_pins_hold(cast(StoredSpec, stored))
-    if settings := cast(dict[str, float | int | str], stored.get("modelSettings") or {}):
-        await _checked_model_settings(rt, str(stored.get("model") or "") or rt.settings.model_alias, settings)
+    own = str(stored.get("model") or "") or rt.settings.model_alias
+    settings = dict(cast(dict[str, float | int | str], stored.get("modelSettings") or {}))
+    if settings:
+        await _checked_model_settings(rt, own, settings)
+    assert rt.model_aliases is not None
+    await check_temperature_range(rt.model_aliases, stored, rt.settings.model_alias, at_publish=False)
     return stored
 
 
