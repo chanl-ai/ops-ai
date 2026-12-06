@@ -41,7 +41,7 @@ elif args[:2] == ["pr", "list"]:
     head = args[args.index("--head") + 1]
     prs = json.load(open(os.environ["FAKE_PRS"])) if os.path.exists(os.environ["FAKE_PRS"]) else {}
     print(json.dumps([prs[head]] if head in prs else []))
-elif args[:2] in (["pr", "create"], ["pr", "edit"], ["workflow", "run"]):
+elif args[:2] in (["pr", "create"], ["workflow", "run"]) or args[:3] == ["api", "-X", "PATCH"]:
     with open(os.environ["FAKE_LOG"], "a") as log:
         log.write("gh " + json.dumps(args) + chr(10))
     if args[1] == "create":
@@ -267,7 +267,9 @@ def test_a_rerun_updates_the_one_rc_pull_request_instead_of_opening_a_second(tmp
         done = release_cmd(work, tmp_path, command="rc", DRY="0")
         assert done.returncode == 0, done.stderr
     log = calls(tmp_path)
-    assert log.count('"pr", "create", "--base", "main"') == 1 and log.count('"pr", "edit"') == 1, log
+    assert log.count('"pr", "create", "--base", "main"') == 1, log
+    assert log.count('"api", "-X", "PATCH", "repos/{owner}/{repo}/pulls/2"') == 1, log
+    assert '"pr", "edit"' not in log  # gh pr edit reads projectCards over GraphQL, which GitHub retired
     assert "v1.1.0-rc.2" not in git(work, "ls-remote", "--tags", "origin")  # same commit, same candidate
 
 

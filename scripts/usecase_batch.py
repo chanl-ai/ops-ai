@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,60 @@ LOGS = Path(os.environ.get("OPS_EVIDENCE_DIR", ROOT / ".logs" / "usecases")) / "
 
 
 STARTED_ENV = "OPS_SLOT_STARTED_FILE"
+# Seconds a cut use case gets to stop after TERM: more than the 3 s + 1 s scripts/at-most.py takes to stop its command.
+GRACE = 10
+# A pid that is gone, or now belongs to someone else (EPERM), is not ours to wait for.
+GONE = (ProcessLookupError, PermissionError)
+
+
+def process_tree(root: int) -> list[int]:
+    """root and every process under it, from one snapshot of the process table; only root when `ps` fails."""
+    # scripts/at-most.py and the runner start their own sessions, so a process group does not hold them, but their
+    # parent pids still link them (scripts/qa-batch-box.sh kill_tree walks them the same way).
+    try:
+        table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=True, timeout=5)
+        children: dict[int, list[int]] = {}
+        for line in table.stdout.splitlines():
+            pid, ppid = map(int, line.split())
+            children.setdefault(ppid, []).append(pid)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return [root]
+    seen: set[int] = set()
+    todo = [root]
+    while todo:
+        pid = todo.pop()
+        if pid not in seen:
+            seen.add(pid)
+            todo.extend(children.get(pid, []))
+    return list(seen)
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except GONE:
+        return False
+    return True
+
+
+def send(pids: list[int], sig: signal.Signals) -> None:
+    for pid in pids:
+        with contextlib.suppress(*GONE):
+            os.kill(pid, sig)
+
+
+def end_tree(proc: subprocess.Popen[bytes]) -> None:
+    """TERM make and everything under it, wait up to GRACE for them to stop, KILL what is left, then reap make."""
+    pids = process_tree(proc.pid)
+    send(pids, signal.SIGTERM)
+    deadline = time.monotonic() + GRACE
+    while time.monotonic() < deadline:
+        proc.poll()  # an unreaped make still counts as alive
+        if not any(map(alive, pids)):
+            break
+        time.sleep(0.05)
+    send([pid for pid in pids if alive(pid)], signal.SIGKILL)
+    proc.wait()
 
 
 def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int, float, float, Path]:
@@ -48,8 +103,7 @@ def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int
                 if started is None and marker.exists():
                     started = time.monotonic()
                 if code is None and started is not None and time.monotonic() - started > timeout:
-                    proc.kill()
-                    proc.wait()
+                    end_tree(proc)
                     code = 124
         end = time.monotonic()
     started = began if started is None else started
