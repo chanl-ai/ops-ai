@@ -1,6 +1,6 @@
 {
   "version": "1.3.0",
-  "date": "2026-12-01",
+  "date": "2026-12-04",
   "entries": [
     {
       "title": "Agent steps wait for approval of a write",
@@ -250,6 +250,96 @@
     {
       "title": "Continue a chat's budget from the SDK",
       "description": "The Python and TypeScript SDKs' budget call now reaches the chat, so a conversation paused on its budget can be continued or raised from code.",
+      "tag": "fix"
+    },
+    {
+      "title": "Retry a failed reply from where it stopped",
+      "description": "Retry shows on a failed reply when it can run again from the step that failed, so finished work is not paid for twice.",
+      "tag": "new"
+    },
+    {
+      "title": "A Risk area for portfolio, project hub and drafts",
+      "description": "Behind the risk_area flag, the console shows the risk portfolio, each project's hub and assessment drafts, on fictional sample data from the API.",
+      "tag": "new"
+    },
+    {
+      "title": "The apps page is the last row of Work",
+      "description": "The Work section of the sidebar now reads Overview, Chat, Human Tasks, Cases, then the page for a person's own app sign-ins.",
+      "tag": "improved"
+    },
+    {
+      "title": "Citations name the piece they came from",
+      "description": "A cited passage now carries the number of its piece, the same number the knowledge document lists, so a person can find the exact passage.",
+      "tag": "improved"
+    },
+    {
+      "title": "A section's own address opens its first page",
+      "description": "Typing /work, /build, /data or /govern now opens the first page in that section you can use, instead of a not-found page.",
+      "tag": "fix"
+    },
+    {
+      "title": "Agent and skill actions fit one row on a phone",
+      "description": "On a phone, Test, Publish, In review and Try show as icons with a tooltip, so the actions stay on one row.",
+      "tag": "fix"
+    },
+    {
+      "title": "Apps load while a new team is set up",
+      "description": "Turning on an app in a team still receiving its built-in apps could fail with an error; it now works.",
+      "tag": "fix"
+    },
+    {
+      "title": "Failed AI steps name their model and quote the reply",
+      "description": "A failed AI step names the model that answered and shows how its reply began. A cut-off reply fails at once.",
+      "tag": "fix"
+    },
+    {
+      "title": "Locked and blank files say why in plain words",
+      "description": "A password-locked file says so and asks for an unlocked copy. A blank scan says which pages had no text and what to upload.",
+      "tag": "fix"
+    },
+    {
+      "title": "Meaning search works on the scripted embedding model",
+      "description": "On staging, CI and the local stack, knowledge search now finds passages that share most of a question's words.",
+      "tag": "fix"
+    },
+    {
+      "title": "Untitled files are cited by their file name",
+      "description": "A file with no title of its own, or a placeholder such as \"(anonymous)\", is cited by its file name. Titled documents keep their title.",
+      "tag": "fix"
+    },
+    {
+      "title": "Work opens on the right first page",
+      "description": "Work opens on the Overview for people who can see it, and on Chat for a chat-only account, not on connected apps.",
+      "tag": "fix"
+    },
+    {
+      "title": "A new address asks Security for you",
+      "description": "Importing an API or adding an MCP server on an address not yet allowed now sends Security a request in Human Tasks and says so.",
+      "tag": "fix"
+    },
+    {
+      "title": "Deleting a knowledge base deletes its own documents",
+      "description": "Documents and pages added to a deleted base no longer stay behind as sources, so their files can be deleted in Files.",
+      "tag": "fix"
+    },
+    {
+      "title": "GPT-5 answers on OpenAI-compatible connections to OpenAI",
+      "description": "An alias on an OpenAI-compatible connection to api.openai.com now sends the output limit GPT-5 and o-series models accept, offers their settings, and lists OpenAI's models.",
+      "tag": "fix"
+    },
+    {
+      "title": "Reviewed agent steps keep earlier results private",
+      "description": "A run waiting on a review, its events and its decided review no longer show what systems answered to writes already sent.",
+      "tag": "fix"
+    },
+    {
+      "title": "Settings pages on sample data are hidden",
+      "description": "Usage and cost, Notifications, Webhooks, Gate policies and account Security stay hidden unless the install turns on the sample_settings flag.",
+      "tag": "fix"
+    },
+    {
+      "title": "One person cannot use up a team's tool limit",
+      "description": "Each person now has their own tool call limit, and sign-in locks a place that keeps guessing passwords across many accounts.",
       "tag": "fix"
     }
   ]
