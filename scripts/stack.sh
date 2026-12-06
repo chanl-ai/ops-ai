@@ -657,7 +657,10 @@ health() {
   [[ -z "$only" ]] && { background_rows || [[ "${OPS_HEALTH_BACKGROUND:-}" == warn ]] || failed=1; }
   if [[ -z "$only" ]]; then
     for svc in "${FAKES[@]}"; do
-      if [[ -n "$(url_of "$svc")" ]]; then
+      # A CI runner has no bank sidecar and no use case there calls the bank: OPS_FAKEBANK=off leaves it out of the check.
+      if [[ "$svc" == fakebank && "${OPS_FAKEBANK:-}" == off ]]; then
+        row "$svc" "$(port_of "$svc")" - "off" "OPS_FAKEBANK=off"
+      elif [[ -n "$(url_of "$svc")" ]]; then
         code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$(url_of "$svc")" || true)
         if [[ "$code" == 2* ]]; then state="ok ($code)"; else state=DOWN; failed=1; fi
         row "$svc" "$(port_of "$svc")" "$(url_of "$svc")" "$state" "$(owner_of "$svc" "$(port_of "$svc")")"
@@ -696,8 +699,12 @@ health() {
     if [[ "${OPS_INFRA:-}" == external ]]; then
       opa_health="${OPS_OPA_URL:-http://opa:8181}/health"
       opa_port=8181
+      # The database the services use (a CI job's service container is localhost:5477, a devcontainer's is postgres:5432).
       pg_host=postgres
       pg_port=5432
+      if [[ -n "${OPS_DATABASE_URL:-}" ]]; then
+        read -r pg_host pg_port < <(python3 -c 'import sys; from urllib.parse import urlsplit as u; x=u(sys.argv[1]); print(x.hostname or "postgres", x.port or 5432)' "$OPS_DATABASE_URL")
+      fi
     else
       opa_health="http://127.0.0.1:$OPA_PORT/health"
       opa_port=$OPA_PORT

@@ -226,13 +226,6 @@
       "added": "2026-11-30"
     },
     {
-      "id": "uc-676",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "fails in the usecases shards of unrelated PRs 405, 406 and 410 (kb push from another system); not caused by them",
-      "added": "2026-12-02"
-    },
-    {
       "id": "uc-720",
       "owner": "ops-release",
       "expires": "2026-12-16",
@@ -667,13 +660,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-948",
-      "owner": "ops-release",
-      "expires": "2026-12-17",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-951",
       "owner": "ops-release",
       "expires": "2026-12-17",
@@ -689,13 +675,6 @@
     },
     {
       "id": "uc-957",
-      "owner": "ops-release",
-      "expires": "2026-12-17",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-958",
       "owner": "ops-release",
       "expires": "2026-12-17",
       "reason": "nightly red on develop, 2026-12-03",
