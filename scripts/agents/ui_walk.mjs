@@ -87,8 +87,124 @@ function settings(profile) {
   };
 }
 
+
+/**
+ * The checks every walk runs on every screen it loads, in the page: layout, loading, the member pass and the phone
+ * pass. A card adds a check here instead of a UI use case (R-WALK-16). Read-only: nothing is clicked or typed.
+ * Each finding is { check, uc, detail }; `uc` names the retired use case whose script the check replaced.
+ * `opts.member` is true for a role that must not be offered a write; `opts.narrow` for a phone-width page.
+ * Self-contained: page.evaluate serialises it, so it uses nothing from this module.
+ */
+export function sharedChecks(opts) {
+  const found = [];
+  const add = (check, uc, detail) => found.push({ check, uc, detail: String(detail).slice(0, 200) });
+  const path = location.pathname;
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const nameOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ');
+  // Full-height shells keep their own frame: the chat workspace and a workflow's own editor.
+  const shell = path === '/chat' || path.startsWith('/chat/') || /^\/build\/workflows\/(?!definitions(\/|$))[^/]+$/.test(path);
+  const isError = /(404|not found|something went wrong)/i.test(document.title);
+
+  // Layout: the shared header, one h1 (uc-264, uc-781).
+  if (!shell && !isError && !path.startsWith('/login')) {
+    const headers = document.querySelectorAll('[data-testid="page-header"]').length;
+    const h1 = [...document.querySelectorAll('h1')].filter(visible).length;
+    if (!headers) add('header', 'uc-264', 'no page-header on the page');
+    else if (h1 !== 1) add('header', 'uc-781', `${h1} h1 headings, want one`);
+  }
+  // Layout: a table cell keeps its content inside its column; counts sit right (uc-780, uc-257).
+  const spilled = [...document.querySelectorAll('tbody td')].filter((td) => {
+    if (td.scrollWidth <= td.clientWidth + 1) return false;
+    const trimmed = [td, ...td.querySelectorAll('*')].some((e) => getComputedStyle(e).textOverflow === 'ellipsis' || getComputedStyle(e).overflow === 'hidden' || getComputedStyle(e).overflowX === 'auto' || /line-clamp/.test(e.className?.toString() ?? ''));
+    return !trimmed;
+  });
+  if (spilled.length) add('cell-overflow', 'uc-780', `${spilled.length} cells spill their column: ${nameOf(spilled[0]).slice(0, 40)}`);
+  for (const table of document.querySelectorAll('table')) {
+    const heads = [...table.querySelectorAll('thead th')];
+    heads.forEach((th, i) => {
+      if (!/\b(count|runs|calls|total|tokens|cost|steps|rows|files|versions|members)\b/i.test(th.textContent ?? '')) return;
+      const cells = [...table.querySelectorAll(`tbody tr td:nth-child(${i + 1})`)].filter((td) => /^[\d,.]+%?$/.test(td.textContent.trim()));
+      const left = cells.filter((td) => !['right', 'end'].includes(getComputedStyle(td).textAlign));
+      if (left.length) add('number-align', 'uc-257', `${th.textContent.trim()} column: ${left.length} counts not right-aligned`);
+    });
+  }
+  // Layout: a field is lighter than the page behind it (uc-127). Transparent fields draw the page, so are not judged.
+  const px = (css) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const g = c.getContext('2d');
+    g.fillStyle = css;
+    g.fillRect(0, 0, 1, 1);
+    const [r, gg, b, a] = g.getImageData(0, 0, 1, 1).data;
+    return { l: 0.2126 * r + 0.7152 * gg + 0.0722 * b, a };
+  };
+  const bg = px(getComputedStyle(document.body).backgroundColor).l;
+  const dark = [...document.querySelectorAll('main input:not([type=hidden]):not([type=checkbox]):not([type=radio]), main textarea, main select')].filter(visible).filter((el) => {
+    const f = px(getComputedStyle(el).backgroundColor);
+    return f.a > 0 && f.l <= bg;
+  });
+  if (dark.length) add('field-contrast', 'uc-127', `${dark.length} fields are not lighter than the page: ${nameOf(dark[0]).slice(0, 30) || dark[0].tagName}`);
+  // Layout: a list row is not a tab stop and holds at most three (uc-106).
+  const stops = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const rowStops = [...document.querySelectorAll('tbody tr')].filter((tr) => tr.matches('[tabindex]:not([tabindex="-1"])'));
+  const crowded = [...document.querySelectorAll('tbody tr')].filter((tr) => tr.querySelectorAll(stops).length > 3);
+  if (rowStops.length) add('row-tab-stops', 'uc-106', `${rowStops.length} table rows are tab stops themselves`);
+  if (crowded.length) add('row-tab-stops', 'uc-106', `${crowded.length} rows hold more than three tab stops`);
+  // Layout: a paged list says where it is (uc-098).
+  const pager = document.querySelector('[data-testid="table-pager"]');
+  if (pager && !/Page \d+ of \d+/.test(pager.textContent ?? '')) add('pager', 'uc-098', 'a pager with no "Page n of m"');
+  // Layout: a text field sits in a form so Enter saves it (uc-097); search and filter boxes, pickers and the composer are exempt.
+  if (!shell) {
+    // A dialog portals to the body, outside main, so both roots are searched.
+    const fields = ['input[type=text]', 'input:not([type])', 'input[type=email]', 'input[type=password]', 'textarea'];
+    const loose = [...document.querySelectorAll(['main', '[role=dialog]'].flatMap((root) => fields.map((f) => `${root} ${f}`)).join(', '))].filter(visible).filter((el) => {
+      const named = `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('placeholder') ?? ''} ${el.getAttribute('type') ?? ''}`;
+      return !el.closest('form') && !el.readOnly && !el.disabled && !/search|filter|find/i.test(named) && !el.closest('[role=combobox], [role=listbox], [cmdk-root], [data-slot=select-content]') && !el.hasAttribute('role');
+    });
+    if (loose.length) add('form-enter', 'uc-097', `${loose.length} text fields outside a form: ${nameOf(loose[0]).slice(0, 30) || loose[0].name || loose[0].id}`);
+  }
+  // Layout: a sample-data section says so and offers nothing to change (uc-125, uc-232).
+  for (const gate of document.querySelectorAll('[data-testid="sample-data-gate"]')) {
+    if (!document.querySelector('[data-testid="sample-data-notice"], [data-testid="preview-reason"]')) add('sample-data', 'uc-125', 'a sample-data section with no notice');
+    const live = [...gate.querySelectorAll('button, input, select, textarea')].filter((el) => visible(el) && el.matches(':enabled'));
+    if (live.length) add('sample-data', 'uc-125', `${live.length} enabled controls inside a sample-data section`);
+  }
+  // Loading: nothing is still a skeleton once the page has settled (uc-560, uc-505, uc-723).
+  if (!opts.loading) {
+    const waiting = [...document.querySelectorAll('[data-slot="skeleton"], [aria-busy="true"]')].filter(visible);
+    if (waiting.length) add('stuck-loading', 'uc-560', `${waiting.length} loading placeholders after the page settled`);
+  }
+  // Sidebar: the row for this page is lit when the sidebar lists it (uc-723).
+  const rows = [...document.querySelectorAll('[data-sidebar="sidebar"] a[href^="/"]')];
+  const owns = rows.filter((a) => {
+    const h = new URL(a.href).pathname;
+    return h === '/' ? path === '/' : path === h || path.startsWith(`${h}/`);
+  });
+  if (owns.length && !owns.some((a) => a.closest('[data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]')?.getAttribute('data-active') === 'true' || a.getAttribute('data-active') === 'true' || a.getAttribute('aria-current') === 'page')) {
+    add('sidebar-lit', 'uc-723', `the sidebar lists ${owns[0].getAttribute('href')} but lights no row for ${path}`);
+  }
+  // The member pass: a person who may not write is offered no create, delete, publish or invite (uc-099, uc-123).
+  if (opts.member && !shell) {
+    const write = /^(new|create|add|delete|remove|publish|invite|import|run|start run|save)\b/i;
+    const offered = [...document.querySelectorAll('main button, main a[role=button], [data-testid="page-header"] button, [data-testid="page-header"] a[role=button]')].filter((el) => visible(el) && el.matches(':enabled') && write.test(nameOf(el)));
+    if (offered.length) add('member-write', 'uc-099', `offered ${[...new Set(offered.map((el) => nameOf(el).slice(0, 24)))].slice(0, 4).join(', ')}`);
+  }
+  // The phone pass: tab labels stay in their tabs and the strip scrolls, and a list drops its Id column (uc-562, uc-127, uc-781).
+  if (opts.narrow) {
+    for (const list of document.querySelectorAll('[data-slot="tabs-list"]')) {
+      const tabs = [...list.querySelectorAll('[data-slot="tabs-trigger"], li > a')];
+      const clipped = tabs.filter((t) => t.scrollWidth > t.clientWidth + 1);
+      if (clipped.length) add('phone-tabs', 'uc-562', `${clipped.length} tab labels spill their tabs`);
+      if (list.scrollWidth > list.clientWidth + 1 && !['auto', 'scroll'].includes(getComputedStyle(list).overflowX)) add('phone-tabs', 'uc-562', 'a tab strip wider than the screen that cannot scroll');
+    }
+    const idColumn = [...document.querySelectorAll('thead th')].filter((th) => visible(th) && th.textContent.trim() === 'Id');
+    if (idColumn.length) add('phone-list', 'uc-562', 'a list shows its Id column on a phone');
+  }
+  return found;
+}
+
 /** Opens one route on `page` and returns what a reviewer needs to know about it. */
-export async function inspect(page, url, { settleMs = 800 } = {}) {
+export async function inspect(page, url, { settleMs = 800, member = false, narrow = false, loading = false } = {}) {
   const errors = [];
   const consoleErrors = [];
   const failed = [];
@@ -139,6 +255,7 @@ export async function inspect(page, url, { settleMs = 800 } = {}) {
       return { scrollsSideways: root.scrollWidth > innerWidth + 1, overflowing, errorText, headings: document.querySelectorAll('h1').length, unnamedControls: unnamed, title: document.title };
     })
     .catch((e) => ({ scrollsSideways: false, overflowing: [], errorText: `evaluate: ${e.message}`, headings: 0, unnamedControls: 0, title: '' }));
+  const shared = await page.evaluate(sharedChecks, { member, narrow, loading }).catch((e) => [{ check: 'shared', uc: '', detail: `evaluate: ${e.message}` }]);
   page.off('pageerror', onErr);
   page.off('console', onConsole);
   page.off('response', onResp);
@@ -149,8 +266,8 @@ export async function inspect(page, url, { settleMs = 800 } = {}) {
   };
   const real = [...new Set(failed)].filter((f) => !renewed(f));
   const consoleReal = consoleErrors.filter((e) => !(/status of 401/.test(e) && real.every((f) => !f.startsWith('401'))));
-  const ok = status < 400 && !errors.length && !consoleReal.length && !real.length && !facts.scrollsSideways && !facts.errorText;
-  return { url, status, ok, errors, consoleErrors: consoleReal, failed: real, ...facts };
+  const ok = status < 400 && !errors.length && !consoleReal.length && !real.length && !facts.scrollsSideways && !facts.errorText && !shared.length;
+  return { url, status, ok, shared, errors, consoleErrors: consoleReal, failed: real, ...facts };
 }
 
 /** Sends the page's calls to OPS_WALK_API_FROM to OPS_WALK_API_TO instead. A box's console is built to call the box's
@@ -197,6 +314,7 @@ function line(r, label) {
     ...(r.failed.length ? [`requests: ${r.failed.join(', ')}`] : []),
     ...(r.scrollsSideways ? [`scrolls sideways: ${r.overflowing.join(', ')}`] : []),
     ...(r.errorText ? [`text: ${r.errorText}`] : []),
+    ...(r.shared ?? []).map((f) => `${f.check}: ${f.detail}`),
   ];
   return `${r.ok ? 'OK  ' : 'FAIL'} ${label}${why.length ? ' | ' + why.join(' | ') : ''}`;
 }
@@ -245,7 +363,7 @@ async function walk() {
         } catch (e) {
           const name = `signin-${role.role}-${width}`;
           await page.screenshot({ path: join(out, `${name}.png`), fullPage: true }).catch(() => {});
-          const r = { url: `${s.origin}${s.loginPath}`, status: 0, ok: false, errors: [`sign in as ${role.role}: ${String(e.message).split('\n')[0].slice(0, 120)}`], consoleErrors: [], failed: signInFailed.slice(0, 5), scrollsSideways: false, overflowing: [], errorText: '', role: role.role, width, route: s.loginPath, state: '', screenshot: `${name}.png` };
+          const r = { url: `${s.origin}${s.loginPath}`, status: 0, ok: false, errors: [`sign in as ${role.role}: ${String(e.message).split('\n')[0].slice(0, 120)}`], shared: [], consoleErrors: [], failed: signInFailed.slice(0, 5), scrollsSideways: false, overflowing: [], errorText: '', role: role.role, width, route: s.loginPath, state: '', screenshot: `${name}.png` };
           results.push(r);
           emit(r, `${s.loginPath} ${role.role} ${width}`);
           await ctx.close();
@@ -256,7 +374,7 @@ async function walk() {
           for (const state of variants) {
             const join_ = route.includes('?') ? '&' : '?';
             const url = `${s.origin}${route}${state ? `${join_}mock=${state}` : ''}`;
-            const r = await inspect(page, url, { settleMs: state === 'slow' ? 300 : 800 });
+            const r = await inspect(page, url, { settleMs: state === 'slow' ? 300 : 800, member: ['member', 'viewer', 'chat_user'].includes(role.role), narrow: width <= 430, loading: state === 'slow' });
             const name = `${route.replace(/^\//, '').replace(/[^a-z0-9]+/gi, '-') || 'home'}-${role.role.replace(/\s+/g, '-')}-${width}${state ? `-${state}` : ''}`;
             await page.screenshot({ path: join(out, `${name}.png`), fullPage: true }).catch(() => {});
             Object.assign(r, { role: role.role, width, route, state, screenshot: `${name}.png` });
@@ -306,7 +424,29 @@ async function selfTest() {
   <div id="wide" style="width:3000px;height:10px;background:#ddd"></div>
   <button aria-label="Close">x</button><button></button>
   <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);</script></main></body></html>`;
+  // /broken breaks one rule per shared check; /clean follows every rule. The member and phone passes are switched on.
+  const broken = `<!doctype html><html><head><title>broken</title><style>body{background:#fff}input{background:#111;color:#fff}.tabs{width:120px;overflow:visible}.tab{display:inline-block;width:40px;overflow:hidden}</style></head><body>
+  <nav data-sidebar="sidebar"><a href="/broken">Broken</a></nav>
+  <main><h1>One</h1><h1>Two</h1>
+  <table><thead><tr><th>Name</th><th>Runs</th><th>Id</th></tr></thead><tbody><tr tabindex="0"><td style="width:30px;display:block">a-very-long-value-with-no-trim-at-all</td><td style="text-align:left">12</td><td>x</td></tr></tbody></table>
+  <input type="text" aria-label="Name"><button>Create agent</button><div data-testid="table-pager">3 rows</div>
+  <div data-slot="skeleton" style="height:10px;width:10px"></div>
+  <div data-slot="tabs-list" style="width:120px;overflow:visible"><span data-slot="tabs-trigger" style="display:inline-block;width:40px;overflow:hidden;white-space:nowrap">Long tab label here</span></div>
+  <fieldset data-testid="sample-data-gate"><button>Save</button></fieldset></main></body></html>`;
+  const clean = '<!doctype html><title>clean</title><nav data-sidebar="sidebar"><a href="/clean" data-active="true">Clean</a></nav><main><div data-testid="page-header"><h1>Clean</h1></div><button>Details</button></main>';
+  // A dialog portals outside main: its loose text field is the only breach on this page.
+  const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
   const server = createServer((req, res) => {
+    if (req.url === '/dialog') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(dialog);
+      return;
+    }
+    if (req.url === '/broken') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(broken);
+      return;
+    }
     if (req.url === '/missing') {
       res.writeHead(404);
       res.end('no');
@@ -317,7 +457,7 @@ async function selfTest() {
       res.end(`<!doctype html><title>login</title><main><h1>Welcome</h1><label for="e">Email</label><input id="e"><label for="p">Password</label><input id="p" type="password"><button onclick="location.href='/clean'">Sign in</button></main>`);
       return;
     }
-    res.end(req.url === '/clean' ? '<!doctype html><title>clean</title><main><h1>Clean</h1><button>Save</button></main>' : html);
+    res.end(req.url === '/clean' ? clean : html);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -326,6 +466,9 @@ async function selfTest() {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
   const bad = await inspect(page, `${origin}/`, { settleMs: 300 });
   const good = await inspect(page, `${origin}/clean`, { settleMs: 100 });
+  const ruled = await inspect(page, `${origin}/broken`, { settleMs: 100, member: true, narrow: true });
+  const tidy = await inspect(page, `${origin}/clean`, { settleMs: 100, member: true, narrow: true });
+  const dialogRuled = await inspect(page, `${origin}/dialog`, { settleMs: 100, member: true, narrow: true });
   await browser.close();
   // The walk itself, as a subprocess (the server above lives in this process), against the page set above.
   const dir = mkdtempSync(join(tmpdir(), 'ui-walk-test-'));
@@ -338,6 +481,7 @@ async function selfTest() {
   const report = existsSync(join(dir, 'out', 'report.md')) ? readFileSync(join(dir, 'out', 'report.md'), 'utf8') : '';
   rmSync(dir, { recursive: true, force: true });
   server.close();
+  const hit = (check) => (ruled.shared ?? []).some((f) => f.check === check);
   const quietLines = quiet.stdout.trim().split('\n');
   const cases = [
     ['a thrown error on the page is reported', bad.errors.some((e) => e.includes('probe error'))],
@@ -345,6 +489,9 @@ async function selfTest() {
     ['an element wider than the viewport is reported as sideways scroll', bad.scrollsSideways && bad.overflowing.some((o) => o.includes('#wide'))],
     ['a control with no accessible name is counted', bad.unnamedControls === 1],
     ['a clean page is OK with nothing listed', good.ok && !good.errors.length && !good.failed.length && !good.scrollsSideways],
+    ...['header', 'cell-overflow', 'number-align', 'field-contrast', 'row-tab-stops', 'pager', 'form-enter', 'sample-data', 'stuck-loading', 'sidebar-lit', 'member-write', 'phone-tabs', 'phone-list'].map((c) => [`the shared ${c} check names a page that breaks it`, hit(c)]),
+    ['form-enter names a text field that sits in a dialog outside main', (dialogRuled.shared ?? []).some((f) => f.check === 'form-enter')],
+    ['a page that follows every shared rule has no shared finding at the member and phone passes', tidy.ok && (tidy.shared ?? []).length === 0],
     ['the origin follows the stack offset on localhost', originOf(undefined, { OPS_PORT_OFFSET: '100' }, 'http://localhost:3016') === 'http://localhost:3116'],
     ['a local 127.0.0.1 origin is walked as localhost', originOf('http://127.0.0.1:3216', {}, 'x') === 'http://localhost:3216'],
     ['a walk prints only the failing page and one summary line, exits 1, and still writes the full report', quiet.code === 1 && quietLines.length === 2 && quietLines[0].startsWith('FAIL / admin 390 | ') && quietLines[1] === 'walk: 2 pages, 1 failed' && report.includes('/clean')],
