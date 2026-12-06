@@ -307,8 +307,6 @@ def main(argv: list[str]) -> int:
         return 2
     with OpsAI(base_url=urls["platform"], services=urls, access_token=session["token"], team=session["team"]) as ops:
         kb = ops.knowledge.add_base(f"Sample project base {time.strftime('%Y-%m-%d %H:%M:%S')}", owner=session["email"])
-        if a.rerank:
-            ops.raw.kb.knowledge_bases_update(kb["id"], {"retrieval": {"rerank": True}})
         ids = [
             str(
                 (
