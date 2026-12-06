@@ -581,7 +581,15 @@ def _plan_of_pull_request(repo: Path, base: str) -> list[str]:
     done = subprocess.run(
         ["bash", "scripts/ci-plan.sh", base],
         cwd=repo,
-        env={**CLEAN_MAKE_ENV, "GITHUB_EVENT_NAME": "pull_request"},
+        # Blanked like plan() does: a runner's own GITHUB_REF (an rc or hotfix branch) would make the plan full.
+        env={
+            **CLEAN_MAKE_ENV,
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_REF": "",
+            "CI_FULL": "",
+            "CI_TESTED": "",
+            "CI_TRIVIAL": "",
+        },
         capture_output=True,
         text=True,
         check=True,
@@ -597,3 +605,9 @@ def test_a_pull_request_is_planned_from_the_base_tip_not_from_the_lagging_base_s
 def test_a_pull_request_that_changes_the_makefile_is_still_a_full_plan(tmp_path: Path) -> None:
     repo, base = _pull_request_test_merge(tmp_path, "make/x.mk")
     assert "full=true" in _plan_of_pull_request(repo, base)
+
+
+def test_the_plan_job_checks_out_the_test_merge_so_head_caret_one_is_the_base_tip() -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["plan"]["steps"]
+    checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+    assert checkout.get("with") == {"fetch-depth": 0}, checkout  # no `ref:`: the default is refs/pull/N/merge
