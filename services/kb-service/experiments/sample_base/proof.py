@@ -1,5 +1,5 @@
 """Scores the knowledge base query route on the sample base: loads the sample files into a new knowledge base on a
-running stack, asks the 40 questions in questions.json (30 the base answers, 10 it does not) and counts
+running stack, asks the questions in questions.json (35 the base answers, 11 it does not) and counts
 
   first piece right    the first piece returned holds the passage that answers
   right document       every document the answer rests on is cited, at its page when the question names one
@@ -25,6 +25,7 @@ import importlib
 import io
 import json
 import mimetypes
+import re
 import statistics
 import sys
 import time
@@ -61,6 +62,7 @@ class Row:
     top_ok: bool = True  # the first piece returned holds the expected passage
     skipped: str = ""  # why the answer step did not run, when it did not
     said: str = ""  # the written answer, for a miss to print
+    top: str = ""  # the first piece returned, for a miss to print
 
 
 def points(rows: list[Row]) -> int:
@@ -149,7 +151,11 @@ def check(base: Path, questions: list[dict[str, Any]] | None = None) -> list[str
     problems: list[str] = []
     for q in asked:
         for a in q.get("absent", []):
-            held = [n for n, t in texts.items() if n.startswith(a["within"]) and _flat(a["term"]) in t]
+            held = [
+                n
+                for n, t in texts.items()
+                if (a["within"] == "*" or n.startswith(a["within"])) and _flat(a["term"]) in t
+            ]
             if held:
                 problems.append(f"{q['id']}: the term {a['term']!r} is in {held[0]}, so the question is answerable")
         for fact in q["facts"]:
@@ -178,7 +184,9 @@ def _graded(q: dict[str, Any], resp: dict[str, Any], names: dict[str, str], seco
         declined = bool(resp.get("noAnswer")) or _flat(str(resp.get("answer"))) == _flat(NO_ANSWER)
         said = _flat(str(resp.get("answer")))[:200]
         return Row(q["id"], "decline", not declined, False, False, seconds, skipped=skipped, said=said)
-    cited = [(names.get(c["documentId"]), c.get("page")) for c in resp.get("citations", [])]
+    # Only the passages the written answer names with [n]: the route returns every passage it retrieved as a citation.
+    named = {int(n) for n in re.findall(r"\[(\d+)\]", str(resp.get("answer")))}
+    cited = [(names.get(c["documentId"]), c.get("page")) for c in resp.get("citations", []) if c.get("n") in named]
     chunks: list[dict[str, Any]] = resp.get("chunks") or []
     first = _flat(str(chunks[0]["text"])) if chunks else ""
     answer = _flat(str(resp.get("answer")))
@@ -252,6 +260,17 @@ def _ask_all(ops: Any, kb: str, asked: list[dict[str, Any]], names: dict[str, st
     return rows
 
 
+def _misses(asked: list[dict[str, Any]], rows: list[Row]) -> int:
+    """How many results across the runs missed: a wrong first piece, answer or citation, or an answered decline."""
+    return sum(_missed(r) for r in rows)
+
+
+def _missed(r: Row) -> bool:
+    if r.kind == "answer":
+        return not (r.answer_ok and r.cite_ok and r.top_ok)
+    return r.answered
+
+
 def _report(label: str, asked: list[dict[str, Any]], rows: list[Row]) -> None:
     by = {q["id"]: q for q in asked}
     answers = [r for r in rows if r.kind == "answer"]
@@ -267,10 +286,7 @@ def _report(label: str, asked: list[dict[str, Any]], rows: list[Row]) -> None:
     )
     print(f"  seconds per question: median {statistics.median(secs):.1f}, slowest {max(secs):.1f}")
     for r in rows:
-        bad = (r.kind == "answer" and not (r.answer_ok and r.cite_ok and r.top_ok)) or (
-            r.kind == "decline" and r.answered
-        )
-        if bad:
+        if _missed(r):
             why = (
                 "answered"
                 if r.kind == "decline"
@@ -279,6 +295,8 @@ def _report(label: str, asked: list[dict[str, Any]], rows: list[Row]) -> None:
             )
             print(f"  miss {r.id} {by[r.id]['kind']}: {by[r.id]['question']} ({why})")
             print(f"    said: {r.said}")
+            if r.top:
+                print(f"    top piece: {r.top}")
 
 
 def main(argv: list[str]) -> int:
@@ -355,6 +373,9 @@ def main(argv: list[str]) -> int:
         return 2
     if swing := unstable(points(first), points(second)):
         print(f"FAILED: {swing}")
+        return 1
+    if misses := _misses(asked, first + second):
+        print(f"FAILED: {misses} question results missed; a flaky miss counts")
         return 1
     return 0
 

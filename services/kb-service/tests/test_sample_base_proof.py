@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -65,3 +66,28 @@ def test_a_wrong_expected_answer_cannot_enter_the_set(built: Path) -> None:
     bad = {**answerable, "facts": [fact]}
     problems = proof.check(built, [bad])
     assert problems and answerable["id"] in problems[0]
+
+
+def test_a_decline_term_any_document_holds_is_found_by_the_star_scope(built: Path) -> None:
+    held: dict[str, Any] = {
+        "id": "qx", "kind": "unanswerable", "project": "p", "question": "?", "facts": [],
+        "absent": [{"term": "Priya Raman", "within": "*"}],
+    }  # fmt: skip
+    assert "answerable" in "".join(proof.check(built, [held]))
+
+
+def test_a_result_that_cites_a_passage_the_answer_never_named_is_not_cited() -> None:
+    asked = {"id": "q", "facts": [{"docs": ["a.pdf"], "piece_has": "x", "answer_has": [["yes"]]}]}
+    resp = {
+        "answer": "Yes. [2]",
+        "chunks": [{"text": "x"}],
+        "citations": [{"n": 1, "documentId": "d1"}, {"n": 2, "documentId": "d2"}],
+    }
+    row = proof._graded(asked, resp, {"d1": "a.pdf", "d2": "b.pdf"}, 1.0)
+    assert row.cite_ok is False
+
+
+def test_one_miss_in_any_run_fails_the_proof() -> None:
+    ok = proof.Row("q", "answer", True, True, True, 1.0)
+    missed = proof.Row("q", "answer", True, False, True, 1.0)
+    assert proof._misses([], [ok, missed]) == 1 and proof._misses([], [ok]) == 0
