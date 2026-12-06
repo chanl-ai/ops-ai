@@ -55,6 +55,22 @@ def test_two_runs_five_points_apart_fail_and_are_reported_not_averaged() -> None
     assert proof.unstable(30, 29) is None
 
 
+def _good(n: int = 10) -> list[Any]:
+    return [proof.Row(f"q{i}", "answer", answered=True, answer_ok=True, cite_ok=True, seconds=1.0) for i in range(n)]
+
+
+def test_a_run_whose_answer_step_is_skipped_is_not_measurable() -> None:
+    skipped = [proof.Row("q1", "answer", answered=False, answer_ok=False, cite_ok=False, seconds=1.0, skipped="budget")]
+    code, line = proof.verdict(_good() + skipped, _good(), spent=1.0, documents=48)
+    assert code == 2 and "NOT MEASURABLE" in line, (code, line)
+
+
+def test_a_cost_above_five_cents_per_document_fails() -> None:
+    code, line = proof.verdict(_good(), _good(), spent=48 * 0.06, documents=48)
+    assert code == 1 and "per document" in line, (code, line)
+    assert proof.verdict(_good(), _good(), spent=48 * 0.04, documents=48)[0] == 0
+
+
 def test_every_expected_answer_is_in_the_text_of_its_document(built: Path) -> None:
     assert proof.check(built) == []
 

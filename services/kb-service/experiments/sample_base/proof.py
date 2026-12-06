@@ -25,8 +25,10 @@ import importlib
 import io
 import json
 import mimetypes
+import os
 import re
 import statistics
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -47,6 +49,7 @@ NO_ANSWER = "I could not find that in the knowledge base."
 ROOT = Path(__file__).resolve().parents[4]
 WAIT_S = 600
 ALLOWED_SWING = 2
+MAX_CENTS_PER_DOCUMENT = 5
 SCRIPTED_MODELS = ("fake", "scripted")
 PRIVATE_PREFIXES = ("127.", "10.", "192.168.", "localhost", "0.0.0.0")
 
@@ -83,6 +86,21 @@ def unstable(first: int, second: int, allowed: int = ALLOWED_SWING) -> str | Non
     if swing <= allowed:
         return None
     return f"the same questions scored {first} and then {second}: {swing} points apart, more than {allowed} allowed"
+
+
+def verdict(first: list[Row], second: list[Row], *, spent: float, documents: int) -> tuple[int, str]:
+    """The exit code and the line that says why: 2 when the answer step was skipped (no score), 1 for a swing, a miss or
+    a cost above MAX_CENTS_PER_DOCUMENT, else 0. The best passage must come first on every question of every run."""
+    if skipped := [r for r in first + second if r.skipped]:
+        return 2, f"NOT MEASURABLE: the answer step was skipped on {len(skipped)} queries ({skipped[0].skipped})"
+    if swing := unstable(points(first), points(second)):
+        return 1, f"FAILED: {swing}"
+    if misses := _misses([], first + second):
+        return 1, f"FAILED: {misses} question results missed; a flaky miss counts"
+    cents = spent * 100 / max(documents, 1)
+    if cents > MAX_CENTS_PER_DOCUMENT:
+        return 1, f"FAILED: the call cost {cents:.1f} cents per document, more than {MAX_CENTS_PER_DOCUMENT} allowed"
+    return 0, f"passed: {cents:.1f} cents per document"
 
 
 def refusal(models: list[dict[str, str]]) -> str | None:
@@ -259,6 +277,30 @@ def _answer_model(models_url: str, token: str, team: str, alias: str) -> dict[st
     return {"role": "answer", "alias": alias, "modelId": str(row["modelId"]), "baseUrl": base}
 
 
+def _spent(models_url: str, reader: dict[str, str]) -> float:
+    """What the tenant's models have cost so far, summed over every key, as models-service lists it."""
+    m = httpx.Client(
+        base_url=models_url,
+        headers={"Authorization": f"Bearer {reader['token']}", "X-Team-Id": reader["team"]},
+        timeout=30,
+    )
+    page = m.get("/v1/models/calls", params={"pageSize": 1}).raise_for_status().json()["data"]
+    return sum(float(k["cost"]) for k in page["byKey"])
+
+
+def _clear_scores() -> int:
+    """Empties the stack's cached rerank scores so the first call after it asks the model for every one; the number
+    cleared. The database is the offset stack's (ops_runtime_<offset>)."""
+    offset = os.environ.get("OPS_PORT_OFFSET", "")
+    db = f"ops_runtime_{offset}" if offset else "ops_runtime"
+    sql = "WITH d AS (DELETE FROM kb_rerank_scores RETURNING 1) SELECT count(*) FROM d"
+    out = subprocess.run(
+        ["docker", "exec", "ops-runtime-postgres-1", "psql", "-U", "ops", "-d", db, "-Atc", sql],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return int(out.stdout.strip().splitlines()[-1])
+
+
 def _embedder(ops: Any, kb_id: str) -> dict[str, str]:
     """The embedding model the base's units were made with, as the base reports it once indexed."""
     held = ops.raw.kb.knowledge_bases_get(kb_id)["embedding"]
@@ -348,6 +390,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("base", nargs="?", default=str(ROOT / ".run" / "sample-base"))
     ap.add_argument("--as", dest="who", default="james")
+    ap.add_argument("--cold", action="store_true", help="empty the cached rerank scores before the first run")
     ap.add_argument("--check", action="store_true", help="check the question set against the files; no stack")
     ap.add_argument("--inspect-as", default="security", help="who reads the models (a Security admin or Admin)")
     ap.add_argument(
@@ -362,6 +405,8 @@ def main(argv: list[str]) -> int:
     api_as: Any = importlib.import_module("api_as")
     urls: dict[str, str] = api_as.addresses("local")
     session: dict[str, str] = api_as.token("local", a.who, urls)
+    if a.cold:
+        print(f"score cache rows cleared: {_clear_scores()}")
     asked = json.loads(QUESTIONS.read_text())["questions"]
     files = sorted(Path(a.base).iterdir())
     problems = check(Path(a.base))
@@ -370,6 +415,7 @@ def main(argv: list[str]) -> int:
         return 1
     reader: dict[str, str] = api_as.token("local", a.inspect_as, urls)
     models = [_answer_model(urls["models"], reader["token"], reader["team"], a.alias)]
+    spent_before = _spent(urls["models"], reader)
     if why := refusal(models):
         print(why)
         return 2
@@ -413,16 +459,9 @@ def main(argv: list[str]) -> int:
     first, second = runs
     _report("run 1", asked, first)
     _report("run 2", asked, second)
-    if skipped := [r for r in first + second if r.skipped]:
-        print(f"NOT MEASURABLE: the answer step was skipped on {len(skipped)} queries ({skipped[0].skipped})")
-        return 2
-    if swing := unstable(points(first), points(second)):
-        print(f"FAILED: {swing}")
-        return 1
-    if misses := _misses(asked, first + second):
-        print(f"FAILED: {misses} question results missed; a flaky miss counts")
-        return 1
-    return 0
+    code, line = verdict(first, second, spent=_spent(urls["models"], reader) - spent_before, documents=len(files))
+    print(line)
+    return code
 
 
 if __name__ == "__main__":
