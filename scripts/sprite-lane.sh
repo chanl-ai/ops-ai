@@ -341,9 +341,10 @@ case "${1:-}" in
       # and a service or fake that does not answer still fails it.
       # The box's disk syncs take 50 to 200 ms (a commit 49 ms, CREATE DATABASE 13 s, DROP DATABASE 15 s) and its database
       # holds scratch data that a reset rebuilds, so syncing is switched off here while it is on. It is not in box-setup.sh:
-      # box-base checkpoints the database files after a stop, and those must stay synced. postgresql.auto.conf keeps the
-      # setting, so a base saved after a run on the same box is not covered. A psql that cannot connect changes nothing;
-      # the stack check below reports a database that is down.
+      # box-base runs that script, stops the stack and checkpoints the database files, and those must stay synced. The
+      # setting made here lives in postgresql.auto.conf, which the reset at the start of box-base drops with the cluster,
+      # so a base never carries it. A psql that cannot connect changes nothing; the stack check below reports a database
+      # that is down.
       "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
         'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_HEALTH_BACKGROUND=warn &&
          pg() { PGPASSWORD=ops PGCONNECT_TIMEOUT=5 psql -h 127.0.0.1 -U ops -d postgres "$@"; } &&
