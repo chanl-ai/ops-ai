@@ -344,6 +344,19 @@ def test_usecases_brings_the_boxs_stack_up_before_the_run(tmp_path: Path) -> Non
     assert "make -s health" in log[:start], log
 
 
+def test_usecases_stops_an_earlier_runs_leftovers_between_the_stack_check_and_the_run(tmp_path: Path) -> None:
+    """A use case cut at its limit ends only its make: its node runner, uv and service processes keep a working folder
+    under ~/uc and slow the next run. They are stopped once the stack check has passed and before the new run starts, so
+    they cannot take the new run's processes with them. A run that is only followed (--attach) is going there: it stops
+    nothing."""
+    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
+    ready, stop, started = log.rfind('echo "stack: up"'), log.find("bash -s -- stop-uc"), log.find("bash -s -- run ")
+    assert -1 < ready < stop < started, log
+    (tmp_path / "attach").mkdir()
+    _, _, followed = box_run(tmp_path / "attach", "usecases", "ops-ai-box-1", "--attach", "20261206-101500")
+    assert "bash -s -- poll" in followed and "stop-uc" not in followed, followed
+
+
 def readiness_shell(log: str) -> str:
     """The box's stack check as `box_run` logged it: the last argument of its exec, from the `cd` to the next call."""
     return log[log.rfind("cd ~/ops-ai", 0, log.find("make -s health")) :].split("\nexec ", 1)[0]

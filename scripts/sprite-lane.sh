@@ -117,7 +117,7 @@ release_box() {
 # ~/box/runs/<id>) and this side polls it with short execs, so a dropped connection costs one poll and not the run.
 #   BOX_RUN_LIMIT=43200  seconds a run may take in all before it is ended as failed (twelve hours: 121 rows took 4 hours,
 #                        so the 171 api rows alone take 5.7 before any ui row)
-#   BOX_RUN_POLL=60      seconds between polls              BOX_RUN_EXEC=30    seconds one poll may take
+#   BOX_RUN_POLL=5       seconds between polls              BOX_RUN_EXEC=30    seconds one poll may take
 #   BOX_RUN_TRIES=5      retries of a dropped poll          BOX_RUN_BACKOFF=2  first wait, doubled with each retry
 box_script() { # <sprite> <verb> [args...]: one verb of scripts/qa-batch-box.sh, run on the box
   local sprite=$1
@@ -207,7 +207,9 @@ box_follow() { # <sprite> <id> <out dir> <how to follow it again, ending where t
       rm -rf "$tmp"
       return 124
     fi
-    sleep "${BOX_RUN_POLL:-60}"
+    # Under 15 s: a box with no command attached freezes after about 15 s, and while it is frozen the run, every wait inside
+    # it and its time limit stand still. Each poll is a command attached for a moment.
+    sleep "${BOX_RUN_POLL:-5}"
   done
 }
 # Starts the run, or follows the one named in <attach>; follows it to its end and copies its folder from the box into
@@ -355,6 +357,10 @@ case "${1:-}" in
            make -s up AUTH=platform DEMO_MODEL=fake >"$HOME/box/up.log" 2>&1 || { sleep 30; make -s health >/dev/null 2>&1; } ||
            { tail -15 "$HOME/box/up.log"; exit 1; }; echo "stack: up"; fi' \
         || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
+      # What an earlier run left under ~/uc: a use case cut at its limit ends only its make, and its node runner, uv and
+      # service processes go on there and slow this run. No run is going (refused above), so whatever is there is left over.
+      box_script "$sprite" stop-uc ||
+        echo "sprite-lane: could not stop the leftovers under ~/uc on $sprite; the run starts anyway" >&2
       id=$(date +%Y%m%d-%H%M%S)
     else
       id=$attach

@@ -16,6 +16,11 @@
 #                                                 elapsed= limit=), then the next `chunk` bytes of the log
 #   qa-batch-box.sh stop <id>                     ends the run as failed (status `exit 124`), prints its last 40 log lines
 #   qa-batch-box.sh running                       prints the id of the run that is running, nothing when none is
+#   qa-batch-box.sh stop-uc                       ends each process working in ~/uc or below (what a use case cut at its
+#                                                 limit left running: the cut ends only its make): TERM, then KILL after
+#                                                 BOX_STOP_UC_WAIT seconds (6); prints how many are gone, exit 1 if one is not.
+#                                                 ~/ops-ai, the box's own stack, never matches. A run's own processes work in
+#                                                 ~/uc too, so call it only when no run is going
 # Every branch stays in the box's clone. Nothing here pushes, and the branch names are never given to git as a remote
 # ref: a push would start CI on the evidence and could open a pull request.
 # A head that moved since the batch listed it (the fetched sha does not start with the sha given) is not merged: a PR's
@@ -71,11 +76,44 @@ kill_tree() {
   sleep "${BOX_STOP_GRACE:-3}"
   for p in $all; do kill -KILL "$p" 2>/dev/null || true; done
 }
+# True while <pid> runs. A process that has ended but is not yet collected by its parent (a zombie) still answers
+# `kill -0`, and counts as ended.
+still_running() { # <pid>
+  local st
+  kill -0 "$1" 2>/dev/null || return 1
+  st=$(ps -o stat= -p "$1" 2>/dev/null || true)
+  case "$st" in Z*) return 1 ;; esac
+  return 0
+}
+any_running() { # <pid>...
+  local p
+  for p in "$@"; do
+    if still_running "$p"; then return 0; fi
+  done
+  return 1
+}
+# The pids whose current directory is <dir> or below, one per line. The box is Linux and has /proc; lsof reads the same
+# where there is none (the tests on a laptop). A folder that only starts like <dir> (<dir>x) is not below it.
+cwd_pids() { # <dir>
+  local p c
+  if [ -d /proc/self ]; then
+    for p in /proc/[0-9]*; do
+      p=${p#/proc/}
+      c=$(readlink "/proc/$p/cwd" 2>/dev/null) || continue
+      case "$c" in "$1" | "$1"/*) echo "$p" ;; esac
+    done
+  else
+    lsof -a -d cwd -Fpn 2>/dev/null | DIR=$1 awk '
+      /^p/ { pid = substr($0, 2) }
+      /^n/ { c = substr($0, 2); if (c == ENVIRON["DIR"] || index(c, ENVIRON["DIR"] "/") == 1) print pid }
+    ' || true
+  fi
+}
 check_id() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "an id is letters, digits, dots, hyphens and underscores" >&2; exit 2; }
 }
 
-cmd=${1:?usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running}
+cmd=${1:?usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running | stop-uc}
 shift
 case "$cmd" in up | down) cd "$REPO" ;; esac
 
@@ -195,8 +233,32 @@ case "$cmd" in
   running)
     live_run || true
     ;;
+  stop-uc)
+    # What a use case cut at its limit left behind: the cut ends only its `make`, so its node runner, uv and service
+    # processes go on with a working folder under ~/uc and slow the next run. The box's own stack works in ~/ops-ai and is
+    # never under ~/uc.
+    [ -d "$HOME/uc" ] || { echo "leftovers under ~/uc stopped: 0"; exit 0; }
+    dir=$(cd "$HOME/uc" && pwd -P)
+    case "$dir" in "" | /) echo "refused: ~/uc resolves to '$dir'" >&2; exit 2 ;; esac
+    set --
+    for p in $(cwd_pids "$dir"); do
+      case "$p" in "$$" | "$PPID") ;; *) set -- "$@" "$p" ;; esac
+    done
+    for p in "$@"; do kill "$p" 2>/dev/null || true; done
+    ticks=$((${BOX_STOP_UC_WAIT:-6} * 10))
+    while [ "$ticks" -gt 0 ] && any_running "$@"; do sleep 0.1; ticks=$((ticks - 1)); done
+    for p in "$@"; do if still_running "$p"; then kill -KILL "$p" 2>/dev/null || true; fi; done
+    ticks=20
+    while [ "$ticks" -gt 0 ] && any_running "$@"; do sleep 0.1; ticks=$((ticks - 1)); done
+    gone=0 left=
+    for p in "$@"; do
+      if still_running "$p"; then left="$left $p"; else gone=$((gone + 1)); fi
+    done
+    echo "leftovers under ~/uc stopped: $gone"
+    [ -z "$left" ] || { echo "still running under ~/uc:$left" >&2; exit 1; }
+    ;;
   *)
-    echo "usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running" >&2
+    echo "usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running | stop-uc" >&2
     exit 2
     ;;
 esac
