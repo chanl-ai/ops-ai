@@ -21,7 +21,8 @@
 # next run installs again, and so does a branch with another lockfile. pnpm links the packages from its per-user store,
 # which takes seconds on a warm one. The links of an older tree that lead out of it are dropped (only the links, never what
 # they point at) before the install, and the install is refused, naming what runs, while a process other than this
-# command's parents has its working directory in the tree or a service of a stack started from it is alive.
+# command's parents and its own process group has its working directory in the tree or a service of a stack started from
+# it is alive.
 set -euo pipefail
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
@@ -71,18 +72,24 @@ lock_id() { git -C "$1" hash-object "$1/pnpm-lock.yaml" 2>/dev/null || echo none
 # True when tree $1 was installed by a pnpm that exited 0 for the lockfile it has now, and its next is its own.
 installed() { [ "$(cat "$(stamp_file "$1")" 2>/dev/null)" = "$(lock_id "$1")" ] && own_next "$1"; }
 
-# What runs in tree $1, one line each: a process other than this command's parents with its working directory in the tree
-# (the scan builder-watch.sh reads too), and a live service of a stack started from it (the <svc>.pid and <svc>.rev files
+# What runs in tree $1, one line each: a process other than this command's parents and its own process group with its
+# working directory in the tree (the scan builder-watch.sh reads too), and a live service of a stack started from it (the <svc>.pid and <svc>.rev files
 # scripts/stack.sh keeps in the main checkout's .run, and in .run/offset-N for a preview).
 running_in() {
-  local root skip p run rev svc from rest pid
+  local root skip p pg c run rev svc from rest pid
   root=$(cd -P "$1" && pwd -P)
   skip=" "; p=$$
   while [ "${p:-0}" -gt 1 ]; do skip="$skip$p "; p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ' || true); done
+  pg=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ' || true)
   # Scanned from /, so the scan's own processes have no folder of the tree to show.
   (cd / && bash "$(dirname "$self")/process-dirs.sh") | awk -F'\t' -v root="$root" -v skip="$skip" '
     ($2 == root || index($2, root "/") == 1) && index(skip, " " $1 " ") == 0 { print $1 }' |
-    while read -r p; do echo "pid $p $(ps -o command= -p "$p" 2>/dev/null | cut -c1-70)"; done
+    while read -r c; do
+      # This command's own process group (its pipeline, such as a tail, and its forks) does not run in the tree, and neither does a process that has gone.
+      ps -p "$c" >/dev/null 2>&1 || continue
+      [ "$(ps -o pgid= -p "$c" 2>/dev/null | tr -d ' ')" != "$pg" ] || continue
+      echo "pid $c $(ps -o command= -p "$c" 2>/dev/null | cut -c1-70)"
+    done
   for run in "$(main_checkout "$1")/.run" "$(main_checkout "$1")"/.run/offset-*; do
     for rev in "$run"/*.rev; do
       [ -f "$rev" ] || continue
@@ -242,7 +249,7 @@ EOF
   busy_refused() {
     local sp out rc n
     n=$(wc -l < "$PNPM_LOG" | tr -d " "); rm -f "$dir/apps/embed/node_modules/next"
-    (cd "$dir" && exec sleep 60) & sp=$!; sleep 1
+    set -m; (cd "$dir" && exec sleep 60) & sp=$!; set +m; sleep 1
     out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
     kill "$sp"; { wait "$sp"; } 2>/dev/null
     [ "$rc" -ne 0 ] && echo "$out" | grep -q "pid $sp " || return 1
@@ -250,9 +257,13 @@ EOF
     mkdir -p "$m/.run"; echo "$sp" > "$m/.run/console.pid"; echo "$dir abc" > "$m/.run/console.rev"
     out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
     kill "$sp"; { wait "$sp"; } 2>/dev/null; rm -rf "$m/.run"
-    [ "$rc" -ne 0 ] && echo "$out" | grep -q "console service" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = "$n" ]
+    [ "$rc" -ne 0 ] && echo "$out" | grep -q "console service" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = "$n" ] || return 1
+    # The command run from inside the tree with its output piped (job control on, so the pipeline is its own process group)
+    # has a shell above it and a cat beside it in the tree; neither stops it.
+    out=$(cd "$dir" && set -m && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-next 2>&1 | cat); rc=$?
+    [ "$rc" -eq 0 ] && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 1)) ]
   }
-  check "a tree with a process in it, or a live service of its stack, is not installed, and what runs is named" 'busy_refused'
+  check "a process or stack service in a tree refuses its install and is named; the command's own shell and pipeline do not" 'busy_refused'
   check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
