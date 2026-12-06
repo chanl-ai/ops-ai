@@ -52,6 +52,7 @@ from ops_store.schedule import last_slot, next_run
 
 from .agents import AgentDirectory, Usage
 from .ai import AiClients, ai_run, spent_on
+from .cards import write_card
 from .embedding import Embedder, EmbedFailed, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
@@ -2037,6 +2038,8 @@ class KnowledgeService:
         }
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
         await self._settle_drafts(who, s, existing.id, chunks, result)
+        if not error:
+            await self._write_card(who, s, existing.id, version=existing.version, title=title, chunks=chunks)
         return await self._duplicates(who, s, settled_row(existing, values))
 
     @staticmethod
@@ -2356,7 +2359,33 @@ class KnowledgeService:
             assert existing is not None
             return settled_row(existing, {}, unchanged=True)
         await self._settle_drafts(who, s, item_id, chunks, result)
+        if not error:
+            await self._write_card(who, s, item_id, version=version, title=title, chunks=chunks)
         return await self._duplicates(who, s, settled_new(item))
+
+    async def _write_card(
+        self, who: Who, s: SourceRow, item_id: str, *, version: int, title: str, chunks: list[PieceWrite]
+    ) -> None:
+        """The version's document card, written by the model on the run's client and ceiling under the source's
+        approved AI steps; nothing is asked for a source whose steps are not approved. A card that cannot be written
+        leaves the document indexed without one."""
+        settings = split_settings(self.settings_of(s))
+        if not ai_steps_on(settings) or not chunks:
+            return
+        with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling) as run:
+            if run.client is None:
+                return
+            card = await asyncio.to_thread(write_card, run.client, title, chunks, alias=settings.model)
+        if card is None:
+            return
+        stored = {
+            "type": card.type,
+            "author": card.author,
+            "doc_date": card.date,
+            "summary": card.summary,
+            "claims": [{"text": c.text, "pieceId": c.piece_id, "page": c.page} for c in card.claims],
+        }
+        await self.store.put_card(who.tenant_id, s.team_id, item_id, version, stored)
 
     async def _hold(  # noqa: PLR0917 - one call site, every argument a different part of the version
         self,
@@ -3327,6 +3356,44 @@ class KnowledgeService:
             except (DocumentsRefused, ServiceUnreachable):
                 answer = None
         return item_text(item_id, i.file_id or None, i.mime or None, answer, settings.cleaning, page=page)
+
+    async def item_card(self, who: Who, item_id: str) -> Json:
+        """The item's card, or why it has none. Another team's item is not found, as for the item itself."""
+        async with isolation.request_transaction():
+            found = await self.store.items(who.tenant_id, item_id=item_id)
+            if not found:
+                raise NotFound("No item with that id.")
+            i = found[0]
+            s = await self._source_row(who, i.source_id)
+            card = await self.store.card(who.tenant_id, item_id)
+        empty: Json = {
+            "itemId": item_id,
+            "status": "none",
+            "type": "",
+            "author": "",
+            "date": "",
+            "summary": "",
+            "claims": [],
+        }
+        if i.status == "failed":
+            return {**empty, "reason": "This document could not be read, so it has no card."}
+        if not ai_steps_on(split_settings(self.settings_of(s))):
+            return {
+                **empty,
+                "reason": "The knowledge owner has not approved this source's AI steps, so no card is written.",
+            }
+        if card is None:
+            return {**empty, "reason": "No card has been written for this document yet."}
+        return {
+            "itemId": item_id,
+            "status": "done",
+            "reason": None,
+            "type": card["type"],
+            "author": card["author"],
+            "date": card["doc_date"],
+            "summary": card["summary"],
+            "claims": card["claims"],
+        }
 
     async def item_chunks(self, who: Who, item_id: str, params: ListParams) -> ListPage:
         """A page of the item's pieces, searched by text in SQL, each with what search matches it as: the pieces tab of

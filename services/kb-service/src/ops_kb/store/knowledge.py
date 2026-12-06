@@ -188,6 +188,24 @@ kb_rerank_scores = sa.Table(
     info=TENANT_SCOPED,
 )
 
+# What a document is, who wrote it, when, a summary and the claims it makes, each tied to the piece that states it:
+# one row per item, replaced when the item has a new version. Held to the item's team, as the item is.
+kb_item_cards = sa.Table(
+    "kb_item_cards",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("item_id", sa.String(64), primary_key=True),
+    sa.Column("version", sa.Integer, nullable=False),
+    sa.Column("type", sa.String(80), nullable=False),
+    sa.Column("author", sa.String(200), nullable=False),
+    sa.Column("doc_date", sa.String(40), nullable=False),
+    sa.Column("summary", sa.Text, nullable=False),
+    sa.Column("claims", sa.JSON, nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
 kb_items = sa.Table(
     "kb_items",
     metadata,
@@ -1554,6 +1572,27 @@ class KnowledgeStore(Store):
                 await c.execute(sa.insert(kb_changes).values(**change, team_id=team))
             return replaced
 
+    async def put_card(self, tenant: str, team: str, item_id: str, version: int, card: Mapping[str, Any]) -> None:
+        """Keeps the item's card, replacing the one of an earlier version."""
+        t = kb_item_cards
+        async with self.tx() as c:
+            await c.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t)))
+            await c.execute(
+                sa.insert(t).values(
+                    tenant_id=tenant, team_id=team, item_id=item_id, version=version, created_at=db_now(), **card
+                )
+            )
+
+    async def card(self, tenant: str, item_id: str) -> Mapping[str, Any] | None:
+        """The item's card as stored, for a team that may see the item; None when it has none."""
+        t = kb_item_cards
+        q = sa.select(t.c.version, t.c.type, t.c.author, t.c.doc_date, t.c.summary, t.c.claims).where(
+            t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t)
+        )
+        async with self.tx() as c:
+            row = (await c.execute(q)).first()
+        return dict(row._mapping) if row is not None else None  # pyright: ignore[reportPrivateUsage]
+
     async def cached_scores(self, tenant: str, question: str, model: str, pieces: list[str]) -> dict[str, float]:
         """The stored rerank scores for these piece digests under one question digest and model."""
         if not pieces:
@@ -1805,6 +1844,7 @@ class KnowledgeStore(Store):
                 (kb_units, kb_units.c.item_id),
                 (kb_chunks, kb_chunks.c.item_id),
                 (kb_item_versions, kb_item_versions.c.item_id),
+                (kb_item_cards, kb_item_cards.c.item_id),
             ):
                 await c.execute(sa.delete(table).where(table.c.tenant_id == tenant, column.in_(item_ids)))
             q = sa.delete(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id.in_(item_ids))

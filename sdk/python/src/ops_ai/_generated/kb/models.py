@@ -48,6 +48,12 @@ class BackgroundProcessOut(TypedDict, closed=True):
     waiting: int | None
 
 
+class CardClaim(TypedDict, closed=True):
+    page: int | None
+    pieceId: str
+    text: str
+
+
 class ChangeCitation(TypedDict, closed=True):
     citations30D: int
     tests: int
@@ -225,6 +231,17 @@ class Item(TypedDict, closed=True):
     version: str
     versionStatus: str
     warning: NotRequired[str | None]
+
+
+class ItemCard(TypedDict, closed=True):
+    author: str
+    claims: list[CardClaim]
+    date: str
+    itemId: str
+    reason: str | None
+    status: Literal["done", "none"]
+    summary: str
+    type: str
 
 
 class ItemRevision(TypedDict, closed=True):
@@ -848,6 +865,11 @@ class EnvelopeAiEstimate(TypedDict, closed=True):
 
 class EnvelopeEventOut(TypedDict, closed=True):
     data: EventOut
+    success: Literal[True]
+
+
+class EnvelopeItemCard(TypedDict, closed=True):
+    data: ItemCard
     success: Literal[True]
 
 

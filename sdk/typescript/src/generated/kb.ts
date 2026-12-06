@@ -63,6 +63,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/items/{item_id}/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Card
+         * @description What the document is, its author and date, a summary and the claims it makes, each tied to its piece; or why
+         *     it has no card (the source's AI steps are not approved, the document failed, none written yet).
+         */
+        get: operations["items_get_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/items/{item_id}/chunks": {
         parameters: {
             query?: never;
@@ -919,6 +940,18 @@ export interface components {
             waiting: number | null;
         };
         /**
+         * CardClaim
+         * @description One fact a document states, with the piece (and page) that states it.
+         */
+        CardClaim: {
+            /** Page */
+            page: number | null;
+            /** Pieceid */
+            pieceId: string;
+            /** Text */
+            text: string;
+        };
+        /**
          * ChangeCitation
          * @description A workflow whose runs cited the changed passage; nothing records citations yet, so the list is empty.
          */
@@ -1109,6 +1142,15 @@ export interface components {
         /** Envelope[EventOut] */
         Envelope_EventOut_: {
             data: components["schemas"]["EventOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ItemCard] */
+        Envelope_ItemCard_: {
+            data: components["schemas"]["ItemCard"];
             /**
              * Success
              * @constant
@@ -1647,6 +1689,33 @@ export interface components {
             versionStatus: string;
             /** Warning */
             warning?: string | null;
+        };
+        /**
+         * ItemCard
+         * @description What a document is, written by the model under the source's approved AI steps: its type, author and date as the
+         *     document gives them, a summary, and the claims it makes, each tied to its piece. `status` is done, or none with the
+         *     `reason` in plain words (the AI steps are not approved, the document could not be read, no card was written yet).
+         */
+        ItemCard: {
+            /** Author */
+            author: string;
+            /** Claims */
+            claims: components["schemas"]["CardClaim"][];
+            /** Date */
+            date: string;
+            /** Itemid */
+            itemId: string;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "done" | "none";
+            /** Summary */
+            summary: string;
+            /** Type */
+            type: string;
         };
         /** ItemChunk */
         ItemChunk: {
@@ -3866,6 +3935,109 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_get_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ItemCard_"];
+                };
             };
             /** @description Invalid request */
             400: {

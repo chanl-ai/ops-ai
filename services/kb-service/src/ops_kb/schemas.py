@@ -738,6 +738,29 @@ class TextPage(Out):
     warnings: list[str]
 
 
+class CardClaim(Out):
+    """One fact a document states, with the piece (and page) that states it."""
+
+    text: str
+    piece_id: str
+    page: int | None
+
+
+class ItemCard(Out):
+    """What a document is, written by the model under the source's approved AI steps: its type, author and date as the
+    document gives them, a summary, and the claims it makes, each tied to its piece. `status` is done, or none with the
+    `reason` in plain words (the AI steps are not approved, the document could not be read, no card was written yet)."""
+
+    item_id: str
+    status: Literal["done", "none"]
+    reason: str | None
+    type: str
+    author: str
+    date: str
+    summary: str
+    claims: list[CardClaim]
+
+
 class ItemText(Out):
     """What was read from an item's file, section by section after the source's cleaning, with each block's place on
     its page, for the document view beside the original. `status` is done, reading (documents-service has not
