@@ -70,7 +70,7 @@ def _notes(pages: list[Json]) -> list[str]:
     ]
     # A picture that could not be described on a page OCR read keeps the OCR words; the reason is a warning there.
     kept = [
-        f"Page {narrow.field(p, 'number', int, 0)} has only the words OCR read. {w}"
+        f"Page {narrow.field(p, 'number', int, 0)} has only the text read from the page. {w}"
         for p in pages
         if p.get("source") == "ocr"
         for w in (str(x) for x in json_list(p.get("warnings")))

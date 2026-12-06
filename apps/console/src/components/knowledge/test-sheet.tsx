@@ -32,6 +32,18 @@ interface Turn {
   answerError?: string;
 }
 
+// A base's questions and answers stay while the person follows a citation and comes back (module scope outlives the sheet).
+const KEPT = new Map<string, Turn[]>();
+const keptKey = (kb: string) => `kb-test-turns:${kb}`;
+function kept(kb: string): Turn[] {
+  const held = KEPT.get(kb);
+  if (held) return held;
+  try {
+    return JSON.parse(sessionStorage.getItem(keptKey(kb)) ?? '[]') as Turn[];
+  } catch {
+    return [];
+  }
+}
 const NO_AGENT = 'none';
 const ALL = 'all';
 
@@ -67,7 +79,13 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
   const [collection, setCollection] = React.useState<string>(ALL);
   // The base's scope, or with none, the collections its sources write, both on its detail.
   const collections = kb.collections.length ? kb.collections : [...new Set(kb.attached.map((a) => a.source.collection).filter(Boolean))].sort();
-  const [turns, setTurns] = React.useState<Turn[]>([]);
+  const [turns, setTurns] = React.useState<Turn[]>(() => kept(kb.id));
+  React.useEffect(() => {
+    KEPT.set(kb.id, turns);
+    try {
+      sessionStorage.setItem(keptKey(kb.id), JSON.stringify(turns));
+    } catch {}
+  }, [kb.id, turns]);
   const [input, setInput] = React.useState('');
   const endRef = React.useRef<HTMLDivElement>(null);
   const citing = canTest ? (agents.data ?? []) : [];
@@ -348,7 +366,7 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
       }
     >
       {pieces.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">No piece passed the floors. Add documents that cover the question, or lower the threshold in Settings.</p>
+        <p className="p-4 text-sm text-muted-foreground">Nothing matched the question closely enough. Add documents that cover it, or let weaker matches through in Settings.</p>
       ) : (
         <Rows testId="pg-pieces">
           {pieces.map((c, n) => (

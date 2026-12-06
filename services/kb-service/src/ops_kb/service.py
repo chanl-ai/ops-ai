@@ -3793,8 +3793,8 @@ def _unread(doc: ParsedDocument) -> str | None:
         said.append(f"{_pages(pages)} {'have' if many else 'has'} no text that could be read, so agents cannot cite "
                     f"{'them' if many else 'it'}.")  # fmt: skip
     if doc.ocr_pages:
-        said.append(f"{_pages(doc.ocr_pages)} {'were' if len(doc.ocr_pages) > 1 else 'was'} read by OCR; check "
-                    "a citation from it against the file.")  # fmt: skip
+        said.append(f"{_pages(doc.ocr_pages)} {'were' if len(doc.ocr_pages) > 1 else 'was'} read from the page picture;"
+                    " check a citation from it against the file.")  # fmt: skip
     said += [w for w in doc.warnings if "was not read" not in w]
     return " ".join(said) or None
 

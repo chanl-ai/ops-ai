@@ -43,7 +43,7 @@ const COLUMNS: ColumnDef<SearchPassage>[] = [
   { id: 'matched', header: 'Best match', cell: ({ row }) => <span className="text-sm whitespace-nowrap">{MATCHED[row.original.matched ?? 'self'] ?? row.original.matched}</span> },
   { id: 'keyword', header: 'Keyword', cell: ({ row }) => <span className="tabular-nums">{score(row.original.lanes?.keyword)}</span> },
   { id: 'meaning', header: 'Meaning', cell: ({ row }) => <span className="tabular-nums">{score(row.original.lanes?.meaning)}</span> },
-  { id: 'fused', header: 'Fused', cell: ({ row }) => <span className="font-medium tabular-nums">{score(row.original.score)}</span> },
+  { id: 'fused', header: 'Match', cell: ({ row }) => <span className="font-medium tabular-nums">{score(row.original.score)}</span> },
 ];
 const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Reranked', cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.reranked === undefined ? '—' : `${row.original.reranked} of 10`}</span> };
 
@@ -75,7 +75,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
     <div className="flex flex-col gap-3" data-testid="search-trace">
       <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3">
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <span className="text-muted-foreground">Lanes</span>
+          <span className="text-muted-foreground">Searched by</span>
           {lanes.asked.map((l) => {
             const skipped = lanes.skipped.find((s) => s.lane === l);
             return lanes.ran.includes(l) ? (
@@ -88,16 +88,20 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
               </Badge>
             );
           })}
-          <span className="text-xs text-muted-foreground">
-            {settings.searchMode === 'hybrid' ? `fused by rank · weight ${settings.hybridWeight} toward meaning · ` : ''}threshold {settings.threshold} · limit {settings.chunkLimit}
-          </span>
         </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>{count(result.cost?.embeddingTokens ?? 0)} embedding tokens for the question</span>
-          <span>Searched in {ms(result.retrievalMs)}</span>
-          {rewrite && <span>Rewrite {ms(rewrite.ms)}</span>}
-          {rerank && <span>Rerank {ms(rerank.ms)}</span>}
-        </div>
+        <details className="text-xs text-muted-foreground" data-testid="search-numbers">
+          <summary className="cursor-pointer">How it searched</summary>
+          <div className="mt-1 flex flex-col gap-1">
+            <span>
+              {settings.searchMode === 'hybrid' ? `Meaning and keyword results merged by rank, weighted ${settings.hybridWeight} toward meaning · ` : ''}
+              closeness needed {settings.threshold} · at most {settings.chunkLimit} passages
+            </span>
+            <span>{count(result.cost?.embeddingTokens ?? 0)} tokens used to read the question</span>
+            <span>Searched in {ms(result.retrievalMs)}</span>
+            {rewrite && <span>Rewrite {ms(rewrite.ms)}</span>}
+            {rerank && <span>Re-ordering by a model {ms(rerank.ms)}</span>}
+          </div>
+        </details>
         {rewrite && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm" data-testid="search-rewrite">
             <dt className="text-muted-foreground">Asked</dt>
@@ -110,14 +114,14 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
           <div className="flex flex-wrap items-center gap-1.5 text-sm" data-testid="search-rerank">
             {rerank.ran ? (
               <Badge variant="secondary" className="font-normal">
-                Reranked {count(rerank.scored)} on {rerank.model}
+                A model re-ordered {count(rerank.scored)} passages ({rerank.model})
               </Badge>
             ) : (
               <Badge variant="outline" className="border-warning/40 bg-warning/10 font-normal text-warning-text">
-                Rerank skipped
+                Re-ordering by a model was skipped
               </Badge>
             )}
-            {!rerank.ran && rerank.skipped && <span className="text-xs text-muted-foreground">The fused order was kept: {stepReason(rerank.skipped)}.</span>}
+            {!rerank.ran && rerank.skipped && <span className="text-xs text-muted-foreground">The search order was kept: {stepReason(rerank.skipped)}.</span>}
           </div>
         )}
       </div>

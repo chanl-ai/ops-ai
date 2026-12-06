@@ -50,7 +50,24 @@ export default function KnowledgeBasePage() {
   const remove = useDeleteKb();
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const teamCanBuild = useCanBuild();
-  const [testing, setTesting] = React.useState(false);
+  // The Test sheet stays open across a visit to a cited page, so Back returns to the answer.
+  const testKey = `kb-test-open:${id}`;
+  const [testing, setTestingNow] = React.useState(false);
+  const setTesting = React.useCallback(
+    (open: boolean) => {
+      setTestingNow(open);
+      try {
+        if (open) sessionStorage.setItem(testKey, '1');
+        else sessionStorage.removeItem(testKey);
+      } catch {}
+    },
+    [testKey],
+  );
+  React.useEffect(() => {
+    try {
+      if (sessionStorage.getItem(testKey)) setTestingNow(true);
+    } catch {}
+  }, [testKey]);
   React.useEffect(() => {
     if (tab !== 'playground') return;
     setTesting(true);

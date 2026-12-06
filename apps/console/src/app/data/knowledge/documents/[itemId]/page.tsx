@@ -120,13 +120,15 @@ export default function KnowledgeDocumentPage() {
   // The original is drawn from a rendition (a PDF) when a Word file or deck has one.
   const drawn = documentCore.drawn(t?.renditionId ? 'application/pdf' : it.mimeType);
   const choose = (b: ItemTextBlock) => {
+    // Choosing the chosen paragraph again clears it, so Enter then Space leaves nothing selected.
+    if (selected === b.id) return setSelected(null);
     setSelected(b.id);
     if (b.page) goTo(b.page);
     // At phone width the original is on another tab: say the page turned there, with a way to see it.
     if (!wide && drawn && b.page && b.page !== page) toast.message(`The original turned to page ${b.page}`, { action: { label: 'Show', onClick: () => setView('original') } });
   };
   const fromBox = (key: string) => {
-    if (t && blockById(t, key)) setSelected(key);
+    if (t && blockById(t, key)) setSelected((cur) => (cur === key ? null : key));
   };
   const facts = [mimeLabel(it.mimeType), it.pageCount ? plural(it.pageCount, 'page') : null, it.version && it.version !== 'v0' ? `version ${it.version}` : null, it.modifiedAt ? `changed ${shortDate(it.modifiedAt)}` : null].filter(Boolean).join(' · ');
 

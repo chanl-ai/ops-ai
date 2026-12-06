@@ -60,6 +60,7 @@ await withUiStack(
       const { item } = await post(`/v1/sources/${src.id}/items`, { name: 'project-update.pptx', content: deck, mime });
       const scan = readFileSync(join(here, '../../../../packages/ops_ingest/tests/fixtures/scanned.pdf')).toString('base64');
       const { item: scanned } = await post(`/v1/sources/${src.id}/items`, { name: 'site-scan.pdf', content: scan, mime: 'application/pdf' });
+      const { item: plain } = await post(`/v1/sources/${src.id}/items`, { name: 'change-log.md', content: Buffer.from('# Change log\n\nThe queue moved to three regions.\n\nReplay is tested every quarter.\n').toString('base64'), mime: 'text/markdown' });
 
       for (const [role, email] of Object.entries(PEOPLE)) {
         const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -144,11 +145,37 @@ await withUiStack(
         const lines = page.locator(`[data-box-key="${blockKey}"][data-selected="true"]`);
         await lines.first().waitFor({ timeout: 30_000 }).catch(() => {});
         const litLines = await lines.count();
-        await page.getByTestId('document-text').locator('[data-block]').nth(1).click().catch(() => {});
+        await first.click();
         await page.locator(`[data-box-key="${blockKey}"]`).first().click({ force: true }).catch(() => {});
         const back = (await first.getAttribute('aria-pressed')) === 'true';
         check(`14 as ${role}, choosing a paragraph lights its lines, and choosing the lines selects the paragraph`, litLines > 0 && back, { blockKey, litLines, back });
+        // 15 a document with no places on a page has no paragraph that acts as a button,
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });
+        const idle = await page.getByTestId('document-text').locator('button[data-block]').count();
+        check(`15 as ${role}, a document with no layout boxes has no paragraph that is a button`, idle === 0, { idle });
+        // 16 choosing a chosen paragraph again clears it (Enter, then Space),
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${scanned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const one = page.getByTestId('document-text').locator('button[data-block]').first();
+        await one.waitFor({ timeout: 180_000 });
+        await one.focus();
+        await page.keyboard.press('Enter');
+        const on = (await one.getAttribute('aria-pressed')) === 'true';
+        await page.keyboard.press('Space');
+        const off = (await one.getAttribute('aria-pressed')) === 'false';
+        check(`16 as ${role}, Space after Enter clears the selection`, on && off, { on, off });
+        // 17 Back from a cited page returns to the Test sheet with the question kept,
+        await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('kb-test').click();
+        await page.getByLabel('Question').fill('What was decided about the event queue?');
+        await page.getByTestId('pg-ask').click();
+        await page.getByTestId('pg-turn').first().waitFor({ timeout: 60_000 });
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.goBack({ waitUntil: 'domcontentloaded' });
+        await page.getByTestId('kb-test-sheet').waitFor({ timeout: 30_000 }).catch(() => {});
+        check(`17 as ${role}, Back returns to the Test sheet with the question kept`, (await page.getByTestId('kb-test-sheet').count()) === 1 && (await page.getByTestId('pg-turn').count()) >= 1, { sheet: await page.getByTestId('kb-test-sheet').count(), turns: await page.getByTestId('pg-turn').count() });
         // 12 the document card says what it is, or why the document has none,
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const cardShown = await page.getByTestId('document-card').or(page.getByTestId('document-card-none')).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
         check(`12 as ${role}, the document page shows its card or says why it has none`, cardShown, {});
         await context.close();
