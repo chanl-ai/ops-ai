@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { noAnswerReason } from './no-answer-reason';
 import { Bot, Copy, FileText, FlaskConical, Send } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -14,6 +13,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { documentHref } from '@/components/knowledge/document-sheet';
+import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
+import { plainFailure } from '@/components/knowledge/plain-failure';
 import { useAgentsCiting, useAgentTurn, useKbQuery } from '@/hooks/knowledge-queries';
 import { useCanBuild } from '@/hooks/me-queries';
 import { ms, plural } from '@/lib/format';
@@ -36,7 +38,7 @@ const ALL = 'all';
 /**
  * Test a knowledge base from any of its tabs: ask a question, optionally narrowed to one collection, and see the pieces
  * the search used with their scores, the search trace, and an agent's answer. The search comes from kb-service's query
- * route; the answer from one kernel turn of an agent citing this base, so what is shown is what that agent would say.
+ * route; the answer from one test turn of an agent citing this base, so what is shown is what that agent would say.
  * With nothing found, the base's own no-answer message is shown. Nothing is saved.
  */
 export function TestSheet({ kb, open, onOpenChange }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -86,8 +88,12 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
     const agent = citing.find((a) => a.id === agentId);
     setInput('');
     setTurns((ts) => [...ts, { id, question, agent }]);
-    query.mutate({ question, ...(collection !== ALL ? { collection } : {}) }, { onSuccess: (search) => patch(id, { search }), onError: (e) => patch(id, { searchError: e.message }) });
-    if (agent) turn.mutate({ agentId: agent.id, message: question }, { onSuccess: (answer) => patch(id, { answer }), onError: (e) => patch(id, { answerError: e.message }) });
+    query.mutate({ question, ...(collection !== ALL ? { collection } : {}) }, { onSuccess: (search) => patch(id, { search }), onError: () => {
+        patch(id, { searchError: plainFailure('The search') });
+        setInput((cur) => cur || question);
+      },
+    });
+    if (agent) turn.mutate({ agentId: agent.id, message: question }, { onSuccess: (answer) => patch(id, { answer }), onError: () => patch(id, { answerError: plainFailure('The agent’s answer') }) });
   }
 
   return (
@@ -180,9 +186,9 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
         <div key={t.id} className="flex flex-col gap-3" data-testid="pg-turn">
           <p className="text-sm font-medium">{t.question}</p>
           {t.agent && (
-            <Section title={`Answer · from a kernel turn on ${t.agent.name}`} description={t.answer ? `${t.answer.citations.length ? `${plural(t.answer.citations.length, 'citation')} · ` : ''}${ms(t.answer.tookMs)}` : undefined}>
+            <Section title={`Answer · from ${t.agent.name}`} description={t.answer ? `${t.answer.citations.length ? `${plural(t.answer.citations.length, 'citation')} · ` : ''}${ms(t.answer.tookMs)}` : undefined}>
               {t.answerError ? (
-                <p className="text-sm text-destructive-text">The agent could not answer: {t.answerError}</p>
+                <p className="text-sm text-destructive-text">{t.answerError}</p>
               ) : !t.answer ? (
                 <p className="animate-pulse text-sm text-muted-foreground">{t.agent.name} is answering…</p>
               ) : (
@@ -191,8 +197,13 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
             </Section>
           )}
           {t.searchError ? (
-            <Alert variant="destructive">
-              <AlertDescription>The search failed: {t.searchError}</AlertDescription>
+            <Alert variant="destructive" data-testid="pg-search-failed">
+              <AlertDescription className="flex flex-col items-start gap-2">
+                {t.searchError}
+                <Button size="sm" variant="outline" disabled={busy} data-testid="pg-try-again" onClick={() => ask(t.question)}>
+                  Try again
+                </Button>
+              </AlertDescription>
             </Alert>
           ) : !t.search ? (
             <p className="animate-pulse text-sm text-muted-foreground">Searching {kb.name}…</p>
@@ -238,14 +249,34 @@ function WrittenAnswer({ result: r }: { result: PlaygroundAnswer }) {
           <ol className="flex flex-col gap-1.5 text-xs">
             {shown.map((c) => (
               <li key={c.n}>
-                <span className="font-mono">[{c.n}]</span> {c.title} › {c.section}
-                {c.page ? ` · page ${c.page}` : ''}
+                <Link href={documentHref(c.documentId, c.page)} className="underline underline-offset-4" data-testid="pg-citation-link">
+                  <span className="font-mono">[{c.n}]</span> {c.title} › {c.section}
+                  {c.page ? ` · page ${c.page}` : ''}
+                </Link>
               </li>
             ))}
           </ol>
         )}
       </div>
     </Section>
+  );
+}
+
+/** A piece's words cut to two lines, with a way to read the rest. */
+function Quote({ text, source }: { text: string; source: string }) {
+  const [open, setOpen] = React.useState(false);
+  const long = text.length > 220;
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <span className={open ? undefined : 'line-clamp-2'}>
+        “{open || !long ? text : `${text.slice(0, 220)}…`}” · {source}
+      </span>
+      {long && (
+        <button type="button" className="text-xs underline underline-offset-4" aria-expanded={open} data-testid="pg-quote-toggle" onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show the whole piece'}
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -317,7 +348,7 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
       }
     >
       {pieces.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">No piece passed the floors.</p>
+        <p className="p-4 text-sm text-muted-foreground">No piece passed the floors. Add documents that cover the question, or lower the threshold in Settings.</p>
       ) : (
         <Rows testId="pg-pieces">
           {pieces.map((c, n) => (
@@ -325,16 +356,11 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
               key={c.chunkId}
               leading={<FileText className="size-4 text-muted-foreground" />}
               title={
-                <span>
+                <Link href={documentHref(c.documentId)} className="underline underline-offset-4" data-testid="pg-piece-link">
                   {c.documentTitle} <span className="text-muted-foreground">· {c.version}{c.location ? ` · ${c.location}` : ''}</span>
-                </span>
+                </Link>
               }
-              description={
-                <span className="line-clamp-2">
-                  “{c.text.slice(0, 220)}
-                  {c.text.length > 220 ? '…' : ''}” · {c.sourceName}
-                </span>
-              }
+              description={<Quote text={c.text} source={c.sourceName} />}
               trailing={<span className="font-mono text-xs tabular-nums">{best(n, c.score).toFixed(2)}</span>}
             />
           ))}

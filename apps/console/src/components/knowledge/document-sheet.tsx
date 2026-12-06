@@ -13,6 +13,7 @@ import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { QueryError } from '@/components/shared/query-states';
 import { useItemPieces } from '@/hooks/knowledge-queries';
+import { useCan } from '@/hooks/me-queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -88,6 +89,8 @@ export function DocumentSheet({
 }) {
   const [chunkQuery, setChunkQuery] = React.useState('');
   const [ownerOpen, setOwnerOpen] = React.useState(false);
+  // Verify, owner and delete are edits: a view-only member sees none of them, as on the document page.
+  const canEdit = useCan('knowledge', 'edit') === true;
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [owner, setOwner] = React.useState('');
@@ -148,29 +151,33 @@ export function DocumentSheet({
                 </Link>
               </Button>
               {item.fileId && <FileDownloadButton fileId={item.fileId} name={item.path.split('/').pop() ?? item.title} label="Download original" />}
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => onVerify(!item.verified)}>
-                <BadgeCheck className="size-3.5" /> {item.verified ? 'Remove verification' : 'Mark verified'}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setOwner(item.owner);
-                  setOwnerOpen(true);
-                }}
-              >
-                <UserRound className="size-3.5" /> Set owner
-              </Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => setDeleteOpen(true)} data-testid="document-delete">
-                <Trash2 className="size-3.5" /> Delete
-              </Button>
+              {canEdit && (
+                <>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onVerify(!item.verified)}>
+                    <BadgeCheck className="size-3.5" /> {item.verified ? 'Remove verification' : 'Mark verified'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      setOwner(item.owner);
+                      setOwnerOpen(true);
+                    }}
+                  >
+                    <UserRound className="size-3.5" /> Set owner
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setDeleteOpen(true)} data-testid="document-delete">
+                    <Trash2 className="size-3.5" /> Delete
+                  </Button>
+                </>
+              )}
             </>
           )
         }
       >
         {error ? (
-          <p className="text-sm text-destructive-text">{error}</p>
+          <p className="text-sm" data-testid="document-sheet-error" role="alert">{error}</p>
         ) : !item || !d ? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-6 w-48" />
@@ -219,10 +226,12 @@ export function DocumentSheet({
                 )}
                 {item.reading ? (
                   <div className="flex flex-col gap-1.5" data-testid="item-reading">
-                    <p className="text-sm font-medium">
-                      The reading · OCR {item.reading.ocr}
-                      {item.reading.readerVersion ? <span className="font-normal text-muted-foreground"> · {item.reading.readerVersion}</span> : null}
-                    </p>
+                    <p className="text-sm font-medium">How it was read</p>
+                    <details className="text-xs text-muted-foreground" data-testid="item-reader-details">
+                      <summary className="cursor-pointer">Reader details</summary>
+                      Picture text: {item.reading.ocr}
+                      {item.reading.readerVersion ? ` · reader ${item.reading.readerVersion}` : ''}
+                    </details>
                     <div className="rounded-md border">
                       <Table>
                         <TableHeader>
@@ -300,7 +309,6 @@ export function DocumentSheet({
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                         <span className="font-mono">#{c.pieceNumber}</span>
                         <span>{c.location}</span>
-                        <span className="tabular-nums">{c.tokens} tokens</span>
                         {isCited(c) && <Badge className="h-4 px-1 text-[10px]">{citedPiece ? 'Cited piece' : 'Cited page'}</Badge>}
                       </div>
                       <p className="text-xs leading-relaxed whitespace-pre-wrap">{c.text}</p>
@@ -361,8 +369,11 @@ export function DocumentSheet({
                 {Object.entries(item.metadata).map(([k, val]) => (
                   <FieldRow key={k} label={k} value={val} mono />
                 ))}
-                <FieldRow label="External id" value={item.externalId} mono />
-                <FieldRow label="Content digest" value={item.digest} mono />
+                <details className="px-1 text-xs" data-testid="item-technical">
+                  <summary className="cursor-pointer text-muted-foreground">Technical details</summary>
+                  <FieldRow label="External id" value={item.externalId} mono />
+                  <FieldRow label="Content digest" value={item.digest} mono />
+                </details>
                 {item.alsoIn?.length ? <FieldRow label="Also in" value={item.alsoIn.map((a) => `${a.title} (${a.sourceName})`).join(', ')} /> : null}
                 <FieldSectionLabel>Tags</FieldSectionLabel>
                 <div className="flex flex-col gap-1 px-1">
@@ -440,6 +451,8 @@ export function DocumentSheet({
         onOpenChange={setDeleteOpen}
         entityType="document"
         entityName={item?.title}
+        cancelText="Keep document"
+        confirmText="Delete document"
         isLoading={deleting}
         testIdPrefix="document"
         description={

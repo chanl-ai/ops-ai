@@ -44,19 +44,27 @@ export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
   return { notices };
 }
 
-/** What a refused document says: one sentence, whatever the server answered. */
-documentCore.refusal = (status: number, _detail: string): string =>
-  status === 403 || status === 404 ? 'You do not have access to this document. Ask a member of the team that owns it, or switch to that team.' : 'This document could not be opened. Try again in a moment.';
+/** What a document or base that cannot be opened says, one sentence for each case: gone, not yours, or a failed load.
+ * It says what happened and what to do, whatever the server answered. */
+documentCore.refusal = (status: number, what = 'document'): string => {
+  if (status === 404) return `This ${what} was not found. It may have been deleted. Go back and choose another.`;
+  if (status === 403) return `You do not have access to this ${what}. Ask a member of the team that owns it, or switch to that team.`;
+  return `This ${what} could not be opened. Try again in a moment.`;
+};
+
+/** Whether a file is drawn as pages in the original's pane: PDFs and pictures are; Word files and decks are once the
+ * converter has drawn them as a PDF. */
+documentCore.drawn = (mime: string): boolean => mime === 'application/pdf' || mime.startsWith('image/');
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-/** What the original's pane says when a file has no drawn pages: the reason, and where the text is. Word files and
- * decks are drawn as pages by the converter; a system without one, or a file it could not draw, reads them as text. */
+/** What the original's pane says when a file has no page preview: that none is available, and where the text is. Word
+ * files and decks are drawn by the converter; a system without one, or a file it could not draw, shows the text. */
 documentCore.undrawn = (mime: string): string => {
-  if (mime === WORD) return 'This Word file is not drawn as pages on this system, so its text is shown instead. Download the file to see the layout.';
-  if (mime === DECK) return 'This deck is not drawn as pages on this system, so its slide text is shown instead. Download the file to see the slides.';
-  if (mime === SHEET) return 'Drawn pages are not available for spreadsheets yet. The text and tables are shown instead; download the file to open the sheet.';
-  return 'This kind of file is read as plain text, so there are no pages to draw. Download the file to open it.';
+  if (mime === WORD) return 'A page preview is not available for this Word file yet. Its text is shown instead.';
+  if (mime === DECK) return 'A page preview is not available for this deck yet. Its slide text is shown instead.';
+  if (mime === SHEET) return 'A page preview is not available for spreadsheets yet. Its text and tables are shown instead.';
+  return 'A page preview is not available for this kind of file. Its text is shown instead.';
 };

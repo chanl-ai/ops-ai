@@ -33,7 +33,8 @@ import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
  * was drawn into, when it was; else the viewer says it shows PDFs and images and the text stays on the right. */
 function Original({ fileId, text, page, onPage, selected, onSelect }: { fileId: string; text: ItemText | undefined; page: number; onPage: (n: number) => void; selected: string | null; onSelect: (key: string) => void }) {
   const file = useFile(fileId);
-  const pages = text?.paged ? text.pages.length : 0;
+  // A pager and a highlight hint belong to drawn pages; a file shown as its text has neither.
+  const pages = text?.paged && documentCore.drawn(file.data?.mime ?? '') ? text.pages.length : 0;
   if (file.isError) return <p className="rounded-lg border p-6 text-sm text-muted-foreground">The original could not be shown. Download it to open it.</p>;
   if (!file.data) return <Skeleton className="h-[min(78vh,960px)] w-full rounded-lg" data-testid="document-original-loading" />;
   return (
@@ -88,7 +89,7 @@ export default function KnowledgeDocumentPage() {
     return (
       <PageLayout title="Document" backHref="/data/knowledge">
         <p className="rounded-lg border p-6 text-sm" data-testid="document-refused" role="alert">
-          {documentCore.refusal(item.error.status, item.error.message)}
+          {documentCore.refusal(item.error.status)}
         </p>
       </PageLayout>
     );
@@ -102,9 +103,13 @@ export default function KnowledgeDocumentPage() {
   const it = item.data;
   const t = text.data;
   const readBy = [...new Set((t?.pages ?? []).map((p) => p.readBy).filter((r) => r !== 'none'))];
+  // The original is drawn from a rendition (a PDF) when a Word file or deck has one.
+  const drawn = documentCore.drawn(t?.renditionId ? 'application/pdf' : it.mimeType);
   const choose = (b: ItemTextBlock) => {
     setSelected(b.id);
     if (b.page) setPage(b.page);
+    // At phone width the original is on another tab: say the page turned there, with a way to see it.
+    if (!wide && drawn && b.page && b.page !== page) toast.message(`The original turned to page ${b.page}`, { action: { label: 'Show', onClick: () => setView('original') } });
   };
   const fromBox = (key: string) => {
     if (t && blockById(t, key)) setSelected(key);
@@ -122,7 +127,7 @@ export default function KnowledgeDocumentPage() {
               <Skeleton className="h-20" />
             </div>
           ) : (
-            <DocumentText text={t} selected={selected} onSelect={choose} />
+            <DocumentText text={t} selected={selected} onSelect={choose} drawn={drawn} />
           )
   );
 
@@ -163,7 +168,7 @@ export default function KnowledgeDocumentPage() {
                 verify.mutate({ id: it.id, verified: !it.verified }, { onSuccess: () => toast.success(it.verified ? 'Verification removed' : 'Marked verified'), onError: (e) => toast.error('Couldn’t update verification', { description: e.message }) })
               }
             >
-              <BadgeCheck className="size-4" /> {it.verified ? 'Remove verification' : 'Verify'}
+              <BadgeCheck className="size-4" /> {it.verified ? 'Remove verification' : 'Mark verified'}
             </Button>
           )}
         </div>

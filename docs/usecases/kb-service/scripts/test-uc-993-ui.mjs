@@ -109,6 +109,18 @@ await withUiStack(
       await retry.click();
       const status = await synced;
       check('6 Retry on a failed document syncs its source', status >= 200 && status < 300, status);
+      // 7 a view-only member sees no Mark verified, Set owner or Delete in the sheet
+      const viewerPage = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+      viewerPage.on('pageerror', (e) => errors.push(`viewer: ${e.message}`));
+      await viewerPage.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await viewerPage.getByLabel('Email').fill('r.menon@harborpine.example');
+      await viewerPage.getByLabel('Password').fill('northfield-demo');
+      await viewerPage.getByRole('button', { name: /^Sign in/ }).first().click();
+      await viewerPage.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+      await viewerPage.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=documents&doc=${okRow.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const opened = await viewerPage.getByRole('link', { name: 'Open document' }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      const edits = await viewerPage.getByRole('button', { name: /Mark verified|Set owner|^Delete/ }).count();
+      check('7 a view-only member sees the sheet without Mark verified, Set owner or Delete', opened && edits === 0, { opened, edits });
       check('no page errors', errors.length === 0, errors);
       await context.close();
     } finally {

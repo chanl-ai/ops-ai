@@ -5,6 +5,9 @@ import { useParams, useRouter } from 'next/navigation';
 import { ChevronDown, FlaskConical, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { documentCore } from '@/components/knowledge/document-core';
+import { ApiError } from '@/lib/api/contract';
+
 import { KbDot, KbHealthBadge } from '@/components/knowledge/knowledge-meta';
 import { KbOverview } from '@/components/knowledge/kb-overview';
 import { retireBase } from '@/components/knowledge/retire-base';
@@ -58,6 +61,14 @@ export default function KnowledgeBasePage() {
     return (
       <PageLayout title="Knowledge base" backHref="/data/knowledge">
         <PageSkeleton statCards={5} tableRows={4} showToolbar={false} />
+      </PageLayout>
+    );
+  if (query.isError && query.error instanceof ApiError && (query.error.status === 403 || query.error.status === 404))
+    return (
+      <PageLayout title="Knowledge base" backHref="/data/knowledge">
+        <p className="rounded-lg border p-6 text-sm" data-testid="knowledge-base-refused" role="alert">
+          {documentCore.refusal(query.error.status, 'knowledge base')}
+        </p>
       </PageLayout>
     );
   if (query.isError)

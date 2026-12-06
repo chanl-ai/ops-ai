@@ -164,7 +164,7 @@ export function KbOverview({
               </span>
             </li>
           ))}
-          {kb.precedence.length === 0 && <li className="px-4 py-4 text-sm text-muted-foreground">No precedence rules; the highest-scoring chunk wins.</li>}
+          {kb.precedence.length === 0 && <li className="px-4 py-4 text-sm text-muted-foreground">No precedence rules; the highest-scoring piece wins.</li>}
         </ol>
       </Section>
 

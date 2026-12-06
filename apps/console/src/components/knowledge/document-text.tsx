@@ -31,7 +31,7 @@ export function blockById(text: ItemText, id: string): ItemTextBlock | undefined
  * selects it and the viewer highlights where it sits. A model's description of a picture is marked so it is not taken
  * for the author's words, and pages left unread say why at the end.
  */
-export function DocumentText({ text, selected, onSelect }: { text: ItemText; selected: string | null; onSelect: (block: ItemTextBlock) => void }) {
+export function DocumentText({ text, selected, onSelect, drawn = true }: { text: ItemText; selected: string | null; onSelect: (block: ItemTextBlock) => void; drawn?: boolean }) {
   const holder = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!selected) return;
@@ -88,7 +88,7 @@ export function DocumentText({ text, selected, onSelect }: { text: ItemText; sel
           <Info className="mt-0.5 size-3.5 shrink-0" /> {n}
         </p>
       ))}
-      {text.paged && text.sections.length > 0 && (
+      {text.paged && drawn && text.sections.length > 0 && (
         <p className="flex items-start gap-2 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" />
           {lines ? 'Choose a paragraph to highlight its lines on the page, or a highlight to find its paragraph.' : 'Choose a paragraph to highlight where it sits on the page.'}

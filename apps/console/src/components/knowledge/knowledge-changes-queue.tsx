@@ -143,7 +143,7 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
             description={
               view === 'mine'
                 ? 'FAQ drafts of sources whose knowledge you own appear here.'
-                : 'Drafts appear here after a sync of a source with FAQ drafts on. Approved pairs become searchable; each cites its passage.'
+                : 'Drafts appear here after a sync of a source with FAQ drafts on. Approved pairs become searchable; each cites its piece.'
             }
           />
         }

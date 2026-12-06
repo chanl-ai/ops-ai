@@ -39,7 +39,7 @@ export function changeColumns({ onEdit, onReject }: { onEdit: (c: KnowledgeChang
     },
     {
       id: 'passage',
-      header: 'Source passage',
+      header: 'Source piece',
       cell: ({ row }) => {
         const c = row.original;
         return (

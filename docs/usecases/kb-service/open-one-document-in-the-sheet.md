@@ -29,6 +29,7 @@ page, and compare what each says. It assumes the console signed in as James and 
 | S3 | A document that is not there or not yours reads as one plain sentence | ui | 4 | 4 |
 | S4 | At phone width a Text and Original switch replaces the two panes | ui | 5 | 5 |
 | S5 | A document that failed to read says why and offers Retry, in both views | ui | 6 | 6 |
+| S6 | A view-only member sees no verify, owner or delete in the sheet | ui | 7 | 7 |
 
 ## Preconditions
 
@@ -46,6 +47,7 @@ page, and compare what each says. It assumes the console signed in as James and 
 | 4 | Open a document id that does not exist | One sentence: you do not have access, ask the team that owns it, or switch team; no error text |
 | 5 | Open the good PDF's page at 390 wide | A Text and Original switch shows, one pane at a time |
 | 6 | Press Retry on the damaged PDF's notice | The click is accepted and the notice stays honest while the source syncs |
+| 7 | Sign in as a viewer and open the good PDF in the sheet | The sheet opens with no Mark verified, Set owner or Delete |
 
 ## Acceptance layers
 

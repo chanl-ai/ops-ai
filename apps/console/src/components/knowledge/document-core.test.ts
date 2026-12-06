@@ -17,19 +17,29 @@ test('a document that read fine has no notice and no retry', () => {
   assert.deepEqual(documentCore(base).notices, []);
 });
 
-test('a refusal reads as one plain sentence and never carries the error text', () => {
-  const said = documentCore.refusal(403, 'Traceback (most recent call last): File "x.py", line 3');
-  assert.equal(said, 'You do not have access to this document. Ask a member of the team that owns it, or switch to that team.');
-  assert.ok(!said.includes('Traceback'));
-  assert.equal(documentCore.refusal(404, 'x'), said);
+test('a document that is gone, not yours or failed to load says one plain sentence each, never the server text', () => {
+  const gone = documentCore.refusal(404);
+  const denied = documentCore.refusal(403);
+  const failed = documentCore.refusal(500);
+  assert.equal(new Set([gone, denied, failed]).size, 3);
+  assert.match(gone, /not found.*deleted/);
+  assert.match(denied, /do not have access.*switch to that team/);
+  assert.match(failed, /Try again/);
+  for (const said of [gone, denied, failed]) assert.doesNotMatch(said, /\bitem\b|Traceback/i);
+  assert.match(documentCore.refusal(404, 'knowledge base'), /This knowledge base was not found/);
 });
 
-// A Word file or deck the converter has not drawn says so and says where the text is; it never asks for a download as
-// if the file could not be shown at all.
-test('a file that is not drawn says why, by kind', () => {
+test('only a PDF or a picture is drawn as pages', () => {
+  assert.equal(documentCore.drawn('application/pdf'), true);
+  assert.equal(documentCore.drawn('image/png'), true);
+  assert.equal(documentCore.drawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), false);
+});
+
+// A Word file, deck or sheet without drawn pages says a page preview is not available, in one wording.
+test('a file that is not drawn says a page preview is not available, by kind', () => {
   const word = documentCore.undrawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-  assert.match(word, /Word file/);
-  assert.match(word, /not drawn as pages on this system/);
-  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), /Drawn pages are not available for spreadsheets yet/);
-  assert.match(documentCore.undrawn('text/markdown'), /plain text/);
+  assert.match(word, /page preview is not available for this Word file/);
+  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.presentationml.presentation'), /page preview is not available for this deck/);
+  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), /page preview is not available for spreadsheets yet/);
+  assert.match(documentCore.undrawn('text/markdown'), /page preview is not available/);
 });
