@@ -63,6 +63,7 @@ class Row:
     skipped: str = ""  # why the answer step did not run, when it did not
     said: str = ""  # the written answer, for a miss to print
     top: str = ""  # the first piece returned, for a miss to print
+    cites: str = ""  # the documents the answer cited, for a miss to print
 
 
 def points(rows: list[Row]) -> int:
@@ -199,9 +200,11 @@ def _graded(q: dict[str, Any], resp: dict[str, Any], names: dict[str, str], seco
     answer_ok = all(any(_flat(alt) in answer for alt in g) for f in facts for g in f["answer_has"]) and not any(
         _flat(w) in answer for f in facts for w in f.get("answer_lacks", [])
     )
+    names_cited = ", ".join(sorted({str(n) for n, _ in cited}))
     return Row(
-        q["id"], "answer", bool(cited), answer_ok, cite_ok, seconds, top_ok=top_ok, skipped=skipped, said=answer[:200]
-    )
+        q["id"], "answer", bool(cited), answer_ok, cite_ok, seconds,
+        top_ok=top_ok, skipped=skipped, said=answer[:200], top=first[:160], cites=names_cited,
+    )  # fmt: skip
 
 
 def _answer_model(models_url: str, token: str, team: str, alias: str) -> dict[str, str]:
@@ -297,6 +300,7 @@ def _report(label: str, asked: list[dict[str, Any]], rows: list[Row]) -> None:
             print(f"    said: {r.said}")
             if r.top:
                 print(f"    top piece: {r.top}")
+                print(f"    cited: {r.cites}; wanted: {', '.join(d for f in by[r.id]['facts'] for d in f['docs'])}")
 
 
 def main(argv: list[str]) -> int:
