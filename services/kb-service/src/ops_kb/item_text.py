@@ -79,6 +79,17 @@ def _notes(pages: list[Json]) -> list[str]:
     return [*unread, *kept]
 
 
+def _rows_text(block: Json) -> str:
+    """A table's text as one line per row, cells joined by ' | ' (the form its pieces are searched in); the block's own
+    text lists one cell per line, which cannot be read across to match a value to its measure."""
+    rows: dict[int, dict[int, str]] = {}
+    for c in (json_object(x) for x in json_list(block.get("cells"))):
+        rows.setdefault(narrow.field(c, "row", int, 0), {})[narrow.field(c, "col", int, 0)] = str(c.get("text") or "")
+    if not rows:
+        return str(block.get("text") or "")
+    return "\n".join(" | ".join(rows[r][c] for c in sorted(rows[r])) for r in sorted(rows))
+
+
 def item_text(
     item_id: str,
     file_id: str | None,
@@ -138,7 +149,7 @@ def item_text(
                 {
                     "id": str(b.get("id") or f"p{number}.b{len(json_list(current['blocks']))}"),
                     "kind": "table" if kind == "table" else "paragraph",
-                    "text": text,
+                    "text": _rows_text(b) if kind == "table" else text,
                     "page": at,
                     "readBy": str(b.get("readBy") or "text"),
                     "boxes": _boxes(at, b),

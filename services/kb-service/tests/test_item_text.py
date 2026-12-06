@@ -20,7 +20,7 @@ from ops_ingest.reading import READER_VERSION
 from ops_kb.files import KnowledgeFiles
 from ops_kb.item_text import item_text
 from ops_kb.source_settings import Cleaning
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
 
 from .conftest import kb_client
@@ -151,3 +151,25 @@ def test_a_slide_with_only_a_title_shows_its_title() -> None:
 
     assert shown(1) == ["Claims intake review"]
     assert shown(2) == ["Refunds move in March."]
+
+
+def test_a_sheet_table_reads_a_row_to_a_line_so_a_target_matches_its_measure() -> None:
+    cells: list[Json] = [
+        {"id": f"p1.b0.r{r}.c{c}", "row": r, "col": c, "text": t}
+        for r, row in enumerate([["Measure", "Target", "Owner"], ["Reads on time", "99.5 percent", "Tomas Varga"]])
+        for c, t in enumerate(row)
+    ]
+    table: Json = {
+        "id": "p1.b0", "kind": "table", "text": "Measure\nTarget\nOwner\nReads on time\n99.5 percent\nTomas Varga",
+        "cells": list[JsonValue](cells), "box": [0, 0, 1, 1],
+    }  # fmt: skip
+    answer: Json = {
+        "status": "done",
+        "facts": {"paged": False},
+        "pages": [{"number": 1, "source": "text", "blocks": [table]}],
+    }
+    got = item_text(
+        "it1", "f1", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", answer, Cleaning(), page=1
+    )
+    block = json_object(json_list(json_object(json_list(got["sections"])[0])["blocks"])[0])
+    assert block["text"] == "Measure | Target | Owner\nReads on time | 99.5 percent | Tomas Varga", block["text"]
