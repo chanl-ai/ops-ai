@@ -13,16 +13,20 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity.fastapi import DEV_TEAM
 from ops_kb.ai import AiClient
 from ops_kb.cards import shown_claims
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store.knowledge import KnowledgeStore
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
+from ops_store.team_scope import acting_as
 
 from .conftest import kb_client
+from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
-from .test_likely_questions import FakeAi, finished, questions_on
+from .test_likely_questions import SECTIONS, FakeAi, finished, questions_on
 from .test_sync import file_source, upload
 
 CARD = {
@@ -41,6 +45,8 @@ CARD = {
 
 
 class CardAi(FakeAi):
+    fail_cards = False
+
     """The likely-questions fake, answering a card prompt with a card of two claims, the second quoting nothing."""
 
     def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
@@ -48,7 +54,7 @@ class CardAi(FakeAi):
             return super().complete(prompt, alias=alias, max_tokens=max_tokens)
         self.calls += 1
         self.log.append("card")
-        return json.dumps(CARD)
+        return "no card here" if CardAi.fail_cards else json.dumps(CARD)
 
 
 class Ai:
@@ -61,6 +67,7 @@ class Ai:
 
 @pytest.fixture
 def ai() -> Ai:
+    CardAi.fail_cards = False
     return Ai()
 
 
@@ -115,6 +122,51 @@ async def test_an_unchanged_resync_makes_no_card_call(client: httpx.AsyncClient,
     assert data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))["status"] == "done"
 
 
+async def test_a_card_of_an_earlier_version_is_not_served_as_the_current_one(client: httpx.AsyncClient, ai: Ai) -> None:
+    src = await file_source(client)
+    await questions_on(client, src)
+    approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+    await finished(client, approved["rebuild"]["id"])
+    item = await only_item(client, src)
+    assert data(await client.get(f"/v1/items/{item}/card"))["status"] == "done"
+    CardAi.fail_cards = True  # the second version's card cannot be written, so version 1's card is all the store holds
+    await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", [*SECTIONS, ("Fees", "A wire costs 25.")]))
+    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await finished(client, run["id"])
+    card = data(await client.get(f"/v1/items/{item}/card"))
+    assert card["status"] == "none" and card["claims"] == [] and "this version" in card["reason"], card
+
+
+async def test_another_teams_card_is_not_read(
+    client: httpx.AsyncClient, ai: Ai, engine: AsyncEngine, tenant: str
+) -> None:
+    src = await file_source(client)
+    await questions_on(client, src)
+    approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+    await finished(client, approved["rebuild"]["id"])
+    item = await only_item(client, src)
+    store = KnowledgeStore(engine)
+    with acting_as(DEV_TEAM):
+        assert await store.card(tenant, item) is not None
+    with acting_as("team_other"):
+        assert await store.card(tenant, item) is None
+
+
+async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
+    client: httpx.AsyncClient, ai: Ai
+) -> None:
+    src = await file_source(client)
+    await questions_on(client, src)
+    approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+    await finished(client, approved["rebuild"]["id"])
+    assert ai.asked.count("card") == 1, ai.asked
+    # Cleaning that finds nothing to clean in this document rebuilds it to the same pieces.
+    changed = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": True}}))
+    assert changed["rebuild"], changed
+    await finished(client, changed["rebuild"]["id"])
+    assert ai.asked.count("card") == 1, ai.asked
+
+
 def test_a_claim_is_shown_at_the_page_that_holds_its_quote_and_dropped_when_no_shown_paragraph_does() -> None:
     # One piece ran across the page break, so it carries page 1; the paragraph with the risk is on page 2.
     def claim(text: str, quote: str) -> JsonValue:
@@ -131,3 +183,23 @@ def test_a_claim_is_shown_at_the_page_that_holds_its_quote_and_dropped_when_no_s
     ]
     kept = [json_object(c) for c in shown_claims(claims, shown)]
     assert [(c["text"], c["page"]) for c in kept] == [("Refunds move in March.", 1), ("The tool lags.", 2)]
+
+
+def test_a_quote_survives_curly_marks_ligatures_and_a_split_between_two_blocks() -> None:
+    def claim(quote: str) -> JsonValue:
+        return {"text": "A claim.", "pieceId": "chk_1", "page": 1, "quote": quote}
+
+    claims = [
+        claim('The model\'s e-commerce "fee" is waived'),
+        claim("the office coordinates the e\ufb03cient review"),
+        claim("refunds are paid within 14 days of the return"),
+        claim("never in the view"),
+    ]
+    shown: list[tuple[int | None, str]] = [
+        (1, "The model\u2019s e\u2011commerce \u201cfee\u201d is waived."),
+        (1, "The office coordinates the efficient review."),
+        (2, "Refunds are paid within"),
+        (2, "14 days of the return."),
+    ]
+    kept = [json_object(c) for c in shown_claims(claims, shown)]
+    assert [c["page"] for c in kept] == [1, 1, 2], kept

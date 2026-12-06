@@ -33,6 +33,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -42,6 +43,7 @@ import pdfplumber
 from docx import Document
 from openpyxl import load_workbook
 from ops_ai import OpsAI
+from ops_ai._transport import every_page
 from pptx import Presentation
 
 QUESTIONS = Path(__file__).with_name("questions.json")
@@ -49,6 +51,7 @@ NO_ANSWER = "I could not find that in the knowledge base."
 ROOT = Path(__file__).resolve().parents[4]
 WAIT_S = 600
 ALLOWED_SWING = 2
+ADD_LIMIT = 50
 MAX_CENTS_PER_DOCUMENT = 5
 SCRIPTED_MODELS = ("fake", "scripted")
 PRIVATE_PREFIXES = ("127.", "10.", "192.168.", "localhost", "0.0.0.0")
@@ -292,7 +295,10 @@ def _clear_scores() -> int:
     """Empties the stack's cached rerank scores so the first call after it asks the model for every one; the number
     cleared. The database is the offset stack's (ops_runtime_<offset>)."""
     offset = os.environ.get("OPS_PORT_OFFSET", "")
-    db = f"ops_runtime_{offset}" if offset else "ops_runtime"
+    if not offset:
+        # Without an offset the database is the shared one, whose scores belong to every other tenant and stack.
+        raise SystemExit("kb-proof --cold needs OPS_PORT_OFFSET: it empties the cached scores of that stack's database")
+    db = f"ops_runtime_{offset}"
     sql = "WITH d AS (DELETE FROM kb_rerank_scores RETURNING 1) SELECT count(*) FROM d"
     out = subprocess.run(
         ["docker", "exec", "ops-runtime-postgres-1", "psql", "-U", "ops", "-d", db, "-Atc", sql],
@@ -318,7 +324,7 @@ def _wait_indexed(ops: Any, kb_id: str, expected: int) -> dict[str, str]:
     """Each indexed document's id to its file name, once every document has left processing."""
     deadline = time.monotonic() + WAIT_S
     while True:
-        rows = ops.raw.kb.knowledge_bases_list_documents(kb_id, page_size=100)["data"]
+        rows = every_page(partial(ops.raw.kb.knowledge_bases_list_documents, kb_id))  # a page holds 50 at most
         settled = [r for r in rows if r["status"] not in ("pending", "processing")]
         if len(settled) >= expected or time.monotonic() > deadline:
             not_indexed = [r["path"] for r in rows if r["status"] != "indexed"]
@@ -371,6 +377,9 @@ def _report(label: str, asked: list[dict[str, Any]], rows: list[Row]) -> None:
         f"confident wrong {sum(r.answered for r in declines)}"
     )
     print(f"  seconds per question: median {statistics.median(secs):.1f}, slowest {max(secs):.1f}")
+    notes = [r for r in answers if by[r.id].get("false_decline")]
+    # Questions that name their subject in other words than the document do; each must be answered, never declined.
+    print(f"  false declines {sum(not r.answered for r in notes)} of {len(notes)}")
     for r in rows:
         if _missed(r):
             why = (
@@ -435,7 +444,8 @@ def main(argv: list[str]) -> int:
             )
             for f in files
         ]
-        ops.raw.kb.knowledge_bases_add_documents(kb["id"], {"fileIds": ids})
+        for start in range(0, len(ids), ADD_LIMIT):  # the route takes at most 50 files at a time
+            ops.raw.kb.knowledge_bases_add_documents(kb["id"], {"fileIds": ids[start : start + ADD_LIMIT]})
         names = _wait_indexed(ops, kb["id"], len(files))
         models.append(_embedder(ops, kb["id"]))
         if why := refusal(models):
@@ -459,6 +469,7 @@ def main(argv: list[str]) -> int:
     first, second = runs
     _report("run 1", asked, first)
     _report("run 2", asked, second)
+    reader = api_as.token("local", a.inspect_as, urls)  # the first session has expired by now
     code, line = verdict(first, second, spent=_spent(urls["models"], reader) - spent_before, documents=len(files))
     print(line)
     return code

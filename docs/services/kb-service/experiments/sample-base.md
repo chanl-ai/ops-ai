@@ -26,6 +26,7 @@ question the base cannot answer.
 | Written answer | The answer holds the expected words and none of the words that would show another project's fact |
 | Correct decline | An unanswerable question that got `noAnswer` and no citations |
 | Confident wrong | An unanswerable question that got an answer; it scores minus one, below a decline |
+| False decline | An answerable question that names its subject in other words than its document (an extra word, a longer name, an abbreviation, a hyphen, a plural, a typographic mark, an accented name, a gloss) and got a decline; the output line is `false declines N of 8`, and the set has eight such questions (q ids fd1 to fd8, each with a short note in `make_base.py`) that must all be answered |
 
 The set runs twice on the same base. Two runs more than 2 points apart are a failed run, reported and not averaged.
 A stack whose answer model is scripted, or whose base has no embedder, records no score (exit 2); so does a run on which

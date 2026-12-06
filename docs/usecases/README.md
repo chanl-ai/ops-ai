@@ -448,3 +448,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | draft |
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | passing |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
+| uc-994 | kb-service | A document says what it is and what it claims | api | draft |

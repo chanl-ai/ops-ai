@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261202_2100_base_pages_source
+-- kb-service, stamped at 20261206_1100_item_cards
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -64,6 +64,30 @@ CREATE TABLE kb_retired_bases (
 	retired_by VARCHAR(200) NOT NULL, 
 	retired_at DATETIMEOFFSET NOT NULL, 
 	CONSTRAINT kb_retired_bases_pkey PRIMARY KEY (tenant_id, id)
+);
+GO
+CREATE TABLE kb_rerank_scores (
+	tenant_id VARCHAR(64) NOT NULL, 
+	question_digest VARCHAR(64) NOT NULL, 
+	model VARCHAR(100) NOT NULL, 
+	piece_digest VARCHAR(64) NOT NULL, 
+	score FLOAT NOT NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT kb_rerank_scores_pkey PRIMARY KEY (tenant_id, question_digest, model, piece_digest)
+);
+GO
+CREATE TABLE kb_item_cards (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	version INTEGER NOT NULL, 
+	type VARCHAR(80) NOT NULL, 
+	author VARCHAR(200) NOT NULL, 
+	doc_date VARCHAR(40) NOT NULL, 
+	summary VARCHAR(max) NOT NULL, 
+	claims NVARCHAR(max) NOT NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT kb_item_cards_pkey PRIMARY KEY (tenant_id, item_id)
 );
 GO
 CREATE TABLE kb_changes (
@@ -285,6 +309,18 @@ CREATE SECURITY POLICY ops_security.kb_retired_bases_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_retired_bases AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_rerank_scores_tenant
+    ADD FILTER PREDICATE ops_security.kb_tenant_read(tenant_id) ON dbo.kb_rerank_scores,
+    ADD BLOCK PREDICATE ops_security.kb_tenant_write(tenant_id) ON dbo.kb_rerank_scores AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_tenant_write(tenant_id) ON dbo.kb_rerank_scores AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.kb_item_cards_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_item_cards,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_cards AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_cards AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.kb_changes_isolation
     ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_changes,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_changes AFTER INSERT,
@@ -338,5 +374,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261202_2100_base_pages_source');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261206_1100_item_cards');
 GO

@@ -250,3 +250,15 @@ def test_a_subject_no_cited_passage_mentions_is_named_so_the_answer_is_declined(
     assert names_absent(question, [claims]) == ["clinic scheduling"]
     assert names_absent("What is the photo upload success rate target for the claims intake redesign?", [claims]) == []
     assert names_absent("Who owns the reads target of the meter data platform?", ["meter-data-service-levels"]) == []
+
+
+def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None:
+    cases = [
+        ("Who approves refunds on the new billing portal?", "Billing portal Credit notes are approved by Marta"),
+        ("Who leads the customer support team?", "Support team The Support team is led by Priya"),
+        ("Who runs the Zürich office team?", "Zurich office The Zurich office is run by Renee"),
+        ("Who runs the Paris office team?", "Bureau de Paris Les équipes de Paris sont dirigées par Léa"),
+        ("How does the e-commerce checkout portal load?", "Ecommerce checkout The Ecommerce checkout page loads fast"),
+        ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
+    ]
+    assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]

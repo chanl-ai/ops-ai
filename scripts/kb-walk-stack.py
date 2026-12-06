@@ -112,6 +112,10 @@ def add_word_file() -> int:
 
 
 def main() -> int:
+    if not os.environ.get("OPS_PORT_OFFSET"):
+        # Without an offset this is the shared stack, where the script would change the page-picture policy, add a model
+        # alias version and delete a base that other people use.
+        raise SystemExit("refused: set OPS_PORT_OFFSET to a lane stack's offset; this script changes policy and models")
     if "--add-word-file" in sys.argv:
         return add_word_file()
     urls = api_as.addresses("local")

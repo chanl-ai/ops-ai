@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { QueryError } from '@/components/shared/query-states';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useItemCard } from '@/hooks/knowledge-queries';
 
@@ -12,7 +13,8 @@ import { useItemCard } from '@/hooks/knowledge-queries';
 export function DocumentCard({ itemId, onOpen }: { itemId: string; onOpen: (claim: { page: number | null; quote: string }) => void }) {
   const card = useItemCard(itemId);
   if (card.isPending) return <Skeleton className="h-24 w-full" data-testid="document-card-loading" />;
-  if (card.isError || !card.data) return null;
+  if (card.isError) return <QueryError what="the document card" onRetry={() => card.refetch()} retrying={card.isFetching} error={card.error} testId="document-card-error" />;
+  if (!card.data) return null;
   const c = card.data;
   if (c.status === 'none') {
     return (

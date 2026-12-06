@@ -6,7 +6,9 @@ does not support."""
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from pydantic import BaseModel, ValidationError
 
@@ -72,8 +74,16 @@ class Card:
     claims: list[Claim] = field(default_factory=list[Claim])
 
 
+_MARKS = str.maketrans(
+    {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-"}
+    | {"\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " "}
+)
+
+
 def _squash(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().lower()
+    """Text as a quote is compared: ligatures unfolded, typographic quotes and dashes made plain, spaces collapsed, so
+    a model that straightens a curly quote or a reading that joins "fi" still finds the words."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).translate(_MARKS)).strip().lower()
 
 
 def write_card(client: AiClient, title: str, pieces: list[PieceWrite], *, alias: str) -> Card | None:
@@ -122,7 +132,11 @@ def shown_claims(claims: JsonList, shown: list[tuple[int | None, str]]) -> JsonL
         if not quote:
             kept.append(claim)
             continue
-        found = next((page for page, text in shown if quote in _squash(text)), "none")
+        squashed = [(page, _squash(text)) for page, text in shown]
+        found = next((page for page, text in squashed if quote in text), "none")
+        if found == "none":
+            # A sentence can run across two blocks (a paragraph the view splits): the page is the first block's.
+            found = next((p for (p, a), (_, b) in pairwise(squashed) if quote in f"{a} {b}"), "none")
         if found != "none":
             kept.append({**claim, "page": found})
     return kept

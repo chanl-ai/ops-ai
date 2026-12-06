@@ -280,6 +280,25 @@ def documents(p: dict[str, Any]) -> dict[str, bytes]:
     }
 
 
+# Eight short notes, each naming its subject in other words than the question that asks about it (an extra word, a
+# longer name, an abbreviation, a hyphen, a plural, a typographic mark, an accented name, a gloss). Every one is
+# answerable, so proof.py counts a decline of any of them as a false decline.
+FALSE_DECLINE_NOTES: dict[str, str] = {
+    "billing-portal-guide.md": (
+        "# Billing portal\n\nCredit notes over 500 dollars on the billing portal are approved by Marta Okonkwo.\n"
+    ),
+    "support-team-handbook.md": "# Support team\n\nThe Support team is led by Priya Raman and works two shifts.\n",
+    "hr-leave-policy.md": "# HR leave policy\n\nHR approves parental leave requests within five working days.\n",
+    "ecommerce-notes.md": "# Ecommerce checkout\n\nThe Ecommerce checkout page loads in under two seconds.\n",
+    "warehouse-audits.md": "# Warehouse audits\n\nEach warehouse audit is signed off by Tomas Berg.\n",
+    "fleet-service.md": "# Fleet service\n\nThe fleet service's vans are inspected every 30 days.\n",
+    "zurich-office.md": "# Zürich office\n\nThe Zürich office is run by Renée Müller.\n",
+    "money-back-guarantee.md": (
+        "# Money back guarantee\n\nA refund (money back) is paid within 14 days of the return.\n"
+    ),
+}
+
+
 def main(argv: list[str]) -> int:
     out = Path(argv[1] if len(argv) > 1 else ".run/sample-base")
     out.mkdir(parents=True, exist_ok=True)
@@ -288,6 +307,9 @@ def main(argv: list[str]) -> int:
         for name, data in documents(p).items():
             (out / name).write_bytes(data)
             made += 1
+    for name, text in FALSE_DECLINE_NOTES.items():
+        (out / name).write_text(text, encoding="utf-8")
+        made += 1
     print(f"sample base: {made} documents in {out}")
     return 0
 

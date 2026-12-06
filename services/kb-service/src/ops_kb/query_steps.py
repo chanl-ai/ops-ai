@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import time
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import NotRequired, Protocol, TypedDict
@@ -231,7 +232,10 @@ _NOT_NAME = frozenset(
 
 
 def _words(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    """Lower-case words with accents folded and in-word hyphens and apostrophes closed up, so "Zürich", "e-commerce"
+    and "service\u2019s" match "Zurich", "ecommerce" and "services"."""
+    folded = "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+    return re.findall(r"[^\W_]+", re.sub(r"(?<=\w)[-\u2010-\u2013'\u2019](?=\w)", "", folded))
 
 
 def named_subjects(question: str) -> list[list[str]]:
@@ -255,10 +259,12 @@ def named_subjects(question: str) -> list[list[str]]:
 
 def names_absent(question: str, cited: Sequence[str]) -> list[str]:
     """The subjects the question names that none of the cited passages (title, section and text) mention: an answer
-    drawn from passages about another subject must be declined, however confident it reads. Words match on their first
-    five letters, so a plural or an ending does not hide a mention."""
+    drawn from passages about another subject must be declined, however confident it reads. A subject is absent only
+    when none of its words appears: an extra modifier ("new billing portal") or a longer name ("customer support
+    team") still shares a word with the passage that holds the short form. Words match on their first five letters, so a
+    plural or an ending does not hide a mention."""
     held = {w[:5] for text in cited for w in _words(text)}
-    return [" ".join(n) for n in named_subjects(question) if not all(w[:5] in held for w in n)]
+    return [" ".join(n) for n in named_subjects(question) if not any(w[:5] in held for w in n)]
 
 
 @dataclass(frozen=True)

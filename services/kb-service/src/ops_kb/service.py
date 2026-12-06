@@ -2040,7 +2040,10 @@ class KnowledgeService:
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
         await self._settle_drafts(who, s, existing.id, chunks, result)
         if not error:
-            await self._write_card(who, s, existing.id, version=existing.version, title=title, chunks=chunks)
+            same = existing.content_digest is not None and existing.content_digest == values["content_digest"]
+            await self._write_card(
+                who, s, existing.id, version=existing.version, title=title, chunks=chunks, keep_current=same
+            )
         return await self._duplicates(who, s, settled_row(existing, values))
 
     @staticmethod
@@ -2365,14 +2368,28 @@ class KnowledgeService:
         return await self._duplicates(who, s, settled_new(item))
 
     async def _write_card(
-        self, who: Who, s: SourceRow, item_id: str, *, version: int, title: str, chunks: list[PieceWrite]
+        self,
+        who: Who,
+        s: SourceRow,
+        item_id: str,
+        *,
+        version: int,
+        title: str,
+        chunks: list[PieceWrite],
+        keep_current: bool = False,
     ) -> None:
         """The version's document card, written by the model on the run's client and ceiling under the source's
         approved AI steps; nothing is asked for a source whose steps are not approved. A card that cannot be written
-        leaves the document indexed without one."""
+        leaves the document indexed without one. `keep_current` is a rebuild of unchanged content: a card already
+        written for this version stays, so a rebuild does not pay for it again."""
         settings = split_settings(self.settings_of(s))
         if not ai_steps_on(settings) or not chunks:
             return
+        if keep_current:
+            async with isolation.request_transaction():
+                held = await self.store.card(who.tenant_id, item_id)
+            if held is not None and held["version"] == version:
+                return
         with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling) as run:
             if run.client is None:
                 return
@@ -2618,11 +2635,16 @@ class KnowledgeService:
                     f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)
                 ]
                 absent = names_absent(question, cited) if cited else []
-                held = withheld(
-                    "" if absent else written,
-                    shape=rule["shape"],
-                    withhold_uncited=bool(rule["withholdUncited"]),
-                    no_answer_message=rule["noAnswerMessage"],
+                # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
+                held = (
+                    (rule["noAnswerMessage"] or NO_ANSWER)
+                    if absent
+                    else withheld(
+                        written,
+                        shape=rule["shape"],
+                        withhold_uncited=bool(rule["withholdUncited"]),
+                        no_answer_message=rule["noAnswerMessage"],
+                    )
                 )
                 answer, declined = held or written, held is not None
                 shape, synthesis_ms = "answer_with_citations", ms_since(synthesis)
@@ -3402,7 +3424,6 @@ class KnowledgeService:
             i = found[0]
             s = await self._source_row(who, i.source_id)
             card = await self.store.card(who.tenant_id, item_id)
-        shown = await self._shown_text(who, i, s) if card is not None else None
         empty: Json = {
             "itemId": item_id,
             "status": "none",
@@ -3421,6 +3442,10 @@ class KnowledgeService:
             }
         if card is None:
             return {**empty, "reason": "No card has been written for this document yet."}
+        if card["version"] != i.version:
+            # The model failed, the ceiling was spent or the version was held: the stored card describes an earlier one.
+            return {**empty, "reason": "No card has been written for this version of the document yet."}
+        shown = await self._shown_text(who, i, s)
         return {
             "itemId": item_id,
             "status": "done",

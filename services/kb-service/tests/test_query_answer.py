@@ -72,7 +72,15 @@ class ScriptedChat:
         return httpx.Response(200, json={**reply, "usage": {"prompt_tokens": 40, "completion_tokens": 9}})
 
 
-async def ask(engine: AsyncEngine, tenant: str, tmp_path: Path, chat: ScriptedChat) -> dict[str, Any]:
+async def ask(
+    engine: AsyncEngine,
+    tenant: str,
+    tmp_path: Path,
+    chat: ScriptedChat,
+    *,
+    question: str = "international wire fee",
+    answer: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     http = httpx.AsyncClient(transport=httpx.MockTransport(chat.answer), base_url="http://models")
     query = ModelsQuery(ModelCalls(http, "kb-key"))
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=query) as client:
@@ -81,13 +89,11 @@ async def ask(engine: AsyncEngine, tenant: str, tmp_path: Path, chat: ScriptedCh
             201,
         )
         # Rerank is on by default and asks the same scripted chat; these tests count only the written answer's call.
-        patch = {"answer": {"noAnswerMessage": NO_ANSWER}, "retrieval": {"rerank": False}}
+        patch = {"answer": {"noAnswerMessage": NO_ANSWER, **(answer or {})}, "retrieval": {"rerank": False}}
         data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json=patch))
         page = {"title": "Wire fees", "text": f"## International wires\n\n{LEAD}{FACT}"}
         data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page), 201)
-        return data(
-            await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json={"question": "international wire fee"})
-        )
+        return data(await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json={"question": question}))
 
 
 async def test_an_answer_base_says_a_fact_from_past_the_snippet_with_its_citation(
@@ -104,6 +110,23 @@ async def test_an_uncited_answer_is_withheld_with_the_bases_message(
 ) -> None:
     got = await ask(engine, tenant, tmp_path, ScriptedChat(cite=False))
     assert got["answer"] == NO_ANSWER and got["shape"] == "answer_with_citations", got
+
+
+async def test_a_cited_passage_about_another_subject_is_declined_with_no_citations(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    question = "What is the international wire fee on the clinic scheduling service?"
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(), question=question)
+    assert got["answer"] == NO_ANSWER and got["citations"] == [] and got["noAnswer"], got
+
+
+async def test_a_base_that_lets_uncited_answers_through_still_declines_a_subject_no_passage_mentions(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    open_rule = {"withholdUncited": False}
+    question = "What is the international wire fee on the clinic scheduling service?"
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(), question=question, answer=open_rule)
+    assert got["noAnswer"] and got["citations"] == [] and FACT not in got["answer"], got
 
 
 async def test_a_model_that_cannot_answer_gives_the_passages_back_and_says_why(
