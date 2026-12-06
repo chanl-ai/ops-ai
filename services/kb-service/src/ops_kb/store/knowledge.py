@@ -172,6 +172,22 @@ kb_retired_bases = sa.Table(
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
+# What the reranker scored one piece of text for one question: kept so the same question over the same piece scores the
+# same on every ask (a model's decimals differ run to run) and is not paid for twice. Keyed by digests, so a changed
+# piece or a changed model has a new key. A score is a number for text the caller already holds, so the table is held
+# to its tenant and not to a team.
+kb_rerank_scores = sa.Table(
+    "kb_rerank_scores",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("question_digest", sa.String(64), primary_key=True),
+    sa.Column("model", sa.String(100), primary_key=True),
+    sa.Column("piece_digest", sa.String(64), primary_key=True),
+    sa.Column("score", sa.Float(), nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    info=TENANT_SCOPED,
+)
+
 kb_items = sa.Table(
     "kb_items",
     metadata,
@@ -1537,6 +1553,45 @@ class KnowledgeStore(Store):
             if change is not None:
                 await c.execute(sa.insert(kb_changes).values(**change, team_id=team))
             return replaced
+
+    async def cached_scores(self, tenant: str, question: str, model: str, pieces: list[str]) -> dict[str, float]:
+        """The stored rerank scores for these piece digests under one question digest and model."""
+        if not pieces:
+            return {}
+        t = kb_rerank_scores
+        async with self.tx() as c:
+            found = await c.execute(
+                sa.select(t.c.piece_digest, t.c.score).where(
+                    t.c.tenant_id == tenant,
+                    t.c.question_digest == question,
+                    t.c.model == model,
+                    t.c.piece_digest.in_(pieces),
+                )
+            )
+            return {str(d): float(v) for d, v in found.all()}
+
+    async def save_scores(
+        self, tenant: str, question: str, model: str, scores: Mapping[str, float], *, at: datetime | None = None
+    ) -> None:
+        """Keeps the scores; a digest already scored for this question and model keeps its first score."""
+        async with self.tx() as c:
+            for digest, score in scores.items():
+                row = {
+                    "tenant_id": tenant, "question_digest": question, "model": model,
+                    "piece_digest": digest, "score": score, "created_at": at or db_now(),
+                }  # fmt: skip
+                await c.execute(
+                    insert_ignore(
+                        c, kb_rerank_scores, row, keys=("tenant_id", "question_digest", "model", "piece_digest")
+                    )
+                )
+
+    async def purge_scores(self, tenant: str, *, before: datetime) -> int:
+        """Deletes the cached rerank scores stored before `before`; the number deleted."""
+        t = kb_rerank_scores
+        async with self.tx() as c:
+            done = await c.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.created_at < before))
+            return int(done.rowcount or 0)  # pyright: ignore[reportAttributeAccessIssue]
 
     async def purge_withdrawn(self, tenant: str, *, before: datetime) -> int:
         """Deletes pieces withdrawn before `before` (their units and vectors go with them); the number deleted. A

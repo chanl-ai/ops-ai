@@ -142,6 +142,18 @@ def test_scores_8_9_and_9_1_swapped_give_the_same_order() -> None:
     assert below == ["b", "a"], below
 
 
+async def test_a_cached_score_is_not_asked_again(engine: AsyncEngine, tenant: str, tmp_path: Path) -> None:
+    """The same question over the same pieces scores the same on every ask, because the model is asked once."""
+    fake = FakeQuery({"25 dollars": 9.0, "5 pm": 8.0})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        first = await query(client, kb_id, "domestic wire")
+        fake.by_word = {"25 dollars": 8.0, "5 pm": 9.5}
+        second = await query(client, kb_id, "domestic wire")
+    assert len(reranked(fake)) == 1, fake.asked
+    assert [c["documentTitle"] for c in second["chunks"]] == [c["documentTitle"] for c in first["chunks"]]
+
+
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:

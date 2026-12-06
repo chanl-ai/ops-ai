@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -21,7 +21,7 @@ from ops_identity import Auth, ServiceClient, dev_service_signer
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
-from ops_kb.schedule import run_due
+from ops_kb.schedule import SCORES_KEPT, purge_scores, run_due
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore
@@ -90,6 +90,20 @@ async def test_a_stored_time_the_old_rule_read_and_one_nobody_reads_do_not_stop_
         with isolation.tenant_wide("test: the schedule as its background process", tenant_id=tenant):
             ran = await run_due(service, datetime(2026, 11, 24, 12, 0, tzinfo=UTC))
         assert fine["id"] in ran and odd["id"] in ran and unreadable["id"] not in ran, ran
+
+
+async def test_the_sweep_deletes_cached_scores_older_than_thirty_days(engine: AsyncEngine, tenant: str) -> None:
+    """A cached rerank score is kept for a month: an older one goes on the next pass and a newer one stays."""
+    intake, now = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-"))), datetime.now(UTC)
+    async with kb_client(engine, tenant, files=intake) as client:
+        await file_source(client)  # the sweep visits tenants that hold a source
+        store = KnowledgeStore(engine)
+        service = KnowledgeService(store, intake, HybridRetriever(engine), StaticAgents())
+        with isolation.tenant_wide("test: cached rerank scores", tenant_id=tenant):
+            await store.save_scores(tenant, "q", "m", {"old": 5.0}, at=now - SCORES_KEPT - timedelta(days=1))
+            await store.save_scores(tenant, "q", "m", {"new": 6.0}, at=now - timedelta(days=1))
+            assert await purge_scores(service, now) >= 1
+            assert await store.cached_scores(tenant, "q", "m", ["old", "new"]) == {"new": 6.0}
 
 
 class Agents:

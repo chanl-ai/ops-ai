@@ -13,6 +13,7 @@ import base64
 import binascii
 import contextlib
 import dataclasses
+import hashlib
 import re
 import time
 from collections.abc import Coroutine, Iterable, Mapping
@@ -2509,6 +2510,23 @@ class KnowledgeService:
             return found
         return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit)
 
+    async def _scores(self, tenant: str, question: str, texts: list[str], alias: str) -> list[float]:
+        """The rerank score of each text, asking the model only for texts this question and model have not scored: the
+        same question over the same piece keeps its score, so the order cannot move between asks."""
+        if self.query_model is None:
+            raise QueryStepFailed("no_query_model")
+        q = hashlib.sha256(question.encode()).hexdigest()
+        digests = [hashlib.sha256(t.encode()).hexdigest() for t in texts]
+        have = await self.store.cached_scores(tenant, q, alias, list(dict.fromkeys(digests)))
+        missing = list(dict.fromkeys(d for d in digests if d not in have))
+        if missing:
+            first = dict(zip(digests, texts, strict=True))
+            asked = await self.query_model.scores(question, [first[d] for d in missing], alias=alias, tenant=tenant)
+            fresh = dict(zip(missing, asked, strict=True))
+            await self.store.save_scores(tenant, q, alias, fresh)
+            have = {**have, **fresh}
+        return [have[d] for d in digests]
+
     async def _reranked(self, tenant: str, found: Found, question: str, alias: str, limit: int) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
         when the reranker cannot answer."""
@@ -2521,9 +2539,7 @@ class KnowledgeService:
                 if self.query_model is None:
                     raise QueryStepFailed("no_query_model")
                 async with asyncio.timeout(self.rerank_wait_s):
-                    scores = await self.query_model.scores(
-                        question, [_judged_text(p) for p in pool], alias=alias, tenant=tenant
-                    )
+                    scores = await self._scores(tenant, question, [_judged_text(p) for p in pool], alias)
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
                 ranked = order_by_band(list(zip(pool, scores, strict=True)))
