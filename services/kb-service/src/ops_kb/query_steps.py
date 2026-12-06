@@ -56,12 +56,17 @@ _REFUSAL = re.compile(
 )
 ANSWER_SCHEMA: dict[str, JsonValue] = {
     "type": "object",
+    # `found` comes first so the model decides it before it writes the answer.
     "properties": {
+        "found": {
+            "type": "boolean",
+            "description": "True only if the passages state the answer for the exact project, product or person the "
+            "question names. False when they are about a different one, even if a similar figure appears.",
+        },
         "answer": {"type": "string"},
         "cited": {"type": "array", "items": {"type": "integer"}},
-        "found": {"type": "boolean"},
     },
-    "required": ["answer", "cited", "found"],
+    "required": ["found", "answer", "cited"],
 }
 RERANK_SCHEMA: dict[str, JsonValue] = {
     "type": "object",
