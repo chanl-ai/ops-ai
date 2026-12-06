@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_contracts.knowledge_answer import BlockPassage
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import QueryStepFailed
+from ops_kb.service import order_by_band
 from ops_service_kit.settings import Endpoint, Settings
 
 from .conftest import kb_client
@@ -26,6 +27,13 @@ PAGES = [
     ("Wire cutoff", "## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day."),
     ("Wire fees", "## Fees\n\nAn outgoing domestic wire costs 25 dollars."),
 ]
+
+
+class Piece:
+    """The two fields a tie is ordered by: the fused score and the piece id."""
+
+    def __init__(self, chunk_id: str, score: float) -> None:
+        self.chunk_id, self.score = chunk_id, score
 
 
 class FakeQuery:
@@ -124,18 +132,14 @@ async def test_rerank_scores_decide_the_order_and_the_limit_of_an_answer(
     assert reranked(fake)[0] == ("domestic wire", 2, "bank-standard"), fake.asked
 
 
-async def test_scores_within_one_point_are_a_tie_that_the_scores_do_not_decide(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
-) -> None:
-    fake = FakeQuery({"25 dollars": 8.1, "5 pm": 8.9})
-    orders: list[list[str]] = []
-    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
-        kb_id = await base_with_pages(client, {"rerank": True})
-        for by_word in ({"25 dollars": 8.1, "5 pm": 8.9}, {"25 dollars": 8.9, "5 pm": 8.1}):
-            fake.by_word = by_word
-            found = await query(client, kb_id, "domestic wire")
-            orders.append([c["documentTitle"] for c in found["chunks"]])
-    assert orders[0] == orders[1], orders
+def test_scores_8_9_and_9_1_swapped_give_the_same_order() -> None:
+    """Scores within a point of the best are one fit, however the point falls across a whole number."""
+    near, far = Piece("a", 0.9), Piece("b", 0.8)
+    for scores in ([8.9, 9.1], [9.1, 8.9]):
+        ordered = [p.chunk_id for p, _ in order_by_band(list(zip([near, far], scores, strict=True)))]
+        assert ordered == ["a", "b"], (scores, ordered)
+    below = [p.chunk_id for p, _ in order_by_band([(far, 9.1), (near, 7.0)])]
+    assert below == ["b", "a"], below
 
 
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(

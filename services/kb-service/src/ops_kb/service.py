@@ -515,6 +515,11 @@ class Lease:
 RERANK_TIE = 1.0
 
 
+def order_by_band(scored: list[tuple[Any, float]]) -> list[tuple[Any, float]]:
+    """Pieces in the order of their rerank scores, bucketed by whole points."""
+    return sorted(scored, key=lambda ps: (-math.floor(ps[1] / RERANK_TIE), -ps[0].score, ps[0].chunk_id))
+
+
 class KnowledgeService:
     def __init__(
         self,
@@ -2511,10 +2516,7 @@ class KnowledgeService:
                     )
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
-                ranked = sorted(
-                    zip(pool, scores, strict=True),
-                    key=lambda ps: (-math.floor(ps[1] / RERANK_TIE), -ps[0].score, ps[0].chunk_id),
-                )
+                ranked = order_by_band(list(zip(pool, scores, strict=True)))
                 passages = [dataclasses.replace(p, reranked=s) for p, s in ranked[:limit]]
                 rerank["ran"], rerank["scored"] = True, len(pool)
             except QueryStepFailed as e:
