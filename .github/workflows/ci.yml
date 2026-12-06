@@ -506,6 +506,8 @@ jobs:
     # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
     # inside the limit: a run takes about 50 seconds to boot a stack, on three slots per runner. A runner with no
     # use case in its slice ends after the pick.
+    # A script on scratch()/client() starts nothing and calls the stack `make up` started, so a runner whose pick holds
+    # one starts that stack once (.github/actions/usecase-stack); a pick without one skips it.
     strategy:
       fail-fast: false
       matrix:
@@ -547,6 +549,10 @@ jobs:
           infra: "true"
           usecase_tools: "true"
       - if: steps.pick.outputs.ids != ''
+        uses: ./.github/actions/usecase-stack
+        with:
+          ids: ${{ steps.pick.outputs.ids }}
+      - if: steps.pick.outputs.ids != ''
         name: Run them on the scripted model
         env:
           IDS: ${{ steps.pick.outputs.ids }}
@@ -564,6 +570,7 @@ jobs:
           name: usecase-logs-${{ matrix.shard }}
           path: |
             .logs/usecases
+            .logs/*.log
             ${{ runner.temp }}/usecases.json
           if-no-files-found: ignore
           retention-days: 7
