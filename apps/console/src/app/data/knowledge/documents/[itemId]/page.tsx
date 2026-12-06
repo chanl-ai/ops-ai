@@ -75,11 +75,10 @@ export default function KnowledgeDocumentPage() {
   React.useEffect(() => {
     // Select the paragraph a card's claim quotes once the page it is on has been read (not the page before it).
     const data = text.data;
-    if (!wanted || !data || text.isPlaceholderData) return;
-    const squash = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
-    const needle = squash(wanted);
-    const hit = data.sections.flatMap((sec) => sec.blocks).find((b) => squash(b.text).includes(needle));
-    if (hit) setSelected(hit.id);
+    if (!wanted || !data) return;
+    const target = documentCore.claimTarget(data.sections.flatMap((sec) => sec.blocks), wanted, text.isPlaceholderData);
+    if (target.state === 'wait') return;
+    if (target.id) setSelected(target.id);
     setWanted(null);
   }, [wanted, text.data, text.isPlaceholderData]);
   const wide = useWide();

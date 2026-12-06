@@ -88,6 +88,9 @@ async def test_item_text_has_sections_line_boxes_and_the_model_page_marked(
     assert pages[2]["readBy"] == "model" and pages[3]["unreadReason"], pages
     assert text["notes"] == [f"Page 3 was not read. {pages[3]['unreadReason']}"], text["notes"]
     assert any(c["page"] == 2 for c in answer["citations"]), answer["citations"]
+    # The citation and the piece list say how the page was read, so a model's description is checked, not trusted.
+    assert [c["readBy"] for c in answer["citations"] if c["page"] == 2] == ["model"], answer["citations"]
+    assert "model" in [c.get("readBy") for c in answer["chunks"]], answer["chunks"]
 
 
 async def test_text_of_a_file_without_pages_has_sections_and_no_boxes(client: httpx.AsyncClient) -> None:

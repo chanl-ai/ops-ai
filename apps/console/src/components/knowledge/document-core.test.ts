@@ -43,3 +43,10 @@ test('a file that is not drawn says a page preview is not available, by kind', (
   assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), /page preview is not available for spreadsheets yet/);
   assert.match(documentCore.undrawn('text/markdown'), /page preview is not available/);
 });
+
+test('a claim opens the paragraph holding its words, and waits for its page rather than pick one from the page before', () => {
+  const page2 = [{ id: 'p2.m0', text: 'Replay after an  outage is tested\nevery quarter.' }];
+  assert.deepEqual(documentCore.claimTarget(page2, 'replay after an outage is tested every quarter', true), { state: 'wait' });
+  assert.deepEqual(documentCore.claimTarget(page2, 'replay after an outage is tested every quarter', false), { state: 'found', id: 'p2.m0' });
+  assert.deepEqual(documentCore.claimTarget(page2, 'words the page does not hold', false), { state: 'none' });
+});

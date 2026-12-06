@@ -68,3 +68,15 @@ documentCore.undrawn = (mime: string): string => {
   if (mime === SHEET) return 'A page preview is not available for spreadsheets yet. Its text and tables are shown instead.';
   return 'A page preview is not available for this kind of file. Its text is shown instead.';
 };
+
+const squash = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** The paragraph a card's claim opens: the one holding the claim's quoted words. While the page the claim sits on is
+ * still loading (the page before it is shown), it waits, so the paragraph of the wrong page is never chosen; `none`
+ * when the page has no paragraph with those words. */
+documentCore.claimTarget = (blocks: { id: string; text: string }[], quote: string, loading: boolean): { state: 'wait' | 'none' | 'found'; id?: string } => {
+  if (loading) return { state: 'wait' };
+  const needle = squash(quote);
+  const hit = needle ? blocks.find((b) => squash(b.text).includes(needle)) : undefined;
+  return hit ? { state: 'found', id: hit.id } : { state: 'none' };
+};
