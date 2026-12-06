@@ -39,7 +39,10 @@ await withUiStack(
 
       const started = Date.now();
       await page.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('kb-settings-rerank').click({ timeout: 120_000 });
+      // Rerank is on by default; the owner turns it on only when it is off.
+      const rerankSwitch = page.getByTestId('kb-settings-rerank');
+      await rerankSwitch.waitFor({ timeout: 120_000 });
+      if ((await rerankSwitch.getAttribute('aria-checked')) !== 'true') await rerankSwitch.click();
       await page.locator('#set-query-model').fill('default');
       const saving = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/knowledge-bases/${base.id}`), { timeout: 60_000 }));
       await page.getByTestId('kb-settings-save').click();
