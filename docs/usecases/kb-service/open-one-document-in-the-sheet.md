@@ -41,7 +41,7 @@ page, and compare what each says. It assumes the console signed in as James and 
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Open the damaged PDF in the sheet, then on its page | Both show the failed notice with the same title and a Retry |
+| 1 | Open the damaged PDF in the sheet, then on its page | Both show the failed notice with the same title and a Retry; in the sheet, the first Tab stays inside it |
 | 2 | Open the good PDF in the sheet, then on its page | The first words of its text are the same in both |
 | 3 | Open the good PDF's page and time it | Page 1 is drawn in 3 seconds or less |
 | 4 | Open a document id that does not exist | One sentence: not found, it may have been deleted, go back and choose another; no error text |

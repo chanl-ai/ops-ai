@@ -63,6 +63,13 @@ await withUiStack(
       // 1 the failed notice reads the same in both views
       await sheetOf(badRow.id);
       const inSheet = await noticeText();
+      // A sheet opened by clicking a row keeps Tab inside it; focus left on the row would walk the page behind first.
+      await page.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=documents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByRole('row').filter({ hasText: `damaged-${TAG}` }).first().click({ timeout: 30_000 });
+      await page.getByTestId('detail-sheet-title').waitFor({ timeout: 30_000 });
+      await page.keyboard.press('Tab');
+      const tabbedInto = await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+      check('1b the first Tab after a row opens the sheet stays inside the sheet', tabbedInto, 'focus went to the page behind');
       await onPage(badRow.id);
       const inPage = await noticeText();
       check('1 the sheet and the page say the same about a failed document', inSheet !== '' && inSheet === inPage, { inSheet, inPage });
