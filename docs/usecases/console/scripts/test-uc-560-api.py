@@ -31,6 +31,7 @@ from usecase_harness import (
     pg_url,
     platform,
     signed_in,
+    until,
 )
 
 from ops_service_kit.http import install_error_handlers, ok
@@ -70,6 +71,12 @@ def request_lines(log: Path, at: int, request_id: str) -> list[dict[str, Any]]:
             if row.get("event") == "http.request" and row.get("request_id") == request_id:
                 found.append(row)
     return found
+
+
+def logged_line(log: Path, at: int, request_id: str) -> list[dict[str, Any]]:
+    """The request's lines once written: the middleware logs after the response is sent, so a read right after the
+    response can come first. Empty after 5 seconds, which the checks then report as a missing line."""
+    return until(lambda: request_lines(log, at, request_id), timeout=5) or []
 
 
 def server_timing(r: httpx.Response) -> dict[str, float]:
@@ -181,7 +188,7 @@ with platform() as (api, _), agents(env=AUTH) as ag:
         r.status_code == 200 and r.headers.get("x-request-id") == mine and {"app", "db"} <= timing.keys(),
         {"status": r.status_code, "id": r.headers.get("x-request-id"), "server-timing": r.headers.get("server-timing")},
     )
-    logged = request_lines(AGENTS_LOG, at, mine)
+    logged = logged_line(AGENTS_LOG, at, mine)
     line = logged[0] if logged else {}
     check(
         "1 agents-service logs one JSON line with the route template, status, queries, team and id",
@@ -219,7 +226,7 @@ with platform() as (api, _), agents(env=AUTH) as ag:
         refused.status_code == 422 and envelope.get("requestId") == across,
         {"status": refused.status_code, "error": envelope},
     )
-    on_agents = request_lines(AGENTS_LOG, at_agents, across)
+    on_agents = logged_line(AGENTS_LOG, at_agents, across)
     on_platform = request_lines(PLATFORM_LOG, at_platform, across)
     check(
         "3 agents-service and platform-service's policy read each log a line with that id",
@@ -247,13 +254,14 @@ with platform(env={"OPS_REQUEST_TIMING": ""}) as (api, _):
     r = api.post(
         "/v1/auth/sign-in", json={"email": JAMES, "password": "northfield-demo"}, headers={"X-Request-Id": quiet}
     )
+    written = logged_line(PLATFORM_LOG, at, quiet)
     check(
         "5 with timing off the id is returned with no Server-Timing, and the request's line is still written",
         r.status_code == 200
         and r.headers.get("x-request-id") == quiet
         and "server-timing" not in r.headers
-        and len(request_lines(PLATFORM_LOG, at, quiet)) == 1,
-        {"status": r.status_code, "headers": dict(r.headers)},
+        and len(written) == 1,
+        {"status": r.status_code, "headers": dict(r.headers), "lines": written},
     )
 
 finish()
