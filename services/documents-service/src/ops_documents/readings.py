@@ -59,6 +59,8 @@ _FILE_NAME = re.compile(r"[\w.()-]+\.[A-Za-z][A-Za-z0-9]{1,4}\b")
 # A file up to this size and page count, with no page to OCR, is read inside the request that asks for it.
 SYNC_PAGES = 5
 SYNC_BYTES = 5 * 1024 * 1024
+# A Word file or deck whose drawing failed is drawn again on an ask once its last try is this old.
+REDRAW_AFTER = timedelta(days=1)
 # Files read at once in one process.
 SLOTS = 2
 # The process every background reading, extraction and type test reports under on /health/background.
@@ -245,6 +247,8 @@ class Readings:
                 done = row is not None and row.status == "done"
                 pages = await self.store.pages(who.team, digest, READER_VERSION, key) if done else None
             if row is not None and pages is not None:
+                if queued := await self._redraw_if_due(who, file, row):
+                    return 202, answer_of(queued, file_id)
                 await self._retry_if_due(who, file, row)
                 return 200, answer_of(row, file_id, pages)
             if row is not None and row.status in PENDING:
@@ -380,6 +384,22 @@ class Readings:
                     pages = await self.store.pages(who.team, digest, READER_VERSION, key, page=page)
                     return answer_of(row, file.id, pages)
         raise PolicyUnreadError(POLICY_UNREAD)
+
+    async def _redraw_if_due(self, who: Who, file: FileInfo, row: ReadingRow) -> ReadingRow | None:
+        """A file read as text because its drawing failed, asked for a day after its last try: queued to be read and
+        drawn again, through the same reading. The queued row, or None when there is nothing to do."""
+        if self.renditions is None or row.rendition_id is not None or not drawn_key(row.key):
+            return None
+        now = self.clock()
+        async with isolation.request_transaction():
+            claimed = await self.store.claim_redraw(row, at=now, due_before=now - REDRAW_AFTER)
+        if not claimed:
+            return None
+        queued = row.model_copy(
+            update={"file_id": file.id, "actor": who.actor, "status": "queued", "pages_done": 0, "attempts": 0}
+        )
+        await self._later(queued)
+        return queued
 
     async def _retry_if_due(self, who: Who, file: FileInfo, row: ReadingRow) -> None:
         """Describes the reading's refused pages again in the background once its wait is over; one process takes it.

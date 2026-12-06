@@ -369,6 +369,19 @@ class ReadingsStore(Store):
             )
         return bool(done.rowcount)
 
+    async def claim_redraw(self, row: ReadingRow, *, at: datetime, due_before: datetime) -> bool:
+        """Queues a finished reading whose drawing failed to be read afresh, once its last try is a day old: true for
+        the one caller whose update took it, so two processes asked at once do not both draw the file."""
+        t = documents_readings
+        async with self.tx() as c:
+            done = await c.execute(
+                sa.update(t)
+                .where(self._where(t, row.team, row.digest, row.version, row.key), t.c.status == "done")
+                .where(t.c.rendition_id.is_(None), sa.or_(t.c.finished_at.is_(None), t.c.finished_at <= due_before))
+                .values(status="queued", pages_done=0, attempts=0, finished_at=at)
+            )
+        return bool(done.rowcount)
+
     async def pages_to_retry(self, row: ReadingRow) -> tuple[int, list[tuple[Page, int]]]:
         """Pages a model described so far, and each page still to describe again with its refusals so far."""
         p = documents_reading_pages

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -175,6 +176,25 @@ async def test_turning_the_converter_on_draws_a_file_read_without_it(make: Make)
         readings.renditions = Renditions(Converter(), writer, scan_wait_s=0.2, scan_poll_s=0.02)
         after = await read_all(s, c, fid)
     assert before["renditionId"] is None and after["renditionId"], after
+
+
+async def test_a_drawing_that_failed_is_tried_again_once_a_day_through_the_same_reading(make: Make) -> None:
+    """A converter that was down leaves the file read as text; the next ask a day later draws it, an ask the same day
+    does not."""
+    converter = Converter(fails=True)
+    s = make(converter=converter)
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    readings = s.extractor.readings
+    assert readings is not None
+    async with s.client as c:
+        failed = await read_all(s, c, fid)
+        converter.fails = False
+        same_day = await read_all(s, c, fid)
+        now = readings.clock()
+        readings.clock = lambda: now + timedelta(hours=25)
+        next_day = await read_all(s, c, fid)
+    assert failed["renditionId"] is None and same_day["renditionId"] is None, (failed, same_day)
+    assert converter.calls == 2 and next_day["renditionId"], (converter.calls, next_day)
 
 
 async def test_a_drawing_waiting_on_its_scan_keeps_the_reading_waiting_and_is_not_drawn_again(make: Make) -> None:
