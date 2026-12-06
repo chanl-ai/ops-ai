@@ -34,7 +34,8 @@ REWRITE_SYSTEM = (
 )
 RERANK_SYSTEM = (
     "You score how well each numbered passage answers the question, from 0 (does not answer it) to 10 (answers it "
-    "fully). A passage that gives every part the question asks for scores above one that gives only some of them. "
+    "fully). A passage that gives every part the question asks for scores above one that gives only some of them, "
+    "and a passage that defines or states the thing the question names scores above one that only mentions it. "
     "Score every passage once, by its number."
 )
 REWRITE_SCHEMA: dict[str, JsonValue] = {

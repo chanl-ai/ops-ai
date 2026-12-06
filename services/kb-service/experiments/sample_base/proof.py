@@ -282,12 +282,21 @@ def _wait_indexed(ops: Any, kb_id: str, expected: int) -> dict[str, str]:
         time.sleep(3)
 
 
-def _ask_all(ops: Any, kb: str, asked: list[dict[str, Any]], names: dict[str, str], held: dict[str, str]) -> list[Row]:
+# A saved session lasts minutes and a run of the set can outlast it: the questions are asked in batches, each signed in.
+BATCH = 10
+
+
+def _ask_all(
+    signed_in: Callable[[], OpsAI], kb: str, asked: list[dict[str, Any]], names: dict[str, str], held: dict[str, str]
+) -> list[Row]:
     rows: list[Row] = []
-    for q in asked:
-        started = time.monotonic()
-        resp = ops.raw.kb.knowledge_bases_query(kb, {"question": q["question"]})
-        rows.append(_graded(q, resp, names, time.monotonic() - started, held))
+    for start in range(0, len(asked), BATCH):
+        with signed_in() as signed:
+            ops: Any = signed
+            for q in asked[start : start + BATCH]:
+                started = time.monotonic()
+                resp = ops.raw.kb.knowledge_bases_query(kb, {"question": q["question"]})
+                rows.append(_graded(q, resp, names, time.monotonic() - started, held))
     return rows
 
 
@@ -394,8 +403,7 @@ def main(argv: list[str]) -> int:
     runs: list[list[Row]] = []
     try:
         for _ in range(2):
-            with signed_in() as asking:
-                runs.append(_ask_all(asking, kb["id"], asked, names, held))
+            runs.append(_ask_all(signed_in, kb["id"], asked, names, held))
     finally:
         _drop(signed_in, kb["id"])
     first, second = runs
