@@ -187,10 +187,14 @@ def _key_words(text: str) -> frozenset[str]:
 
 
 def _states(passage: str, text: str) -> bool:
-    """Whether some one line of `text` (a paragraph, a sheet row, a sentence) holds every word of `passage`: the same
-    fact written in another form, such as a table row against a sentence of meeting notes."""
+    """Whether some one line of `text` (a paragraph, a sheet row, a sentence) states the fact `passage` words another
+    way, such as a table row against a sentence of meeting notes: it holds every figure of the passage and at least
+    70 percent of its other words."""
     need = _key_words(passage)
-    return len(need) >= 4 and any(need <= _key_words(line) for line in text.splitlines())
+    figures = {w for w in need if any(c.isdigit() for c in w)}
+    return len(need) >= 4 and any(
+        figures <= (words := _key_words(line)) and len(need & words) >= 0.7 * len(need) for line in text.splitlines()
+    )
 
 
 def _graded(
