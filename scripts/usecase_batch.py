@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,24 @@ LOGS = Path(os.environ.get("OPS_EVIDENCE_DIR", ROOT / ".logs" / "usecases")) / "
 
 
 STARTED_ENV = "OPS_SLOT_STARTED_FILE"
+# Seconds a cut use case gets to stop after TERM: more than the 3 s + 1 s scripts/at-most.py takes to stop its command.
+GRACE = 10
+# macOS answers EPERM, not ESRCH, for a process group whose members have all exited and wait to be reaped.
+GONE = (ProcessLookupError, PermissionError)
+
+
+def end_group(proc: subprocess.Popen[bytes]) -> None:
+    """TERM the use case's whole process group, wait for it to stop, KILL what is left after GRACE, then reap the
+    leader."""
+    with contextlib.suppress(*GONE):
+        os.killpg(proc.pid, signal.SIGTERM)
+        deadline = time.monotonic() + GRACE
+        while time.monotonic() < deadline:
+            proc.poll()  # an unreaped leader keeps the group alive
+            os.killpg(proc.pid, 0)  # raises once no member is left
+            time.sleep(0.05)
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
 
 
 def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int, float, float, Path]:
@@ -40,17 +59,24 @@ def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int
         began = time.monotonic()
         started: float | None = None
         with log.open("w") as out:
-            proc = subprocess.Popen(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env)
+            # Own session, so a cut can end the whole tree: killing only make leaves the runner and its services
+            # running, and the runner's TERM handler is what drops its scratch database.
+            proc = subprocess.Popen(
+                cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True
+            )
             code: int | None = None
-            while code is None:
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    code = proc.wait(timeout=0.1)
-                if started is None and marker.exists():
-                    started = time.monotonic()
-                if code is None and started is not None and time.monotonic() - started > timeout:
-                    proc.kill()
-                    proc.wait()
-                    code = 124
+            try:
+                while code is None:
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        code = proc.wait(timeout=0.1)
+                    if started is None and marker.exists():
+                        started = time.monotonic()
+                    if code is None and started is not None and time.monotonic() - started > timeout:
+                        end_group(proc)
+                        code = 124
+            except BaseException:
+                end_group(proc)
+                raise
         end = time.monotonic()
     started = began if started is None else started
     return item, code, started - began, end - started, log
