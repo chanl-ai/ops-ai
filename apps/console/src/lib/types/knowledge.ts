@@ -204,6 +204,7 @@ export interface ItemDetail {
 }
 
 /** What was read from an item's file, by section, each block with its places on the page (GET /v1/items/{id}/text). */
+export type ItemCard = Reply<'items_get_card'>;
 export type ItemText = Reply<'items_get_text'>;
 export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
 

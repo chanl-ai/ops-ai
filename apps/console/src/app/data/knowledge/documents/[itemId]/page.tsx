@@ -13,6 +13,7 @@ import { PageLayout } from '@/components/page-layout';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { QueryError } from '@/components/shared/query-states';
 import { SplitView } from '@/components/shared/setting/split-view';
+import { DocumentCard } from '@/components/knowledge/document-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useWide } from '@/hooks/use-wide';
 import { ApiError } from '@/lib/api/contract';
@@ -188,6 +189,7 @@ export default function KnowledgeDocumentPage() {
       }
     >
       <DocumentNotices item={it} />
+      <DocumentCard itemId={itemId} onPage={goTo} />
       {!wide && it.fileId && !drawn && view === 'text' && (
         <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-undrawn-note">{documentCore.undrawn(it.mimeType)}</p>
       )}

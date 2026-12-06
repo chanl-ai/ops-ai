@@ -117,7 +117,8 @@ await withUiStack(
         check(`9 as ${role}, a reload of a stepped page opens the same page`, (await page.getByText('Page 2 of 3').count()) === 1, { url: page.url() });
         // 10 the phone: both buttons are 44 px square, 8 px apart, in the lower third, 34 px above the bottom edge
         await page.setViewportSize({ width: 390, height: 844 });
-        await page.getByTestId('document-page-next').waitFor({ timeout: 30_000 });
+        await page.getByTestId('document-stepper-floating').getByTestId('document-page-previous').waitFor({ timeout: 30_000 });
+        await page.getByTestId('document-stepper-floating').getByTestId('document-page-next').waitFor({ timeout: 30_000 });
         const previous = await page.getByTestId('document-page-previous').boundingBox();
         const next = await page.getByTestId('document-page-next').boundingBox();
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -126,6 +127,9 @@ await withUiStack(
         // 11 the Text tab has the stepper too,
         await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click();
         check(`11 as ${role}, the Text tab at phone width has Next page`, (await page.getByTestId('document-page-next').count()) === 1, {});
+        // 12 the document card says what it is, or why the document has none,
+        const cardShown = await page.getByTestId('document-card').or(page.getByTestId('document-card-none')).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        check(`12 as ${role}, the document page shows its card or says why it has none`, cardShown, {});
         await context.close();
       }
       check('no page errors', errors.length === 0, errors);

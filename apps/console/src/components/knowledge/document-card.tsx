@@ -1,0 +1,52 @@
+'use client';
+
+import { Sparkles } from 'lucide-react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useItemCard } from '@/hooks/knowledge-queries';
+
+/** What the document is, written by a model from the document itself: type, author, date, a summary, and the claims it
+ *  makes, each opening the page that states it. Says why when there is no card (steps not approved, nothing written yet). */
+export function DocumentCard({ itemId, onPage }: { itemId: string; onPage: (page: number) => void }) {
+  const card = useItemCard(itemId);
+  if (card.isPending) return <Skeleton className="h-24 w-full" data-testid="document-card-loading" />;
+  if (card.isError || !card.data) return null;
+  const c = card.data;
+  if (c.status === 'none') {
+    return (
+      <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-card-none">
+        {c.reason}
+      </p>
+    );
+  }
+  const facts = [c.type, c.author && `by ${c.author}`, c.date].filter(Boolean);
+  return (
+    <section className="grid gap-2 rounded-lg border p-3" data-testid="document-card" aria-label="Document card">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <Badge variant="outline" className="gap-1 border-success/40 font-normal text-success-text">
+          <Sparkles className="size-3" /> Written by a model
+        </Badge>
+        {facts.map((f) => (
+          <span key={f}>{f}</span>
+        ))}
+      </div>
+      <p className="text-sm" data-testid="document-card-summary">{c.summary}</p>
+      {c.claims.length > 0 && (
+        <ul className="grid gap-1 text-sm" data-testid="document-card-claims">
+          {c.claims.map((claim) => (
+            <li key={`${claim.pieceId}-${claim.text}`} className="flex flex-wrap items-baseline gap-x-2">
+              <span>{claim.text}</span>
+              {claim.page ? (
+                <Button variant="link" size="sm"onClick={() => onPage(claim.page as number)}>
+                  Page {claim.page}
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
