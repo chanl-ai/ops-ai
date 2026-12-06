@@ -2,9 +2,9 @@
 """At most 3 CI runs per pull request: the plan job of a pull_request run calls this first.
 
 A run counts when it was created at or after COUNT_FROM, the step "At most 3 CI runs per pull request" of its `plan`
-job passed, it finished (not cancelled), and its push added pull request code: its head is not a merge of develop, the
-push changed a file outside docs/, `*.md` and config/ that is still in the pull request's diff, and it is the first
-finished run of that head. A draft's run, a run cancelled before a runner started and a run this cap refused never
+job passed, it finished (not cancelled or skipped), and its push added pull request code: the push is not only a merge
+of develop, it changed a file outside docs/, `*.md` and config/ since the last head CI finished on, and it is the first
+finished run of its head. A draft's run, a run cancelled before a runner started and a run this cap refused never
 count. A fact the API does not give (a missing field, a failed call) counts the run. The run being judged is not
 counted (`current`). The label `ci-runs-ok` lifts the limit for that pull request.
 
@@ -31,8 +31,15 @@ COUNT_FROM = datetime.fromisoformat("2026-12-05T21:02:27+00:00")
 
 STEP = "At most 3 CI runs per pull request"
 PAGE = 100
-# Files that are not pull request code: documentation, markdown anywhere, and config/.
-NOT_CODE = re.compile(r"(\.md$|^docs/|^config/)")
+# Files that are not pull request code. scripts/ci-plan.sh keeps the same two patterns for its `code` flag (pinned by a
+# test), except config/, which only the cap leaves out.
+DOCS = r"(\.md$|^docs/)"
+USECASE_CODE = r"^docs/usecases/.*\.(py|mjs|js|ts|sh)$"
+CONFIG = r"^config/"
+
+
+def is_code(path: str) -> bool:
+    return bool(re.search(USECASE_CODE, path)) or not re.search(f"{DOCS}|{CONFIG}", path)
 
 
 def ran_cap_step(run: dict[str, Any]) -> bool:
@@ -51,26 +58,17 @@ def ran_cap_step(run: dict[str, Any]) -> bool:
 
 
 def finished(run: dict[str, Any]) -> bool:
-    """Completed with a verdict. A run with no status or conclusion field counts."""
-    if "status" not in run and "conclusion" not in run:
-        return True
-    return run.get("status") == "completed" and run.get("conclusion") in ("success", "failure")
+    """CI came to a verdict: completed and not cancelled or skipped. An unknown conclusion, or no field, counts."""
+    return run.get("status") in (None, "completed") and run.get("conclusion") not in ("cancelled", "skipped")
 
 
 def adds_code(run: dict[str, Any]) -> bool:
-    """The push brings pull request code. `develop_merge` (True when the head merges develop), `changed` (files the push
-    changed) and `final` (files of the pull request's diff) are None when unknown, and unknown counts."""
+    """The push brings pull request code. `develop_merge` (the push is only a merge of develop) and `changed` (files
+    the push changed) are None when unknown, and unknown counts."""
     if run.get("develop_merge") is True:
         return False
     changed = run.get("changed")
-    if changed is None:
-        return True
-    final = run.get("final")
-    return any(not NOT_CODE.search(f) and (final is None or f in final) for f in changed)
-
-
-def counts(run: dict[str, Any]) -> bool:
-    return ran_cap_step(run) and finished(run) and adds_code(run)
+    return changed is None or any(is_code(f) for f in changed)
 
 
 def decide(runs: list[dict[str, Any]], labels: list[str], current: int, limit: int = LIMIT) -> tuple[bool, int]:
@@ -96,28 +94,26 @@ def _gh(path: str) -> Any:
 
 
 def _run_facts(repo: str, run: dict[str, Any], before: str | None, final: list[str] | None) -> None:
-    """Fill develop_merge and changed for one run, leaving a fact None when its call fails (unknown counts)."""
+    """Fill develop_merge and changed for one run; a fact stays None when its call fails (unknown counts). `before` is
+    the last head CI finished on; None for the branch's first run, which is judged by the pull request's own files."""
+    if before is None:
+        run["changed"] = final
+        return
     head = run["head_sha"]
     try:
         parents = _gh(f"repos/{repo}/commits/{head}")["parents"]
-        if len(parents) == 2:
-            # The second parent is part of develop: compare develop...parent says "behind" or "identical".
+        # Only a merge of develop onto the head CI already finished on brings nothing of the pull request's own: its
+        # first parent is that head and its second is part of develop (compare develop...parent: behind or identical).
+        if len(parents) == 2 and parents[0]["sha"] == before:
             state = _gh(f"repos/{repo}/compare/develop...{parents[1]['sha']}")["status"]
-            run["develop_merge"] = state in ("behind", "identical")
-    except (subprocess.CalledProcessError, KeyError, ValueError):
-        pass
-    if run.get("develop_merge"):
-        return
-    if before is None:
-        run["changed"] = final  # the branch's first push: the pull request's own diff
-        return
-    try:
+            if state in ("behind", "identical"):
+                run["develop_merge"] = True
+                return
         files = _gh(f"repos/{repo}/compare/{before}...{head}")["files"]
-        # A compare lists at most 300 files; a full list may hide code, so it stays unknown.
-        run["changed"] = None if len(files) >= 300 else [f["filename"] for f in files]
-        run["final"] = final
     except (subprocess.CalledProcessError, KeyError, ValueError):
-        pass
+        return
+    # A compare lists at most 300 files; a full list may hide code, so it stays unknown.
+    run["changed"] = None if len(files) >= 300 else [f["filename"] for f in files]
 
 
 def _runs(repo: str, pr: int, branch: str, current: str) -> list[dict[str, Any]]:
@@ -153,12 +149,12 @@ def _enrich(repo: str, pr: int, runs: list[dict[str, Any]]) -> None:
         pass
     previous, seen = None, set[str]()
     for r in sorted(runs, key=lambda r: r["created_at"]):
-        if ran_cap_step(r) and finished(r) and r["head_sha"] not in seen:
+        if not (ran_cap_step(r) and finished(r)):
+            continue  # a cancelled or refused run tested nothing, so the next push is judged from the one before it
+        if r["head_sha"] not in seen:
             _run_facts(repo, r, previous, final)
-        if finished(r):
-            seen.add(r["head_sha"])
-        if r["head_sha"] != previous:
-            previous = r["head_sha"]
+        seen.add(r["head_sha"])
+        previous = r["head_sha"]
 
 
 def main() -> int:
