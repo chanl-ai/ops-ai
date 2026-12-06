@@ -6,7 +6,9 @@ import { Lock } from 'lucide-react';
 
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
 import { EmptyState } from '@/components/shared/empty-state';
-import { QueryError } from '@/components/shared/query-states';
+import { cellOf } from '@/components/shared/locked-reason';
+import { NoAccess, QueryError } from '@/components/shared/query-states';
+import { useCan } from '@/hooks/me-queries';
 import { EntityPicker } from '@/components/shared/entity-picker';
 import { FormFieldGroup } from '@/components/shared/form-field';
 import { ChoiceCards } from '@/components/shared/setting/choice-cards';
@@ -79,7 +81,7 @@ function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy
   }, [current, teamModes]);
   // Whether the person may change this one comes from the server's own grid: the cell the policy names.
   const roles = cells[policy.changedBy] ?? [];
-  const common = { id: `policy-${policy.key}`, title: titleOf(policy), description: policy.effect, help: `Default: ${defaultLabel(policy)}${roles.length ? ` · Changed by ${roles.join(', ')}` : ''}`, locked: !(policy.changedBy in cells) || sample, requiredRole: roles.join(' or ') || undefined };
+  const common = { id: `policy-${policy.key}`, title: titleOf(policy), description: policy.effect, help: `Default: ${defaultLabel(policy)}${roles.length ? ` · Changed by ${roles.join(', ')}` : ''}`, locked: !(policy.changedBy in cells) || sample, cell: cellOf(policy.changedBy) };
   const per = kind === 'publish_modes';
   // A per-team list (appWritesNeedApproval): the acting team's names under its id; a team that set nothing lists none.
   const names = kind === 'names';
@@ -160,7 +162,7 @@ function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy
  * The team's sending policy: the plain words Check before sending reads a write against. Each save is a new
  * version; a run is checked against the newest one when its write is about to go out.
  */
-function SendPolicyCard({ locked }: { locked: boolean }) {
+function SendPolicyCard({ locked, changedBy }: { locked: boolean; changedBy: string }) {
   const policy = useSendPolicy();
   const save = useSaveSendPolicy();
   const saved = policy.data?.text ?? '';
@@ -184,6 +186,7 @@ function SendPolicyCard({ locked }: { locked: boolean }) {
       description="What Check before sending reads each write against, in plain words: what a reply or a record must never say or do."
       help={v ? `Version ${v.version}, saved by ${v.savedBy} ${relativeTime(v.savedAt)}` : policy.isPending ? 'Loading…' : 'Not written yet'}
       locked={locked}
+      cell={cellOf(changedBy)}
       onSave={submit}
       saving={save.isPending}
       dirty={text.trim() !== saved.trim() && Boolean(text.trim())}
@@ -211,12 +214,16 @@ export default function PoliciesPage() {
   const policies = useWorkspacePolicies();
   const editor = usePolicyEditor();
   const sample = usePoliciesAreSample();
+  // platform-service reads the policies only to access.view; the policies hook asks nothing without it.
+  const mayRead = useCan('access', 'view');
   // The resolved team: its id is what the server files a per-team policy under.
   const { team } = useTeam();
   return (
     <SettingsPageLayout section="Policies" description="Who may decide what, and which publishes need a review. Every default is open." sample={sample}>
       <Note title="Every default is open">A policy you have not set behaves as its default. A change applies to new requests; open ones keep the rule they were made under.</Note>
-      {policies.isPending || editor.isPending ? (
+      {mayRead === false ? (
+        <NoAccess what="the policies" needs={{ area: 'access', action: 'view' }} />
+      ) : policies.isPending || editor.isPending ? (
         <div className="flex flex-col gap-4" aria-busy="true">
           <Skeleton className="h-44 w-full" />
           <Skeleton className="h-44 w-full" />
@@ -234,7 +241,7 @@ export default function PoliciesPage() {
             <React.Fragment key={p.key}>
               <PolicyCard policy={p} cells={editor.data?.cells ?? {}} sample={sample} teamId={team?.id ?? ''} />
               {/* The words Check before sending reads, right after the switch that turns it on. */}
-              {p.key === 'checkBeforeSend' && <SendPolicyCard locked={!(p.changedBy in (editor.data?.cells ?? {})) || sample} />}
+              {p.key === 'checkBeforeSend' && <SendPolicyCard locked={!(p.changedBy in (editor.data?.cells ?? {})) || sample} changedBy={p.changedBy} />}
             </React.Fragment>
           ))}
         </div>

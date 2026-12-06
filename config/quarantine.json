@@ -639,13 +639,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-730",
-      "owner": "ops-release",
-      "expires": "2026-12-17",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-733",
       "owner": "ops-release",
       "expires": "2026-12-17",
