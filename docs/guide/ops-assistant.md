@@ -68,6 +68,25 @@ your question.
 Before the assistant changes anything in an app, it reads the change back to you, and it makes the change only after you
 choose **Save**. Until you do, nothing in the app has changed.
 
+### Retry a failed reply
+
+If a reply stops because of a temporary problem, such as a busy model or an app that could not be reached, the failed
+reply shows a **Retry** button. When you press it, the reply runs again from the step that failed. Answers the model
+already gave are reused, and a change already made in an app is not made a second time, so you are not charged again
+for those calls. The conversation shows your question once, and the new reply replaces the failed one.
+
+**Retry** appears only on the latest reply. It does not appear when the same failure would happen again, for example
+when a key was refused. A reply that came after you approved a change, or after you agreed to go on past a spent budget,
+cannot be resumed from the failed step. For those, **Retry** asks your question again from the start, and every model
+call is made and charged again. If you press **Retry** and a newer message has been sent in the meantime, it is refused
+with a message saying why, and the failed reply stays as it was.
+
+One more case is charged again. If the agent read the same thing from an app twice within five minutes, on your own
+sign-in and in the same process, the model call after that second read is made and charged again.
+
+You retry a reply in the console. The command line has no chat retry, and the SDKs reach it only through their raw
+operation `threads_messages_retry`, which is `POST /v1/threads/{thread_id}/messages/{message_id}/retry`.
+
 ### Follow-up questions
 
 - For 5 minutes, a chat reuses what it has already read from an app with your own sign-in, so follow-up questions are

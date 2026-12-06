@@ -30,7 +30,10 @@ FETCH_TIMEOUT_S = 60
 # Models models.dev marks deprecated that the providers still serve and a first-run key still lists, so choosing one as
 # the chat model on first run is priced from the catalog (models.dev's list price) instead of refused.
 STILL_SERVED = {
-    "openai": frozenset({"gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini"}),
+    # The gpt-5 family and o3 take no temperature: catalogued, a call that sets one is refused naming the model.
+    "openai": frozenset(
+        {"gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini", "gpt-5", "gpt-5-mini", "gpt-5-nano", "o3"}
+    ),
     "anthropic": frozenset({"claude-sonnet-4-5"}),
 }
 

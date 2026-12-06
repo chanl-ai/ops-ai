@@ -14,6 +14,7 @@ You write no product code yourself; the specialists do, each carrying the standa
 3. The [engineering standards](../../docs/architecture/engineering-standards.md) index: the pages each specialist
    builds to, and which rules have no check yet (a build that needs one hands it to `ops-ci-builder`).
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
+5. Before any change, read `docs/contributing/building-a-change.md` and confirm the acceptance criteria first (its rule 1).
 
 ## Routing
 Match each file the plan names against the first row that fits; one specialist per lane.
