@@ -69,6 +69,14 @@ async def search(client: httpx.AsyncClient, kb_id: str, question: str) -> dict[s
     return data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb_id], "question": question}))
 
 
+async def query(client: httpx.AsyncClient, kb_id: str, question: str) -> dict[str, Any]:
+    return data(await client.post(f"/v1/knowledge-bases/{kb_id}/query", json={"question": question}))
+
+
+def reranked(fake: FakeQuery) -> list[Any]:
+    return [a[1] for a in fake.asked if a[0] == "rerank"]
+
+
 async def test_a_base_that_turns_rerank_off_calls_no_model(engine: AsyncEngine, tenant: str, tmp_path: Path) -> None:
     fake = FakeQuery({"25 dollars": 9})
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
@@ -77,14 +85,16 @@ async def test_a_base_that_turns_rerank_off_calls_no_model(engine: AsyncEngine, 
     assert fake.asked == []
 
 
-async def test_a_new_base_reranks_what_agents_search_and_leaves_rewrite_off(
+async def test_a_new_base_reranks_its_answers_and_leaves_rewrite_off(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     fake = FakeQuery({"25 dollars": 9, "5 pm": 2})
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
-        found = await search(client, await base_with_pages(client), "domestic wire")
-    assert found["rerank"]["ran"] and [p["reranked"] for p in found["passages"]] == [9, 2], found
-    assert "rewrite" not in found and [a[0] for a in fake.asked] == ["rerank"], fake.asked
+        found = await query(client, await base_with_pages(client), "domestic wire")
+    assert found["rerank"]["ran"] and [c["documentTitle"] for c in found["chunks"]] == ["Wire fees", "Wire cutoff"], (
+        found
+    )
+    assert "rewrite" not in found and len(reranked(fake)) == 1, fake.asked
 
 
 async def test_a_rerank_past_its_wait_returns_the_unreranked_list_without_an_error(
@@ -94,23 +104,24 @@ async def test_a_rerank_past_its_wait_returns_the_unreranked_list_without_an_err
     monkeypatch.setenv("OPS_KB_RERANK_WAIT_S", "0.3")
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=SlowQuery()) as client:
         kb_id = await base_with_pages(client)
-        found = await asyncio.wait_for(search(client, kb_id, "domestic wire"), 3)
-    assert len(found["passages"]) == 2 and found["rerank"]["skipped"] == "timeout", found
+        asked = client.post(f"/v1/knowledge-bases/{kb_id}/query", json={"question": "domestic wire"})
+        found = data(await asyncio.wait_for(asked, 3))
+    assert len(found["chunks"]) == 2 and found["rerank"]["skipped"] == "timeout", found
 
 
-async def test_rerank_scores_decide_the_order_and_the_limit_on_the_agents_route(
+async def test_rerank_scores_decide_the_order_and_the_limit_of_an_answer(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     fake = FakeQuery({"25 dollars": 9, "5 pm": 2})
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
         kb_id = await base_with_pages(client, {"rerank": True})
-        both = await search(client, kb_id, "domestic wire")
+        both = await query(client, kb_id, "domestic wire")
         data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"retrieval": {"chunkLimit": 1}}))
-        one = await search(client, kb_id, "domestic wire")
-    assert [p["reranked"] for p in both["passages"]] == [9, 2], both["passages"]
+        one = await query(client, kb_id, "domestic wire")
+    assert [c["documentTitle"] for c in both["chunks"]] == ["Wire fees", "Wire cutoff"], both["chunks"]
     assert both["rerank"]["ran"] and both["rerank"]["scored"] == 2 and both["rerank"]["model"] == "bank-standard"
-    assert [p["title"] for p in one["passages"]] == ["Wire fees"], one["passages"]
-    assert fake.asked[0] == ("rerank", ("domestic wire", 2, "bank-standard")), fake.asked
+    assert [c["documentTitle"] for c in one["chunks"]] == ["Wire fees"], one["chunks"]
+    assert reranked(fake)[0] == ("domestic wire", 2, "bank-standard"), fake.asked
 
 
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
@@ -118,8 +129,8 @@ async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
 ) -> None:
     fake = FakeQuery(fail=True)
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
-        found = await search(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
-    assert len(found["passages"]) == 2 and all("reranked" not in p for p in found["passages"]), found
+        found = await query(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
+    assert len(found["chunks"]) == 2, found
     assert found["rerank"] == {"ran": False, "model": "bank-standard", "scored": 0,
                                "skipped": "model_unavailable: provider_down", "ms": found["rerank"]["ms"]}  # fmt: skip
 
@@ -170,17 +181,18 @@ class SlowQuery(FakeQuery):
 async def test_a_slow_model_is_cut_at_the_search_wait_and_the_search_still_answers(
     engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rewrite and rerank share `kb_search_wait_s`: past it each is skipped as it is when the model fails, and the
-    fused search answers before its caller stops waiting."""
+    """Rewrite shares `kb_search_wait_s` with the question's embedding: past it the rewrite is skipped as it is when
+    the model fails, and the fused search answers before its caller stops waiting."""
     monkeypatch.setenv("OPS_KB_SEARCH_WAIT_S", "0.5")
-    monkeypatch.setenv("OPS_KB_RERANK_WAIT_S", "0.5")
+    # The query route's own rerank wait must not extend the search route, whose callers wait 5 s.
+    monkeypatch.setenv("OPS_KB_RERANK_WAIT_S", "10")
     retrieval = {"rerank": True, "rewrite": "rewrite"}
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=SlowQuery()) as client:
         kb_id = await base_with_pages(client, retrieval)
-        found = await asyncio.wait_for(search(client, kb_id, "domestic wire"), 5)
+        found = await asyncio.wait_for(search(client, kb_id, "domestic wire"), 3)
     assert (found["rewrite"]["rewritten"], found["rewrite"]["skipped"]) == (None, "timeout"), found["rewrite"]
-    assert (found["rerank"]["ran"], found["rerank"]["skipped"]) == (False, "timeout"), found["rerank"]
-    assert len(found["passages"]) == 2, found["passages"]
+    # The search route never reranks: its callers wait 5 s and scoring pieces took 3 to 4 s.
+    assert "rerank" not in found and len(found["passages"]) == 2, found
 
 
 def test_the_search_wait_ends_before_any_caller_of_the_search_stops_waiting() -> None:
@@ -197,6 +209,6 @@ async def test_the_reranker_reads_each_piece_under_its_document_and_heading(
     """A piece such as "Led by Dana" says nothing about what it belongs to; its document title and heading do."""
     fake = FakeQuery({"25 dollars": 9})
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
-        await search(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
+        await query(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
     fees = next(p for p in fake.pieces if "25 dollars" in p)
     assert fees.startswith("Wire fees") and "Fees" in fees.split("25 dollars")[0], fees

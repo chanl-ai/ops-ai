@@ -550,7 +550,7 @@ class KnowledgeService:
         # chat-model alias for both, used by a base that names none.
         self.query_model = query_model
         self.query_alias = query_alias
-        # The time a search's model steps (rewrite, the question's embedding, rerank) share, in sequence: a step
+        # The time a search's model steps (rewrite, the question's embedding) share, in sequence: a step
         # past it is skipped and says so, so a slow model never holds a caller past its own wait for this service.
         self.search_wait_s = Settings().kb_search_wait_s if search_wait_s is None else search_wait_s
         self.answer_wait_s = Settings().kb_answer_wait_s if answer_wait_s is None else answer_wait_s
@@ -2452,9 +2452,12 @@ class KnowledgeService:
         *,
         limit: int | None = None,
         collection: str | None = None,
+        rerank: bool = False,
     ) -> Found:
         """The one search every caller goes through: the question rewritten when a base asks, the lanes, then the best
-        fused pieces reranked when a base asks. A step that fails leaves the search as it was and says why."""
+        fused pieces reranked when a base asks and the caller allows it. Only the query route allows it: scoring 20
+        pieces took 3 to 4 s against a search route whose callers wait 5 s (tools-service), so the search route never
+        reranks. A step that fails leaves the search as it was and says why."""
         how = search_settings(bases, limit=limit, collection=collection)
         steps = steps_for(
             [{**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval} for b in bases], self.query_alias
@@ -2479,16 +2482,14 @@ class KnowledgeService:
                 searched = question
                 rewrite["skipped"] = "timeout"
             rewrite["ms"] = ms_since(started)
-        pool = dataclasses.replace(how, limit=max(how.limit, RERANK_POOL)) if steps.rerank_alias else how
+        pool = dataclasses.replace(how, limit=max(how.limit, RERANK_POOL)) if steps.rerank_alias and rerank else how
         found = await self.retriever.search(tenant, [b.id for b in bases], searched, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
-        if steps.rerank_alias is None:
+        if steps.rerank_alias is None or not rerank:
             return found
-        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit, deadline=deadline)
+        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit)
 
-    async def _reranked(
-        self, tenant: str, found: Found, question: str, alias: str, limit: int, *, deadline: float
-    ) -> Found:
+    async def _reranked(self, tenant: str, found: Found, question: str, alias: str, limit: int) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
         when the reranker cannot answer."""
         started = time.monotonic()
@@ -2526,7 +2527,7 @@ class KnowledgeService:
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
-        found = await self._retrieve(who.tenant_id, [b], question, collection=collection)
+        found = await self._retrieve(who.tenant_id, [b], question, collection=collection, rerank=True)
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}

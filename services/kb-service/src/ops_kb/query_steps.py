@@ -1,7 +1,8 @@
 """The model steps around a search, each called through models-service on the base's chat-model alias with
 kb-service's own key (`ops_service_kit.model_calls`, step `kb:query`): rewriting the question with the base's
-instruction before the lanes run and reranking the best fused pieces, each scored 0 to 10, both off by default; and on
-the query route, writing a base's answer from the passages under the kernel's rules.
+instruction before the lanes run (off by default) and reranking the best fused pieces, each scored 0 to 10 (on by
+default, on the query route only); and on the query route, writing a base's answer from the passages under the
+kernel's rules.
 
 A step that fails (no models-service, a refusal, an answer that cannot be read) leaves the search as it would have
 been and says why, so a search never fails because a model did."""

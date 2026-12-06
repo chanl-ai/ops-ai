@@ -260,7 +260,7 @@ caller's `limit` only caps it (`service.py:2850-2866`).
 | Limit | Pieces per answer; at most 2 from one item | 8 | Yes |
 | Lanes reported | Lanes asked, run and skipped with the reason (`no_embedding_model`, `no_vector_store`, `no_vectors`, `no_candidates`, `embedding_unavailable`, `no_full_text`); `/health` counts units not embedded | Always | Yes |
 | Rewrite | A model rewrites the question with the base's instruction; before and after returned | Off | Yes, with an instruction; templates with variables not built |
-| Rerank | A model scores the top 20 fused pieces from 0 to 10 | Off | Yes |
+| Rerank | A model scores the top 20 fused pieces from 0 to 10, on the query route only (the search route's callers wait 5 s and scoring took 3 to 4 s); past 6 s the fused order stands | On | Yes |
 | Filters | Collection, source, tags in and out, untagged, metadata conditions (`is`, `is_not`, `one_of`, `before`, `after`, `exists`, compared as text), in both lanes, per base; a request may add one collection; later from conversation variables | None | Yes |
 | Freshness and trust | A verified item raised a little; an item from a source failing 7 days or more lowered a little; nothing excluded | On | No |
 
@@ -348,12 +348,12 @@ budgeting.
 | Embeddings | Model tokens | $0.04 | $0.60 |
 | Likely questions, on for every source | Model tokens | $0.53 | $11.50 |
 | FAQ drafts, on for every source | Model tokens | $0.35 | $10.80 |
-| Rerank | Model tokens per question | $0.50 | $35 |
+| Rerank | Model tokens per answered question; an estimate of $0.04 to $0.25 per 100 questions, not yet measured | $0.50 | $35 |
 | Query embedding and rewrite | Model tokens per question | under $0.01 | $0.40 |
 | Crawl, plain pages | Service CPU; a 2,000-page site checked daily at 1 request a second takes about 33 minutes | $0 | $0 |
 | Crawl, rendered pages | 2 to 6 seconds and 200 to 300 MB per page; shows as machine size | $0 | $0 |
 | Snapshots | Storage: 20 to 200 KB a page, 0.5 to 5 MB an attached document | 6 MB | 600 MB |
 | Vectors | 1,536 dimensions at 4 bytes, before the HNSW index (1.5 to 2 times more) | 30 MB | 240 MB |
 
-With every switch on, model spend is about $1.40 to $58 a day; with the defaults (questions, drafts and rerank off),
+With every switch on, model spend is about $1.40 to $58 a day; with the defaults (questions and drafts off, rerank on),
 about $0.05 to $1 a day. Each run records its real spend.
