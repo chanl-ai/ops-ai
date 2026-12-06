@@ -18,6 +18,8 @@ from ops_kb.store.knowledge import PieceWrite
 CARD_PIECES = 12
 CARD_CHARS = 6000
 MAX_CLAIMS = 8
+# Room for a reasoning model's thinking as well as the card: at 900 a model that thinks first is cut off and refused.
+CARD_MAX_TOKENS = 4000
 
 CARD_PROMPT = """Document card. Read the document below and answer with JSON only:
 {{"type": "what kind of document it is, in two or three words",
@@ -76,7 +78,7 @@ def write_card(client: AiClient, title: str, pieces: list[PieceWrite], *, alias:
     body = "\n\n".join(f"[{p['section']}]\n{p['text']}" if p["section"] != p["title"] else p["text"] for p in shown)
     prompt = CARD_PROMPT.format(limit=MAX_CLAIMS, title=title, body=body[:CARD_CHARS])
     try:
-        reply = client.complete(prompt, alias=alias, max_tokens=900)
+        reply = client.complete(prompt, alias=alias, max_tokens=CARD_MAX_TOKENS)
     except (ModelBudgetSpent, ModelUnavailable, ModelReplyUnusable):
         return None
     try:

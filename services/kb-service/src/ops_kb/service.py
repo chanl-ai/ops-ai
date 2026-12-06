@@ -25,7 +25,7 @@ from typing import Any, TypedDict, cast
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_access import can, require_provisioner
-from ops_contracts.knowledge_answer import withheld
+from ops_contracts.knowledge_answer import cited_numbers, withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
@@ -64,6 +64,7 @@ from .query_steps import (
     RerankTrace,
     RewriteTrace,
     ms_since,
+    names_absent,
     steps_for,
 )
 from .readings import READING_PENDING, ReadingAnswer, Readings, parsed_of, read_with
@@ -2612,8 +2613,12 @@ class KnowledgeService:
             synthesis = time.monotonic()
             try:
                 written = await self._written(who.tenant_id, question, passages, alias)
+                cited = [
+                    f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)
+                ]
+                absent = names_absent(question, cited) if cited else []
                 held = withheld(
-                    written,
+                    "" if absent else written,
                     shape=rule["shape"],
                     withhold_uncited=bool(rule["withholdUncited"]),
                     no_answer_message=rule["noAnswerMessage"],

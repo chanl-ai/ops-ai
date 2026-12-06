@@ -16,9 +16,9 @@ const MATCHED: Record<string, string> = { self: 'Piece text', question: 'Questio
 
 /** Why a lane was skipped, in words; the code itself follows for anything else. */
 function skipReason(reason: string) {
-  if (reason === 'no_embedding_model') return 'no embedding model is set for this installation';
-  if (reason === 'no_vector_store') return 'this installation keeps no vectors';
-  if (reason === 'no_vectors') return 'no piece of this base is embedded yet';
+  if (reason === 'no_embedding_model') return 'no model for reading meaning is set up';
+  if (reason === 'no_vector_store') return 'this installation keeps no stored meanings';
+  if (reason === 'no_vectors') return 'no piece of this base has been read for meaning yet';
   if (reason.startsWith('embedding_unavailable')) return refusalWhy(reason.split(':').slice(1).join(':').trim() || 'unavailable');
   return reason;
 }
@@ -45,9 +45,9 @@ const COLUMNS: ColumnDef<SearchPassage>[] = [
   { id: 'meaning', header: 'Meaning', cell: ({ row }) => <span className="tabular-nums">{score(row.original.lanes?.meaning)}</span> },
   { id: 'fused', header: 'Match', cell: ({ row }) => <span className="font-medium tabular-nums">{score(row.original.score)}</span> },
 ];
-const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Reranked', cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.reranked === undefined ? '—' : `${row.original.reranked} of 10`}</span> };
+const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Model score', cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.reranked === undefined ? '—' : `${row.original.reranked} of 10`}</span> };
 
-// A rerank's score is the one the order follows, so it sits beside the piece: at phone width the columns after the
+// A model's score is the one the order follows, so it sits beside the piece: at phone width the columns after the
 // first two are past the table's edge.
 const RERANK_SHOWN = { reranked: true };
 
@@ -80,11 +80,11 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
             const skipped = lanes.skipped.find((s) => s.lane === l);
             return lanes.ran.includes(l) ? (
               <Badge key={l} variant="secondary" className="font-normal">
-                {laneWord(l)} ran
+                {laneWord(l)} search ran
               </Badge>
             ) : (
               <Badge key={l} variant="outline" className="border-warning/40 bg-warning/10 font-normal text-warning-text" title={skipped ? skipReason(skipped.reason) : undefined}>
-                {laneWord(l)} skipped
+                {laneWord(l)} search skipped
               </Badge>
             );
           })}
@@ -131,7 +131,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
           <AlertTriangle className="size-4" />
           <AlertTitle>{laneWord(onlyLane)} search only for this question</AlertTitle>
           <AlertDescription>
-            {lanes.skipped.map((s) => `${laneWord(s.lane)} search was skipped: ${skipReason(s.reason)}.`).join(' ')} Results come from the {laneWord(onlyLane).toLowerCase()} lane.
+            {lanes.skipped.map((s) => `${laneWord(s.lane)} search was skipped: ${skipReason(s.reason)}.`).join(' ')} Results come from the {laneWord(onlyLane).toLowerCase()} search.
           </AlertDescription>
         </Alert>
       )}
@@ -139,8 +139,8 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
       {passages.length === 0 ? (
         <Alert>
           <MinusCircle className="size-4" />
-          <AlertTitle>No piece passed the threshold</AlertTitle>
-          <AlertDescription>Nothing in this knowledge base scored {settings.threshold} or more in a lane. An agent says its no-answer message. To find more, add documents that cover the question, or lower the threshold in Settings.</AlertDescription>
+          <AlertTitle>Nothing matched closely enough</AlertTitle>
+          <AlertDescription>No passage in this knowledge base was close enough to the question. An agent says its no-answer message. To find more, add documents that cover the question, or let weaker matches through in Settings.</AlertDescription>
         </Alert>
       ) : (
         <DataTableWithViews columns={columns} initialColumnVisibility={RERANK_SHOWN} data={passages} getRowId={(p) => `${p.itemId}-${p.section}-${p.score}`} hideViewSwitcher hidePaginationOnOnePage rowNoun="passage" />

@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_contracts.knowledge_answer import BlockPassage
 from ops_kb.files import KnowledgeFiles
-from ops_kb.query_steps import QueryStepFailed
+from ops_kb.query_steps import QueryStepFailed, names_absent
 from ops_kb.service import order_by_band
 from ops_service_kit.settings import Endpoint, Settings
 
@@ -242,3 +242,11 @@ async def test_the_reranker_reads_each_piece_under_its_document_and_heading(
         await query(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
     fees = next(p for p in fake.pieces if "25 dollars" in p)
     assert fees.startswith("Wire fees") and "Fees" in fees.split("25 dollars")[0], fees
+
+
+def test_a_subject_no_cited_passage_mentions_is_named_so_the_answer_is_declined() -> None:
+    claims = "Claims intake service levels Measure Target photo upload success rate 98 percent"
+    question = "What is the photo upload success rate for the clinic scheduling service?"
+    assert names_absent(question, [claims]) == ["clinic scheduling"]
+    assert names_absent("What is the photo upload success rate target for the claims intake redesign?", [claims]) == []
+    assert names_absent("Who owns the reads target of the meter data platform?", ["meter-data-service-levels"]) == []

@@ -36,6 +36,10 @@ RERANK_SYSTEM = (
     "You score how well each numbered passage answers the question, from 0 (does not answer it) to 10 (answers it "
     "fully). A passage that gives every part the question asks for scores above one that gives only some of them, "
     "and a passage that defines or states the thing the question names scores above one that only mentions it. "
+    "A passage under a heading that names the thing asked about, and that says what it is or does, answers a "
+    '"what is" question fully, however short it is. '
+    "When the question asks for a figure, a date or a target as well as a person, a passage that states the figure "
+    "scores above one that only names the person. "
     "Use one decimal (8.5, 9.2) so no two passages that differ in fit share a score. "
     "Score every passage once, by its number."
 )
@@ -212,6 +216,49 @@ class ModelsQuery:
         if listed and not cited_numbers(text) and not _REFUSAL.search(text):
             text = f"{text} " + "".join(f"[{n}]" for n in listed)
         return text
+
+
+# Words that end a named subject ("the clinic scheduling service"), and words that cannot be part of its name.
+_SUBJECT_NOUNS = frozenset({"service", "platform", "portal", "redesign", "project", "system", "team"})
+_NOT_NAME = frozenset(
+    {
+        *("a", "an", "the", "of", "for", "in", "on", "at", "to", "by", "and", "or", "is", "are", "was", "were", "be"),
+        *("do", "does", "did", "what", "who", "whom", "whose", "when", "where", "which", "how", "why", "that"),
+        *("this", "these", "those", "it", "its", "their", "his", "her", "our", "your", "my", "with", "from", "about"),
+        *("as", "has", "have", "had", "not", "no"),
+    }
+)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def named_subjects(question: str) -> list[list[str]]:
+    """The multi-word names a question gives its subject, each the words before a noun such as service or platform
+    ("the clinic scheduling service" gives clinic and scheduling). A one-word name is left out: it is too often an
+    ordinary word to hold a decline on."""
+    words = _words(question)
+    found: list[list[str]] = []
+    for i, w in enumerate(words):
+        if w not in _SUBJECT_NOUNS:
+            continue
+        name: list[str] = []
+        for before in reversed(words[max(0, i - 4) : i]):
+            if before in _NOT_NAME or before in _SUBJECT_NOUNS:
+                break
+            name.insert(0, before)
+        if len(name) >= 2:
+            found.append(name)
+    return found
+
+
+def names_absent(question: str, cited: Sequence[str]) -> list[str]:
+    """The subjects the question names that none of the cited passages (title, section and text) mention: an answer
+    drawn from passages about another subject must be declined, however confident it reads. Words match on their first
+    five letters, so a plural or an ending does not hide a mention."""
+    held = {w[:5] for text in cited for w in _words(text)}
+    return [" ".join(n) for n in named_subjects(question) if not all(w[:5] in held for w in n)]
 
 
 @dataclass(frozen=True)
