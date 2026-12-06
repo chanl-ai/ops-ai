@@ -1,0 +1,1 @@
+{"date": "2026-12-04", "title": "Brief sections keep their names", "description": "A brief section saved without a name now shows its section name, such as Tone, instead of its internal id.", "tag": "fix"}

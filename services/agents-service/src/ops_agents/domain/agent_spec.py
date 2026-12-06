@@ -838,6 +838,8 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
     return out
 
 
+# A section saved without a name (older saves, flat briefs) is headed by the default list's label for its kind.
+_MENU_LABELS: Final = {h.id: h.label for h in DEFAULT_HEADINGS if h.kind == "menu"}
 _FIXED_TITLES: Final = {h.id: h.label for h in DEFAULT_HEADINGS if h.kind == "fixed"} | {"success": "Success checks"}
 
 
@@ -856,7 +858,8 @@ def spec_brief(stored: Json, role: str) -> Json:
             sections.append({"kind": kind, "heading": _FIXED_TITLES[kind], "text": text})
     for added in cast(list[Json], stored.get("sections") or []):
         kind = str(added.get("kind") or "custom")
-        sections.append({"kind": kind, "heading": str(added.get("name") or kind), "text": str(added.get("text") or "")})
+        heading = str(added.get("name") or _MENU_LABELS.get(kind) or kind)
+        sections.append({"kind": kind, "heading": heading, "text": str(added.get("text") or "")})
     return {"sections": sections}
 
 
