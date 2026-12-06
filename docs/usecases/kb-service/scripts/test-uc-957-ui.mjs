@@ -2,6 +2,7 @@
 // A pushed three-slide deck opens as its drawn slides beside its text; slide 2, only a picture, is described by a model, and choosing that description lights the whole slide. As an admin and as a viewer, at 1440 and 390.
 // Needs the converter worker (make converter-up); documents-service is pointed at it through OPS_DOCUMENTS_CONVERTER_URL.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
@@ -57,6 +58,8 @@ await withUiStack(
       const src = await post('/v1/sources', { type: 'push', name: `Project files ${TAG}`, kbIds: [base.id] });
       const mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
       const { item } = await post(`/v1/sources/${src.id}/items`, { name: 'project-update.pptx', content: deck, mime });
+      const scan = readFileSync(join(here, '../../../../packages/ops_ingest/tests/fixtures/scanned.pdf')).toString('base64');
+      const { item: scanned } = await post(`/v1/sources/${src.id}/items`, { name: 'site-scan.pdf', content: scan, mime: 'application/pdf' });
 
       for (const [role, email] of Object.entries(PEOPLE)) {
         const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -127,6 +130,12 @@ await withUiStack(
         // 11 the Text tab has the stepper too,
         await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click();
         check(`11 as ${role}, the Text tab at phone width has Next page`, (await page.getByTestId('document-page-next').count()) === 1, {});
+        // 13 a scanned page has text a model read from its picture, and the page says a model read it,
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${scanned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const scanBlocks = page.getByTestId('document-text').locator('[data-block]');
+        await scanBlocks.first().waitFor({ timeout: 180_000 });
+        const readBy = ((await page.getByTestId('document-read-by').textContent().catch(() => '')) ?? '').trim();
+        check(`13 as ${role}, a scanned page is read from its picture and marked as read by a model`, (await scanBlocks.count()) > 0 && /model/i.test(readBy), { readBy, blocks: await scanBlocks.count() });
         // 12 the document card says what it is, or why the document has none,
         const cardShown = await page.getByTestId('document-card').or(page.getByTestId('document-card-none')).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
         check(`12 as ${role}, the document page shows its card or says why it has none`, cardShown, {});
