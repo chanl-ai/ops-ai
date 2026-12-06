@@ -73,13 +73,15 @@ def scan_pdf() -> bytes:
     return (ROOT / "packages/ops_ingest/tests/fixtures/scanned.pdf").read_bytes() + f"\n%walk {time.time()}\n".encode()
 
 
-def word_file() -> bytes:
-    """A short Word file of its own text (a copy of another file's content is refused as a duplicate)."""
+def word_file(tag: str = "") -> bytes:
+    """A short Word file of its own text (a copy of another file's content is refused as a duplicate); a `tag` makes
+    its bytes new, so no reading kept by digest applies to it."""
     code = (
         "import base64, io\nfrom docx import Document\nd = Document()\n"
         "d.add_heading('Intake handover', 1)\n"
         "d.add_paragraph('Handover notes: the night queue is checked by Omar Haddad at six in the morning.')\n"
         "d.add_paragraph('Escalate a stuck claim to the duty manager before eight.')\n"
+        f"d.add_paragraph('Walk copy {tag}.')\n"
         "b = io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode())"
     )
     out = subprocess.run(
@@ -92,7 +94,26 @@ def word_file() -> bytes:
     return base64.b64decode(out.stdout.strip())
 
 
+def add_word_file() -> int:
+    """Pushes one new Word file into the walk source that exists, for a walk with the converter stopped."""
+    urls = api_as.addresses("local")
+    builder = sign_in(urls["platform"], BUILDER)
+    kb = urls["kb"]
+    h = {"Authorization": f"Bearer {builder['token']}", "X-Team-Id": TEAM}
+    with httpx.Client(timeout=120, headers=h) as http:
+        walk = [s for s in http.get(f"{kb}/v1/sources").json()["data"]["data"] if s["name"] == SOURCE_NAME]
+        source = walk[-1]
+        name = f"not-drawn-{int(time.time())}.docx"
+        body = {"name": name, "content": base64.b64encode(word_file(str(time.time()))).decode(), "mime": DOCX}
+        made = http.post(f"{kb}/v1/sources/{source['id']}/items", json=body)
+        made.raise_for_status()
+        print(f"{name}: item {made.json()['data']['item']['id']}")
+    return 0
+
+
 def main() -> int:
+    if "--add-word-file" in sys.argv:
+        return add_word_file()
     urls = api_as.addresses("local")
     admin = sign_in(urls["platform"], ADMIN)
 

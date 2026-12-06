@@ -14,7 +14,10 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.ai import AiClient
+from ops_kb.cards import shown_claims
 from ops_kb.files import KnowledgeFiles
+from ops_service_kit.http import JsonValue
+from ops_service_kit.narrow import json_object
 
 from .conftest import kb_client
 from .readings_fake import LocalReadings
@@ -110,3 +113,21 @@ async def test_an_unchanged_resync_makes_no_card_call(client: httpx.AsyncClient,
     data(await client.post(f"/v1/sources/{src['id']}/sync"))
     assert cards == 1 and ai.asked.count("card") == 1, ai.asked
     assert data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))["status"] == "done"
+
+
+def test_a_claim_is_shown_at_the_page_that_holds_its_quote_and_dropped_when_no_shown_paragraph_does() -> None:
+    # One piece ran across the page break, so it carries page 1; the paragraph with the risk is on page 2.
+    def claim(text: str, quote: str) -> JsonValue:
+        return {"text": text, "pieceId": "chk_1", "page": 1, "quote": quote}
+
+    claims = [
+        claim("Refunds move in March.", "Refunds move to the event queue in March"),
+        claim("The tool lags.", "Open risks: the tool lags a day"),
+        claim("Dropped from the view.", "Header: confidential draft"),
+    ]
+    shown: list[tuple[int | None, str]] = [
+        (1, "Decision: refunds move to the event queue in March."),
+        (2, "Open risks:  the tool lags a day behind."),
+    ]
+    kept = [json_object(c) for c in shown_claims(claims, shown)]
+    assert [(c["text"], c["page"]) for c in kept] == [("Refunds move in March.", 1), ("The tool lags.", 2)]

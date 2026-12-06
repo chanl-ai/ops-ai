@@ -13,6 +13,8 @@ from pydantic import BaseModel, ValidationError
 from ops_ingest import ModelBudgetSpent, ModelReplyUnusable, ModelUnavailable
 from ops_kb.ai import AiClient
 from ops_kb.store.knowledge import PieceWrite
+from ops_service_kit.http import JsonList
+from ops_service_kit.narrow import json_object
 
 # The part of the document the model reads: its first pieces, which carry the title block, the opening and the headings.
 CARD_PIECES = 12
@@ -106,3 +108,21 @@ def write_card(client: AiClient, title: str, pieces: list[PieceWrite], *, alias:
         summary=read.summary.strip()[:1200],
         claims=claims[:MAX_CLAIMS],
     )
+
+
+def shown_claims(claims: JsonList, shown: list[tuple[int | None, str]]) -> JsonList:
+    """The claims whose quoted words are in text the document view shows, each at the page that shows them. A card is
+    written from the pieces, which can run across a page break or hold text the view drops (headers, repeats), so a
+    claim whose quote no shown paragraph holds would open nothing: it is dropped. A claim kept from before quotes were
+    stored has nothing to check and stays as it was."""
+    kept: JsonList = []
+    for raw in claims:
+        claim = json_object(raw)
+        quote = _squash(str(claim.get("quote") or ""))
+        if not quote:
+            kept.append(claim)
+            continue
+        found = next((page for page, text in shown if quote in _squash(text)), "none")
+        if found != "none":
+            kept.append({**claim, "page": found})
+    return kept

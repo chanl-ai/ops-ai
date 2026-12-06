@@ -52,7 +52,7 @@ from ops_store.schedule import last_slot, next_run
 
 from .agents import AgentDirectory, Usage
 from .ai import AiClients, ai_run, spent_on
-from .cards import write_card
+from .cards import shown_claims, write_card
 from .embedding import Embedder, EmbedFailed, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
@@ -3402,6 +3402,7 @@ class KnowledgeService:
             i = found[0]
             s = await self._source_row(who, i.source_id)
             card = await self.store.card(who.tenant_id, item_id)
+        shown = await self._shown_text(who, i, s) if card is not None else None
         empty: Json = {
             "itemId": item_id,
             "status": "none",
@@ -3428,8 +3429,32 @@ class KnowledgeService:
             "author": card["author"],
             "date": card["doc_date"],
             "summary": card["summary"],
-            "claims": card["claims"],
+            "claims": json_list(card["claims"]) if shown is None else shown_claims(json_list(card["claims"]), shown),
         }
+
+    async def _shown_text(self, who: Who, i: ItemRow, s: SourceRow) -> list[tuple[int | None, str]] | None:
+        """Every paragraph the document view shows for the item, with its page, from documents-service's reading; None
+        when there is no reading to check against."""
+        if not i.file_id or self.readings is None:
+            return None
+        settings = self.settings_of(s)
+        try:
+            answer = await self.readings.reading(
+                who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
+            )
+        except (DocumentsRefused, ServiceUnreachable):
+            return None
+        if answer.get("status") != "done":
+            return None
+        count = len(json_list(answer.get("pages")))
+        shown: list[tuple[int | None, str]] = []
+        for number in range(1, max(count, 1) + 1):
+            view = item_text(i.id, i.file_id, i.mime or None, answer, settings.cleaning, page=number)
+            for section in json_list(view.get("sections")):
+                for block in json_list(json_object(section).get("blocks")):
+                    b = json_object(block)
+                    shown.append((narrow.field(b, "page", int, 0) or None, str(b.get("text") or "")))
+        return shown
 
     async def item_chunks(self, who: Who, item_id: str, params: ListParams) -> ListPage:
         """A page of the item's pieces, searched by text in SQL, each with what search matches it as: the pieces tab of
