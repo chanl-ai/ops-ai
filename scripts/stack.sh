@@ -600,7 +600,9 @@ docker_disk() {
 
 # The background processes each service reports at /health/background: one row per process, its state and how
 # long since its last pass. Late or stopped fails the command, so a stuck worker or relay shows here as on Govern >
-# Background; not reported (an event-run process that has had nothing to do yet) does not.
+# Background; not reported (an event-run process that has had nothing to do yet) does not. OPS_HEALTH_BACKGROUND=warn
+# prints the same rows and leaves them out of the verdict, which then rests on the services, the worker and the fakes:
+# a cloud box that slept answers on every port while its loops are hours late, until each runs its next pass.
 background_rows() {
   local svc body bad=0
   printf '  %-8s %-18s %-14s %s\n' PROCESS KEY STATE "LAST RUN"
@@ -652,7 +654,7 @@ health() {
       fi
     fi
   elif [[ -z "$only" ]]; then row worker - - DOWN -; failed=1; fi
-  [[ -z "$only" ]] && { background_rows || failed=1; }
+  [[ -z "$only" ]] && { background_rows || [[ "${OPS_HEALTH_BACKGROUND:-}" == warn ]] || failed=1; }
   if [[ -z "$only" ]]; then
     for svc in "${FAKES[@]}"; do
       if [[ -n "$(url_of "$svc")" ]]; then
