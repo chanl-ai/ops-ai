@@ -18,7 +18,17 @@ product code. In a review you did not write the design, and you change only the 
    the rule ids the build must meet (`LY1` and `LY2` for a new route, `DA1`, `DA5` and `DA7` for a new list or table,
    `TN1` to `TN3` for a new tenant table, `AC1` and `AC3` for a new permission, `EV1` to `EV3` for a new event, `UI1`
    and `UI4` for a new screen), and says which of those rules has no check yet so the plan includes the check.
-4. In a review, the code on the trunk (`git show origin/main:<path>`), since a checkout may be behind; run the review
+5. The service pages for every service the change touches (owner, contracts, invariants, traps; builders consult them
+   mid-build): [agents](../../docs/architecture/services/agents-service.md),
+   [tools](../../docs/architecture/services/tools-service.md),
+   [platform](../../docs/architecture/services/platform-service.md),
+   [models](../../docs/architecture/services/models-service.md),
+   [kb](../../docs/architecture/services/kb-service.md),
+   [files](../../docs/architecture/services/files-service.md),
+   [documents](../../docs/architecture/services/documents-service.md),
+   [runner](../../docs/architecture/services/runner-service.md). A design states which invariants on those pages the
+   change must keep, so a plan-to-code gap is checkable; a change that alters one updates its page in the same change.
+6. In a review, the code on the trunk (`git show origin/main:<path>`), since a checkout may be behind; run the review
    context script first when a branch exists.
 
 ## Practice (C4 model; ADRs after Nygard; Mermaid sequence diagrams; CONTRIBUTING "Every spec has this shape")

@@ -232,16 +232,49 @@ cmd_of() {
 known() { [[ " ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]} " == *" ${1:-} "* ]] || { echo "unknown service '${1:-}'; one of: ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]}" >&2; exit 2; }; }
 pidfile() { echo "$RUN_DIR/$1.pid"; }
 # Running, and the process this script started: a pid file outlives its process when that dies without `stop` (a
-# crash, a killed session), and the system reuses the pid. A process that started after the file was written is
-# someone else's, so it is never taken for the service and never signalled (stop kills the pid's whole group).
+# crash, a killed session), and the system reuses the pid. The pid counts only while it runs the service's command
+# from the checkout that started it (its .rev stamp; every checkout shares one run folder, so that may be another
+# tree's), so someone else's process is never taken for the service and never signalled (stop kills the pid's whole
+# group). No clock is read: a suspended cloud box leaves the time it slept out of a process's elapsed time.
 alive() {
-  local file pid age
+  local file pid cmd cwd root needle needles
   file=$(pidfile "$1")
   [[ -f "$file" ]] || return 1
+  needles=$(cmd_needle "$1")
+  [[ -n "$needles" ]] || { echo "stack.sh: no command known for '$1' (cmd_needle); add it" >&2; exit 2; }
   pid=$(cat "$file")
   kill -0 "$pid" 2>/dev/null || return 1
-  age=$(age_of "$pid") || return 1
-  (($(date +%s) - age <= $(mtime_of "$file") + 5))
+  cmd=$(ps -p "$pid" -o command= 2>/dev/null) || return 1
+  cwd=$(real_dir "$(pid_cwd "$pid")") || return 1
+  root=$PWD
+  read -r root _ <"$(stampfile "$1")" 2>/dev/null || true
+  root=$(real_dir "$root") || return 1
+  [[ "$cwd" == "$root" || "$cwd" == "$root"/* ]] || return 1
+  # The name ends at a space or the line's end: agents' `-m ops_agents.api` is a prefix of the worker's module.
+  while read -r needle; do [[ "$cmd " == *"$needle "* ]] && return 0; done <<<"$needles"
+  return 1
+}
+# What names a service in its pid's command line: its Python module, else the words its start command gives it.
+cmd_needle() {
+  local mod
+  mod=$(module_of "$1")
+  if [[ -n "$mod" ]]; then echo "$mod"; return; fi
+  case "$1" in
+    fakeai) echo "-m fake_openai" ;;
+    apidocs) echo scripts/api_docs.py ;;
+    console) printf '%s\n' @ops-ai/console scripts/console-prod.sh ;;
+    embed) echo @ops-ai/embed ;;
+  esac
+}
+# A folder with every symlink resolved, so a checkout reached through a link is the same checkout.
+real_dir() { [[ -n "$1" ]] && (cd "$1" 2>/dev/null && pwd -P); }
+# A pid's working folder: Linux /proc, else lsof (macOS). `uv run --directory` runs from a folder under the checkout.
+pid_cwd() {
+  local out
+  if [[ -e "/proc/$1/cwd" ]]; then readlink "/proc/$1/cwd"; return; fi
+  out=$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null) || return 1
+  out=${out#*$'\n'n}
+  echo "${out%%$'\n'*}"
 }
 mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 # The auth mode a running service was started with. A file missing from before modes were recorded means dev.
@@ -403,15 +436,6 @@ stop() {
 }
 
 # Seconds since a process started, from ps's etime ([[dd-]hh:]mm:ss), which macOS and Linux both print.
-age_of() {
-  local et days=0 h=0 m s
-  et=$(ps -o etime= -p "$1" 2>/dev/null | tr -d ' ') || return 1
-  [[ -n "$et" ]] || return 1
-  if [[ "$et" == *-* ]]; then days=${et%%-*}; et=${et#*-}; fi
-  IFS=: read -r -a parts <<<"$et"
-  if ((${#parts[@]} == 3)); then h=${parts[0]}; m=${parts[1]}; s=${parts[2]}; else m=${parts[0]}; s=${parts[1]}; fi
-  echo $((10#$days * 86400 + 10#$h * 3600 + 10#$m * 60 + 10#$s))
-}
 
 # What a service's process has loaded and does not reload: a Python service's own folder (code and migrations),
 # packages/ and the lock; for the Next apps only their package.json and config and the lock (next dev reloads sources).
@@ -428,7 +452,7 @@ stamp() { printf '%s %s\n' "$PWD" "$(git rev-parse HEAD 2>/dev/null || echo none
 # branch switch either way, a pull), or before the last migration landed, so its code met the tables before they
 # changed (forced RLS on the run tables broke chat this way). Start times alone miss a switch to an older branch.
 stale_why() {
-  local root rev age
+  local root rev
   alive "$1" || return 0
   read -r root rev <"$(stampfile "$1")" 2>/dev/null || { echo "started with no record of its checkout"; return 0; }
   if [[ "$root" != "$PWD" ]]; then echo "runs from $root"; return 0; fi
@@ -439,8 +463,8 @@ stale_why() {
   fi
   case "$1" in fakeai | fakebank | console | embed | apidocs) return 0 ;; esac # these hold no tables
   [[ -f "$RUN_DIR/migrated-at" ]] || return 0
-  age=$(age_of "$(cat "$(pidfile "$1")")") || return 0
-  if (($(date +%s) - age < $(mtime_of "$RUN_DIR/migrated-at"))); then
+  # Compared by the two files' times, both written by this script, not by the process's elapsed time.
+  if (($(mtime_of "$(stampfile "$1")") < $(mtime_of "$RUN_DIR/migrated-at"))); then
     echo "older than the last migration (make migrate, $(date -r "$(mtime_of "$RUN_DIR/migrated-at")" +%H:%M 2>/dev/null || date -d "@$(mtime_of "$RUN_DIR/migrated-at")" +%H:%M))"
   fi
 }
@@ -576,7 +600,9 @@ docker_disk() {
 
 # The background processes each service reports at /health/background: one row per process, its state and how
 # long since its last pass. Late or stopped fails the command, so a stuck worker or relay shows here as on Govern >
-# Background; not reported (an event-run process that has had nothing to do yet) does not.
+# Background; not reported (an event-run process that has had nothing to do yet) does not. OPS_HEALTH_BACKGROUND=warn
+# prints the same rows and leaves them out of the verdict, which then rests on the services, the worker and the fakes:
+# a cloud box that slept answers on every port while its loops are hours late, until each runs its next pass.
 background_rows() {
   local svc body bad=0
   printf '  %-8s %-18s %-14s %s\n' PROCESS KEY STATE "LAST RUN"
@@ -628,7 +654,7 @@ health() {
       fi
     fi
   elif [[ -z "$only" ]]; then row worker - - DOWN -; failed=1; fi
-  [[ -z "$only" ]] && { background_rows || failed=1; }
+  [[ -z "$only" ]] && { background_rows || [[ "${OPS_HEALTH_BACKGROUND:-}" == warn ]] || failed=1; }
   if [[ -z "$only" ]]; then
     for svc in "${FAKES[@]}"; do
       if [[ -n "$(url_of "$svc")" ]]; then
@@ -697,7 +723,8 @@ off_head() {
     [[ -n "${1:-}" && "$1" != "$svc" ]] && continue
     alive "$svc" || continue
     if ! read -r root rev <"$(stampfile "$svc")" 2>/dev/null; then echo "$svc started with no record of its commit"; continue; fi
-    if [[ "$root" != "$PWD" ]]; then echo "$svc runs from $root"; continue; fi
+    # OPS_STACK_TREE: a box runs use cases in ~/uc against the stack started from ~/ops-ai; sprite-lane.sh names that one tree.
+    if [[ "$root" != "$PWD" && "$root" != "${OPS_STACK_TREE:-}" ]]; then echo "$svc runs from $root"; continue; fi
     [[ "$rev" == "$head" ]] || echo "$svc runs ${rev:0:8}, HEAD is ${head:0:8}"
   done
 }
@@ -713,12 +740,17 @@ rev_warnings() {
 
 # Before a use case or walk runs against the stack `make up` started: one line a hand-back can quote, FRESH=1 with the
 # commit served, or FRESH=0 per service off HEAD. Warns by default, since most use cases start their own stack;
-# OPS_REQUIRE_FRESH=1 refuses. Quiet when nothing of the stack runs.
+# OPS_REQUIRE_FRESH=1 refuses; a stack started from another tree is refused always. Quiet when nothing of the stack runs.
 head_fresh() {
   local lines line any=0 svc
   lines=$(off_head)
   if [[ -n "$lines" ]]; then
     while read -r line; do echo "FRESH=0 $line; make up restarts it"; done <<<"$lines"
+    # A stack another tree started answers in this tree's name: the run would prove that tree's code. Always refused.
+    if grep -q " runs from " <<<"$lines"; then
+      echo "refused: the stack answering was started from another tree, not this one ($PWD). Start this tree's own: make up OPS_INFRA=shared OPS_PORT_OFFSET=<N> (an offset no other stack uses), then run the use cases with the same OPS_PORT_OFFSET" >&2
+      return 1
+    fi
     if [[ "${OPS_REQUIRE_FRESH:-0}" == 1 ]]; then
       echo "refused: the running stack is not this checkout at HEAD (OPS_REQUIRE_FRESH=1)" >&2
       return 1

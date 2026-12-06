@@ -38,7 +38,7 @@ The answer is 404, never 403, so a caller cannot learn that a file id exists out
 | Layer | Script | State |
 |---|---|---|
 | api | `files-service/scripts/test-uc-094-api.py` | passing |
-| ui | `files-service/scripts/test-uc-094-ui.mjs` | passing: the file's page as Priya and as Sam, and Security's Files list |
+| ui | none | removed 2026-12-04: repeats uc-526's not-found check for a file; add the file as a record in uc-526 |
 
 ## Non-vacuous check
 

@@ -34,4 +34,4 @@ the step failed (the red run is in the card's evidence as `uc-505-red.txt`).
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-505-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `stuck-loading` check (`scripts/agents/ui_walk.mjs`); not carried over: the remembered-team and missing-case steps |
