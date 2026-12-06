@@ -60,8 +60,8 @@ base_hash() {
     git -C "$repo" show origin/develop:scripts/box-setup.sh | setup_lines; } | shasum | cut -c1-12
 }
 # One `sprite exec` of <command> on <sprite>, with the script for bash -s on stdin. A network drop of a few seconds
-# fails the call before the command starts ("failed to connect" / "failed to start sprite command"); only then is it
-# tried again (retry_wait, BOX_RUN_TRIES). Any other failure returns at once: a command that started is never rerun.
+# fails the call before the command starts (the CLI's own line "Error: failed to start sprite command: failed to
+# connect ...", never the command's output); only then is it tried again (retry_wait, BOX_RUN_TRIES). Any other failure returns at once: a command that started is never rerun.
 # Stdin is kept in a file so a retry sends the same script.
 sprite_exec() { # <sprite> <command...>
   local sprite=$1 in err rc tries=0
@@ -72,9 +72,9 @@ sprite_exec() { # <sprite> <command...>
     rc=0
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- "$@" <"$in" 2>"$err" || rc=$?
     cat "$err" >&2
-    [ "$rc" -ne 0 ] && grep -qE 'failed to connect|failed to start sprite command' "$err" || break
+    [ "$rc" -ne 0 ] && grep -qE '^Error: failed to (start sprite command|connect)' "$err" || break
     tries=$((tries + 1))
-    retry_wait "$tries" || break
+    retry_wait "$tries" || { echo "sprite-lane: gave up on $sprite after $((tries - 1)) tries" >&2; break; }
     echo "sprite-lane: could not reach $sprite, retrying (try $tries)" >&2
   done
   rm -f "$in" "$err"
