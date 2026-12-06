@@ -136,6 +136,18 @@ await withUiStack(
         await scanBlocks.first().waitFor({ timeout: 180_000 });
         const readBy = ((await page.getByTestId('document-read-by').textContent().catch(() => '')) ?? '').trim();
         check(`13 as ${role}, a scanned page is read from its picture and marked as read by a model`, (await scanBlocks.count()) > 0 && /model/i.test(readBy), { readBy, blocks: await scanBlocks.count() });
+        // 14 choosing a paragraph lights its lines on the page, and choosing the lines selects the paragraph,
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const first = scanBlocks.first();
+        const blockKey = await first.getAttribute('data-block');
+        await first.click();
+        const lines = page.locator(`[data-box-key="${blockKey}"][data-selected="true"]`);
+        await lines.first().waitFor({ timeout: 30_000 }).catch(() => {});
+        const litLines = await lines.count();
+        await page.getByTestId('document-text').locator('[data-block]').nth(1).click().catch(() => {});
+        await page.locator(`[data-box-key="${blockKey}"]`).first().click({ force: true }).catch(() => {});
+        const back = (await first.getAttribute('aria-pressed')) === 'true';
+        check(`14 as ${role}, choosing a paragraph lights its lines, and choosing the lines selects the paragraph`, litLines > 0 && back, { blockKey, litLines, back });
         // 12 the document card says what it is, or why the document has none,
         const cardShown = await page.getByTestId('document-card').or(page.getByTestId('document-card-none')).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
         check(`12 as ${role}, the document page shows its card or says why it has none`, cardShown, {});
