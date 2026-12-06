@@ -23,3 +23,13 @@ test('a refusal reads as one plain sentence and never carries the error text', (
   assert.ok(!said.includes('Traceback'));
   assert.equal(documentCore.refusal(404, 'x'), said);
 });
+
+// A Word file or deck the converter has not drawn says so and says where the text is; it never asks for a download as
+// if the file could not be shown at all.
+test('a file that is not drawn says why, by kind', () => {
+  const word = documentCore.undrawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  assert.match(word, /Word file/);
+  assert.match(word, /not drawn as pages on this system/);
+  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), /Sheets show as text/);
+  assert.match(documentCore.undrawn('text/markdown'), /plain text/);
+});

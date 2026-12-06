@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 
 import { DocumentViewer, type ViewerBox } from '@/components/shared/document-viewer';
 import { useFilePreviewUrl } from '@/hooks/extraction-queries';
+import { documentCore } from '@/components/knowledge/document-core';
 import type { FileDetail } from '@/lib/types/files';
 
 const viewable = (mime: string) => mime === 'application/pdf' || mime.startsWith('image/');
@@ -16,7 +17,7 @@ export function FileViewer({ file, boxes, selected, onSelect, page }: { file: Fi
   const preview = useFilePreviewUrl(file.id, clean && viewable(file.mime));
   const frame = 'h-[min(78vh,960px)] w-full rounded-lg border bg-muted/30';
   if (!clean) return <p className={`${frame} flex items-center justify-center p-6 text-sm text-muted-foreground`}>{file.scan.status === 'pending' ? 'Shown once the scan finishes.' : 'Not shown: the scan did not clear it.'}</p>;
-  if (!viewable(file.mime)) return <p className="rounded-lg border p-6 text-sm text-muted-foreground">Preview shows PDFs and images. Download the file to open it.</p>;
+  if (!viewable(file.mime)) return <p className="rounded-lg border p-6 text-sm text-muted-foreground" data-testid="file-undrawn">{documentCore.undrawn(file.mime)}</p>;
   if (preview.error) return <p className={`${frame} flex items-center justify-center p-6 text-sm text-destructive-text`}>{preview.error}</p>;
   if (!preview.url)
     return (

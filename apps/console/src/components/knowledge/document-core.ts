@@ -47,3 +47,16 @@ export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
 /** What a refused document says: one sentence, whatever the server answered. */
 documentCore.refusal = (status: number, _detail: string): string =>
   status === 403 || status === 404 ? 'You do not have access to this document. Ask a member of the team that owns it, or switch to that team.' : 'This document could not be opened. Try again in a moment.';
+
+const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** What the original's pane says when a file has no drawn pages: the reason, and where the text is. Word files and
+ * decks are drawn as pages by the converter; a system without one, or a file it could not draw, reads them as text. */
+documentCore.undrawn = (mime: string): string => {
+  if (mime === WORD) return 'This Word file is not drawn as pages on this system, so its text is shown instead. Download the file to see the layout.';
+  if (mime === DECK) return 'This deck is not drawn as pages on this system, so its slide text is shown instead. Download the file to see the slides.';
+  if (mime === SHEET) return 'Sheets show as text: each row is read as one line. Download the file to open the sheet.';
+  return 'This kind of file is read as plain text, so there are no pages to draw. Download the file to open it.';
+};
