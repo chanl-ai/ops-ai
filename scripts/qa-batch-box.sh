@@ -1,29 +1,76 @@
 #!/usr/bin/env bash
-# The box's half of `make qa-batch` (scripts/qa_batch.py). scripts/sprite-lane.sh pipes this file into the box:
+# The box's half of `make qa-batch` (scripts/qa_batch.py) and of every detached run (`make box-usecases`).
+# scripts/sprite-lane.sh pipes this file into the box:
 #   qa-batch-box.sh busy                          prints `busy: <why>` or `free`
 #   qa-batch-box.sh up <tag> <pr>:<sha> ...       fetches develop and each pull request's head, makes the local branches
 #                                                 qa-batch/<tag>/develop, /pr-<n> and /evidence (develop with every head
 #                                                 merged on it, one by one), and prints one line per fact:
 #                                                 base <sha> | head <n> <sha> | moved <n> <sha> | merged <n> | conflict <n> | evidence <sha>
 #   qa-batch-box.sh down <tag>                    deletes those branches and the temporary worktree
+#   qa-batch-box.sh run <id> <limit> <script>     starts the script detached in ~/box/runs/<id> (log, status, started,
+#                                                 limit, pid); exit 3 while another run is running
+#   qa-batch-box.sh poll <id> <offset> [max]      a header line (state=running|exit|lost|missing code= size= from= chunk=
+#                                                 elapsed= limit=), then the next `chunk` bytes of the log
+#   qa-batch-box.sh stop <id>                     ends the run as failed (status `exit 124`), prints its last 40 log lines
+#   qa-batch-box.sh running                       prints the id of the run that is running, nothing when none is
 # Every branch stays in the box's clone. Nothing here pushes, and the branch names are never given to git as a remote
 # ref: a push would start CI on the evidence and could open a pull request.
 # A head that moved since the batch listed it (the fetched sha does not start with the sha given) is not merged: a PR's
 # verdict must be for the head the comment names.
+# A run outlives the exec that starts it: one exec held open for hours ended with "connection closed" and the run half
+# done. Its status is `running`, then `exit <n>` written after the last byte of its log; a `running` status whose
+# process is gone counts as ended (`lost`), so a restart cannot block the runs after it.
 set -euo pipefail
 
 REPO=${QA_REPO:-$HOME/ops-ai}
 WT=${QA_WT:-$HOME/qa-batch-wt}
 LOCK=${QA_LOCK:-$HOME/qa-batch.lock}
-cd "$REPO"
+RUNS=${QA_RUNS:-$HOME/box/runs}
 git_m() { git -c user.name=qa-batch -c user.email=qa-batch@localhost "$@"; }
 
-cmd=${1:?usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag>}
+alive() { # <run folder>: its process is there
+  local pid
+  pid=$(cat "$1/pid" 2>/dev/null) || return 1
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+live_run() { # the id of the run that is running (status `running` and a process), or false
+  local d
+  for d in "$RUNS"/*/; do
+    [ -f "${d}status" ] && [ "$(cat "${d}status")" = running ] && alive "$d" || continue
+    basename "$d"
+    return 0
+  done
+  return 1
+}
+descendants() {
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do
+    echo "$c"
+    descendants "$c"
+  done
+}
+# The run's process and all it started. The parent goes first, so it cannot write a final status over ours; what is
+# still there BOX_STOP_GRACE seconds after the TERM is killed.
+kill_tree() {
+  local all p
+  all="$1 $(descendants "$1")"
+  kill "$1" 2>/dev/null || true
+  for p in $all; do kill "$p" 2>/dev/null || true; done
+  sleep "${BOX_STOP_GRACE:-3}"
+  for p in $all; do kill -KILL "$p" 2>/dev/null || true; done
+}
+check_id() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "an id is letters, digits, dots, hyphens and underscores" >&2; exit 2; }
+}
+
+cmd=${1:?usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running}
 shift
+case "$cmd" in up | down) cd "$REPO" ;; esac
 
 case "$cmd" in
   busy)
     if [ -e "$LOCK" ]; then echo "busy: qa batch $(cat "$LOCK") holds the box"; exit 0; fi
+    if id=$(live_run); then echo "busy: run $id is running"; exit 0; fi
     if pgrep -f 'usecase\.mjs|ci_usecases\.py|usecase_batch\.py' >/dev/null 2>&1; then echo "busy: use cases are running"; exit 0; fi
     echo free
     ;;
@@ -70,8 +117,70 @@ case "$cmd" in
     done
     rm -f "$LOCK"
     ;;
+  run)
+    id=${1:?run id} limit=${2:?limit in seconds} script=${3:?script}
+    check_id "$id"
+    [[ "$limit" =~ ^[0-9]+$ ]] || { echo "the limit is a number of seconds" >&2; exit 2; }
+    if other=$(live_run); then
+      echo "refused: run $other is running on this box; follow it with --attach $other" >&2
+      exit 3
+    fi
+    d=$RUNS/$id
+    [ ! -e "$d" ] || { echo "refused: run $id already exists on this box" >&2; exit 3; }
+    mkdir -p "$d"
+    printf '%s\n' "$script" >"$d/script"
+    echo "$limit" >"$d/limit"
+    date +%s >"$d/started"
+    : >"$d/log"
+    echo running >"$d/status"
+    # Its own session where there is setsid (nohup alone elsewhere) and no descriptor shared with this exec: the exec
+    # returns at once, and the run goes on after it, which is the point.
+    starter=(nohup)
+    if command -v setsid >/dev/null 2>&1; then starter=(setsid nohup); fi
+    "${starter[@]}" bash -c '
+      d=$1
+      bash -c "$2" >>"$d/log" 2>&1 </dev/null
+      rc=$?
+      printf "exit %s\n" "$rc" >"$d/status.tmp" && mv -f "$d/status.tmp" "$d/status"
+    ' run "$d" "$script" >/dev/null 2>&1 </dev/null &
+    echo $! >"$d/pid"
+    echo "run $id started"
+    ;;
+  poll)
+    id=${1:?run id} offset=${2:?offset} max=${3:-200000}
+    check_id "$id"
+    d=$RUNS/$id
+    if [ ! -f "$d/status" ]; then echo "state=missing code=- size=0 from=$offset chunk=0 elapsed=0 limit=0"; exit 0; fi
+    # The status is read first: an `exit` is written after the last byte of the log, so the size read next is final.
+    read -r state code <"$d/status" || true
+    if [ "$state" = running ]; then
+      alive "$d" || state=lost
+      code=-
+    fi
+    size=$(wc -c <"$d/log" | tr -d ' ')
+    n=$((size - offset))
+    if [ "$n" -lt 0 ]; then n=0; fi
+    if [ "$n" -gt "$max" ]; then n=$max; fi
+    echo "state=$state code=${code:--} size=$size from=$offset chunk=$n elapsed=$(($(date +%s) - $(cat "$d/started"))) limit=$(cat "$d/limit")"
+    if [ "$n" -gt 0 ]; then tail -c +$((offset + 1)) "$d/log" | head -c "$n" || true; fi
+    ;;
+  stop)
+    id=${1:?run id}
+    check_id "$id"
+    d=$RUNS/$id
+    [ -f "$d/status" ] || { echo "no run $id on this box" >&2; exit 2; }
+    if [ "$(cat "$d/status")" = running ]; then
+      if pid=$(cat "$d/pid" 2>/dev/null) && [ -n "$pid" ]; then kill_tree "$pid"; fi
+      printf 'exit 124\n' >"$d/status.tmp" && mv -f "$d/status.tmp" "$d/status"
+    fi
+    echo "run $id ended; the last lines of its log:"
+    tail -n 40 "$d/log"
+    ;;
+  running)
+    live_run || true
+    ;;
   *)
-    echo "usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag>" >&2
+    echo "usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running" >&2
     exit 2
     ;;
 esac

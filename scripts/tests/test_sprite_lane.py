@@ -8,8 +8,16 @@ import tarfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "sprite-lane.sh"
+
+
+@pytest.fixture(autouse=True)
+def _polls_retry_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stubs below answer no poll of a run, so it is followed through retries; they do not wait between them."""
+    monkeypatch.setenv("BOX_RUN_BACKOFF", "0")
 
 
 def fake_sprite(bin_dir: Path, log: Path) -> None:
@@ -267,7 +275,9 @@ def test_the_base_checkpoint_holds_no_lock_and_a_restore_puts_the_holders_back(t
 
 
 def test_a_long_run_renews_its_lock(tmp_path: Path) -> None:
-    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", SLOW="3", BOX_LOCK_RENEW="1")
+    # No poll is answered here, so the run is followed through retries that last long enough for a renewal (1 s apart).
+    args = ("usecases", "ops-ai-box-1", "develop")
+    _, _, log = box_run(tmp_path, *args, BOX_LOCK_RENEW="1", BOX_RUN_TRIES="2", BOX_RUN_BACKOFF="1")
     assert log.count("VERB=renew") >= 1, log
 
 
