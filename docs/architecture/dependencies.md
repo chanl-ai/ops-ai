@@ -11,7 +11,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | Package | Version | Licence | Native | Network | Why flagged |
 |---|---|---|---|---|---|
 | asyncpg | 0.32.0 | Apache-2.0 | yes | Only when called: connects to the configured PostgreSQL | native code |
-| black | 26.5.1 | MIT | yes | No | native code |
+| black | 26.10.1 | MIT | yes | No | native code |
 | certifi | 2026.10.19 | MPL-2.0 | no | No | weak copyleft (file-level) |
 | cffi | 2.1.1 | MIT-0 | yes | No | native code |
 | charset-normalizer | 3.5.1 | MIT | yes | No | native code |
@@ -69,7 +69,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | azure-identity | 1.25.3 | MIT | direct | no | No | Required by the workspace |
 | azure-storage-blob | 12.30.3 | MIT License | direct | no | Only when called: the configured Azure storage account | Object storage for uploaded files (Azure Blob) |
 | beautifulsoup4 | 4.15.0 | MIT License | direct | no | No | Reads HTML for knowledge ingest |
-| black | 26.5.1 | MIT | transitive (dev) | yes | No | Required by datamodel-code-generator |
+| black | 26.10.1 | MIT | transitive (dev) | yes | No | Required by datamodel-code-generator |
 | blinker | 1.9.0 | MIT License | transitive (dev) | no | No | Required by flask |
 | boto3 | 1.43.103 | Apache-2.0 | direct | no | Only when called: the configured S3-compatible object store | Object storage for uploaded files (S3) |
 | boto3-stubs | 1.43.103 | MIT | direct (dev) | no | No | Required by the workspace |
@@ -85,7 +85,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | cssselect | 1.5.0 | BSD-3-Clause | transitive (dev) | no | No | Required by types-lxml |
 | datamodel-code-generator | 0.83.0 | MIT | direct (dev) | no | No | Required by the workspace |
 | distro | 1.9.0 | Apache License, Version 2.0 | transitive | no | No | Required by langsmith |
-| dnspython | 2.8.0 | ISC | direct | no | No | Required by the workspace |
+| dnspython | 2.9.2 | ISC | direct | no | No | Required by the workspace |
 | docker | 7.2.0 | Apache-2.0 | transitive (dev) | no | No | Required by moto |
 | docstring-parser | 0.18.0 | MIT | transitive | no | No | Required by strands-agents |
 | et-xmlfile | 2.0.0 | MIT | transitive | no | No | Required by openpyxl |
@@ -114,7 +114,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | jinja2 | 3.1.6 | BSD License | direct | no | No | Renders tool-call URL and body templates in tools-service (sandboxed environment) |
 | jiter | 0.17.0 | MIT | transitive | yes | No | Fast JSON parser the OpenAI SDK uses |
 | jmespath | 1.1.0 | MIT | transitive | no | No | Required by boto3, botocore |
-| joserfc | 1.7.5 | BSD-3-Clause | transitive (dev) | no | No | Required by moto |
+| joserfc | 1.7.6 | BSD-3-Clause | transitive (dev) | no | No | Required by moto |
 | jsonpatch | 1.33 | Modified BSD License | transitive | no | No | JSON patch support langchain-core imports |
 | jsonpath-ng | 1.8.0 | Apache 2.0 | transitive (dev) | no | No | Required by moto |
 | jsonpointer | 3.1.1 | Modified BSD License | transitive | no | No | Required by jsonpatch |
@@ -123,11 +123,11 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | jsonschema-specifications | 2025.9.1 | MIT | transitive | no | No | Required by jsonschema, openapi-schema-validator |
 | langchain-core | 1.6.5 | MIT | transitive | no | No | Runnable config and callbacks LangGraph is built on |
 | langchain-protocol | 0.0.19 | MIT | transitive | no | No | Message protocol types langchain-core imports |
-| langgraph | 1.2.12 | MIT | direct | no | No | Graph runtime: nodes, edges, Send fan-out, interrupt and resume, checkpointed state |
+| langgraph | 1.2.14 | MIT | direct | no | No | Graph runtime: nodes, edges, Send fan-out, interrupt and resume, checkpointed state |
 | langgraph-checkpoint | 4.2.0 | MIT | direct | no | No | Checkpointer interface and serialiser LangGraph saves state through |
 | langgraph-checkpoint-conformance | 0.0.2 | MIT | direct (dev) | no | No | LangGraph's checkpointer conformance suite, run against ops-checkpointer in tests/checkpointer |
 | langgraph-prebuilt | 1.1.0 | MIT | transitive | no | No | Prebuilt nodes LangGraph imports; unused by the Runtime's graphs |
-| langgraph-sdk | 0.4.5 | MIT | transitive | no | Only when called; the Runtime never calls it | LangGraph Server client LangGraph imports; unused |
+| langgraph-sdk | 0.4.6 | MIT | transitive | no | Only when called; the Runtime never calls it | LangGraph Server client LangGraph imports; unused |
 | langsmith | 0.14.1 | MIT | transitive | no | Off by default: sends traces to LangSmith only when LANGSMITH_TRACING is true and an API key is set; neither is set in the development environment, and a deployment must not set them | Tracing client langchain-core imports; inert here |
 | lazy-object-proxy | 1.12.0 | BSD-2-Clause | transitive (dev) | yes | No | Required by openapi-spec-validator |
 | lxml | 6.1.3 | BSD-3-Clause | direct | yes | No | Required by python-docx, python-pptx, signxml |
@@ -151,11 +151,11 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | openapi-schema-validator | 0.9.0 | BSD-3-Clause | transitive (dev) | no | No | Required by openapi-spec-validator |
 | openapi-spec-validator | 0.9.0 | Apache-2.0 | direct (dev) | no | No | Required by moto |
 | openpyxl | 3.1.5 | MIT | direct | no | No | Reads spreadsheets for knowledge ingest |
-| opentelemetry-api | 1.45.0 | Apache-2.0 | transitive | no | No. API only; no SDK or exporter is installed | Tracing API Strands, MCP and FastAPI call |
-| opentelemetry-instrumentation | 0.66b0 | Apache-2.0 | transitive | no | No | Required by opentelemetry-instrumentation-threading |
-| opentelemetry-instrumentation-threading | 0.66b0 | Apache-2.0 | transitive | no | No | Required by strands-agents |
-| opentelemetry-sdk | 1.45.0 | Apache-2.0 | transitive | no | No | Required by strands-agents |
-| opentelemetry-semantic-conventions | 0.66b0 | Apache-2.0 | transitive | no | No | Required by opentelemetry-instrumentation, opentelemetry-sdk |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | transitive | no | No. API only; no SDK or exporter is installed | Tracing API Strands, MCP and FastAPI call |
+| opentelemetry-instrumentation | 0.66b2 | Apache-2.0 | transitive | no | No | Required by opentelemetry-instrumentation-threading |
+| opentelemetry-instrumentation-threading | 0.66b2 | Apache-2.0 | transitive | no | No | Required by strands-agents |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | transitive | no | No | Required by strands-agents |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | transitive | no | No | Required by opentelemetry-instrumentation, opentelemetry-sdk |
 | orjson | 3.12.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | transitive | yes | No | Fast JSON for langsmith and langgraph |
 | ormsgpack | 1.12.2 | Apache-2.0 OR MIT | transitive | yes | No | Serialises checkpoints |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | transitive | no | No | Required by black, langchain-core, langsmith, opentelemetry-instrumentation, pytesseract, pytest |
@@ -201,11 +201,11 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | rpds-py | 2026.6.3 | MIT | transitive | yes | No | Required by jsonschema, referencing |
 | ruff | 0.16.9 | MIT | direct (dev) | yes | No | Lint and format (dev) |
 | s3transfer | 0.19.2 | Apache License 2.0 | transitive | no | No | Required by boto3 |
-| setuptools | 84.0.0 | MIT | transitive (dev) | no | No | Required by moto |
+| setuptools | 84.2.0 | MIT | transitive (dev) | no | No | Required by moto |
 | signxml | 5.1.0 | Apache Software License | direct | no | No | Required by the workspace |
 | six | 1.17.0 | MIT | transitive | no | No | Required by python-dateutil, rfc3339-validator |
 | sniffio | 1.3.1 | MIT OR Apache-2.0 | transitive | no | No | Required by langsmith, openai |
-| soupsieve | 2.10 | MIT | transitive | no | No | Required by beautifulsoup4 |
+| soupsieve | 4.0 | MIT | transitive | no | No | Required by beautifulsoup4 |
 | sqlalchemy | 2.1.1 | MIT | direct | yes | Only when called: connects to the configured PostgreSQL | SQL toolkit (Core, no ORM) for the chat tables |
 | sse-starlette | 3.4.11 | BSD-3-Clause | direct | no | No | Server-sent events for the chat reply stream |
 | starlette | 1.7.0 | BSD-3-Clause | transitive | no | No | ASGI toolkit under FastAPI |
@@ -230,7 +230,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | watchdog | 6.0.0 | Apache-2.0 | transitive | no | No | Required by strands-agents |
 | watchfiles | 1.3.0 | MIT | transitive | yes | No | File watching for uvicorn reload (dev convenience) |
 | websockets | 16.1.1 | BSD-3-Clause | transitive | yes | No outbound calls | WebSocket support in uvicorn[standard]; unused by the Runtime |
-| werkzeug | 3.1.8 | BSD-3-Clause | transitive (dev) | no | No | Required by flask, flask-cors, moto |
+| werkzeug | 3.1.9 | BSD-3-Clause | transitive (dev) | no | No | Required by flask, flask-cors, moto |
 | wrapt | 2.4.1 | BSD-2-Clause | transitive | yes | No | Required by aws-xray-sdk, opentelemetry-instrumentation, opentelemetry-instrumentation-threading |
 | xlsxwriter | 3.2.9 | BSD-2-Clause | transitive | no | No | Required by python-pptx |
 | xmltodict | 1.0.4 | MIT | transitive (dev) | no | No | Required by moto |
@@ -287,10 +287,10 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | jsonschema-specifications | 2025.9.1 | MIT | no | No |
 | langchain-core | 1.6.5 | MIT | no | No |
 | langchain-protocol | 0.0.19 | MIT | no | No |
-| langgraph | 1.2.12 | MIT | no | No |
+| langgraph | 1.2.14 | MIT | no | No |
 | langgraph-checkpoint | 4.2.0 | MIT | no | No |
 | langgraph-prebuilt | 1.1.0 | MIT | no | No |
-| langgraph-sdk | 0.4.5 | MIT | no | Only when called; the Runtime never calls it |
+| langgraph-sdk | 0.4.6 | MIT | no | Only when called; the Runtime never calls it |
 | langsmith | 0.14.1 | MIT | no | Off by default: sends traces to LangSmith only when LANGSMITH_TRACING is true and an API key is set; neither is set in the development environment, and a deployment must not set them |
 | lxml | 6.1.3 | BSD-3-Clause | yes | No |
 | mako | 1.4.3 | MIT | no | No |
@@ -300,11 +300,11 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | obstore | 0.11.1 | MIT License | yes | No |
 | openai | 3.19.2 | Apache-2.0 | no | Only when called: HTTPS to models-service, or to api.openai.com for a provider model named directly |
 | openpyxl | 3.1.5 | MIT | no | No |
-| opentelemetry-api | 1.45.0 | Apache-2.0 | no | No. API only; no SDK or exporter is installed |
-| opentelemetry-instrumentation | 0.66b0 | Apache-2.0 | no | No |
-| opentelemetry-instrumentation-threading | 0.66b0 | Apache-2.0 | no | No |
-| opentelemetry-sdk | 1.45.0 | Apache-2.0 | no | No |
-| opentelemetry-semantic-conventions | 0.66b0 | Apache-2.0 | no | No |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No. API only; no SDK or exporter is installed |
+| opentelemetry-instrumentation | 0.66b2 | Apache-2.0 | no | No |
+| opentelemetry-instrumentation-threading | 0.66b2 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
 | orjson | 3.12.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | yes | No |
 | ormsgpack | 1.12.2 | Apache-2.0 OR MIT | yes | No |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | no | No |
@@ -333,7 +333,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | s3transfer | 0.19.2 | Apache License 2.0 | no | No |
 | six | 1.17.0 | MIT | no | No |
 | sniffio | 1.3.1 | MIT OR Apache-2.0 | no | No |
-| soupsieve | 2.10 | MIT | no | No |
+| soupsieve | 4.0 | MIT | no | No |
 | sqlalchemy | 2.1.1 | MIT | yes | Only when called: connects to the configured PostgreSQL |
 | sse-starlette | 3.4.11 | BSD-3-Clause | no | No |
 | starlette | 1.7.0 | BSD-3-Clause | no | No |
@@ -402,7 +402,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | referencing | 0.37.0 | MIT | no | No |
 | regex | 2026.9.10 | Apache-2.0 AND CNRI-Python | yes | No |
 | rpds-py | 2026.6.3 | MIT | yes | No |
-| soupsieve | 2.10 | MIT | no | No |
+| soupsieve | 4.0 | MIT | no | No |
 | sqlalchemy | 2.1.1 | MIT | yes | Only when called: connects to the configured PostgreSQL |
 | starlette | 1.7.0 | BSD-3-Clause | no | No |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | no | No |
@@ -507,7 +507,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | python-docx | 1.2.0 | MIT | no | No |
 | python-dotenv | 1.2.3 | BSD-3-Clause | no | No. Reads a .env file only when one is configured; the Runtime configures none (the environment supplies the values) |
 | python-pptx | 1.0.2 | MIT | no | No |
-| soupsieve | 2.10 | MIT | no | No |
+| soupsieve | 4.0 | MIT | no | No |
 | sqlalchemy | 2.1.1 | MIT | yes | Only when called: connects to the configured PostgreSQL |
 | starlette | 1.7.0 | BSD-3-Clause | no | No |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | no | No |
@@ -569,7 +569,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | cffi | 2.1.1 | MIT-0 | yes | No |
 | click | 8.5.0 | BSD-3-Clause | no | No |
 | cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause | yes | No |
-| dnspython | 2.8.0 | ISC | no | No |
+| dnspython | 2.9.2 | ISC | no | No |
 | fastapi | 0.141.1 | MIT | no | No |
 | greenlet | 3.5.6 | MIT AND PSF-2.0 | yes | No |
 | h11 | 0.16.0 | MIT | no | No |
@@ -679,10 +679,10 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | jsonschema-specifications | 2025.9.1 | MIT | no | No |
 | langchain-core | 1.6.5 | MIT | no | No |
 | langchain-protocol | 0.0.19 | MIT | no | No |
-| langgraph | 1.2.12 | MIT | no | No |
+| langgraph | 1.2.14 | MIT | no | No |
 | langgraph-checkpoint | 4.2.0 | MIT | no | No |
 | langgraph-prebuilt | 1.1.0 | MIT | no | No |
-| langgraph-sdk | 0.4.5 | MIT | no | Only when called; the Runtime never calls it |
+| langgraph-sdk | 0.4.6 | MIT | no | Only when called; the Runtime never calls it |
 | langsmith | 0.14.1 | MIT | no | Off by default: sends traces to LangSmith only when LANGSMITH_TRACING is true and an API key is set; neither is set in the development environment, and a deployment must not set them |
 | lxml | 6.1.3 | BSD-3-Clause | yes | No |
 | mako | 1.4.3 | MIT | no | No |
@@ -692,11 +692,11 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | obstore | 0.11.1 | MIT License | yes | No |
 | openai | 3.19.2 | Apache-2.0 | no | Only when called: HTTPS to models-service, or to api.openai.com for a provider model named directly |
 | openpyxl | 3.1.5 | MIT | no | No |
-| opentelemetry-api | 1.45.0 | Apache-2.0 | no | No. API only; no SDK or exporter is installed |
-| opentelemetry-instrumentation | 0.66b0 | Apache-2.0 | no | No |
-| opentelemetry-instrumentation-threading | 0.66b0 | Apache-2.0 | no | No |
-| opentelemetry-sdk | 1.45.0 | Apache-2.0 | no | No |
-| opentelemetry-semantic-conventions | 0.66b0 | Apache-2.0 | no | No |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No. API only; no SDK or exporter is installed |
+| opentelemetry-instrumentation | 0.66b2 | Apache-2.0 | no | No |
+| opentelemetry-instrumentation-threading | 0.66b2 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
 | orjson | 3.12.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | yes | No |
 | ormsgpack | 1.12.2 | Apache-2.0 OR MIT | yes | No |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | no | No |
@@ -725,7 +725,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | s3transfer | 0.19.2 | Apache License 2.0 | no | No |
 | six | 1.17.0 | MIT | no | No |
 | sniffio | 1.3.1 | MIT OR Apache-2.0 | no | No |
-| soupsieve | 2.10 | MIT | no | No |
+| soupsieve | 4.0 | MIT | no | No |
 | sqlalchemy | 2.1.1 | MIT | yes | Only when called: connects to the configured PostgreSQL |
 | sse-starlette | 3.4.11 | BSD-3-Clause | no | No |
 | starlette | 1.7.0 | BSD-3-Clause | no | No |
