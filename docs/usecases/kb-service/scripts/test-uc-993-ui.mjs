@@ -12,7 +12,7 @@ const files = `http://127.0.0.1:${FILES_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 const TAG = Math.random().toString(36).slice(2, 6);
 const PDFS = join(ROOT, 'services/kb-service/seed/pdfs');
-const REFUSAL = 'You do not have access to this document. Ask a member of the team that owns it, or switch to that team.';
+const GONE = 'This document was not found. It may have been deleted. Go back and choose another.';
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 
 async function putInFiles(H, name, bytes) {
@@ -88,7 +88,7 @@ await withUiStack(
       // 4 a document that is not there reads as one plain sentence
       await page.goto(`${consoleUrl}/data/knowledge/documents/itm_missing_${TAG}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const refused = (await page.getByTestId('document-refused').innerText({ timeout: 30_000 }).catch(() => '')).trim();
-      check('4 a document that is not there says one plain sentence', refused === REFUSAL, refused);
+      check('4 a document that is not there says one plain sentence', refused === GONE, refused);
 
       // 5 the switch at 390
       await page.setViewportSize({ width: 390, height: 844 });

@@ -26,7 +26,7 @@ page, and compare what each says. It assumes the console signed in as James and 
 |---|---|---|---|---|
 | S1 | The sheet and the page show the same notices and the same text for one document | ui | 1, 2 | 2 |
 | S2 | The first page of a PDF is on screen within 3 seconds | ui | 3 | 3 |
-| S3 | A document that is not there or not yours reads as one plain sentence | ui | 4 | 4 |
+| S3 | A document that is not there reads as one plain sentence | ui | 4 | 4 |
 | S4 | At phone width a Text and Original switch replaces the two panes | ui | 5 | 5 |
 | S5 | A document that failed to read says why and offers Retry, in both views | ui | 6 | 6 |
 | S6 | A view-only member sees no verify, owner or delete in the sheet | ui | 7 | 7 |
@@ -44,7 +44,7 @@ page, and compare what each says. It assumes the console signed in as James and 
 | 1 | Open the damaged PDF in the sheet, then on its page | Both show the failed notice with the same title and a Retry |
 | 2 | Open the good PDF in the sheet, then on its page | The first words of its text are the same in both |
 | 3 | Open the good PDF's page and time it | Page 1 is drawn in 3 seconds or less |
-| 4 | Open a document id that does not exist | One sentence: you do not have access, ask the team that owns it, or switch team; no error text |
+| 4 | Open a document id that does not exist | One sentence: not found, it may have been deleted, go back and choose another; no error text |
 | 5 | Open the good PDF's page at 390 wide | A Text and Original switch shows, one pane at a time |
 | 6 | Press Retry on the damaged PDF's notice | The click is accepted and the notice stays honest while the source syncs |
 | 7 | Sign in as a viewer and open the good PDF in the sheet | The sheet opens with no Mark verified, Set owner or Delete |
