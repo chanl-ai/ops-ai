@@ -8,7 +8,9 @@ scripts/sprite-lane.sh polling it. They cover a run that outlives one exec (a si
 
 from __future__ import annotations
 
+import json
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -26,7 +28,8 @@ LANE = SCRIPTS / "sprite-lane.sh"
 
 # The sprite CLI as far as sprite-lane.sh uses it here: `list` names the box and `exec ... -- <command>` runs the
 # command on this machine with HOME at the stand-in box. STUB_DROP names polls (by number) whose exec ends with a
-# dropped connection after the box answered, `all` drops every poll; STUB_HANG names polls that never answer.
+# dropped connection after the box answered, `all` drops every poll; STUB_HANG names polls that never answer; STUB_SHORT
+# names polls whose answer loses its last byte but ends cleanly. STUB_BOX_PATH is the PATH the box side runs with.
 STUB = """#!/usr/bin/env bash
 case "$1" in
   list) echo ops-ai-box-1; exit 0 ;;
@@ -36,6 +39,7 @@ esac
 while [ "$1" != -- ]; do shift; done
 shift
 export HOME=$STUB_HOME
+[ -z "${STUB_BOX_PATH:-}" ] || export PATH=$STUB_BOX_PATH
 if [ "$1 $2 $3 $4" = "bash -s -- poll" ]; then
   n=$(($(cat "$STUB_STATE/polls" 2>/dev/null || echo 0) + 1))
   echo "$n" >"$STUB_STATE/polls"
@@ -45,6 +49,15 @@ if [ "$1 $2 $3 $4" = "bash -s -- poll" ]; then
       "$@" >/dev/null
       echo "Error: connection closed" >&2
       exit 1
+    fi
+  done
+  for s in ${STUB_SHORT:-}; do
+    if [ "$s" = "$n" ]; then
+      whole=$(mktemp)
+      "$@" >"$whole"
+      head -c $(($(wc -c <"$whole") - 1)) "$whole"
+      rm -f "$whole"
+      exit 0
     fi
   done
 fi
@@ -128,28 +141,48 @@ class Box:
             "BOX_STOP_GRACE": "0",
         }
 
-    def lane(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
-        """scripts/sprite-lane.sh as a person runs it, from a folder of its own (its .logs land there)."""
+    def lane(self, *args: str, **env: str | None) -> subprocess.CompletedProcess[str]:
+        """scripts/sprite-lane.sh as a person runs it, from a folder of its own (its .logs land there). A value of None
+        takes the variable out, so the script's own default shows."""
+        merged = {**self.env, **env}
         return subprocess.run(
             ["bash", str(LANE), *args],
             cwd=self.tmp,
-            env={**self.env, **env},
+            env={k: v for k, v in merged.items() if v is not None},
             capture_output=True,
             text=True,
             timeout=90,
             check=False,
         )
 
-    def box(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def box(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
         """scripts/qa-batch-box.sh as the box runs it."""
         return subprocess.run(
             ["bash", str(BOX), *args],
-            env={**self.env, "HOME": str(self.home)},
+            env={**self.env, "HOME": str(self.home), **env},
             capture_output=True,
             text=True,
             timeout=30,
             check=False,
         )
+
+    def wait_ended(self, id_: str) -> None:
+        for _ in range(100):
+            if (self.runs / id_ / "status").read_text().strip() != "running":
+                return
+            time.sleep(0.1)
+        pytest.fail(f"run {id_} did not end")
+
+    def shim_sleep(self) -> dict[str, str]:
+        """Env that puts a `sleep` first on the laptop side's PATH: it records each wait in $STUB_STATE/sleeps and does
+        not wait, except for the poll watchdog's 0.2 s tick. The box side keeps the real PATH."""
+        shim = self.tmp / "shim"
+        shim.mkdir()
+        (shim / "sleep").write_text(
+            '#!/bin/sh\ncase "$1" in 0.2) exec /bin/sleep 0.2 ;; esac\necho "$1" >>"$STUB_STATE/sleeps"\n'
+        )
+        (shim / "sleep").chmod(0o755)
+        return {"PATH": f"{shim}:{os.environ['PATH']}", "STUB_BOX_PATH": os.environ["PATH"]}
 
     @property
     def runs(self) -> Path:
@@ -181,6 +214,7 @@ def test_a_second_run_is_refused_and_names_the_first(tmp_path: Path) -> None:
     assert box.box("run", "first-run", "600", "sleep 29.5").returncode == 0
     assert time.monotonic() - started < 10  # the start returned at once: the run is detached from the exec
     assert (box.runs / "first-run" / "status").read_text().strip() == "running"
+    assert box.box("busy").stdout.strip() == "busy: run first-run is running"  # the batch waits on a live run
     try:
         second = box.lane("run", "ops-ai-box-1", "--", "echo must-not-run")
         said = second.stdout + second.stderr
@@ -190,6 +224,7 @@ def test_a_second_run_is_refused_and_names_the_first(tmp_path: Path) -> None:
         assert direct.returncode == 3 and "first-run" in direct.stderr
     finally:
         box.box("stop", "first-run")
+    assert "first-run" not in box.box("busy").stdout  # an ended run is not waited on
     assert box.box("run", "after-stop", "600", "echo ok").returncode == 0  # an ended run blocks nothing
     for _ in range(50):
         if (box.runs / "after-stop" / "status").read_text().strip() != "running":
@@ -224,20 +259,87 @@ def test_a_run_past_its_limit_is_ended_as_failed_with_the_log_tail(tmp_path: Pat
 def test_attach_follows_a_run_started_earlier_and_returns_its_exit_code(tmp_path: Path) -> None:
     box = Box(tmp_path)
     assert box.box("run", "lost-session", "600", "echo one; sleep 0.8; echo two; exit 7").returncode == 0
-    done = box.lane("run", "ops-ai-box-1", "--attach", "lost-session")  # a new session, the old one is gone
-    assert done.returncode == 7, done.stdout + done.stderr
-    assert (box.out("lost-session") / "run.log").read_text() == "one\ntwo\n"
+    box.wait_ended("lost-session")  # its whole log is waiting, three bytes at a time, when the first poll asks
+    done = box.lane("run", "ops-ai-box-1", "--attach", "lost-session", BOX_RUN_CHUNK="3", STUB_SHORT="1")
+    assert done.returncode == 7, done.stdout + done.stderr  # a new session, the old one is gone
+    assert (box.out("lost-session") / "run.log").read_text() == "one\ntwo\n"  # whole and in order before the verdict
+    assert int((box.state / "polls").read_text()) == 4  # the answer cut short is no answer; then 3, 3 and 2 bytes
     assert (box.out("lost-session") / "lost-session" / "status").read_text().strip() == "exit 7"  # the folder came back
+
+
+def test_a_run_is_judged_by_its_own_process_and_an_unsafe_id_is_refused(tmp_path: Path) -> None:
+    box = Box(tmp_path)
+    other = subprocess.Popen(["sleep", "29.3"])  # a restart left `running` behind; this process now holds that pid
+    try:
+        stale = box.runs / "stale"
+        stale.mkdir(parents=True)
+        files = {
+            "status": "running",
+            "pid": str(other.pid),
+            "started": str(int(time.time())),
+            "limit": "600",
+            "log": "",
+        }
+        for name, text in files.items():
+            (stale / name).write_text(text + "\n")
+        assert box.box("running").stdout.strip() == ""  # a live pid is not a live run
+        assert "stale" not in box.box("busy").stdout
+        assert box.box("poll", "stale", "0").stdout.startswith("state=lost")
+        box.box("stop", "stale")
+        assert (stale / "status").read_text().strip() == "exit 124"  # ended on the books ...
+        assert other.poll() is None  # ... and a process that is not the run's was left alone
+    finally:
+        other.kill()
+        other.wait()
+    assert box.box("run", "live", "600", "sleep 29.4").returncode == 0
+    try:
+        assert box.box("running").stdout.strip() == "live"  # a run's own process still counts
+        prefix = box.runs / "liv"  # a folder named like the start of the live run's, holding its pid
+        prefix.mkdir()
+        (prefix / "status").write_text("running\n")
+        (prefix / "pid").write_text((box.runs / "live" / "pid").read_text())
+        assert box.box("running").stdout.strip() == "live"  # the process names one folder, and only that run is it
+    finally:
+        box.box("stop", "live")
+    for verb, args in {"run": ("600", "true"), "poll": ("0",), "stop": ()}.items():
+        for bad in ("../x", "a b", "-x", ".x", "x/y", "x;y"):
+            got = box.box(verb, bad, *args)
+            assert got.returncode == 2 and "an id is" in got.stderr, f"{verb} {bad!r}: {got.returncode} {got.stderr}"
+    assert box.box("poll", "fine.id_1-a", "0").stdout.startswith("state=missing")  # a safe id is only absent
+
+
+def test_attach_fetches_that_runs_own_results_and_a_run_has_twelve_hours(tmp_path: Path) -> None:
+    box = Box(tmp_path)
+    write = 'mkdir -p "$HOME/uc/.logs/usecases" && echo %s >"$HOME/uc/.logs/usecases/who"'
+    for name in ("first", "second"):  # the box-wide folder ends up holding the second run's results
+        assert box.box("run", name, "600", write % name, BOX_RUN_KEEP="uc/.logs/usecases").returncode == 0
+        box.wait_ended(name)
+    done = box.lane("usecases", "ops-ai-box-1", "--attach", "first")
+    assert done.returncode == 0, done.stdout + done.stderr
+    fetched = tmp_path / ".logs" / "usecases" / "box-ops-ai-box-1-first"
+    assert (fetched / ".logs" / "usecases" / "who").read_text() == "first\n"  # its own, not the newest run's
+    assert not (fetched / "first" / "kept").exists()  # moved there, not fetched and copied twice
+    polls = (box.state / "polls").read_text()
+    for verb in ("usecases", "run"):
+        bad = box.lane(verb, "ops-ai-box-1", "--attach", "a b")  # said at once, not retried as a dropped poll
+        assert bad.returncode == 1 and "an id is" in bad.stderr, f"{verb}: {bad.stderr}"
+        assert (box.state / "polls").read_text() == polls, f"{verb} asked the box"
+    assert box.lane("run", "ops-ai-box-1", "--", "true").returncode == 0
+    (run,) = [d for d in box.runs.iterdir() if d.name not in ("first", "second")]
+    assert (run / "limit").read_text().strip() == "43200"  # no limit named: twelve hours
 
 
 def test_five_failed_retries_give_up_leave_the_run_going_and_name_the_way_back(tmp_path: Path) -> None:
     box = Box(tmp_path)
-    done = box.lane("run", "ops-ai-box-1", "--", "sleep 19.6", STUB_DROP="all")
+    done = box.lane(
+        "run", "ops-ai-box-1", "--", "sleep 19.6", STUB_DROP="all", BOX_RUN_BACKOFF=None, **box.shim_sleep()
+    )
     said = done.stdout + done.stderr
     (run,) = box.runs.iterdir()
     try:
         assert done.returncode == 75, said
         assert int((box.state / "polls").read_text()) == 6  # the poll and five retries
+        assert (box.state / "sleeps").read_text().split() == ["2", "4", "8", "16", "32"]  # the default wait, doubled
         assert f"--attach {run.name}" in done.stderr, said  # the way back, where the polls gave up
         assert (run / "status").read_text().strip() == "running"  # giving up on the polls does not end the run
     finally:
@@ -245,35 +347,179 @@ def test_five_failed_retries_give_up_leave_the_run_going_and_name_the_way_back(t
 
 
 def _batch(env: qa_batch.FakeEnv) -> dict:
-    return qa_batch.run_batch(env, None, True, "t")
+    return qa_batch.run_batch(env, None, False, "t")
 
 
-def test_a_layer_without_a_script_is_skipped_never_failed(capsys: pytest.CaptureFixture[str]) -> None:
-    env = qa_batch.FakeEnv(no_script={("uc-30", "ui")})
-    out = _batch(env)
-    capsys.readouterr()
-    assert "uc-30:ui skipped: no ui script" in qa_batch.table(out)
-    assert all("uc-30:ui" not in items for _, items in env.calls) and "uc-30:ui" not in out["items"]
-    assert {v.state for v in out["verdicts"]} == {"PASS"}
-    names = "\n".join(  # the runner's layout: docs/usecases/<service>/scripts/test-<id>-<layer>.py or .mjs
-        [
-            "docs/usecases/a/scripts/test-uc-30-api.py",
-            "docs/usecases/a/scripts/test-uc-031-ui.mjs",
-            "docs/usecases/a/uc-32.md",
-            "scripts/test-uc-33-ui.py",
-        ]
-    )
-    assert qa_batch.script_layers(names) == {("uc-30", "api"), ("uc-31", "ui")}
+ROWS = ["uc-10:api", "uc-20:api", "uc-30:ui"]
+EVIDENCE = {row: {"evidence"} for row in ROWS}
+NOBODY_HAS = {("uc-10", "api"), ("uc-20", "api"), ("uc-30", "ui")}
+API3 = ["uc-10:api", "uc-20:api", "uc-new-1:api"]
 
 
-def test_a_missing_script_the_runner_reports_is_not_a_red_on_develop(capsys: pytest.CaptureFixture[str]) -> None:
-    # uc-20 is new in pull request 2: on develop the runner finds no script for it, which is no red there.
-    env = qa_batch.FakeEnv(red_on={"uc-20:api": {"evidence", "pr-2"}}, skip_on={"uc-20:api": {"develop"}})
-    out = _batch(env)
-    capsys.readouterr()
-    assert {v.pr.number: v.state for v in out["verdicts"]} == {1: "PASS", 2: "FAIL", 3: "PASS"}
-    line = "FAIL uc-9:ui: no ui script for uc-9 (expected docs/usecases/x/scripts/test-uc-9-ui.py or .mjs)"
-    assert qa_batch.skip_reason(line) == "no ui script" and qa_batch.skip_reason("AssertionError: boom") == ""
+def test_a_pass_counts_what_ran_and_a_script_the_head_lost_is_the_heads_failure(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "quarantine.json").write_text('{"entries": []}')  # the repo's own list is not this test's
+    monkeypatch.setattr(qa_batch, "ROOT", tmp_path)
+    pass3, fail2 = {1: "PASS", 2: "PASS", 3: "PASS"}, {1: "PASS", 2: "FAIL", 3: "PASS"}
+    cases = [
+        # why; the stand-in box; each pull request's state; the end of each comment posted; what the table says;
+        # what the box must never have been asked
+        (
+            "every row skipped and nobody has the scripts: nothing ran, no PASS",
+            qa_batch.FakeEnv(skip_on=EVIDENCE, develop_lacks=NOBODY_HAS),
+            dict.fromkeys((1, 2, 3), "UNCLEAR"),
+            {},
+            ["uc-10:api skipped: no api script", "no use case ran"],
+            [],
+        ),
+        (
+            "a head that loses a script develop has fails, and the others pass",
+            qa_batch.FakeEnv(skip_on={"uc-20:api": {"evidence", "pr-2"}}),
+            fail2,
+            {1: "ran 3 of 3 use cases)", 3: "ran 3 of 3 use cases)"},
+            ["uc-20:api"],
+            [],
+        ),
+        (
+            "a use case a merged head adds is that head's red; no other head and not develop is asked for it",
+            qa_batch.FakeEnv(api=API3, red_on={"uc-new-1:api": {"evidence", "pr-2"}}, new_in={("uc-new-1", "api"): 2}),
+            fail2,
+            {1: "ran 4 of 4 use cases)", 3: "ran 4 of 4 use cases)"},
+            ["uc-new-1:api"],
+            [("pr-1", ("uc-new-1:api",)), ("pr-3", ("uc-new-1:api",)), ("develop", ("uc-new-1:api",))],
+        ),
+        (
+            "a use case only a conflicting head adds is not asked of the batch, and run alone its red is that head's",
+            qa_batch.FakeEnv(
+                conflicts=(3,), api=API3, red_on={"uc-new-1:api": {"pr-3"}}, new_in={("uc-new-1", "api"): 3}
+            ),
+            {1: "PASS", 2: "PASS", 3: "FAIL"},
+            {1: "ran 2 of 3 use cases)", 2: "ran 2 of 3 use cases)"},
+            ["uc-new-1:api skipped: no api script"],
+            [("evidence", ("uc-10:api", "uc-20:api", "uc-new-1:api")), ("develop", ("uc-new-1:api",))],
+        ),
+        (
+            "a use case another head adds is not asked of a head run alone",
+            qa_batch.FakeEnv(conflicts=(3,), api=API3, new_in={("uc-new-1", "api"): 2}),
+            pass3,
+            {1: "ran 3 of 3 use cases)", 2: "ran 3 of 3 use cases)", 3: "ran 3 of 4 use cases)"},
+            ["uc-new-1:api skipped: no api script"],
+            [("pr-3", ("uc-10:api", "uc-20:api", "uc-30:ui", "uc-new-1:api"))],
+        ),
+        (
+            "a layer nobody has is a skip, filtered or reported, and the comment says what ran",
+            qa_batch.FakeEnv(
+                no_script={("uc-30", "ui")}, skip_on={"uc-10:api": {"evidence"}}, develop_lacks={("uc-10", "api")}
+            ),
+            pass3,
+            dict.fromkeys((1, 2, 3), "ran 1 of 3 use cases)"),
+            ["uc-30:ui skipped: no ui script", "uc-10:api skipped: no api script"],
+            [],
+        ),
+        (
+            "a run alone where the runner skipped every row: nothing ran, no PASS for it",
+            qa_batch.FakeEnv(conflicts=(3,), skip_on={row: {"pr-3"} for row in ROWS}, develop_lacks=NOBODY_HAS),
+            {1: "PASS", 2: "PASS", 3: "UNCLEAR"},
+            {1: "ran 2 of 2 use cases)", 2: "ran 2 of 2 use cases)"},
+            ["uc-30:ui skipped: no ui script", "no use case ran"],
+            [],
+        ),
+        (
+            "a pull request run alone counts its own rows, not the batch's",
+            qa_batch.FakeEnv(conflicts=(3,), no_script={("uc-30", "ui")}),
+            pass3,
+            {1: "ran 2 of 2 use cases)", 2: "ran 2 of 2 use cases)", 3: "ran 2 of 3 use cases)"},
+            ["uc-30:ui skipped: no ui script"],
+            [],
+        ),
+    ]
+    for why, env, states, ends, table_has, never in cases:
+        out = _batch(env)
+        capsys.readouterr()
+        assert {v.pr.number: v.state for v in out["verdicts"]} == states, why
+        assert {n for n, _ in env.posted} == set(ends), why
+        for n, body in env.posted:
+            assert body.startswith(f"qa #{n} PASS @") and body.endswith(ends[n]), f"{why}: {body}"
+        for fragment in table_has:
+            assert fragment in qa_batch.table(out), f"{why}: {fragment}"
+        for ask in never:
+            assert ask not in env.calls, f"{why}: the box was asked {ask}"
+
+
+REGISTRY = (
+    "| Id | Service | Title | Layers | Status |\n|---|---|---|---|---|\n"
+    "| uc-001 | svc-a | t | api, ui | passing |\n| uc-002 | svc-a | t | api | passing |\n"
+)
+SCRIPT_PATH = "docs/usecases/{}/scripts/test-uc-{}-{}.{}"
+
+
+def test_the_filter_and_the_skip_rule_follow_the_runners_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The runner (packages/usecase-runner/src/resolve.ts) looks in the row's own service folder, on disk; the batch asks
+    # git trees, so the rule is written again here, and this pins the two together.
+    source = (SCRIPTS.parent / "packages/usecase-runner/src/resolve.ts").read_text()
+    for part in (
+        "export const USECASE_DIR = 'docs/usecases'",
+        "join(USECASE_DIR, uc.service, 'scripts', `test-${uc.id}-${layer}`)",
+        "`${base}.py`",
+        "`${base}.mjs`",
+    ):
+        assert part in source, part
+    trees = {
+        "origin/develop": [
+            SCRIPT_PATH.format("svc-a", "001", "api", "py"),
+            SCRIPT_PATH.format("svc-a", "002", "api", "mjs"),
+            SCRIPT_PATH.format("svc-b", "001", "ui", "py"),  # another service's folder: the runner never looks there
+        ],
+        "refs/qa-batch/pr-5": [
+            SCRIPT_PATH.format("svc-a", "001", "api", "py"),
+            SCRIPT_PATH.format("svc-c", "003", "api", "py"),
+        ],
+    }
+    registries = {
+        "origin/develop": REGISTRY,
+        "refs/qa-batch/pr-5": REGISTRY + "| uc-003 | svc-c | t | api | passing |\n",
+    }
+
+    def fake_sh(*cmd: str, **_: object) -> str:
+        if cmd[:2] == ("git", "show"):
+            return registries[cmd[2].split(":")[0]]
+        if cmd[:2] == ("git", "ls-tree"):
+            return "\n".join(trees[cmd[4]]) + "\n"
+        return ""
+
+    monkeypatch.setattr(qa_batch, "sh", fake_sh)
+    monkeypatch.setattr(qa_batch.ci_usecases, "git_changed", lambda base, head: [])
+    env = qa_batch.BoxEnv("b")
+    env._load([qa_batch.PR(5, "a" * 40)])
+    for uc, layer, answers, why in (
+        # develop alone, with head 5, whether develop itself has it
+        ("uc-001", "api", (True, True, True), "in its service folder, as .py"),
+        ("uc-001", "ui", (False, False, False), "only in another service's folder"),
+        ("uc-002", "api", (True, True, True), "as .mjs; the head deleted it, and develop still has it"),
+        ("uc-003", "api", (False, True, False), "new in head 5: develop has neither the row nor the script"),
+        ("uc-009", "api", (False, False, False), "no such row"),
+    ):
+        got = (env.has_script(uc, layer, []), env.has_script(uc, layer, [5]), env.on_develop(uc, layer))
+        assert got == answers, f"{uc}:{layer} {why}: {got}"
+
+    # What the runner's own log line says wins over an earlier failure line, and only that line makes a row a skip.
+    logs = tmp_path / "x" / ".logs" / "usecases"
+    (logs / "batch").mkdir(parents=True)
+    rows = [{"id": "uc-1:ui", "code": 1}, {"id": "uc-2:api", "code": 1}, {"id": "uc-3:api", "code": 0}]
+    (logs / "qa-batch.json").write_text(json.dumps({"results": rows}))
+    gone = "no ui script for uc-1 (expected docs/usecases/a/scripts/test-uc-1-ui.py or .mjs)"
+    (logs / "batch" / "uc-1-ui.log").write_text(f"FAIL boom\n{gone}\n")
+    (logs / "batch" / "uc-2-api.log").write_text("Traceback (most recent call last)\nAssertionError: real\n")
+    monkeypatch.setattr(qa_batch, "ROOT", tmp_path)
+    monkeypatch.setattr(qa_batch, "sh", lambda *a, **k: "logs: x\n")
+    got = {r.id: r for r in qa_batch.BoxEnv("b").run("t", "evidence", ["uc-1:ui", "uc-2:api", "uc-3:api"])}
+    assert got["uc-1:ui"].skipped == "no ui script" and got["uc-1:ui"].first_fail == gone
+    assert got["uc-2:api"].skipped == "" and got["uc-2:api"].first_fail.startswith("Traceback")
+    assert got["uc-3:api"].code == 0
 
 
 def test_a_failing_command_keeps_its_last_output_lines_and_a_log_of_all_of_it(
@@ -289,3 +535,4 @@ def test_a_failing_command_keeps_its_last_output_lines_and_a_log_of_all_of_it(
     (log,) = run_dir.glob("*.log")
     assert str(log.relative_to(tmp_path)) in said  # the message names the file
     assert "out1\n" in log.read_text() and "out60" in log.read_text()  # and the file holds all of it
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600  # raw output: its owner only

@@ -8,7 +8,10 @@
 #                                                 base <sha> | head <n> <sha> | moved <n> <sha> | merged <n> | conflict <n> | evidence <sha>
 #   qa-batch-box.sh down <tag>                    deletes those branches and the temporary worktree
 #   qa-batch-box.sh run <id> <limit> <script>     starts the script detached in ~/box/runs/<id> (log, status, started,
-#                                                 limit, pid); exit 3 while another run is running
+#                                                 limit, pid); exit 3 while another run is running. BOX_RUN_KEEP=<folder
+#                                                 under HOME> is copied to <run>/kept when the script ends, whatever its
+#                                                 exit code, so results the next run writes over (~/uc/.logs/usecases)
+#                                                 stay with the run that made them
 #   qa-batch-box.sh poll <id> <offset> [max]      a header line (state=running|exit|lost|missing code= size= from= chunk=
 #                                                 elapsed= limit=), then the next `chunk` bytes of the log
 #   qa-batch-box.sh stop <id>                     ends the run as failed (status `exit 124`), prints its last 40 log lines
@@ -19,7 +22,9 @@
 # verdict must be for the head the comment names.
 # A run outlives the exec that starts it: one exec held open for hours ended with "connection closed" and the run half
 # done. Its status is `running`, then `exit <n>` written after the last byte of its log; a `running` status whose
-# process is gone counts as ended (`lost`), so a restart cannot block the runs after it.
+# process is gone counts as ended (`lost`), so a restart cannot block the runs after it. A pid is reused after a restart,
+# so the process counts as the run's only when its command line names the run's folder (the wrapper is started as
+# `bash -c '...' run <folder> <script>`); `stop` kills nothing else.
 set -euo pipefail
 
 REPO=${QA_REPO:-$HOME/ops-ai}
@@ -28,10 +33,17 @@ LOCK=${QA_LOCK:-$HOME/qa-batch.lock}
 RUNS=${QA_RUNS:-$HOME/box/runs}
 git_m() { git -c user.name=qa-batch -c user.email=qa-batch@localhost "$@"; }
 
-alive() { # <run folder>: its process is there
-  local pid
-  pid=$(cat "$1/pid" 2>/dev/null) || return 1
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+# A process's command line, whole: ps cuts a long one at the terminal's width, and the folder alive() looks for comes
+# after the wrapper's script, far past the first 80 characters.
+argv() { # <pid>
+  if [ -r "/proc/$1/cmdline" ]; then tr '\0' ' ' <"/proc/$1/cmdline"; else ps -ww -o args= -p "$1" 2>/dev/null || true; fi
+}
+alive() { # <run folder>: the process in its pid file is there and is this run's own
+  local dir=${1%/} pid
+  pid=$(cat "$dir/pid" 2>/dev/null) || return 1
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+  case " $(argv "$pid") " in *" run $dir "*) return 0 ;; esac
+  return 1
 }
 live_run() { # the id of the run that is running (status `running` and a process), or false
   local d
@@ -141,9 +153,12 @@ case "$cmd" in
       d=$1
       bash -c "$2" >>"$d/log" 2>&1 </dev/null
       rc=$?
+      if [ -n "${BOX_RUN_KEEP:-}" ]; then rm -rf "$d/kept"; cp -R "$HOME/$BOX_RUN_KEEP" "$d/kept" 2>/dev/null || true; fi
       printf "exit %s\n" "$rc" >"$d/status.tmp" && mv -f "$d/status.tmp" "$d/status"
     ' run "$d" "$script" >/dev/null 2>&1 </dev/null &
     echo $! >"$d/pid"
+    # Until the new process has become the wrapper its command line is this shell's, and a poll would call the run lost.
+    for _ in $(seq 50); do alive "$d" && break; [ "$(cat "$d/status")" = running ] || break; sleep 0.1; done
     echo "run $id started"
     ;;
   poll)
@@ -170,7 +185,8 @@ case "$cmd" in
     d=$RUNS/$id
     [ -f "$d/status" ] || { echo "no run $id on this box" >&2; exit 2; }
     if [ "$(cat "$d/status")" = running ]; then
-      if pid=$(cat "$d/pid" 2>/dev/null) && [ -n "$pid" ]; then kill_tree "$pid"; fi
+      # Only the run's own process: after a restart its pid may belong to something else.
+      if alive "$d"; then kill_tree "$(cat "$d/pid")"; fi
       printf 'exit 124\n' >"$d/status.tmp" && mv -f "$d/status.tmp" "$d/status"
     fi
     echo "run $id ended; the last lines of its log:"

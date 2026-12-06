@@ -21,7 +21,8 @@
 #       a uc holding a space or a colon is a list of id[:layer] run with ci_usecases.py, result in .logs/usecases/qa-batch.json
 #       The run is detached on the box and followed with short polls, so a dropped connection costs a poll and not the run
 #       (BOX_RUN_LIMIT, BOX_RUN_POLL, BOX_RUN_EXEC, BOX_RUN_TRIES and BOX_RUN_BACKOFF below); its id is printed first.
-#   scripts/sprite-lane.sh usecases <name> --attach <id>  follow a run that is already going (the session that started it is gone)
+#   scripts/sprite-lane.sh usecases <name> --attach <id>  follow a run that is already going (the session that started it is
+#       gone), or fetch the folder and the results of one that ended: each run keeps its own results on the box
 #   scripts/sprite-lane.sh run <name> [--attach <id>] -- <command>  any command as such a run, its folder in .logs/box-runs/
 #   scripts/sprite-lane.sh qa-batch-up|qa-batch-down|qa-batch-busy <name> [args]  the box half of `make qa-batch` (qa-batch-box.sh)
 #   scripts/sprite-lane.sh walk <name> <routes> [as] [widths]  walk console routes in the box, evidence to .logs/agents/
@@ -114,7 +115,8 @@ release_box() {
 # A run that outlives one `sprite exec`: a single exec held open for hours ended with "connection closed" and the run
 # half done. The run starts detached on the box (scripts/qa-batch-box.sh run: log, status and start time in
 # ~/box/runs/<id>) and this side polls it with short execs, so a dropped connection costs one poll and not the run.
-#   BOX_RUN_LIMIT=21600  seconds a run may take in all before it is ended as failed (six hours)
+#   BOX_RUN_LIMIT=43200  seconds a run may take in all before it is ended as failed (twelve hours: 121 rows took 4 hours,
+#                        so the 171 api rows alone take 5.7 before any ui row)
 #   BOX_RUN_POLL=60      seconds between polls              BOX_RUN_EXEC=30    seconds one poll may take
 #   BOX_RUN_TRIES=5      retries of a dropped poll          BOX_RUN_BACKOFF=2  first wait, doubled with each retry
 box_script() { # <sprite> <verb> [args...]: one verb of scripts/qa-batch-box.sh, run on the box
@@ -152,6 +154,9 @@ box_poll() { # <sprite> <id> <offset> <file for the answer>
   want=${want%% *}
   got=$(($(wc -c <"$into") - ${#first} - 1))
   [ "$got" -eq "$want" ] 2>/dev/null
+}
+valid_id() { # <run id>: the box refuses any other, but its answer would be taken for a dropped poll and retried
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "an id is letters, digits, dots, hyphens and underscores: $1"
 }
 kv() { # <header line> <key>: the value of key=value in a poll's header
   local w
@@ -211,7 +216,7 @@ box_detached() { # <sprite> <id> <out dir> <attach id or empty> <how to follow i
   local sprite=$1 id=$2 out=$3 attach=$4 again=$5 script=$6 rc=0
   shift 6
   if [ -z "$attach" ]; then
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "$@" bash -s -- run "$id" "${BOX_RUN_LIMIT:-21600}" "$script" \
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "$@" bash -s -- run "$id" "${BOX_RUN_LIMIT:-43200}" "$script" \
       <"$(dirname "$0")/qa-batch-box.sh" || return $?
     echo "run: $id (follow it again with: $again$id)"
   else
@@ -219,7 +224,8 @@ box_detached() { # <sprite> <id> <out dir> <attach id or empty> <how to follow i
   fi
   box_follow "$sprite" "$id" "$out" "$again" || rc=$?
   if [ "$rc" -ne 75 ]; then
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c "cd ~/box/runs && tar -cz $id" | tar -xz -C "$out" 2>/dev/null || true
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c 'cd ~/box/runs && tar -cz "$1"' _ "$id" |
+      tar -xz -C "$out" 2>/dev/null || true
   fi
   return "$rc"
 }
@@ -307,6 +313,7 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh usecases <name> [branch] [uc] [layer] | --attach <id>}")
     attach=
     [ "${3:-}" != --attach ] || attach=${4:?usage: sprite-lane.sh usecases <name> --attach <id>}
+    [ -z "$attach" ] || valid_id "$attach"
     branch=${3:-develop} uc=${4:-} layer=${5:-}
     [ -z "$attach" ] || { branch=develop uc='' layer=''; }
     case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
@@ -354,11 +361,13 @@ case "${1:-}" in
        esac'
     rc=0
     box_detached "$sprite" "$id" "$out" "$attach" "make box-usecases NAME=$2 ATTACH=" "$script" "UC=$uc" "LAYER=$layer" \
-      ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} || rc=$?
-    # Not when the polls gave up: the box did not answer them, and the run is not over.
-    if [ "$rc" -ne 75 ]; then
-      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-        'cd ~/uc && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
+      BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} || rc=$?
+    # This run's own results: the box copied ~/uc/.logs/usecases into the run's folder (BOX_RUN_KEEP) when the script ended,
+    # and the folder came back with it. ~/uc/.logs/usecases itself holds whichever run ended last, so an earlier run's id
+    # would bring back another run's results. Not when the polls gave up: the box did not answer them, the run is not over.
+    if [ "$rc" -ne 75 ] && [ -d "$out/$id/kept" ]; then
+      rm -rf "$out/.logs/usecases"
+      mkdir -p "$out/.logs" && mv "$out/$id/kept" "$out/.logs/usecases"
     fi
     echo "logs: $out"
     exit "$rc"
@@ -370,6 +379,7 @@ case "${1:-}" in
     attach=
     if [ "${1:-}" = --attach ]; then
       attach=${2:?usage: sprite-lane.sh run <name> --attach <id>}
+      valid_id "$attach"
     else
       [ "${1:-}" = -- ] && [ "$#" -gt 1 ] || die "usage: sprite-lane.sh run <name> [--attach <id>] -- <command>"
       shift
@@ -377,6 +387,8 @@ case "${1:-}" in
     exists "$sprite" || die "no box named $sprite"
     if [ -z "$attach" ]; then
       hold_box "$sprite"
+      # The box refuses a second run on its own (qa-batch-box.sh run); asking first names this command's way back to the
+      # first one, which the box's answer cannot.
       going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
       [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: sprite-lane.sh run $name --attach $going"
       id=$(date +%Y%m%d-%H%M%S)
@@ -491,7 +503,7 @@ case "${1:-}" in
     die "$sprite is still $state after ${BOX_SLEEP_WAIT:-420}s"
     ;;
   *)
-    sed -n '2,28p' "$0" >&2
+    sed -n '2,30p' "$0" >&2
     exit 2
     ;;
 esac
