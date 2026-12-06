@@ -185,6 +185,8 @@ class AssistantBuilder:
     modes: list[ModeStep] | None = None
     # Whether the reader may open a helper's steps, given the helper's team (may_open_helper); None with no reader.
     opens: Callable[[str | None], bool] | None = None
+    # Whether the reader may open a cited knowledge document (may_open_document); None with no reader.
+    reads_knowledge: bool | None = None
 
     def _turn(self) -> TurnBlocks:
         return self.message.turn or TurnBlocks()
@@ -400,6 +402,9 @@ class AssistantBuilder:
                 return out
             case "citation":
                 m.citations = [Citation.model_validate(c) for c in cast(list[Any], data or [])]
+                if self.reads_knowledge is not None:
+                    # Stamped for this reader at read time, never stored: a later reader may hold other rights.
+                    m.citations = stamped_for(m.citations, self.reads_knowledge)
                 return [CitationsEvent(citations=m.citations)]
             case "memory":
                 saved = cast(list[Any], json_object(data).get("saved") or [])
@@ -640,6 +645,7 @@ async def _thread_messages(
             titles=titles,
             think_alias=rt.settings.think_harder_alias,
             opens=(lambda team, me=me: may_open_helper(me, team)) if me is not None else None,
+            reads_knowledge=may_open_document(me) if me is not None else None,
         )
         for e in per_run.get(run.id, []):
             builder.apply(e.type, e.data, e.at)
@@ -806,6 +812,21 @@ def may_open_helper(me: Principal, team: str | None) -> bool:
     except Forbidden:
         return False
     return True
+
+
+def may_open_document(me: Principal) -> bool:
+    """A cited knowledge document: kb-service's item route asks what its search asks, knowledge.view in the reader's
+    team, so the citation offers Open document only when that answers yes."""
+    try:
+        can(caller_of(me), "knowledge", "view", team=me.team_id, what="this document")
+    except Forbidden:
+        return False
+    return True
+
+
+def stamped_for(citations: list[Citation], opens: bool) -> list[Citation]:
+    """`citations` with whether their knowledge document opens for one reader; a file's citation opens in Files."""
+    return [c if c.file_id else c.model_copy(update={"may_open_document": opens}) for c in citations]
 
 
 def may_read_run_steps(row: Json, me: Principal) -> bool:

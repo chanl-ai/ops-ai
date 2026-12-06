@@ -1,13 +1,16 @@
 // uc-676 typed text and pushed items become cited knowledge, ui layer: docs/usecases/kb-service/typed-text-and-pushed-
 // items.md, story S6. Signed in through platform-service as James, a builder adds a typed text source in Add source and
-// the agents' search returns the page.
+// the agents' search returns the page. Lena, a chat-only member, then reads a cited answer: no way to the document she
+// may not open, no request the knowledge routes refuse her, and no knowledge picker.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { KB_PORT, PLATFORM_PORT, check, chromium, finish, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, KB_PORT, PLATFORM_PORT, check, chromium, finish, replyDone, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
+// A chat-only member: chat_user in team_ops (services/platform-service/seed/people.json), no knowledge.view.
+const LENA = 'l.brandt@harborpine.example';
 const TAG = Math.random().toString(36).slice(2, 6);
 const armed = (p) => (p.catch(() => undefined), p);
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
@@ -93,6 +96,44 @@ await withUiStack(
         await wizard.getByTestId('add-source-page-title').fill('Cash handling');
         await wizard.getByTestId('add-source-page-text').fill('## Cash handling\n\nCount every drawer twice.');
       });
+      // 18-19: Lena asks in a thread that searches kb_people. Each width loads the thread fresh, so 1440 checks the
+      // streamed answer and 390 the thread as it reads back.
+      const lena = { Authorization: `Bearer ${await tokenFor(LENA)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
+      const thread = (await (await fetch(`http://127.0.0.1:${AGENTS_PORT}/chat/threads`, { method: 'POST', headers: lena, body: JSON.stringify({ agentId: 'ag_fraud', kbIds: ['kb_people'] }) })).json()).data?.id;
+      check('18 set-up: Lena, a chat-only member, opens a chat on a knowledge base', Boolean(thread), thread);
+      const chatter = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+      const refused = [];
+      chatter.on('pageerror', (e) => errors.push(e.message));
+      chatter.on('response', (r) => r.status() === 403 && refused.push(`${r.request().method()} ${new URL(r.url()).pathname}`));
+      await chatter.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await chatter.getByLabel('Email').fill(LENA);
+      await chatter.getByLabel('Password').fill('northfield-demo');
+      await chatter.getByRole('button', { name: /^Sign in/ }).first().click();
+      await chatter.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+      for (const width of [1440, 390]) {
+        await chatter.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+        await chatter.goto(`${consoleUrl}/chat/${thread}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const box = chatter.getByRole('textbox', { name: 'Message' });
+        await box.waitFor({ timeout: 120_000 });
+        if (width === 1440) {
+          await box.fill('What is the daily wire limit for a personal account?');
+          const sent = armed(chatter.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
+          await chatter.getByRole('button', { name: 'Send', exact: true }).click();
+          await replyDone(await sent, 60_000);
+        }
+        const marker = chatter.getByRole('button', { name: /^Citation 1: / }).last();
+        await marker.click({ timeout: 60_000 });
+        const passage = await chatter.getByRole('dialog').getByText(/limit/i).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        const opens = await chatter.getByRole('dialog').getByRole('button', { name: /^Open (document|at)/ }).count();
+        await chatter.keyboard.press('Escape');
+        // A Sources chip that opens its document is a button named Open <title>; a plain chip is not a button.
+        const chips = await chatter.locator('div').filter({ has: chatter.getByText('Sources', { exact: true }) }).last().getByRole('button', { name: /^Open / }).count();
+        await chatter.waitForTimeout(1500);
+        check(`18 at ${width}: Lena reads the cited passage with no Open document link and no 403`, passage && opens === 0 && chips === 0 && refused.length === 0, { passage, opens, chips, refused });
+        const picker = await chatter.getByRole('button', { name: /^(Add knowledge|Knowledge)$/ }).count();
+        const menus = await chatter.getByRole('dialog').count();
+        check(`19 at ${width}: no Add knowledge, so no empty knowledge menu`, picker === 0 && menus === 0, { picker, menus });
+      }
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

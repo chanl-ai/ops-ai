@@ -8222,6 +8222,18 @@
             "default": null,
             "title": "Inforceon"
           },
+          "mayOpenDocument": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mayopendocument"
+          },
           "n": {
             "title": "N",
             "type": "integer"
@@ -8330,7 +8342,8 @@
           "stale",
           "connectionRevoked",
           "inForceOn",
-          "supersededToday"
+          "supersededToday",
+          "mayOpenDocument"
         ],
         "title": "Citation",
         "type": "object"

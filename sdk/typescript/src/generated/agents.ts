@@ -7189,6 +7189,11 @@ export interface components {
              * @default null
              */
             inForceOn: string | null;
+            /**
+             * Mayopendocument
+             * @default null
+             */
+            mayOpenDocument: boolean | null;
             /** N */
             n: number;
             /**
