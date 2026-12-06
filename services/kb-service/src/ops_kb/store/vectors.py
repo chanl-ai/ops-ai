@@ -153,8 +153,9 @@ class PgVectorStore(Store):
                     )
                 )
             }
-            # An upsert: two runs embedding the same pending units at once would both delete, then both insert, and the
-            # second insert hit the primary key. The last writer's vector stands.
+            # An upsert: two runs embedding the same pending units at once would both delete, then both insert, and
+            # the second insert hit the primary key. The last writer's vector stands. Both runs still pay to embed the
+            # same units; a claim on pending units, so one run takes them, is a separate change.
             insert = pg_insert(v)
             await conn.execute(
                 insert.on_conflict_do_update(

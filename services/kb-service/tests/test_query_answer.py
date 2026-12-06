@@ -39,12 +39,14 @@ class ScriptedChat:
         delay_s: float = 0.0,
         names_passages: bool = False,
         found: bool = True,
+        says: str | None = None,
     ) -> None:
         # names_passages: the model lists the passage numbers it used and leaves [n] out of its sentence, as
         # gpt-4.1-mini does when a tool call forces the shape of its answer.
         self.cite, self.down, self.delay_s, self.names_passages = cite, down, delay_s, names_passages
         # found: whether the model says the passages state the answer for the very subject the question names.
         self.found = found
+        self.says = says
         self.asked: list[dict[str, Any]] = []
 
     async def answer(self, request: httpx.Request) -> httpx.Response:
@@ -54,7 +56,7 @@ class ScriptedChat:
         if self.down:
             return httpx.Response(503, json={"error": {"code": "provider_unreachable", "message": "down"}})
         sent = body["messages"][-1]["content"]
-        said = FACT if FACT in sent else "I do not know."
+        said = self.says or (FACT if FACT in sent else "I do not know.")
         if self.names_passages:
             args = json.dumps({"answer": said, "cited": [1]})
         else:
@@ -144,4 +146,12 @@ async def test_an_answer_the_model_says_is_about_another_subject_is_declined_tho
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     got = await ask(engine, tenant, tmp_path, ScriptedChat(found=False))
+    assert got["answer"] == NO_ANSWER and got["noAnswer"] is True and got["citations"] == [], got
+
+
+async def test_a_refusal_that_lists_passages_in_cited_is_declined_not_marked_with_them(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    chat = ScriptedChat(names_passages=True, says="I could not find that in the documents.")
+    got = await ask(engine, tenant, tmp_path, chat)
     assert got["answer"] == NO_ANSWER and got["noAnswer"] is True and got["citations"] == [], got
