@@ -57,6 +57,6 @@ const SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
 documentCore.undrawn = (mime: string): string => {
   if (mime === WORD) return 'This Word file is not drawn as pages on this system, so its text is shown instead. Download the file to see the layout.';
   if (mime === DECK) return 'This deck is not drawn as pages on this system, so its slide text is shown instead. Download the file to see the slides.';
-  if (mime === SHEET) return 'Sheets show as text: each row is read as one line. Download the file to open the sheet.';
+  if (mime === SHEET) return 'Drawn pages are not available for spreadsheets yet. The text and tables are shown instead; download the file to open the sheet.';
   return 'This kind of file is read as plain text, so there are no pages to draw. Download the file to open it.';
 };

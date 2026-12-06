@@ -30,6 +30,6 @@ test('a file that is not drawn says why, by kind', () => {
   const word = documentCore.undrawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   assert.match(word, /Word file/);
   assert.match(word, /not drawn as pages on this system/);
-  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), /Sheets show as text/);
+  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), /Drawn pages are not available for spreadsheets yet/);
   assert.match(documentCore.undrawn('text/markdown'), /plain text/);
 });
