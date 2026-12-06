@@ -2,8 +2,8 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
-import { BadgeCheck, ChevronLeft, ChevronRight, Folder, Sparkles, Type } from 'lucide-react';
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { BadgeCheck, Folder, Sparkles, Type } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +23,7 @@ import { FileViewer } from '@/components/files/file-viewer';
 import { READ_BY } from '@/components/knowledge/document-sheet';
 import { blockById, DocumentText, textBoxes } from '@/components/knowledge/document-text';
 import { MimeIcon } from '@/components/knowledge/knowledge-meta';
+import { PageStepper } from '@/components/knowledge/page-stepper';
 import { useFile } from '@/hooks/file-queries';
 import { useItem, useItemText, useVerifyItem } from '@/hooks/knowledge-queries';
 import { useCan } from '@/hooks/me-queries';
@@ -31,7 +32,7 @@ import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
 
 /** The original's pages one at a time, with the text's highlights on the page shown. A Word file or deck shows the PDF it
  * was drawn into, when it was; else the viewer says it shows PDFs and images and the text stays on the right. */
-function Original({ fileId, text, page, onPage, selected, onSelect }: { fileId: string; text: ItemText | undefined; page: number; onPage: (n: number) => void; selected: string | null; onSelect: (key: string) => void }) {
+function Original({ fileId, text, page, onPage, selected, onSelect, stepper }: { fileId: string; text: ItemText | undefined; page: number; onPage: (n: number) => void; selected: string | null; onSelect: (key: string) => void; stepper: boolean }) {
   const file = useFile(fileId);
   // A pager and a highlight hint belong to drawn pages; a file shown as its text has neither.
   const pages = text?.paged && documentCore.drawn(file.data?.mime ?? '') ? text.pages.length : 0;
@@ -39,21 +40,7 @@ function Original({ fileId, text, page, onPage, selected, onSelect }: { fileId: 
   if (!file.data) return <Skeleton className="h-[min(78vh,960px)] w-full rounded-lg" data-testid="document-original-loading" />;
   return (
     <div className="flex flex-col gap-2">
-      {pages > 1 && (
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm text-muted-foreground tabular-nums" data-testid="document-page-label">
-            Page {page} of {pages}
-          </span>
-          <div className="flex gap-1">
-            <Button size="icon" variant="outline" aria-label="Previous page" data-testid="document-page-previous" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-              <ChevronLeft className="size-4" />
-            </Button>
-            <Button size="icon" variant="outline" aria-label="Next page" data-testid="document-page-next" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-        </div>
-      )}
+      {stepper && pages > 1 && <PageStepper page={page} pages={pages} onPage={onPage} />}
       <FileViewer file={file.data} boxes={text ? textBoxes(text) : []} selected={selected} onSelect={onSelect} page={pages > 1 ? page : undefined} />
     </div>
   );
@@ -69,6 +56,16 @@ export default function KnowledgeDocumentPage() {
   const asked = Math.max(1, Math.floor(Number(useSearchParams().get('page'))) || 1);
   const item = useItem(itemId);
   const [page, setPage] = React.useState(asked);
+  const router = useRouter();
+  const pathname = usePathname();
+  // The page is part of the address, so a reload or a shared link opens the same page.
+  const goTo = React.useCallback(
+    (n: number) => {
+      setPage(n);
+      router.replace(`${pathname}?page=${n}`, { scroll: false });
+    },
+    [pathname, router],
+  );
   const text = useItemText(itemId, page);
   const verify = useVerifyItem();
   const canVerify = useCan('knowledge', 'edit') === true;
@@ -83,6 +80,22 @@ export default function KnowledgeDocumentPage() {
   React.useEffect(() => {
     if (answered != null && answered !== page && !text.isPlaceholderData) setPage(answered);
   }, [answered, page, text.isPlaceholderData]);
+
+  const stepPages = text.data?.paged && documentCore.drawn(text.data.renditionId ? 'application/pdf' : item.data?.mimeType ?? '') ? text.data.pages.length : 0;
+  // Arrow keys and Page Up and Down turn the pages from anywhere on the page except a field, a tab or a divider.
+  React.useEffect(() => {
+    if (stepPages < 2) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"], [role="tab"], [role="separator"], [role="slider"]')) return;
+      const step = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
+      if (!step || page + step < 1 || page + step > stepPages) return;
+      e.preventDefault();
+      goTo(page + step);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stepPages, page, goTo]);
 
   if (item.isPending) return <PageLayout title="Document" backHref="/data/knowledge"><PageSkeleton tableRows={6} showToolbar={false} /></PageLayout>;
   if (item.isError && item.error instanceof ApiError && (item.error.status === 403 || item.error.status === 404))
@@ -107,7 +120,7 @@ export default function KnowledgeDocumentPage() {
   const drawn = documentCore.drawn(t?.renditionId ? 'application/pdf' : it.mimeType);
   const choose = (b: ItemTextBlock) => {
     setSelected(b.id);
-    if (b.page) setPage(b.page);
+    if (b.page) goTo(b.page);
     // At phone width the original is on another tab: say the page turned there, with a way to see it.
     if (!wide && drawn && b.page && b.page !== page) toast.message(`The original turned to page ${b.page}`, { action: { label: 'Show', onClick: () => setView('original') } });
   };
@@ -116,7 +129,7 @@ export default function KnowledgeDocumentPage() {
   };
   const facts = [mimeLabel(it.mimeType), it.pageCount ? plural(it.pageCount, 'page') : null, it.version && it.version !== 'v0' ? `version ${it.version}` : null, it.modifiedAt ? `changed ${shortDate(it.modifiedAt)}` : null].filter(Boolean).join(' · ');
 
-  const originalPane = it.fileId ? <Original fileId={t?.renditionId ?? it.fileId} text={t} page={page} onPage={setPage} selected={selected} onSelect={fromBox} /> : <p className="rounded-lg border p-6 text-sm text-muted-foreground">This document has no original file; its text is on the right.</p>;
+  const originalPane = it.fileId ? <Original fileId={t?.renditionId ?? it.fileId} text={t} page={page} onPage={goTo} selected={selected} onSelect={fromBox} stepper={wide} /> : <p className="rounded-lg border p-6 text-sm text-muted-foreground">This document has no original file; its text is on the right.</p>;
   const textPane = (
           text.isError ? (
             <QueryError what="the text read from this document" onRetry={() => text.refetch()} retrying={text.isFetching} error={text.error} />
@@ -175,10 +188,13 @@ export default function KnowledgeDocumentPage() {
       }
     >
       <DocumentNotices item={it} />
+      {!wide && it.fileId && !drawn && view === 'text' && (
+        <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-undrawn-note">{documentCore.undrawn(it.mimeType)}</p>
+      )}
       {wide ? (
         <SplitView id="knowledge-document" bare defaultLeft={45} leftMin="30" rightMin="35" left={originalPane} right={textPane} />
       ) : (
-        <Tabs value={view} onValueChange={setView} data-testid="document-switch">
+        <Tabs value={view} onValueChange={setView} data-testid="document-switch" className={stepPages > 1 ? 'pb-24' : undefined}>
           <TabsList className="w-full">
             <TabsTrigger value="text" className="flex-1">
               Text
@@ -195,6 +211,7 @@ export default function KnowledgeDocumentPage() {
           </TabsContent>
         </Tabs>
       )}
+      {!wide && stepPages > 1 && <PageStepper page={page} pages={stepPages} onPage={goTo} floating />}
     </PageLayout>
   );
 }

@@ -36,6 +36,8 @@ RERANK_SYSTEM = (
     "You score how well each numbered passage answers the question, from 0 (does not answer it) to 10 (answers it "
     "fully). A passage that gives every part the question asks for scores above one that gives only some of them, "
     "and a passage that defines or states the thing the question names scores above one that only mentions it. "
+    "A passage under a heading that names the thing asked about, and that says what it is or does, answers a "
+    '"what is" question fully, however short it is. '
     "Use one decimal (8.5, 9.2) so no two passages that differ in fit share a score. "
     "Score every passage once, by its number."
 )

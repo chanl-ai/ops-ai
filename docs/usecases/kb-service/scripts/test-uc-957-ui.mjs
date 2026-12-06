@@ -97,6 +97,35 @@ await withUiStack(
           if (narrow) await tab('Original').click();
           await page.getByTestId('viewer-page-2').scrollIntoViewIfNeeded();
         });
+        // 8 the keyboard and the address, at desktop width
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await open();
+        await page.getByText('Page 1 of 3').waitFor({ timeout: 60_000 });
+        await page.locator('body').click({ position: { x: 5, y: 5 } });
+        await page.keyboard.press('ArrowRight');
+        await page.getByText('Page 2 of 3').waitFor({ timeout: 30_000 });
+        await page.waitForURL(/page=2/, { timeout: 15_000 }).catch(() => {});
+        const afterArrow = page.url();
+        await page.keyboard.press('PageDown');
+        await page.getByText('Page 3 of 3').waitFor({ timeout: 30_000 });
+        await page.keyboard.press('ArrowLeft');
+        await page.getByText('Page 2 of 3').waitFor({ timeout: 30_000 });
+        await page.waitForURL(/page=2/, { timeout: 15_000 }).catch(() => {});
+        check(`8 as ${role}, the arrow keys and Page Down turn the pages and the address names the page`, afterArrow.includes('page=2') && page.url().includes('page=2'), { afterArrow, url: page.url() });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.getByText('Page 2 of 3').waitFor({ timeout: 60_000 });
+        check(`9 as ${role}, a reload of a stepped page opens the same page`, (await page.getByText('Page 2 of 3').count()) === 1, { url: page.url() });
+        // 10 the phone: both buttons are 44 px square, 8 px apart, in the lower third, 34 px above the bottom edge
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByTestId('document-page-next').waitFor({ timeout: 30_000 });
+        const previous = await page.getByTestId('document-page-previous').boundingBox();
+        const next = await page.getByTestId('document-page-next').boundingBox();
+        const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        const gap = next && previous ? next.x - (previous.x + previous.width) : -1;
+        check(`10 as ${role}, the phone stepper buttons are 44 px square, 8 px apart, in the lower third, 34 px clear of the bottom`, !!previous && !!next && previous.width >= 44 && previous.height >= 44 && next.width >= 44 && next.height >= 44 && gap >= 8 && next.y >= 563 && 844 - (next.y + next.height) >= 34 && !sideways, { previous, next, gap, sideways });
+        // 11 the Text tab has the stepper too,
+        await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click();
+        check(`11 as ${role}, the Text tab at phone width has Next page`, (await page.getByTestId('document-page-next').count()) === 1, {});
         await context.close();
       }
       check('no page errors', errors.length === 0, errors);
