@@ -89,6 +89,6 @@ builder-watch: ## Every worktree under ops-ai-worktrees: last commit age, uncomm
 	@bash $(ROOT)/scripts/builder-watch.sh $(if $(WATCH),--watch $(WATCH))
 
 .PHONY: lane
-lane: ## The lane's one tree under ops-ai-worktrees on BRANCH (new off origin/develop, or switched in the existing tree once the previous slice is pushed and the tree is clean), the main checkout's .venv linked in and the tree's own pnpm install when its next is missing or outside it, the lane written to .git/lanes.tsv
+lane: ## The lane's one tree under ops-ai-worktrees on BRANCH (new off origin/develop, or switched in the existing tree once the previous slice is pushed and the tree is clean), the main checkout's .venv linked in and the tree's own pnpm install unless a stamp of a successful one and its own next are there (refused while something runs in the tree), the lane written to .git/lanes.tsv
 	@test -n "$(LANE)" -a -n "$(BRANCH)" || { echo "usage: make lane LANE=<lane> BRANCH=<type>/<scope>-<what-changed>"; exit 2; }
 	@bash $(ROOT)/scripts/lane.sh "$(LANE)" "$(BRANCH)"

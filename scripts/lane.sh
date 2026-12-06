@@ -14,10 +14,14 @@
 # code only with PYTHONPATH set to it (the commit hook does this), or after `uv sync` in the lane.
 # node_modules are the tree's own pnpm install, never links into another checkout: a next that resolves outside the tree
 # fails Turbopack's root check, so the embed dev server cannot compile, and an install through such a link would write into
-# the other checkout. A new tree and each later slice run `pnpm install --frozen-lockfile --prefer-offline` when an app
-# that depends on next has no next of its own; pnpm links the packages from its per-user store, which takes seconds on a
-# warm one. A tree that already has its own next is left alone, and the links of an older tree that lead out of it are
-# dropped (only the links, never what they point at) before the install.
+# the other checkout. A new tree and each later slice run `pnpm install --frozen-lockfile --prefer-offline` unless the tree
+# is installed: a stamp (lane-install in the tree's git folder, written only after pnpm exits 0 and holding the lockfile it
+# installed) matches the current pnpm-lock.yaml, and every app that depends on next reaches a next inside the tree. next
+# alone proves nothing, since pnpm links it before the steps that can still fail; a failed install leaves no stamp, so the
+# next run installs again, and so does a branch with another lockfile. pnpm links the packages from its per-user store,
+# which takes seconds on a warm one. The links of an older tree that lead out of it are dropped (only the links, never what
+# they point at) before the install, and the install is refused, naming what runs, while a process other than this
+# command's parents has its working directory in the tree or a service of a stack started from it is alive.
 set -euo pipefail
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
@@ -59,14 +63,52 @@ own_next() {
   return 0
 }
 
-# Gives tree $1 its own install unless it has one already.
+# The stamp of a successful install is a file in the tree's own git folder: pnpm never touches it, a status of the tree never
+# shows it, and git removes it with the tree. It holds the id of the lockfile that was installed.
+stamp_file() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/lane-install"; }
+lock_id() { git -C "$1" hash-object "$1/pnpm-lock.yaml" 2>/dev/null || echo none; }
+
+# True when tree $1 was installed by a pnpm that exited 0 for the lockfile it has now, and its next is its own.
+installed() { [ "$(cat "$(stamp_file "$1")" 2>/dev/null)" = "$(lock_id "$1")" ] && own_next "$1"; }
+
+# What runs in tree $1, one line each: a process other than this command's parents with its working directory in the tree
+# (the scan builder-watch.sh reads too), and a live service of a stack started from it (the <svc>.pid and <svc>.rev files
+# scripts/stack.sh keeps in the main checkout's .run, and in .run/offset-N for a preview).
+running_in() {
+  local root skip p run rev svc from rest pid
+  root=$(cd -P "$1" && pwd -P)
+  skip=" "; p=$$
+  while [ "${p:-0}" -gt 1 ]; do skip="$skip$p "; p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ' || true); done
+  # Scanned from /, so the scan's own processes have no folder of the tree to show.
+  (cd / && bash "$(dirname "$self")/process-dirs.sh") | awk -F'\t' -v root="$root" -v skip="$skip" '
+    ($2 == root || index($2, root "/") == 1) && index(skip, " " $1 " ") == 0 { print $1 }' |
+    while read -r p; do echo "pid $p $(ps -o command= -p "$p" 2>/dev/null | cut -c1-70)"; done
+  for run in "$(main_checkout "$1")/.run" "$(main_checkout "$1")"/.run/offset-*; do
+    for rev in "$run"/*.rev; do
+      [ -f "$rev" ] || continue
+      svc=$(basename "$rev" .rev); from=; read -r from rest < "$rev" || true
+      [ -n "$from" ] && [ "$(cd -P "$from" 2>/dev/null && pwd -P)" = "$root" ] || continue
+      pid=$(cat "$run/$svc.pid" 2>/dev/null) || continue
+      ! kill -0 "$pid" 2>/dev/null || echo "the $svc service of a stack started from this tree (pid $pid)"
+    done
+  done
+}
+
+# Gives tree $1 its own install unless it has one already, and stamps it only once pnpm has exited 0.
 install_modules() {
-  local dir=$1 l
-  ! own_next "$dir" || return 0
+  local dir=$1 l busy
+  ! installed "$dir" || return 0
+  busy=$(running_in "$dir") || true
+  if [ -n "$busy" ]; then
+    { echo "lane: not installing in $dir, because this runs in it:"; echo "$busy" | sed 's/^/  /'; echo "lane: stop it, then run make lane for this lane again"; } >&2
+    return 2
+  fi
   leaving "$dir" | while IFS= read -r l; do rm -f "$l"; done
+  rm -f "$(stamp_file "$dir")"
   echo "lane: pnpm install --frozen-lockfile in $dir"
   (cd "$dir" && pnpm install --frozen-lockfile --prefer-offline) \
     || { echo "lane: pnpm install failed in $dir; the tree is there, run make lane for it again once pnpm works" >&2; return 1; }
+  lock_id "$dir" > "$(stamp_file "$dir")"
 }
 
 # The most trees allowed under ops-ai-worktrees; the machine guard's cap is the same number.
@@ -134,14 +176,15 @@ self_test() {
   local tmp fail=0
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
   # A stand-in for pnpm, so no test installs anything: it logs where it ran and with what, then leaves what an install
-  # leaves (a store folder holding next, and the embed app's relative link to it); PNPM_FAIL=1 makes it fail.
+  # leaves (a store folder holding next, and the embed app's relative link to it); PNPM_FAIL=1 makes it fail at once, and PNPM_FAIL=late after it has linked next.
   mkdir "$tmp/bin"; : > "$tmp/pnpm.log"; export PNPM_LOG="$tmp/pnpm.log" PATH="$tmp/bin:$PATH"
   cat > "$tmp/bin/pnpm" <<'EOF'
 #!/bin/sh
 printf '%s %s\n' "$(pwd -P)" "$*" >> "$PNPM_LOG"
-[ -z "${PNPM_FAIL:-}" ] || exit 1
+[ "${PNPM_FAIL:-}" != 1 ] || exit 1
 mkdir -p node_modules/.pnpm/next@1/node_modules/next apps/embed/node_modules
 ln -sfn ../../../node_modules/.pnpm/next@1/node_modules/next apps/embed/node_modules/next
+[ "${PNPM_FAIL:-}" != late ] || exit 1
 EOF
   chmod +x "$tmp/bin/pnpm"
   git init -q "$tmp/main"
@@ -184,6 +227,33 @@ EOF
   check "a tree whose next leads out of it is installed again" '[ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = 2 ] && [ "$(cd -P "$dir/apps/embed/node_modules/next" && pwd -P)" = "$dp/node_modules/.pnpm/next@1/node_modules/next" ]'
   rm -f "$dir/apps/embed/node_modules/next"
   check "a failing install fails the command and says so" 'cap=PNPM_FAIL=1; out=$(eval "$run console fix/console-next 2>&1)"); rc=$?; cap=; [ "$rc" -ne 0 ] && echo "$out" | grep -q "pnpm install failed"'
+  # An install that fails after it has linked next, the same command again, then a branch with another lockfile.
+  reinstalled() {
+    local n
+    cap=PNPM_FAIL=late; ! eval "$run console fix/console-next >/dev/null 2>&1)" || return 1; cap=
+    n=$(wc -l < "$PNPM_LOG" | tr -d " ")
+    eval "$run console fix/console-next >/dev/null 2>&1)" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 1)) ] || return 1
+    echo 2 > "$dir/pnpm-lock.yaml"; git -C "$dir" add pnpm-lock.yaml; git -C "$dir" -c user.name=t -c user.email=t@t commit -q -m lock
+    eval "$run console fix/console-next >/dev/null 2>&1)" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 2)) ]
+  }
+  check "an install that failed after next was linked, and one for another lockfile, are run again by the next command" 'reinstalled'
+  # A tree that needs an install with something running in it: first a process whose working directory is the tree, then a
+  # live service of a stack started from it. Each refuses the install and says what runs.
+  busy_refused() {
+    local sp out rc n
+    n=$(wc -l < "$PNPM_LOG" | tr -d " "); rm -f "$dir/apps/embed/node_modules/next"
+    (cd "$dir" && exec sleep 60) & sp=$!; sleep 1
+    out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
+    kill "$sp"; { wait "$sp"; } 2>/dev/null
+    [ "$rc" -ne 0 ] && echo "$out" | grep -q "pid $sp " || return 1
+    (cd "$tmp" && exec sleep 60) & sp=$!
+    mkdir -p "$m/.run"; echo "$sp" > "$m/.run/console.pid"; echo "$dir abc" > "$m/.run/console.rev"
+    out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
+    kill "$sp"; { wait "$sp"; } 2>/dev/null; rm -rf "$m/.run"
+    [ "$rc" -ne 0 ] && echo "$out" | grep -q "console service" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = "$n" ]
+  }
+  check "a tree with a process in it, or a live service of its stack, is not installed, and what runs is named" 'busy_refused'
+  check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
   for i in $(seq 1 12); do git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill$i" HEAD; done
@@ -197,7 +267,7 @@ EOF
   : > "$tmp/none-names"
   check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
   check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 23 cases passed"
+  [ "$fail" -eq 0 ] && echo "lane self-test: 26 cases passed"
   return "$fail"
 }
 
