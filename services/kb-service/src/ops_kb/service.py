@@ -13,6 +13,7 @@ import base64
 import binascii
 import contextlib
 import dataclasses
+import math
 import re
 import time
 from collections.abc import Coroutine, Iterable, Mapping
@@ -508,6 +509,10 @@ class Lease:
         """Writes the run's end and frees the source in one transaction: whoever sees it finished may sync at once."""
         await self._stop()
         await self.store.update_run(self.tenant, run_id, values, release=(self.source_id, self.owner))
+
+
+# Rerank scores this close are one fit; see KnowledgeService._reranked.
+RERANK_TIE = 1.0
 
 
 class KnowledgeService:
@@ -2504,9 +2509,12 @@ class KnowledgeService:
                     scores = await self.query_model.scores(
                         question, [_judged_text(p) for p in pool], alias=alias, tenant=tenant
                     )
+                # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
+                # ordered by the fused score, then the piece id, so the same question returns the same first piece.
                 ranked = sorted(
-                    zip(pool, scores, strict=True), key=lambda ps: ps[1], reverse=True
-                )  # sorted is stable, so equal scores keep the fused order
+                    zip(pool, scores, strict=True),
+                    key=lambda ps: (-math.floor(ps[1] / RERANK_TIE), -ps[0].score, ps[0].chunk_id),
+                )
                 passages = [dataclasses.replace(p, reranked=s) for p, s in ranked[:limit]]
                 rerank["ran"], rerank["scored"] = True, len(pool)
             except QueryStepFailed as e:

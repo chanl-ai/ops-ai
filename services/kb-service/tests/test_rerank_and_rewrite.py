@@ -124,6 +124,20 @@ async def test_rerank_scores_decide_the_order_and_the_limit_of_an_answer(
     assert reranked(fake)[0] == ("domestic wire", 2, "bank-standard"), fake.asked
 
 
+async def test_scores_within_one_point_are_a_tie_that_the_scores_do_not_decide(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    fake = FakeQuery({"25 dollars": 8.1, "5 pm": 8.9})
+    orders: list[list[str]] = []
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        for by_word in ({"25 dollars": 8.1, "5 pm": 8.9}, {"25 dollars": 8.9, "5 pm": 8.1}):
+            fake.by_word = by_word
+            found = await query(client, kb_id, "domestic wire")
+            orders.append([c["documentTitle"] for c in found["chunks"]])
+    assert orders[0] == orders[1], orders
+
+
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
