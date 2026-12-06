@@ -154,6 +154,18 @@ async def test_a_cached_score_is_not_asked_again(engine: AsyncEngine, tenant: st
     assert [c["documentTitle"] for c in second["chunks"]] == [c["documentTitle"] for c in first["chunks"]]
 
 
+async def test_a_score_made_under_another_scoring_prompt_is_asked_again(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeQuery({"25 dollars": 9.0, "5 pm": 8.0})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        await query(client, kb_id, "domestic wire")
+        monkeypatch.setattr("ops_kb.service.RERANK_SYSTEM", "Score the passages another way.")
+        await query(client, kb_id, "domestic wire")
+    assert len(reranked(fake)) == 2, fake.asked
+
+
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:

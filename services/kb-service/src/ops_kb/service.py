@@ -58,6 +58,7 @@ from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
 from .query_steps import (
     RERANK_POOL,
+    RERANK_SYSTEM,
     REWRITE_MODES,
     QueryModel,
     QueryStepFailed,
@@ -2565,14 +2566,16 @@ class KnowledgeService:
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
         q = hashlib.sha256(question.encode()).hexdigest()
+        # A score belongs to the alias and the prompt that made it: a changed scoring prompt must not reuse old scores.
+        scorer = f"{alias}:{hashlib.sha256(RERANK_SYSTEM.encode()).hexdigest()[:12]}"
         digests = [hashlib.sha256(t.encode()).hexdigest() for t in texts]
-        have = await self.store.cached_scores(tenant, q, alias, list(dict.fromkeys(digests)))
+        have = await self.store.cached_scores(tenant, q, scorer, list(dict.fromkeys(digests)))
         missing = list(dict.fromkeys(d for d in digests if d not in have))
         if missing:
             first = dict(zip(digests, texts, strict=True))
             asked = await self.query_model.scores(question, [first[d] for d in missing], alias=alias, tenant=tenant)
             fresh = dict(zip(missing, asked, strict=True))
-            await self.store.save_scores(tenant, q, alias, fresh)
+            await self.store.save_scores(tenant, q, scorer, fresh)
             have = {**have, **fresh}
         return [have[d] for d in digests]
 
@@ -2702,16 +2705,18 @@ class KnowledgeService:
     ) -> dict[tuple[str, int], str]:
         """How each returned page was read (text, ocr or model), by (item, page), from documents-service's reading of
         each file once; a file with no reading at hand has no entry, and its citations say nothing about it."""
-        if self.readings is None:
+        readings = self.readings
+        if readings is None:
             return {}
         out: dict[tuple[str, int], str] = {}
-        for item_id in dict.fromkeys(p.item_id for p in passages):
+
+        async def read(item_id: str) -> tuple[str, dict[str, JsonValue] | None]:
             i = items.get(item_id)
             s = sources.get(i.source_id) if i else None
             if i is None or s is None or not i.file_id:
-                continue
+                return item_id, None
             try:
-                answer = await self.readings.reading(
+                answer = await readings.reading(
                     who.tenant_id,
                     source_team(s),
                     i.file_id,
@@ -2719,8 +2724,12 @@ class KnowledgeService:
                     pictures=s.sensitivity,
                 )
             except (DocumentsRefused, ServiceUnreachable):
-                continue
-            for page in json_list(answer.get("pages")):
+                return item_id, None
+            return item_id, answer
+
+        # One reading per file, asked together: each is a call to documents-service.
+        for item_id, answer in await asyncio.gather(*(read(n) for n in dict.fromkeys(p.item_id for p in passages))):
+            for page in json_list(answer.get("pages")) if answer else []:
                 row = json_object(page)
                 out[(item_id, narrow.field(row, "number", int, 0))] = str(row.get("source") or "text")
         return out
