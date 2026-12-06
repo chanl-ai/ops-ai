@@ -1596,7 +1596,7 @@ export const agentsOperations = {
     "stream": false
   },
   "runs_redrive_engine": {
-    "body": null,
+    "body": "json",
     "headers": [],
     "method": "POST",
     "path": "/v1/runs/{run_id}/redrive",
