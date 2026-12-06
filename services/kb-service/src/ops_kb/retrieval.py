@@ -24,6 +24,8 @@ LANES: tuple[Lane, ...] = ("keyword", "meaning")
 # Reciprocal rank fusion's constant: rank 1 scores 1/61, so the top few of each lane stay close and neither lane's raw
 # scale (a share of terms, a cosine) leaks into the order.
 RRF_K = 60
+# The reciprocal-rank score one rank at the top is worth.
+RANK_STEP = 1 / ((RRF_K + 1) * (RRF_K + 2))
 # At most this many pieces from one document, so one long document never fills every passage.
 PER_ITEM = 2
 
@@ -173,9 +175,9 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
             # The unit named is the best one of the lane that ranked the piece highest.
             if piece not in best or rank < best[piece][0]:
                 best[piece] = (rank, r)
-    # Reciprocal ranks differ in the fourth decimal when the lanes merely swap two pieces, so the order follows what
-    # each lane scored the pieces when the fused scores agree to three decimals.
-    order = sorted(scores, key=lambda k: (round(scores[k], 3), sum(lane_scores[k].values())), reverse=True)
+    # Two scores closer than one rank step at the top (1/(k+1) - 1/(k+2)) are one position, and the lanes' own scores
+    # order them; a bigger gap keeps the weighted order, so the hybrid weight still decides what it should.
+    order = sorted(scores, key=lambda k: (int(scores[k] / RANK_STEP), sum(lane_scores[k].values())), reverse=True)
     per_item: dict[str, int] = {}
     out: list[Passage] = []
     for piece in order:

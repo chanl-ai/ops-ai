@@ -22,3 +22,15 @@ def test_pieces_the_lanes_rank_alike_are_ordered_by_what_each_lane_scored_them()
     meaning = [row("glossary", 0.709), row("holds_the_words", 0.684)]
     passages = fuse({"keyword": keyword, "meaning": meaning}, Search(limit=5))  # type: ignore[arg-type]
     assert [p.chunk_id for p in passages] == ["holds_the_words", "glossary"], [(p.chunk_id, p.score) for p in passages]
+
+
+def test_pieces_a_full_rank_step_apart_keep_the_weighted_order_whatever_the_lanes_scored() -> None:
+    fillers = [row(f"f{i}", 0.5) for i in range(5)]
+    # `meaning_first` is the meaning lane's top piece and the keyword lane's seventh; `keyword_first` the reverse.
+    # The meaning weight (0.6) puts meaning_first ahead by more than one rank step, though keyword_first's lane scores
+    # are higher.
+    keyword = [row("keyword_first", 1.9), *fillers, row("meaning_first", 0.6)]
+    meaning = [row("meaning_first", 0.5), *[row(f"g{i}", 0.45) for i in range(5)], row("keyword_first", 0.45)]
+    passages = fuse({"keyword": keyword, "meaning": meaning}, Search(limit=20))  # type: ignore[arg-type]
+    order = [p.chunk_id for p in passages]
+    assert order.index("meaning_first") < order.index("keyword_first"), order
