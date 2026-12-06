@@ -15,8 +15,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-# Without pytest's marker where a case needs the stack rules themselves, not the rule for tests.
-CLEAN = {k: v for k, v in os.environ.items() if not k.startswith(("OPS_", "MAKE", "PYTEST_CURRENT_TEST", "STACK_"))}
+# Without pytest's marker where a case needs the stack rules themselves, not the rule for tests. Without the caller's
+# model key either: a key already in the environment wins over the main checkout's .env, so a run started with a real
+# key (make ci-local from a worktree exports it) would read that key where a case expects the file's.
+CLEAN = {
+    k: v
+    for k, v in os.environ.items()
+    if k != "OPENAI_API_KEY" and not k.startswith(("OPS_", "MAKE", "PYTEST_CURRENT_TEST", "STACK_"))
+}
 
 
 def git(where: Path, *args: str) -> str:
@@ -67,7 +73,10 @@ def test_a_worktree_stack_reads_the_main_checkouts_model_key_and_nothing_else(tm
     show = 'show:\n\t@echo "key=$(OPENAI_API_KEY) agents=$(OPS_AGENTS_PORT)"\n'
     run = ["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "/dev/stdin", "show", "OPS_PORT_OFFSET=30000"]
     out = subprocess.run(run, cwd=lane, input=show, env=CLEAN, capture_output=True, text=True, check=True).stdout
-    assert out.strip() == "key=sk-main agents=38700", out
+    key, agents = out.split()
+    # The message leaves the key's value out: a failure in a run that holds a real key would print it into a kept log.
+    read_main_key = key == "key=sk-main"
+    assert read_main_key and agents == "agents=38700", f"read the main checkout's key: {read_main_key}; {agents}"
     own = {**CLEAN, "OPENAI_API_KEY": "sk-own"}
     given = subprocess.run(run, cwd=lane, input=show, env=own, capture_output=True, text=True, check=True).stdout
     assert given.startswith("key=sk-own "), given
