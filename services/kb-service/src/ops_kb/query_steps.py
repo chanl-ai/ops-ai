@@ -34,7 +34,8 @@ REWRITE_SYSTEM = (
 )
 RERANK_SYSTEM = (
     "You score how well each numbered passage answers the question, from 0 (does not answer it) to 10 (answers it "
-    "fully). Score every passage once, by its number."
+    "fully). A passage that gives every part the question asks for scores above one that gives only some of them. "
+    "Score every passage once, by its number."
 )
 REWRITE_SCHEMA: dict[str, JsonValue] = {
     "type": "object",
@@ -196,13 +197,14 @@ class ModelsQuery:
             text, parsed_cited, found = (parsed.answer or "").strip(), parsed.cited, parsed.found
         except ValidationError:
             text, parsed_cited, found = "", [], True
-        if not text:
+        if not text and found:
             raise QueryStepFailed("unreadable_answer")
         # A model made to answer through a tool often names its passages in `cited` and leaves [n] out of the sentence;
         # the marker is what the base's withhold rule and the citations read, so it is put where the model left it out.
         if not found:
             # The model says the passages are about another subject: without markers the base's withhold rule declines.
-            return re.sub(r"\s*\[\d+\]", "", text)
+            # With found false the model may write nothing: that is the same refusal, not an unreadable answer.
+            return re.sub(r"\s*\[\d+\]", "", text) or "I could not find that in the knowledge base."
         listed = [n for n in dict.fromkeys(parsed_cited) if 1 <= n <= len(passages)]
         if listed and not cited_numbers(text) and not _REFUSAL.search(text):
             text = f"{text} " + "".join(f"[{n}]" for n in listed)

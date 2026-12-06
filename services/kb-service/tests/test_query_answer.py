@@ -127,6 +127,13 @@ async def test_an_answer_past_its_wait_says_it_is_slow_and_does_not_pass_a_passa
     assert "taking longer" in got["answer"] and LEAD[:40] not in got["answer"], got["answer"]
 
 
+async def test_a_not_found_verdict_with_no_sentence_is_a_decline_not_a_failed_answer(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(found=False, cite=False, says=" "))
+    assert got["noAnswer"] is True and got["answer"] == NO_ANSWER and "answerSkipped" not in got, got
+
+
 async def test_a_declined_answer_is_marked_and_cites_no_passage(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
