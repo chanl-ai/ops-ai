@@ -112,7 +112,10 @@ class FakeFilesService:
             if f is None or (f["tenant"], f["team"]) != (tenant, team):
                 return _error(404, "not_found", "no such file in this team")
             if not m.group(2):
-                return httpx.Response(200, json={"data": self._info(f)})
+                # One file's detail names what uses it, as files-service's FileDetail does.
+                used = sorted(self.references.get(f["id"], set()))
+                refs = [{"type": t, "id": r, "name": r, "addedAt": "2026-01-01T00:00:00Z"} for t, r in used]
+                return httpx.Response(200, json={"data": {**self._info(f), "references": refs}})
             if f["scan"]["status"] != "clean":
                 return _error(423, "not_scanned", f"the file is {f['scan']['status']}")
             return httpx.Response(200, content=self.blobs[f["id"]])
