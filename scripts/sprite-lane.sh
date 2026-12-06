@@ -336,9 +336,11 @@ case "${1:-}" in
       standin_address "$sprite"
       resume_services "$sprite"
       # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
-      # was stopped or restarted comes back with it down, so it is started here as box-setup.sh starts it.
+      # was stopped or restarted comes back with it down, so it is started here as box-setup.sh starts it. A box that
+      # slept comes back with its background loops hours late; health then only warns on them (OPS_HEALTH_BACKGROUND=warn),
+      # and a service or fake that does not answer still fails it.
       "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-        'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external &&
+        'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_HEALTH_BACKGROUND=warn &&
          if make -s health >/dev/null 2>&1; then echo "stack: up"; else echo "stack: down, starting it";
            make -s up AUTH=platform DEMO_MODEL=fake >"$HOME/box/up.log" 2>&1 || { sleep 30; make -s health >/dev/null 2>&1; } ||
            { tail -15 "$HOME/box/up.log"; exit 1; }; echo "stack: up"; fi' \

@@ -341,3 +341,13 @@ def test_usecases_brings_the_boxs_stack_up_before_the_run(tmp_path: Path) -> Non
     start, run_at = log.find("make -s up AUTH=platform DEMO_MODEL=fake"), log.find("make usecase-test")
     assert -1 < start < run_at, log
     assert "make -s health" in log[:start], log
+
+
+def test_usecases_takes_a_stack_whose_background_loops_are_late_for_up(tmp_path: Path) -> None:
+    """After the box slept every service answered and the loops read `late`: health exited 1, the readiness check took
+    the stack for down, `make up` ended the same way and each scheduled batch stopped at 'the box's stack did not come
+    up'. The check, the start and the retry share one shell, which holds OPS_HEALTH_BACKGROUND=warn."""
+    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
+    block = log[log.rfind("export ", 0, log.find("make -s health")) :].split("\nexec ", 1)[0]
+    switch = block.find("OPS_HEALTH_BACKGROUND=warn")
+    assert -1 < switch < block.find("make -s health") < block.find("make -s up"), block
