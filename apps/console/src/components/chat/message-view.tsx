@@ -119,6 +119,7 @@ export function AssistantMessage({
   onOpenDocument,
   onCopy,
   onRegenerate,
+  onRetry,
   onFeedback,
   onWidgetAction,
   onReply,
@@ -143,6 +144,8 @@ export function AssistantMessage({
   onOpenDocument: OpenDocument;
   onCopy: (text: string) => void;
   onRegenerate?: () => void;
+  /** Runs a failed reply again from the call that failed; the Retry button shows when the service says the reply `canRetry`. */
+  onRetry?: () => void;
   onFeedback?: (feedback: MessageFeedback | null) => void;
   onWidgetAction?: (widgetId: string, action: WidgetAction) => Promise<unknown>;
   /** Sends a widget button's reply as the person's next message; undefined in a read-only conversation. */
@@ -173,7 +176,9 @@ export function AssistantMessage({
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
   const failKind = message.errorKind ?? failed?.kind ?? 'internal';
-  const mayRetry = message.errorRetryable ?? failed?.retryable ?? false;
+  // A failed reply the service cannot run again in place (one drawn after an approval or a budget answer) is asked
+  // again instead, when its failure is one that clears.
+  const mayRegenerate = message.errorRetryable ?? failed?.retryable ?? false;
   // A listed refusal has its own words for the reader; anything else is worded by its kind, never by its exception text.
   const failText = refusal && !refusal.code ? refusal.text : `${failureKindWords(failKind, 'reply')}.`;
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
@@ -338,8 +343,13 @@ export function AssistantMessage({
                   <Link href={refusal.fixAt}>Open Model providers</Link>
                 </Button>
               )}
-              {onRegenerate && !readOnly && mayRetry && (
-                <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" onClick={onRegenerate}>
+              {!readOnly && (message.canRetry ? onRetry : mayRegenerate && onRegenerate) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-destructive/40 text-foreground"
+                  onClick={message.canRetry ? onRetry : onRegenerate}
+                >
                   <RefreshCw className="size-3.5" /> Retry
                 </Button>
               )}

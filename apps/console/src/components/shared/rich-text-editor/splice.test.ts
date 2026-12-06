@@ -126,3 +126,44 @@ test('when the blocks do not line up with the text, the whole document is writte
   assert.equal(spliceEdit(unreadable as never, schema, 'A\n\nB', doc), manager.serialize(doc));
   assert.equal(spliceEdit(unreadable as never, schema, 'A\n\nB', { type: 'doc', content: [] }), '');
 });
+
+const nodesOf = (n: any): string[] => [n.type, ...(n.content ?? []).flatMap(nodesOf)];
+
+test('indented lines of a plain-text skill stay indented text through a load, an edit and a save', () => {
+  const plain = ['If power is already reported:', '', '    Give the restore time.', '', 'Otherwise:', '', '    Log a new outage.', ''].join('\n');
+  const doc = manager.parse(plain) as { content: any[] };
+  assert.ok(!doc.content.flatMap(nodesOf).includes('codeBlock'), 'no indented line reads as code');
+  textOf(doc.content[1]).text = '    Give the restore time, then say sorry.';
+  const out = spliceEdit(manager as never, schema, plain, doc);
+  assert.ok(out.includes('\n    Give the restore time, then say sorry.'), out);
+  assert.ok(!out.includes('```'), out);
+  // The next open reads it the same way, and the other indented line keeps its bytes.
+  assert.ok(!(manager.parse(out) as { content: any[] }).content.flatMap(nodesOf).includes('codeBlock'));
+  assert.ok(out.includes('\n    Log a new outage.\n'), out);
+});
+
+test('editing a list under a heading keeps the heading and list adjacent, and undoing restores the text', () => {
+  const src = '## Rules\n- a\n- b\n';
+  const doc = manager.parse(src) as { content: any[] };
+  textOf(doc.content[1].content[1].content[0]).text = 'b2';
+  const out = spliceEdit(manager as never, schema, src, doc);
+  assert.equal(out, '## Rules\n- a\n- b2\n');
+  assert.equal(spliceEdit(manager as never, schema, out, manager.parse(src)), src);
+});
+
+test('text typed or pasted on a new line between two blocks stays its own block', () => {
+  const src = 'Check the account.\n\n    if blocked: say so\n';
+  const opened = manager.parse(src) as { content: any[] };
+  opened.content.splice(1, 0, { type: 'paragraph' });
+  const withLine = spliceEdit(manager as never, schema, src, opened);
+  opened.content[1] = { type: 'paragraph', content: [{ type: 'text', text: 'Fee\tAmount\nLate\t25' }] };
+  assert.equal(spliceEdit(manager as never, schema, withLine, opened), 'Check the account.\n\nFee\tAmount\nLate\t25\n\n    if blocked: say so\n');
+});
+
+test('a heading turned off above a line one break away stays two blocks', () => {
+  const src = '## Rules\nCheck the account.\n';
+  const doc = manager.parse(src) as { content: any[] };
+  doc.content[0] = { type: 'paragraph', content: doc.content[0].content };
+  const out = spliceEdit(manager as never, schema, src, doc);
+  assert.deepEqual((manager.parse(out) as { content: any[] }).content.map((n) => n.type), ['paragraph', 'paragraph']);
+});

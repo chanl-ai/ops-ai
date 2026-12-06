@@ -154,7 +154,67 @@ await withUiStack(
       check('Storage at its new route shows no Preview badge', (await sam.getByTestId('page-header').getByTestId('preview-badge').count()) === 0);
       check('every moved page lives at its new route and its old route redirects there', Object.values(seen).every(Boolean), seen);
 
-      // 5 With the sample_settings flag off, the pages still on sample data are gone: not in the sidebar, Find or the
+      // 5 to 8, one per group of settings pages: a person sees only what their role's cells allow. A page whose data the
+      // role may not read says so without asking for that data, and a control they may not use carries the reason the
+      // permission check gives (GET /v1/me/why) for the cell it needs, never a role named by the page.
+      const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
+      const signInApi = async (email) => (await (await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
+      const why = async (email, cell) => {
+        const [area, action] = [cell.slice(0, cell.lastIndexOf('.')), cell.slice(cell.lastIndexOf('.') + 1)];
+        const r = await fetch(`${platform}/v1/me/why?area=${area}&action=${action}`, { headers: { Authorization: `Bearer ${await signInApi(email)}`, 'X-Team-Id': 'team_ops' } });
+        return (await r.json()).data;
+      };
+      const people = {};
+      const look = async (email, route) => {
+        const page = (people[email] ??= await signIn(browser, consoleUrl, email));
+        const refused = [];
+        const seen = (r) => {
+          if ((r.status() === 401 || r.status() === 403) && ['fetch', 'xhr'].includes(r.request().resourceType())) refused.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`);
+        };
+        page.on('response', seen);
+        await page.goto(`${consoleUrl}${route}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('page-header').waitFor({ timeout: 120_000 });
+        await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => undefined);
+        await page.waitForTimeout(1_500);
+        page.off('response', seen);
+        const locks = await page.getByTestId('setting-lock').evaluateAll((els) => els.map((e) => ({ cell: e.getAttribute('data-cell'), text: (e.textContent ?? '').replace(/\s+/g, ' ').trim() })));
+        return { route, refused, locks, noAccess: await page.getByTestId('query-forbidden').count() };
+      };
+      // Every lock names the cell it needs and says what the check says for this person, so it never claims a role.
+      const locksSayWhy = async (email, seen) => {
+        const bad = [];
+        for (const lock of seen.locks) {
+          const reason = lock.cell ? (await why(email, lock.cell))?.refusedBy?.reason : undefined;
+          if (!reason || !lock.text.includes(reason)) bad.push({ ...lock, reason });
+        }
+        return seen.locks.length > 0 && bad.length === 0 ? true : { route: seen.route, locks: seen.locks.length, bad };
+      };
+      // A role that may not read the page's data is told so, and the page asks for nothing it would be refused.
+      const shutOut = (seen) => seen.noAccess === 1 && seen.refused.length === 0;
+      const RAVI = 'r.menon@harborpine.example';
+      const LENA = 'l.brandt@harborpine.example';
+      const JAMES = 'j.richardson@harborpine.example';
+
+      const workspace = await look(JAMES, '/settings/workspace');
+      const nameLock = workspace.locks.find((l) => l.cell === 'access.manage');
+      check('5 Workspace: a builder sees the name locked by the permission it needs in every team, with no role written in', !!nameLock && /every team/.test(nameLock.text) && !/^Only an? /i.test(nameLock.text), workspace);
+
+      const governance = ['/settings/approvals', '/govern/policies', '/settings/policies/publish-reviews'];
+      const govViewer = [];
+      for (const route of governance) govViewer.push(await locksSayWhy(RAVI, await look(RAVI, route)));
+      const govChat = [];
+      for (const route of governance) govChat.push(await look(LENA, route));
+      check('6 Governance: a viewer reads why each setting is locked, and a chat user is told the page is not theirs without a refused request', govViewer.every((x) => x === true) && govChat.every(shutOut), { viewer: govViewer, chatUser: govChat });
+
+      const egressViewer = await locksSayWhy(RAVI, await look(RAVI, '/settings/security/egress'));
+      const egressChat = await look(LENA, '/settings/security/egress');
+      check('7 Security: a viewer reads why the allow-list is locked, and a chat user is told it is not theirs without a refused request', egressViewer === true && shutOut(egressChat), { viewer: egressViewer, chatUser: egressChat });
+
+      const sectionsViewer = await locksSayWhy(RAVI, await look(RAVI, '/settings/agent-instructions'));
+      const sectionsChat = await look(LENA, '/settings/agent-instructions');
+      check('8 Team settings: a viewer reads why agent instructions are locked, and a chat user is told they are not theirs without a refused request', sectionsViewer === true && shutOut(sectionsChat), { viewer: sectionsViewer, chatUser: sectionsChat });
+
+      // 9 With the sample_settings flag off, the pages still on sample data are gone: not in the sidebar, Find or the
       // account menu, and their routes answer not found.
       await sam.goto(`${consoleUrl}/settings/workspace/storage`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await sam.getByTestId('page-header').waitFor({ timeout: 120_000 });
@@ -174,7 +234,7 @@ await withUiStack(
         await sam.goto(`${consoleUrl}${h}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         notFound[h] = await sam.getByText(/could not be found/i).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       }
-      check('5 the settings pages still on sample data are not offered and answer not found', offered.length === 0 && findHits.length === 0 && Object.values(notFound).every(Boolean), { offered, findHits, notFound });
+      check('9 the settings pages still on sample data are not offered and answer not found', offered.length === 0 && findHits.length === 0 && Object.values(notFound).every(Boolean), { offered, findHits, notFound });
 
       check('no page errors', (sam.errors ?? []).length === 0, sam.errors);
     } finally {

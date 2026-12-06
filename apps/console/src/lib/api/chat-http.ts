@@ -47,8 +47,8 @@ function decisionOf(action: WidgetAction): Record<string, unknown> {
  * task it holds.
  */
 export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => string, baseUrl: string): ChatApi {
-  const stream = async (threadId: string, body: unknown, signal?: AbortSignal) => {
-    const res = await fetchWithIdentity(`${baseUrl}${t(threadId)}/runs/stream`, {
+  const stream = async (threadId: string, body: unknown, signal?: AbortSignal, path = '/runs/stream') => {
+    const res = await fetchWithIdentity(`${baseUrl}${t(threadId)}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(body),
@@ -93,7 +93,12 @@ export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => stri
       const runId = `run_${crypto.randomUUID().replaceAll('-', '')}`;
       const seen = new Set<number>();
       try {
-        yield* chatFrames(await stream(threadId, { runId, message: input }, signal), seen);
+        yield* chatFrames(
+          input.retry
+            ? await stream(threadId, { runId }, signal, `/messages/${encodeURIComponent(input.retry)}/retry`)
+            : await stream(threadId, { runId, message: input }, signal),
+          seen,
+        );
       } catch (err) {
         if (signal?.aborted || !(err instanceof TypeError) || !seen.size) throw err;
         const after = Math.max(...seen);

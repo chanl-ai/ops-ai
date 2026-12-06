@@ -108,6 +108,10 @@ export const MarkdownBlock = Node.create({
   renderMarkdown: (node) => String(node.attrs?.raw ?? ''),
 });
 
+interface Lexer {
+  instance?: { use: (ext: object) => void };
+}
+
 interface Writer {
   codeTypes: Set<string>;
   encodeTextForMarkdown: (text: string, node: { marks?: (string | { type: string })[] }, parent?: { type?: string } | null) => string;
@@ -122,6 +126,33 @@ interface Writer {
 export function keepPlainText(manager: object | undefined): void {
   const w = manager as Writer | undefined;
   if (!w) return;
+  narrowReader((manager as Lexer).instance);
+  narrowWriter(w);
+}
+
+const narrowed = new WeakSet<object>();
+
+/**
+ * A skill is loose plain text, where an indented line marks a path, so an indented line is a paragraph that keeps its
+ * spaces and never a code block; code is only ever fenced. The library shares one reader across editors, so it is
+ * narrowed once, not once per editor.
+ */
+function narrowReader(reader: Lexer['instance']): void {
+  if (!reader || narrowed.has(reader)) return;
+  narrowed.add(reader);
+  reader.use({
+    tokenizer: {
+      code(this: { lexer: { inline: (s: string) => unknown[] } }, src: string) {
+        const cap = /^(?:(?: {4}| {0,3}\t)[^\n]*(?:\n|$)|[ \t]*\n)+/.exec(src);
+        if (!cap || !/\S/.test(cap[0])) return undefined;
+        const text = cap[0].replace(/\n+$/, '');
+        return { type: 'paragraph', raw: cap[0], text, tokens: this.lexer.inline(text) };
+      },
+    },
+  });
+}
+
+function narrowWriter(w: Writer): void {
   w.escapeMarkdownSyntax = (text) => text.replace(/[\\`*]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, '\\$&');
   w.encodeTextForMarkdown = (text, node, parent) => {
     const inCode = (parent?.type != null && w.codeTypes.has(parent.type)) || (node.marks ?? []).some((m) => w.codeTypes.has(typeof m === 'string' ? m : m.type));

@@ -2091,6 +2091,10 @@ class Retried(TypedDict, closed=True):
     retried: int
 
 
+class RetryIn(TypedDict, closed=True):
+    runId: NotRequired[str | None]
+
+
 class RetryView(TypedDict, closed=True):
     attempts: int
     backoffSeconds: list[float]
@@ -6582,6 +6586,7 @@ class ChatMessage(TypedDict, closed=True):
     at: str
     attachments: list[ChatAttachment] | None
     budget: BudgetPause | None
+    canRetry: bool
     citations: list[Citation] | None
     content: str
     error: str | None

@@ -2109,6 +2109,18 @@ export const agentsOperations = {
     ],
     "stream": false
   },
+  "threads_messages_retry": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/threads/{thread_id}/messages/{message_id}/retry",
+    "pathParams": [
+      "thread_id",
+      "message_id"
+    ],
+    "query": [],
+    "stream": true
+  },
   "threads_messages_update": {
     "body": "json",
     "headers": [],

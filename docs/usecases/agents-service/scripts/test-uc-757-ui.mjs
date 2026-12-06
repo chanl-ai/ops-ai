@@ -7,7 +7,7 @@
 // server side of it is proved by the api script.
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, evidenceDir, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { specBody, saveAgent } from '../../lib/agent_save.mjs';
-import { caretAtLineEnd, lineOf as lineOfIn, showView } from './rich-text.mjs';
+import { caretAtLineEnd, lineOf as lineOfIn, showView, textBox } from './rich-text.mjs';
 
 // The brief's own headings, which the spec keeps as sections beside the ones a builder adds.
 const FIXED_KINDS = ['purpose', 'goal', 'how_to_answer', 'hand_off', 'examples', 'never', 'success'];
@@ -884,6 +884,55 @@ await withUiStack(
       );
       await page.setViewportSize({ width: 1440, height: 1000 });
       await saveSkill(page);
+      }
+      // 38 and 39. A skill written as plain text, before the editor: an indented if line typed into it is still a plain
+      // line when the skill is opened again, and a table pasted from a spreadsheet saves as rows with tab-separated cells.
+      {
+      const plain = await made('/v1/skills', { name: `Plain text walk ${RUN}`, ownerTeam: 'team_ops', useWhen: 'Never, it is a walk.', instructions: 'Check the account.\n\nAsk what changed.' });
+      const reopen = async () => {
+        await page.goto(`${consoleUrl}/build/skills/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await lineOf('Check the account.').waitFor({ timeout: 120_000 });
+      };
+      const stored = async () => (await (await fetch(`${agents}/v1/skills/${plain.id}`, { headers: J })).json()).data?.text ?? '';
+      // The save lands after the save state flips, so the stored text is read until it holds what was typed.
+      const storedOnceHas = async (pattern) => {
+        for (let n = 0; n < 30; n += 1) {
+          const text = await stored();
+          if (pattern.test(text)) return text;
+          await page.waitForTimeout(1000);
+        }
+        return stored();
+      };
+      const INDENTED = /^ {4}if the card is blocked: say so$/m;
+      await reopen();
+      await caretAtLineEnd(page, 'Ask what changed.');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('    if the card is blocked: say so', { delay: 20 });
+      await saveSkill(page);
+      const savedIndent = await storedOnceHas(INDENTED);
+      await reopen();
+      const again = { codeBlocks: await textBox(page).locator('pre').count(), asLine: await lineOf('if the card is blocked: say so').count(), saved: savedIndent };
+      check('38 an indented if line typed into a plain-text skill is still a plain line after a save and a reopen, not a code block', again.codeBlocks === 0 && again.asLine === 1 && INDENTED.test(again.saved), again);
+      await caretAtLineEnd(page, 'Check the account.');
+      await page.keyboard.press('Enter');
+      // The paste goes on the new empty line, so the walk waits for that line before pasting.
+      await page.waitForFunction(() => {
+        const lines = [...document.querySelectorAll('[data-testid="rich-text"][contenteditable="true"] p')];
+        const at = lines.findIndex((p) => p.textContent === 'Check the account.');
+        return at >= 0 && lines[at + 1]?.textContent === '';
+      }, null, { timeout: 10_000 }).catch(() => undefined);
+      // A spreadsheet copy carries an HTML table and its plain text; the plain text, with tabs between cells, is what a
+      // skill keeps.
+      await textBox(page).evaluate((el) => {
+        const copied = new DataTransfer();
+        copied.setData('text/plain', 'Fee\tAmount\nLate\t25');
+        copied.setData('text/html', '<table><tr><td>Fee</td><td>Amount</td></tr><tr><td>Late</td><td>25</td></tr></table>');
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: copied, bubbles: true, cancelable: true }));
+      });
+      await saveSkill(page);
+      const TABLE = /^Fee\tAmount\nLate\t25$/m;
+      const savedTable = await storedOnceHas(TABLE);
+      check('39 a table pasted from a spreadsheet saves one row per line with its cells apart by tabs', TABLE.test(savedTable), savedTable);
       }
       // A skill publish waiting on Maya, the way the walk made one: the team's skill publishes always need a review.
       const policy = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/publishReview`, { method: 'PUT', headers: as(await tokenFor(PRIYA)), body: JSON.stringify({ value: { skills: 'always' } }) });

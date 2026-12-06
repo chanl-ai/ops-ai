@@ -38,7 +38,9 @@ whoever happens to remember, and two people can give two different answers.
    from the manual, citing the passages by number, and below it the passages with their section, version and page. If no
    model can write the answer, the passages come back with the reason.
 5. **Give it to an agent.** On an agent's page, add the base under **Knowledge** and publish. When your staff ask the agent
-   in chat, it answers from the base and cites the section each answer came from.
+   in chat, it answers from the base and cites the section each answer came from. To check a citation, press it, then
+   press the button in the popover. The button reads **Open at piece** followed by the piece number, or **Open at p.3**
+   when the citation names only a page. [Open a cited passage](../knowledge.md#open-a-cited-passage) has the details.
 
 ![The test sheet answering from the branch manual, with the passage, its section and its page](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-096-playground-1440.png)
 
@@ -78,7 +80,8 @@ Expected: the first passage that comes back quotes the page you wrote, "A night 
 
 You'll know it worked when three things are true. The manual shows as **Indexed** on the **Documents** tab. The test
 sheet returns an answer with the passages it cites, each with its section, version and page. And an agent you gave the base to answers the same
-question in chat and cites the same section. When someone asks a question the base has no answer for, the agent
+question in chat, cites the same section, and opens the manual at that passage when you press the citation and then the
+button in its popover. If the manual has no title of its own, the citation names it by its file name. When someone asks a question the base has no answer for, the agent
 replies with the base's no-answer message instead of guessing.
 
 ## Without a knowledge base

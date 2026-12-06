@@ -80,7 +80,9 @@ await withUiStack(
         const text = await mainText(page);
         note(`9 ${who} brief bands`, heads.every((h) => brief_.includes(h)) && !/Success/.test(brief_), brief_.slice(0, 200));
         note(`10 ${who} no identity box`, !/Identity/.test(text), text.slice(0, 120));
-        note(`14 ${who} footer holds the uses link and View prompt`, (await page.getByTestId('agent-brief-footer').getByTestId('agent-uses-link').count()) === 1 && (await page.getByTestId('agent-brief-footer').getByTestId('agent-view-prompt').count()) === 1, '');
+        // The uses link and View prompt share the brief card's one row: the link's own box, and its parent.
+        const row = page.getByTestId('agent-brief-footer').locator('xpath=..');
+        note(`14 ${who} the brief's top row holds the uses link and View prompt`, (await row.getByTestId('agent-uses-link').count()) === 1 && (await row.getByTestId('agent-view-prompt').count()) === 1, '');
         await page.getByTestId('agent-view-prompt').click();
         const dialog = page.getByRole('dialog');
         await dialog.waitFor({ timeout: 10_000 }).catch(() => undefined);
@@ -157,7 +159,7 @@ await withUiStack(
       // A skill opens on its instructions, with the button bar and one Uses list.
       await go(james, `/build/skills/${skill.id}`, 'rich-text');
       const instructionsTab = james.getByRole('tab', { name: /^Instructions/ });
-      note('18 a skill opens on its instructions with the button bar and a Uses list', (await instructionsTab.getAttribute('aria-selected').catch(() => null)) === 'true' && (await james.getByTestId(width === 1440 ? 'rte-view-markdown' : 'rte-menu').isVisible()) && (await james.getByRole('button', { name: /^Used by/ }).count()) > 0, '');
+      note('18 a skill opens on its instructions with the button bar and a Uses list', (await instructionsTab.getAttribute('aria-selected').catch(() => null)) === 'true' && (await james.getByTestId(width === 1440 ? 'rte-view-markdown' : 'rte-menu').isVisible()) && (await james.getByTestId('skill-used-by-link').or(james.getByTestId('skill-used-by-none')).count()) > 0, '');
 
       // A version waiting for review: its requester can take it back, which leaves review, then send it again; a viewer only sees it.
       const waiting = waits[width];
@@ -193,7 +195,7 @@ await withUiStack(
     // One check per step of the doc, so each step shows as run: it passes when nothing under its number failed.
     const TITLES = {
       9: 'the brief reads as five bands', 10: 'there is no identity box', 11: 'each tab has its own address and Compare is its own page',
-      12: 'the channels are one list of seven places', 13: 'View prompt is read only with Never last', 14: 'the footer holds the uses link and View prompt',
+      12: 'the channels are one list of seven places', 13: 'View prompt is read only with Never last', 14: 'the brief card\'s top row holds the uses link and View prompt',
       15: 'the save state reads Unsaved then Saved after Cmd+S', 16: 'the header keeps one order and no label over two words', 17: 'tools, knowledge and skills are sections',
       18: 'a skill opens on its instructions with the button bar and a Used by list', 19: 'no page scrolls sideways and none logs an error', 20: 'Withdraw takes a waiting version out of review and offers Send again',
       21: 'a viewer sees a waiting version and no Withdraw', 22: 'a viewer reads the page and a member is refused it',

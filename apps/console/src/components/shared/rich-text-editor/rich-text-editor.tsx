@@ -3,6 +3,7 @@
 import * as React from 'react';
 import type { Editor, Range } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { toast } from 'sonner';
 import { GitBranch, Heading2, List, ListOrdered, Minus, Quote } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -16,7 +17,6 @@ import { cn } from '@/lib/utils';
 
 import { type MenuBridge, type Trigger, richTextExtensions } from './extensions';
 import { mentionToken, unheldMentions } from '@/lib/mentions';
-import { keepPlainText } from './markdown';
 import { ReferencePickerDialog, type InsertableKind } from './reference-picker-dialog';
 import { type MarkdownIO, blockAtLine, spliceEdit } from './splice';
 import { IF_PATH, RichTextToolbar, type View, insertPath } from './toolbar';
@@ -97,15 +97,38 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
   const latest = React.useRef({ onChange, search, onMissingChange, onMention, mentions });
   latest.current = { onChange, search, onMissingChange, onMention, mentions };
 
+  const editorRef = React.useRef<Editor | null>(null);
   const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     extensions,
-    content: value,
-    contentType: 'markdown',
     editable: !readOnly,
-    editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'data-testid': testId, class: cn(EDITOR_CLASS, !bar && 'min-h-14') } },
-    onCreate: ({ editor: e }) => keepPlainText(e.markdown),
+    // Passed without a content type so the Markdown extension leaves it alone; PlainText reads it once the reader treats
+    // an indented line as a line. Setting it after creation would draw the editor empty for a moment first.
+    content: value,
+    editorProps: {
+      // Pasted text is read as the text it is, not as the page's rich HTML, which runs table cells together and drops
+      // images without a word. A table pasted from a sheet arrives with its cells tab-separated and stays so.
+      handlePaste: (_view, event) => {
+        const text = event.clipboardData?.getData('text/plain');
+        const html = event.clipboardData?.types.includes('text/html') ? event.clipboardData.getData('text/html') : '';
+        // A copied image arrives as HTML with no text; the editor keeps text only, so the person is told rather than
+        // left wondering why nothing appeared.
+        if (!text?.trim() && /<img\b/i.test(html)) {
+          event.preventDefault();
+          toast('Images are not pasted. Add a link to the image instead.');
+          return true;
+        }
+        if (!text || !html) return false;
+        event.preventDefault();
+        editorRef.current?.commands.insertContent(text, { contentType: 'markdown' });
+        return true;
+      },
+      attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'data-testid': testId, class: cn(EDITOR_CLASS, !bar && 'min-h-14') },
+    },
+    onCreate: ({ editor: e }) => {
+      editorRef.current = e;
+    },
     onUpdate: ({ editor: e }) => {
       // Only the blocks this edit touched are written again; the rest of the stored text keeps its bytes.
       const text = spliceEdit(e.markdown as unknown as MarkdownIO, e.schema, emitted.current, e.getJSON());

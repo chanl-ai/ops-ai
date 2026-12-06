@@ -17,6 +17,8 @@ written on the roles page in the same change; every exception is in the register
    `packages/ops_access/CLAUDE.md`, `packages/ops_identity/CLAUDE.md`, `docs/architecture/saml-sign-in.md`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|

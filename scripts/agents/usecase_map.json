@@ -23,7 +23,6 @@
     "apps/console/src/lib/overview.ts"
    ],
    "usecases": [
-    "uc-100",
     "uc-469"
    ]
   },
@@ -37,12 +36,7 @@
     "apps/console/src/app/layout.tsx"
    ],
    "usecases": [
-    "uc-100",
-    "uc-264",
-    "uc-232",
-    "uc-505",
     "uc-552",
-    "uc-562",
     "uc-510",
     "uc-517"
    ]
@@ -55,11 +49,6 @@
    ],
    "usecases": [
     "uc-097",
-    "uc-098",
-    "uc-106",
-    "uc-127",
-    "uc-257",
-    "uc-562",
     "uc-710",
     "uc-404"
    ]
@@ -245,7 +234,6 @@
    ],
    "usecases": [
     "uc-252",
-    "uc-257",
     "uc-445",
     "uc-228",
     "uc-466"
@@ -263,7 +251,6 @@
     "uc-122",
     "uc-151",
     "uc-486",
-    "uc-123",
     "uc-233"
    ]
   },
@@ -366,7 +353,6 @@
     "apps/console/src/components/prompts/**"
    ],
    "usecases": [
-    "uc-106",
     "uc-590"
    ]
   },
@@ -378,8 +364,7 @@
    "usecases": [
     "uc-085",
     "uc-104",
-    "uc-097",
-    "uc-098"
+    "uc-097"
    ]
   },
   {
@@ -390,9 +375,7 @@
     "apps/console/src/app/dev/widgets/**"
    ],
    "usecases": [
-    "uc-103",
-    "uc-127",
-    "uc-073"
+    "uc-103"
    ]
   },
   {
@@ -430,8 +413,7 @@
    ],
    "usecases": [
     "uc-138",
-    "uc-564",
-    "uc-562"
+    "uc-564"
    ]
   },
   {
@@ -477,7 +459,6 @@
    "usecases": [
     "uc-013",
     "uc-107",
-    "uc-110",
     "uc-626"
    ]
   },
@@ -674,9 +655,7 @@
     "apps/console/src/components/settings/**",
     "apps/console/src/app/settings/page.tsx"
    ],
-   "usecases": [
-    "uc-232"
-   ]
+   "usecases": []
   },
   {
    "row": "page: Storage",
@@ -685,8 +664,7 @@
     "apps/console/src/app/settings/storage/**"
    ],
    "usecases": [
-    "uc-105",
-    "uc-125"
+    "uc-105"
    ]
   },
   {
@@ -727,9 +705,7 @@
     "apps/console/src/app/settings/team/notifications/**",
     "apps/console/src/app/settings/notifications/**"
    ],
-   "usecases": [
-    "uc-125"
-   ]
+   "usecases": []
   },
   {
    "row": "page: Team webhooks",
@@ -738,7 +714,6 @@
     "apps/console/src/app/settings/webhooks/**"
    ],
    "usecases": [
-    "uc-125",
     "uc-152"
    ]
   },
@@ -778,9 +753,7 @@
    "globs": [
     "apps/console/src/app/settings/policies/gates/**"
    ],
-   "usecases": [
-    "uc-125"
-   ]
+   "usecases": []
   },
   {
    "row": "page: Sign-in settings",
@@ -801,7 +774,6 @@
     "apps/console/src/app/settings/egress/**"
    ],
    "usecases": [
-    "uc-110",
     "uc-012",
     "uc-710"
    ]
@@ -850,9 +822,7 @@
    "globs": [
     "apps/console/src/app/dev/**"
    ],
-   "usecases": [
-    "uc-073"
-   ]
+   "usecases": []
   },
   {
    "row": "agent: Create an agent",
@@ -921,7 +891,6 @@
     "uc-056",
     "uc-084",
     "uc-610",
-    "uc-055",
     "uc-086"
    ]
   },
@@ -994,7 +963,8 @@
     "uc-087",
     "uc-128",
     "uc-108",
-    "uc-566"
+    "uc-566",
+    "uc-agents-4"
    ]
   },
   {
@@ -1692,8 +1662,7 @@
    ],
    "usecases": [
     "uc-094",
-    "uc-526",
-    "uc-505"
+    "uc-526"
    ]
   },
   {

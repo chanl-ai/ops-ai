@@ -51,8 +51,23 @@ function segmentsOf(io: MarkdownIO, schema: Schema, src: string): Segment[] | nu
 const newlinesAfter = (s: string) => /\n*$/.exec(s)![0].length;
 const newlinesBefore = (s: string) => /^\n*/.exec(s)![0].length;
 
-/** `src` with the blocks that differ from `doc` written again; `src` itself when none differ. */
+/**
+ * `src` with the blocks that differ from `doc` written again; `src` itself when none differ. Keeping the text's own line
+ * breaks around a written block can join it to a neighbour once its type changes (a heading turned off above a line one
+ * break away reads back as one paragraph), so every result is read again: when it does not read as `doc`, the written
+ * blocks get ordinary blank lines around them, and when that does not read as `doc` either, the whole document is written.
+ */
 export function spliceEdit(io: MarkdownIO, schema: Schema, src: string, doc: JSONContent): string {
+  const want = (doc.content ?? []).map((n) => keyOf(schema, n)).join('\n');
+  const readsAsDoc = (text: string) => (io.parse(text).content ?? []).map((n) => keyOf(schema, n)).join('\n') === want;
+  for (const ownBreaks of [true, false]) {
+    const out = splice(io, schema, src, doc, ownBreaks);
+    if (readsAsDoc(out)) return out;
+  }
+  return doc.content?.length ? io.serialize(doc) : '';
+}
+
+function splice(io: MarkdownIO, schema: Schema, src: string, doc: JSONContent, ownBreaks: boolean): string {
   const segments = segmentsOf(io, schema, src);
   const next = (doc.content ?? []).map((n) => keyOf(schema, n));
   // Blocks that do not line up with the text are written again whole.
@@ -93,7 +108,13 @@ export function spliceEdit(io: MarkdownIO, schema: Schema, src: string, doc: JSO
   if (!written && before && after) return lead ? before + gap(before, after, lead) + after : joinAround(before, after);
   if (!written && before) return before.replace(/\n+$/, '') + ending;
   if (!written) return after.replace(/^\n+/, '');
-  return before + gap(before, written, lead) + written + ending + gap(written, after, trail) + after;
+  // Where the written blocks sit directly against their neighbours, the text's own line breaks stay as they were, so a
+  // heading directly above a list does not gain a blank line and undoing the edit gives the text back.
+  // A replaced run of blank lines was itself the break between blocks, so the written blocks get ordinary breaks there.
+  const blank = (seg: Segment | undefined) => !!seg && /^\n*$/.test(seg.raw);
+  const start = ownBreaks && lead === 0 && replaced.length && !blank(replaced[0]) ? '' : gap(before, written, lead);
+  const end = ownBreaks && trail === 0 && replaced.length && after && !blank(replaced[replaced.length - 1]) ? '\n'.repeat(newlinesAfter(replaced[replaced.length - 1].raw)) : gap(written, after, trail);
+  return before + start + written + ending + end + after;
 }
 
 /** The line breaks that make `b` a block after `a` with `empties` empty paragraphs between: none where the text has them. */
