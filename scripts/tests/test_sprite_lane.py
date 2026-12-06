@@ -237,6 +237,73 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
         assert "restore" not in (log.read_text() if log.exists() else ""), args
 
 
+def flaky_exec_sprite(tmp_path: Path, failures: int, message: str) -> tuple[dict[str, str], Path]:
+    """A sprite CLI that knows ops-ai-box-1 and fails its first `failures` exec calls with `message` on stderr."""
+    bin_dir, log, count = tmp_path / "bin", tmp_path / "log", tmp_path / "execs"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        f'  exec) echo x >> "{count}"; n=$(wc -l < "{count}")\n'
+        f'    if [ "$n" -le {failures} ]; then echo "{message}" >&2; exit 1; fi ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "SPRITE_ORG": "chanl",
+        "OWNER": "builder-a",
+    }
+    return env, log
+
+
+def test_up_retries_an_exec_that_could_not_connect_and_never_one_that_started(tmp_path: Path) -> None:
+    """A short drop ended `make box-up`; only a call that failed before it started may rerun."""
+    connect = "Error: failed to start sprite command: failed to connect: read tcp 10.0.0.1:1->1.2.3.4:443: i/o timeout"
+    env, log = flaky_exec_sprite(tmp_path / "drop", 2, connect)
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "up", "ops-ai-box-1"],
+        cwd=ROOT,
+        env={**env, "BOX_RUN_BACKOFF": "0"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode == 0, out.stderr
+    assert "retrying" in out.stderr
+    assert log.read_text().count("exec ") >= 3
+
+    env, log = flaky_exec_sprite(tmp_path / "boom", 99, "curl: failed to connect to 10.0.0.1 port 80")
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "up", "ops-ai-box-1"],
+        cwd=ROOT,
+        env={**env, "BOX_RUN_BACKOFF": "0"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode != 0
+    assert log.read_text().count("exec ") == 1
+
+    env, log = flaky_exec_sprite(tmp_path / "down", 99, connect)
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "up", "ops-ai-box-1"],
+        cwd=ROOT,
+        env={**env, "BOX_RUN_BACKOFF": "0", "BOX_RUN_TRIES": "3"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode != 0
+    assert log.read_text().count("exec ") == 4
+    assert "gave up on ops-ai-box-1 after 3 tries" in out.stderr
+    assert "i/o timeout" in out.stderr
+
+
 def box_run(tmp_path: Path, *args: str, owner: str | None = "builder-a", **extra: str) -> tuple[int, str, str]:
     """sprite-lane against a sprite CLI that knows ops-ai-box-1 (cold), logs each call, answers a lock take, and
     sleeps SLOW seconds on the use-case run."""
