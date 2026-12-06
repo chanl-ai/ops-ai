@@ -108,6 +108,7 @@ table lists them as that file holds them on the date in the status line. A per-t
 | `taskAssist` | Task assist | per team | off | A typed task opens with AI help: its question, a summary, doubtful fields and a suggestion. Off until on. |
 | `checkBeforeSend` | Check before sending | per team | off | Every write the team sends is checked against its sending policy first; a failure waits for a person. |
 | `pageImages` | Page images to the model | per team | off | Document types in the team may show the model the page image of a scan or a doubtful field. Off until on. |
+| `readingTier` | Reading tier | per team | none | How the team's documents are read when a read or document type does not say: fast or accurate. With none set, accurate where page images are on, else fast. |
 | `aiStepsMaskPersonalData` | Mask personal data in AI steps | per team | on | People see SSNs, card and account numbers, emails and phones masked in AI steps' output and in document type examples. A team may turn it off. |
 | `egressNewHosts` | New app addresses | workspace | `ask_security` | What happens when an app or tool names an address the account has not allowed yet. |
 | `mcpConnectionHours` | Assistant connection length | workspace | 8 | How long an assistant stays connected to a team's MCP address before the person signs in again. |

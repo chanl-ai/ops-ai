@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import time
+import tomllib
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, Response
@@ -38,6 +40,7 @@ from ops_documents.files import Who
 from ops_documents.models import (
     Classification,
     ClassifyIn,
+    ConfirmIn,
     CorrectionIn,
     DocumentType,
     DocumentTypeExample,
@@ -52,7 +55,10 @@ from ops_documents.models import (
     LayoutIn,
     Purged,
     PurgeIn,
+    ReadingCost,
     ReadingIn,
+    RowAddIn,
+    RowRemoveIn,
     Sample,
     SampleIn,
     TemplateOffer,
@@ -96,6 +102,12 @@ log = get_logger(__name__)
 
 # The longest side of a page image asked for at low detail.
 LOW_DETAIL_SIDE = 512
+
+
+def may_correct(who: Who) -> None:
+    """Every correction route's one refusal: documents.edit in the extraction's team, read from can() into `edits`."""
+    if not who.edits:
+        raise CreateNotAllowedError("Your role in this team cannot correct documents.")
 
 
 class Health(Out):
@@ -181,6 +193,17 @@ IdempotencyKey = Annotated[
 ]
 
 
+# The service's budgets.toml: its GET statement budgets, and the per-page reading estimate rows.
+BUDGETS = Path(__file__).resolve().parents[2] / "budgets.toml"
+
+
+def reading_costs() -> list[tuple[str, str]]:
+    """(tier, per-page estimate) for fast and accurate, from budgets.toml's reading-cost rows; read once at startup, so
+    a missing row stops the service at boot rather than on the first ask."""
+    rows = tomllib.loads(BUDGETS.read_text())
+    return [(tier, str(rows[f"reading-cost {tier}"]["per_page"])) for tier in ("fast", "accurate")]
+
+
 def create_documents_app(
     *,
     engine: Any,
@@ -198,7 +221,10 @@ def create_documents_app(
     plugin templates from tools-service for /v1/templates; without it those routes answer 503. `type_uses` asks
     agents-service which workflows read a type before it is deleted; without it (a test app) the delete does not ask."""
     config = Settings()
-    readings = readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine))
+    reading_cost_rows = reading_costs()
+    readings = (
+        readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine), models=extractor.models)
+    )
 
     async def kept(start: Callable[[], Coroutine[Any, Any, None]]) -> None:
         # Each process reports its own failures on /health/background; one that still escapes is logged here, so it
@@ -418,12 +444,93 @@ def create_documents_app(
         "/extractions/{extraction_id}/fields/{key}",
         response_model=Envelope[Extraction],
         dependencies=[service_scope("edit")],
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
     )
     async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """A checker's value for one field; the original value and confidence are kept beside it."""
-        if not who.edits:
-            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
-        return ok(found(await extractor.correct(who, extraction_id, key, body.value, record=body.record), "Extraction"))
+        """A checker's value for one field, or for the leaf or cell `path` names under it; the original value and
+        confidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction
+        changed since `revision`."""
+        may_correct(who)
+        changed = await extractor.correct(
+            who, extraction_id, key, body.value, record=body.record, path=body.path, revision=body.revision
+        )
+        return ok(found(changed, "Extraction"))
+
+    @docs.post(
+        "/extractions/{extraction_id}/confirm",
+        response_model=Envelope[Extraction],
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
+        dependencies=[service_scope("edit")],
+    )
+    async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
+        verdict worked out again. 409 when the extraction changed since `revision`."""
+        may_correct(who)
+        changed = await extractor.confirm(who, extraction_id, body.paths, revision=body.revision, record=body.record)
+        return ok(found(changed, "Extraction"))
+
+    @docs.post(
+        "/extractions/{extraction_id}/rows",
+        response_model=Envelope[Extraction],
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
+        dependencies=[service_scope("edit")],
+    )
+    async def add_row(extraction_id: str, body: RowAddIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when
+        the extraction changed since `revision`, so a repeated add with the same revision adds nothing."""
+        may_correct(who)
+        changed = await extractor.add_row(
+            who, extraction_id, body.list_path, body.index, body.cells, revision=body.revision, record=body.record
+        )
+        return ok(found(changed, "Extraction"))
+
+    @docs.post(
+        "/extractions/{extraction_id}/rows/remove",
+        response_model=Envelope[Extraction],
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
+        dependencies=[service_scope("edit")],
+    )
+    async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """A row that is not on the document, removed from its list and kept as the correction's original; the checks
+        and the verdict are worked out again. 409 when the extraction changed since `revision`."""
+        may_correct(who)
+        changed = await extractor.remove_row(
+            who, extraction_id, body.list_path, body.index, revision=body.revision, record=body.record
+        )
+        return ok(found(changed, "Extraction"))
+
+    @docs.get(
+        "/reading-cost",
+        response_model=Envelope[ReadingCost],
+        dependencies=[service_scope("view")],
+    )
+    async def reading_cost(who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml."""
+        return ok({"tiers": [{"tier": t, "perPage": cost, "label": "Estimate"} for t, cost in reading_cost_rows]})
 
     @docs.post("/purge", response_model=Envelope[Purged], dependencies=[service_scope("delete", services_only=True)])
     async def purge(body: PurgeIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
