@@ -13,7 +13,6 @@ import base64
 import binascii
 import contextlib
 import dataclasses
-import math
 import re
 import time
 from collections.abc import Coroutine, Iterable, Mapping
@@ -516,8 +515,19 @@ RERANK_TIE = 1.0
 
 
 def order_by_band(scored: list[tuple[Any, float]]) -> list[tuple[Any, float]]:
-    """Pieces in the order of their rerank scores, bucketed by whole points."""
-    return sorted(scored, key=lambda ps: (-math.floor(ps[1] / RERANK_TIE), -ps[0].score, ps[0].chunk_id))
+    """Pieces in the order of their rerank scores. Every piece within RERANK_TIE of the best score is one fit and is
+    ordered by its fused score, then its id, so the model's decimals cannot change which piece comes first; the pieces
+    below the band follow by score. A band measured from the best score has no edge that two nearly equal scores
+    fall either side of, which whole-number buckets do."""
+    if not scored:
+        return []
+    floor = max(s for _, s in scored) - RERANK_TIE
+    return sorted(
+        scored,
+        key=lambda ps: (
+            (0, 0.0, -ps[0].score, ps[0].chunk_id) if ps[1] >= floor else (1, -ps[1], -ps[0].score, ps[0].chunk_id)
+        ),
+    )
 
 
 class KnowledgeService:
