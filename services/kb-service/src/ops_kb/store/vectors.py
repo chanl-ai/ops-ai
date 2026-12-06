@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import TypedDict
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_store.dialect import vector_distance_sql, vector_search_setup, vector_text
@@ -152,9 +153,21 @@ class PgVectorStore(Store):
                     )
                 )
             }
-            await conn.execute(sa.delete(v).where(v.c.tenant_id == tenant, v.c.unit_id.in_(ids), team_visible(v)))
+            # An upsert: two runs embedding the same pending units at once would both delete, then both insert, and the
+            # second insert hit the primary key. The last writer's vector stands.
+            insert = pg_insert(v)
             await conn.execute(
-                sa.insert(v),
+                insert.on_conflict_do_update(
+                    index_elements=[v.c.tenant_id, v.c.unit_id],
+                    set_={
+                        "chunk_id": insert.excluded.chunk_id,
+                        "item_id": insert.excluded.item_id,
+                        "model": insert.excluded.model,
+                        "width": insert.excluded.width,
+                        "embedding": insert.excluded.embedding,
+                        "embedded_at": insert.excluded.embedded_at,
+                    },
+                ),
                 [
                     {
                         "tenant_id": tenant,
