@@ -87,6 +87,16 @@ def test_a_result_that_cites_a_passage_the_answer_never_named_is_not_cited() -> 
     assert row.cite_ok is False
 
 
+def test_a_cited_sheet_row_that_states_the_named_fact_in_other_words_supports_it() -> None:
+    fact = "The applications decided within two days target is 80 percent"
+    asked = {"id": "q", "facts": [{"docs": ["notes.docx"], "piece_has": fact, "answer_has": [["80"]]}]}
+    resp = {"answer": "80 percent. [1]", "chunks": [{"text": "x"}], "citations": [{"n": 1, "documentId": "d1"}]}
+    sheet = "measure | target | owner\napplications decided within two days | 80 percent | Yuki"
+    assert proof._graded(asked, resp, {"d1": "levels.xlsx"}, 1.0, {"levels.xlsx": sheet}).cite_ok is True
+    other = "applications decided within two days | 60 percent | Yuki"
+    assert proof._graded(asked, resp, {"d1": "levels.xlsx"}, 1.0, {"levels.xlsx": other}).cite_ok is False
+
+
 def test_one_miss_in_any_run_fails_the_proof() -> None:
     ok = proof.Row("q", "answer", True, True, True, 1.0)
     missed = proof.Row("q", "answer", True, False, True, 1.0)

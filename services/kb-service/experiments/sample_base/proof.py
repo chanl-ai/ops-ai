@@ -177,9 +177,33 @@ def check(base: Path, questions: list[dict[str, Any]] | None = None) -> list[str
     return problems
 
 
-def _graded(q: dict[str, Any], resp: dict[str, Any], names: dict[str, str], seconds: float) -> Row:
+_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)?")
+# Words a sentence adds to a sheet row's measure and figure ("... target is 80 percent" against "... | 80 percent").
+_FILLER = frozenset({"the", "is", "a", "an", "of", "and", "to", "target"})
+
+
+def _key_words(text: str) -> frozenset[str]:
+    return frozenset(w for w in _WORD.findall(text.lower()) if w not in _FILLER)
+
+
+def _states(passage: str, text: str) -> bool:
+    """Whether some one line of `text` (a paragraph, a sheet row, a sentence) holds every word of `passage`: the same
+    fact written in another form, such as a table row against a sentence of meeting notes."""
+    need = _key_words(passage)
+    return len(need) >= 4 and any(need <= _key_words(line) for line in text.splitlines())
+
+
+def _graded(
+    q: dict[str, Any],
+    resp: dict[str, Any],
+    names: dict[str, str],
+    seconds: float,
+    held: dict[str, str] | None = None,
+) -> Row:
     """One question's result from the query route's answer: the first piece, the documents and pages cited, the
-    written answer, and whether the answer step ran."""
+    written answer, and whether the answer step ran. `held` is each file's text by name: a cited document that states
+    a fact in other words than the named one (the service-levels sheet against the meeting notes) supports it, and so
+    does a first piece that states it so."""
     skipped = str(resp.get("answerSkipped") or "")
     if not q["facts"]:
         declined = bool(resp.get("noAnswer")) or _flat(str(resp.get("answer"))) == _flat(NO_ANSWER)
@@ -192,9 +216,13 @@ def _graded(q: dict[str, Any], resp: dict[str, Any], names: dict[str, str], seco
     first = _flat(str(chunks[0]["text"])) if chunks else ""
     answer = _flat(str(resp.get("answer")))
     facts = q["facts"]
-    top_ok = any(_flat(f["piece_has"]) in first for f in facts)
+    chunk_text = str(chunks[0]["text"]) if chunks else ""
+    top_ok = any(_flat(f["piece_has"]) in first or _states(f["piece_has"], chunk_text) for f in facts)
+    cited_names = {n for n, _ in cited}
     cite_ok = all(
-        any(d in {n for n, _ in cited} and (not f.get("page") or (d, f["page"]) in cited) for d in f["docs"])
+        any(d in cited_names and (not f.get("page") or (d, f["page"]) in cited) for d in f["docs"])
+        # A page the question names is a picture's; only the named document can say it.
+        or (not f.get("page") and any(_states(f["piece_has"], (held or {}).get(str(n), "")) for n in cited_names if n))
         for f in facts
     )
     answer_ok = all(any(_flat(alt) in answer for alt in g) for f in facts for g in f["answer_has"]) and not any(
@@ -254,12 +282,12 @@ def _wait_indexed(ops: Any, kb_id: str, expected: int) -> dict[str, str]:
         time.sleep(3)
 
 
-def _ask_all(ops: Any, kb: str, asked: list[dict[str, Any]], names: dict[str, str]) -> list[Row]:
+def _ask_all(ops: Any, kb: str, asked: list[dict[str, Any]], names: dict[str, str], held: dict[str, str]) -> list[Row]:
     rows: list[Row] = []
     for q in asked:
         started = time.monotonic()
         resp = ops.raw.kb.knowledge_bases_query(kb, {"question": q["question"]})
-        rows.append(_graded(q, resp, names, time.monotonic() - started))
+        rows.append(_graded(q, resp, names, time.monotonic() - started, held))
     return rows
 
 
@@ -362,11 +390,12 @@ def main(argv: list[str]) -> int:
         who: dict[str, str] = api_as.token("local", a.who, urls)
         return OpsAI(base_url=urls["platform"], services=urls, access_token=who["token"], team=who["team"])
 
+    held = {f.name: _text_of(f) for f in files}
     runs: list[list[Row]] = []
     try:
         for _ in range(2):
             with signed_in() as asking:
-                runs.append(_ask_all(asking, kb["id"], asked, names))
+                runs.append(_ask_all(asking, kb["id"], asked, names, held))
     finally:
         _drop(signed_in, kb["id"])
     first, second = runs
