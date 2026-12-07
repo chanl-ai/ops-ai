@@ -103,6 +103,10 @@ class ConverterEndpoint(Endpoint):
     stops its own conversion at 90, so one call waits longer than that."""
 
     timeout_s: float = Field(default=120.0, gt=0)
+    # A file read as text because its drawing failed is drawn again on an ask once its last try is this old, at most
+    # this many times (OPS_DOCUMENTS_CONVERTER__REDRAW_AFTER_S, __REDRAW_TRIES).
+    redraw_after_s: float = Field(default=86400.0, gt=0)
+    redraw_tries: int = Field(default=3, ge=0)
 
 
 class RunnerWaits(BaseModel):

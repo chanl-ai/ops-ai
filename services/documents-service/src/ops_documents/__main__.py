@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,13 @@ def build(settings: Settings) -> FastAPI:
     readings = Readings(files, ReadingsStore(engine))
     if settings.documents_converter is not None:
         worker = ServiceClient.for_settings(settings, service="documents", audience="documents_converter")
-        readings.renditions = Renditions(HttpConverter(worker), client)
+        converter = settings.documents_converter
+        readings.renditions = Renditions(
+            HttpConverter(worker),
+            client,
+            redraw_after=timedelta(seconds=converter.redraw_after_s),
+            redraw_tries=converter.redraw_tries,
+        )
     extractor = default_extractor(files, engine, settings, readings=readings)
     readings.pictures = picture_reading(extractor)
     types = default_document_types(files, engine, settings, extractor)
