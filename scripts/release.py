@@ -354,17 +354,34 @@ def touched(step: dict[str, Any], changed: list[str]) -> bool:
     return any((route and f"/{route}/" in f"/{f}/") or any(u in f for u in ids) for f in changed)
 
 
-def walk_gaps(sha: str, tags: list[str]) -> list[str]:
+WALK_LIST_HELP = (
+    "WALK_LIST (make: OPS_WALK_LIST) names it, else docs/plans/ops-ai/journeys/journeys.json in the checkout that "
+    "`git config ops.planning` names"
+)
+
+
+def walk_list_path() -> str:
+    """The journeys record: WALK_LIST when set, else the planning checkout's committed file (the checkout `git config
+    ops.planning` names, which scripts/lane.sh already needs). Empty when neither is a file."""
+    named = os.environ.get("WALK_LIST", "").strip()
+    if named:
+        return named if Path(named).is_file() else ""
+    planning = subprocess.run(["git", "config", "--get", "ops.planning"], capture_output=True, text=True, check=False)
+    default = Path(planning.stdout.strip()) / "docs/plans/ops-ai/journeys/journeys.json"
+    return str(default) if planning.stdout.strip() and default.is_file() else ""
+
+
+def walk_gaps(sha: str, tags: list[str], dry: bool = False) -> list[str]:
     """The steps of the staging walk, in journeys the release touches, that no staging-safe use case proves. WALK_LIST
     (OPS_WALK_LIST in make) names the journeys record: journeys[].steps[] with id, step, route, usecases. A journey is
     touched when one step is `touched` by a file changed from the newest vX.Y.Z tag on main to `sha`. A use case is
     staging-safe when its Deployed cell in docs/usecases/README.md at `sha` marks a layer `safe`."""
-    path = os.environ.get("WALK_LIST", "").strip()
-    if not path or not Path(path).is_file():
-        raise Refusal(
-            "WALK_LIST (make: OPS_WALK_LIST) does not name the walk list file (journeys.json); "
-            "a candidate is not tagged without it"
-        )
+    path = walk_list_path()
+    if not path:
+        if dry:
+            print(f"release: walk list not found ({WALK_LIST_HELP}); the staging walk is not checked in this preview")
+            return []
+        raise Refusal(f"walk list not found ({WALK_LIST_HELP}); a candidate is not tagged without it")
     journeys = json.loads(Path(path).read_text())["journeys"]
     if not journeys:
         return []
@@ -399,7 +416,7 @@ def rc(dry: bool) -> int:
     if low:
         raise Refusal(low)
     # Before any tag, push or dispatch: a step walked on staging needs a use case that may run there.
-    gaps = walk_gaps(sha, tags)
+    gaps = walk_gaps(sha, tags, dry)
     if gaps:
         raise Refusal("staging walk steps with no staging-safe use case (Deployed: safe):\n  " + "\n  ".join(gaps))
     state = ci_status(sha)

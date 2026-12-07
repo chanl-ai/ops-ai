@@ -246,6 +246,29 @@ def test_a_candidate_is_refused_while_a_walk_step_has_no_staging_safe_use_case_a
     assert gone.returncode == 1 and "OPS_WALK_LIST" in gone.stderr, gone.stderr
 
 
+def test_the_walk_list_is_found_in_the_planning_checkout_without_an_env_var_and_a_preview_never_needs_it(
+    tmp_path: Path,
+) -> None:
+    work = release_repo(tmp_path)
+    merge_version_pull_request(work, tmp_path)
+    preview = release_cmd(work, tmp_path, command="rc", DRY="1", WALK_LIST="")
+    assert preview.returncode == 0, preview.stderr  # no list anywhere: a preview says so and goes on
+    assert "walk list not found" in preview.stdout, preview.stdout
+    assert release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST="").returncode == 1  # a real run still needs it
+    planning = tmp_path / "planning"
+    (planning / "docs/plans/ops-ai/journeys").mkdir(parents=True)
+    listed = planning / "docs/plans/ops-ai/journeys/journeys.json"
+    gap = {"id": "g1", "step": "gap", "short": "Gap", "route": "/", "usecases": []}
+    listed.write_text(json.dumps({"journeys": [{"name": "all", "steps": [gap]}]}))
+    git(work, "config", "ops.planning", str(planning))
+    default = release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST="")
+    assert default.returncode == 0, default.stderr  # found by default; its journey is untouched
+    listed.write_text(json.dumps({"journeys": [{"name": "all", "steps": [{**gap, "route": "/apps"}]}]}))
+    other = tmp_path / "other.json"
+    other.write_text('{"journeys": []}')
+    assert release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST=str(other)).returncode == 0  # env overrides
+
+
 def test_the_rc_branch_points_at_the_tagged_commit_not_develops_tip(tmp_path: Path) -> None:
     work = release_repo(tmp_path)
     candidate = merge_version_pull_request(work, tmp_path)
