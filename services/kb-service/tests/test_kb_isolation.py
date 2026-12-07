@@ -10,10 +10,18 @@ from collections.abc import AsyncIterator
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from ops_kb.store.knowledge import ROLE, kb_bases, kb_changes, kb_rerank_scores, kb_retired_bases, kb_sources
+from ops_kb.store.knowledge import (
+    ROLE,
+    kb_bases,
+    kb_changes,
+    kb_item_cards,
+    kb_rerank_scores,
+    kb_retired_bases,
+    kb_sources,
+)
 from ops_store.conformance import isolation_suite
 
-TABLES = (kb_bases, kb_sources, kb_retired_bases, kb_changes, kb_rerank_scores)
+TABLES = (kb_bases, kb_sources, kb_retired_bases, kb_changes, kb_rerank_scores, kb_item_cards)
 
 
 @pytest.fixture

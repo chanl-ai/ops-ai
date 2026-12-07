@@ -1,6 +1,6 @@
 """A document's card by failure mode: a claim no piece states shown anyway, a document that failed or whose source
-never approved AI steps given a card (and a model call), a card asked for again when nothing changed, and another
-team's card read."""
+never approved AI steps given a card (and a model call), and a card asked for again when nothing changed. Another
+team's card is in test_team_isolation and test_kb_isolation."""
 
 from __future__ import annotations
 
@@ -173,21 +173,6 @@ async def test_a_claims_piece_is_still_live_after_a_new_version_keeps_that_piece
         live = {c.id for c in await KnowledgeStore(engine).chunks(tenant, item)}
     assert card["status"] == "done" and card["claims"], card
     assert all(c["pieceId"] in live for c in card["claims"]), (card["claims"], live)
-
-
-async def test_another_teams_card_is_not_read(
-    client: httpx.AsyncClient, ai: Ai, engine: AsyncEngine, tenant: str
-) -> None:
-    src = await file_source(client)
-    await cards_on(client, src)
-    approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
-    await finished(client, approved["rebuild"]["id"])
-    item = await only_item(client, src)
-    store = KnowledgeStore(engine)
-    with acting_as(DEV_TEAM):
-        assert await store.card(tenant, item) is not None
-    with acting_as("team_other"):
-        assert await store.card(tenant, item) is None
 
 
 async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
