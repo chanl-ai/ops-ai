@@ -182,8 +182,9 @@ async def _labels(rt: Runtime) -> dict[str, str]:
 
 async def spec_problems(rt: Runtime, row: AgentRow, stored: Json) -> list[doc.Problem]:
     """What a stored version breaks of the spec's rules now: the publish asks this, since a helper, skill or tool the
-    draft named when it was saved may have gone since."""
-    exported = doc.exported(stored, row.id, await _labels(rt))
+    draft named when it was saved may have gone since.
+    Headings play no part in a problem, so the list's labels are not read."""
+    exported = doc.exported(stored, row.id)
     found = await checks.check(exported, RouteRecords(rt), team_id=row.team_id, agent_id=row.id, aliases=False)
     return found.problems
 
