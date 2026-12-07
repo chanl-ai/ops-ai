@@ -30,7 +30,11 @@ def main() -> None:
         tempfile.TemporaryDirectory(prefix="uc-677-") as tmp,
         fake_openai(RULES) as fake,
         models({"OPS_MODELS_FAKE_OPENAI_URL": fake}) as models_url,
-        kb(Path(tmp) / "files", env={"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_kb"}) as k,
+        kb(
+            Path(tmp) / "files",
+            # Scripted answers on a loaded CI machine: the waits are long so a check of the order is not a check of the clock.
+            env={"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_kb", "OPS_KB_SEARCH_WAIT_S": "60", "OPS_KB_RERANK_WAIT_S": "60"},
+        ) as k,
     ):
         base = data(k.post("/v1/knowledge-bases", json={"name": "Payments", "owner": OWNER}))
         src = data(k.post("/v1/sources", json={"type": "text", "name": "Payment pages", "kbIds": [base["id"]]}))
