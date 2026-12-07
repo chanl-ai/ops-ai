@@ -1,7 +1,12 @@
-"""usecase_batch: the timeout counts from when the run gets a slot, not from when it was queued."""
+"""usecase_batch: the timeout counts from when the run gets a slot, not from when it was queued, and a cut ends
+everything under the use case's command, not only the command."""
 
+import contextlib
 import importlib.util
+import os
+import signal
 import sys
+import time
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location("usecase_batch", Path(__file__).resolve().parents[1] / "usecase_batch.py")
@@ -13,10 +18,36 @@ SLOT_THEN_FINISH = (
     "import os, time\ntime.sleep({wait})\nopen(os.environ['OPS_SLOT_STARTED_FILE'], 'w').close()\ntime.sleep({run})\n"
 )
 
+# Stands in for a runner that starts a service in a session of its own, which a process group does not hold.
+OWN_SESSION_CHILD = (
+    "import os, subprocess, sys\n"
+    "child = subprocess.Popen(['sleep', '300'], start_new_session=True)\n"
+    "open(sys.argv[1], 'w').write(str(child.pid))\n"
+    "open(os.environ['OPS_SLOT_STARTED_FILE'], 'w').close()\n"
+    "child.wait()\n"
+)
+
 
 def go(wait: float, run: float, timeout: int):
     cmd = [sys.executable, "-c", SLOT_THEN_FINISH.format(wait=wait, run=run)]
     return batch.run("uc-test", timeout, cmd)
+
+
+def gone(pid: int) -> bool:
+    """True once the process is no longer there; an orphan can take a moment to be reaped."""
+    for _ in range(40):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def end_it(pidfile: Path) -> None:
+    """Cleanup for a run that left its `sleep` behind."""
+    with contextlib.suppress(FileNotFoundError, ValueError, ProcessLookupError):
+        os.kill(int(pidfile.read_text()), signal.SIGKILL)
 
 
 def test_wait_for_a_slot_longer_than_the_timeout_still_passes():
@@ -34,3 +65,28 @@ def test_a_run_that_overruns_after_getting_its_slot_times_out_with_the_split():
 def test_a_log_outside_the_checkout_prints_its_absolute_path(tmp_path):
     assert batch.shown(tmp_path / "uc-1-api.log") == str(tmp_path / "uc-1-api.log")
     assert batch.shown(batch.ROOT / ".logs" / "x.log") == ".logs/x.log"
+
+
+def test_a_cut_ends_a_descendant_that_started_its_own_session(tmp_path):
+    pid = tmp_path / "pid"
+    try:
+        _, code, *_ = batch.run("uc-tree", 1, [sys.executable, "-c", OWN_SESSION_CHILD, str(pid)])
+        assert code == 124
+        assert gone(int(pid.read_text()))
+    finally:
+        end_it(pid)
+
+
+def test_a_cut_asks_the_tree_to_stop_and_waits_for_it(tmp_path):
+    pid, stopped = tmp_path / "pid", tmp_path / "stopped"
+    # The command dies on TERM at once; its subshell, like a runner dropping its database, needs a second to stop.
+    script = (
+        '( trap \'sleep 1; touch "$2"; exit 0\' TERM; sleep 300 & echo $! > "$1"; wait ) & '
+        'touch "$OPS_SLOT_STARTED_FILE"; wait'
+    )
+    try:
+        _, code, *_ = batch.run("uc-tree", 1, ["sh", "-c", script, "sh", str(pid), str(stopped)])
+        assert code == 124
+        assert stopped.exists()
+    finally:
+        end_it(pid)

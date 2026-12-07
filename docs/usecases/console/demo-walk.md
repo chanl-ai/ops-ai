@@ -35,4 +35,4 @@ The scenarios of `docs/console/demo-script.md`, in its order. `UC140_FROM=c` res
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-140-ui.mjs` | passing on the shared stack, 2026-10-18: a, b, d, e, f passed as written; c and g passed on content and their checks were corrected after (BUS- account, en-CA dollar amounts) |
+| ui | none | removed 2026-12-04: a second scripted journey outside the catalog; its steps sit on the start, govern and build-agents-and-workflows walks, and the levy step is uc-246 |
