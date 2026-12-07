@@ -2204,6 +2204,7 @@
               "keyword": 1.0
             },
             "location": "p. 1, 1 Eligibility",
+            "readBy": "text",
             "rejected": false,
             "score": 0.01639,
             "sourceName": "Lending PDFs",
@@ -2217,6 +2218,7 @@
             "n": 1,
             "page": 1,
             "pieceNumber": 1,
+            "readBy": "text",
             "section": "1 Eligibility",
             "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
             "title": "Mortgage Hardship Policy",

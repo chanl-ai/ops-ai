@@ -1,0 +1,41 @@
+"""The rule that says a reply refuses to answer, over a fixed set of sentences: a refusal about the source itself or
+in the first person is one; a fact about the world that happens to be negative, or a bare "documents" or "sources",
+is an answer and keeps its citation."""
+
+from __future__ import annotations
+
+import pytest
+
+from ops_contracts.knowledge_answer import states_no_answer
+
+KEEPS = [
+    "Accepted identity documents do not include a library card [1].",
+    "Supporting documents do not have to be notarised [2].",
+    "Approved funding sources do not include personal loans [1].",
+    "If the teller cannot find the account, the request goes to operations [1].",
+    "Fees not stated in the schedule are waived [3].",
+    "The policy does not cover flood damage [1].",
+    "The daily limit does not cover wires sent abroad [1].",
+]
+DECLINES = [
+    "The provided context doesn't mention the refund window [1].",
+    "The sources don't specify a fee for that [1].",
+    "The knowledge base has no information about that [1].",
+    "There is no information in the passages about that [2].",
+    "None of the passages state the owner [1].",
+    "This isn't covered in the provided documents [1].",
+    "The knowledge provided does not specify who runs the ticket handling service [1].",
+    "I could not find that.",
+    "I could not find that in the knowledge base.",
+    "Checked the files. The documents do not mention a late fee [1].",
+]
+
+
+@pytest.mark.parametrize("said", KEEPS)
+def test_a_negative_fact_about_the_world_is_an_answer(said: str) -> None:
+    assert not states_no_answer(said), said
+
+
+@pytest.mark.parametrize("said", DECLINES)
+def test_a_reply_that_says_the_source_lacks_the_answer_is_a_refusal(said: str) -> None:
+    assert states_no_answer(said), said

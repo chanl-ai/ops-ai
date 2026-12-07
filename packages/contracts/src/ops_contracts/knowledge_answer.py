@@ -49,22 +49,30 @@ def cited_numbers(text: str) -> list[int]:
     return seen
 
 
-# A written refusal: the answer says the passages do not hold the answer. It takes no [n] markers, so a marker a model
-# leaves on it ("... does not specify who runs it [1]") does not turn it into a cited answer.
+# A written refusal: the answer says the knowledge does not hold the answer. It takes no [n] markers, so a marker a
+# model leaves on it ("... does not specify who runs it [1]") does not turn it into a cited answer. Only the source
+# itself or the first person can be the subject; a negative fact about the world ("The policy does not cover flood
+# damage") and a bare "documents" or "sources" ("Accepted identity documents do not include ...") are answers.
+_NOUN = r"(?:context|passages?|excerpts?|text|documents?|sources?|knowledge(?:\s+base)?(?:\s+(?:provided|given))?)"
+# "the/these ... <source>", or "provided/given <source>" with or without an article before it.
+_SOURCE = rf"(?:(?:the|these|those|this|our)\s+(?:(?:provided|given)\s+)?{_NOUN}|(?:provided|given)\s+{_NOUN})"
+_SENTENCE = r"(?:^|[.!?;:]\s+|\b(?:but|however|and),?\s+)"
+_NEGATED = r"(?:(?:does|do|did)\s+not|doesn't|don't|didn't)"
+_SAYS = r"(?:say|state|mention|specify|cover|include|contain|provide|have|list|address|describe)"
 _NO_ANSWER = re.compile(
-    r"\b(?:could not|couldn't|cannot|can't|unable to) find\b|\bnot (?:stated|mentioned) in\b"
-    # The source itself is the subject ("The knowledge provided does not specify ..."); a fact about the world
-    # ("The policy does not cover flood damage") is an answer and keeps its citation.
-    r"|\b(?:knowledge(?: base)?|documents?|context|sources?|passages?|excerpts?)"
-    r"(?: (?:provided|given|available|supplied|shown))? (?:does|do|did) not "
-    r"(?:contain|specify|state|mention|provide|say|cover|include|have)\b",
+    rf"{_SENTENCE}{_SOURCE}\s+(?:also\s+)?(?:{_NEGATED}\s+{_SAYS}\b|(?:has|have)\s+no\s+information\b)"
+    rf"|\bthere\s+is\s+no\s+information\s+in\s+{_SOURCE}"
+    rf"|\bnone\s+of\s+{_SOURCE}\s+(?:says?|states?|mentions?|specif(?:y|ies)|covers?|includes?|contains?)\b"
+    rf"|\b(?:isn't|is\s+not|aren't|are\s+not)\s+covered\s+in\s+{_SOURCE}"
+    r"|\b(?:I|we)\s+(?:could\s+not|couldn't|cannot|can't|am\s+unable\s+to|was\s+unable\s+to)\s+find\b"
+    r"|\b(?:I|we)\s+(?:do\s+not|don't)\s+have\b",
     re.I,
 )
 
 
 def states_no_answer(text: str) -> bool:
     """Whether `text` says the knowledge does not hold the answer."""
-    return bool(_NO_ANSWER.search(text))
+    return bool(_NO_ANSWER.search(text.replace("\u2019", "'")))
 
 
 def without_markers(text: str) -> str:
