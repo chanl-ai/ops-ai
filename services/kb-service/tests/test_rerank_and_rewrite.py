@@ -281,6 +281,17 @@ def test_a_subject_no_cited_passage_mentions_is_named_so_the_answer_is_declined(
     assert names_absent("Who owns the reads target of the meter data platform?", ["meter-data-service-levels"]) == []
 
 
+def test_a_subject_is_still_absent_when_its_initials_are_only_ordinary_words_of_the_passage() -> None:
+    wires = "Wire cutoff A wire sent after 5 pm goes out the next day. It is for the bank and to the account."
+    for q in (
+        "What is the ticket handling service?",
+        "Who staffs the fraud operations team?",
+        "Who runs the information technology team?",
+        "Who owns the agent network platform?",
+    ):
+        assert names_absent(q, [wires]) != [], q
+
+
 def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None:
     cases = [
         ("Who approves refunds on the new billing portal?", "Billing portal Credit notes are approved by Marta"),

@@ -264,16 +264,20 @@ def named_subjects(question: str) -> list[list[str]]:
 def names_absent(question: str, cited: Sequence[str]) -> list[str]:
     """The subjects the question names that none of the cited passages (title, section and text) mention: an answer
     drawn from passages about another subject must be declined, however confident it reads. A subject is absent only
-    when none of its words appears and no passage writes it by its initials: an extra modifier ("new billing
-    portal") or a longer name ("customer support team") still shares a word with the passage that holds the short
-    form. Words match on their first five letters, so a plural or an ending does not hide a mention."""
+    when none of its words appears and no passage writes it as an acronym of its initials: an extra modifier ("new
+    billing portal") or a longer name ("customer support team") still shares a word with the passage that holds the
+    short form. Words match on their first five letters, so a plural or an ending does not hide a mention."""
     words = {w for text in cited for w in _words(text)}
     held = {w[:5] for w in words}
 
+    # Only a word the passage writes in capitals can be an abbreviation: "it" or "the" in running text is not one.
+    acronyms = {w.lower() for text in cited for w in re.findall(r"\b[A-Z]{2,}\b", text)}
+
     def abbreviated(name: list[str]) -> bool:
-        """The passage writes the name by its initials ("human resources" as HR, "customer relationship" as CRM)."""
+        """The passage writes the name as an acronym of its initials ("human resources" as HR, "customer
+        relationship" as CRM, which goes on to "management")."""
         initials = "".join(w[0] for w in name)
-        return any(w == initials or (len(w) == len(initials) + 1 and w.startswith(initials)) for w in words)
+        return len(initials) >= 2 and any(a.startswith(initials) for a in acronyms)
 
     return [" ".join(n) for n in named_subjects(question) if not any(w[:5] in held for w in n) and not abbreviated(n)]
 
