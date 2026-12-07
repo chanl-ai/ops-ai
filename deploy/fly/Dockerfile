@@ -295,6 +295,7 @@ COPY experiments/risk-team/package.json experiments/risk-team/package-lock.json 
 RUN ${NPM_CONFIG_REGISTRY:+env NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY} npm ci --ignore-scripts --omit=dev --no-audit --no-fund
 
 FROM python-base AS runtime
+ARG UV_DEFAULT_INDEX=
 # libstdc++ for node. LibreOffice (Writer, Impress and Calc, at the converter stage's pins) and Chromium for the risk
 # team lab's generators, which draw decks, letters and workbooks as PDF (experiments/risk-team).
 ARG APT_MIRROR=
@@ -307,6 +308,8 @@ RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g;
 # plans/ is present only when experiments/bake-plans.sh ran before the build (stg_deploy.sh copies it in).
 COPY experiments /app/experiments
 COPY --from=risklab-deps /lab/node_modules /app/experiments/risk-team/node_modules
+RUN --mount=type=cache,target=/root/.cache/uv ${UV_DEFAULT_INDEX:+env UV_DEFAULT_INDEX=$UV_DEFAULT_INDEX} \
+      uv pip install --python /app/.venv/bin/python -r /app/experiments/risk-team/requirements.txt
 RUN mkdir -p /usr/share/fonts/truetype/risk-lab \
  && cp /app/experiments/risk-team/generators/fonts/blocks-container/*.ttf /usr/share/fonts/truetype/risk-lab/ \
  && fc-cache -f >/dev/null

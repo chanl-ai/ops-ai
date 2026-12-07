@@ -51,7 +51,14 @@ def test_gate_refuses_without_the_password_and_opens_with_it(lab, monkeypatch):
     status, _, body = lab("GET", "/risk-lab/", cookie="risklab=correct-horse")
     assert status == 200 and all(
         f'href="/risk-lab/{a}"' in body
-        for a in ("screens/", "prototype/", "deck/", "generate", "split-view/", "reading-bake-off/")
+        for a in (
+            "screens/overview.html",
+            "prototype/",
+            "deck/",
+            "generate",
+            "split-view/document.html",
+            "reading-bake-off/",
+        )
     )
 
 
@@ -114,3 +121,13 @@ def test_template_text_cannot_run_code(tmp_path, monkeypatch):
     )
     r = jobs.run("proposal", spec)
     assert not r.ok and not r.files and not marker.exists()
+
+
+def test_failed_job_shows_one_sentence_without_traceback_or_paths():
+    log = (
+        'Traceback (most recent call last):\n  File "/home/build/x/docfill.py", line 3, in <module>\n'
+        "    import docx\nModuleNotFoundError: No module named 'docx'"
+    )
+    msg = jobs.plain_error(log)
+    assert "Traceback" not in msg and "/home/" not in msg and msg.endswith(".")
+    assert "/srv/a/b.yaml" not in jobs.plain_error("ValueError: invalid field in /srv/a/b.yaml")

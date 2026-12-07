@@ -63,6 +63,19 @@ class Result:
     log: str = ""
 
 
+def plain_error(log: str) -> str:
+    """One sentence for the page: the generator's own message without a traceback or a server path."""
+    if "ModuleNotFoundError" in log or "command not found" in log or "No such file or directory: 'soffice'" in log:
+        return "This server is missing a tool the generator needs, so nothing was made."
+    if "ran over" in log:
+        return f"The job ran over {TIME_LIMIT_S} seconds and was stopped. Try a smaller input."
+    lines = [ln.strip() for ln in log.splitlines() if ln.strip() and not ln.startswith(("Traceback", "  File", "    "))]
+    msg = next((ln for ln in reversed(lines) if re.search(r"(Error|error|invalid|must|expected)", ln)), "")
+    msg = re.sub(r"^[A-Za-z_.]*(Error|Exception):\s*", "", msg)
+    msg = re.sub(r"(/[\w.@+-]+)+/([\w.@+-]+)", r"\2", msg)
+    return f"The generator stopped: {msg}" if msg else "The generator stopped. Check the input and try again."
+
+
 def work_root() -> Path:
     root = Path(os.environ.get("OPS_RISK_LAB_WORK", "/tmp/risk-lab"))
     root.mkdir(parents=True, exist_ok=True, mode=0o700)

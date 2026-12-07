@@ -15,6 +15,7 @@ import html
 import json
 import mimetypes
 import os
+import re
 import sys
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,78 +37,115 @@ STATIC = {
     "reading-bake-off": DOCS / "reading-bake-off",
     "plans": jobs.LAB.parent / "plans",
 }
+ASSETS = jobs.LAB / "lab" / "assets"
+STATIC["assets"] = ASSETS
+# (href, thumbnail, title, sentence)
 AREAS = [
     (
-        "screens/",
+        "screens/overview.html",
+        "screens",
         "Risk screens",
-        "The risk team's workspace in Ops AI: register, reviews, evidence, drafting and releases.",
+        "The risk team's workspace: register, reviews, evidence, drafting.",
     ),
-    ("prototype/", "Prototype", "The clickable risk assessment prototype."),
-    ("deck/", "Deck", "The deck that walks through the risk work, slide by slide."),
-    ("generate", "Generate", "Make a deck, a letter, a workbook or a loan agreement from sample data you can edit."),
+    ("prototype/", "prototype", "Prototype", "Click through a risk assessment from intake to sign-off."),
+    ("deck/", "deck", "Deck", "The story of the risk work, slide by slide."),
+    ("generate", "generate", "Generate", "Turn sample data into a deck, a letter, a workbook or a loan agreement."),
 ]
 DOC_AREAS = [
+    ("split-view/document.html", "split-view", "Split view", "A pay stub beside every field read from it."),
     (
-        "plans/documents-and-files/",
-        "Document processing",
-        "The documents design: pages, mocks, research and the reading results.",
+        "reading-bake-off/",
+        "bake-off",
+        "Reading bake-off",
+        "How each way of reading a document scored on the same pages.",
     ),
-    (
-        "split-view/",
-        "Document split view",
-        "The document page mocks: a file beside what was read from it, the types and upload.",
-    ),
-    ("reading-bake-off/", "Reading bake-off", "How each way of reading a document did on the same sample pages."),
+    ("plans/documents-and-files/", "documents", "Document processing", "The full design: pages, mocks and research."),
 ]
-STYLE = """body{font:15px/1.5 system-ui,sans-serif;margin:0;background:#f7f8fa;color:#0b1f3a}
-main{max-width:960px;margin:0 auto;padding:24px 16px}h1{font-size:22px;margin:0 0 4px}
-a{color:#14457a}.cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-top:16px}
-.card{display:block;background:#fff;border:1px solid #d6e2f0;border-radius:8px;padding:16px;text-decoration:none}
-.card b{display:block;margin-bottom:4px}
-textarea{width:100%;min-height:360px;font:13px/1.4 ui-monospace,monospace;box-sizing:border-box}
-select,button{font:inherit;padding:6px 10px}
-pre{white-space:pre-wrap;background:#fff;border:1px solid #d6e2f0;padding:12px;font-size:12px}
-.slide{width:100%;aspect-ratio:16/9;border:1px solid #d6e2f0;background:#fff;margin:0 0 16px}"""
+SPLIT_CHIPS = [("index.html", "All documents"), ("types.html", "Document types"), ("upload.html", "Upload")]
+FONTS = (
+    '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" '
+    'href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono&display=swap">'
+)
+NOTE = "Illustrative data: Harborline and everyone in it are made up."
 
 
 def key() -> str:
     return os.environ.get("OPS_RISK_LAB_KEY", "")
 
 
-def page(title: str, body: str) -> bytes:
+def page(title: str, body: str, back: bool = True) -> bytes:
+    link = f'<a class="back" href="{PREFIX}/">&larr; Back to lab</a>' if back else ""
     return (
-        f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,'
-        f'initial-scale=1"><title>{html.escape(title)}</title><style>{STYLE}</style></head><body><main>'
-        f'<p><a href="{PREFIX}/">Harborline risk lab</a></p>{body}</main></body></html>'
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>{html.escape(title)} · Harborline lab</title><link rel="icon" href="{PREFIX}/assets/mark.png">{FONTS}'
+        f'<link rel="stylesheet" href="{PREFIX}/assets/lab.css"></head>'
+        f'<body><header><div class="bar"><a href="{PREFIX}/">'
+        f'<img src="{PREFIX}/assets/harborline.png" alt="Harborline"></a>{link}</div></header>'
+        f"<main>{body}</main><footer>{NOTE}</footer></body></html>"
     ).encode()
 
 
-def doc_areas() -> list[tuple[str, str, str]]:
+def doc_areas() -> list[tuple[str, str, str, str]]:
     # plans/ is baked in at deploy time (experiments/bake-plans.sh); without it the card would lead to a 404.
     return [a for a in DOC_AREAS if not a[0].startswith("plans/") or STATIC["plans"].is_dir()]
 
 
-def cards(areas: list[tuple[str, str, str]]) -> str:
-    return "".join(f'<a class="card" href="{PREFIX}/{href}"><b>{t}</b>{d}</a>' for href, t, d in areas)
+def cards(areas: list[tuple[str, str, str, str]]) -> str:
+    out = []
+    for href, thumb, title, sentence in areas:
+        chips = ""
+        if href.startswith("split-view/"):
+            chips = (
+                '<div class="chips">'
+                + "".join(f'<a href="{PREFIX}/split-view/{h}">{t}</a>' for h, t in SPLIT_CHIPS)
+                + "</div>"
+            )
+        img = f'<img src="{PREFIX}/assets/thumbs/{thumb}.jpg" alt="" loading="lazy">'
+        out.append(
+            f'<div class="card"><a href="{PREFIX}/{href}" style="color:inherit;text-decoration:none;display:flex;'
+            f'flex-direction:column;flex:1">{img}<div class="body"><b>{title}</b><span>{sentence}</span>'
+            f'<span class="open" style="flex:0">Open &rarr;</span></div></a>{chips}</div>'
+        )
+    return "".join(out)
 
 
 def home() -> bytes:
     return page(
-        "Risk lab",
-        "<h1>Harborline risk lab</h1><p>Prototypes with made-up data. Nothing here is the product.</p>"
+        "Lab",
+        '<section class="hero"><h1>Harborline lab</h1><p>Risk team prototypes and document processing, '
+        "shown with illustrative data.</p></section>"
         f'<h2>Risk team</h2><div class="cards">{cards(AREAS)}</div>'
-        f'<h2>Documents</h2><div class="cards">{cards(doc_areas())}</div>',
+        f'<h2>Documents</h2><div class="cards">{cards(doc_areas())}</div>'
+        f'<p class="lede" style="margin-top:24px">All risk screens are listed on the <a href="{PREFIX}/screens/">'
+        "screens index</a>.</p>",
+        back=False,
+    )
+
+
+def screens_index() -> bytes:
+    rows = []
+    for f in sorted(STATIC["screens"].glob("*.html")):
+        if f.name == "index.html":
+            continue
+        m = re.search(r"<title>([^<]*)", f.read_text(errors="replace"))
+        title = (m.group(1) if m else f.stem).replace(" · design mock", "")
+        rows.append((f"screens/{f.name}", f"screen-{f.stem}", title, ""))
+    return page(
+        "Risk screens",
+        f'<h1>Risk screens</h1><p class="lede">{len(rows)} screens of the risk team\'s workspace.</p>'
+        f'<div class="cards">{cards(rows)}</div>',
     )
 
 
 def deck_viewer() -> bytes:
     order = json.loads((STATIC["deck-files"] / "deck.json").read_text())["order"]
     frames = "".join(
-        f'<iframe class="slide" title="{html.escape(s)}" loading="lazy" src="{PREFIX}/deck/slide/{html.escape(s)}">'
-        "</iframe>"
-        for s in order
+        f'<div class="slide"><div class="n">Slide {i} of {len(order)}</div><iframe title="Slide {i}" loading="lazy" '
+        f'src="{PREFIX}/deck/slide/{html.escape(s)}"></iframe></div>'
+        for i, s in enumerate(order, 1)
     )
-    return page("Deck", f"<h1>Deck</h1><p>{len(order)} slides.</p>{frames}")
+    return page("Deck", f'<h1>Deck</h1><p class="lede">{len(order)} slides.</p><div class="slides">{frames}</div>')
 
 
 def deck_slide(name: str) -> bytes | None:
@@ -124,37 +162,50 @@ def deck_slide(name: str) -> bytes | None:
     ).encode()
 
 
+ICONS = {".pptx": "PPT", ".docx": "DOC", ".xlsx": "XLS", ".pdf": "PDF", ".html": "HTML"}
+
+
 def generate_form(kind: str = "proposal", text: str | None = None, brand: str = "forest", note: str = "") -> bytes:
     text = jobs.SAMPLES[kind].read_text() if text is None else text
     kinds = "".join(
         f'<option value="{k}"{" selected" if k == kind else ""}>{t}</option>' for k, t in jobs.TITLES.items()
     )
-    brands = "".join(f"<option{' selected' if b == brand else ''}>{b}</option>" for b in jobs.BRANDS)
+    brands = "".join(
+        f'<option value="{b}"{" selected" if b == brand else ""}>{b.title()}</option>' for b in jobs.BRANDS
+    )
     samples = json.dumps({k: p.read_text() for k, p in jobs.SAMPLES.items()}).replace("</", "<\\/")
     return page(
         "Generate",
         f"""<h1>Generate</h1>
-<p>Pick a generator, edit the sample input, press Generate. One job runs at a time, for at most 60 seconds; input is
-limited to 64 KB. No model is called.</p>{note}
-<form method="post" action="{PREFIX}/generate">
-<p><label>Generator <select name="kind" id="kind">{kinds}</select></label>
-<label>Brand <select name="brand">{brands}</select></label></p>
+<p class="lede">Pick a generator, edit the sample input, press Generate. One job runs at a time, for at most 60
+seconds; input is limited to 64 KB. No model is called.</p>{note}
+<form method="post" action="{PREFIX}/generate" class="panel">
+<div class="row"><label>Generator <select name="kind" id="kind">{kinds}</select></label>
+<label>Brand <select name="brand">{brands}</select></label></div>
 <textarea name="input" id="input" spellcheck="false" aria-label="Input">{html.escape(text)}</textarea>
-<p><button type="submit">Generate</button></p></form>
+<div class="row" style="margin:12px 0 0"><button type="submit" class="primary">Generate</button></div></form>
 <script>const S={samples};document.getElementById('kind').addEventListener('change',e=>
 document.getElementById('input').value=S[e.target.value]);</script>""",
     )
 
 
 def result_page(r: jobs.Result) -> bytes:
-    links = "".join(
-        f'<li><a href="{PREFIX}/files/{r.job_id}/{html.escape(f)}">{html.escape(f)}</a></li>' for f in r.files
+    if not r.ok:
+        return page(
+            "Not generated",
+            f'<h1>Generate</h1><p class="alert" role="alert">{html.escape(jobs.plain_error(r.log))}</p>'
+            f'<p><a class="btn" href="{PREFIX}/generate">Try again</a></p>',
+        )
+    buttons = "".join(
+        f'<a class="btn" href="{PREFIX}/files/{r.job_id}/{html.escape(f)}"><i>{ICONS.get(Path(f).suffix, "FILE")}</i>'
+        f"{html.escape(Path(f).name)}</a>"
+        for f in r.files
     )
-    head = f"<h2>Files</h2><ul>{links}</ul>" if r.ok else "<h2>Not generated</h2>"
     return page(
         "Generated",
-        f"<h1>Generate</h1>{head}<details{'' if r.ok else ' open'}><summary>Log</summary>"
-        f'<pre>{html.escape(r.log)}</pre></details><p><a href="{PREFIX}/generate">Generate another</a></p>',
+        f'<h1>Generated</h1><p class="lede">{len(r.files)} files are ready. They are removed after 30 minutes.</p>'
+        f'<div class="panel"><div class="files">{buttons}</div></div>'
+        f'<p style="margin-top:16px"><a href="{PREFIX}/generate">Generate another</a></p>',
     )
 
 
@@ -202,6 +253,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/health":
             return self.text(200, "ok")
+        if path in ("/favicon.ico", f"{PREFIX}/favicon.ico"):
+            return self.send(200, (ASSETS / "mark.png").read_bytes(), "image/png")
         if not path.startswith(PREFIX) or not self.allowed(path):
             if not path.startswith(PREFIX):
                 self.text(404, "Not found.")
@@ -211,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, home())
         if rest == "generate":
             return self.send(200, generate_form())
+        if rest in ("screens/", "screens/index.html"):
+            return self.send(200, screens_index())
         if rest in ("deck", "deck/"):
             return self.send(200, deck_viewer())
         if rest.startswith("deck/slide/"):
