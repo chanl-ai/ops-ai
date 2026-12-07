@@ -15,8 +15,7 @@
 !deploy
 !sdk/typescript
 !sdk/python
-!experiments/risk-team
-!experiments/documents-split-view
+!experiments
 experiments/risk-team/**/out
 sdk/typescript/dist
 **/node_modules

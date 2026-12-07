@@ -34,6 +34,7 @@ STATIC = {
     "deck-files": PAGES / "deck" / "project",
     "split-view": DOCS / "split-view",
     "reading-bake-off": DOCS / "reading-bake-off",
+    "plans": jobs.LAB.parent / "plans",
 }
 AREAS = [
     (
@@ -46,6 +47,11 @@ AREAS = [
     ("generate", "Generate", "Make a deck, a letter, a workbook or a loan agreement from sample data you can edit."),
 ]
 DOC_AREAS = [
+    (
+        "plans/documents-and-files/",
+        "Document processing",
+        "The documents design: pages, mocks, research and the reading results.",
+    ),
     (
         "split-view/",
         "Document split view",
@@ -76,6 +82,11 @@ def page(title: str, body: str) -> bytes:
     ).encode()
 
 
+def doc_areas() -> list[tuple[str, str, str]]:
+    # plans/ is baked in at deploy time (experiments/bake-plans.sh); without it the card would lead to a 404.
+    return [a for a in DOC_AREAS if not a[0].startswith("plans/") or STATIC["plans"].is_dir()]
+
+
 def cards(areas: list[tuple[str, str, str]]) -> str:
     return "".join(f'<a class="card" href="{PREFIX}/{href}"><b>{t}</b>{d}</a>' for href, t, d in areas)
 
@@ -85,7 +96,7 @@ def home() -> bytes:
         "Risk lab",
         "<h1>Harborline risk lab</h1><p>Prototypes with made-up data. Nothing here is the product.</p>"
         f'<h2>Risk team</h2><div class="cards">{cards(AREAS)}</div>'
-        f'<h2>Documents</h2><div class="cards">{cards(DOC_AREAS)}</div>',
+        f'<h2>Documents</h2><div class="cards">{cards(doc_areas())}</div>',
     )
 
 
@@ -218,6 +229,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def static(self, base: Path, sub: str) -> None:
         f = (base / unquote(sub)).resolve()
+        if f.is_dir() and (f / "index.html").is_file():
+            f = f / "index.html"
         if not f.is_relative_to(base.resolve()) or not f.is_file():
             return self.text(404, "Not found.")
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
