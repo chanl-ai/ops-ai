@@ -25,6 +25,7 @@ KEEPS = [
     "The refund window is 30 days [1]. I could not find a limit for gift cards.",
     "If we cannot find your order within 5 days, we refund it in full [2].",
     "The warranty is two years [1], but the provided documents do not state who pays shipping.",
+    "The refund window is 30 days [1]; the provided documents do not state a gift card limit.",
 ]
 DECLINES = [
     "The provided context doesn't mention the refund window [1].",
@@ -38,6 +39,8 @@ DECLINES = [
     "The provided documents do not mention a late fee [1].",
     "The given sources don't specify a fee for that [1].",
     "The knowledge provided does not specify who runs the ticket handling service. [1]",
+    "Unfortunately, I could not find that [1].",
+    "However, the provided documents do not mention a late fee [1].",
 ]
 
 

@@ -62,8 +62,9 @@ _SOURCE = (
     rf"(?:(?:the|these|those|this|our)\s+(?:(?:provided|given)\s+)?{_STRONG}"
     rf"|(?:(?:the|these|those|this|our)\s+)?(?:provided|given)\s+(?:{_STRONG}|{_WEAK}))"
 )
-# A refusing clause starts a sentence or follows a semicolon or colon; one after "but" or "and" sits beside an answer.
-_SENTENCE = r"(?:^|[.!?;:]\s+)"
+# A refusing clause starts a sentence, follows a semicolon or colon, or follows a connective ("but", "however",
+# "unfortunately"); "If we cannot find your order ..." starts with a condition and is not one.
+_SENTENCE = r"(?:^|[.!?;:]\s+|\b(?:but|however|and|unfortunately|sorry),?\s+)"
 _NEGATED = r"(?:(?:does|do|did)\s+not|doesn't|don't|didn't)"
 _SAYS = r"(?:say|state|mention|specify|cover|include|contain|provide|have|list|address|describe)"
 _NO_ANSWER = re.compile(
@@ -85,12 +86,36 @@ def _refuses(sentence: str) -> bool:
     return bool(_NO_ANSWER.search(sentence))
 
 
+# The end of a refusing clause: its semicolon or full stop and any markers left on it.
+_CLAUSE_END = re.compile(r"[.!?;](?:\s*\[\d{1,2}\])*(?=\s|$)|$")
+
+
 def states_no_answer(text: str) -> bool:
-    """Whether `text` says the knowledge does not hold the answer: some sentence refuses, and no sentence beside the
-    refusing ones cites a passage. A cited answer that also names a gap ("... [1]. I could not find X.") answers."""
-    sentences = _sentences(text)
-    refusing = [s for s in sentences if _refuses(s)]
-    return bool(refusing) and not any(_MARKER.search(s) for s in sentences if s not in refusing)
+    """Whether `text` says the knowledge does not hold the answer: some clause refuses, and once every refusing
+    clause is taken out no cited text is left. A cited answer that also names a gap ("... [1]. I could not find X."
+    or "... [1], but the provided documents do not state X") answers."""
+    plain = text.replace("\u2019", "'")
+    rest: list[str] = []
+    at, found = 0, False
+    for m in _NO_ANSWER.finditer(plain):
+        if m.start() < at:
+            continue
+        end = _CLAUSE_END.search(plain, m.end())
+        rest.append(plain[at : m.start()])
+        at, found = end.end() if end else len(plain), True
+    rest.append(plain[at:])
+    return found and not _MARKER.search("".join(rest))
+
+
+def with_markers(text: str, markers: str) -> str:
+    """`text` with the markers a model listed apart from it put after the part that answers: at the end when nothing in
+    it refuses, before the first refusing clause when an answer comes first, and nowhere when it opens by refusing."""
+    first = _NO_ANSWER.search(text.replace("\u2019", "'"))
+    if first is None:
+        return f"{text} {markers}"
+    if not text[: first.start()].strip():
+        return text
+    return f"{text[: first.start()]} {markers}{text[first.start() :]}"
 
 
 def refusal_only(text: str) -> str:

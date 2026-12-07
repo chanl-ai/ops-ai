@@ -201,6 +201,14 @@ async def test_a_not_found_verdict_declines_even_when_the_base_lets_uncited_answ
     assert got["noAnswer"] is True and got["citations"] == [], got
 
 
+async def test_an_answer_that_names_a_gap_beside_a_listed_citation_keeps_the_fact(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    said = f"{FACT} I could not find a fee for wires sent in euros."
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(names_passages=True, says=said))
+    assert got["answer"].startswith(f"{FACT[:-1]} [1].") and "noAnswer" not in got, got
+
+
 async def test_an_answer_saying_the_knowledge_does_not_specify_is_declined_though_the_model_found_it(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
