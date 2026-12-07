@@ -96,9 +96,9 @@ from .source_settings import (
     WEB_SCHEDULE,
     InvalidSettings,
     SourceSettings,
-    defaults,
     index_key,
     merged,
+    offered,
     rebuild_for,
     split_settings,
     stored,
@@ -1192,7 +1192,12 @@ class KnowledgeService:
             # A new source of a base splits as the base says, where it says something other than the default; the
             # source keeps its own copy, and what the create sends wins.
             given["ingest"] = {**split, **dict(given.get("ingest") or {})}
-        row = row.model_copy(update={"settings": wire(self._merged(self.settings_of(row), given)) if given else None})
+        if "strategies" not in dict(given.get("ingest") or {}):
+            # A new source chooses the document card unless the create names its steps. It waits for the owner's
+            # approval like any AI step; a source saved before this keeps the steps it had.
+            steps = self._merged(self.settings_of(row), given).ingest.strategies
+            given["ingest"] = {**dict(given.get("ingest") or {}), "strategies": [*steps, "card"]}
+        row = row.model_copy(update={"settings": wire(self._merged(self.settings_of(row), given))})
         # Files named at creation are checked and referenced like any added later, before the source exists.
         names = [await self._use_file(who, row, f) for f in dict.fromkeys(i.get("fileIds") or [])]
         row = row.model_copy(update={"file_ids": [f for f, _ in names], "file_names": dict(names)})
@@ -3776,7 +3781,7 @@ class KindDefaults(TypedDict):
 def kind_defaults(kind: str, ocr: str, *, plugin_schedule: dict[str, JsonValue] | None = None) -> KindDefaults:
     """A new source's settings for its kind and its schedule, as create applies them."""
     schedule = WEB_SCHEDULE if kind == "web" else plugin_schedule or {"kind": "manual"}
-    return {"defaults": {**wire(defaults(kind, ocr=ocr)), "schedule": schedule}}
+    return {"defaults": {**wire(offered(kind, ocr=ocr)), "schedule": schedule}}
 
 
 def scope_summary(s: SourceRow) -> str:

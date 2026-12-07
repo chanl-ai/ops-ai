@@ -12,10 +12,12 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import ModelsQuery
+from ops_kb.store.knowledge import kb_bases
 from ops_service_kit.model_calls import ModelCalls
 
 from .conftest import kb_client
@@ -233,3 +235,22 @@ async def test_a_refusal_that_lists_passages_in_cited_is_declined_not_marked_wit
     chat = ScriptedChat(names_passages=True, says="I could not find that in the documents.")
     got = await ask(engine, tenant, tmp_path, chat)
     assert got["answer"] == NO_ANSWER and got["noAnswer"] is True and got["citations"] == [], got
+
+
+async def test_a_base_saved_before_the_subject_check_reads_it_on_and_keeps_it_on_after_another_answer_change(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path)) as client:
+        kb = data(
+            await client.post("/v1/knowledge-bases", json={"name": "Branch", "owner": "james@harborpine.example"}), 201
+        )
+        # The answer section as a base stored it before the subject check existed.
+        old = {"shape": "answer_with_citations", "withholdUncited": True, "noAnswerMessage": NO_ANSWER}
+        async with engine.begin() as c:
+            row = (await c.execute(sa.select(kb_bases.c.settings).where(kb_bases.c.id == kb["id"]))).scalar_one()
+            await c.execute(
+                sa.update(kb_bases).where(kb_bases.c.id == kb["id"]).values(settings={**row, "answer": old})
+            )
+        assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["answer"]["declineOtherSubjects"] is True
+        data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"answer": {"withholdUncited": False}}))
+        assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["answer"]["declineOtherSubjects"] is True

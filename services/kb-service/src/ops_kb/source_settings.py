@@ -94,6 +94,15 @@ def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard") -> S
     return SourceSettings(parsing=Parsing(ocr=cast(OcrMode, ocr)), cleaning=cleaning, ingest=ingest)
 
 
+def offered(kind: str, *, ocr: str = "auto") -> SourceSettings:
+    """What Add source starts a new source of `kind` with: its defaults with the document card chosen. A source saved
+    without settings reads `defaults`, so its steps do not change under it."""
+    base = defaults(kind, ocr=ocr)
+    return base.model_copy(
+        update={"ingest": base.ingest.model_copy(update={"strategies": [*base.ingest.strategies, "card"]})}
+    )
+
+
 def stored(kind: str, raw: dict[str, JsonValue] | None, *, ocr: str = "auto") -> SourceSettings:
     """The source's saved settings over its kind's defaults."""
     base = defaults(kind, ocr=ocr)

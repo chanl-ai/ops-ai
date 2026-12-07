@@ -175,6 +175,18 @@ async def test_a_claims_piece_is_still_live_after_a_new_version_keeps_that_piece
     assert all(c["pieceId"] in live for c in card["claims"]), (card["claims"], live)
 
 
+async def test_add_source_offers_the_card_and_a_new_source_waits_for_approval_before_writing_one(
+    client: httpx.AsyncClient, ai: Ai
+) -> None:
+    kinds: list[dict[str, Any]] = data(await client.get("/v1/knowledge/source-kinds"))
+    assert all("card" in k["defaults"]["ingest"]["strategies"] for k in kinds), kinds
+    src = await file_source(client)
+    ingest = data(await client.get(f"/v1/sources/{src['id']}"))["ingest"]
+    assert "card" in ingest["strategies"] and ingest["approval"]["status"] == "pending", ingest
+    await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", SECTIONS))
+    assert "card" not in ai.asked, ai.asked
+
+
 async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
     client: httpx.AsyncClient, ai: Ai
 ) -> None:
