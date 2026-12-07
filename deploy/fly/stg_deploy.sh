@@ -199,8 +199,10 @@ else
   # The smoke walk renews its session through the SDK's transport, which runs from its build.
   pnpm -C "$root/sdk/typescript" build >"$work/sdk-build.log" 2>&1 || { tail -20 "$work/sdk-build.log"; exit 1; }
   # Counted from its last line, like the walk: a crash before that line is a FAIL line of its own.
+  # The risk lab's basic-auth user is not secret; its password is the demo team's (staging-demo-team.env), as staged.
+  lab_key=$(sed -n 's/^OPS_DEMO_PASSWORD=//p' "$conf/staging-demo-team.env" 2>/dev/null | head -1 | tr -d '\r"'"'")
   {
-    OPS_SMOKE_EMAIL=$(rpair STG_ROLE_ADMIN_EMAIL) OPS_SMOKE_PASSWORD=$(rpair STG_ROLE_ADMIN_PASSWORD) \
+    OPS_RISK_LAB_USER=harborline OPS_RISK_LAB_KEY="$lab_key" OPS_SMOKE_EMAIL=$(rpair STG_ROLE_ADMIN_EMAIL) OPS_SMOKE_PASSWORD=$(rpair STG_ROLE_ADMIN_PASSWORD) \
       OPS_SMOKE_TEAM="${OPS_SMOKE_TEAM:-$(rpair STG_ROLES_TEAM)}" node "$root/deploy/fly/smoke.mjs" "$origin" || echo "FAIL smoke exited $?"
   } | tee "$work/smoke.txt"
   if grep -q '^smoke: [0-9]* passed, 0 failed' "$work/smoke.txt" && ! grep -q '^FAIL smoke exited' "$work/smoke.txt"; then smoke_ok=1; fi
