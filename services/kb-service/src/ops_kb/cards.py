@@ -17,13 +17,7 @@ from ops_kb.ai import AiClient
 from ops_kb.store.knowledge import PieceWrite
 from ops_service_kit.http import JsonList
 from ops_service_kit.narrow import json_object
-
-# The part of the document the model reads: its first pieces, which carry the title block, the opening and the headings.
-CARD_PIECES = 12
-CARD_CHARS = 6000
-MAX_CLAIMS = 8
-# Room for a reasoning model's thinking as well as the card: at 900 a model that thinks first is cut off and refused.
-CARD_MAX_TOKENS = 4000
+from ops_service_kit.settings import CardLimits
 
 CARD_PROMPT = """Document card. Read the document below and answer with JSON only:
 {{"type": "what kind of document it is, in two or three words",
@@ -86,14 +80,18 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).translate(_MARKS)).strip().lower()
 
 
-def write_card(client: AiClient, title: str, pieces: list[PieceWrite], *, alias: str) -> Card | None:
+def write_card(
+    client: AiClient, title: str, pieces: list[PieceWrite], *, alias: str, limits: CardLimits | None = None
+) -> Card | None:
     """The card of a document from its pieces; None when the model has nothing to say or cannot be asked (a ceiling,
-    an outage or an unusable reply end the card, not the document's indexing)."""
-    shown = pieces[:CARD_PIECES]
+    an outage or an unusable reply end the card, not the document's indexing). The model reads the first pieces, which
+    carry the title block, the opening and the headings, within `limits` (settings.kb_card)."""
+    limits = limits or CardLimits()
+    shown = pieces[: limits.pieces]
     body = "\n\n".join(f"[{p['section']}]\n{p['text']}" if p["section"] != p["title"] else p["text"] for p in shown)
-    prompt = CARD_PROMPT.format(limit=MAX_CLAIMS, title=title, body=body[:CARD_CHARS])
+    prompt = CARD_PROMPT.format(limit=limits.claims, title=title, body=body[: limits.chars])
     try:
-        reply = client.complete(prompt, alias=alias, max_tokens=CARD_MAX_TOKENS)
+        reply = client.complete(prompt, alias=alias, max_tokens=limits.max_tokens)
     except (ModelBudgetSpent, ModelUnavailable, ModelReplyUnusable):
         return None
     try:
@@ -116,7 +114,7 @@ def write_card(client: AiClient, title: str, pieces: list[PieceWrite], *, alias:
         author=read.author.strip()[:200],
         date=read.date.strip()[:40],
         summary=read.summary.strip()[:1200],
-        claims=claims[:MAX_CLAIMS],
+        claims=claims[: limits.claims],
     )
 
 

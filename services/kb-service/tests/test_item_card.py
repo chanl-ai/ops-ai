@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
 from ops_kb.ai import AiClient
-from ops_kb.cards import shown_claims
+from ops_kb.cards import shown_claims, write_card
 from ops_kb.files import KnowledgeFiles
-from ops_kb.store.knowledge import KnowledgeStore
+from ops_kb.store.knowledge import KnowledgeStore, PieceWrite
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
+from ops_service_kit.settings import CardLimits
 from ops_store.team_scope import acting_as
 
 from .conftest import kb_client
@@ -221,3 +222,44 @@ def test_a_quote_survives_curly_marks_ligatures_and_a_split_between_two_blocks()
     ]
     kept = [json_object(c) for c in shown_claims(claims, shown)]
     assert [c["page"] for c in kept] == [1, 1, 2], kept
+
+
+class _Asked:
+    """An AI client that records the prompt and token room it is given and answers one card with two claims."""
+
+    calls = input_tokens = output_tokens = 0
+
+    def __init__(self) -> None:
+        self.prompts: list[tuple[str, int]] = []
+
+    def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
+        self.prompts.append((prompt, max_tokens))
+        quote = {"text": "Wires cost 45.", "quote": "piece zero says wires cost 45"}
+        return json.dumps({"type": "Fees", "author": "", "date": "", "summary": "Fees.", "claims": [quote, quote]})
+
+
+def test_the_card_limits_come_from_the_settings_not_the_code() -> None:
+    def piece(n: int) -> PieceWrite:
+        text = f"piece {['zero', 'one'][n]} says wires cost 45"
+        return PieceWrite(
+            tenant_id="t",
+            id=f"chk_{n}",
+            item_id="i",
+            version=1,
+            position=n,
+            title="Fees",
+            section=f"S{n}",
+            page=1,
+            tokens=8,
+            text=text,
+            metadata=None,
+            units=[],
+        )
+
+    ai = _Asked()
+    card = write_card(
+        ai, "Fees", [piece(0), piece(1)], alias="m", limits=CardLimits(pieces=1, claims=1, max_tokens=700)
+    )
+    prompt, room = ai.prompts[0]
+    assert "piece zero" in prompt and "piece one" not in prompt and room == 700, ai.prompts
+    assert card is not None and len(card.claims) == 1, card

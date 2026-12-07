@@ -116,6 +116,17 @@ class RunnerWaits(BaseModel):
     read_poll_s: float = Field(default=0.01, gt=0)
 
 
+class CardLimits(BaseModel):
+    """What kb-service's model reads to write a document's card (OPS_KB_CARD__*): its first `pieces` pieces cut to
+    `chars` characters, at most `claims` claims kept, and `max_tokens` of room for a reasoning model's thinking as well
+    as the card (at 900 a model that thinks first is cut off and refused)."""
+
+    pieces: int = Field(default=12, ge=1)
+    chars: int = Field(default=6000, ge=500)
+    claims: int = Field(default=8, ge=1)
+    max_tokens: int = Field(default=4000, ge=500)
+
+
 class PoolSettings(BaseModel):
     """The database connection pool of one process: connections kept, connections opened beyond those under load, and
     how long a request waits for one."""
@@ -438,6 +449,11 @@ class Settings(BaseSettings):
     kb_answer_wait_s: float = Field(default=15.0, gt=0)
     # The time the reranker has to score the fused pieces; past it the fused order stands and the answer says so.
     kb_rerank_wait_s: float = Field(default=6.0, gt=0)
+    # Rerank scores less than this below the best are one fit, ordered by their fused score (ops_kb.service).
+    kb_rerank_tie: float = Field(default=0.5, ge=0)
+    # How many days a cached rerank score is kept before the knowledge schedule deletes it.
+    kb_scores_kept_days: int = Field(default=30, ge=1)
+    kb_card: CardLimits = CardLimits()
     embedding_width: int = 1536
     # The share of saved eval cases a version must pass before a publish check passes (0-1); the check blocks the
     # publish at the risk tiers whose steps are blocking (agents-service domain.evals).

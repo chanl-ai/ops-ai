@@ -308,3 +308,10 @@ def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None
         ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
     ]
     assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]
+
+
+def test_a_tie_band_of_zero_orders_by_the_rerank_score_alone() -> None:
+    """The band is a setting: at zero, a piece a tenth of a point below the best is not tied with it."""
+    near, far = Piece("a", 0.9), Piece("b", 0.8)
+    ordered = [p.chunk_id for p, _ in order_by_band([(near, 8.9), (far, 9.0)], tie=0.0)]
+    assert ordered == ["b", "a"], ordered

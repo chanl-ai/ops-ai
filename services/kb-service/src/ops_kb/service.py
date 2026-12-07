@@ -44,7 +44,7 @@ from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
 from ops_service_kit.names import slugify
 from ops_service_kit.narrow import json_list, json_object
-from ops_service_kit.settings import Settings
+from ops_service_kit.settings import CardLimits, Settings
 from ops_sources import find_places
 from ops_store import documents, isolation
 from ops_store.listing import ListPage
@@ -515,24 +515,18 @@ class Lease:
         await self.store.update_run(self.tenant, run_id, values, release=(self.source_id, self.owner))
 
 
-# Rerank scores this close are one fit; see KnowledgeService._reranked.
-RERANK_TIE = 0.5
-
-
-def order_by_band(scored: list[tuple[Any, float]]) -> list[tuple[Any, float]]:
-    """Pieces in the order of their rerank scores. Every piece less than RERANK_TIE below the best score is one fit
-    and is ordered by its fused score, then its id, so the model's decimals cannot change which piece comes first; the
-    pieces below the band follow by score. A band measured from the best score has no edge that two nearly equal
-    scores fall either side of, which whole-number buckets do."""
+def order_by_band(scored: list[tuple[Any, float]], *, tie: float = 0.5) -> list[tuple[Any, float]]:
+    """Pieces in the order of their rerank scores. Every piece less than `tie` (settings.kb_rerank_tie) below the best
+    score is one fit and is ordered by its fused score, then its id, so the model's decimals cannot change which piece
+    comes first; the pieces below the band follow by score. A band measured from the best score has no edge that two
+    nearly equal scores fall either side of, which whole-number buckets do."""
     if not scored:
         return []
     top = max(s for _, s in scored)
     return sorted(
         scored,
         key=lambda ps: (
-            (0, 0.0, -ps[0].score, ps[0].chunk_id)
-            if top - ps[1] < RERANK_TIE
-            else (1, -ps[1], -ps[0].score, ps[0].chunk_id)
+            (0, 0.0, -ps[0].score, ps[0].chunk_id) if top - ps[1] < tie else (1, -ps[1], -ps[0].score, ps[0].chunk_id)
         ),
     )
 
@@ -556,6 +550,9 @@ class KnowledgeService:
         search_wait_s: float | None = None,
         answer_wait_s: float | None = None,
         rerank_wait_s: float | None = None,
+        rerank_tie: float | None = None,
+        scores_kept_days: int | None = None,
+        card_limits: CardLimits | None = None,
     ) -> None:
         """`tools` reads "tool" sources through tools-service's gateway; without it none can be made. `readings` gives
         each file's reading from documents-service, read with OCR mode `ocr` (settings.kb_ocr); without it a file
@@ -582,6 +579,11 @@ class KnowledgeService:
         self.search_wait_s = Settings().kb_search_wait_s if search_wait_s is None else search_wait_s
         self.answer_wait_s = Settings().kb_answer_wait_s if answer_wait_s is None else answer_wait_s
         self.rerank_wait_s = Settings().kb_rerank_wait_s if rerank_wait_s is None else rerank_wait_s
+        self.rerank_tie = Settings().kb_rerank_tie if rerank_tie is None else rerank_tie
+        self.scores_kept = timedelta(
+            days=Settings().kb_scores_kept_days if scores_kept_days is None else scores_kept_days
+        )
+        self.card_limits = card_limits or Settings().kb_card
         # Rebuilds running in this process, so stopping the service ends them and their runs say why.
         self.rebuilds: set[asyncio.Task[None]] = set()
 
@@ -2395,7 +2397,9 @@ class KnowledgeService:
         with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling) as run:
             if run.client is None:
                 return
-            card = await asyncio.to_thread(write_card, run.client, title, chunks, alias=settings.model)
+            card = await asyncio.to_thread(
+                write_card, run.client, title, chunks, alias=settings.model, limits=self.card_limits
+            )
         if card is None:
             return
         async with isolation.request_transaction():
@@ -2601,7 +2605,7 @@ class KnowledgeService:
                     scores = await self._scores(tenant, question, [_judged_text(p) for p in pool], alias)
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
-                ranked = order_by_band(list(zip(pool, scores, strict=True)))
+                ranked = order_by_band(list(zip(pool, scores, strict=True)), tie=self.rerank_tie)
                 passages = [dataclasses.replace(p, reranked=s) for p, s in ranked[:limit]]
                 rerank["ran"], rerank["scored"] = True, len(pool)
             except QueryStepFailed as e:

@@ -361,6 +361,9 @@ def create_kb_app(
         search_wait_s=Settings().kb_search_wait_s,
         answer_wait_s=Settings().kb_answer_wait_s,
         rerank_wait_s=Settings().kb_rerank_wait_s,
+        rerank_tie=Settings().kb_rerank_tie,
+        scores_kept_days=Settings().kb_scores_kept_days,
+        card_limits=Settings().kb_card,
     )
     errors = error_responses()
 

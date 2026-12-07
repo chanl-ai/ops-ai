@@ -30,8 +30,6 @@ PURGE_WITHDRAWN = (
     "background process: the knowledge schedule deletes each tenant's pieces withdrawn past their retention"
 )
 PURGE_SCORES = "background process: the knowledge schedule deletes each tenant's cached rerank scores past their age"
-# How long a cached rerank score is kept.
-SCORES_KEPT = timedelta(days=30)
 # How long a withdrawn piece is kept after a newer version replaced it, as a knowledge snapshot is.
 WITHDRAWN_KEPT = timedelta(days=30)
 
@@ -108,11 +106,12 @@ async def purge_withdrawn(service: KnowledgeService, now: datetime) -> int:
 
 
 async def purge_scores(service: KnowledgeService, now: datetime) -> int:
-    """Deletes the cached rerank scores older than SCORES_KEPT; the number deleted."""
+    """Deletes the cached rerank scores older than the service's scores_kept (settings.kb_scores_kept_days); the number
+    deleted."""
     deleted = 0
     for tenant in await service.store.tenants():
         with isolation.tenant_wide(PURGE_SCORES, tenant_id=tenant):
-            deleted += await service.store.purge_scores(tenant, before=now - SCORES_KEPT)
+            deleted += await service.store.purge_scores(tenant, before=now - service.scores_kept)
     return deleted
 
 
