@@ -36,6 +36,15 @@ def lab(tmp_path, monkeypatch):
     srv.shutdown()
 
 
+def test_desktop_design_pages_get_the_phone_stylesheet(lab, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "risk")
+    monkeypatch.setenv("OPS_RISK_LAB_KEY", "correct-horse")
+    status, _, body = lab("GET", "/risk-lab/split-view/index.html", auth="risk:correct-horse")
+    assert status == 200 and body.count("/risk-lab/assets/narrow.css") == 1
+    status, _, css = lab("GET", "/risk-lab/assets/narrow.css", auth="risk:correct-horse")
+    assert status == 200 and "max-width: 600px" in css
+
+
 @pytest.mark.parametrize("unset", ["OPS_RISK_LAB_USER", "OPS_RISK_LAB_KEY"])
 def test_no_user_or_password_set_refuses_every_page(lab, monkeypatch, unset):
     monkeypatch.setenv("OPS_RISK_LAB_USER", "risk")

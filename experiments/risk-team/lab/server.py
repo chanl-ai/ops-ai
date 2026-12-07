@@ -39,6 +39,9 @@ STATIC = {
     "plans": jobs.LAB.parent / "plans",
 }
 ASSETS = jobs.LAB / "lab" / "assets"
+# Design pages served as they are, drawn for desktop; each HTML page gets narrow.css so it fits a phone.
+NARROW_AREAS = {"split-view", "reading-bake-off", "plans"}
+NARROW_LINK = f'<link rel="stylesheet" href="{PREFIX}/assets/narrow.css"></head>'.encode()
 STATIC["assets"] = ASSETS
 # (href, thumbnail, title, sentence)
 AREAS = [
@@ -283,19 +286,22 @@ class Handler(BaseHTTPRequestHandler):
         if area in STATIC and not slash:
             return self.send(301, b"", headers={"Location": f"{PREFIX}/{area}/"})
         if area in STATIC:
-            return self.static(STATIC[area], sub or "index.html")
+            return self.static(STATIC[area], sub or "index.html", narrow=area in NARROW_AREAS)
         return self.text(404, "Not found.")
 
     do_HEAD = do_GET  # noqa: N815  the name http.server dispatches HEAD to
 
-    def static(self, base: Path, sub: str) -> None:
+    def static(self, base: Path, sub: str, narrow: bool = False) -> None:
         f = (base / unquote(sub)).resolve()
         if f.is_dir() and (f / "index.html").is_file():
             f = f / "index.html"
         if not f.is_relative_to(base.resolve()) or not f.is_file():
             return self.text(404, "Not found.")
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-        return self.send(200, f.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
+        body = f.read_bytes()
+        if narrow and ctype == "text/html":
+            body = body.replace(b"</head>", NARROW_LINK, 1)
+        return self.send(200, body, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
 
     def download(self, rest: str) -> None:
         job_id, _, name = rest.partition("/")
