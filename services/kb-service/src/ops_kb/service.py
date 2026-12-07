@@ -2057,10 +2057,10 @@ class KnowledgeService:
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
         await self._settle_drafts(who, s, existing.id, chunks, result)
         if not error:
-            same = existing.content_digest is not None and existing.content_digest == values["content_digest"]
             await self._write_card(
-                who, s, existing.id, version=existing.version, title=title, chunks=chunks, keep_current=same
-            )
+                who, s, existing.id, version=existing.version, digest=values["content_digest"], title=title,
+                chunks=chunks,
+            )  # fmt: skip
         return await self._duplicates(who, s, settled_row(existing, values))
 
     @staticmethod
@@ -2385,7 +2385,9 @@ class KnowledgeService:
             return settled_row(existing, {}, unchanged=True)
         await self._settle_drafts(who, s, item_id, chunks, result)
         if not error:
-            await self._write_card(who, s, item_id, version=version, title=title, chunks=chunks)
+            await self._write_card(
+                who, s, item_id, version=version, digest=item["content_digest"], title=title, chunks=chunks
+            )
         return await self._duplicates(who, s, settled_new(item))
 
     async def _write_card(
@@ -2395,21 +2397,21 @@ class KnowledgeService:
         item_id: str,
         *,
         version: int,
+        digest: str | None,
         title: str,
         chunks: list[PieceWrite],
-        keep_current: bool = False,
     ) -> None:
         """The version's document card, written by the model on the run's client and ceiling under the source's
         approved card step; nothing is asked for a source whose card step is off or not approved. A card that cannot be
-        written leaves the document indexed without one. `keep_current` is a rebuild of unchanged content: a card
-        already written for this version stays, so a rebuild does not pay for it again."""
+        written leaves the document indexed without one. A card already written for the same text (`digest`) stays,
+        so a rebuild or a version that changes no words does not pay for it again."""
         settings = split_settings(self.settings_of(s))
         if not card_on(settings) or not chunks:
             return
-        if keep_current:
+        if digest is not None:
             async with isolation.request_transaction():
                 held = await self.store.card(who.tenant_id, item_id)
-            if held is not None and held["version"] == version:
+            if held is not None and held["content_digest"] == digest:
                 return
         with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling) as run:
             if run.client is None:
@@ -2429,7 +2431,7 @@ class KnowledgeService:
             "summary": card.summary,
             "claims": [{"text": c.text, "pieceId": c.piece_id, "page": c.page, "quote": c.quote} for c in card.claims],
         }
-        await self.store.put_card(who.tenant_id, s.team_id, item_id, version, stored)
+        await self.store.put_card(who.tenant_id, s.team_id, item_id, version=version, digest=digest, card=stored)
 
     async def _hold(  # noqa: PLR0917 - one call site, every argument a different part of the version
         self,
@@ -3494,8 +3496,9 @@ class KnowledgeService:
             }
         if card is None:
             return {**empty, "reason": "No card has been written for this document yet."}
-        if card["version"] != i.version:
-            # The model failed, the ceiling was spent or the version was held: the stored card describes an earlier one.
+        written_for = card["content_digest"]
+        if (written_for != i.content_digest) if written_for is not None else (card["version"] != i.version):
+            # The model failed, the ceiling was spent or the version was held: the stored card describes other text.
             return {**empty, "reason": "No card has been written for this version of the document yet."}
         shown = await self._shown_text(who, i, s)
         return {

@@ -11,13 +11,14 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
 from ops_kb.ai import AiClient
 from ops_kb.cards import shown_claims, write_card
 from ops_kb.files import KnowledgeFiles
-from ops_kb.store.knowledge import KnowledgeStore, PieceWrite
+from ops_kb.store.knowledge import KnowledgeStore, PieceWrite, kb_items
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
 from ops_service_kit.settings import CardLimits
@@ -155,6 +156,21 @@ async def test_a_card_of_an_earlier_version_is_not_served_as_the_current_one(cli
     await finished(client, run["id"])
     card = data(await client.get(f"/v1/items/{item}/card"))
     assert card["status"] == "none" and card["claims"] == [] and "this version" in card["reason"], card
+
+
+async def test_a_new_version_with_the_same_text_keeps_its_card(
+    client: httpx.AsyncClient, ai: Ai, engine: AsyncEngine
+) -> None:
+    src = await file_source(client)
+    await cards_on(client, src)
+    approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+    await finished(client, approved["rebuild"]["id"])
+    item = await only_item(client, src)
+    # A version that changes no words (a re-exported file under new settings) describes the same document.
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(kb_items).where(kb_items.c.id == item).values(version=kb_items.c.version + 1))
+    card = data(await client.get(f"/v1/items/{item}/card"))
+    assert card["status"] == "done" and card["claims"], card
 
 
 async def test_a_claims_piece_is_still_live_after_a_new_version_keeps_that_piece(

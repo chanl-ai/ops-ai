@@ -197,6 +197,9 @@ kb_item_cards = sa.Table(
     sa.Column("team_id", sa.String(64), nullable=False),
     sa.Column("item_id", sa.String(64), primary_key=True),
     sa.Column("version", sa.Integer, nullable=False),
+    # The item's content_digest when the card was written: a version with the same text is the same document, so the
+    # card is served and not written again. Null only for a card whose item had no digest.
+    sa.Column("content_digest", sa.String(80)),
     sa.Column("type", sa.String(80), nullable=False),
     sa.Column("author", sa.String(200), nullable=False),
     sa.Column("doc_date", sa.String(40), nullable=False),
@@ -1577,23 +1580,31 @@ class KnowledgeStore(Store):
                 await c.execute(sa.insert(kb_changes).values(**change, team_id=team))
             return replaced
 
-    async def put_card(self, tenant: str, team: str, item_id: str, version: int, card: Mapping[str, Any]) -> None:
+    async def put_card(
+        self, tenant: str, team: str, item_id: str, *, version: int, digest: str | None, card: Mapping[str, Any]
+    ) -> None:
         """Keeps the item's card, replacing the one of an earlier version."""
         t = kb_item_cards
         async with self.tx() as c:
             await c.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t)))
             await c.execute(
                 sa.insert(t).values(
-                    tenant_id=tenant, team_id=team, item_id=item_id, version=version, created_at=db_now(), **card
+                    tenant_id=tenant,
+                    team_id=team,
+                    item_id=item_id,
+                    version=version,
+                    content_digest=digest,
+                    created_at=db_now(),
+                    **card,
                 )
             )
 
     async def card(self, tenant: str, item_id: str) -> Mapping[str, Any] | None:
         """The item's card as stored, for a team that may see the item; None when it has none."""
         t = kb_item_cards
-        q = sa.select(t.c.version, t.c.type, t.c.author, t.c.doc_date, t.c.summary, t.c.claims).where(
-            t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t)
-        )
+        q = sa.select(
+            t.c.version, t.c.content_digest, t.c.type, t.c.author, t.c.doc_date, t.c.summary, t.c.claims
+        ).where(t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t))
         async with self.tx() as c:
             row = (await c.execute(q)).first()
         return dict(row._mapping) if row is not None else None  # pyright: ignore[reportPrivateUsage]
