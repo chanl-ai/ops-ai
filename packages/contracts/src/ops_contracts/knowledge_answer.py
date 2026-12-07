@@ -49,6 +49,25 @@ def cited_numbers(text: str) -> list[int]:
     return seen
 
 
+# A written refusal: the answer says the passages do not hold the answer. It takes no [n] markers, so a marker a model
+# leaves on it ("... does not specify who runs it [1]") does not turn it into a cited answer.
+_NO_ANSWER = re.compile(
+    r"\b(?:could not|couldn't|cannot|can't|unable to) find\b|\bnot (?:stated|mentioned) in\b"
+    r"|\b(?:does|do|did) not (?:contain|specify|state|mention|provide|say|cover|include|have)\b",
+    re.I,
+)
+
+
+def states_no_answer(text: str) -> bool:
+    """Whether `text` says the knowledge does not hold the answer."""
+    return bool(_NO_ANSWER.search(text))
+
+
+def without_markers(text: str) -> str:
+    """`text` with its [n] citation markers taken out."""
+    return re.sub(r"\s*\[\d+\]", "", text)
+
+
 def withholds(shape: str, withhold_uncited: bool) -> bool:
     """Whether a base's answer settings withhold an uncited answer; a base giving back pieces only never does."""
     return withhold_uncited and shape != "chunks"

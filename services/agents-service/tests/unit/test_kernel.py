@@ -92,6 +92,17 @@ def ports(tools: RecordingTools, passages: list[Passage] | None = None) -> Kerne
     return KernelPorts(model=scripted_model(), tools=tools, knowledge=FixedKnowledge(passages or []))
 
 
+async def test_a_reply_that_says_it_cannot_answer_cites_nothing_though_it_ends_in_a_marker() -> None:
+    said = "The knowledge provided does not specify who runs the ticket handling service [1]."
+    endpoint = model_on(lambda messages, tools: Reply(said, []))
+    req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="Who runs ticket handling?", kb_ids=["kb_people"])
+    events, result = await run(
+        req, KernelPorts(model=endpoint, tools=RecordingTools(), knowledge=FixedKnowledge([LIMITS]))
+    )
+    assert result.citations == [] and "[1]" not in result.text, (result.citations, result.text)
+    assert not any(isinstance(e, CitationsReady) for e in events)
+
+
 async def test_only_cited_passages_become_citations() -> None:
     req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="What is the daily wire limit?", kb_ids=["kb_people"])
     events, result = await run(req, ports(RecordingTools(), [LIMITS, HOLDS]))

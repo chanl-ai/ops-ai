@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers
+from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, without_markers
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
@@ -1531,13 +1531,17 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         records = [state.records[i] for i in state.order]
         answered = endpoint.model_id if endpoint is not None and all_messages else None
         every = state.passages
-        cited = [CitationRef(n, every[n - 1]) for n in cited_numbers(state.text) if 0 < n <= len(every)]
+        # A reply that says it cannot answer cites nothing, whatever markers it ends in.
+        refused = states_no_answer(state.text)
+        cited = (
+            [] if refused else [CitationRef(n, every[n - 1]) for n in cited_numbers(state.text) if 0 < n <= len(every)]
+        )
         return TurnFinished(
             TurnResult(
                 turn_id=req.turn_id,
                 status=status,
                 stop_reason=cast(Any, stop),
-                text=state.text,
+                text=without_markers(state.text) if refused else state.text,
                 tool_calls=records,
                 citations=cited,
                 context_digest=digest,
