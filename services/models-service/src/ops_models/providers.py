@@ -554,8 +554,9 @@ class _FailureEvent(TypedDict, total=False):
 
 @cache
 def litellm_module() -> ModuleType:
-    """LiteLLM, imported on the first call, so a service that makes none (or a test of another route) never loads it.
-    No prompt or answer text in its own logging, none of its callbacks but the one that records attempts."""
+    """LiteLLM, imported when the app starts (its lifespan) or on the first call without one, so importing the app
+    (or a test of another route) never loads it. No prompt or answer text in its own logging, none of its callbacks
+    but the one that records attempts."""
     litellm_import_switches()
     # Imported here, not at the top: importing the app does not pay LiteLLM's import.
     import litellm  # noqa: PLC0415

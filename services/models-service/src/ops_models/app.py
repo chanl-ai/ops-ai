@@ -93,6 +93,7 @@ from .providers import (
     ProviderError,
     StreamUsage,
     completion_chunks,
+    litellm_module,
     provider_for,
     region_mismatch,
 )
@@ -686,6 +687,9 @@ def create_models_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        # Loaded before serving: its import takes seconds and holds the event loop, which on the first call would
+        # spend that caller's whole wait (a kb rerank has 4 s) and stall every request beside it.
+        litellm_module()
         async with asyncio.TaskGroup() as group:
             tasks = [group.create_task(kept(start)) for start in loops]
             try:
