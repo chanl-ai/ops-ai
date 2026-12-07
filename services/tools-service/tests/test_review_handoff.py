@@ -37,7 +37,9 @@ def _reviews(*, open_already: bool = False) -> tuple[ServiceClient, list[dict[st
         if open_already:
             error = {"code": "review_open", "message": "already open", "status": 409}
             return httpx.Response(409, json={"success": False, "error": error})
-        return httpx.Response(201, json={"success": True, "data": {"id": f"TMR-{1000 + len(got)}"}})
+        # The id shape agents-service gives a tool module request (agent_registry.REQUEST_PREFIXES): the seed's
+        # waiting ids share its prefix, so the hand-over must tell them apart by more than the prefix.
+        return httpx.Response(201, json={"success": True, "data": {"id": f"TMP-{1000 + len(got)}"}})
 
     return fake_service(handler, "agents", ["tools:publish"]), got
 
@@ -55,7 +57,7 @@ async def test_a_seeded_waiting_review_is_opened_for_its_modules_team_on_its_pub
     v = next(x for x in module["versions"] if x["status"] == "in_review")
     assert mine[0]["token"] == f"{tenant}:{module['team_id']}" and mine[0]["scopes"] == ["tools:publish"], mine[0]
     assert (mine[0]["kind"], mine[0]["requestedBy"]) == ("tool_module", v["published_by"]), mine[0]
-    assert v["review_id"].startswith("TMR-"), "the version takes the id Reviews named"
+    assert v["review_id"] == f"TMP-{1001 + got.index(mine[0])}", "the version takes the id Reviews named"
     again = len(got)
     await hand_over(ReviewHandoffs(engine), client)
     assert len([g for g in got[again:] if g["token"].startswith(f"{tenant}:")]) == 0, "an opened review is not reopened"
@@ -71,7 +73,7 @@ async def test_a_review_reviews_already_holds_is_skipped_and_keeps_the_seeds_id(
     module = await ModuleStore(engine).get(tenant, mine[0]["subjectId"])
     assert module is not None
     v = next(x for x in module["versions"] if x["status"] == "in_review")
-    assert v["review_id"].startswith("TMP-"), v
+    assert v["review_id"] == f"TMP-{mine[0]['subjectId']}_rev{v['major']}", v
 
 
 async def test_an_open_access_request_is_handed_to_its_workflow_once_for_its_modules_team(
