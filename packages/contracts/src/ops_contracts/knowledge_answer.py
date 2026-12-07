@@ -53,9 +53,15 @@ def cited_numbers(text: str) -> list[int]:
 # model leaves on it ("... does not specify who runs it [1]") does not turn it into a cited answer. Only the source
 # itself or the first person can be the subject; a negative fact about the world ("The policy does not cover flood
 # damage") and a bare "documents" or "sources" ("Accepted identity documents do not include ...") are answers.
-_NOUN = r"(?:context|passages?|excerpts?|text|documents?|sources?|knowledge(?:\s+base)?(?:\s+(?:provided|given))?)"
-# "the/these ... <source>", or "provided/given <source>" with or without an article before it.
-_SOURCE = rf"(?:(?:the|these|those|this|our)\s+(?:(?:provided|given)\s+)?{_NOUN}|(?:provided|given)\s+{_NOUN})"
+# A source noun counts as the source itself only where the answer cannot be about the world: "context", "passages",
+# "excerpts" and "the knowledge base" always; "documents", "sources" and "text" only after "provided" or "given",
+# because "These documents do not have to be originals" and "the documents do not include a utility bill" state a rule.
+_STRONG = r"(?:context|passages?|excerpts?|knowledge(?:\s+base)?(?:\s+(?:provided|given))?)"
+_WEAK = r"(?:documents?|sources?|text)"
+_SOURCE = (
+    rf"(?:(?:the|these|those|this|our)\s+(?:(?:provided|given)\s+)?{_STRONG}"
+    rf"|(?:(?:the|these|those|this|our)\s+)?(?:provided|given)\s+(?:{_STRONG}|{_WEAK}))"
+)
 _SENTENCE = r"(?:^|[.!?;:]\s+|\b(?:but|however|and),?\s+)"
 _NEGATED = r"(?:(?:does|do|did)\s+not|doesn't|don't|didn't)"
 _SAYS = r"(?:say|state|mention|specify|cover|include|contain|provide|have|list|address|describe)"
@@ -64,8 +70,7 @@ _NO_ANSWER = re.compile(
     rf"|\bthere\s+is\s+no\s+information\s+in\s+{_SOURCE}"
     rf"|\bnone\s+of\s+{_SOURCE}\s+(?:says?|states?|mentions?|specif(?:y|ies)|covers?|includes?|contains?)\b"
     rf"|\b(?:isn't|is\s+not|aren't|are\s+not)\s+covered\s+in\s+{_SOURCE}"
-    r"|\b(?:I|we)\s+(?:could\s+not|couldn't|cannot|can't|am\s+unable\s+to|was\s+unable\s+to)\s+find\b"
-    r"|\b(?:I|we)\s+(?:do\s+not|don't)\s+have\b",
+    r"|\b(?:I|we)\s+(?:could\s+not|couldn't|cannot|can't|am\s+unable\s+to|was\s+unable\s+to)\s+find\b",
     re.I,
 )
 

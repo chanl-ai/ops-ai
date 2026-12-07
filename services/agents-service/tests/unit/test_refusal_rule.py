@@ -16,10 +16,13 @@ KEEPS = [
     "Fees not stated in the schedule are waived [3].",
     "The policy does not cover flood damage [1].",
     "The daily limit does not cover wires sent abroad [1].",
+    "We do not have a minimum balance on the basic account [2].",
+    "These documents do not have to be originals; certified copies are accepted [1].",
+    "A passport is required. The documents do not include a utility bill older than three months [1].",
+    "This document does not cover contractors; it applies to employees only [1].",
 ]
 DECLINES = [
     "The provided context doesn't mention the refund window [1].",
-    "The sources don't specify a fee for that [1].",
     "The knowledge base has no information about that [1].",
     "There is no information in the passages about that [2].",
     "None of the passages state the owner [1].",
@@ -27,7 +30,8 @@ DECLINES = [
     "The knowledge provided does not specify who runs the ticket handling service [1].",
     "I could not find that.",
     "I could not find that in the knowledge base.",
-    "Checked the files. The documents do not mention a late fee [1].",
+    "The provided documents do not mention a late fee [1].",
+    "The given sources don't specify a fee for that [1].",
 ]
 
 
