@@ -1614,7 +1614,8 @@ class KnowledgeStore(Store):
         if not pieces:
             return {}
         t = kb_rerank_scores
-        async with self.tx() as c:
+        # Each in a savepoint: a refused cache read or write is caught by the query, whose transaction goes on.
+        async with self.tx() as c, isolation.attempt(c):
             found = await c.execute(
                 sa.select(t.c.piece_digest, t.c.score).where(
                     t.c.tenant_id == tenant,
@@ -1629,7 +1630,7 @@ class KnowledgeStore(Store):
         self, tenant: str, question: str, model: str, scores: Mapping[str, float], *, at: datetime | None = None
     ) -> None:
         """Keeps the scores; a digest already scored for this question and model keeps its first score."""
-        async with self.tx() as c:
+        async with self.tx() as c, isolation.attempt(c):
             for digest, score in scores.items():
                 row = {
                     "tenant_id": tenant, "question_digest": question, "model": model,

@@ -12,12 +12,14 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_contracts.knowledge_answer import BlockPassage
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import QueryStepFailed, names_absent
 from ops_kb.service import order_by_band
+from ops_kb.store.knowledge import kb_rerank_scores
 from ops_service_kit.settings import Endpoint, Settings
 
 from .conftest import kb_client
@@ -181,6 +183,23 @@ async def test_a_piece_the_reranker_leaves_out_keeps_no_score_and_is_asked_again
         fake.left_out = set()
         await query(client, kb_id, "domestic wire")
     assert [n for _, n, _ in reranked(fake)] == [2, 1], fake.asked
+
+
+async def test_a_score_cache_that_fails_ranks_by_the_model_and_the_query_answers(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache read or write refused by the database (here a table the database does not have) inside the query's
+    own transaction: the model's scores still order the answer and the statements after it still run."""
+    fake = FakeQuery({"25 dollars": 8.0, "5 pm": 9.5})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        gone = sa.Table(
+            "kb_rerank_scores_gone", sa.MetaData(), *(sa.Column(c.name, c.type) for c in kb_rerank_scores.c)
+        )
+        monkeypatch.setattr("ops_kb.store.knowledge.kb_rerank_scores", gone)
+        found = await query(client, kb_id, "domestic wire")
+    assert found["rerank"]["ran"] is True and len(reranked(fake)) == 1, found["rerank"]
+    assert [c["documentTitle"] for c in found["chunks"]] == ["Wire cutoff", "Wire fees"], found["chunks"]
 
 
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
