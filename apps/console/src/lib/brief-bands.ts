@@ -16,3 +16,8 @@ export function mergeMissing(reports: Record<string, Ref[]>): Ref[] {
   for (const refs of Object.values(reports)) for (const r of refs) found.set(`${r.kind}:${r.id}`, r);
   return [...found.values()];
 }
+
+/** What Add section shows of the workspace's list query. `isLoading`, not `isPending`: a query held back for a person without agents.view stays pending for good. */
+export function addSectionState(q: { isLoading: boolean; isError: boolean; refetch: () => unknown }): { loading: boolean; error: boolean; retry: () => void } {
+  return { loading: q.isLoading, error: q.isError, retry: () => void q.refetch() };
+}

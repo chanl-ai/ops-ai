@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { referencesIn, type Block, type DocumentValue } from '@/components/shared/instruction-document';
 import { BriefBands, type BriefBandsHandle } from '@/components/agents/brief-bands';
+import { addSectionState } from '@/lib/brief-bands';
 import { CUSTOM_ID, CUSTOM_NAME_MAX, offeredSections, placesOf, sectionProblem, titled } from '@/lib/brief-sections';
 import { CUSTOM_PLACEHOLDER, SECTION_PLACEHOLDER } from '@/components/agents/brief-headings';
 import { FormField } from '@/components/shared/form-field';
@@ -194,7 +195,7 @@ export function AgentBriefEditor({
         headerSlot={cardHeader}
         onRemoveBlock={mode === 'brief' ? removeSection : undefined}
         onChip={mode === 'brief' ? pickChip : undefined}
-        belowSlot={mode === 'brief' ? <AddSection sections={sections} workspace={workspace} state={{ loading: listQuery.isPending, error: listQuery.isError, retry: () => void listQuery.refetch() }} onAdd={addSection} /> : undefined}
+        belowSlot={mode === 'brief' ? <AddSection sections={sections} workspace={workspace} state={addSectionState(listQuery)} onAdd={addSection} /> : undefined}
       />
     </div>
   );

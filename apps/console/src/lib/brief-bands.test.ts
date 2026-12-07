@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { listToText, mergeMissing, textToList } from './brief-bands.ts';
+import { addSectionState, listToText, mergeMissing, textToList } from './brief-bands.ts';
 
 test('a list reads back as the same items, mentions and punctuation untouched', () => {
   const items = ['Promise a refund before the review', 'Use @tool:close_account without @skill:verify_identity, ever.', 'Say - or * first: not a bullet'];
@@ -26,4 +26,10 @@ test('the missing mentions of every band are merged, each once, and a band that 
   const reports = { 'brief.purpose': [a], 'brief.never': [a, b] };
   assert.deepEqual(mergeMissing(reports), [a, b]);
   assert.deepEqual(mergeMissing({ ...reports, 'brief.never': [] }), [a]);
+});
+
+test('a list query that is switched off for the person does not read as loading', () => {
+  // A query held back by a missing permission is pending forever but is not loading; reading it as loading keeps Add section on its spinner.
+  const heldBack = { isLoading: false, isPending: true, isError: false, refetch: () => Promise.resolve() };
+  assert.equal(addSectionState(heldBack).loading, false);
 });
