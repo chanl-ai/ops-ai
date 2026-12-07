@@ -51,7 +51,7 @@ step() { now=$(date +%s); echo "stg-deploy: $1 took $((now - started))s"; starte
 mkdir -p "$work/src"
 git -C "$root" archive "$sha" | tar -x -C "$work/src"
 # Pages baked by experiments/bake-plans.sh are ignored by git, so they join the build context here.
-[ ! -d "$root/experiments/plans" ] || cp -R "$root/experiments/plans" "$work/src/experiments/plans"
+[ ! -d "$root/experiments/plans" ] || [ ! -d "$work/src/experiments" ] || cp -R "$root/experiments/plans" "$work/src/experiments/plans"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.
 sed -i.bak "s/<your-app>/$app/g" "$work/src/deploy/fly/fly.toml" && rm -f "$work/src/deploy/fly/fly.toml.bak"
 echo "stg-deploy: $app at $sha"
