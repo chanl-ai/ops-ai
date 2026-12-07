@@ -182,16 +182,38 @@ await withUiStack(
         await page.keyboard.press('Space');
         const off = (await one.getAttribute('aria-pressed')) === 'false';
         check(`16 as ${role}, Space after Enter clears the selection`, on && off, { on, off });
-        // 17 Back from a cited page returns to the Test sheet with the question kept,
-        await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.getByTestId('kb-test').click();
-        await page.getByLabel('Question').fill('What was decided about the event queue?');
-        await page.getByTestId('pg-ask').click();
-        await page.getByTestId('pg-turn').first().waitFor({ timeout: 60_000 });
-        await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        // 17 following a citation and coming Back returns to the Test sheet with the question kept; a visit by address, after
+        // the sheet was open or after a citation was followed, starts with the sheet closed.
+        const cite = page.locator('[data-testid="pg-citation-link"], [data-testid="pg-piece-link"]').first();
+        const sheetCount = () => page.getByTestId('kb-test-sheet').count();
+        const openWithQuestion = async () => {
+          await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await page.getByTestId('kb-test').click();
+          await page.getByLabel('Question').fill('What was decided about the event queue?');
+          await page.getByTestId('pg-ask').click();
+          await page.getByTestId('pg-turn').first().waitFor({ timeout: 60_000 });
+        };
+        await openWithQuestion();
+        await cite.click({ timeout: 60_000 });
+        await page.waitForURL(/\/data\/knowledge\/documents\//, { timeout: 60_000 });
         await page.goBack({ waitUntil: 'domcontentloaded' });
         await page.getByTestId('kb-test-sheet').waitFor({ timeout: 30_000 }).catch(() => {});
-        check(`17 as ${role}, Back returns to the Test sheet with the question kept`, (await page.getByTestId('kb-test-sheet').count()) === 1 && (await page.getByTestId('pg-turn').count()) >= 1, { sheet: await page.getByTestId('kb-test-sheet').count(), turns: await page.getByTestId('pg-turn').count() });
+        const returned = { sheet: await sheetCount(), turns: await page.getByTestId('pg-turn').count() };
+        check(`17 as ${role}, Back from a followed citation returns to the Test sheet with the question kept`, returned.sheet === 1 && returned.turns >= 1, returned);
+        // 17b the sheet was open and the person leaves by address: coming to the base by address finds it closed,
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('kb-test').waitFor({ timeout: 60_000 });
+        const byAddress = await sheetCount();
+        check(`17b as ${role}, a visit by address after the sheet was open starts with the sheet closed`, byAddress === 0, { sheet: byAddress });
+        // 17c a citation followed and not returned from: the next visit by address finds it closed too.
+        await openWithQuestion();
+        await cite.click({ timeout: 60_000 });
+        await page.waitForURL(/\/data\/knowledge\/documents\//, { timeout: 60_000 });
+        await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('kb-test').waitFor({ timeout: 60_000 });
+        const afterCitation = await sheetCount();
+        check(`17c as ${role}, a visit by address after a followed citation starts with the sheet closed`, afterCitation === 0, { sheet: afterCitation });
         // 12 the document card says what it is, or why the document has none,
         await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const cardShown = await page.getByTestId('document-card').waitFor({ timeout: 30_000 }).then(() => true, () => false);

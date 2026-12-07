@@ -35,15 +35,11 @@ interface Turn {
 // A base's questions and answers stay while the person follows a citation and comes back (module scope outlives the sheet).
 const KEPT = new Map<string, Turn[]>();
 const keptKey = (kb: string) => `kb-test-turns:${kb}`;
-/** The flag the base's page reads, once, to reopen the sheet when the person comes Back from a cited page. */
-export const reopenKey = (kb: string) => `kb-test-open:${kb}`;
-/** Marks the sheet to reopen: the sheet sits on its base's page, so the base is the one in the address. */
+/** The history-entry key the base's page reads to reopen the sheet when the person comes Back from a cited page. */
+export const REOPEN_TEST = 'kbTestOpen';
+/** Marks the base page's history entry, which the citation's navigation leaves behind and a later visit does not share. */
 function keepOpen(): void {
-  const kb = /\/data\/knowledge\/([^/?#]+)/.exec(window.location.pathname)?.[1];
-  if (!kb) return;
-  try {
-    sessionStorage.setItem(reopenKey(kb), 'link');
-  } catch {}
+  window.history.replaceState({ ...window.history.state, [REOPEN_TEST]: true }, '');
 }
 function kept(kb: string): Turn[] {
   const held = KEPT.get(kb);

@@ -46,14 +46,13 @@ export OPS_PROFILE=builder
 
 ### 1. Search a base with both steps off
 
-The owner writes two pages. A new base reranks the Playground's query by default and the agents' search never reranks, so the owner turns rerank off on the base and searches for "domestic wire": passages come back and neither step is named.
+The owner writes two pages. The agents' search never reranks and a new base does not rewrite, so a search for "domestic wire" returns passages and names neither step. The command line asks the Playground's query, which reranks by default, so there it names only the step that ran: rerank.
 
 ```python tab="Python" tab-group="language"
 payments = ops.knowledge.add_base("Payments", owner="maya@harborpine.example")
 ops.knowledge.add_page(payments["id"], "Wire cutoff", "## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day.")
 ops.knowledge.add_page(payments["id"], "Wire fees", "## Fees\n\nAn outgoing domestic wire costs 25 dollars.")
 
-ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": False}})
 plain = ops.knowledge.search({"kbIds": [payments["id"]], "question": "domestic wire"})
 assert plain["passages"]
 assert "rerank" not in plain and "rewrite" not in plain
@@ -64,10 +63,6 @@ const payments = await ops.knowledge.addBase('Payments', { owner: 'maya@harborpi
 await ops.knowledge.addPage(payments.id, 'Wire cutoff', '## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day.');
 await ops.knowledge.addPage(payments.id, 'Wire fees', '## Fees\n\nAn outgoing domestic wire costs 25 dollars.');
 
-await ops.raw.kb.knowledge_bases_update({
-  path: { kb_id: payments.id },
-  body: { retrieval: { rerank: false } } as never,
-});
 const plain = (await ops.knowledge.search({ kbIds: [payments.id], question: 'domestic wire' })) as Record<string, any>;
 assert.ok(plain.passages.length);
 assert.ok(!('rerank' in plain) && !('rewrite' in plain));
@@ -77,11 +72,10 @@ assert.ok(!('rerank' in plain) && !('rewrite' in plain));
 PAYMENTS=$(opsai kb create Payments --owner maya@harborpine.example --json | jq -r .id)
 opsai kb add-text "$PAYMENTS" --title "Wire cutoff" --text $'## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day.' --json > /dev/null
 opsai kb add-text "$PAYMENTS" --title "Wire fees" --text $'## Fees\n\nAn outgoing domestic wire costs 25 dollars.' --json > /dev/null
-opsai kb set "$PAYMENTS" --rerank off --json > /dev/null
-opsai kb search "$PAYMENTS" "domestic wire" --json | jq -e '(.passages | length) > 0 and (has("rerank") | not) and (has("rewrite") | not)'
+opsai kb search "$PAYMENTS" "domestic wire" --json | jq -e '(.passages | length) > 0 and .rerank.ran == true and (has("rewrite") | not)'
 ```
 
-Expected: passages, and no `rerank` or `rewrite` in the answer.
+Expected: passages and no `rewrite`; the search names no `rerank`, the Playground's query names it ran.
 
 ### 2. Turn rerank on
 
@@ -119,7 +113,42 @@ opsai kb search "$PAYMENTS" "domestic wire" --json \
 
 Expected: `rerank.ran`; Wire fees first, scored 9; the other page scored 0.
 
-### 3. Turn rewrite on
+### 3. Turn rerank off
+
+The owner turns rerank off again. The Playground's query then keeps the fused order and names no `rerank` step.
+
+```python tab="Python" tab-group="language"
+ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": False}})
+
+unranked = ops.raw.kb.knowledge_bases_query(payments["id"], {"question": "domestic wire"})
+assert unranked["passages"] and "rerank" not in unranked
+assert all("reranked" not in p for p in unranked["passages"])
+```
+
+```ts tab="TypeScript"
+await ops.raw.kb.knowledge_bases_update({
+  path: { kb_id: payments.id },
+  body: { retrieval: { rerank: false } } as never,
+});
+
+const unranked = (await ops.raw.kb.knowledge_bases_query({
+  path: { kb_id: payments.id },
+  body: { question: 'domestic wire' } as never,
+})) as Record<string, any>;
+assert.ok(unranked.passages.length);
+assert.ok(!('rerank' in unranked));
+assert.ok(unranked.passages.every((p: Record<string, any>) => !('reranked' in p)));
+```
+
+```bash tab="CLI"
+opsai kb set "$PAYMENTS" --rerank off --json > /dev/null
+opsai kb search "$PAYMENTS" "domestic wire" --json \
+  | jq -e '(.passages | length) > 0 and (has("rerank") | not) and all(.passages[]; has("reranked") | not)'
+```
+
+Expected: passages, no `rerank` in the answer and no `reranked` score on any passage.
+
+### 4. Turn rewrite on
 
 The owner turns rerank off and rewrite on, with an instruction. A loosely worded question is rewritten before it searches, and the answer shows both forms.
 
@@ -158,7 +187,7 @@ opsai kb search "$PAYMENTS" "how late can money leave" --json \
 
 Expected: the question as asked and as searched, and the cutoff page first.
 
-### 4. A rewrite mode that is not built is refused
+### 5. A rewrite mode that is not built is refused
 
 ```python tab="Python" tab-group="language"
 with pytest.raises(BadRequest) as refused:

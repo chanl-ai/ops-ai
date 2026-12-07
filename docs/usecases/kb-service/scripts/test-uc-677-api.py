@@ -36,10 +36,9 @@ def main() -> None:
         src = data(k.post("/v1/sources", json={"type": "text", "name": "Payment pages", "kbIds": [base["id"]]}))
         for name, title, text in PAGES:
             data(k.post(f"/v1/sources/{src['id']}/items", json={"name": name, "title": title, "text": text}))
-        data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": {"rerank": False}}))
         plain = search(k, base["id"], "domestic wire")
         check(
-            "1 by default a search runs neither step and names neither",
+            "1 by default the agents' search runs neither step and names neither",
             plain.get("passages") and "rerank" not in plain and "rewrite" not in plain,
             {k2: plain.get(k2) for k2 in ("rerank", "rewrite")},
         )
@@ -59,11 +58,18 @@ def main() -> None:
                 "ranked": [(p["title"], p.get("reranked")) for p in ranked.get("passages", [])],
             },
         )
+        data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": {"rerank": False}}))
+        unranked = data(k.post(f"/v1/knowledge-bases/{base['id']}/query", json={"question": "domestic wire"}))
+        check(
+            "3 with rerank off, the Playground's query names no rerank step and scores no passage",
+            unranked.get("passages") and "rerank" not in unranked and all("reranked" not in p for p in unranked["passages"]),
+            {"rerank": unranked.get("rerank"), "scored": [p.get("reranked") for p in unranked.get("passages", [])]},
+        )
         rewrite = {"rerank": False, "rewrite": "rewrite", "rewriteInstructions": "Use the bank's payment terms."}
         data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": rewrite}))
         asked = data(k.post(f"/v1/knowledge-bases/{base['id']}/query", json={"question": "how late can money leave"}))
         check(
-            "3 with rewrite on, the Playground's query shows the question as asked and as searched, and finds the cutoff",
+            "4 with rewrite on, the Playground's query shows the question as asked and as searched, and finds the cutoff",
             asked["rewrite"]["asked"] == "how late can money leave"
             and asked["rewrite"]["rewritten"] == "domestic wire cutoff"
             and asked["passages"][0]["title"] == "Wire cutoff",
@@ -71,7 +77,7 @@ def main() -> None:
         )
         refused = k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": {"rewrite": "expand"}})
         check(
-            "4 a rewrite mode that is not built is refused",
+            "5 a rewrite mode that is not built is refused",
             refused.status_code == 400 and refused.json()["error"]["code"] == "invalid_retrieval",
             refused.text[:300],
         )

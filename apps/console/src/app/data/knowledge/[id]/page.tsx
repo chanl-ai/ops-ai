@@ -31,7 +31,7 @@ import { KbDocumentsTab } from '../_parts/kb-documents-tab';
 import { KbSettingsTab } from '../_parts/kb-settings-tab';
 import { KbSourcesTab } from '../_parts/kb-sources-tab';
 import { KnowledgeChangesQueue } from '@/components/knowledge/knowledge-changes-queue';
-import { reopenKey, TestSheet } from '@/components/knowledge/test-sheet';
+import { REOPEN_TEST, TestSheet } from '@/components/knowledge/test-sheet';
 
 // Documents first, Overview last. `?tab=playground` (older links) opens the Test sheet over Documents.
 const TABS = ['documents', 'sources', 'changes', 'settings', 'overview', 'playground'] as const;
@@ -50,30 +50,16 @@ export default function KnowledgeBasePage() {
   const remove = useDeleteKb();
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const teamCanBuild = useCanBuild();
-  // The Test sheet reopens when the person comes Back from a page it cited: after following a citation (flag "link") or
-  // on a browser Back. A visit by address starts with the sheet closed, whatever an earlier visit left behind.
-  const testKey = reopenKey(id);
-  const [testing, setTestingNow] = React.useState(false);
-  const setTesting = React.useCallback(
-    (open: boolean) => {
-      setTestingNow(open);
-      try {
-        if (open) sessionStorage.setItem(testKey, 'open');
-        else sessionStorage.removeItem(testKey);
-      } catch {}
-    },
-    [testKey],
-  );
+  // The Test sheet reopens when the person comes Back from a page it cited. Following a citation marks the base page's own
+  // history entry (test-sheet.tsx), so only a return to that entry finds the mark; a visit by address is a new entry
+  // and starts with the sheet closed.
+  const [testing, setTesting] = React.useState(false);
   React.useEffect(() => {
-    try {
-      const flag = sessionStorage.getItem(testKey);
-      const back = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'back_forward';
-      if (flag && (flag === 'link' || back)) {
-        setTestingNow(true);
-        sessionStorage.setItem(testKey, 'open');
-      } else sessionStorage.removeItem(testKey);
-    } catch {}
-  }, [testKey]);
+    if (!history.state?.[REOPEN_TEST]) return;
+    setTesting(true);
+    const { [REOPEN_TEST]: _marked, ...rest } = history.state;
+    history.replaceState(rest, '');
+  }, [id]);
   React.useEffect(() => {
     if (tab !== 'playground') return;
     setTesting(true);
