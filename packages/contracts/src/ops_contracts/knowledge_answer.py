@@ -80,6 +80,14 @@ def states_no_answer(text: str) -> bool:
     return bool(_NO_ANSWER.search(text.replace("\u2019", "'")))
 
 
+def refusal_only(text: str) -> str:
+    """The sentences of a refusal that say what was not found, without markers. The rest of a refusal restates passages
+    that did not answer the question, uncited, so it is left out."""
+    sentences = re.split(r"(?<=[.!?])\s+", without_markers(text).strip())
+    kept = [s for s in sentences if states_no_answer(s)]
+    return " ".join(kept) if kept else without_markers(text)
+
+
 def without_markers(text: str) -> str:
     """`text` with its [n] citation markers taken out."""
     return re.sub(r"\s*\[\d+\]", "", text)

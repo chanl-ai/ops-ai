@@ -103,6 +103,17 @@ async def test_a_reply_that_says_it_cannot_answer_cites_nothing_though_it_ends_i
     assert not any(isinstance(e, CitationsReady) for e in events)
 
 
+async def test_a_refusal_keeps_only_the_sentence_that_says_what_is_not_found() -> None:
+    said = (
+        "The knowledge base does not say who approves refunds on the new billing portal. "
+        "It notes that refunds move to the event queue in March, approved by Dana Whitfield [1]."
+    )
+    endpoint = model_on(lambda messages, tools: Reply(said, []))
+    req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="Who approves refunds?", kb_ids=["kb_people"])
+    _, result = await run(req, KernelPorts(model=endpoint, tools=RecordingTools(), knowledge=FixedKnowledge([LIMITS])))
+    assert result.text == "The knowledge base does not say who approves refunds on the new billing portal.", result.text
+
+
 @pytest.mark.parametrize(
     "said",
     ["The policy does not cover flood damage [1].", "The daily limit does not cover wires sent abroad [1]."],

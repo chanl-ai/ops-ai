@@ -67,7 +67,8 @@ export default function KnowledgeDocumentPage() {
     },
     [pathname, router],
   );
-  const text = useItemText(itemId, page);
+  // The text is asked for only once the item answers, so a document the person cannot see makes one request, not two.
+  const text = useItemText(itemId, page, !!item.data);
   const [wanted, setWanted] = React.useState<string | null>(null);
   const verify = useVerifyItem();
   const canVerify = useCan('knowledge', 'edit') === true;
@@ -112,7 +113,7 @@ export default function KnowledgeDocumentPage() {
   if (item.isError && item.error instanceof ApiError && (item.error.status === 403 || item.error.status === 404))
     return (
       <PageLayout title="Document" backHref="/data/knowledge">
-        <p className="rounded-lg border p-6 text-sm" data-testid="document-refused" role="alert">
+        <p className="rounded-lg border p-6 text-sm" data-testid="document-refused" role="alert" data-not-found={item.error.status === 404 ? `/v1/items/${itemId}` : undefined}>
           {documentCore.refusal(item.error.status)}
         </p>
       </PageLayout>

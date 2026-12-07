@@ -95,9 +95,16 @@ await withUiStack(
       check('3 page 1 is drawn within 3 seconds', took <= 3000, `${took} ms`);
 
       // 4 a document that is not there reads as one plain sentence
+      // Only the item is asked for, and the state names that 404 so a walk does not count it as a console error.
+      const missing = [];
+      const on404 = (r) => r.status() === 404 && missing.push(new URL(r.url()).pathname);
+      page.on('response', on404);
       await page.goto(`${consoleUrl}/data/knowledge/documents/itm_missing_${TAG}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const refused = (await page.getByTestId('document-refused').innerText({ timeout: 30_000 }).catch(() => '')).trim();
-      check('4 a document that is not there says one plain sentence', refused === GONE, refused);
+      await page.waitForTimeout(1500);
+      page.off('response', on404);
+      const named = await page.getByTestId('document-refused').getAttribute('data-not-found').catch(() => null);
+      check('4 a document that is not there says one plain sentence, after one 404 that the state names', refused === GONE && missing.length === 1 && !!named && missing[0].endsWith(named), { refused, missing, named });
 
       // 5 the switch at 390
       await page.setViewportSize({ width: 390, height: 844 });
