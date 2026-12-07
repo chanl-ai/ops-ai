@@ -131,6 +131,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -248,6 +249,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -645,6 +647,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -757,6 +760,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true

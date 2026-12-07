@@ -129,6 +129,16 @@ async def test_a_base_that_lets_uncited_answers_through_still_declines_a_subject
     assert got["noAnswer"] and got["citations"] == [] and FACT not in got["answer"], got
 
 
+async def test_a_base_with_the_subject_check_off_answers_a_question_naming_a_subject_its_passages_do_not(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """The subject check reads English nouns; a base in another language, or whose passages name subjects another
+    way, turns it off and keeps the withhold rule alone."""
+    question = "What is the international wire fee on the clinic scheduling service?"
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(), question=question, answer={"declineOtherSubjects": False})
+    assert not got.get("noAnswer") and FACT in got["answer"] and got["citations"], got
+
+
 async def test_a_model_that_cannot_answer_gives_the_passages_back_and_says_why(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:

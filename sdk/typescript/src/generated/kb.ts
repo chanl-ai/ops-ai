@@ -883,10 +883,16 @@ export interface components {
         /**
          * AnswerSettings
          * @description What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer
-         *     citing none of its pieces is withheld, and what is said when nothing is found. The model, temperature, length and
-         *     instructions are the agent's.
+         *     citing none of its pieces is withheld, whether a question naming a subject no cited piece mentions is declined
+         *     (the check reads English nouns, so a base in another language turns it off), and what is said when nothing is
+         *     found. The model, temperature, length and instructions are the agent's.
          */
         AnswerSettings: {
+            /**
+             * Declineothersubjects
+             * @default true
+             */
+            declineOtherSubjects: boolean;
             /** Noanswermessage */
             noAnswerMessage: string;
             /**

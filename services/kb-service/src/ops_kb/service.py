@@ -185,6 +185,7 @@ class Retrieval(TypedDict):
 class Answer(TypedDict):
     shape: str
     withholdUncited: bool
+    declineOtherSubjects: bool
     noAnswerMessage: str
 
 
@@ -252,7 +253,12 @@ ANSWER_SLOW = "The answer is taking longer than expected. The passages that matc
 ANSWER_NOT_WRITTEN = "An answer could not be written just now. The passages that matched are listed below."
 # The base's other settings sections, kept in its `settings` column; `access.mcp.toolName` defaults to search_<slug>.
 DEFAULT_SETTINGS: BaseSettings = {
-    "answer": {"shape": "answer_with_citations", "withholdUncited": True, "noAnswerMessage": NO_ANSWER},
+    "answer": {
+        "shape": "answer_with_citations",
+        "withholdUncited": True,
+        "declineOtherSubjects": True,
+        "noAnswerMessage": NO_ANSWER,
+    },
     "sync": {"changes": "apply", "removedAtSource": "remove", "staleAfterDays": 365, "notifyOnFailure": True},
     "access": {"mcp": {"enabled": False}},
     "sourceDefaults": {"strategies": ["structure", "context_headers"], "size": 400, "overlap": 40, "childSize": 120},
@@ -2648,7 +2654,7 @@ class KnowledgeService:
                 cited = [
                     f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)
                 ]
-                absent = names_absent(question, cited) if cited else []
+                absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
                 # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
                 held = (
                     (rule["noAnswerMessage"] or NO_ANSWER)

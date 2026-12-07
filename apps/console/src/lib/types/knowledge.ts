@@ -293,6 +293,7 @@ export interface AnswerSettings {
   shape: 'answer_with_citations' | 'chunks';
   /** An answer citing none of the base's pieces is replaced by `noAnswerMessage`. */
   withholdUncited: boolean;
+  declineOtherSubjects: boolean;
   noAnswerMessage: string;
 }
 

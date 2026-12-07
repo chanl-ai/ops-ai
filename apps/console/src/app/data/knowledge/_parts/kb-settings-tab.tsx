@@ -75,6 +75,7 @@ const schema = z
     answer: z.object({
       shape: z.enum(['answer_with_citations', 'chunks']),
       withholdUncited: z.boolean(),
+      declineOtherSubjects: z.boolean(),
       noAnswerMessage: z.string().trim().min(1, 'Say what the agent answers when nothing is found.').max(500, 'At most 500 characters.'),
     }),
     sync: z.object({
@@ -127,7 +128,7 @@ function valuesOf(kb: KnowledgeBaseDetail): Values {
       rewriteInstructions: r.rewriteInstructions ?? '',
       queryModel: r.queryModel ?? '',
     },
-    answer: kb.answer ?? { shape: 'answer_with_citations', withholdUncited: true, noAnswerMessage: 'I could not find that in the knowledge base.' },
+    answer: kb.answer ?? { shape: 'answer_with_citations', withholdUncited: true, declineOtherSubjects: true, noAnswerMessage: 'I could not find that in the knowledge base.' },
     sync: kb.sync ?? { changes: 'apply', removedAtSource: 'remove', staleAfterDays: 365, notifyOnFailure: true },
     access: { owner: kb.owner ?? '', mcpEnabled: !!kb.access.mcp?.enabled, toolName: kb.access.mcp?.toolName ?? '' },
   };
@@ -355,7 +356,10 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               )} />
             </FormField>
             {v.answer.shape !== 'chunks' && (
-              <SwitchField control={control} name="answer.withholdUncited" id="set-withhold" label="Withhold an answer with no cited piece" description="An answer that cites nothing from this base is replaced by the message below." />
+              <>
+                <SwitchField control={control} name="answer.withholdUncited" id="set-withhold" label="Withhold an answer with no cited piece" description="An answer that cites nothing from this base is replaced by the message below." />
+                <SwitchField control={control} name="answer.declineOtherSubjects" id="set-other-subjects" label="Decline a question about a subject no piece names" description="A question naming a product or team that no cited piece mentions gets the message below. The check reads English words, so turn it off for a base in another language." />
+              </>
             )}
             <FormField id="set-no-answer" label="When nothing is found" hint="Said when no piece passes the floors, or an answer is withheld." error={err('answer.noAnswerMessage')?.message}>
               <Controller control={control} name="answer.noAnswerMessage" render={({ field }) => <Textarea id="set-no-answer" rows={2} {...field} aria-invalid={!!err('answer.noAnswerMessage')} data-testid="kb-settings-no-answer" />} />
