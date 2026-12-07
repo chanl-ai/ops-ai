@@ -241,40 +241,51 @@ def test_a_quote_survives_curly_marks_ligatures_and_a_split_between_two_blocks()
 
 
 class _Asked:
-    """An AI client that records the prompt and token room it is given and answers one card with two claims."""
+    """An AI client that records the prompt and token room it is given and answers one card with two claims, by the
+    author and date it is given."""
 
     calls = input_tokens = output_tokens = 0
 
-    def __init__(self) -> None:
+    def __init__(self, author: str = "", date: str = "") -> None:
         self.prompts: list[tuple[str, int]] = []
+        self.author, self.date = author, date
 
     def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
         self.prompts.append((prompt, max_tokens))
         quote = {"text": "Wires cost 45.", "quote": "piece zero says wires cost 45"}
-        return json.dumps({"type": "Fees", "author": "", "date": "", "summary": "Fees.", "claims": [quote, quote]})
+        card = {"type": "Fees", "author": self.author, "date": self.date, "summary": "Fees.", "claims": [quote, quote]}
+        return json.dumps(card)
+
+
+def _piece(n: int, text: str | None = None) -> PieceWrite:
+    return PieceWrite(
+        tenant_id="t",
+        id=f"chk_{n}",
+        item_id="i",
+        version=1,
+        position=n,
+        title="Fees",
+        section=f"S{n}",
+        page=1,
+        tokens=8,
+        text=text or f"piece {['zero', 'one'][n]} says wires cost 45",
+        metadata=None,
+        units=[],
+    )
+
+
+def test_a_card_keeps_an_author_and_date_only_when_the_document_states_them() -> None:
+    stated = [_piece(0), _piece(1, "Prepared by Dana Ruiz, Treasury. Issued March 3, 2026.")]
+    kept = write_card(_Asked("Dana Ruiz", "March 3, 2026"), "Fees", stated, alias="m")
+    made_up = write_card(_Asked("Lee Park", "2026-03-03"), "Fees", stated, alias="m")
+    assert kept is not None and (kept.author, kept.date) == ("Dana Ruiz", "March 3, 2026"), kept
+    assert made_up is not None and (made_up.author, made_up.date) == ("", ""), made_up
 
 
 def test_the_card_limits_come_from_the_settings_not_the_code() -> None:
-    def piece(n: int) -> PieceWrite:
-        text = f"piece {['zero', 'one'][n]} says wires cost 45"
-        return PieceWrite(
-            tenant_id="t",
-            id=f"chk_{n}",
-            item_id="i",
-            version=1,
-            position=n,
-            title="Fees",
-            section=f"S{n}",
-            page=1,
-            tokens=8,
-            text=text,
-            metadata=None,
-            units=[],
-        )
-
     ai = _Asked()
     card = write_card(
-        ai, "Fees", [piece(0), piece(1)], alias="m", limits=CardLimits(pieces=1, claims=1, max_tokens=700)
+        ai, "Fees", [_piece(0), _piece(1)], alias="m", limits=CardLimits(pieces=1, claims=1, max_tokens=700)
     )
     prompt, room = ai.prompts[0]
     assert "piece zero" in prompt and "piece one" not in prompt and room == 700, ai.prompts
