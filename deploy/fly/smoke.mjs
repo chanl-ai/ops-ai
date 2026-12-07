@@ -51,6 +51,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let stopped;
 try {
+  await riskLab();
   await walk();
 } catch (e) {
   // A request that throws is one failed check with its step and reason, never a bare stack trace.
@@ -61,6 +62,24 @@ try {
 }
 console.log(`smoke: ${passed} passed, ${failed} failed${stopped ? `; stopped at ${stopped.step}: ${stopped.message}` : ''} (${Math.round((Date.now() - began) / 1000)}s)`);
 process.exit(failed ? 1 : 0);
+
+// The risk lab answers 401 without basic auth and 200 with it. The user and password come from the deploy's environment
+// (OPS_RISK_LAB_USER, OPS_RISK_LAB_KEY) and are never printed; without them this check is skipped and says so.
+async function riskLab() {
+  stage = 'the risk lab gate';
+  const user = process.env.OPS_RISK_LAB_USER;
+  const key = process.env.OPS_RISK_LAB_KEY;
+  if (!user || !key) {
+    console.log('SKIP risk lab gate: OPS_RISK_LAB_USER or OPS_RISK_LAB_KEY is not in the environment');
+    return;
+  }
+  const url = `${origin}/risk-lab/`;
+  const without = await fetch(url, { redirect: 'manual' });
+  check('risk lab refuses without basic auth', without.status === 401, { status: without.status });
+  const auth = `Basic ${Buffer.from(`${user}:${key}`).toString('base64')}`;
+  const withAuth = await fetch(url, { headers: { Authorization: auth }, redirect: 'manual' });
+  check('risk lab opens with basic auth', withAuth.status === 200, { status: withAuth.status });
+}
 
 async function walk() {
   stage = 'signing in';

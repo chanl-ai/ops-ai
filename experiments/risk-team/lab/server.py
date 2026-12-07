@@ -1,15 +1,17 @@
 """The risk team lab: the risk screens, the prototype, the deck and a Generate page, behind one shared password.
 
-Runs inside the staging machine as one more process; Caddy sends /risk-lab to it. The password is the
-OPS_RISK_LAB_KEY secret. Without it set, every request is refused, so a missing secret never opens the site.
-Signing in is the opsai-view gate's pattern: open /risk-lab/__login/<password> once and a cookie scoped to /risk-lab
-carries it after that.
+Runs inside the staging machine as one more process; Caddy sends /risk-lab to it. Every request needs HTTP basic
+auth with the OPS_RISK_LAB_USER and OPS_RISK_LAB_KEY secrets; the browser asks once and resends them. Without both
+set, every request is refused, so a missing secret never opens the site.
 
-    OPS_RISK_LAB_KEY=... python3 -B experiments/risk-team/lab/server.py     (port OPS_RISK_LAB_PORT, default 8790)
+    OPS_RISK_LAB_USER=... OPS_RISK_LAB_KEY=... python3 -B experiments/risk-team/lab/server.py
+    (port OPS_RISK_LAB_PORT, default 8790)
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hmac
 import html
 import json
@@ -17,7 +19,6 @@ import mimetypes
 import os
 import re
 import sys
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -26,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jobs
 
 PREFIX = "/risk-lab"
-COOKIE = "risklab"
+REALM = "Harborline risk lab"
 PAGES = jobs.LAB / "pages"
 DOCS = jobs.LAB.parent / "documents-split-view"
 STATIC = {
@@ -69,8 +70,8 @@ FONTS = (
 NOTE = "Illustrative data: Harborline and everyone in it are made up."
 
 
-def key() -> str:
-    return os.environ.get("OPS_RISK_LAB_KEY", "")
+def credentials() -> tuple[str, str]:
+    return os.environ.get("OPS_RISK_LAB_USER", ""), os.environ.get("OPS_RISK_LAB_KEY", "")
 
 
 def page(title: str, body: str, back: bool = True) -> bytes:
@@ -230,23 +231,28 @@ class Handler(BaseHTTPRequestHandler):
     def text(self, status: int, msg: str) -> None:
         self.send(status, msg.encode(), "text/plain; charset=utf-8")
 
-    def allowed(self, path: str) -> bool:
-        k = key()
-        if not k:
-            self.text(503, "The risk lab has no password set, so it is closed.")
+    def allowed(self, _path: str) -> bool:
+        user, k = credentials()
+        if not (user and k):
+            self.text(503, "The risk lab has no user and password set, so it is closed.")
             return False
-        login = f"{PREFIX}/__login/"
-        if path.startswith(login):
-            if hmac.compare_digest(unquote(path[len(login) :]).encode(), k.encode()):
-                cookie = f"{COOKIE}={k}; Path={PREFIX}; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"
-                self.send(302, b"", headers={"Location": f"{PREFIX}/", "Set-Cookie": cookie})
-            else:
-                self.text(401, "Wrong password.")
-            return False
-        jar = SimpleCookie(self.headers.get("Cookie", ""))
-        if COOKIE in jar and hmac.compare_digest(jar[COOKIE].value.encode(), k.encode()):
+        given = self.headers.get("Authorization", "")
+        try:
+            pair = base64.b64decode(given[6:], validate=True) if given.startswith("Basic ") else b""
+        except (binascii.Error, ValueError):
+            pair = b""
+        # Both halves are compared, so a wrong user takes as long to refuse as a wrong password.
+        u, _, pw = pair.partition(b":")
+        ok_user = hmac.compare_digest(u, user.encode())
+        ok_key = hmac.compare_digest(pw, k.encode())
+        if ok_user and ok_key and b":" in pair:
             return True
-        self.text(401, f"Open {PREFIX}/__login/<password> first.")
+        self.send(
+            401,
+            b"The risk lab needs its user and password.",
+            "text/plain; charset=utf-8",
+            headers={"WWW-Authenticate": f'Basic realm="{REALM}"'},
+        )
         return False
 
     def do_GET(self) -> None:
@@ -339,6 +345,6 @@ def make_server(port: int) -> ThreadingHTTPServer:
 
 if __name__ == "__main__":
     port = int(os.environ.get("OPS_RISK_LAB_PORT", "8790"))
-    if not key():
-        sys.stderr.write("risk-lab: OPS_RISK_LAB_KEY is not set; every request will be refused\n")
+    if not all(credentials()):
+        sys.stderr.write("risk-lab: OPS_RISK_LAB_USER or OPS_RISK_LAB_KEY is not set; every request will be refused\n")
     make_server(port).serve_forever()

@@ -5,6 +5,7 @@ if [ -z "${OPS_DATABASE_URL:-}" ] && [ -n "${DATABASE_URL:-}" ]; then
   url="${DATABASE_URL%%\?*}"
   export OPS_DATABASE_URL="postgresql+asyncpg://${url#*://}"
 fi
-# The risk lab's password is optional: unset, the lab refuses every request rather than stopping the host, which
-# refuses to start while a variable processes.toml names is unset.
+# The risk lab's user and password are optional: unset, the lab refuses every request rather than stopping the host,
+# which refuses to start while a variable processes.toml names is unset.
+export OPS_RISK_LAB_USER="${OPS_RISK_LAB_USER:-}"
 export OPS_RISK_LAB_KEY="${OPS_RISK_LAB_KEY:-}"

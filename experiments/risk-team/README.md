@@ -16,8 +16,8 @@ documents. Nothing in the product imports it. The full page is `docs/background/
 
 ```sh
 npm ci --ignore-scripts                       # playwright-core and dom-to-pptx, from this folder
-OPS_RISK_LAB_KEY=pick-one CHROMIUM_PATH=/path/to/chromium uv run python -B experiments/risk-team/lab/server.py
-open http://127.0.0.1:8790/risk-lab/__login/pick-one
+OPS_RISK_LAB_USER=risk OPS_RISK_LAB_KEY=pick-one CHROMIUM_PATH=/path/to/chromium uv run python -B experiments/risk-team/lab/server.py
+open http://127.0.0.1:8790/risk-lab/     # sign in as risk / pick-one
 ```
 
 Generate needs LibreOffice (Writer, Impress, Calc) on the PATH; the staging image has it.

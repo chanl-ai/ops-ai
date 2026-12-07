@@ -27,7 +27,7 @@ The generators each have their own page: [proposal-spec](risk-team-lab/proposal-
 |---|---|---|
 | Process | `deploy/fly/processes.toml` `[process.risklab]` | `lab/server.py` on 127.0.0.1:8790, started before Caddy, with no ready gate |
 | Route | `deploy/fly/Caddyfile` | `/risk-lab` and `/risk-lab/*` go to the lab with the prefix kept |
-| Password | the `OPS_RISK_LAB_KEY` secret | Withheld from every other process. `deploy/fly/env.sh` sets it to empty when unset |
+| User and password | the `OPS_RISK_LAB_USER` and `OPS_RISK_LAB_KEY` secrets | Withheld from every other process. `deploy/fly/env.sh` sets each to empty when unset |
 | Image | `deploy/fly/Dockerfile`, `runtime` stage | Adds LibreOffice Writer, Impress and Calc (pinned as the converter stage pins them), Chromium, and the generators' fonts; the `risklab-deps` stage installs the two node packages |
 
 The process host has no memory cap per process. The 4 GB staging machine is shared with the services, so the lab runs
@@ -35,10 +35,10 @@ one job at a time.
 
 ## The password gate
 
-- With no password set, every page answers 503. A missing secret never opens the site.
-- `/risk-lab/__login/<password>` sets a `risklab` cookie scoped to `/risk-lab` (Secure, HttpOnly, SameSite=Lax, 30 days)
-  and redirects to the home page. Any other request without that cookie answers 401.
-- The password is compared in constant time and is never logged.
+- With no user or no password set, every page answers 503. A missing secret never opens the site.
+- Every request needs HTTP basic auth with that user and password. Without it, or with a wrong one, the lab answers 401
+  with `WWW-Authenticate: Basic realm="Harborline risk lab"`, so the browser asks once and resends it after that.
+- The user and password are compared in constant time and are never logged.
 
 ## What keeps the Generate form safe
 
@@ -58,9 +58,9 @@ Jobs also get a CPU-time limit (120 s) and a file-size limit (200 MB); their fol
 
 ```sh
 cd experiments/risk-team && npm ci --ignore-scripts && cd ../..
-OPS_RISK_LAB_KEY=pick-one CHROMIUM_PATH=/path/to/chromium uv run python -B experiments/risk-team/lab/server.py
+OPS_RISK_LAB_USER=risk OPS_RISK_LAB_KEY=pick-one CHROMIUM_PATH=/path/to/chromium uv run python -B experiments/risk-team/lab/server.py
 ```
 
-Open `http://127.0.0.1:8790/risk-lab/__login/pick-one`. Generate needs LibreOffice on the PATH, so run it in the staging
+Open `http://127.0.0.1:8790/risk-lab/` and sign in as `risk` with `pick-one`. Generate needs LibreOffice on the PATH, so run it in the staging
 image for a full check: `docker build -f deploy/fly/Dockerfile --target runtime -t ops-ai-runtime:lab .`, then run the
-image with `python -B /app/experiments/risk-team/lab/server.py` as its command and the password in its environment.
+image with `python -B /app/experiments/risk-team/lab/server.py` as its command and the user and password in its environment.

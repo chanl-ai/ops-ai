@@ -44,7 +44,7 @@ The machine holds every value the per-service apps held, staged by
 | `OPS_PLATFORM_SIGNING_KEY`, `OPS_REVIEW_KEY`, `OPS_SESSION_TOKEN_KEY`, `OPS_SECRETS_KEY` | The services `deploy/images/service_keys.py` names |
 | `OPS_MODELS_KEY_AGENTS`, `OPS_MODELS_KEY_DOCUMENTS` | agents and the worker, documents |
 | `OPS_SERVICE_PUBLIC_KEYS`, `OPS_BOOTSTRAP_*` (password withheld) | Every process; the release command makes the first admin |
-| `OPS_RISK_LAB_KEY` | risklab only; set by hand with `fly secrets set`. Unset, the lab answers 503 and the other processes start as usual |
+| `OPS_RISK_LAB_USER`, `OPS_RISK_LAB_KEY` | risklab only: the lab's basic-auth user and password, set by hand with `fly secrets set`. Either unset, the lab answers 503 and the other processes start as usual |
 
 A process gets only what its `env` table names (`deploy/host/tests/test_ops_host.py`,
 `test_a_withheld_secret_reaches_only_the_process_that_names_it`).
@@ -133,7 +133,7 @@ make stg-smoke               # the smoke check alone against staging, no deploy;
 ```
 
 Any change to the process list or the Caddyfile is booted locally before `make stg-deploy`: build the staging image
-(`docker build -f deploy/fly/Dockerfile -t ops-stg:local .`), start it with `docker run`, and confirm `/api/platform/health`
+(`docker build -f deploy/fly/Dockerfile -t ops-stg:local .`), start it with `docker run`, and confirm `/api/platform/v1/health`
 and the new route both answer 200. A config Caddy refuses stops the proxy, and every route with it, once the machine is
 replaced. `deploy/fly/check_caddyfile.sh` validates the Caddyfile with the image's Caddy; `make checks` (CI's checks
 job) and `stg_deploy.sh` run it, and the deploy refuses to build when it fails. It catches a refused Caddyfile, not a

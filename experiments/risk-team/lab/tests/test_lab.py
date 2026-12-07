@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import http.client
 import sys
 import threading
@@ -22,11 +23,11 @@ def lab(tmp_path, monkeypatch):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     port = srv.server_address[1]
 
-    def call(method, path, body=None, cookie=None):
+    def call(method, path, body=None, auth=None):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=90)
         headers = {"Content-Type": "application/x-www-form-urlencoded"} if body is not None else {}
-        if cookie:
-            headers["Cookie"] = cookie
+        if auth:
+            headers["Authorization"] = "Basic " + base64.b64encode(auth.encode()).decode()
         c.request(method, path, body=body, headers=headers)
         r = c.getresponse()
         return r.status, dict(r.getheaders()), r.read().decode(errors="replace")
@@ -35,20 +36,23 @@ def lab(tmp_path, monkeypatch):
     srv.shutdown()
 
 
-def test_no_password_set_refuses_every_page(lab, monkeypatch):
-    monkeypatch.delenv("OPS_RISK_LAB_KEY", raising=False)
-    assert lab("GET", "/risk-lab/")[0] == 503
-    assert lab("GET", "/risk-lab/__login/")[0] == 503
-
-
-def test_gate_refuses_without_the_password_and_opens_with_it(lab, monkeypatch):
+@pytest.mark.parametrize("unset", ["OPS_RISK_LAB_USER", "OPS_RISK_LAB_KEY"])
+def test_no_user_or_password_set_refuses_every_page(lab, monkeypatch, unset):
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "risk")
     monkeypatch.setenv("OPS_RISK_LAB_KEY", "correct-horse")
-    assert lab("GET", "/risk-lab/")[0] == 401
-    assert lab("GET", "/risk-lab/screens/overview.html", cookie="risklab=wrong")[0] == 401
-    assert lab("GET", "/risk-lab/__login/wrong")[0] == 401
+    monkeypatch.delenv(unset)
+    assert lab("GET", "/risk-lab/", auth="risk:correct-horse")[0] == 503
+
+
+def test_gate_asks_for_basic_auth_and_opens_with_the_user_and_password(lab, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "risk")
+    monkeypatch.setenv("OPS_RISK_LAB_KEY", "correct-horse")
+    for auth in (None, "risk:wrong", "other:correct-horse", "risk"):
+        status, headers, _ = lab("GET", "/risk-lab/screens/overview.html", auth=auth)
+        assert status == 401 and headers["WWW-Authenticate"] == 'Basic realm="Harborline risk lab"', auth
     status, headers, _ = lab("GET", "/risk-lab/__login/correct-horse")
-    assert status == 302 and "Path=/risk-lab;" in headers["Set-Cookie"] and "HttpOnly" in headers["Set-Cookie"]
-    status, _, body = lab("GET", "/risk-lab/", cookie="risklab=correct-horse")
+    assert status == 401 and "Set-Cookie" not in headers
+    status, _, body = lab("GET", "/risk-lab/", auth="risk:correct-horse")
     assert status == 200 and all(
         f'href="/risk-lab/{a}"' in body
         for a in (
@@ -78,10 +82,9 @@ def test_deck_image_outside_the_job_is_refused(tmp_path, monkeypatch):
 
 
 def test_input_over_64_kb_is_refused(lab, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "u")
     monkeypatch.setenv("OPS_RISK_LAB_KEY", "k")
-    status, _, _ = lab(
-        "POST", "/risk-lab/generate", body="kind=loan&input=" + "a" * (64 * 1024 + 1), cookie="risklab=k"
-    )
+    status, _, _ = lab("POST", "/risk-lab/generate", body="kind=loan&input=" + "a" * (64 * 1024 + 1), auth="u:k")
     assert status == 413
 
 
