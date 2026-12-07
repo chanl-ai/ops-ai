@@ -52,7 +52,7 @@ from ops_store.listing import ListPage
 from ops_store.schedule import last_slot, next_run
 
 from .agents import AgentDirectory, Usage
-from .ai import AiClients, ai_run, spent_on
+from .ai import CARD_STEP, AiClients, ai_run, on_step, spent_on
 from .cards import on_stored_pieces, shown_claims, write_card
 from .embedding import Embedder, EmbedFailed, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
@@ -2418,7 +2418,7 @@ class KnowledgeService:
             if run.client is None:
                 return
             card = await asyncio.to_thread(
-                write_card, run.client, title, chunks, alias=settings.model, limits=self.card_limits
+                write_card, on_step(run.client, CARD_STEP), title, chunks, alias=settings.model, limits=self.card_limits
             )
         if card is None:
             return

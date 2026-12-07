@@ -350,11 +350,12 @@ class IngestModel:
     input_tokens: int = 0
     output_tokens: int = 0
 
-    def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
+    def complete(self, prompt: str, *, alias: str, max_tokens: int, step: str | None = None) -> str:
         """The reply's text from `alias`, else from FALLBACK_ALIAS while models-service has no alias of that name, as
-        `structured` does: a source's step names a model only some installs define."""
+        `structured` does: a source's step names a model only some installs define. `step` bills one call under
+        another step of the same run."""
         headers = {
-            **_headers(self.key, self.tenant, self.step, self.sensitivity),
+            **_headers(self.key, self.tenant, step or self.step, self.sensitivity),
             **({"X-Run-Id": self.run_id} if self.run_id else {}),
             **({"X-Run-Spend-Cap": self.run_cap} if self.run_id and self.run_cap else {}),
         }

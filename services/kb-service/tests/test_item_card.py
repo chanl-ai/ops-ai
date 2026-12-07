@@ -7,21 +7,22 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 import sqlalchemy as sa
+from pydantic import HttpUrl
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
-from ops_kb.ai import AiClient
+from ops_kb.ai import CARD_STEP, AiClient, ModelsIngest, models_clients, on_step
 from ops_kb.cards import shown_claims, write_card
 from ops_kb.files import KnowledgeFiles
 from ops_kb.store.knowledge import KnowledgeStore, PieceWrite, kb_items
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
-from ops_service_kit.settings import CardLimits
+from ops_service_kit.settings import CardLimits, Endpoint
 from ops_store.team_scope import acting_as
 
 from .conftest import kb_client
@@ -309,3 +310,21 @@ def test_the_card_limits_come_from_the_settings_not_the_code() -> None:
     prompt, room = ai.prompts[0]
     assert "piece zero" in prompt and "piece one" not in prompt and room == 700, ai.prompts
     assert card is not None and len(card.claims) == 1, card
+
+
+def test_a_card_call_is_billed_under_its_own_step_and_counted_in_its_run() -> None:
+    """models-service records each call's step, so card spend shows apart from likely questions; both stay on one run
+    and its ceiling."""
+    sent: list[tuple[str | None, str | None]] = []
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        sent.append((r.headers.get("X-Step-Id"), r.headers.get("X-Run-Id")))
+        reply = json.dumps({"type": "policy", "summary": "Wires.", "claims": []})
+        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}], "usage": {"prompt_tokens": 3}})
+
+    run = models_clients(Endpoint(url=HttpUrl("http://models")), "mk")("t1", "airun_1", 1.0)
+    cast(ModelsIngest, run).inner.http = httpx.Client(base_url="http://models", transport=httpx.MockTransport(answer))
+    run.complete("A likely question?", alias="bank-standard", max_tokens=10)
+    write_card(on_step(run, CARD_STEP), "Wires", [_piece(1)], alias="bank-standard")
+    assert sent == [("kb:questions", "airun_1"), ("kb:card", "airun_1")], sent
+    assert (run.calls, run.input_tokens) == (2, 6)
