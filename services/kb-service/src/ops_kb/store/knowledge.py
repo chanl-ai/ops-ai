@@ -17,13 +17,14 @@ from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, T
 import sqlalchemy as sa
 from pydantic import BeforeValidator, JsonValue
 from sqlalchemy.dialects.postgresql import TSVECTOR
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
+from ops_service_kit.logging import get_logger
 from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
@@ -50,6 +51,7 @@ __all__ = [
     "reachable",
 ]
 
+logger = get_logger(__name__)
 metadata = sa.MetaData()
 
 # The role every kb transaction runs as, which the team policy applies to, and the start-up move's role that reads which
@@ -1610,37 +1612,46 @@ class KnowledgeStore(Store):
         return dict(row._mapping) if row is not None else None  # pyright: ignore[reportPrivateUsage]
 
     async def cached_scores(self, tenant: str, question: str, model: str, pieces: list[str]) -> dict[str, float]:
-        """The stored rerank scores for these piece digests under one question digest and model."""
+        """The stored rerank scores for these piece digests under one question digest and model; none when the database
+        refuses the read, since the cache only saves model calls and a query ranks by the model's scores without it.
+        The query runs with no request transaction, so a refused statement leaves nothing open to repair."""
         if not pieces:
             return {}
         t = kb_rerank_scores
-        # Each in a savepoint: a refused cache read or write is caught by the query, whose transaction goes on.
-        async with self.tx() as c, isolation.attempt(c):
-            found = await c.execute(
-                sa.select(t.c.piece_digest, t.c.score).where(
-                    t.c.tenant_id == tenant,
-                    t.c.question_digest == question,
-                    t.c.model == model,
-                    t.c.piece_digest.in_(pieces),
+        try:
+            async with self.tx() as c:
+                found = await c.execute(
+                    sa.select(t.c.piece_digest, t.c.score).where(
+                        t.c.tenant_id == tenant,
+                        t.c.question_digest == question,
+                        t.c.model == model,
+                        t.c.piece_digest.in_(pieces),
+                    )
                 )
-            )
-            return {str(d): float(v) for d, v in found.all()}
+                return {str(d): float(v) for d, v in found.all()}
+        except DBAPIError as e:
+            logger.warning("kb_rerank_cache_unread", error=type(e.orig).__name__)
+            return {}
 
     async def save_scores(
         self, tenant: str, question: str, model: str, scores: Mapping[str, float], *, at: datetime | None = None
     ) -> None:
-        """Keeps the scores; a digest already scored for this question and model keeps its first score."""
-        async with self.tx() as c, isolation.attempt(c):
-            for digest, score in scores.items():
-                row = {
-                    "tenant_id": tenant, "question_digest": question, "model": model,
-                    "piece_digest": digest, "score": score, "created_at": at or db_now(),
-                }  # fmt: skip
-                await c.execute(
-                    insert_ignore(
-                        c, kb_rerank_scores, row, keys=("tenant_id", "question_digest", "model", "piece_digest")
+        """Keeps the scores; a digest already scored for this question and model keeps its first score. A write the
+        database refuses keeps nothing, and a later ask scores the pieces again."""
+        try:
+            async with self.tx() as c:
+                for digest, score in scores.items():
+                    row = {
+                        "tenant_id": tenant, "question_digest": question, "model": model,
+                        "piece_digest": digest, "score": score, "created_at": at or db_now(),
+                    }  # fmt: skip
+                    await c.execute(
+                        insert_ignore(
+                            c, kb_rerank_scores, row, keys=("tenant_id", "question_digest", "model", "piece_digest")
+                        )
                     )
-                )
+        except DBAPIError as e:
+            logger.warning("kb_rerank_cache_unsaved", error=type(e.orig).__name__)
 
     async def purge_scores(self, tenant: str, *, before: datetime) -> int:
         """Deletes the cached rerank scores stored before `before`; the number deleted."""

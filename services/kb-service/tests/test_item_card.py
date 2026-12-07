@@ -16,7 +16,7 @@ from pydantic import HttpUrl
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
-from ops_kb.ai import CARD_STEP, AiClient, ModelsIngest, models_clients, on_step
+from ops_kb.ai import AiClient, ModelsIngest, models_clients
 from ops_kb.cards import shown_claims, write_card
 from ops_kb.files import KnowledgeFiles
 from ops_kb.store.knowledge import KnowledgeStore, PieceWrite, kb_items
@@ -312,19 +312,35 @@ def test_the_card_limits_come_from_the_settings_not_the_code() -> None:
     assert card is not None and len(card.claims) == 1, card
 
 
-def test_a_card_call_is_billed_under_its_own_step_and_counted_in_its_run() -> None:
-    """models-service records each call's step, so card spend shows apart from likely questions; both stay on one run
-    and its ceiling."""
-    sent: list[tuple[str | None, str | None]] = []
+async def test_a_card_call_is_billed_under_its_own_step_on_the_sync_s_run(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """models-service records each call's step, so card spend shows apart from likely questions; both stay on the
+    rebuild's run and its ceiling. Driven through the service on the real models client, faked at HTTP."""
+    sent: list[tuple[str, bool, str]] = []
+    words = CardAi([], False, 5.0, 0.01)
 
     def answer(r: httpx.Request) -> httpx.Response:
-        sent.append((r.headers.get("X-Step-Id"), r.headers.get("X-Run-Id")))
-        reply = json.dumps({"type": "policy", "summary": "Wires.", "claims": []})
-        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}], "usage": {"prompt_tokens": 3}})
+        prompt = str(json.loads(r.content)["messages"][0]["content"])
+        sent.append((r.headers["X-Step-Id"], prompt.startswith("Document card."), r.headers["X-Run-Id"]))
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": words.complete(prompt, alias="m", max_tokens=9)}}]}
+        )
 
-    run = models_clients(Endpoint(url=HttpUrl("http://models")), "mk")("t1", "airun_1", 1.0)
-    cast(ModelsIngest, run).inner.http = httpx.Client(base_url="http://models", transport=httpx.MockTransport(answer))
-    run.complete("A likely question?", alias="bank-standard", max_tokens=10)
-    write_card(on_step(run, CARD_STEP), "Wires", [_piece(1)], alias="bank-standard")
-    assert sent == [("kb:questions", "airun_1"), ("kb:card", "airun_1")], sent
-    assert (run.calls, run.input_tokens) == (2, 6)
+    make = models_clients(Endpoint(url=HttpUrl("http://models")), "mk")
+
+    def clients(tenant: str, run_id: str, ceiling: float) -> AiClient:
+        run = make(tenant, run_id, ceiling)
+        cast(ModelsIngest, run).inner.http = httpx.Client(
+            base_url="http://models", transport=httpx.MockTransport(answer)
+        )
+        return run
+
+    files = KnowledgeFiles(tmp_path)
+    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files), ai_clients=clients) as client:
+        src = await file_source(client)
+        await cards_on(client, src)
+        approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        await finished(client, approved["rebuild"]["id"])
+    assert {(step, card) for step, card, _ in sent} == {("kb:questions", False), ("kb:card", True)}, sent
+    assert len({run for _, _, run in sent}) == 1, sent

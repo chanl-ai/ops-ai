@@ -50,6 +50,8 @@ def _mssql(span: str, monkeypatch: pytest.MonkeyPatch) -> str:
         ("kb_0020:kb_0021", "kb_bases", "UPDATE kb_bases"),
         ("20261206_1100_item_cards:20261207_0900_card_step", "kb_sources", "UPDATE kb_sources"),
         ("20261207_1200_item_page_readers:20261207_1300_card_digest", "kb_item_cards", "UPDATE kb_item_cards"),
+        # The update reads kb_items too, whose policy would hide every item from it.
+        ("20261207_1200_item_page_readers:20261207_1300_card_digest", "kb_items", "UPDATE kb_item_cards"),
     ],
 )
 def test_a_sql_server_backfill_runs_with_the_table_s_policy_off(

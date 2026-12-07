@@ -188,8 +188,8 @@ async def test_a_piece_the_reranker_leaves_out_keeps_no_score_and_is_asked_again
 async def test_a_score_cache_that_fails_ranks_by_the_model_and_the_query_answers(
     engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A cache read or write refused by the database (here a table the database does not have) inside the query's
-    own transaction: the model's scores still order the answer and the statements after it still run."""
+    """A cache read and write the database refuses (here a table it does not have): the query answers, ranked by the
+    model's scores."""
     fake = FakeQuery({"25 dollars": 8.0, "5 pm": 9.5})
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
         kb_id = await base_with_pages(client, {"rerank": True})

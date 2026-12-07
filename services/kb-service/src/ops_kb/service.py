@@ -23,7 +23,6 @@ from pathlib import PurePosixPath
 from typing import Any, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from sqlalchemy.exc import DBAPIError
 
 from ops_access import can, require_provisioner
 from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, withheld
@@ -2599,22 +2598,14 @@ class KnowledgeService:
         # A score belongs to the alias and the prompt that made it: a changed scoring prompt must not reuse old scores.
         scorer = f"{alias}:{hashlib.sha256(RERANK_SYSTEM.encode()).hexdigest()[:12]}"
         digests = [hashlib.sha256(t.encode()).hexdigest() for t in texts]
-        # The cache only saves model calls: a read or write the database refuses ranks by the model's scores alone.
-        try:
-            have = await self.store.cached_scores(tenant, q, scorer, list(dict.fromkeys(digests)))
-        except DBAPIError as e:
-            logger.warning("kb_rerank_cache_unread", error=type(e.orig).__name__)
-            have = {}
+        have = await self.store.cached_scores(tenant, q, scorer, list(dict.fromkeys(digests)))
         missing = list(dict.fromkeys(d for d in digests if d not in have))
         if missing:
             first = dict(zip(digests, texts, strict=True))
             asked = await self.query_model.scores(question, [first[d] for d in missing], alias=alias, tenant=tenant)
             fresh = {d: v for d, v in zip(missing, asked, strict=True) if v is not None}
             # A piece the reply left out is stored with no score, so a later ask scores it; this ask ranks it last.
-            try:
-                await self.store.save_scores(tenant, q, scorer, fresh)
-            except DBAPIError as e:
-                logger.warning("kb_rerank_cache_unsaved", error=type(e.orig).__name__)
+            await self.store.save_scores(tenant, q, scorer, fresh)
             have = {**have, **fresh}
         return [have.get(d, 0.0) for d in digests]
 
