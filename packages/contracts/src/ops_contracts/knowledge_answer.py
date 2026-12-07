@@ -53,7 +53,11 @@ def cited_numbers(text: str) -> list[int]:
 # leaves on it ("... does not specify who runs it [1]") does not turn it into a cited answer.
 _NO_ANSWER = re.compile(
     r"\b(?:could not|couldn't|cannot|can't|unable to) find\b|\bnot (?:stated|mentioned) in\b"
-    r"|\b(?:does|do|did) not (?:contain|specify|state|mention|provide|say|cover|include|have)\b",
+    # The source itself is the subject ("The knowledge provided does not specify ..."); a fact about the world
+    # ("The policy does not cover flood damage") is an answer and keeps its citation.
+    r"|\b(?:knowledge(?: base)?|documents?|context|sources?|passages?|excerpts?)"
+    r"(?: (?:provided|given|available|supplied|shown))? (?:does|do|did) not "
+    r"(?:contain|specify|state|mention|provide|say|cover|include|have)\b",
     re.I,
 )
 

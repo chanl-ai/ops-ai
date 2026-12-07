@@ -201,6 +201,14 @@ async def test_a_not_found_verdict_declines_even_when_the_base_lets_uncited_answ
     assert got["noAnswer"] is True and got["citations"] == [], got
 
 
+async def test_an_answer_saying_the_knowledge_does_not_specify_is_declined_though_the_model_found_it(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    said = "The knowledge provided does not specify who runs the ticket handling service."
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(says=said))
+    assert got["noAnswer"] is True and got["citations"] == [] and "[1]" not in got["answer"], got
+
+
 async def test_a_refusal_that_lists_passages_in_cited_is_declined_not_marked_with_them(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:

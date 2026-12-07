@@ -269,10 +269,10 @@ def names_absent(question: str, cited: Sequence[str]) -> list[str]:
     acronyms = {w.lower() for text in cited for w in re.findall(r"\b[A-Z]{2,}\b", text)}
 
     def abbreviated(name: list[str]) -> bool:
-        """The passage writes the name as an acronym of its initials ("human resources" as HR, "customer
-        relationship" as CRM, which goes on to "management")."""
+        """The passage writes the name as the acronym of its initials ("human resources" as HR, "customer relationship
+        management" as CRM), exactly: a longer capitalised word that only starts with them is not one."""
         initials = "".join(w[0] for w in name)
-        return len(initials) >= 2 and any(a.startswith(initials) for a in acronyms)
+        return len(initials) >= 2 and initials in acronyms
 
     return [" ".join(n) for n in named_subjects(question) if not any(w[:5] in held for w in n) and not abbreviated(n)]
 

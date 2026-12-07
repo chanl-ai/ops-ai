@@ -290,6 +290,10 @@ def test_a_subject_is_still_absent_when_its_initials_are_only_ordinary_words_of_
         "Who owns the agent network platform?",
     ):
         assert names_absent(q, [wires]) != [], q
+    # A capitalised word that only starts with the initials is not their acronym.
+    shouty = "FOR INTERNAL USE. ATTENTION: the CSV export lists each PRODUCT."
+    for q in ("Who runs the finance operations team?", "Who owns the customer support platform?"):
+        assert names_absent(q, [shouty]) != [], q
 
 
 def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None:
@@ -300,7 +304,7 @@ def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None
         ("Who runs the Paris office team?", "Bureau de Paris Les équipes de Paris sont dirigées par Léa"),
         ("How does the e-commerce checkout portal load?", "Ecommerce checkout The Ecommerce checkout page loads fast"),
         ("Who leads the human resources team?", "Escalations HR leads the escalation process"),
-        ("Who owns the customer relationship platform?", "Tools The CRM is owned by sales operations"),
+        ("Who owns the customer relationship management platform?", "Tools The CRM is owned by sales operations"),
         ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
     ]
     assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]

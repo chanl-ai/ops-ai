@@ -25,7 +25,7 @@ from typing import Any, NotRequired, TypedDict, cast
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_access import can, require_provisioner
-from ops_contracts.knowledge_answer import cited_numbers, withheld
+from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
@@ -2648,7 +2648,7 @@ class KnowledgeService:
                 # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
                 held = (
                     (rule["noAnswerMessage"] or NO_ANSWER)
-                    if absent or isinstance(written, NotFoundAnswer)
+                    if absent or isinstance(written, NotFoundAnswer) or states_no_answer(written)
                     else withheld(
                         written,
                         shape=rule["shape"],

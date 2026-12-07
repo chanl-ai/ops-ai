@@ -103,6 +103,17 @@ async def test_a_reply_that_says_it_cannot_answer_cites_nothing_though_it_ends_i
     assert not any(isinstance(e, CitationsReady) for e in events)
 
 
+@pytest.mark.parametrize(
+    "said",
+    ["The policy does not cover flood damage [1].", "The daily limit does not cover wires sent abroad [1]."],
+)
+async def test_a_negative_fact_about_the_world_keeps_its_citation(said: str) -> None:
+    endpoint = model_on(lambda messages, tools: Reply(said, []))
+    req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="What does it cover?", kb_ids=["kb_people"])
+    _, result = await run(req, KernelPorts(model=endpoint, tools=RecordingTools(), knowledge=FixedKnowledge([LIMITS])))
+    assert [c.n for c in result.citations] == [1] and result.text == said, (result.citations, result.text)
+
+
 async def test_only_cited_passages_become_citations() -> None:
     req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="What is the daily wire limit?", kb_ids=["kb_people"])
     events, result = await run(req, ports(RecordingTools(), [LIMITS, HOLDS]))
