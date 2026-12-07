@@ -188,6 +188,11 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | Path | Topic |
 |---|---|
 | `background/problem-statement.md` | Why bank AI workflows stall, what the platform needs, the reference flow. Item IDs every spec traces to |
+| `background/risk-team-lab.md` | The risk team lab on staging at `/risk-lab`: what it serves, its password gate, what keeps its Generate form safe |
+| `background/risk-team-lab/proposal-spec.md` | Prototype: one YAML spec to an HTML preview, PDF, deck, letter and workbook |
+| `background/risk-team-lab/deck-blocks.md` | Prototype: a deck JSON of blocks to a branded PowerPoint |
+| `background/risk-team-lab/deck-html.md` | Prototype: HTML slides to an editable PowerPoint |
+| `background/risk-team-lab/doc-generation.md` | Prototype: loan data to a Word loan agreement |
 | `architecture/decisions/README.md` | Index of the decision records with each one's status and where its current answer lives, and the weights the records score options against |
 | `architecture/decisions/durable-execution-runtime.md` | Temporal and the graph interpreter |
 | `architecture/decisions/implementation-language.md` | Python for execution and the control plane, TypeScript for the UI |

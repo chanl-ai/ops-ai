@@ -86,7 +86,8 @@ line-length = 120
 target-version = "py312"
 src = ["packages/*/src", "services/*/src", "services/agents-service"]
 # builtin-plugins holds plugins copied byte for byte at a pinned commit and sha256; their own repository lints them.
-extend-exclude = ["examples", "docs/usecases", "builtin-plugins"]
+# experiments/risk-team/generators holds prototypes kept as their own checks proved them; the lab beside them is linted.
+extend-exclude = ["examples", "docs/usecases", "builtin-plugins", "experiments/risk-team/generators"]
 force-exclude = true
 
 [tool.ruff.lint]

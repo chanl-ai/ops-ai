@@ -1,0 +1,66 @@
+# Risk team lab
+
+Status: prototype, added 2026-12-07. Runs on staging only. No product code imports it.
+
+The risk team lab shows a bank's risk team what Ops AI could do for them, using a made-up bank (Harborline) and made-up
+data. It lives in `experiments/` and is served by staging at `/risk-lab`, behind its own password.
+
+## What it serves
+
+| Path under `/risk-lab` | What | Source |
+|---|---|---|
+| `/` | The home page: a Risk team section and a Documents section | `experiments/risk-team/lab/server.py` |
+| `/screens/` | The risk screens: register, reviews, evidence, drafting, releases | `experiments/risk-team/pages/screens/` |
+| `/prototype/` | The clickable risk assessment prototype | `experiments/risk-team/pages/prototype/` |
+| `/deck/` | The deck, one slide per frame | `experiments/risk-team/pages/deck/project/` |
+| `/generate` | A form that runs one of three generators on input you can edit | `experiments/risk-team/lab/jobs.py` |
+| `/split-view/` | The document split-view mocks | `experiments/documents-split-view/split-view/` |
+| `/reading-bake-off/` | The reading bake-off results | `experiments/documents-split-view/reading-bake-off/` |
+
+The generators each have their own page: [proposal-spec](risk-team-lab/proposal-spec.md),
+[deck-blocks](risk-team-lab/deck-blocks.md), [deck-html](risk-team-lab/deck-html.md) and
+[doc-generation](risk-team-lab/doc-generation.md).
+
+## How staging runs it
+
+| Piece | Where | What it does |
+|---|---|---|
+| Process | `deploy/fly/processes.toml` `[process.risklab]` | `lab/server.py` on 127.0.0.1:8790, started before Caddy, with no ready gate |
+| Route | `deploy/fly/Caddyfile` | `/risk-lab` and `/risk-lab/*` go to the lab with the prefix kept |
+| Password | the `OPS_RISK_LAB_KEY` secret | Withheld from every other process. `deploy/fly/env.sh` sets it to empty when unset |
+| Image | `deploy/fly/Dockerfile`, `runtime` stage | Adds LibreOffice Writer, Impress and Calc (pinned as the converter stage pins them), Chromium, and the generators' fonts; the `risklab-deps` stage installs the two node packages |
+
+The process host has no memory cap per process. The 4 GB staging machine is shared with the services, so the lab runs
+one job at a time.
+
+## The password gate
+
+- With no password set, every page answers 503. A missing secret never opens the site.
+- `/risk-lab/__login/<password>` sets a `risklab` cookie scoped to `/risk-lab` (Secure, HttpOnly, SameSite=Lax, 30 days)
+  and redirects to the home page. Any other request without that cookie answers 401.
+- The password is compared in constant time and is never logged.
+
+## What keeps the Generate form safe
+
+| Risk | Check | Test in `experiments/risk-team/lab/tests/test_lab.py` |
+|---|---|---|
+| A spec reads a file outside the samples | Each `data:` path must name a file in the job's copy of `data/` | `test_spec_data_paths_stay_in_the_sample_folder` |
+| A deck embeds a server file | `image` must be inside the job folder; `icon` must be a lucide name | `test_deck_image_outside_the_job_is_refused` |
+| Large input | 64 KB, answered 413 | `test_input_over_64_kb_is_refused` |
+| Jobs pile up | One job at a time; a second answers 429 | `test_second_job_waits_for_the_first` |
+| A job runs forever | 60 seconds for the whole job, then its process group is killed | `test_job_over_the_time_limit_is_killed_with_its_children` |
+| Template text runs code | The fillers look up dotted paths only (no eval, no template engine) | `test_template_text_cannot_run_code` |
+| Secrets reach a job | The child gets PATH, HOME, TMPDIR, LANG and the font and Chromium paths only | reviewed in `jobs.py` `_child_env` |
+
+Jobs also get a CPU-time limit (120 s) and a file-size limit (200 MB); their folders are removed after 30 minutes.
+
+## Run it locally
+
+```sh
+cd experiments/risk-team && npm ci --ignore-scripts && cd ../..
+OPS_RISK_LAB_KEY=pick-one CHROMIUM_PATH=/path/to/chromium uv run python -B experiments/risk-team/lab/server.py
+```
+
+Open `http://127.0.0.1:8790/risk-lab/__login/pick-one`. Generate needs LibreOffice on the PATH, so run it in the staging
+image for a full check: `docker build -f deploy/fly/Dockerfile --target runtime -t ops-ai-runtime:lab .`, then run the
+image with `python -B /app/experiments/risk-team/lab/server.py` as its command and the password in its environment.

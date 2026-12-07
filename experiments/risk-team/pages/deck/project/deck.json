@@ -1,0 +1,79 @@
+{
+ "v": 5,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-01T03:38:52Z"
+ },
+ "lists": "css",
+ "format": {
+  "v": 1,
+  "shared": [
+   "project/deck.css"
+  ]
+ },
+ "title": "Risk assessments in Ops AI",
+ "order": [
+  "cover",
+  "pace",
+  "documents",
+  "repeat",
+  "benchmark",
+  "helix",
+  "idea",
+  "s-portfolio",
+  "s-inventory",
+  "s-hub",
+  "s-policies",
+  "s-templates",
+  "s-workbench",
+  "s-chat",
+  "s-scope",
+  "s-people",
+  "s-draft",
+  "s-judge",
+  "s-review",
+  "s-library",
+  "s-releases",
+  "s-export",
+  "s-evaluation",
+  "opsai-version",
+  "opsai-audit",
+  "whyextend",
+  "iteration",
+  "pilot",
+  "decide",
+  "vantaref",
+  "gaps",
+  "sources"
+ ],
+ "sections": {
+  "s1": {
+   "description": "Why",
+   "start": "cover"
+  },
+  "s2": {
+   "description": "Helix, screen by screen",
+   "start": "s-portfolio"
+  },
+  "s3": {
+   "description": "What Ops AI already does",
+   "start": "opsai-version"
+  },
+  "s4": {
+   "description": "Pilot",
+   "start": "iteration"
+  },
+  "s5": {
+   "description": "Appendix",
+   "start": "vantaref"
+  }
+ },
+ "cover": "cover",
+ "faces": {
+  "inter": {
+   "family": "Inter",
+   "href": "https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"
+  }
+ },
+ "designSystems": []
+}
