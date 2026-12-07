@@ -117,3 +117,16 @@ def test_one_miss_in_any_run_fails_the_proof() -> None:
     ok = proof.Row("q", "answer", True, True, True, 1.0)
     missed = proof.Row("q", "answer", True, False, True, 1.0)
     assert proof._misses([], [ok, missed]) == 1 and proof._misses([], [ok]) == 0
+
+
+@pytest.mark.parametrize(
+    ("running", "expected"),
+    [
+        (["ops-runtime-11000-postgres-1", "ops-runtime-postgres-1"], ("ops-runtime-11000-postgres-1", "ops_runtime")),
+        (["ops-runtime-postgres-1"], ("ops-runtime-postgres-1", "ops_runtime_11000")),
+    ],
+)
+def test_cold_empties_the_scores_of_the_database_the_stack_reads(running: list[str], expected: tuple[str, str]) -> None:
+    """An offset stack with its own database container reads `ops_runtime` there; clearing the shared container's
+    `ops_runtime_<offset>` instead leaves the stack's cached scores, and a cold run reuses one scoring pass."""
+    assert proof._score_store("11000", running) == expected

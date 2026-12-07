@@ -291,17 +291,25 @@ def _spent(models_url: str, reader: dict[str, str]) -> float:
     return sum(float(k["cost"]) for k in page["byKey"])
 
 
+def _score_store(offset: str, running: list[str]) -> tuple[str, str]:
+    """The database container and name holding the offset stack's cached scores: its own container's `ops_runtime`
+    when one runs, else `ops_runtime_<offset>` in the shared container."""
+    own = f"ops-runtime-{offset}-postgres-1"
+    return (own, "ops_runtime") if own in running else ("ops-runtime-postgres-1", f"ops_runtime_{offset}")
+
+
 def _clear_scores() -> int:
     """Empties the stack's cached rerank scores so the first call after it asks the model for every one; the number
-    cleared. The database is the offset stack's (ops_runtime_<offset>)."""
+    cleared."""
     offset = os.environ.get("OPS_PORT_OFFSET", "")
     if not offset:
         # Without an offset the database is the shared one, whose scores belong to every other tenant and stack.
         raise SystemExit("kb-proof --cold needs OPS_PORT_OFFSET: it empties the cached scores of that stack's database")
-    db = f"ops_runtime_{offset}"
+    listed = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True, check=True)
+    container, db = _score_store(offset, listed.stdout.split())
     sql = "WITH d AS (DELETE FROM kb_rerank_scores RETURNING 1) SELECT count(*) FROM d"
     out = subprocess.run(
-        ["docker", "exec", "ops-runtime-postgres-1", "psql", "-U", "ops", "-d", db, "-Atc", sql],
+        ["docker", "exec", container, "psql", "-U", "ops", "-d", db, "-Atc", sql],
         capture_output=True, text=True, check=True,
     )  # fmt: skip
     return int(out.stdout.strip().splitlines()[-1])
