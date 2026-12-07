@@ -25,6 +25,12 @@ if { [ "${CI_TESTED:-}" = true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ] |
   echo "repo_pool="
   exit 0
 fi
+# A pull request's checkout is GitHub's test merge of the head into the base tip, whose first parent is that tip. The
+# event's base.sha lags develop, so a diff from it counts every file develop gained since (a Makefile change made an
+# unrelated pull request run the full plan); diffing from the tip leaves only the pull request's own change.
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ ! -f "$base" ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+  base=$(git rev-parse HEAD^1)
+fi
 # --no-renames: a moved file counts its old path too. A file of changed paths instead of a sha, as verify-changed.sh takes, for scripts/tests/test_ci_plan.py.
 if [ -f "$base" ]; then changed=$(cat "$base"); else changed=$(git diff --no-renames --name-only "$base" HEAD); fi
 flag() { if grep -qE "$1" <<<"$changed"; then echo true; else echo false; fi; }

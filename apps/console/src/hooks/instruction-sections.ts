@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { InstructionSectionList } from '@/lib/types/domain';
 
+import { useCan } from './me-queries';
 import { useTeamQuery } from './team-query';
 
 const KEY = ['instruction-sections'] as const;
@@ -12,9 +13,12 @@ const KEY = ['instruction-sections'] as const;
 /**
  * The workspace's list of sections an agent's brief may add (agents-service `GET /v1/agent-instruction-sections`):
  * their labels, order, groups, example lines and presets. Read by the agent editor's Add section menu and by the
- * Agent instructions settings page.
+ * Agent instructions settings page. agents-service reads it to agents.view, so nothing is asked without it.
  */
-export const useInstructionSections = () => useTeamQuery({ queryKey: KEY, queryFn: () => api.agents.instructionSections() });
+export function useInstructionSections() {
+  const mayRead = useCan('agents', 'view') === true;
+  return useTeamQuery({ queryKey: KEY, queryFn: () => api.agents.instructionSections(), enabled: mayRead });
+}
 
 function useWriteList<A>(fn: (a: A) => Promise<InstructionSectionList>) {
   const qc = useQueryClient();

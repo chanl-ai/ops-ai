@@ -287,7 +287,6 @@ export default function StorageSettingsPage() {
             <Info />
             <AlertDescription>
               A change of target applies to new uploads; files already stored stay where they are and stay readable. {scanningText(s.scanning)}
-              {!admin && ' Only an admin on the Security team changes storage; you can see it here.'}
             </AlertDescription>
           </Alert>
           {conflict && (
