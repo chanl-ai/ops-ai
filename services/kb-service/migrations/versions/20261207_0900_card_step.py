@@ -32,22 +32,42 @@ _SOURCES = sa.Table(
 )
 
 # The steps that wrote a card when approved, before the card had a step of its own, frozen here.
+# PostgreSQL json functions and jsonb's || and - operators, as other migrations write it: no jsonb_* function or
+# path operator, which scripts/check_portable_store.py refuses in a migration.
 _PG_DOC = "CAST(settings AS JSONB)"
-_PG_STEPS = f"({_PG_DOC} #> '{{ingest,strategies}}')"
-_PG_APPROVED = f"({_PG_DOC} #> '{{ingest,approval,approvedSteps}}')"
+_PG_INGEST = f"({_PG_DOC} -> 'ingest')"
+_PG_APPROVAL = f"({_PG_INGEST} -> 'approval')"
+_PG_STEPS = f"COALESCE({_PG_INGEST} -> 'strategies', CAST('[]' AS JSONB))"
+_PG_APPROVED = f"COALESCE({_PG_APPROVAL} -> 'approvedSteps', CAST('[]' AS JSONB))"
+
+
+_PG_CARD = "CAST('[\"card\"]' AS JSONB)"
+_PG_STEPS_PATH = "'ingest', 'strategies'"
+_PG_APPROVED_PATH = "'ingest', 'approval', 'approvedSteps'"
+
+
+def _pg_listed(path: str, values: str) -> str:
+    """Whether the array at `path` holds any of `values`."""
+    elements = f"json_array_elements_text(json_extract_path(settings, {path}))"
+    return f"EXISTS (SELECT 1 FROM {elements} AS e WHERE e IN ({values}))"
+
+
+def _pg_set(steps: str, approved: str) -> str:
+    """Settings with both step lists replaced and every other key kept."""
+    approval = f"{_PG_APPROVAL} || CAST(json_build_object('approvedSteps', {approved}) AS JSONB)"
+    ingest = f"{_PG_INGEST} || CAST(json_build_object('strategies', {steps}, 'approval', {approval}) AS JSONB)"
+    doc = f"{_PG_DOC} || CAST(json_build_object('ingest', {ingest}) AS JSONB)"
+    return f"UPDATE kb_sources SET settings = CAST({doc} AS JSON) "
+
+
 _PG_UP = (
-    "UPDATE kb_sources SET settings = CAST(jsonb_set(jsonb_set("
-    f"{_PG_DOC}, '{{ingest,strategies}}', {_PG_STEPS} || '[\"card\"]'), "
-    f"'{{ingest,approval,approvedSteps}}', {_PG_APPROVED} || '[\"card\"]') AS JSON) "
-    f"WHERE {_PG_DOC} #>> '{{ingest,approval,status}}' = 'approved' "
-    f"AND jsonb_exists_any({_PG_APPROVED}, ARRAY['topic', 'faq', 'faq_pairs']) "
-    f"AND NOT jsonb_exists({_PG_STEPS}, 'card')"
+    _pg_set(f"{_PG_STEPS} || {_PG_CARD}", f"{_PG_APPROVED} || {_PG_CARD}")
+    + "WHERE json_extract_path_text(settings, 'ingest', 'approval', 'status') = 'approved' "
+    + f"AND {_pg_listed(_PG_APPROVED_PATH, "'topic', 'faq', 'faq_pairs'")} "
+    + f"AND NOT {_pg_listed(_PG_STEPS_PATH, "'card'")}"
 )
 _PG_DOWN = (
-    "UPDATE kb_sources SET settings = CAST(jsonb_set(jsonb_set("
-    f"{_PG_DOC}, '{{ingest,strategies}}', {_PG_STEPS} - 'card'), "
-    f"'{{ingest,approval,approvedSteps}}', COALESCE({_PG_APPROVED}, CAST('[]' AS JSONB)) - 'card') AS JSON) "
-    f"WHERE jsonb_exists({_PG_STEPS}, 'card')"
+    _pg_set(f"{_PG_STEPS} - 'card'", f"{_PG_APPROVED} - 'card'") + f"WHERE {_pg_listed(_PG_STEPS_PATH, "'card'")}"
 )
 _MS_UP = (
     "UPDATE kb_sources SET settings = JSON_MODIFY(JSON_MODIFY(settings, "
