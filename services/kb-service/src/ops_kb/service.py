@@ -2570,6 +2570,8 @@ class KnowledgeService:
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
         q = hashlib.sha256(question.encode()).hexdigest()
+        # The key uses the alias name until models-service exposes the model an alias resolves to, so repointing an
+        # alias to another model reuses its old scores.
         # A score belongs to the alias and the prompt that made it: a changed scoring prompt must not reuse old scores.
         scorer = f"{alias}:{hashlib.sha256(RERANK_SYSTEM.encode()).hexdigest()[:12]}"
         digests = [hashlib.sha256(t.encode()).hexdigest() for t in texts]
