@@ -20,6 +20,11 @@ KEEPS = [
     "These documents do not have to be originals; certified copies are accepted [1].",
     "A passport is required. The documents do not include a utility bill older than three months [1].",
     "This document does not cover contractors; it applies to employees only [1].",
+    # A cited answer with a gap beside it still answers: a refusing sentence leaves a cited one behind, or a refusing
+    # clause sits inside a cited sentence, or "we cannot find" is a condition rather than a refusal.
+    "The refund window is 30 days [1]. I could not find a limit for gift cards.",
+    "If we cannot find your order within 5 days, we refund it in full [2].",
+    "The warranty is two years [1], but the provided documents do not state who pays shipping.",
 ]
 DECLINES = [
     "The provided context doesn't mention the refund window [1].",
@@ -32,6 +37,7 @@ DECLINES = [
     "I could not find that in the knowledge base.",
     "The provided documents do not mention a late fee [1].",
     "The given sources don't specify a fee for that [1].",
+    "The knowledge provided does not specify who runs the ticket handling service. [1]",
 ]
 
 

@@ -105,8 +105,8 @@ async def test_a_reply_that_says_it_cannot_answer_cites_nothing_though_it_ends_i
 
 async def test_a_refusal_keeps_only_the_sentence_that_says_what_is_not_found() -> None:
     said = (
-        "The knowledge base does not say who approves refunds on the new billing portal. "
-        "It notes that refunds move to the event queue in March, approved by Dana Whitfield [1]."
+        "The knowledge base does not say who approves refunds on the new billing portal [1]. "
+        "It notes that refunds move to the event queue in March, approved by Dana Whitfield."
     )
     endpoint = model_on(lambda messages, tools: Reply(said, []))
     req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="Who approves refunds?", kb_ids=["kb_people"])

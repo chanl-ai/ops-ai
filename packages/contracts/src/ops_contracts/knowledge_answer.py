@@ -62,7 +62,8 @@ _SOURCE = (
     rf"(?:(?:the|these|those|this|our)\s+(?:(?:provided|given)\s+)?{_STRONG}"
     rf"|(?:(?:the|these|those|this|our)\s+)?(?:provided|given)\s+(?:{_STRONG}|{_WEAK}))"
 )
-_SENTENCE = r"(?:^|[.!?;:]\s+|\b(?:but|however|and),?\s+)"
+# A refusing clause starts a sentence or follows a semicolon or colon; one after "but" or "and" sits beside an answer.
+_SENTENCE = r"(?:^|[.!?;:]\s+)"
 _NEGATED = r"(?:(?:does|do|did)\s+not|doesn't|don't|didn't)"
 _SAYS = r"(?:say|state|mention|specify|cover|include|contain|provide|have|list|address|describe)"
 _NO_ANSWER = re.compile(
@@ -70,21 +71,32 @@ _NO_ANSWER = re.compile(
     rf"|\bthere\s+is\s+no\s+information\s+in\s+{_SOURCE}"
     rf"|\bnone\s+of\s+{_SOURCE}\s+(?:says?|states?|mentions?|specif(?:y|ies)|covers?|includes?|contains?)\b"
     rf"|\b(?:isn't|is\s+not|aren't|are\s+not)\s+covered\s+in\s+{_SOURCE}"
-    r"|\b(?:I|we)\s+(?:could\s+not|couldn't|cannot|can't|am\s+unable\s+to|was\s+unable\s+to)\s+find\b",
+    rf"|{_SENTENCE}(?:I|we)\s+(?:could\s+not|couldn't|cannot|can't|am\s+unable\s+to|was\s+unable\s+to)\s+find\b",
     re.I,
 )
 
 
+def _sentences(text: str) -> list[str]:
+    # A marker after the full stop ("... service. [1]") stays with the sentence it follows.
+    return [s for s in re.split(r"(?<=[.!?])\s+(?!\[\d)", text.replace("\u2019", "'").strip()) if s]
+
+
+def _refuses(sentence: str) -> bool:
+    return bool(_NO_ANSWER.search(sentence))
+
+
 def states_no_answer(text: str) -> bool:
-    """Whether `text` says the knowledge does not hold the answer."""
-    return bool(_NO_ANSWER.search(text.replace("\u2019", "'")))
+    """Whether `text` says the knowledge does not hold the answer: some sentence refuses, and no sentence beside the
+    refusing ones cites a passage. A cited answer that also names a gap ("... [1]. I could not find X.") answers."""
+    sentences = _sentences(text)
+    refusing = [s for s in sentences if _refuses(s)]
+    return bool(refusing) and not any(_MARKER.search(s) for s in sentences if s not in refusing)
 
 
 def refusal_only(text: str) -> str:
     """The sentences of a refusal that say what was not found, without markers. The rest of a refusal restates passages
     that did not answer the question, uncited, so it is left out."""
-    sentences = re.split(r"(?<=[.!?])\s+", without_markers(text).strip())
-    kept = [s for s in sentences if states_no_answer(s)]
+    kept = [s for s in _sentences(without_markers(text)) if _refuses(s)]
     return " ".join(kept) if kept else without_markers(text)
 
 
