@@ -189,6 +189,13 @@ def refusal(r: httpx.Response) -> ModelCallError:
     return ModelCallError(f"models-service answered {r.status_code} {code}: {message}", code=code, status=r.status_code)
 
 
+class _ChatOptions(TypedDict, total=False):
+    """The optional fields of a structured chat request."""
+
+    max_completion_tokens: int
+    temperature: float
+
+
 def _chat_body(alias: str, messages: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
     return {"model": alias, "messages": messages, **extra}
 
@@ -266,19 +273,18 @@ class ModelCalls:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
         tools = [{"type": "function", "function": {"name": "final_result", "parameters": schema}}]
         headers = {**_headers(self.key, tenant, step, sensitivity), **({"X-Run-Id": run} if run else {})}
-        limit: dict[str, Any] = {"max_completion_tokens": max_tokens} if max_tokens is not None else {}
+        limit = _ChatOptions(max_completion_tokens=max_tokens) if max_tokens is not None else _ChatOptions()
+        pinned = _ChatOptions(limit)
+        if temperature is not None:
+            pinned["temperature"] = temperature
         for name in dict.fromkeys((self.alias, FALLBACK_ALIAS)):
             # A pinned temperature makes a scoring call repeatable; a model that takes none (400 naming it) is asked
             # again without it.
-            r = await self._post_chat(
-                headers,
-                name,
-                messages,
-                tools,
-                {**limit, "temperature": temperature} if temperature is not None else limit,
-            )
+            body = _chat_body(name, messages, tools=tools, tool_choice="required", **pinned)
+            r = await self._post_chat(headers, body)
             if temperature is not None and r.status_code == 400 and "temperature" in r.text:
-                r = await self._post_chat(headers, name, messages, tools, limit)
+                body = _chat_body(name, messages, tools=tools, tool_choice="required", **limit)
+                r = await self._post_chat(headers, body)
             if r.status_code == 404 and "alias_not_found" in r.text and name != FALLBACK_ALIAS:
                 continue
             if r.status_code >= 400:
@@ -288,20 +294,10 @@ class ModelCalls:
             return _structured_answer(r, name, usage)
         raise ModelCallError(f"models-service has neither {self.alias} nor {FALLBACK_ALIAS}", code="alias_not_found")
 
-    async def _post_chat(
-        self,
-        headers: dict[str, str],
-        name: str,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
-        extra: dict[str, Any],
-    ) -> httpx.Response:
+    async def _post_chat(self, headers: dict[str, str], body: object) -> httpx.Response:
+        """One structured chat request, its body built by _chat_body."""
         try:
-            return await self.http.post(
-                CHAT_ROUTE,
-                headers=headers,
-                json=_chat_body(name, messages, tools=tools, tool_choice="required", **extra),
-            )
+            return await self.http.post(CHAT_ROUTE, headers=headers, json=body)
         except httpx.HTTPError as e:
             raise _unreached(e) from e
 
