@@ -782,6 +782,28 @@ class RunRow(Out):
     cancelled_by: str | None = None
 
 
+class CardWrite(TypedDict):
+    """A document card as the model wrote it, its claims tied to the item's stored pieces."""
+
+    type: str
+    author: str
+    doc_date: str
+    summary: str
+    claims: list[JsonValue]
+
+
+class CardRow(Out):
+    """An item's stored card and the version and text (`content_digest`) it was written for."""
+
+    version: int
+    content_digest: str | None
+    type: str
+    author: str
+    doc_date: str
+    summary: str
+    claims: list[JsonValue]
+
+
 class ItemRow(Out):
     """A document of a source: its file, current version, reading state and what its fetch and index were built
     from. `team_id` stays: the schedule reads which team's file each waiting item belongs to."""
@@ -1583,7 +1605,7 @@ class KnowledgeStore(Store):
             return replaced
 
     async def put_card(
-        self, tenant: str, team: str, item_id: str, *, version: int, digest: str | None, card: Mapping[str, Any]
+        self, tenant: str, team: str, item_id: str, *, version: int, digest: str | None, card: CardWrite
     ) -> None:
         """Keeps the item's card, replacing the one of an earlier version."""
         t = kb_item_cards
@@ -1601,25 +1623,24 @@ class KnowledgeStore(Store):
                 )
             )
 
-    async def card(self, tenant: str, item_id: str) -> Mapping[str, Any] | None:
+    async def card(self, tenant: str, item_id: str) -> CardRow | None:
         """The item's card as stored, for a team that may see the item; None when it has none."""
         t = kb_item_cards
         q = sa.select(
             t.c.version, t.c.content_digest, t.c.type, t.c.author, t.c.doc_date, t.c.summary, t.c.claims
         ).where(t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t))
         async with self.tx() as c:
-            row = (await c.execute(q)).first()
-        return dict(row._mapping) if row is not None else None  # pyright: ignore[reportPrivateUsage]
+            return await one(c, q, CardRow)
 
     async def cached_scores(self, tenant: str, question: str, model: str, pieces: list[str]) -> dict[str, float]:
         """The stored rerank scores for these piece digests under one question digest and model; none when the database
         refuses the read, since the cache only saves model calls and a query ranks by the model's scores without it.
-        The query runs with no request transaction, so a refused statement leaves nothing open to repair."""
+        In a savepoint, so a refused read leaves a caller's request transaction usable."""
         if not pieces:
             return {}
         t = kb_rerank_scores
         try:
-            async with self.tx() as c:
+            async with self.tx() as c, self.attempt(c):
                 found = await c.execute(
                     sa.select(t.c.piece_digest, t.c.score).where(
                         t.c.tenant_id == tenant,
@@ -1637,9 +1658,9 @@ class KnowledgeStore(Store):
         self, tenant: str, question: str, model: str, scores: Mapping[str, float], *, at: datetime | None = None
     ) -> None:
         """Keeps the scores; a digest already scored for this question and model keeps its first score. A write the
-        database refuses keeps nothing, and a later ask scores the pieces again."""
+        database refuses keeps nothing, and a later ask scores the pieces again; in a savepoint, as the read is."""
         try:
-            async with self.tx() as c:
+            async with self.tx() as c, self.attempt(c):
                 for digest, score in scores.items():
                     row = {
                         "tenant_id": tenant, "question_digest": question, "model": model,

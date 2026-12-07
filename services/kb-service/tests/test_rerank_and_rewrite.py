@@ -16,11 +16,13 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_contracts.knowledge_answer import BlockPassage
+from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import QueryStepFailed, names_absent
 from ops_kb.service import order_by_band
-from ops_kb.store.knowledge import kb_rerank_scores
+from ops_kb.store.knowledge import KnowledgeStore, kb_rerank_scores
 from ops_service_kit.settings import Endpoint, Settings
+from ops_store import isolation
 
 from .conftest import kb_client
 from .test_bases_and_sources import data
@@ -200,6 +202,20 @@ async def test_a_score_cache_that_fails_ranks_by_the_model_and_the_query_answers
         found = await query(client, kb_id, "domestic wire")
     assert found["rerank"]["ran"] is True and len(reranked(fake)) == 1, found["rerank"]
     assert [c["documentTitle"] for c in found["chunks"]] == ["Wire cutoff", "Wire fees"], found["chunks"]
+
+
+async def test_a_refused_score_cache_leaves_the_request_transaction_usable(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = sa.Table("kb_rerank_scores_gone", sa.MetaData(), *(sa.Column(c.name, c.type) for c in kb_rerank_scores.c))
+    monkeypatch.setattr("ops_kb.store.knowledge.kb_rerank_scores", gone)
+    store = KnowledgeStore(engine)
+    with isolation.scope(tenant, DEV_TEAM):
+        async with isolation.request_transaction():
+            assert await store.cached_scores(tenant, "q", "m", ["d"]) == {}
+            await store.save_scores(tenant, "q", "m", {"d": 1.0})
+            # A statement after both, in the same transaction, which an aborted PostgreSQL transaction refuses.
+            assert await store.items(tenant) == []
 
 
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(

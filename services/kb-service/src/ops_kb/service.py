@@ -110,6 +110,7 @@ from .store.knowledge import (
     AuditEntry,
     BaseChanges,
     BaseRow,
+    CardWrite,
     ChangeChanges,
     ChangeRow,
     ChangeWrite,
@@ -2411,7 +2412,7 @@ class KnowledgeService:
         if digest is not None:
             async with isolation.request_transaction():
                 held = await self.store.card(who.tenant_id, item_id)
-            if held is not None and held["content_digest"] == digest:
+            if held is not None and held.content_digest == digest:
                 return
         with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling) as run:
             if run.client is None:
@@ -2424,7 +2425,7 @@ class KnowledgeService:
         async with isolation.request_transaction():
             live = [(c.id, c.page, c.text) for c in await self.store.chunks(who.tenant_id, item_id)]
         card.claims = on_stored_pieces(card.claims, live)
-        stored = {
+        stored: CardWrite = {
             "type": card.type,
             "author": card.author,
             "doc_date": card.date,
@@ -2767,7 +2768,9 @@ class KnowledgeService:
             return item_id, answer
 
         # One reading per file, asked together: each is a call to documents-service.
-        for item_id, answer in await asyncio.gather(*(read(n) for n in asked)):
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(read(n)) for n in asked]
+        for item_id, answer in (t.result() for t in tasks):
             for page in json_list(answer.get("pages")) if answer else []:
                 row = json_object(page)
                 out[(item_id, narrow.field(row, "number", int, 0))] = str(row.get("source") or "text")
@@ -3496,8 +3499,8 @@ class KnowledgeService:
             }
         if card is None:
             return {**empty, "reason": "No card has been written for this document yet."}
-        written_for = card["content_digest"]
-        if (written_for != i.content_digest) if written_for is not None else (card["version"] != i.version):
+        written_for = card.content_digest
+        if (written_for != i.content_digest) if written_for is not None else (card.version != i.version):
             # The model failed, the ceiling was spent or the version was held: the stored card describes other text.
             return {**empty, "reason": "No card has been written for this version of the document yet."}
         shown = await self._shown_text(who, i, s)
@@ -3505,11 +3508,11 @@ class KnowledgeService:
             "itemId": item_id,
             "status": "done",
             "reason": None,
-            "type": card["type"],
-            "author": card["author"],
-            "date": card["doc_date"],
-            "summary": card["summary"],
-            "claims": json_list(card["claims"]) if shown is None else shown_claims(json_list(card["claims"]), shown),
+            "type": card.type,
+            "author": card.author,
+            "date": card.doc_date,
+            "summary": card.summary,
+            "claims": card.claims if shown is None else shown_claims(card.claims, shown),
         }
 
     async def _shown_text(self, who: Who, i: ItemRow, s: SourceRow) -> list[tuple[int | None, str]] | None:
