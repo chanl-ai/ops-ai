@@ -42,6 +42,7 @@ CARD = {
             "quote": "after four in the afternoon leave on the next business day",
         },
         {"text": "Recalls take ten days.", "quote": "a recall can be completed in one hour"},
+        {"text": "Wires abroad need a SWIFT code.", "quote": "need the receiving bank's SWIFT code"},
     ],
 }
 
@@ -98,7 +99,9 @@ async def test_a_claim_with_no_passage_is_never_shown(client: httpx.AsyncClient,
     await finished(client, approved["rebuild"]["id"])
     card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
     assert card["status"] == "done" and card["summary"], card
-    assert [c["text"] for c in card["claims"]] == ["Wires after four leave next day."], card["claims"]
+    # One section per page: a claim from the third page is shown at the third page.
+    shown = [(c["text"], c["page"]) for c in card["claims"]]
+    assert shown == [("Wires after four leave next day.", 1), ("Wires abroad need a SWIFT code.", 3)], shown
     assert all(c["pieceId"] for c in card["claims"]), card["claims"]
 
 

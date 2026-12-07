@@ -98,10 +98,12 @@ def item_text(
     cleaning: Cleaning,
     *,
     page: int | None = None,
+    every_page: bool = False,
 ) -> Json:
     """The `ItemText` reply for an item whose file's reading answered `answer` (None: no file, or no answer now). A
     paged file answers one page's sections at a time (`page`, clamped to the file's pages; the first when left out),
-    with headings carried from the pages before it; a file without pages answers all of its sections."""
+    with headings carried from the pages before it; a file without pages answers all of its sections. `every_page`
+    answers a paged file's sections on every page at once, for a reader of the whole document (a card's claims)."""
     head: Json = {
         "itemId": item_id, "fileId": file_id, "mimeType": mime, "readerVersion": None, "page": None,
         "renditionId": None,
@@ -184,7 +186,7 @@ def item_text(
         for p in pages
     ]
     shown: int | None = None
-    if paged and pages:
+    if paged and pages and not every_page:
         shown = min(max(page or 1, 1), len(pages))
         kept: JsonList = []
         for sec in (json_object(x) for x in sections):

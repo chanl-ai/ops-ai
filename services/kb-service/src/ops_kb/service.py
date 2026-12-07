@@ -3535,14 +3535,12 @@ class KnowledgeService:
             return None
         if answer.get("status") != "done":
             return None
-        count = len(json_list(answer.get("pages")))
         shown: list[tuple[int | None, str]] = []
-        for number in range(1, max(count, 1) + 1):
-            view = item_text(i.id, i.file_id, i.mime or None, answer, settings.cleaning, page=number)
-            for section in json_list(view.get("sections")):
-                for block in json_list(json_object(section).get("blocks")):
-                    b = json_object(block)
-                    shown.append((narrow.field(b, "page", int, 0) or None, str(b.get("text") or "")))
+        view = item_text(i.id, i.file_id, i.mime or None, answer, settings.cleaning, every_page=True)
+        for section in json_list(view.get("sections")):
+            for block in json_list(json_object(section).get("blocks")):
+                b = json_object(block)
+                shown.append((narrow.field(b, "page", int, 0) or None, str(b.get("text") or "")))
         return shown
 
     async def item_chunks(self, who: Who, item_id: str, params: ListParams) -> ListPage:
