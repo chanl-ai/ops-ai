@@ -748,6 +748,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
+| `usecases/models-service/a-rate-limited-model-call-is.md` | uc-992: A rate-limited model call is retried and answered once |
 | `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |
 | `usecases/kb-service/open-one-document-in-the-sheet.md` | uc-993: Open one document in the sheet and on its page and read it the same |
 | `usecases/kb-service/a-document-says-what-it-is.md` | uc-994: A document says what it is and what it claims |

@@ -213,6 +213,12 @@ Not yet run on GitHub: the call from `ci.yml` with the environment's secrets, a 
 token, `fly ssh console` and `fly releases` with a deploy token, the pin check and the rollback are proven on the first
 runs after merge.
 
+### Batch tests on staging
+
+After a push to develop deploys staging, the `staging-batch` job of `ci.yml` decides with `scripts/staging_batch.py` whether a batch is due: 10 commits (`BATCH_COMMITS`) or 2 hours (`BATCH_HOURS`) with at least one commit since the last commit that carries a `batch` status, and none while a `batch` status is pending and under 90 minutes old.
+When due, it runs `make usecase-test ENV=staging` (every use case marked safe) against staging and writes the `batch` status on the deployed commit: success, or failure naming the count of failed cases; the click walk and smoke check stay in the deploy.
+It is advisory: `ci-ok` does not need it and has finished before it starts, so a red batch never blocks a merge. A deploy skipped by a freeze still ends green, so a batch can then run against the release staging already had. Not yet run on GitHub.
+
 ### Production on GitHub: not built yet
 
 No workflow deploys production. A tag `vX.Y.Z` is made by `release-finish.yml` on the merge of a release or hotfix pull request into `main`; nothing deploys

@@ -1,0 +1,1 @@
+{"date": "2026-12-05", "title": "GPT-5 and o3 models no longer fail on a temperature", "description": "These models offer no temperature, and a call carrying one runs without it. An agent saved with a temperature range they cannot take is refused.", "tag": "fix"}

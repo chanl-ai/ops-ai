@@ -11,7 +11,7 @@ Policies stay on their current page until `GET` and `PUT /v1/policies` exist.
 | Needs | How |
 |---|---|
 | PostgreSQL :5477 | `make db-up` |
-| platform-service's dev seed | Sam Adeyemi (Security admin); password `northfield-demo` |
+| platform-service's dev seed | Sam Adeyemi (Security admin), James Richardson (builder), Ravi Menon (viewer) and Lena Brandt (chat user); password `northfield-demo` |
 
 ## Steps and expected results
 
@@ -21,7 +21,11 @@ Policies stay on their current page until `GET` and `PUT /v1/policies` exist.
 | 2 | He presses F, types "storage" and picks the result | Find has focus; Storage opens |
 | 3 | He opens Secrets | the header names it and holds Add secret, once |
 | 4 | He opens each moved page by its old route | it lands on the new route |
-| 5 | On an install without the `sample_settings` flag he looks for Usage, Notifications, Webhooks, Gate policies and My security | no link or Find result offers them, and each route answers not found |
+| 5 | James, a builder, opens Workspace › General | the name is locked, and the lock names the permission it needs in every team, not a role |
+| 6 | Ravi, a viewer, opens Approvals, Policies and Publish reviews; Lena, a chat user, opens them too | each lock gives the reason `GET /v1/me/why` gives for its cell; Lena is told the page is not hers, and no request is refused |
+| 7 | Ravi and Lena open Security › Egress | Ravi's lock gives the check's reason for secrets_egress.manage; Lena is told the page is not hers, and no request is refused |
+| 8 | Ravi and Lena open Agent instructions | Ravi's lock gives the check's reason for settings.manage; Lena is told the page is not hers, and no request is refused |
+| 9 | On an install without the `sample_settings` flag he looks for Usage, Notifications, Webhooks, Gate policies and My security | no link or Find result offers them, and each route answers not found |
 
 ## Moved so far
 

@@ -1,0 +1,1 @@
+{"date": "2026-12-04", "title": "Model calls retried when the provider is briefly busy", "description": "Model calls are retried when a provider is briefly busy, and listed once; streamed replies use LiteLLM's chunk shape, which OpenAI clients read unchanged.", "tag": "new"}
