@@ -83,7 +83,7 @@ Because every item has a snapshot, a re-index never fetches from the web or the 
 | `kb_bases` | A knowledge base, its owner, team and retrieval settings | Yes |
 | `kb_sources` | A source, its kind, `settings` (every stage's settings) and health | Yes |
 | `kb_base_sources` | Which bases read which sources | Yes |
-| `kb_items`, `kb_item_versions` | Items and their versions; `indexed_with` is the digest of the settings an item was built under | Yes |
+| `kb_items`, `kb_item_versions` | Items and their versions; `indexed_with` is the digest of the settings an item was built under, and `page_readers` how each page of a read file was read, which a citation shows without asking documents-service (null for items indexed before 2026-12-07, which ask it until their next index) | Yes |
 | `kb_chunks` | Pieces, the unit a search returns and an answer cites | Yes |
 | `kb_units` | Index units of a piece: its own text with context header, its children, its likely questions, its approved FAQ pairs; full-text vector | Yes |
 | `kb_unit_vectors` | Each unit's embedding, with the model and width it was made with (PostgreSQL with pgvector) | Yes |

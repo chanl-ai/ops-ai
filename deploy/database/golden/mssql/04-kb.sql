@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261207_0900_card_step
+-- kb-service, stamped at 20261207_1200_item_page_readers
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -175,6 +175,7 @@ CREATE TABLE kb_items (
 	parent_id VARCHAR(64) NULL, 
 	url VARCHAR(max) NULL, 
 	read_with VARCHAR(120) NULL, 
+	page_readers NVARCHAR(max) NULL, 
 	indexed_with VARCHAR(32) NULL, 
 	rendition_id VARCHAR(64) NULL, 
 	content_digest VARCHAR(80) NULL, 
@@ -374,5 +375,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261207_0900_card_step');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261207_1200_item_page_readers');
 GO

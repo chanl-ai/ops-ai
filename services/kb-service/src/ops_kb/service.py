@@ -69,7 +69,7 @@ from .query_steps import (
     names_absent,
     steps_for,
 )
-from .readings import READING_PENDING, ReadingAnswer, Readings, parsed_of, read_with
+from .readings import READING_PENDING, ReadingAnswer, Readings, page_readers, parsed_of, read_with
 from .repeats import lines_of, repeated, without
 from .retrieval import Found, Lane, Passage, Retriever, Scope, Search
 from .schemas import (
@@ -2024,6 +2024,7 @@ class KnowledgeService:
         name: str,
         doc: ParsedDocument,
         read_with: str,
+        readers: dict[str, str] | None = None,
         title_given: str | None = None,
         lines: list[str] | None = None,
     ) -> Settled:
@@ -2047,6 +2048,7 @@ class KnowledgeService:
             "warning": None if error else warning,
             "chunk_count": len(chunks),
             "read_with": read_with,
+            "page_readers": readers,
             "lines": lines,
             "indexed_with": self.key_of(s),
             "content_digest": None if error else document_digest(doc, split_settings(settings)),
@@ -2138,13 +2140,15 @@ class KnowledgeService:
             doc = without(doc, set(repeats_of(s)))
         if rebuild and existing is not None:
             settled = await self._reindex(
-                who, s, existing, name=name, doc=doc, read_with=read_with(answer), title_given=origin.title, lines=lines
-            )
+                who, s, existing, name=name, doc=doc, read_with=read_with(answer), readers=page_readers(answer),
+                title_given=origin.title, lines=lines,
+            )  # fmt: skip
         else:
             fetched: ItemFetched = {**origin.extra, "lines": lines}
             settled = await self._index(
                 who, s, existing, file_id=found.file_id, name=name, mime=found.mime, doc=doc, size=found.size,
-                digest=found.digest, read_with=read_with(answer), path=origin.path, extra=fetched,
+                digest=found.digest, read_with=read_with(answer), readers=page_readers(answer), path=origin.path,
+                extra=fetched,
                 title_given=origin.title, allowed=origin.allowed,
             )  # fmt: skip
         await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
@@ -2276,6 +2280,7 @@ class KnowledgeService:
         doc: ParsedDocument,
         size: int,
         read_with: str | None = None,
+        readers: dict[str, str] | None = None,
         path: str | None = None,
         extra: ItemFetched | None = None,
         title_given: str | None = None,
@@ -2295,7 +2300,7 @@ class KnowledgeService:
         ):
             # The same text after cleaning (a page with no change signal, served with a new timestamp or token): no new
             # version. It keeps the snapshot just read and its markers, so the next run compares against them.
-            kept: ItemChanges = {"file_id": file_id, "digest": digest, "size": size}
+            kept: ItemChanges = {"file_id": file_id, "digest": digest, "size": size, "page_readers": readers}
             fetched = extra or {}
             if "marker" in fetched:
                 kept["marker"] = fetched["marker"]
@@ -2338,6 +2343,7 @@ class KnowledgeService:
             "created_at": existing.created_at if existing else now,
             "processed_at": now,
             "read_with": read_with,
+            "page_readers": readers,
             "indexed_with": None if error else self.key_of(s),
             "content_digest": None if error else document_digest(doc, split_settings(settings)),
             "duplicate_of": None,
@@ -2725,12 +2731,21 @@ class KnowledgeService:
     async def _read_by(
         self, who: Who, passages: list[Passage], items: dict[str, ItemRow], sources: dict[str, SourceRow]
     ) -> dict[tuple[str, int], str]:
-        """How each returned page was read (text, ocr or model), by (item, page), from documents-service's reading of
-        each file once; a file with no reading at hand has no entry, and its citations say nothing about it."""
-        readings = self.readings
-        if readings is None:
-            return {}
+        """How each returned page was read (text, ocr or model), by (item, page): from what the item kept when it was
+        indexed, or for an item indexed before it kept that, from documents-service's reading of its file once. A file
+        with no reading at hand has no entry, and its citations say nothing about it."""
         out: dict[tuple[str, int], str] = {}
+        asked: list[str] = []
+        for item_id in dict.fromkeys(p.item_id for p in passages):
+            kept = items[item_id].page_readers if item_id in items else None
+            if kept is None:
+                asked.append(item_id)
+                continue
+            for number, reader in kept.items():
+                out[(item_id, int(number))] = reader
+        readings = self.readings
+        if readings is None or not asked:
+            return out
 
         async def read(item_id: str) -> tuple[str, dict[str, JsonValue] | None]:
             i = items.get(item_id)
@@ -2750,7 +2765,7 @@ class KnowledgeService:
             return item_id, answer
 
         # One reading per file, asked together: each is a call to documents-service.
-        for item_id, answer in await asyncio.gather(*(read(n) for n in dict.fromkeys(p.item_id for p in passages))):
+        for item_id, answer in await asyncio.gather(*(read(n) for n in asked)):
             for page in json_list(answer.get("pages")) if answer else []:
                 row = json_object(page)
                 out[(item_id, narrow.field(row, "number", int, 0))] = str(row.get("source") or "text")

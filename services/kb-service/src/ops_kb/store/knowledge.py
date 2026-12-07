@@ -244,6 +244,8 @@ kb_items = sa.Table(
     # How a file source's item was read: the reader version and its OCR settings (reading-1:auto:eng), so a change
     # to either asks for a new reading while a chunk-settings change splits the stored one again.
     sa.Column("read_with", sa.String(120)),
+    # How each page of a read file was read, by page number: {"1": "text", "2": "model"}. A citation shows it.
+    sa.Column("page_readers", sa.JSON),
     # The digest of the cleaning, splitting and metadata settings its pieces were built under (index_key).
     sa.Column("indexed_with", sa.String(32)),
     # The PDF documents-service drew a Word file or deck into; the item holds a Files reference on it as its source,
@@ -805,6 +807,7 @@ class ItemRow(Out):
     parent_id: str | None
     url: str | None
     read_with: str | None
+    page_readers: dict[str, str] | None = None
     indexed_with: str | None
     rendition_id: str | None = None
     content_digest: str | None
@@ -1031,6 +1034,7 @@ class ItemWrite(ItemFetched):
     page_count: NotRequired[int | None]
     processed_at: NotRequired[datetime | None]
     read_with: NotRequired[str | None]
+    page_readers: NotRequired[dict[str, str] | None]
     indexed_with: NotRequired[str | None]
     content_digest: NotRequired[str | None]
     duplicate_of: NotRequired[str | None]
@@ -1056,6 +1060,7 @@ class ItemChanges(ItemFetched, total=False):
     verified_at: datetime | None
     processed_at: datetime | None
     read_with: str | None
+    page_readers: dict[str, str] | None
     indexed_with: str | None
     rendition_id: str | None
     content_digest: str | None
