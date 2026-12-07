@@ -6,15 +6,17 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/shared/query-states';
 import { Skeleton } from '@/components/ui/skeleton';
+import { cardState } from './document-card-state';
 import { useItemCard } from '@/hooks/knowledge-queries';
 
 /** What the document is, written by a model from the document itself: type, author, date, a summary, and the claims it
  *  makes, each opening the page that states it. Says why when there is no card (steps not approved, nothing written yet). */
 export function DocumentCard({ itemId, onOpen }: { itemId: string; onOpen: (claim: { page: number | null; quote: string }) => void }) {
   const card = useItemCard(itemId);
-  if (card.isPending) return <Skeleton className="h-24 w-full" data-testid="document-card-loading" />;
-  if (card.isError) return <QueryError what="the document card" onRetry={() => card.refetch()} retrying={card.isFetching} error={card.error} testId="document-card-error" />;
-  if (!card.data) return null;
+  const state = cardState(card);
+  if (state === 'loading') return <Skeleton className="h-24 w-full" data-testid="document-card-loading" />;
+  if (state === 'error') return <QueryError what="the document card" onRetry={() => card.refetch()} retrying={card.isFetching} error={card.error} testId="document-card-error" />;
+  if (state === 'empty' || !card.data) return null;
   const c = card.data;
   if (c.status === 'none') {
     return (

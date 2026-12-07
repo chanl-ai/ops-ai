@@ -120,6 +120,19 @@ def write_card(client: AiClient, title: str, pieces: list[PieceWrite], *, alias:
     )
 
 
+def on_stored_pieces(claims: list[Claim], stored: list[tuple[str, int | None, str]]) -> list[Claim]:
+    """The claims tied to the item's stored pieces (id, page, text). A piece an earlier version already held keeps its
+    row and its id, so the id minted for the new split may name nothing; a claim whose quote no stored piece holds is
+    dropped."""
+    held = [(pid, page, _squash(text)) for pid, page, text in stored]
+    out: list[Claim] = []
+    for claim in claims:
+        home = next(((pid, page) for pid, page, text in held if _squash(claim.quote) in text), None)
+        if home is not None:
+            out.append(Claim(text=claim.text, piece_id=home[0], page=home[1], quote=claim.quote))
+    return out
+
+
 def shown_claims(claims: JsonList, shown: list[tuple[int | None, str]]) -> JsonList:
     """The claims whose quoted words are in text the document view shows, each at the page that shows them. A card is
     written from the pieces, which can run across a page break or hold text the view drops (headers, repeats), so a

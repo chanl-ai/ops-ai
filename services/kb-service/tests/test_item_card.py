@@ -137,6 +137,24 @@ async def test_a_card_of_an_earlier_version_is_not_served_as_the_current_one(cli
     assert card["status"] == "none" and card["claims"] == [] and "this version" in card["reason"], card
 
 
+async def test_a_claims_piece_is_still_live_after_a_new_version_keeps_that_piece(
+    client: httpx.AsyncClient, ai: Ai, engine: AsyncEngine, tenant: str
+) -> None:
+    src = await file_source(client)
+    await questions_on(client, src)
+    approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+    await finished(client, approved["rebuild"]["id"])
+    item = await only_item(client, src)
+    # A second version that leaves the wire cut-off piece as it was and adds one: the kept piece keeps its row.
+    await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", [*SECTIONS, ("Fees", "A wire costs 25.")]))
+    await finished(client, data(await client.post(f"/v1/sources/{src['id']}/sync"))["id"])
+    card = data(await client.get(f"/v1/items/{item}/card"))
+    with acting_as(DEV_TEAM):
+        live = {c.id for c in await KnowledgeStore(engine).chunks(tenant, item)}
+    assert card["status"] == "done" and card["claims"], card
+    assert all(c["pieceId"] in live for c in card["claims"]), (card["claims"], live)
+
+
 async def test_another_teams_card_is_not_read(
     client: httpx.AsyncClient, ai: Ai, engine: AsyncEngine, tenant: str
 ) -> None:

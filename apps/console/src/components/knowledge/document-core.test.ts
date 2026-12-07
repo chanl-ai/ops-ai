@@ -50,3 +50,9 @@ test('a claim opens the paragraph holding its words, and waits for its page rath
   assert.deepEqual(documentCore.claimTarget(page2, 'replay after an outage is tested every quarter', false), { state: 'found', id: 'p2.m0' });
   assert.deepEqual(documentCore.claimTarget(page2, 'words the page does not hold', false), { state: 'none' });
 });
+
+test('a superseded version says which version replaced it and that only dated questions find it', () => {
+  const core = documentCore({ ...base, versionStatus: 'superseded', supersededBy: 'v3' });
+  assert.deepEqual(core.notices.map((n) => [n.kind, n.title, n.retry]), [['superseded', 'Superseded by v3', false]]);
+  assert.match(core.notices[0].body, /as of a date/);
+});

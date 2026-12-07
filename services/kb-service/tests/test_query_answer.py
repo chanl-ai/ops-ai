@@ -194,6 +194,13 @@ async def test_an_answer_the_model_says_is_about_another_subject_is_declined_tho
     assert got["answer"] == NO_ANSWER and got["noAnswer"] is True and got["citations"] == [], got
 
 
+async def test_a_not_found_verdict_declines_even_when_the_base_lets_uncited_answers_through(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(found=False), answer={"withholdUncited": False})
+    assert got["noAnswer"] is True and got["citations"] == [], got
+
+
 async def test_a_refusal_that_lists_passages_in_cited_is_declined_not_marked_with_them(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:

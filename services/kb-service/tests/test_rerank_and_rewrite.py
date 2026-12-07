@@ -41,6 +41,7 @@ class FakeQuery:
 
     def __init__(self, scores: dict[str, float] | None = None, rewritten: str = "", fail: bool = False) -> None:
         self.by_word, self.rewritten, self.fail = scores or {}, rewritten, fail
+        self.left_out: set[str] = set()
         self.asked: list[tuple[str, Any]] = []
         self.pieces: list[str] = []
 
@@ -50,12 +51,15 @@ class FakeQuery:
             raise QueryStepFailed("model_unavailable: provider_down")
         return self.rewritten
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> list[float]:
+    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
         self.asked.append(("rerank", (question, len(pieces), alias)))
         self.pieces = pieces
         if self.fail:
             raise QueryStepFailed("model_unavailable: provider_down")
-        return [next((v for w, v in self.by_word.items() if w in p), 0.0) for p in pieces]
+        return [
+            None if any(w in p for w in self.left_out) else next((v for w, v in self.by_word.items() if w in p), 0.0)
+            for p in pieces
+        ]
 
     async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
         self.asked.append(("answer", (question, len(passages), alias)))
@@ -166,6 +170,19 @@ async def test_a_score_made_under_another_scoring_prompt_is_asked_again(
     assert len(reranked(fake)) == 2, fake.asked
 
 
+async def test_a_piece_the_reranker_leaves_out_keeps_no_score_and_is_asked_again(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    fake = FakeQuery({"25 dollars": 9.0, "5 pm": 8.0})
+    fake.left_out = {"5 pm"}
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        await query(client, kb_id, "domestic wire")
+        fake.left_out = set()
+        await query(client, kb_id, "domestic wire")
+    assert [n for _, n, _ in reranked(fake)] == [2, 1], fake.asked
+
+
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
@@ -215,7 +232,7 @@ class SlowQuery(FakeQuery):
         await asyncio.sleep(60)
         return question
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> list[float]:
+    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
         await asyncio.sleep(60)
         return []
 
@@ -271,6 +288,8 @@ def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None
         ("Who runs the Zürich office team?", "Zurich office The Zurich office is run by Renee"),
         ("Who runs the Paris office team?", "Bureau de Paris Les équipes de Paris sont dirigées par Léa"),
         ("How does the e-commerce checkout portal load?", "Ecommerce checkout The Ecommerce checkout page loads fast"),
+        ("Who leads the human resources team?", "Escalations HR leads the escalation process"),
+        ("Who owns the customer relationship platform?", "Tools The CRM is owned by sales operations"),
         ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
     ]
     assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]

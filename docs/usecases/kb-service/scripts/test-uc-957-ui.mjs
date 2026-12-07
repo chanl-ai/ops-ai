@@ -62,6 +62,24 @@ await withUiStack(
       const { item: scanned } = await post(`/v1/sources/${src.id}/items`, { name: 'site-scan.pdf', content: scan, mime: 'application/pdf' });
       const { item: plain } = await post(`/v1/sources/${src.id}/items`, { name: 'change-log.md', content: Buffer.from('# Change log\n\nThe queue moved to three regions.\n\nReplay is tested every quarter.\n').toString('base64'), mime: 'text/markdown' });
 
+      // The owner approves the source's AI steps once every file is read, so the rebuild that writes the cards runs.
+      for (const doc of [item, scanned, plain]) {
+        for (let n = 0; n < 90; n++) {
+          const status = (await (await fetch(`${kb}/v1/items/${doc.id}`, { headers: H })).json()).data?.status;
+          if (status === 'indexed' || status === 'failed') break;
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+      // The owner approves the source's AI steps, so the deck's card is written before the people open it.
+      await fetch(`${kb}/v1/sources/${src.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ ingest: { strategies: ['structure', 'faq'], model: 'extract' } }) });
+      await fetch(`${kb}/v1/sources/${src.id}/ai-approval`, { method: 'POST', headers: H, body: JSON.stringify({ decision: 'approve' }) });
+      let written = 'none';
+      for (let n = 0; n < 90 && written !== 'done'; n++) {
+        written = (await (await fetch(`${kb}/v1/items/${item.id}/card`, { headers: H })).json()).data?.status;
+        if (written !== 'done') await new Promise((r) => setTimeout(r, 2000));
+      }
+      check('12 the deck has a written card before it is opened', written === 'done', { written });
+
       for (const [role, email] of Object.entries(PEOPLE)) {
         const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const page = await context.newPage();
@@ -176,8 +194,9 @@ await withUiStack(
         check(`17 as ${role}, Back returns to the Test sheet with the question kept`, (await page.getByTestId('kb-test-sheet').count()) === 1 && (await page.getByTestId('pg-turn').count()) >= 1, { sheet: await page.getByTestId('kb-test-sheet').count(), turns: await page.getByTestId('pg-turn').count() });
         // 12 the document card says what it is, or why the document has none,
         await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const cardShown = await page.getByTestId('document-card').or(page.getByTestId('document-card-none')).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
-        check(`12 as ${role}, the document page shows its card or says why it has none`, cardShown, {});
+        const cardShown = await page.getByTestId('document-card').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const none = await page.getByTestId('document-card-none').count();
+        check(`12 as ${role}, the document page shows its written card and not the no-card line`, cardShown && none === 0, { cardShown, none });
         await context.close();
       }
       check('no page errors', errors.length === 0, errors);
@@ -185,7 +204,7 @@ await withUiStack(
       await browser.close();
     }
   },
-  { platform: true, demo: true, fakeModelRules: 'services/kb-service/tests/fixtures/picture-reading-fake-openai' },
+  { platform: true, demo: true, kbModels: true, fakeModelRules: 'services/kb-service/tests/fixtures/picture-reading-fake-openai' },
 );
 
 finish();

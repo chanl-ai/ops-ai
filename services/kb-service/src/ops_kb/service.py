@@ -52,7 +52,7 @@ from ops_store.schedule import last_slot, next_run
 
 from .agents import AgentDirectory, Usage
 from .ai import AiClients, ai_run, spent_on
-from .cards import shown_claims, write_card
+from .cards import on_stored_pieces, shown_claims, write_card
 from .embedding import Embedder, EmbedFailed, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
@@ -60,6 +60,7 @@ from .query_steps import (
     RERANK_POOL,
     RERANK_SYSTEM,
     REWRITE_MODES,
+    NotFoundAnswer,
     QueryModel,
     QueryStepFailed,
     RerankTrace,
@@ -2397,6 +2398,9 @@ class KnowledgeService:
             card = await asyncio.to_thread(write_card, run.client, title, chunks, alias=settings.model)
         if card is None:
             return
+        async with isolation.request_transaction():
+            live = [(c.id, c.page, c.text) for c in await self.store.chunks(who.tenant_id, item_id)]
+        card.claims = on_stored_pieces(card.claims, live)
         stored = {
             "type": card.type,
             "author": card.author,
@@ -2574,10 +2578,11 @@ class KnowledgeService:
         if missing:
             first = dict(zip(digests, texts, strict=True))
             asked = await self.query_model.scores(question, [first[d] for d in missing], alias=alias, tenant=tenant)
-            fresh = dict(zip(missing, asked, strict=True))
+            fresh = {d: v for d, v in zip(missing, asked, strict=True) if v is not None}
+            # A piece the reply left out is stored with no score, so a later ask scores it; this ask ranks it last.
             await self.store.save_scores(tenant, q, scorer, fresh)
             have = {**have, **fresh}
-        return [have[d] for d in digests]
+        return [have.get(d, 0.0) for d in digests]
 
     async def _reranked(self, tenant: str, found: Found, question: str, alias: str, limit: int) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
@@ -2641,7 +2646,7 @@ class KnowledgeService:
                 # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
                 held = (
                     (rule["noAnswerMessage"] or NO_ANSWER)
-                    if absent
+                    if absent or isinstance(written, NotFoundAnswer)
                     else withheld(
                         written,
                         shape=rule["shape"],

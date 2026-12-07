@@ -138,11 +138,16 @@ class QueryStepFailed(Exception):
         self.reason = reason
 
 
+class NotFoundAnswer(str):
+    """An answer the model gave with `found` false: the passages are about another subject. It is declined whatever the
+    base's withhold setting is."""
+
+
 class QueryModel(Protocol):
     async def rewrite(self, question: str, instruction: str, *, alias: str, tenant: str) -> str: ...
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> list[float]:
-        """One score from 0 to 10 per piece, in the pieces' order."""
+    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
+        """One score from 0 to 10 per piece, in the pieces' order; None for a piece the reply left out."""
         ...
 
     async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
@@ -176,7 +181,7 @@ class ModelsQuery:
             raise QueryStepFailed("unreadable_answer")
         return rewritten
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> list[float]:
+    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
         numbered = "\n\n".join(f"[{n}] {p[:RERANK_CHARS]}" for n, p in enumerate(pieces, start=1))
         user = f"Question: {question}\n\nPassages:\n{numbered}"
         answer = await self._ask(RERANK_SYSTEM, user, RERANK_SCHEMA, alias=alias, tenant=tenant)
@@ -193,8 +198,7 @@ class ModelsQuery:
             by_n[row.n] = max(0.0, min(10.0, row.score))
         if not by_n:
             raise QueryStepFailed("unreadable_answer")
-        # A piece the model left out scores 0, so it falls below every piece it scored.
-        return [by_n.get(n, 0.0) for n in range(1, len(pieces) + 1)]
+        return [by_n.get(n) for n in range(1, len(pieces) + 1)]
 
     async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
         # The passages numbered as an agent's turn numbers them (ops_contracts), so [n] is citation n.
@@ -212,7 +216,7 @@ class ModelsQuery:
         if not found:
             # The model says the passages are about another subject: without markers the base's withhold rule declines.
             # With found false the model may write nothing: that is the same refusal, not an unreadable answer.
-            return re.sub(r"\s*\[\d+\]", "", text) or "I could not find that in the knowledge base."
+            return NotFoundAnswer(re.sub(r"\s*\[\d+\]", "", text) or "I could not find that in the knowledge base.")
         listed = [n for n in dict.fromkeys(parsed_cited) if 1 <= n <= len(passages)]
         if listed and not cited_numbers(text) and not _REFUSAL.search(text):
             text = f"{text} " + "".join(f"[{n}]" for n in listed)
@@ -260,11 +264,18 @@ def named_subjects(question: str) -> list[list[str]]:
 def names_absent(question: str, cited: Sequence[str]) -> list[str]:
     """The subjects the question names that none of the cited passages (title, section and text) mention: an answer
     drawn from passages about another subject must be declined, however confident it reads. A subject is absent only
-    when none of its words appears: an extra modifier ("new billing portal") or a longer name ("customer support
-    team") still shares a word with the passage that holds the short form. Words match on their first five letters, so a
-    plural or an ending does not hide a mention."""
-    held = {w[:5] for text in cited for w in _words(text)}
-    return [" ".join(n) for n in named_subjects(question) if not any(w[:5] in held for w in n)]
+    when none of its words appears and no passage writes it by its initials: an extra modifier ("new billing
+    portal") or a longer name ("customer support team") still shares a word with the passage that holds the short
+    form. Words match on their first five letters, so a plural or an ending does not hide a mention."""
+    words = {w for text in cited for w in _words(text)}
+    held = {w[:5] for w in words}
+
+    def abbreviated(name: list[str]) -> bool:
+        """The passage writes the name by its initials ("human resources" as HR, "customer relationship" as CRM)."""
+        initials = "".join(w[0] for w in name)
+        return any(w == initials or (len(w) == len(initials) + 1 and w.startswith(initials)) for w in words)
+
+    return [" ".join(n) for n in named_subjects(question) if not any(w[:5] in held for w in n) and not abbreviated(n)]
 
 
 @dataclass(frozen=True)
