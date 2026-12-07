@@ -55,7 +55,12 @@ PRESETS: dict[str, list[IngestStrategy]] = {
     "email_templates": ["structure", "context_headers"],
 }
 
-_STEP_NAMES = {"topic": "Topic grouping", "faq": "Likely questions", "faq_pairs": "FAQ drafts"}
+_STEP_NAMES = {
+    "topic": "Topic grouping",
+    "faq": "Likely questions",
+    "faq_pairs": "FAQ drafts",
+    "card": "Document cards",
+}
 
 
 class InvalidIngestError(ValueError):
@@ -93,7 +98,7 @@ def validate_settings(settings: IngestSettings) -> None:
 
 def preset_for(strategies: list[IngestStrategy]) -> str:
     """The preset id the API stores: a named preset when the strategies match one, else `custom`."""
-    wanted = set(strategies)
+    wanted = set(strategies) - {"card"}
     return next((pid for pid, steps in PRESETS.items() if set(steps) == wanted), "custom")
 
 

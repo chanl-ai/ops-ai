@@ -102,7 +102,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   const kind = cfg ? kinds.data?.find((k) => k.plugin === cfg.plugin && k.source === cfg.source) : undefined;
   const ruleInputs = Object.fromEntries(Object.entries(kind?.inputs ?? {}).filter(([n]) => RULE_INPUTS.includes(n)));
   const web = source.kind === 'web';
-  const savedAi = saved.ingest.strategies.some((x) => x === 'faq' || x === 'faq_pairs');
+  const savedAi = saved.ingest.strategies.some((x) => x === 'faq' || x === 'faq_pairs' || x === 'card');
   const estimate = useAiEstimate(source.id, savedAi);
   const approval = source.ingest.approval;
 
@@ -296,6 +296,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
             )}
           </SwitchRow>
           <SwitchRow id="set-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve, and cites its passage." checked={has('faq_pairs')} onChange={(v) => toggle('faq_pairs', v)} />
+          <SwitchRow id="set-card" label="Document cards" hint="A model writes one card per document: what it is, its author and date, a summary and the claims it makes, each tied to its passage. Turning it on or off changes no piece." checked={has('card')} onChange={(v) => toggle('card', v)} />
 
           {savedAi && (
             <div className="rounded-md border bg-background p-3" data-testid="ai-estimate">

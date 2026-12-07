@@ -30,7 +30,7 @@ from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
 from ops_ingest.metadata import Sensitivity, resolve_metadata
-from ops_ingest.models import AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
+from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import ai_step_allowed, document_digest
 from ops_ingest.strategies.faq import piece_digest
@@ -2383,11 +2383,11 @@ class KnowledgeService:
         keep_current: bool = False,
     ) -> None:
         """The version's document card, written by the model on the run's client and ceiling under the source's
-        approved AI steps; nothing is asked for a source whose steps are not approved. A card that cannot be written
-        leaves the document indexed without one. `keep_current` is a rebuild of unchanged content: a card already
-        written for this version stays, so a rebuild does not pay for it again."""
+        approved card step; nothing is asked for a source whose card step is off or not approved. A card that cannot be
+        written leaves the document indexed without one. `keep_current` is a rebuild of unchanged content: a card
+        already written for this version stays, so a rebuild does not pay for it again."""
         settings = split_settings(self.settings_of(s))
-        if not ai_steps_on(settings) or not chunks:
+        if not card_on(settings) or not chunks:
             return
         if keep_current:
             async with isolation.request_transaction():
@@ -2872,8 +2872,11 @@ class KnowledgeService:
         for item in sample if steps else []:
             doc = await self._stored_document(who, s, item)
             if doc is not None:
-                await asyncio.to_thread(split, doc, settings, model=counter, preview=True)
+                result = await asyncio.to_thread(split, doc, settings, model=counter, preview=True)
                 read += 1
+                if "card" in steps:  # one card call per document, on its pieces up to the card's character limit
+                    counter.calls += 1
+                    counter.input_tokens += min(sum(len(c.text) for c in result.chunks), self.card_limits.chars) // 4
         scale = len(indexed) / read if read else 0.0
         return {
             "steps": steps,
@@ -3455,10 +3458,13 @@ class KnowledgeService:
         }
         if i.status == "failed":
             return {**empty, "reason": "This document could not be read, so it has no card."}
-        if not ai_steps_on(split_settings(self.settings_of(s))):
+        settings = split_settings(self.settings_of(s))
+        if "card" not in settings.strategies:
+            return {**empty, "reason": "Document cards are off for this source, so no card is written."}
+        if not card_on(settings):
             return {
                 **empty,
-                "reason": "The knowledge owner has not approved this source's AI steps, so no card is written.",
+                "reason": "The knowledge owner has not approved this source's document cards, so no card is written.",
             }
         if card is None:
             return {**empty, "reason": "No card has been written for this document yet."}
@@ -4008,8 +4014,15 @@ def detail_of(change: ChangeRow) -> dict[str, JsonValue]:
 
 
 def ai_steps_on(settings: IngestSettings) -> bool:
-    """Whether the split will ask a model: an AI step chosen and approved."""
-    return any(step in AI_STEPS and ai_step_allowed(settings, step, preview=False) for step in settings.strategies)
+    """Whether the split will ask a model: a split AI step chosen and approved."""
+    return any(
+        step in SPLIT_AI_STEPS and ai_step_allowed(settings, step, preview=False) for step in settings.strategies
+    )
+
+
+def card_on(settings: IngestSettings) -> bool:
+    """Whether a document card is written: the card step chosen and approved."""
+    return "card" in settings.strategies and ai_step_allowed(settings, "card", preview=False)
 
 
 def _stored_tuple(value: JsonValue) -> tuple[str, ...]:

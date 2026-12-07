@@ -83,9 +83,16 @@ async def only_item(client: httpx.AsyncClient, src: dict[str, Any]) -> str:
     return data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
 
 
+async def cards_on(client: httpx.AsyncClient, src: dict[str, Any]) -> None:
+    """Likely questions and the document card chosen, both waiting for the owner's approval."""
+    await questions_on(client, src)
+    strategies = ["structure", "faq", "card"]
+    data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": strategies}}))
+
+
 async def test_a_claim_with_no_passage_is_never_shown(client: httpx.AsyncClient, ai: Ai) -> None:
     src = await file_source(client)
-    await questions_on(client, src)
+    await cards_on(client, src)
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
@@ -106,15 +113,27 @@ async def test_a_failed_document_has_no_card_and_says_why(client: httpx.AsyncCli
 
 async def test_an_unapproved_source_makes_no_card_and_no_model_call(client: httpx.AsyncClient, ai: Ai) -> None:
     src = await file_source(client)
-    await questions_on(client, src)  # the step is chosen and waits for the owner's approval
+    await cards_on(client, src)  # the steps are chosen and wait for the owner's approval
     card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
     assert card["status"] == "none" and "not approved" in card["reason"], card
     assert ai.asked == [], ai.asked
 
 
-async def test_an_unchanged_resync_makes_no_card_call(client: httpx.AsyncClient, ai: Ai) -> None:
+async def test_a_source_with_likely_questions_approved_and_the_card_off_makes_no_card_call(
+    client: httpx.AsyncClient, ai: Ai
+) -> None:
     src = await file_source(client)
     await questions_on(client, src)
+    approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+    await finished(client, approved["rebuild"]["id"])
+    assert "card" not in ai.asked and ai.asked, ai.asked  # questions were asked, a card was not
+    card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
+    assert card["status"] == "none" and "cards are off" in card["reason"], card
+
+
+async def test_an_unchanged_resync_makes_no_card_call(client: httpx.AsyncClient, ai: Ai) -> None:
+    src = await file_source(client)
+    await cards_on(client, src)
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     cards = ai.asked.count("card")
@@ -125,7 +144,7 @@ async def test_an_unchanged_resync_makes_no_card_call(client: httpx.AsyncClient,
 
 async def test_a_card_of_an_earlier_version_is_not_served_as_the_current_one(client: httpx.AsyncClient, ai: Ai) -> None:
     src = await file_source(client)
-    await questions_on(client, src)
+    await cards_on(client, src)
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     item = await only_item(client, src)
@@ -142,7 +161,7 @@ async def test_a_claims_piece_is_still_live_after_a_new_version_keeps_that_piece
     client: httpx.AsyncClient, ai: Ai, engine: AsyncEngine, tenant: str
 ) -> None:
     src = await file_source(client)
-    await questions_on(client, src)
+    await cards_on(client, src)
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     item = await only_item(client, src)
@@ -160,7 +179,7 @@ async def test_another_teams_card_is_not_read(
     client: httpx.AsyncClient, ai: Ai, engine: AsyncEngine, tenant: str
 ) -> None:
     src = await file_source(client)
-    await questions_on(client, src)
+    await cards_on(client, src)
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     item = await only_item(client, src)
@@ -175,7 +194,7 @@ async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
     client: httpx.AsyncClient, ai: Ai
 ) -> None:
     src = await file_source(client)
-    await questions_on(client, src)
+    await cards_on(client, src)
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     assert ai.asked.count("card") == 1, ai.asked

@@ -166,11 +166,13 @@ def _digest(value: object) -> str:
 
 
 def index_key(s: SourceSettings, repeats: list[str] | None = None) -> str:
-    """What an item's pieces depend on beyond its reading: cleaning, splitting, the AI steps approved, metadata, and
-    (with lines repeated across the site dropped) which lines those are. Rules decide which items are in, not how one
-    is split, so they are not part of it."""
+    """What an item's pieces depend on beyond its reading: cleaning, splitting, the AI steps approved (not the card,
+    which changes no piece), metadata, and (with lines repeated across the site dropped) which lines those are. Rules
+    decide which items are in, not how one is split, so they are not part of it."""
     ingest = s.ingest.model_dump(mode="json", exclude={"approval"})
-    approved = sorted(s.ingest.approval.approved_steps) if s.ingest.approval.status == "approved" else []
+    ingest["strategies"] = [x for x in s.ingest.strategies if x != "card"]
+    on = s.ingest.approval.approved_steps if s.ingest.approval.status == "approved" else []
+    approved = sorted(x for x in on if x != "card")
     return _digest(
         {
             "cleaning": s.cleaning.model_dump(mode="json"),
