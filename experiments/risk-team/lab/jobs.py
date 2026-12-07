@@ -130,7 +130,7 @@ def _check_deck_refs(node: object, job: Path) -> None:
     if isinstance(node, dict):
         for k, v in node.items():
             if k == "image" and not (isinstance(v, str) and _inside(job, v)):
-                raise Refused(400, "an image must name a picture in the sample folder (pictures/...)")
+                raise Refused(400, "an image must name a picture in the sample folder (assets/...)")
             if k == "icon" and not (isinstance(v, str) and re.fullmatch(r"[a-z0-9-]{1,40}", v)):
                 raise Refused(400, f"icon {v!r} must be a lucide icon name like file-text")
             _check_deck_refs(v, job)
@@ -144,7 +144,8 @@ def _prepare_deck(text: str, job: Path, brand: str) -> list[list[str]]:
         deck = json.loads(text)
     except json.JSONDecodeError as e:
         raise Refused(400, f"the deck is not valid JSON: {e}") from None
-    pictures = job / "pictures"
+    # The sample names its pictures as assets/<name>.png, the same folder build_deck.py ships them in.
+    pictures = job / "assets"
     pictures.mkdir()
     for p in (GEN / "deck-blocks" / "assets").glob("*.png"):
         shutil.copy(p, pictures / p.name)
@@ -189,10 +190,16 @@ def _prepare_loan(text: str, job: Path, _brand: str) -> list[list[str]]:
 PREPARE = {"proposal": _prepare_proposal, "deck": _prepare_deck, "loan": _prepare_loan}
 
 
+def _node_dir() -> list[str]:
+    # The proposal export runs node; a host may keep it outside the fixed PATH below (Homebrew, nvm).
+    node = shutil.which("node")
+    return [str(Path(node).parent)] if node else []
+
+
 def _child_env(job: Path) -> dict[str, str]:
     """Only what the generators read: no keys, no database logins, nothing from the host's environment."""
     env = {
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "PATH": os.pathsep.join([*_node_dir(), "/usr/local/bin", "/usr/bin", "/bin"]),
         "HOME": str(job),
         "TMPDIR": str(job),
         "LANG": "C.UTF-8",

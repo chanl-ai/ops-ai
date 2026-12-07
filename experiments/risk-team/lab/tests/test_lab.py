@@ -131,3 +131,9 @@ def test_failed_job_shows_one_sentence_without_traceback_or_paths():
     msg = jobs.plain_error(log)
     assert "Traceback" not in msg and "/home/" not in msg and msg.endswith(".")
     assert "/srv/a/b.yaml" not in jobs.plain_error("ValueError: invalid field in /srv/a/b.yaml")
+
+
+@pytest.mark.parametrize("kind", sorted(jobs.SAMPLES))
+def test_each_shipped_sample_generates_files(kind):
+    r = jobs.run(kind, jobs.SAMPLES[kind].read_text())
+    assert r.ok and r.files, f"{kind}: {jobs.plain_error(r.log)}"
