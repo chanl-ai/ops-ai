@@ -30,7 +30,7 @@ CHECKS = \
   console-baselines console-baselines-commits \
   tests-typecheck-self-test tests-typecheck-commits \
   isolation-markings isolation-sites \
-  store-inventory roles-matrix sbom k8s-base \
+  store-inventory roles-matrix sbom k8s-base caddyfile \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
@@ -127,6 +127,10 @@ check-paths.console-standards = ^apps/console/
 # Each folder guide's "Known traps" section: at most 12 lines, each `trigger => fix`, with the plants that prove it can fail.
 check-run.known-traps = node scripts/check-known-traps.mjs && node scripts/check-known-traps.mjs --self-test
 check-paths.known-traps = (^|/)CLAUDE\.md$$|^scripts/check-known-traps\.mjs$$
+
+# The staging Caddyfile, validated by the Caddy the image runs (stg_deploy.sh runs the same check before building).
+check-run.caddyfile = bash deploy/fly/check_caddyfile.sh && bash deploy/fly/check_caddyfile.sh --self-test
+check-paths.caddyfile = ^deploy/fly/(Caddyfile|Dockerfile|check_caddyfile\.sh)$$
 
 # A migration whose downgrade() does nothing, beyond scripts/downgrades-waiting.txt, which only shrinks.
 check-run.downgrades = $(PY) scripts/check_downgrades.py --all

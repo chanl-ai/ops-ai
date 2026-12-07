@@ -132,6 +132,13 @@ make stg-health              # every process, up or down
 make stg-smoke               # the smoke check alone against staging, no deploy; writes to staging, so the owner runs it
 ```
 
+Any change to the process list or the Caddyfile is booted locally before `make stg-deploy`: build the staging image
+(`docker build -f deploy/fly/Dockerfile -t ops-stg:local .`), start it with `docker run`, and confirm `/api/platform/health`
+and the new route both answer 200. A config Caddy refuses stops the proxy, and every route with it, once the machine is
+replaced. `deploy/fly/check_caddyfile.sh` validates the Caddyfile with the image's Caddy; `make checks` (CI's checks
+job) and `stg_deploy.sh` run it, and the deploy refuses to build when it fails. It catches a refused Caddyfile, not a
+process that will not start, so the local boot is still needed.
+
 `deploy/fly/stg_deploy.sh` deploys from `git archive REF`, so uncommitted files never reach the image, and exits
 non-zero on any failure:
 

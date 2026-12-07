@@ -59,6 +59,8 @@ started=$(date +%s)
 begin=$started
 
 if [ "${SKIP_BUILD:-0}" != 1 ] && [ "$rollback" != 1 ]; then
+  # A Caddyfile Caddy refuses stops the proxy on the new machine, and every route with it; refuse before building.
+  bash "$root/deploy/fly/check_caddyfile.sh" "$work/src/deploy/fly/Caddyfile" || { echo "stg-deploy: refused, nothing built"; exit 2; }
   # What's new shows the release tag on a tagged commit, else the commit (next.config.ts); the archive has no .git.
   tag=$(git -C "$root" describe --tags --exact-match --match 'v*' "$sha" 2>/dev/null || true)
   fly deploy "$work/src" -c "$work/src/deploy/fly/fly.toml" -a "$app" --remote-only --build-only --push \
