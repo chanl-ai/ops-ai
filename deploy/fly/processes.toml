@@ -16,6 +16,7 @@ backoff_max_seconds = 30
 withhold = [
   "DATABASE_URL", "OPS_DATABASE_URL", "OPS_DATABASE_URL_*", "OPS_SVC_KEY_*", "OPS_MODELS_KEY_*",
   "OPS_PLATFORM_SIGNING_KEY", "OPS_REVIEW_KEY", "OPS_SESSION_TOKEN_KEY", "OPS_SECRETS_KEY", "OPS_BOOTSTRAP_ADMIN_PASSWORD",
+  "OPS_RISK_LAB_KEY",
 ]
 
 [process.opa]
@@ -84,6 +85,13 @@ env = { OPS_DATABASE_URL = "${OPS_DATABASE_URL_AGENTS}", OPS_SERVICE_SIGNING_KEY
 command = ["sh", "-c", "find .next/server/route-cache -mindepth 1 -delete 2>/dev/null; exec /app/apps/console/node_modules/.bin/next start -H 127.0.0.1 -p 3016"]
 cwd = "/app/apps/console"
 ready = "http://127.0.0.1:3016/"
+
+# The risk team lab (experiments/risk-team): a prototype behind its own password at /risk-lab. env.sh sets its key to
+# empty when the secret is unset, so the host still starts and the lab refuses every request. No ready gate: nothing
+# depends on it, and a lab that will not start must not hold the public port closed.
+[process.risklab]
+command = ["/app/.venv/bin/python", "-B", "/app/experiments/risk-team/lab/server.py"]
+env = { OPS_RISK_LAB_KEY = "${OPS_RISK_LAB_KEY}", OPS_RISK_LAB_PORT = "8790", OPS_RISK_LAB_WORK = "/tmp/risk-lab", CHROMIUM_PATH = "/usr/bin/chromium" }
 
 # Last, so the public port opens once everything behind it answers.
 [process.caddy]

@@ -23,6 +23,7 @@ restarts one that exits, and stops the machine when one exits more than five tim
 | agents | `python -m ops_agents.api` | 8700 | `/api/agents/` |
 | worker | `python -m ops_agents.api.worker` | none | none |
 | console | `next start` | 3016 | `/` |
+| risklab | `experiments/risk-team/lab/server.py`, the risk team lab behind its own password ([page](../background/risk-team-lab.md)) | 8790 | `/risk-lab` |
 | caddy | `caddy run` (`deploy/fly/Caddyfile`), started last | 8080 | the origin |
 
 The bank stand-in stays its own app, `<app-prefix>-bank` (stopped by default): workflows call it as an outside system at its
@@ -43,6 +44,7 @@ The machine holds every value the per-service apps held, staged by
 | `OPS_PLATFORM_SIGNING_KEY`, `OPS_REVIEW_KEY`, `OPS_SESSION_TOKEN_KEY`, `OPS_SECRETS_KEY` | The services `deploy/images/service_keys.py` names |
 | `OPS_MODELS_KEY_AGENTS`, `OPS_MODELS_KEY_DOCUMENTS` | agents and the worker, documents |
 | `OPS_SERVICE_PUBLIC_KEYS`, `OPS_BOOTSTRAP_*` (password withheld) | Every process; the release command makes the first admin |
+| `OPS_RISK_LAB_KEY` | risklab only; set by hand with `fly secrets set`. Unset, the lab answers 503 and the other processes start as usual |
 
 A process gets only what its `env` table names (`deploy/host/tests/test_ops_host.py`,
 `test_a_withheld_secret_reaches_only_the_process_that_names_it`).

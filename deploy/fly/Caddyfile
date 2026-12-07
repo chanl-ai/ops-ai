@@ -71,6 +71,11 @@
 			import wait_for_upstream
 		}
 	}
+	# The risk team lab, a prototype with its own password (experiments/risk-team/lab/server.py checks it and answers
+	# 503 while none is set). The prefix stays on the path: the lab's links and its cookie are scoped to /risk-lab.
+	handle /risk-lab /risk-lab/* {
+		reverse_proxy {$OPS_UPSTREAM_RISKLAB:127.0.0.1:8790}
+	}
 	handle {
 		reverse_proxy {$OPS_UPSTREAM_CONSOLE:127.0.0.1:3016} {
 			import wait_for_upstream
