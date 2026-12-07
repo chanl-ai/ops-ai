@@ -46,13 +46,14 @@ export OPS_PROFILE=builder
 
 ### 1. Search a base with both steps off
 
-The owner writes two pages. A search for "domestic wire" returns passages and names neither step.
+The owner writes two pages. A new base reranks the Playground's query by default and the agents' search never reranks, so the owner turns rerank off on the base and searches for "domestic wire": passages come back and neither step is named.
 
 ```python tab="Python" tab-group="language"
 payments = ops.knowledge.add_base("Payments", owner="maya@harborpine.example")
 ops.knowledge.add_page(payments["id"], "Wire cutoff", "## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day.")
 ops.knowledge.add_page(payments["id"], "Wire fees", "## Fees\n\nAn outgoing domestic wire costs 25 dollars.")
 
+ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": False}})
 plain = ops.knowledge.search({"kbIds": [payments["id"]], "question": "domestic wire"})
 assert plain["passages"]
 assert "rerank" not in plain and "rewrite" not in plain
@@ -63,6 +64,10 @@ const payments = await ops.knowledge.addBase('Payments', { owner: 'maya@harborpi
 await ops.knowledge.addPage(payments.id, 'Wire cutoff', '## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day.');
 await ops.knowledge.addPage(payments.id, 'Wire fees', '## Fees\n\nAn outgoing domestic wire costs 25 dollars.');
 
+await ops.raw.kb.knowledge_bases_update({
+  path: { kb_id: payments.id },
+  body: { retrieval: { rerank: false } } as never,
+});
 const plain = (await ops.knowledge.search({ kbIds: [payments.id], question: 'domestic wire' })) as Record<string, any>;
 assert.ok(plain.passages.length);
 assert.ok(!('rerank' in plain) && !('rewrite' in plain));
@@ -72,6 +77,7 @@ assert.ok(!('rerank' in plain) && !('rewrite' in plain));
 PAYMENTS=$(opsai kb create Payments --owner maya@harborpine.example --json | jq -r .id)
 opsai kb add-text "$PAYMENTS" --title "Wire cutoff" --text $'## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day.' --json > /dev/null
 opsai kb add-text "$PAYMENTS" --title "Wire fees" --text $'## Fees\n\nAn outgoing domestic wire costs 25 dollars.' --json > /dev/null
+opsai kb set "$PAYMENTS" --rerank off --json > /dev/null
 opsai kb search "$PAYMENTS" "domestic wire" --json | jq -e '(.passages | length) > 0 and (has("rerank") | not) and (has("rewrite") | not)'
 ```
 
@@ -79,12 +85,12 @@ Expected: passages, and no `rerank` or `rewrite` in the answer.
 
 ### 2. Turn rerank on
 
-The owner turns rerank on with the model alias `default`. The same search now follows the model's 0 to 10 scores and says it reranked.
+The owner turns rerank on with the model alias `default`. The Playground's query now follows the model's 0 to 10 scores and says it reranked.
 
 ```python tab="Python" tab-group="language"
 ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": True, "queryModel": "default"}})
 
-ranked = ops.knowledge.search({"kbIds": [payments["id"]], "question": "domestic wire"})
+ranked = ops.raw.kb.knowledge_bases_query(payments["id"], {"question": "domestic wire"})
 assert ranked["rerank"]["ran"] is True
 assert ranked["passages"][0]["title"] == "Wire fees" and ranked["passages"][0]["reranked"] == 9
 assert ranked["passages"][-1]["reranked"] == 0
@@ -96,7 +102,10 @@ await ops.raw.kb.knowledge_bases_update({
   body: { retrieval: { rerank: true, queryModel: 'default' } } as never,
 });
 
-const ranked = (await ops.knowledge.search({ kbIds: [payments.id], question: 'domestic wire' })) as Record<string, any>;
+const ranked = (await ops.raw.kb.knowledge_bases_query({
+  path: { kb_id: payments.id },
+  body: { question: 'domestic wire' } as never,
+})) as Record<string, any>;
 assert.equal(ranked.rerank.ran, true);
 assert.deepEqual([ranked.passages[0].title, ranked.passages[0].reranked], ['Wire fees', 9]);
 assert.equal(ranked.passages.at(-1).reranked, 0);
@@ -174,7 +183,7 @@ Expected: refused with `invalid_retrieval`.
 ## What proves it
 
 > [!IMPORTANT]
-> Step 2 fails if the agents' search ignores the model's scores: the first passage stays the fused order and
+> Step 2 fails if the Playground's query ignores the model's scores: the first passage stays the fused order and
 > `reranked` is missing. It was seen failing that way (`assert [2, 9] == [9, 2]`) with the reranked sort replaced by
 > the fused order.
 

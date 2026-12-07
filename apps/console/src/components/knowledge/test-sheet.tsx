@@ -35,6 +35,16 @@ interface Turn {
 // A base's questions and answers stay while the person follows a citation and comes back (module scope outlives the sheet).
 const KEPT = new Map<string, Turn[]>();
 const keptKey = (kb: string) => `kb-test-turns:${kb}`;
+/** The flag the base's page reads, once, to reopen the sheet when the person comes Back from a cited page. */
+export const reopenKey = (kb: string) => `kb-test-open:${kb}`;
+/** Marks the sheet to reopen: the sheet sits on its base's page, so the base is the one in the address. */
+function keepOpen(): void {
+  const kb = /\/data\/knowledge\/([^/?#]+)/.exec(window.location.pathname)?.[1];
+  if (!kb) return;
+  try {
+    sessionStorage.setItem(reopenKey(kb), 'link');
+  } catch {}
+}
 function kept(kb: string): Turn[] {
   const held = KEPT.get(kb);
   if (held) return held;
@@ -269,7 +279,7 @@ function WrittenAnswer({ result: r }: { result: PlaygroundAnswer }) {
           <ol className="flex flex-col gap-1.5 text-xs">
             {shown.map((c) => (
               <li key={c.n}>
-                <Link href={documentHref(c.documentId, c.page)} className="underline underline-offset-4" data-testid="pg-citation-link">
+                <Link href={documentHref(c.documentId, c.page)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-citation-link">
                   <span className="font-mono">[{c.n}]</span> {c.title} › {c.section}
                   {c.page ? ` · page ${c.page}` : ''}
                 </Link>
@@ -377,7 +387,7 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
               key={c.chunkId}
               leading={<FileText className="size-4 text-muted-foreground" />}
               title={
-                <Link href={documentHref(c.documentId)} className="underline underline-offset-4" data-testid="pg-piece-link">
+                <Link href={documentHref(c.documentId)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-piece-link">
                   {c.documentTitle} <span className="text-muted-foreground">· {c.version}{c.location ? ` · ${c.location}` : ''}{c.readBy && c.readBy !== 'text' ? ` · ${readByWords(c.readBy)}` : ''}</span>
                 </Link>
               }

@@ -36,6 +36,7 @@ def main() -> None:
         src = data(k.post("/v1/sources", json={"type": "text", "name": "Payment pages", "kbIds": [base["id"]]}))
         for name, title, text in PAGES:
             data(k.post(f"/v1/sources/{src['id']}/items", json={"name": name, "title": title, "text": text}))
+        data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": {"rerank": False}}))
         plain = search(k, base["id"], "domestic wire")
         check(
             "1 by default a search runs neither step and names neither",
@@ -45,9 +46,9 @@ def main() -> None:
         fused = [p["title"] for p in plain["passages"]]
         retrieval = {"rerank": True, "queryModel": "default"}
         data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": retrieval}))
-        ranked = search(k, base["id"], "domestic wire")
+        ranked = data(k.post(f"/v1/knowledge-bases/{base['id']}/query", json={"question": "domestic wire"}))
         check(
-            "2 with rerank on, the agents' search follows the model's scores and says it reranked",
+            "2 with rerank on, the Playground's query follows the model's scores and says it reranked",
             ranked.get("rerank", {}).get("ran") is True
             and ranked["passages"][0]["title"] == "Wire fees"
             and ranked["passages"][0]["reranked"] == 9

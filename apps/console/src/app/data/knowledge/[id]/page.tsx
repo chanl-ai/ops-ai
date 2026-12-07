@@ -31,7 +31,7 @@ import { KbDocumentsTab } from '../_parts/kb-documents-tab';
 import { KbSettingsTab } from '../_parts/kb-settings-tab';
 import { KbSourcesTab } from '../_parts/kb-sources-tab';
 import { KnowledgeChangesQueue } from '@/components/knowledge/knowledge-changes-queue';
-import { TestSheet } from '@/components/knowledge/test-sheet';
+import { reopenKey, TestSheet } from '@/components/knowledge/test-sheet';
 
 // Documents first, Overview last. `?tab=playground` (older links) opens the Test sheet over Documents.
 const TABS = ['documents', 'sources', 'changes', 'settings', 'overview', 'playground'] as const;
@@ -50,14 +50,15 @@ export default function KnowledgeBasePage() {
   const remove = useDeleteKb();
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const teamCanBuild = useCanBuild();
-  // The Test sheet stays open across a visit to a cited page, so Back returns to the answer.
-  const testKey = `kb-test-open:${id}`;
+  // The Test sheet reopens when the person comes Back from a page it cited: after following a citation (flag "link") or
+  // on a browser Back. A visit by address starts with the sheet closed, whatever an earlier visit left behind.
+  const testKey = reopenKey(id);
   const [testing, setTestingNow] = React.useState(false);
   const setTesting = React.useCallback(
     (open: boolean) => {
       setTestingNow(open);
       try {
-        if (open) sessionStorage.setItem(testKey, '1');
+        if (open) sessionStorage.setItem(testKey, 'open');
         else sessionStorage.removeItem(testKey);
       } catch {}
     },
@@ -65,7 +66,12 @@ export default function KnowledgeBasePage() {
   );
   React.useEffect(() => {
     try {
-      if (sessionStorage.getItem(testKey)) setTestingNow(true);
+      const flag = sessionStorage.getItem(testKey);
+      const back = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'back_forward';
+      if (flag && (flag === 'link' || back)) {
+        setTestingNow(true);
+        sessionStorage.setItem(testKey, 'open');
+      } else sessionStorage.removeItem(testKey);
     } catch {}
   }, [testKey]);
   React.useEffect(() => {
