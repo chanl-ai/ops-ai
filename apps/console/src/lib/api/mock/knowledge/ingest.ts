@@ -40,7 +40,7 @@ export function validateIngest(i: IngestSettings) {
   if (i.strategies.includes('parent_child') && i.strategies.includes('fixed')) throw new ApiError('Parent and child passages need sections, so they work with structure or topic splitting, not fixed size.', 422);
   if (i.strategies.includes('table_rows') && i.columns.length && !i.columns.some((c) => c.role === 'searchable')) throw new ApiError('Mark at least one table column as searchable.', 422);
   if (i.strategies.includes('table_rows') && i.columns.filter((c) => c.key).length > 1) throw new ApiError('A table has one key column.', 422);
-  if (i.size < 100 || i.size > 2000) throw new ApiError('Chunk size is 100 to 2,000 tokens.', 422);
+  if (i.size < 100 || i.size > 2000) throw new ApiError('Passage size is 100 to 2,000 tokens.', 422);
   if (i.overlap < 0 || i.overlap >= i.size) throw new ApiError('Overlap is 0 and less than the passage size.', 422);
 }
 

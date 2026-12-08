@@ -14,8 +14,8 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 |---|---|
 | Chat with an agent: streamed answers, citations, tables and charts in the conversation | Built |
 | Tool calls from chat, with a person approving each write and a fresh sign-in for payments | Built |
-| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server. A citation in chat opens the document at the cited piece, and an uploaded file with no title of its own is cited by its file name |
-| A base's own written answer in the Test sheet and on the query route | Built for bases on the Balanced or Precise preset. When no model can write the answer, the passages come back with the reason |
+| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server. A citation in chat opens the document at the cited passage, and an uploaded file with no title of its own is cited by its file name |
+| A base's own written answer in the Test sheet and on the query route | Built for bases started from Answers with sources or Fewer, safer answers. When no model can write the answer, the passages come back with the reason |
 | Deleting one document from a knowledge source | Built. A builder or admin of the team can do it, and the document leaves search in every base the source feeds |
 | Skills: versioned instructions an agent loads when they match, published through review | Built |
 | Guardrails: blocked topics with a written scope, checked before and after each answer, failing closed | Partial: blocked topics; other kinds, such as required citations or an output shape, planned |

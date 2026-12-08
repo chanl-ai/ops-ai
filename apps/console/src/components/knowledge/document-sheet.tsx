@@ -81,9 +81,9 @@ export function DocumentSheet({
   onDelete: () => Promise<unknown>;
   /** Opens another item in this sheet, such as an earlier version. */
   onOpenItem?: (id: string) => void;
-  /** Opens on the Chunks tab at the first passage of this page, marked as the cited page. */
+  /** Opens on the Passages tab at the first passage of this page, marked as the cited page. */
   page?: number;
-  /** Opens on the Chunks tab at this piece, marked as the cited piece, while the cited version is the item's current one; otherwise `page` decides. */
+  /** Opens on the Passages tab at this passage, marked as the cited passage, while the cited version is the item's current one; otherwise `page` decides. */
   piece?: CitedPiece;
 }) {
   const [chunkQuery, setChunkQuery] = React.useState('');
