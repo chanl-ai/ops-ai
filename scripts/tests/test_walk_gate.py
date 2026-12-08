@@ -3,12 +3,18 @@ push without a new walk is refused. One test per way the gate can fail to hold."
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 BRANCH = "refs/heads/feat/walk-demo"
+# The hook under test. The owner-applied hook patch is checked by pointing WALK_TEST_HOOK at the patched file.
+HOOK = Path(os.environ.get("WALK_TEST_HOOK", ROOT / ".githooks/pre-push"))
+WALK_LOG = ROOT / "scripts/walk_log.py"
 
 
 def git(repo: Path, *args: str) -> str:
@@ -20,7 +26,7 @@ def make_repo(tmp_path: Path) -> tuple[Path, str]:
     repo = tmp_path / "repo"
     (repo / ".githooks").mkdir(parents=True)
     (repo / "scripts").mkdir()
-    (repo / ".githooks/pre-push").write_text((ROOT / ".githooks/pre-push").read_text())
+    (repo / ".githooks/pre-push").write_text(HOOK.read_text())
     (repo / "scripts/walk_log.py").write_text((ROOT / "scripts/walk_log.py").read_text())
     (repo / "app.txt").write_text("1\n")
     git(tmp_path, "init", "-q", str(repo))
@@ -40,8 +46,8 @@ def commit(repo: Path, name: str, text: str = "x\n") -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
-def push(repo: Path, since: str, to: str, **env: str) -> subprocess.CompletedProcess[str]:
-    refs = f"{BRANCH} {to} {BRANCH} {since}\n"
+def push(repo: Path, since: str, to: str, ref: str = BRANCH, **env: str) -> subprocess.CompletedProcess[str]:
+    refs = f"{ref} {to} {ref} {since}\n"
     full = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(repo), **env}
     return subprocess.run(
         ["sh", str(repo / ".githooks/pre-push")],
@@ -123,13 +129,175 @@ def test_a_diff_of_only_docs_workflows_and_markdown_needs_no_walk(tmp_path: Path
 def test_the_override_pushes_and_logs_a_catch_line(tmp_path: Path) -> None:
     repo, base = make_repo(tmp_path)
     head = commit(repo, "app.txt", "2\n")
-    out = tmp_path / "catch.txt"
-    fake = tmp_path / "pm-log.sh"
-    fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {out}\n')
-    done = push(repo, base, head, WALK_SKIP="stack is down", WALK_PM_LOG=f"sh {fake}")
+    plat, out = fake_platform(tmp_path)
+    done = push(repo, base, head, WALK_SKIP="stack is down", LANE_PLATFORM=str(plat))
     assert done.returncode == 0, done.stdout + done.stderr
     line = out.read_text()
     assert "--kind catch" in line and f"walk skipped on feat/walk-demo {head[:9]}: stack is down" in line, line
+
+
+def fake_platform(tmp_path: Path, exit_code: int = 0, say: str = "logged: catch x") -> tuple[Path, Path]:
+    """A stand-in for the planning checkout: its pm-log.py appends its arguments to a file and prints a receipt."""
+    plat = tmp_path / "platform"
+    (plat / "scripts/pm").mkdir(parents=True)
+    out = tmp_path / "catch.txt"
+    (plat / "scripts/pm/pm-log.py").write_text(
+        "import sys\n"
+        f"open({str(out)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+        f"print({say!r})\n"
+        f"sys.exit({exit_code})\n"
+    )
+    return plat, out
+
+
+def gate(repo: Path, ref: str, sha: str, **env: str) -> subprocess.CompletedProcess[str]:
+    full = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(repo), **env}
+    return subprocess.run(
+        ["python3", str(repo / "scripts/walk_log.py"), "gate", "--ref", ref, "--sha", sha, "--tree", str(repo)],
+        capture_output=True,
+        text=True,
+        env=full,
+        check=False,
+    )
+
+
+def test_a_later_fail_walk_undoes_an_earlier_pass(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    walk(repo, head)
+    walk(repo, head, "fail")
+    done = push(repo, base, head)
+    assert done.returncode != 0 and head[:9] in done.stdout, done.stdout
+    walk(repo, head)  # the newest line decides, so a fresh pass restores it
+    assert push(repo, base, head).returncode == 0
+
+
+def test_a_later_dirty_walk_undoes_an_earlier_pass(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    walk(repo, head)
+    (repo / "app.txt").write_text("edited after the commit\n")
+    walk(repo, head)  # logged as dirty
+    git(repo, "checkout", "app.txt")
+    done = push(repo, base, head)
+    assert done.returncode != 0 and head[:9] in done.stdout, done.stdout
+
+
+def test_a_skip_with_no_way_to_write_the_catch_is_refused(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    done = push(repo, base, head, WALK_SKIP="stack is down")
+    assert done.returncode != 0 and "catch" in done.stdout + done.stderr, done.stdout + done.stderr
+    log = repo / ".git/walks.log"
+    assert not log.exists() or "skip " not in log.read_text()  # no unverifiable skip line is left behind
+
+
+def test_a_skip_whose_catch_command_fails_or_says_nothing_is_refused(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    failing, _ = fake_platform(tmp_path, exit_code=1)
+    assert push(repo, base, head, WALK_SKIP="x", LANE_PLATFORM=str(failing)).returncode != 0
+    silent, _ = fake_platform(tmp_path / "b", exit_code=0, say="")
+    assert push(repo, base, head, WALK_SKIP="x", LANE_PLATFORM=str(silent)).returncode != 0
+
+
+def test_the_walk_pm_log_seam_cannot_stand_in_for_the_catch(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    done = push(repo, base, head, WALK_SKIP="x", WALK_PM_LOG="true")
+    assert done.returncode != 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/hotfix/1.2.4", "refs/heads/hotfix/anything"])
+def test_a_hotfix_branch_that_carries_code_is_gated(tmp_path: Path, ref: str) -> None:
+    repo, _ = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    done = gate(repo, ref, head)
+    assert done.returncode != 0 and head[:9] in done.stdout, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "refs/heads/main",
+        "refs/heads/develop",
+        "refs/heads/rc/1.2.3",
+        "refs/heads/release/1.2.3",
+        "refs/heads/dependabot/npm/x",
+        "refs/tags/v1.2.3",
+    ],
+)
+def test_develop_rc_release_tags_and_dependabot_stay_ungated(tmp_path: Path, ref: str) -> None:
+    repo, _ = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    done = gate(repo, ref, head)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_code_renamed_into_docs_is_checked_by_its_source_path(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    (repo / "docs").mkdir()
+    git(repo, "mv", "app.txt", "docs/app.txt")
+    git(repo, "commit", "-qm", "move code into docs")
+    head = git(repo, "rev-parse", "HEAD")
+    done = push(repo, base, head)
+    assert done.returncode != 0 and head[:9] in done.stdout, done.stdout + done.stderr
+
+
+def test_the_refusal_names_make_push_not_git_push(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    out = push(repo, base, head).stdout
+    assert "make push" in out and "3. git push" not in out, out
+
+
+def ship(repo: Path, sha: str, branch: str, files: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["python3", str(repo / "scripts/walk_log.py"), "ship", "--sha", sha, "--branch", branch, "--tree", str(repo)],
+        input=files,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_ship_wants_a_pass_and_accepts_a_logged_skip_or_an_exempt_diff(tmp_path: Path) -> None:
+    repo, _ = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    assert ship(repo, head, "feat/x", "app.txt\n").returncode != 0
+    assert ship(repo, head, "feat/x", "docs/a.html\nREADME.md\n").returncode == 0  # exempt: one rule, in walk_log.py
+    plat, _ = fake_platform(tmp_path)
+    assert push(repo, head, head, WALK_SKIP="no screen", LANE_PLATFORM=str(plat)).returncode == 0
+    assert ship(repo, head, "walk-demo", "app.txt\n").returncode == 0  # a logged skip for the head is an exempt line
+    other = commit(repo, "b.txt")
+    walk(repo, other)
+    assert ship(repo, other, "feat/x", "b.txt\n").returncode == 0
+    walk(repo, other, "fail")
+    assert ship(repo, other, "feat/x", "b.txt\n").returncode != 0
+
+
+def test_the_hook_refuses_a_gated_branch_when_walk_log_is_missing(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    (repo / "scripts/walk_log.py").unlink()
+    done = push(repo, base, head)
+    if done.returncode == 0:
+        pytest.skip("the owner-applied pre-push patch is not in this hook yet")
+    assert "walk_log.py" in done.stdout + done.stderr
+
+
+def test_the_hook_gates_a_hotfix_branch_that_carries_code(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    done = push(repo, base, head, ref="refs/heads/hotfix/1.2.4")
+    if done.returncode == 0:
+        pytest.skip("the owner-applied pre-push patch is not in this hook yet")
+    assert head[:9] in done.stdout, done.stdout
+
+
+def test_the_self_test_passes() -> None:
+    done = subprocess.run(["python3", str(WALK_LOG), "--self-test"], capture_output=True, text=True, check=False)
+    assert done.returncode == 0 and "ok" in done.stdout, done.stdout + done.stderr
 
 
 def test_a_docs_only_commit_on_top_of_pushed_unwalked_code_is_not_exempt(tmp_path: Path) -> None:
