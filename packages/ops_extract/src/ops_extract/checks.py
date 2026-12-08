@@ -16,7 +16,7 @@ import regex
 
 # The value types and their canonical forms are shared with case types (ops_contracts.field_values).
 from ops_contracts.field_values import DEFAULT_DATE_ORDER, as_date, as_number, normalise
-from ops_extract.shapes import FieldDefinition
+from ops_extract.shapes import GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import Malformed, entries
 
@@ -62,6 +62,28 @@ def ground(quote: str | None, page: int | None, pages: dict[int, str]) -> float:
     return FOLDED if fold(quote) in fold(text) else 0.0
 
 
+# Markdown's strike-through (`docs/markdown.py` writes crossed-out words as ~~x~~ and tells readers they are not
+# current); readers still copy them into values.
+_STRUCK = re.compile(r"~~(.+?)~~", re.S)
+
+
+def _word(w: str) -> str:
+    return fold(w).strip(".,;:()\"'")
+
+
+def unstruck(value: str, page: str) -> tuple[str, list[str]]:
+    """The value without the words its page prints only crossed out, and those words. A word also printed outside a
+    strike on the page stays, so a crossed-out repeat of a current word is kept."""
+    inside = {_word(w) for m in _STRUCK.findall(page) for w in m.split()}
+    gone = inside - {_word(w) for w in _STRUCK.sub(" ", page).split()} - {""}
+    if not gone:
+        return value, []
+    kept, dropped = list[str](), list[str]()
+    for w in value.split():
+        (dropped if _word(w) in gone else kept).append(w)
+    return " ".join(kept), dropped
+
+
 def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> bool:
     """Whether the value is what the quote says, so a true quote cannot carry an invented value: a number or money
     amount is one of the quote's numbers, a date is one of its dates, text and enum values appear in it."""
@@ -76,7 +98,7 @@ def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> boo
     if kind == "date":
         order = str(field.get("dateOrder") or DEFAULT_DATE_ORDER)
         return str(value) in {d for d in (as_date(m, order)[0] for m in _date_candidates(quote)) if d}
-    return fold(str(value)) in fold(quote)
+    return fold(str(value)) in fold(quote) or fold(str(value)) in fold(_STRUCK.sub(" ", quote))
 
 
 def _date_candidates(text: str) -> list[str]:
@@ -169,6 +191,9 @@ def score(
     quote = (answer or {}).get("quote")
     page = (answer or {}).get("page")
     page = int(page) if isinstance(page, int | float) and not isinstance(page, bool) else None
+    struck: list[str] = []
+    if isinstance(raw, str) and page in pages:
+        raw, struck = unstruck(raw, pages[page])
     missing = raw is None or (isinstance(raw, str) and not raw.strip())
     rule = None if missing else broken_rule(field, raw)
     if rule is not None:
@@ -208,27 +233,47 @@ def score(
     }
     if tidied:
         result["cleaned"] = [*tidied]
+    if struck:
+        result["struck"] = [*struck]
     if value is None:
         # Said, but not a valid value of the field's type (a date of 41/18/2026): named, so a re-read is asked why.
         result["rejected"] = REJECTED_TYPE
     return result
 
 
+_QUOTE: Json = {"type": ["string", "null"]}
+_PAGE: Json = {"type": ["integer", "null"]}
+_LEAF: Json = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["value", "quote", "page"],
+    "properties": {"value": {"type": ["string", "number", "null"]}, "quote": _QUOTE, "page": _PAGE},
+}
+# A cell answers its printed value alone; its row carries the quote and page.
+_CELL: Json = {"type": ["string", "number", "null"]}
+
+
+def _strict(properties: Json) -> Json:
+    return {"type": "object", "additionalProperties": False, "required": [*properties], "properties": properties}
+
+
+def _node(field: FieldDefinition, in_row: bool) -> Json:
+    """A field's answer: a leaf its value, quote and page (in a row, its value alone); a group an object of its fields;
+    a list its rows, each with one quote and page for the row and its cells."""
+    kind = kind_of(field)
+    if kind == GROUP:
+        return _strict({str(c["key"]): _node(c, in_row) for c in children(field)})
+    if kind == LIST:
+        cells = _strict({str(c["key"]): _node(c, True) for c in children(field)})
+        one = _strict({"quote": _QUOTE, "page": _PAGE, "cells": cells})
+        return _strict({"rows": {"type": "array", "items": one}})
+    return _CELL if in_row else _LEAF
+
+
 def answer_schema(fields: list[FieldDefinition]) -> Json:
-    """The JSON Schema the model answers: per field its value as written, the exact quote it came from and the page."""
-    item: Json = {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["value", "quote", "page"],
-        "properties": {
-            "value": {"type": ["string", "number", "null"]},
-            "quote": {"type": ["string", "null"]},
-            "page": {"type": ["integer", "null"]},
-        },
-    }
-    keys = [str(f["key"]) for f in fields]
-    properties: Json = dict.fromkeys(keys, item)
-    return {"type": "object", "additionalProperties": False, "required": [*keys], "properties": properties}
+    """The JSON Schema the model answers: per field its value as written, the exact quote it came from and the page,
+    walked into groups and lists (`_node`)."""
+    return _strict({str(f["key"]): _node(f, False) for f in fields})
 
 
 def records_schema(fields: list[FieldDefinition]) -> Json:

@@ -56,6 +56,8 @@ extractions = sa.Table(
     sa.Column("attempts", sa.Integer, nullable=False),
     sa.Column("key_hash", sa.String(64), nullable=False),
     sa.Column("request_hash", sa.String(64), nullable=False),
+    # Raised by every change to the answer, so a correction made against an older answer is refused (409).
+    sa.Column("revision", sa.Integer, nullable=False, server_default="0"),
     sa.Column("asked_by", sa.String(320), nullable=False),
     sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("started_at", sa.DateTime(timezone=True)),
@@ -97,7 +99,10 @@ extraction_corrections = sa.Table(
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
     sa.Column("tenant_id", sa.String(64), nullable=False),
     sa.Column("extraction_id", sa.String(64), nullable=False),
-    sa.Column("field", sa.String(128), nullable=False),
+    # The leaf's path: a top-level key, or a group or list path such as line_items[2].amount.
+    sa.Column("field", sa.String(256), nullable=False),
+    # set | confirm | add_row | remove_row; rows written before actions existed are set.
+    sa.Column("action", sa.String(16), nullable=False, server_default="set"),
     # The record's position for an extraction of several records; null for a single one.
     sa.Column("record", sa.Integer),
     sa.Column("original", sa.Text, nullable=False),
@@ -110,6 +115,10 @@ extraction_corrections = sa.Table(
     sa.Column("team", sa.String(64), nullable=False),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
+
+
+class RevisionChangedError(Exception):
+    """The extraction's revision moved on since the change was made against it."""
 
 
 class NewExtraction(TypedDict):
@@ -137,7 +146,9 @@ class NewCorrection(TypedDict):
 
     tenant_id: str
     extraction_id: str
+    # The leaf's path (`line_items[2].amount`), or the row's (`line_items[2]`) for an added or removed row.
     field: str
+    action: str
     record: int | None
     original: JsonValue
     original_confidence: float
@@ -208,6 +219,7 @@ class ExtractionRow(Out):
     error: str | None
     attempts: int
     request_hash: str
+    revision: int = 0
     asked_by: str
     asked_at: datetime
     finished_at: datetime | None
@@ -218,6 +230,7 @@ class CorrectionRow(Out):
     """One correction: the value it replaced, with its confidence, and the one a person put in its place."""
 
     field: str
+    action: str = "set"
     record: int | None
     original: Annotated[Any, JSON_TEXT]
     original_confidence: float
@@ -292,7 +305,15 @@ class ExtractionsStore(Store):
             await c.execute(
                 sa.update(extractions)
                 .where(extractions.c.tenant_id == tenant, extractions.c.id == extraction_id)
-                .values(status="queued", error_code=None, error=None, result=None, outcome=None, finished_at=None)
+                .values(
+                    status="queued",
+                    error_code=None,
+                    error=None,
+                    result=None,
+                    outcome=None,
+                    finished_at=None,
+                    revision=extractions.c.revision + 1,
+                )
             )
         found = await self.get(extraction_id)
         assert found is not None
@@ -322,6 +343,8 @@ class ExtractionsStore(Store):
                 error_code=error_code,
                 error=error,
                 finished_at=at,
+                # A finished answer is a new answer: a correction made against the one before is stale.
+                revision=extractions.c.revision + 1,
             )
         )
         if tokens is not None:
@@ -432,15 +455,33 @@ class ExtractionsStore(Store):
 
     async def correct(
         self,
-        values: NewCorrection,
+        changes: list[NewCorrection],
         result: Json,
         *,
+        revision: int | None = None,
+        outcome: str | None = None,
         event: CorrectedEvent | None = None,
         example: NewExample | None = None,
     ) -> None:
-        """Records a correction and writes the extraction's answer with the corrected value, its event when given, and
-        the example it teaches its document type, in one transaction."""
+        """Records a change's correction rows and writes the extraction's answer (and its outcome, when the verdict was
+        worked out again), its event when given and the example it teaches its document type, in one transaction.
+        Every change adds 1 to the revision; one made against `revision` writes only while the row still has it, so
+        two people changing the same answer, or one sending the same change twice, cannot both land
+        (RevisionChangedError)."""
+        first = changes[0]
         async with self.tx() as c:
+            x = extractions.c
+            change = (
+                sa.update(extractions)
+                .where(x.tenant_id == first["tenant_id"], x.id == first["extraction_id"])
+                .values(result=json.dumps(result), revision=x.revision + 1)
+            )
+            if revision is not None:
+                change = change.where(x.revision == revision)
+            if outcome is not None:
+                change = change.values(outcome=outcome)
+            if (await c.execute(change)).rowcount != 1:
+                raise RevisionChangedError(f"{first['extraction_id']} changed since revision {revision}; read it again")
             if example is not None:
                 await _keep_example(c, example)
             if event is not None:
@@ -451,30 +492,26 @@ class ExtractionsStore(Store):
                     .where(
                         o.c.tenant_id == event["tenant_id"],
                         o.c.name == event["name"],
-                        o.c.event_key.like(f"{values['extraction_id']}:%"),
+                        o.c.event_key.like(f"{first['extraction_id']}:%"),
                         o.c.sent_at.is_(None),
                     )
                     # Never sent and never due again: a superseded event must not look delivered.
                     .values(next_at=None, last_error=SUPERSEDED)
                 )
                 await add(c, service_outbox, **event, now=now, due_at=now + CORRECTION_SETTLE_SECONDS)
-            await c.execute(
-                sa.insert(extraction_corrections).values(
-                    **{
-                        **values,
-                        "original": json.dumps(values["original"]),
-                        "corrected": json.dumps(values["corrected"]),
-                        "team": sa.select(extractions.c.team)
-                        .where(extractions.c.id == values["extraction_id"], team_visible(extractions))
-                        .scalar_subquery(),
-                    }
+            for values in changes:
+                await c.execute(
+                    sa.insert(extraction_corrections).values(
+                        **{
+                            **values,
+                            "original": json.dumps(values["original"]),
+                            "corrected": json.dumps(values["corrected"]),
+                            "team": sa.select(extractions.c.team)
+                            .where(extractions.c.id == values["extraction_id"], team_visible(extractions))
+                            .scalar_subquery(),
+                        }
+                    )
                 )
-            )
-            await c.execute(
-                sa.update(extractions)
-                .where(extractions.c.tenant_id == values["tenant_id"], extractions.c.id == values["extraction_id"])
-                .values(result=json.dumps(result))
-            )
 
     async def corrections(self, extraction_id: str) -> list[CorrectionRow]:
         k = extraction_corrections.c

@@ -131,7 +131,10 @@ make stg-smoke               # the smoke check alone against staging, no deploy;
 ```
 
 `deploy/fly/stg_deploy.sh` deploys from `git archive REF`, so uncommitted files never reach the image, and exits
-non-zero on any failure:
+non-zero on any failure. Before the build it refuses a commit that has a migration which `origin/develop`, `origin/main`
+and `origin/release/*` lack (staging has one database; a revision no develop image knows fails every later develop deploy
+with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRATIONS=1` is the owner's override.
+`scripts/tests/test_stg_deploy.py` plants such a migration and sees the refusal.
 
 | Step | What it does | Measured on 4d5a9e56 |
 |---|---|---|

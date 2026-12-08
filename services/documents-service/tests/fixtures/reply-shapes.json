@@ -2,6 +2,7 @@
   "correctRecord": {
     "corrections": [
       {
+        "action": "set",
         "corrected": "2208",
         "correctedAt": "<time+00:00>",
         "correctedBy": "j.richardson@harborpine.example",
@@ -23,6 +24,16 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "readingTier": {
+      "asked": null,
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
+      "used": "fast"
+    },
     "records": [
       {
         "fields": {
@@ -34,6 +45,7 @@
             },
             "confidence": 0.9,
             "extractedValue": "1,250.00 CAD",
+            "located": "page",
             "needsReview": false,
             "value": 1250.0
           },
@@ -45,6 +57,7 @@
             },
             "confidence": 1.0,
             "extractedValue": "INV-2207",
+            "located": "page",
             "needsReview": false,
             "value": "INV-2207"
           }
@@ -65,6 +78,7 @@
             },
             "confidence": 0.9,
             "extractedValue": "1,250.00 CAD",
+            "located": "page",
             "needsReview": false,
             "value": 1250.0
           },
@@ -77,6 +91,7 @@
             "confidence": 1.0,
             "corrected": true,
             "extractedValue": "INV-2207",
+            "located": "page",
             "needsReview": false,
             "value": "2208"
           }
@@ -88,6 +103,7 @@
         }
       }
     ],
+    "revision": 2,
     "schema": [
       {
         "key": "invoice",
@@ -111,6 +127,7 @@
     },
     "fileId": "fil_0001",
     "id": "<ext>",
+    "revision": 1,
     "status": "failed"
   },
   "failedReading": {

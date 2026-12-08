@@ -309,6 +309,50 @@ def test_main_pages_until_a_short_page_and_refuses_the_fourth_with_an_error_anno
     assert not [a for a in asked if a.endswith("page=3")]
 
 
+def main_with_jobs_failing_for(monkeypatch: pytest.MonkeyPatch, listing: dict[str, Any], unreadable: int) -> int:
+    """main() against a faked GitHub in which the jobs call of run `unreadable` fails and every other call answers."""
+    for key, value in {"GITHUB_REPOSITORY": "o/r", "PR": "7", "BRANCH": "b", "RUN_ID": "9"}.items():
+        monkeypatch.setenv(key, value)
+
+    def fake_gh(path: str) -> object:
+        if "/labels" in path:
+            return []
+        if "/pulls/" in path:
+            return [{"filename": "services/a.py"}]
+        if "/compare/" in path:
+            return {"files": [{"filename": "services/a.py"}]}
+        if "/commits/" in path:
+            return {"parents": [{"sha": "p"}]}
+        if path.endswith("/jobs?per_page=100"):
+            if f"/runs/{unreadable}/jobs" in path:
+                raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 502")
+            return {"jobs": [plan_job("success")]}
+        return listing
+
+    monkeypatch.setattr(ci_run_cap, "_gh", fake_gh)
+    return ci_run_cap.main()
+
+
+def test_a_finished_run_whose_jobs_cannot_be_read_counts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The rule at the top of ci_run_cap.py: a fact the API does not give counts the run. Skipping the run lets the
+    fourth CI run start."""
+    assert main_with_jobs_failing_for(monkeypatch, run_listing(range(1, 4)), unreadable=2) == 1
+    assert capsys.readouterr().out.startswith("::error title=CI run limit::this is CI run 4 on #7; the limit is 3.")
+
+
+def test_a_cancelled_run_with_unreadable_jobs_does_not_stop_the_plan_job(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run list already says the run was cancelled, so its jobs are never needed and a failing jobs call for it
+    must not fail the plan job."""
+    listing = run_listing(range(1, 2))
+    listing["workflow_runs"][0]["conclusion"] = "cancelled"
+    assert main_with_jobs_failing_for(monkeypatch, listing, unreadable=1) == 0
+    assert capsys.readouterr().out.strip() == "ci run cap: run 1 on #7"
+
+
 def test_the_plan_job_has_a_step_named_exactly_as_the_cap_counts() -> None:
     workflow = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text())
     assert STEP in [s.get("name") for s in workflow["jobs"]["plan"]["steps"]]

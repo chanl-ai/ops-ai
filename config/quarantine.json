@@ -707,6 +707,13 @@
       "expires": "2026-12-19",
       "reason": "step 12 fails on a slow runner when tools-service restarts after the run's four passes are spent; failed on two unrelated runs 2026-12-05, passed on rerun",
       "added": "2026-12-05"
+    },
+    {
+      "id": "uc-agents-4:ui",
+      "owner": "ops-builder",
+      "expires": "2026-12-14",
+      "reason": "models-service now retries the fake model's one 429 itself, so the chat never shows the busy reply and its Retry button; the case needs a new busy signal",
+      "added": "2026-12-08"
     }
   ]
 }

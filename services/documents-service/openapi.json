@@ -241,6 +241,44 @@
         "title": "ClassifyIn",
         "type": "object"
       },
+      "ConfirmIn": {
+        "additionalProperties": false,
+        "description": "Leaves a person checked and found right, kept as they are.",
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Paths",
+            "type": "array"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paths",
+          "revision"
+        ],
+        "title": "ConfirmIn",
+        "type": "object"
+      },
       "CopyRef": {
         "additionalProperties": false,
         "description": "A team's copy of a template: where it came from and the record it made.",
@@ -306,6 +344,19 @@
       "CorrectionIn": {
         "additionalProperties": false,
         "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
           "record": {
             "anyOf": [
               {
@@ -317,6 +368,18 @@
               }
             ],
             "title": "Record"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
           },
           "value": {
             "title": "Value"
@@ -507,14 +570,31 @@
             "title": "Description"
           },
           "fields": {
-            "description": "Each field: key, label, type (text, number, money, date, enum), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean.",
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "minItems": 1,
-            "title": "Fields",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each field: key, label, type (text, number, money, date, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.",
+            "title": "Fields"
+          },
+          "fieldsFrom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldsFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "anyOf": [
@@ -527,6 +607,18 @@
               }
             ],
             "title": "Id"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
           },
           "many": {
             "default": false,
@@ -565,9 +657,30 @@
             "title": "Offerat"
           },
           "pageImages": {
-            "default": false,
-            "title": "Pageimages",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pageimages"
+          },
+          "readingTier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fast",
+                  "accurate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readingtier"
           },
           "reviewBelow": {
             "anyOf": [
@@ -606,8 +719,7 @@
           }
         },
         "required": [
-          "name",
-          "fields"
+          "name"
         ],
         "title": "DocumentTypeIn",
         "type": "object"
@@ -757,6 +869,17 @@
             "title": "Fields",
             "type": "array"
           },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
           "many": {
             "title": "Many",
             "type": "boolean"
@@ -780,6 +903,21 @@
             "default": false,
             "title": "Pageimages",
             "type": "boolean"
+          },
+          "readingTier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fast",
+                  "accurate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readingtier"
           },
           "reviewBelow": {
             "anyOf": [
@@ -852,14 +990,43 @@
             "type": "string"
           },
           "fields": {
-            "description": "Each field: key, label, type (text, number, money, date, enum), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean.",
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "minItems": 1,
-            "title": "Fields",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each field: key, label, type (text, number, money, date, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.",
+            "title": "Fields"
+          },
+          "fieldsFrom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldsFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
           },
           "many": {
             "default": false,
@@ -902,6 +1069,21 @@
             ],
             "title": "Pageimages"
           },
+          "readingTier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fast",
+                  "accurate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readingtier"
+          },
           "reviewBelow": {
             "anyOf": [
               {
@@ -932,9 +1114,6 @@
             "title": "Templates"
           }
         },
-        "required": [
-          "fields"
-        ],
         "title": "DocumentTypeVersionIn",
         "type": "object"
       },
@@ -1164,6 +1343,25 @@
           "data"
         ],
         "title": "Envelope[Purged]",
+        "type": "object"
+      },
+      "Envelope_ReadingCost_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReadingCost"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ReadingCost]",
         "type": "object"
       },
       "Envelope_Sample_": {
@@ -1627,6 +1825,30 @@
             ],
             "title": "Readpages"
           },
+          "readingTier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingTierUsed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reads": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/FieldReads"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reads"
+          },
           "reason": {
             "anyOf": [
               {
@@ -1668,6 +1890,11 @@
             ],
             "title": "Rereadtokens"
           },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "schema": {
             "anyOf": [
               {
@@ -1695,6 +1922,16 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "templateId": {
             "anyOf": [
@@ -1739,8 +1976,19 @@
       },
       "ExtractionCorrection": {
         "additionalProperties": false,
-        "description": "A person's value for a field, with the value and confidence it replaced (`record` for a read of several).",
+        "description": "A person's change to a read, with the value and confidence it replaced (`record` for a read of several).\n`field` is the leaf's path, or the row's (line_items[4]) for an added or removed row. set: `original` the value\nreplaced; confirm: `original` and `corrected` the value kept; add_row: `original` null, `corrected` the row;\nremove_row: `original` the row, `corrected` null.",
         "properties": {
+          "action": {
+            "default": "set",
+            "enum": [
+              "set",
+              "confirm",
+              "add_row",
+              "remove_row"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
           "corrected": {
             "$ref": "#/components/schemas/JsonValue"
           },
@@ -1918,9 +2166,20 @@
             "title": "Maxtokens"
           },
           "ocr": {
-            "default": false,
+            "default": true,
             "title": "Ocr",
             "type": "boolean"
+          },
+          "pageImages": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pageimages"
           },
           "proposePages": {
             "anyOf": [
@@ -1943,6 +2202,21 @@
             ],
             "title": "Read",
             "type": "string"
+          },
+          "readingTier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fast",
+                  "accurate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readingtier"
           },
           "reviewBelow": {
             "anyOf": [
@@ -1974,6 +2248,59 @@
           "fileId"
         ],
         "title": "ExtractionRequest",
+        "type": "object"
+      },
+      "ExtractionSummary": {
+        "additionalProperties": false,
+        "description": "The verdict's parts: how many leaves and cells have each status, the checks that failed and each list's rows.",
+        "properties": {
+          "checksFailed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checksfailed",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "rows": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Rows",
+            "type": "object"
+          }
+        },
+        "title": "ExtractionSummary",
+        "type": "object"
+      },
+      "FieldReads": {
+        "additionalProperties": false,
+        "description": "How one field was read: what each reader said, the judge's value when the field was in doubt, and why.",
+        "properties": {
+          "doubts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Doubts",
+            "type": "array"
+          },
+          "first": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "judge": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "second": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "title": "FieldReads",
         "type": "object"
       },
       "FieldReview": {
@@ -2043,6 +2370,24 @@
           "accuracy"
         ],
         "title": "FieldScore",
+        "type": "object"
+      },
+      "FieldsFrom": {
+        "additionalProperties": false,
+        "description": "Fields made from a JSON Schema: objects become groups, arrays of objects lists, and every keyword the fields\ncannot hold (oneOf, patternProperties, $ref and the like) is refused by its JSON pointer.",
+        "properties": {
+          "jsonSchema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Jsonschema",
+            "type": "object"
+          }
+        },
+        "required": [
+          "jsonSchema"
+        ],
+        "title": "FieldsFrom",
         "type": "object"
       },
       "FileFacts": {
@@ -2210,6 +2555,16 @@
           "readerVersion": {
             "title": "Readerversion",
             "type": "string"
+          },
+          "readingTier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingTierUsed"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "renditionId": {
             "anyOf": [
@@ -2629,6 +2984,17 @@
             "title": "Source",
             "type": "string"
           },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
+          },
           "width": {
             "anyOf": [
               {
@@ -3000,6 +3366,24 @@
         "title": "ReadingCell",
         "type": "object"
       },
+      "ReadingCost": {
+        "additionalProperties": false,
+        "description": "Cost per page at each tier, the one owner of that number: the team setting, the type editor and the Extract\ndialog read it here.",
+        "properties": {
+          "tiers": {
+            "items": {
+              "$ref": "#/components/schemas/TierCost"
+            },
+            "title": "Tiers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tiers"
+        ],
+        "title": "ReadingCost",
+        "type": "object"
+      },
       "ReadingError": {
         "additionalProperties": false,
         "properties": {
@@ -3209,6 +3593,17 @@
             "title": "Imageshare",
             "type": "number"
           },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown"
+          },
           "number": {
             "title": "Number",
             "type": "integer"
@@ -3238,6 +3633,17 @@
             "default": "",
             "title": "Text",
             "type": "string"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
           },
           "unreadReason": {
             "anyOf": [
@@ -3307,6 +3713,65 @@
         "title": "ReadingSettingsOut",
         "type": "object"
       },
+      "ReadingTierUsed": {
+        "additionalProperties": false,
+        "description": "The tier a read asked for, the one it ran with, why they differ, and who read each page.",
+        "properties": {
+          "asked": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fast",
+                  "accurate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TierPage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "used": {
+            "enum": [
+              "fast",
+              "accurate"
+            ],
+            "title": "Used",
+            "type": "string"
+          }
+        },
+        "required": [
+          "used"
+        ],
+        "title": "ReadingTierUsed",
+        "type": "object"
+      },
       "ReadingWord": {
         "additionalProperties": false,
         "properties": {
@@ -3365,6 +3830,96 @@
           "recordDigest"
         ],
         "title": "ReviewedDigests",
+        "type": "object"
+      },
+      "RowAddIn": {
+        "additionalProperties": false,
+        "description": "A row a reader missed, put at `index` of the list (its length to add it last).",
+        "properties": {
+          "cells": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Cells",
+            "type": "object"
+          },
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "list": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "List",
+            "type": "string"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "index",
+          "cells",
+          "revision"
+        ],
+        "title": "RowAddIn",
+        "type": "object"
+      },
+      "RowRemoveIn": {
+        "additionalProperties": false,
+        "description": "A row that is not on the document, removed from the list; the removed row is kept as the correction's\noriginal.",
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "list": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "List",
+            "type": "string"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "index",
+          "revision"
+        ],
+        "title": "RowRemoveIn",
         "type": "object"
       },
       "Sample": {
@@ -3956,6 +4511,72 @@
           "askedAt"
         ],
         "title": "TestRun",
+        "type": "object"
+      },
+      "TierCost": {
+        "additionalProperties": false,
+        "description": "What reading one page costs at a tier: a fixed estimate from budgets.toml, not a measure of the team's reads.",
+        "properties": {
+          "label": {
+            "const": "Estimate",
+            "default": "Estimate",
+            "title": "Label",
+            "type": "string"
+          },
+          "perPage": {
+            "title": "Perpage",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "fast",
+              "accurate"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "perPage"
+        ],
+        "title": "TierCost",
+        "type": "object"
+      },
+      "TierPage": {
+        "additionalProperties": false,
+        "description": "Who read a page's text: the vision model, the file's text layer or OCR.",
+        "properties": {
+          "missed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "reader": {
+            "enum": [
+              "model",
+              "text",
+              "ocr"
+            ],
+            "title": "Reader",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "reader"
+        ],
+        "title": "TierPage",
         "type": "object"
       },
       "UpdateExpect": {
@@ -8015,9 +8636,207 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/documents/extractions/{extraction_id}/confirm": {
+      "post": {
+        "description": "Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the\nverdict worked out again. 409 when the extraction changed since `revision`.",
+        "operationId": "documents_confirm_fields",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extraction_id",
+            "required": true,
+            "schema": {
+              "title": "Extraction Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Extraction_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such field, cell, row or column"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such extraction for the team"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The extraction changed since `revision`, or is not done"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Confirm Fields",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/documents/extractions/{extraction_id}/fields/{key}": {
       "patch": {
-        "description": "A checker's value for one field; the original value and confidence are kept beside it.",
+        "description": "A checker's value for one field, or for the leaf or cell `path` names under it; the original value and\nconfidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction\nchanged since `revision`.",
         "operationId": "documents_correct_field",
         "parameters": [
           {
@@ -8132,7 +8951,7 @@
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "No such field, cell, row or column"
           },
           "401": {
             "content": {
@@ -8162,7 +8981,7 @@
                 }
               }
             },
-            "description": "Not found"
+            "description": "No such extraction for the team"
           },
           "409": {
             "content": {
@@ -8172,7 +8991,7 @@
                 }
               }
             },
-            "description": "Not ready or already in another state"
+            "description": "The extraction changed since `revision`, or is not done"
           },
           "422": {
             "content": {
@@ -8216,6 +9035,402 @@
           }
         },
         "summary": "Correct Field",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/documents/extractions/{extraction_id}/rows": {
+      "post": {
+        "description": "A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when\nthe extraction changed since `revision`, so a repeated add with the same revision adds nothing.",
+        "operationId": "documents_add_row",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extraction_id",
+            "required": true,
+            "schema": {
+              "title": "Extraction Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Extraction_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such field, cell, row or column"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such extraction for the team"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The extraction changed since `revision`, or is not done"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Add Row",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/documents/extractions/{extraction_id}/rows/remove": {
+      "post": {
+        "description": "A row that is not on the document, removed from its list and kept as the correction's original; the checks\nand the verdict are worked out again. 409 when the extraction changed since `revision`.",
+        "operationId": "documents_remove_row",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extraction_id",
+            "required": true,
+            "schema": {
+              "title": "Extraction Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowRemoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Extraction_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such field, cell, row or column"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such extraction for the team"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The extraction changed since `revision`, or is not done"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Remove Row",
         "tags": [
           "documents"
         ],
@@ -8809,6 +10024,185 @@
           }
         },
         "summary": "Purge",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/documents/reading-cost": {
+      "get": {
+        "description": "What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml.",
+        "operationId": "documents_reading_cost",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ReadingCost_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Reading Cost",
         "tags": [
           "documents"
         ],
