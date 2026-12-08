@@ -178,7 +178,7 @@ def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list
     if any(f in impacted_tests.BUILD_FILES or f.startswith("make/") or impacted_tests.needs_full(f) for f in changed):
         return (
             jobs,
-            "ci-local: a shared build, contract, SDK, deploy or workflow file changed, so every planned job runs",
+            "ci-local: a shared build, contract, SDK or workflow file changed, so every planned job runs",
         )
     py, node, notes = impacted_tests.pick(changed)
     kept = [j for j in jobs if j.name not in ("service", "package")]

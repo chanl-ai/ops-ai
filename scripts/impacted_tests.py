@@ -11,14 +11,16 @@ The pick, by changed file:
   neither exists, the member's own tests;
 - any other file inside a Python member (migrations, seed, openapi.json): that member's whole tests folder;
 - a script in scripts/: scripts/tests/test_<script>.py and the tests that import it;
-- a gate file (config/*.json, .gitignore, .githooks/*, or any file in scripts/ that is not Python, such as a shell or
-  Node gate): every test in scripts/tests, the only pytest that drives them, plus an `unsure` note;
+- a gate file (config/*.json, changelog/**/*.json, .gitignore, .githooks/*, or any file in scripts/ that is not Python,
+  such as a shell or Node gate): every test in scripts/tests, the only pytest that drives them, plus an `unsure` note;
+- a deploy file: the scripts/tests files whose text names its path; when none does, every scripts/tests file plus an
+  `unsure` note. Tests inside deploy/ are not picked yet. A pyproject.toml under deploy/ is shared like any other;
 - a console file: the .test.ts beside it, or the console's own tests when none sits beside it; packages/usecase-runner:
-  that package's own tests.
+  that package's own tests; apps/docs: its `build` script (`pnpm -C apps/docs build`), no Python test.
 A change to the root uv.lock, pyproject.toml, Makefile or make/ can affect everything, so it is reported and left to the
 full check (`make test`); the other picks still run. Documentation is skipped.
-A path the pick cannot place (outside every package and service, a hook, a config file, a script with no test and no
-importer, a module nothing refers to) selects every Python test and prints an `unsure` note: never nothing.
+A path the pick cannot place (outside every package and service, a script with no test and no importer, a module
+nothing refers to) selects every Python test and prints an `unsure` note: never nothing.
 """
 
 from __future__ import annotations
@@ -33,14 +35,15 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD_FILES = ("uv.lock", "pyproject.toml", "Makefile", "package.json", "pnpm-lock.yaml")
 
 
-SHARED_PREFIXES = ("packages/contracts/", "sdk/python/", "deploy/", ".github/")
+SHARED_PREFIXES = ("packages/contracts/", "sdk/python/", ".github/")
 # Files only scripts/tests drives: ci.yml runs `make checks` for any code change and `pytest scripts/tests` when
-# scripts/ changes, so a service's own tests never reach a hook, a quarantine or leak list, or a shell gate.
-GATE_FILE = re.compile(r"^(config/[^/]+\.json|\.gitignore|\.githooks/.+|scripts/.+)$")
+# scripts/ changes, so a service's own tests never reach a hook, a quarantine or leak list, a changelog fragment or a
+# shell gate.
+GATE_FILE = re.compile(r"^(config/[^/]+\.json|changelog/.+\.json|\.gitignore|\.githooks/.+|scripts/.+)$")
 
 
 def needs_full(path: str) -> bool:
-    """A file every service can feel: contracts, the Python SDK, deploy, any pyproject.toml, any workflow."""
+    """A file every service can feel: contracts, the Python SDK, any pyproject.toml, any workflow."""
     return path.startswith(SHARED_PREFIXES) or Path(path).name == "pyproject.toml"
 
 
@@ -131,6 +134,8 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
     def add(test: str, why: str) -> None:
         py.setdefault(test, []).append(why)
 
+    script_tests = [t for t in all_tests if t.startswith("scripts/tests/")]
+
     def unplaced(f: str) -> None:
         notes.append(f"unsure: {f} has no test and no dependant that selection can find; every Python test is picked")
         for t in all_tests:
@@ -160,14 +165,25 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             if same not in text and not hits:
                 unplaced(f)
             continue
-        if GATE_FILE.match(f):
-            gate = [t for t in all_tests if t.startswith("scripts/tests/")]
-            if not gate:
+        if GATE_FILE.match(f) or f.startswith("deploy/"):
+            # A deploy file picks the script tests that name it; a gate file, or a deploy file no script test names,
+            # picks them all.
+            named = [t for t in script_tests if f in text[t]] if f.startswith("deploy/") else []
+            for t in named:
+                add(t, f"names {f}")
+            if not named and script_tests:
+                notes.append(
+                    f"unsure: {f} is a gate, config or deploy file only the script tests drive; scripts/tests is picked"
+                )
+                for t in script_tests:
+                    add(t, f"{f} is driven by the script tests only")
+            elif not named:
                 unplaced(f)
-                continue
-            notes.append(f"unsure: {f} is a gate or config file only the script tests drive; scripts/tests is picked")
-            for t in gate:
-                add(t, f"{f} is a gate file: the script tests")
+            continue
+        if f.startswith("apps/docs/"):
+            # No test files: its build (links, tables, icons, then next build) is the only check.
+            if ("apps/docs", "build") not in node:
+                node.append(("apps/docs", "build"))
             continue
         if f.startswith("apps/console/src/") and f.endswith((".ts", ".tsx")):
             beside = re.sub(r"\.tsx?$", ".test.ts", f)
@@ -217,6 +233,11 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
     return py, node, notes
 
 
+def is_script(key: str) -> bool:
+    """A node pick that names a package script (`build`) rather than a test file or glob."""
+    return re.fullmatch(r"[\w:-]+", key) is not None
+
+
 def commands(py: dict[str, list[str]], node: list[tuple[str, str]]) -> list[tuple[list[str], Path]]:
     """One command per member for Python (make test PKG= T=, which honours T), one per node folder."""
     by_member: dict[str, list[str]] = {}
@@ -231,7 +252,10 @@ def commands(py: dict[str, list[str]], node: list[tuple[str, str]]) -> list[tupl
             out.append((["make", "-s", "test", f"PKG={member}", f"T={rel}"], ROOT))
     grouped: dict[str, list[str]] = {}
     for cwd, f in node:
-        grouped.setdefault(cwd, []).append(f)
+        if is_script(f):
+            out.append((["pnpm", "-C", cwd, f], ROOT))
+        else:
+            grouped.setdefault(cwd, []).append(f)
     for cwd, files in grouped.items():
         out.append((["node", "--test", *sorted(set(files))], ROOT / cwd))
     return out
@@ -254,7 +278,7 @@ def main(argv: list[str]) -> int:
         shown = tests[0] if len(tests) == 1 else f"{len(tests)} files in {member_of(tests[0]) or 'scripts/tests'}"
         print(f"  pick {shown}  ({why})")
     for cwd, f in node:
-        print(f"  pick {cwd}/{f}  (console/package test)")
+        print(f"  pick {cwd}/{f}  ({'package script' if is_script(f) else 'console/package test'})")
     for n in notes:
         print(f"  note {n}")
     cmds = commands(py, node)
