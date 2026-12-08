@@ -1,0 +1,11 @@
+# Changes to the rules that gate every builder need the gate owners' approval (decided 2026-12-04). Takes effect
+# when the develop branch protection requires code owner review; see the builder controls plan.
+/.githooks/ @chanl-ai/gate-owners
+/.github/workflows/ @chanl-ai/gate-owners
+/.github/rulesets/ @chanl-ai/gate-owners
+/.github/CODEOWNERS @chanl-ai/gate-owners
+/scripts/ci_ok.py @chanl-ai/gate-owners
+/scripts/push_gate.py @chanl-ai/gate-owners
+/scripts/box_gate.py @chanl-ai/gate-owners
+/.claude/agents/ @chanl-ai/gate-owners
+CLAUDE.md @chanl-ai/gate-owners
