@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -208,6 +209,19 @@ def test_a_dropped_or_hung_poll_is_retried_and_the_run_completes(tmp_path: Path)
     assert int((box.state / "polls").read_text()) > 4
 
 
+def test_a_run_that_ends_between_the_polls_two_reads_is_not_lost(tmp_path: Path) -> None:
+    """The poll asks whether the process is there before it reads the status. Asked after, a run that ends in between
+    has the status `running` and no process, which is what a box restart leaves and the batch gives up on."""
+    box = Box(tmp_path)
+    slow = tmp_path / "slow-cat"  # a `cat` that is slow over the pid file, which is the poll's process check
+    slow.mkdir()
+    (slow / "cat").write_text('#!/bin/sh\ncase "$1" in */pid) sleep 1.5 ;; esac\nexec /bin/cat "$@"\n')
+    (slow / "cat").chmod(0o755)
+    assert box.box("run", "ending", "600", "sleep 0.5").returncode == 0
+    head = box.box("poll", "ending", "0", PATH=f"{slow}:{os.environ['PATH']}").stdout.splitlines()[0]
+    assert head.startswith("state=exit code=0 "), head
+
+
 def test_a_second_run_is_refused_and_names_the_first(tmp_path: Path) -> None:
     box = Box(tmp_path)
     started = time.monotonic()
@@ -344,6 +358,44 @@ def test_five_failed_retries_give_up_leave_the_run_going_and_name_the_way_back(t
         assert (run / "status").read_text().strip() == "running"  # giving up on the polls does not end the run
     finally:
         box.box("stop", run.name)
+
+
+def test_a_run_is_polled_every_five_seconds_unless_told_otherwise(tmp_path: Path) -> None:
+    """A box with no command attached freezes about 15 s after the last one ends (a detached counter stood still for
+    218 s), so a run moves only while a poll is attached, and every wait inside it (health checks, request timeouts, the
+    per-use-case limit) counts frozen time. The poll that follows a run therefore comes more often than that."""
+    box = Box(tmp_path)
+    done = box.lane("run", "ops-ai-box-1", "--", "sleep 2", BOX_RUN_POLL=None, **box.shim_sleep())
+    assert done.returncode == 0, done.stdout + done.stderr
+    sleeps = box.state / "sleeps"
+    waits = sleeps.read_text().split() if sleeps.exists() else []
+    assert waits and set(waits) == {"5"}, waits  # a wait was made, and every one was the default poll
+
+
+def test_stop_uc_ends_what_is_left_under_uc_and_nothing_beside_it(tmp_path: Path) -> None:
+    """A use case cut at its limit loses only its make: its node runner, uv and service processes keep a working folder
+    under ~/uc and slow the next run. They end, with a KILL after the wait for one that ignores the TERM. The box's own
+    stack (~/ops-ai) and a folder that only starts like ~/uc are left alone."""
+    box = Box(tmp_path)
+    term_proof = ["bash", "-c", "trap '' TERM; exec sleep 60"]  # an ignored signal stays ignored over exec
+    ends = {"uc/services/x": ["sleep", "60"], "uc": term_proof}
+    stays = {"ops-ai/services/y": ["sleep", "60"], "ucx": ["sleep", "60"]}
+    procs: dict[str, subprocess.Popen[bytes]] = {}
+    try:
+        for folder, argv in {**ends, **stays}.items():
+            (box.home / folder).mkdir(parents=True, exist_ok=True)
+            procs[folder] = subprocess.Popen(argv, cwd=box.home / folder)
+        time.sleep(0.5)  # the term-proof one has set its trap and become `sleep`
+        done = box.box("stop-uc", BOX_STOP_UC_WAIT="1")
+        said = done.stdout + done.stderr
+        assert done.returncode == 0 and done.stdout.strip() == "leftovers under ~/uc stopped: 2", said
+        assert procs["uc/services/x"].wait(timeout=5) == -signal.SIGTERM, said
+        assert procs["uc"].wait(timeout=5) == -signal.SIGKILL, said
+        assert [procs[folder].poll() for folder in stays] == [None, None], said
+    finally:
+        for proc in procs.values():
+            proc.kill()
+            proc.wait()
 
 
 def _batch(env: qa_batch.FakeEnv) -> dict:

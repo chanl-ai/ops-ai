@@ -15,8 +15,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-# Without pytest's marker where a case needs the stack rules themselves, not the rule for tests.
-CLEAN = {k: v for k, v in os.environ.items() if not k.startswith(("OPS_", "MAKE", "PYTEST_CURRENT_TEST", "STACK_"))}
+# Without pytest's marker where a case needs the stack rules themselves, not the rule for tests. Without the caller's
+# model key either: a key already in the environment wins over the main checkout's .env, so a run started with a real
+# key (make ci-local from a worktree exports it) would read that key where a case expects the file's.
+CLEAN = {
+    k: v
+    for k, v in os.environ.items()
+    if k != "OPENAI_API_KEY" and not k.startswith(("OPS_", "MAKE", "PYTEST_CURRENT_TEST", "STACK_"))
+}
 
 
 def git(where: Path, *args: str) -> str:
@@ -67,7 +73,10 @@ def test_a_worktree_stack_reads_the_main_checkouts_model_key_and_nothing_else(tm
     show = 'show:\n\t@echo "key=$(OPENAI_API_KEY) agents=$(OPS_AGENTS_PORT)"\n'
     run = ["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "/dev/stdin", "show", "OPS_PORT_OFFSET=30000"]
     out = subprocess.run(run, cwd=lane, input=show, env=CLEAN, capture_output=True, text=True, check=True).stdout
-    assert out.strip() == "key=sk-main agents=38700", out
+    key, agents = out.split()
+    # The message leaves the key's value out: a failure in a run that holds a real key would print it into a kept log.
+    read_main_key = key == "key=sk-main"
+    assert read_main_key and agents == "agents=38700", f"read the main checkout's key: {read_main_key}; {agents}"
     own = {**CLEAN, "OPENAI_API_KEY": "sk-own"}
     given = subprocess.run(run, cwd=lane, input=show, env=own, capture_output=True, text=True, check=True).stdout
     assert given.startswith("key=sk-own "), given
@@ -451,3 +460,38 @@ def test_use_case_and_walk_targets_check_the_stack_first() -> None:
         dry = make(ROOT, "-n", *goal).stdout
         assert "stack.sh head-fresh" in dry, (goal, dry)
     assert "head-fresh" not in make(ROOT, "-n", "usecase-test", "ENV=staging").stdout
+
+
+def test_a_docker_that_never_starts_the_disk_check_container_is_cut_off_and_its_container_removed(
+    tmp_path: Path,
+) -> None:
+    """`make up` runs docker_disk; a wedged Docker Desktop never returned from `docker run`."""
+    fake = tmp_path / "docker"
+    log = tmp_path / "calls.log"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'echo "$@" >> "$LOG"\n'
+        'case "$1" in\n'
+        "  run) exec sleep 30 ;;\n"
+        # Another run's container is listed only when the filter names no pid.
+        '  ps) case "$*" in\n'
+        "    *label=ops.harness.owner=[0-9]*) echo cid-mine ;;\n"
+        "    *) echo cid-mine; echo cid-other ;;\n"
+        "  esac ;;\n"
+        "esac\n"
+    )
+    fake.chmod(0o755)
+    text = (ROOT / "scripts/stack.sh").read_text()
+    body = text[text.index("docker_bounded()") : text.index("# The background processes each service reports")]
+    done = subprocess.run(
+        ["bash", "-c", f"{body}\ndocker_disk"],
+        env={**CLEAN, "PATH": f"{tmp_path}:{os.environ['PATH']}", "LOG": str(log), "OPS_DOCKER_TIMEOUT_S": "1"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    calls = log.read_text()
+    assert "Docker did not start a container within 1 s" in done.stderr
+    assert "--label ops.harness.owner=" in calls
+    assert "rm -f cid-mine" in calls and "cid-other" not in calls.split("rm -f", 1)[1]

@@ -145,6 +145,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "documents_add_row": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/extractions/{extraction_id}/rows",
+        "pathParams": ["extraction_id"],
+        "query": [],
+        "stream": False,
+    },
     "documents_ask_reading": {
         "body": "json",
         "headers": [],
@@ -169,6 +178,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/documents/layout",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "documents_confirm_fields": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/extractions/{extraction_id}/confirm",
+        "pathParams": ["extraction_id"],
         "query": [],
         "stream": False,
     },
@@ -241,6 +259,24 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/documents/purge",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "documents_reading_cost": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/documents/reading-cost",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "documents_remove_row": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/extractions/{extraction_id}/rows/remove",
+        "pathParams": ["extraction_id"],
         "query": [],
         "stream": False,
     },
@@ -474,11 +510,25 @@ class Operations:
             SERVICE, OPERATIONS["documents_get_extraction"], {"extraction_id": extraction_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    def documents_confirm_fields(self, extraction_id: str, body: ConfirmIn) -> Extraction:
+        "Confirm Fields"
+        return self._t.call(
+            SERVICE, OPERATIONS["documents_confirm_fields"], {"extraction_id": extraction_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
     def documents_correct_field(self, extraction_id: str, key: str, body: CorrectionIn) -> Extraction:
         "Correct Field"
         return self._t.call(
             SERVICE, OPERATIONS["documents_correct_field"], {"extraction_id": extraction_id, "key": key}, {}, {}, body
         )  # type: ignore[no-any-return]
+
+    def documents_add_row(self, extraction_id: str, body: RowAddIn) -> Extraction:
+        "Add Row"
+        return self._t.call(SERVICE, OPERATIONS["documents_add_row"], {"extraction_id": extraction_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def documents_remove_row(self, extraction_id: str, body: RowRemoveIn) -> Extraction:
+        "Remove Row"
+        return self._t.call(SERVICE, OPERATIONS["documents_remove_row"], {"extraction_id": extraction_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def documents_compute_layout(self, body: LayoutIn) -> Layout:
         "Compute Layout"
@@ -493,6 +543,10 @@ class Operations:
     def documents_purge(self, body: PurgeIn) -> Purged:
         "Purge"
         return self._t.call(SERVICE, OPERATIONS["documents_purge"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def documents_reading_cost(self) -> ReadingCost:
+        "Reading Cost"
+        return self._t.call(SERVICE, OPERATIONS["documents_reading_cost"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def documents_ask_reading(self, body: ReadingIn) -> FileReading:
         "Ask Reading"
@@ -750,10 +804,28 @@ class AsyncOperations:
             SERVICE, OPERATIONS["documents_get_extraction"], {"extraction_id": extraction_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    async def documents_confirm_fields(self, extraction_id: str, body: ConfirmIn) -> Extraction:
+        "Confirm Fields"
+        return await self._t.call(
+            SERVICE, OPERATIONS["documents_confirm_fields"], {"extraction_id": extraction_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
     async def documents_correct_field(self, extraction_id: str, key: str, body: CorrectionIn) -> Extraction:
         "Correct Field"
         return await self._t.call(
             SERVICE, OPERATIONS["documents_correct_field"], {"extraction_id": extraction_id, "key": key}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def documents_add_row(self, extraction_id: str, body: RowAddIn) -> Extraction:
+        "Add Row"
+        return await self._t.call(
+            SERVICE, OPERATIONS["documents_add_row"], {"extraction_id": extraction_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def documents_remove_row(self, extraction_id: str, body: RowRemoveIn) -> Extraction:
+        "Remove Row"
+        return await self._t.call(
+            SERVICE, OPERATIONS["documents_remove_row"], {"extraction_id": extraction_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     async def documents_compute_layout(self, body: LayoutIn) -> Layout:
@@ -769,6 +841,10 @@ class AsyncOperations:
     async def documents_purge(self, body: PurgeIn) -> Purged:
         "Purge"
         return await self._t.call(SERVICE, OPERATIONS["documents_purge"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def documents_reading_cost(self) -> ReadingCost:
+        "Reading Cost"
+        return await self._t.call(SERVICE, OPERATIONS["documents_reading_cost"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def documents_ask_reading(self, body: ReadingIn) -> FileReading:
         "Ask Reading"
