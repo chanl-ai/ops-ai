@@ -665,6 +665,7 @@ class KnowledgeService:
         return {
             "indexed": n.get("indexed", 0),
             "failed": n.get("failed", 0),
+            "documents": item_total(n),
             "chunks": n.get("chunks", 0),
             "synced": s.last_sync_at,
             "freshness": self.freshness_of(s),
@@ -697,12 +698,14 @@ class KnowledgeService:
         # When the base was last read: its newest source sync, the same time each source row shows. Content changing
         # (lastRefreshedAt) is a separate fact, and a sync that changes nothing does not move it.
         synced = max((t for c in mine if (t := c.get("synced"))), default=None)
-        documents = sum(c.get("indexed", 0) for c in mine)
+        # Every document the documents table lists, failed ones included, so a badge never reads 0 over a failure.
+        documents = sum(c.get("documents", 0) for c in mine)
         failures = sum(c.get("failed", 0) for c in mine)
-        if b.last_refreshed_at is None:
-            health, reasons = "never", ["Never indexed"]
-        elif failures:
+        # Failures first: a base whose documents all failed has no refresh time, and "Never indexed" would hide why.
+        if failures:
             health, reasons = "degraded", [f"{failures} document{'s' if failures != 1 else ''} failed to index"]
+        elif b.last_refreshed_at is None:
+            health, reasons = "never", ["Never indexed"]
         else:
             health, reasons = "healthy", []
         settings = settings_of(b)
@@ -3929,6 +3932,7 @@ class SourceCounts(TypedDict, total=False):
 
     indexed: int
     failed: int
+    documents: int
     chunks: int
     synced: datetime | None
     freshness: str

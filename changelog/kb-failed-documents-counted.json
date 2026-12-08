@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-08",
+  "title": "A knowledge base with failed documents says so",
+  "description": "A base whose documents all failed to read no longer says Never indexed, and its document count includes the failed ones.",
+  "tag": "fix"
+}
