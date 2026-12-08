@@ -257,6 +257,11 @@ class FakeReviews:
 class Api:
     client: httpx.AsyncClient
     tenant: str
+    engine: AsyncEngine | None = None  # set by the `api` fixture, for looking up a seeded module's team
+
+    async def team_of(self, module_id: str) -> str | None:
+        assert self.engine, "this Api was built without its engine"
+        return await team_of(self.engine, self.tenant, module_id)
 
     async def call(
         self, method: str, path: str, *, user: str | None = None, team: str | None = None, **kw: Any
@@ -332,6 +337,14 @@ async def no_keys() -> dict[str, Any]:
 
 async def no_api_keys(_key: str) -> dict[str, Any] | None:
     return None
+
+
+async def team_of(engine: AsyncEngine, tenant: str, module_id: str) -> str | None:
+    """The team that owns a seeded module: a list or name lookup names it, as a request with no team sees only
+    workspace-level modules."""
+    module = await ModuleStore(engine).get(tenant, module_id)
+    assert module
+    return module["team_id"]
 
 
 def service_headers(
@@ -526,7 +539,7 @@ async def api(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks
     ) as c:
-        yield Api(c, tenant)
+        yield Api(c, tenant, engine)
 
 
 @dataclass
@@ -556,7 +569,7 @@ async def bank(
                 transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks
             ) as client,
         ):
-            yield Bank(Api(client, tenant), received, mcp_tools)
+            yield Bank(Api(client, tenant, engine), received, mcp_tools)
 
 
 @pytest.fixture

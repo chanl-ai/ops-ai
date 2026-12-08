@@ -12,15 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_tools.store.modules import ModuleStore
 
-from .conftest import Api, service_headers
-
-
-async def team_of(engine: AsyncEngine, tenant: str, module_id: str) -> str | None:
-    """The team that owns a seeded module: a list or name lookup names it, as a list with no team shows only
-    workspace-level modules."""
-    module = await ModuleStore(engine).get(tenant, module_id)
-    assert module
-    return module["team_id"]
+from .conftest import Api, service_headers, team_of
 
 
 async def grantable(api: Api, tenant: str | None = None, team: str | None = None) -> list[dict[str, Any]]:
