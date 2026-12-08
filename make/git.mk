@@ -12,21 +12,23 @@
 .PHONY: commit unstage whats-mine git-rules my-hunks commit-hunks
 
 my-hunks: ## Print FILE's changes against HEAD as a patch, to keep only your own hunks before commit-hunks
-	@[ -n "$(FILE)" ] || { echo "make my-hunks: name the file, e.g. FILE='docs/usecases/README.md'" >&2; exit 2; }
-	@git diff HEAD -- $(FILE)
+	@[ -n "$$FILE" ] || { echo "make my-hunks: name the file, e.g. FILE='docs/usecases/README.md'" >&2; exit 2; }
+	@git diff HEAD -- $$FILE
 
+commit-hunks: export MSG BODY CHANGELOG PATCH
 commit-hunks: ## Commit only the hunks in PATCH onto HEAD (for shared files), with MSG (and CHANGELOG, BODY)
-	@[ -n "$(PATCH)" ] || { echo "make commit-hunks: give the patch, e.g. PATCH=mine.patch"; exit 2; }
-	@[ -n "$(MSG)" ] || { echo "make commit-hunks: give a subject, e.g. MSG='docs(x): add a row'"; exit 2; }
+	@[ -n "$$PATCH" ] || { echo "make commit-hunks: give the patch, e.g. PATCH=mine.patch"; exit 2; }
+	@[ -n "$$MSG" ] || { echo "make commit-hunks: give a subject, e.g. MSG='docs(x): add a row'"; exit 2; }
 	@msg=$$(mktemp "$${TMPDIR:-/tmp}/commit-msg.XXXXXX"); \
-	  printf '%s\n' "$(MSG)" > "$$msg"; \
-	  if [ -n "$(BODY)" ]; then printf '\n%s\n' "$(BODY)" >> "$$msg"; fi; \
-	  if [ -n "$(CHANGELOG)" ]; then printf '\nChangelog: %s\n' "$(CHANGELOG)" >> "$$msg"; fi; \
-	  bash scripts/commit-patch.sh "$$msg" "$(PATCH)"; rc=$$?; rm -f "$$msg"; exit $$rc
+	  printf '%s\n' "$$MSG" > "$$msg"; \
+	  if [ -n "$$BODY" ]; then printf '\n%s\n' "$$BODY" >> "$$msg"; fi; \
+	  if [ -n "$$CHANGELOG" ]; then printf '\nChangelog: %s\n' "$$CHANGELOG" >> "$$msg"; fi; \
+	  bash scripts/commit-patch.sh "$$msg" "$$PATCH"; rc=$$?; rm -f "$$msg"; exit $$rc
 
+commit: export MSG BODY CHANGELOG FILES NOFIX
 commit: ## Commit only FILES, with MSG (and CHANGELOG, BODY), through both hooks, from HEAD plus those files
-	@[ -n "$(FILES)" ] || { echo "make commit: name your files, e.g. FILES='services/x/a.py'"; exit 2; }
-	@[ -n "$(MSG)" ] || { echo "make commit: give a subject, e.g. MSG='fix(tools): fill query placeholders'"; exit 2; }
+	@[ -n "$$FILES" ] || { echo "make commit: name your files, e.g. FILES='services/x/a.py'"; exit 2; }
+	@[ -n "$$MSG" ] || { echo "make commit: give a subject, e.g. MSG='fix(tools): fill query placeholders'"; exit 2; }
 	@# The named Python files are linted and formatted as the gate will see them (named paths, so examples/ too), which
 	@# is what refused most commits; NOFIX=1 leaves them as they are. The gate itself is unchanged.
 	@# Values are read from the environment ($$MSG, $$FILES), never pasted into the recipe, so a quote or backtick in a
@@ -42,12 +44,13 @@ commit: ## Commit only FILES, with MSG (and CHANGELOG, BODY), through both hooks
 	  if [ $$rc -eq 0 ] && [ -f "$(HUB)/scripts/gateway/gw.sh" ]; then bash $(HUB)/scripts/gateway/gw.sh log commit; fi; exit $$rc
 
 unstage: ## Take FILES out of the shared index; the working files keep every line
-	@[ -n "$(FILES)" ] || { echo "make unstage: name the files, e.g. FILES='a.py'"; exit 2; }
-	@git restore --staged -- $(FILES) && echo "unstaged: $(FILES)"
+	@[ -n "$$FILES" ] || { echo "make unstage: name the files, e.g. FILES='a.py'"; exit 2; }
+	@git restore --staged -- $$FILES && echo "unstaged: $$FILES"
 
+whats-mine: export FILES
 whats-mine: ## Show what `make commit FILES=…` would commit, against HEAD
-	@[ -n "$(FILES)" ] || { echo "make whats-mine: name the files, e.g. FILES='a.py'"; exit 2; }
-	@git status --short -- $(FILES); git diff HEAD --stat -- $(FILES); git diff HEAD -- $(FILES)
+	@[ -n "$$FILES" ] || { echo "make whats-mine: name the files, e.g. FILES='a.py'"; exit 2; }
+	@git status --short -- $$FILES; git diff HEAD --stat -- $$FILES; git diff HEAD -- $$FILES
 
 git-rules: ## Print the git rules for the shared tree and check them
 	@python3 -c "import importlib.util as u; s=u.spec_from_file_location('r','scripts/git-rules.py'); m=u.module_from_spec(s); s.loader.exec_module(m); [print('-', w, '\n  instead:', i) for _, w, i in m.RULES]"
