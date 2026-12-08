@@ -88,7 +88,7 @@ async def test_the_grant_list_leaves_out_another_teams_ungranted_operations(
     everyone = {
         o["name"] for o in (await gw.get("/v1/grantable-operations", headers=run_of(tenant, ""))).json()["data"]
     }
-    assert payments in everyone, "a token naming no team acts for the tenant"
+    assert payments not in everyone, "a token naming no team is offered no team's module"
     r = await gw.get("/v1/grantable-operations", headers=run_of(tenant, LENDING))
     assert r.status_code == 200, r.text
     assert payments not in {o["name"] for o in r.json()["data"]}
