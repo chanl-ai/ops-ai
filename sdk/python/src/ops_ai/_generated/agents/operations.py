@@ -1256,7 +1256,7 @@ OPERATIONS: dict[str, Operation] = {
         "stream": False,
     },
     "runs_redrive_engine": {
-        "body": None,
+        "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/runs/{run_id}/redrive",
@@ -3516,9 +3516,9 @@ class Operations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    def runs_redrive_engine(self, run_id: str) -> RunRow:
+    def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
         "Redrive Engine"
-        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def runs_retry_engine(self, run_id: str) -> RunRow:
         "Retry Engine"
@@ -5503,9 +5503,9 @@ class AsyncOperations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def runs_redrive_engine(self, run_id: str) -> RunRow:
+    async def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
         "Redrive Engine"
-        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def runs_retry_engine(self, run_id: str) -> RunRow:
         "Retry Engine"

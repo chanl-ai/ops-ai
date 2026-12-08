@@ -24,11 +24,12 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import AbstractAsyncContextManager, contextmanager
+from contextvars import ContextVar
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_store import isolation
-from ops_store.isolation import NoTenantError
+from ops_store.isolation import Caller, NoTenantError
 from ops_store.store import Store
 
 LOCAL_TENANT = "local"
@@ -70,6 +71,22 @@ TIMERS = "timers"  # a thread's timers, armed, claimed and closed by the poller 
 current_tenant = isolation.tenant
 current_team = isolation.team
 
+# The verified person's or key's team for this request. A dev header caller reads every team (`current_team()` is None),
+# yet the tools it asks for are still its team's, so `token_team` falls back to this.
+_principal_team: ContextVar[str | None] = ContextVar("ops_agents_principal_team", default=None)
+
+
+def note_principal_team(principal: Caller) -> None:
+    """`Auth.on_principal`: remember a request's team; a service token with no team leaves it None."""
+    _principal_team.set(principal.team_id or None)
+
+
+def token_team() -> str | None:
+    """The team an outgoing service token names: the active one, else the request principal's. None in a loop or a
+    tenant-wide pass, which name their team on each call."""
+    return current_team() or _principal_team.get()
+
+
 __all__ = [
     "API_KEY_RESYNC",
     "ASSISTANT_CATCH_UP",
@@ -98,9 +115,11 @@ __all__ = [
     "RuntimeStore",
     "current_team",
     "current_tenant",
+    "note_principal_team",
     "system_tx",
     "tenant_scope",
     "tenant_tx",
+    "token_team",
 ]
 
 

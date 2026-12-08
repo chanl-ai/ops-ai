@@ -127,7 +127,10 @@ def _refusing(status: int, code: str) -> ModelsService:
 
 async def test_a_spent_budget_and_a_busy_model_are_told_apart_from_a_model_that_is_down(make: Make) -> None:
     said: dict[str, Any] = {}
-    for status, code in ((429, "key_budget_exhausted"), (429, "tenant_budget_exhausted"), (429, "rate_limited")):
+    refusals = [(429, "key_budget_exhausted"), (429, "tenant_budget_exhausted"), (429, "rate_limited")]
+    # A key the provider refuses, or one never saved, is the admin's to fix; trying again would only fail again.
+    refusals += [(502, "provider_auth_failed"), (503, "provider_key_missing")]
+    for status, code in refusals:
         s = make(_refusing(status, code), Floor())
         async with s.client as c:
             body = (await read(c, await s.stored(NOTICE), fields=[{"key": "invoice", "type": "text"}])).json()["data"]
@@ -137,16 +140,18 @@ async def test_a_spent_budget_and_a_busy_model_are_told_apart_from_a_model_that_
         "key_budget_exhausted": ("failed", "budget_exhausted"),
         "tenant_budget_exhausted": ("failed", "budget_exhausted"),
         "rate_limited": ("failed", "model_rate_limited"),
+        "provider_auth_failed": ("failed", "provider_auth_failed"),
+        "provider_key_missing": ("failed", "provider_key_missing"),
     }, said
 
 
-def _cut_off() -> tuple[ModelsService, list[object]]:
+def _cut_off(said: str = '{"invoice": "IN') -> tuple[ModelsService, list[object]]:
     """A reply cut at the output limit: its answer's arguments stop partway. Keeps each request's output limit."""
     limits: list[object] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         limits.append(json.loads(request.content).get("max_completion_tokens"))
-        call = {"id": "c1", "type": "function", "function": {"name": "final_result", "arguments": '{"invoice": "IN'}}
+        call = {"id": "c1", "type": "function", "function": {"name": "final_result", "arguments": said}}
         choice = {"message": {"role": "assistant", "content": None, "tool_calls": [call]}, "finish_reason": "length"}
         return httpx.Response(200, json={"choices": [choice], "usage": {"prompt_tokens": 50, "completion_tokens": 9}})
 
@@ -163,6 +168,40 @@ async def test_a_reply_cut_off_at_its_limit_fails_the_read_with_its_reason_and_s
     assert "cut off" in body["error"]["message"] and not body.get("fields"), body
     assert limits == [1200], "the read's output limit reaches models-service, and a cut reply is not asked again"
     assert await s.extractor.store.tokens_per_call(None) == (50.0, 9.0), "the failed read records what it was billed"
+
+
+async def test_a_cut_off_read_of_a_type_with_rows_is_failed_with_its_reason_and_read_back_so(make: Make) -> None:
+    # A long statement's rows are where a reply runs out: the read is failed with why, and no row or field from the
+    # partial answer is saved, on the answer and on the extraction read back as the console reads it.
+    # The reply parses (one whole row), so only the cut-off ending keeps that row from being saved as a full read.
+    whole_row = {
+        "invoice": GOOD["invoice"],
+        "lines": {
+            "rows": [
+                {"quote": "Amount due: 1,250.00", "page": 1, "cells": {"item": "Amount due", "amount": "1,250.00"}}
+            ]
+        },
+    }
+    models, _ = _cut_off(json.dumps(whole_row))
+    s = make(models, Floor())
+    rows = {
+        "key": "lines",
+        "type": "list",
+        "fields": [{"key": "item", "type": "text"}, {"key": "amount", "type": "money"}],
+    }
+    shape = [{"key": "invoice", "type": "text", "required": True}, rows]
+    async with s.client as c:
+        made = await c.post(
+            "/v1/document-types", json={"id": "statement", "name": "Statement", "fields": shape}, headers=OPS
+        )
+        assert made.status_code == 201, made.text
+        answer: dict[str, Any] = (await read(c, await s.stored(NOTICE), documentTypeId="statement")).json()["data"]
+        back: dict[str, Any] = (await c.get(f"/v1/documents/extractions/{answer['id']}", headers=OPS)).json()["data"]
+    for body in (answer, back):
+        assert not body.get("fields") and not body.get("records"), f"saved from a cut-off reply: {body.get('fields')}"
+        error: dict[str, Any] = body.get("error") or {}
+        assert (body["status"], error.get("code")) == ("failed", "reply_cut_off"), body
+        assert "cut off" in body["error"]["message"], body
 
 
 async def test_a_read_whose_floor_cannot_be_read_still_records_the_reply_it_was_billed(make: Make) -> None:

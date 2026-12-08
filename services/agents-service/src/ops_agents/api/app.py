@@ -53,7 +53,7 @@ from ..store.channels import ChannelStore, Deployment
 from ..store.graphs import GraphStore
 from ..store.leases import Leases
 from ..store.mailboxes import MailboxRow, MailboxStore
-from ..store.tenancy import LOCAL_TENANT, SEED, current_team, current_tenant
+from ..store.tenancy import LOCAL_TENANT, SEED, current_tenant, note_principal_team, token_team
 from . import agent_registry, engine_seed, guardrails, skills, workflow_registry
 from .acting_for import CallPeople, acting_for_tokens
 from .agent_calls import AgentCalls
@@ -241,7 +241,7 @@ def required_client(
         audience=audience,
         scopes=scopes,
         tenant=current_tenant,
-        team=current_team if scopes is not None else _no_team,
+        team=token_team if scopes is not None else _no_team,
         timeout=timeout,
     )
 
@@ -396,7 +396,7 @@ async def open_runtime(
             # The Tools page's app states, on a client of its own: only this read claims connections:view.
             apps_client = ServiceClient.for_settings(
                 settings, gateway_http, service="agents", audience="tools",
-                scopes=["tools:view", "connections:view"], tenant=current_tenant, team=current_team, timeout=30,
+                scopes=["tools:view", "connections:view"], tenant=current_tenant, team=token_team, timeout=30,
             )  # fmt: skip
             rt.app_states = ToolsApps(apps_client, gateway_client.people.tokens)
     # Published versions and the registry are database rows: they load, list and publish with no model key.
@@ -552,7 +552,10 @@ def create_app(
         openapi_url="/v1/openapi.json",
         generate_unique_id_function=operation_id,
     )
-    install_auth(app, auth or Auth.from_settings(settings, audience="agents"))
+    auth = auth or Auth.from_settings(settings, audience="agents")
+    if auth.on_principal is None:
+        auth.on_principal = note_principal_team
+    install_auth(app, auth)
     # The thread stream's events, typed in the document (ops_contracts.thread_events) so each SDK reads them typed.
     declare_streams(app, {"threads_stream_run": StreamFrame})
     # The spec routes carry the document as stored JSON; its shape is still typed for the SDKs and the console.

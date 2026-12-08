@@ -56,7 +56,7 @@ Every route answers in the platform envelope, checks the caller's team, and retu
 | `POST /v1/files/{id}/read-requests`, `GET …/read-requests/{key}` (files-service) | A person asks for the file to be read with a document type; files-service reports `file.read_requested` and the system extract workflow runs as that person; the request names its run once delivered | `files.create` | built |
 | `GET /v1/documents/extractions?fileId=` | A file's extractions by the caller's team, newest first, paged; the file page's Fields tab | `documents.view` | built |
 | `GET · POST /v1/document-types`, `GET /v1/document-types/{id}` | List with server flags `canCreate`, `canEdit`; create; read | builder writes, viewer reads | built |
-| `POST /v1/document-types/{id}/versions`, `GET …/versions/{v}` | New immutable version: fields (type, rules, `keyField`), review floor, date order, templates, checks across fields (sum, before), and `pageImages`. Templates, checks and `pageImages` left out carry forward from the latest version. Turning `pageImages` on needs `documents.manage` | builder | built |
+| `POST /v1/document-types/{id}/versions`, `GET …/versions/{v}` | New immutable version: fields (type, rules, `keyField`), review floor, date order, templates, checks across fields (sum, before, rows_sum, running_balance, format, required_if, ordered, each with `onFail` judge or review), and `pageImages`. Templates, checks and `pageImages` left out carry forward from the latest version. Turning `pageImages` on needs `documents.manage` | builder | built |
 | `POST · DELETE /v1/document-types/{id}/samples` | Samples with expected values | builder | built |
 | `GET …/versions/{v}/test-estimate`, `POST …/versions/{v}/test-runs`, `GET …/test-runs/{id}` | Priced test of a version on its samples (at most 20), field by field; the estimate uses measured token use | builder | built |
 | `POST /v1/document-types/{id}/versions` with `templates` | A version's layout templates are part of its body, as its fields are: anchors and zones per template page, checked at save (zones name the version's fields, boxes inside the page). Extraction tries them before the model and answers `path`, `templateId` or `templateMiss` | builder | built |
@@ -210,8 +210,12 @@ sequenceDiagram
   alt template matches
     D->>D: read zones, no model call
   else unknown template
-    D->>M: extract with layout text (and an OCR'd page's image when pageImages allows)
-    M-->>D: values + quotes and pages
+    D->>M: each page image to the vision model (when pageImages allows), turned upright first
+    M-->>D: annotated Markdown per page, kept with the file's readings
+    D->>M: reader 1 on the Markdown, reader 2 on the page images
+    M-->>D: values + quotes and pages, twice
+    D->>M: judge, page images + Markdown, only for fields the readers disagree on or that fail a check
+    M-->>D: each doubted value as printed
   end
   D->>D: checks; one re-read of failed fields (with crops when allowed)
   D->>D: find each quote's words in the layout as boxes
@@ -378,6 +382,20 @@ The samples are synthetic restraining notices as PDFs, each built to test one ha
 | Scanned copies | Skew, noise, low resolution | OCR word confidence sets the field's confidence; low confidence goes to the read check |
 
 Positions
+
+### What the readers read
+
+Every file is read as annotated Markdown before any field is asked for (`ops_documents/markdown.py`), and the readers read only that Markdown; the file's layout reading stays for boxes, templates and knowledge.
+
+| File | How it becomes Markdown |
+|---|---|
+| PDF, image | Each page turned upright (Tesseract orientation, confidence 2 or more), then transcribed by the vision model on the `extract-vision` alias: regions as `<!-- region: footer small -->`, struck text as `~~x~~`, handwriting, ticked boxes. A page whose image may not leave (the team's policy, the read's `pageImages`, an alias not cleared for images) or whose call still fails after three tries keeps its text layer, marked `<!-- read: text layer -->` |
+| Word, ODT, RTF | pandoc to GitHub Markdown, plus Word headers, footers and text boxes |
+| HTML | pandoc, plus the text of `header`, `footer` and `aside`, which pandoc drops |
+| Spreadsheet | Visible sheets only, each cell as displayed (0.05 in a percent cell is `5.0%`) |
+| Deck, email, text | Slide text and notes; headers, body and each attachment a converter reads; text as it is |
+
+Two readers then read the fields: the first on the Markdown (`extract`), the second on the page images when it may see them, else the Markdown (`extract-vision`). A field goes to the judge (`extract-judge`) when the readers disagree, its value does not parse as its type, or the value is not in the Markdown; the judge sees the pages and copies the value as printed. The answer's `reads` keeps, per field, both readers' values, the judge's and why it was doubted. An unbound alias answers from `default`. Inline reads ask for page images with `pageImages: true`, which needs `documents.manage`.
 
 ### The model never gives coordinates
 
