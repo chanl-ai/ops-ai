@@ -3,7 +3,8 @@ next save collides with it (F1); a discard goes through with no draft, or while 
 F3); a decided request on the draft is erased with it, losing the review history (F4); the dropped version's eval
 runs stay and show against the next draft saved under the same number (F5); the decided request kept from the dropped
 draft counts against the next draft saved under that number, so its second save opens a new version instead of
-rewriting it (F6)."""
+rewriting it (F6); the same kept request marks the next draft rejected in the versions list, and a review opened on it
+still reads rejected instead of in review (F7)."""
 
 from __future__ import annotations
 
@@ -125,3 +126,26 @@ async def test_the_next_draft_is_rewritten_in_place_not_moved_on_by_the_discarde
         assert (again["version"], again["role"]) == (2, "next draft, edited"), again
         history = _ok(await c.get(f"/v1/agents/{aid}/versions"))
         assert [v["version"] for v in history] == [2, 1], history
+
+
+async def _state_of(c: AsyncClient, aid: str, version: int) -> str:
+    history = _ok(await c.get(f"/v1/agents/{aid}/versions"))
+    return str(next(v["state"] for v in history if v["version"] == version))
+
+
+async def test_the_next_draft_reads_as_a_draft_then_in_review_not_rejected_by_the_discarded_drafts_request(
+    tmp_path: Path,
+) -> None:
+    async with _reviewed_app(tmp_path) as c:
+        aid = await _live_agent(c)
+        await _draft(c, aid, "turned down")
+        rid = _ok(await c.post(f"/v1/agents/{aid}/publish-requests", json={"version": 2, "note": "go"}), 201)["id"]
+        body = {"decision": "rejected", "reason": "Needs a fraud check"}
+        _ok(await c.post(f"/v1/publish-requests/{rid}/decision", json=body, headers=KIM))
+        assert (await c.delete(f"/v1/agents/{aid}/draft")).status_code < 300
+
+        assert _ok(await save_agent(c, aid, {"role": "next draft"}))["version"] == 2
+        assert await _state_of(c, aid, 2) == "draft"
+
+        _ok(await c.post(f"/v1/agents/{aid}/publish-requests", json={"version": 2, "note": "again"}), 201)
+        assert await _state_of(c, aid, 2) == "in_review"
