@@ -129,7 +129,13 @@ def _runs(repo: str, pr: int, branch: str, current: str) -> list[dict[str, Any]]
         recent = [r for r in listing if datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) >= COUNT_FROM]
         for r in recent:
             if pr in [p["number"] for p in r.get("pull_requests") or []] and str(r["id"]) != current:
-                jobs = _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+                try:
+                    jobs = _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+                except subprocess.CalledProcessError as err:
+                    # GitHub answers 502 for jobs of some old runs for good; one such run must not fail every plan job.
+                    msg = (err.stderr or "").strip()
+                    print(f"ci run cap: skipped run {r['id']}, jobs unreadable: {msg}", file=sys.stderr)
+                    continue
                 found.append(
                     {k: r[k] for k in ("id", "created_at", "status", "conclusion", "head_sha")} | {"jobs": jobs}
                 )
