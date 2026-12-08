@@ -12,6 +12,7 @@
       {"step": "Script tests", "twin": "uv run pytest -q -n auto --dist loadfile scripts/tests"}
     ],
     "service": [
+      {"step": "Install pandoc and Tesseract for documents-service", "twin": "command -v pandoc && command -v tesseract"},
       {"step": "case \"$PART\" in", "twin": "make python-verify"}
     ],
     "package": [
