@@ -1,4 +1,101 @@
 {
+  "approveDefaultCard": {
+    "body": {
+      "data": {
+        "aiCeiling": 5.0,
+        "aiStepsWaiting": [],
+        "cleaning": {
+          "duplicates": "flag",
+          "furniture": false,
+          "mainContent": false,
+          "siteRepeats": false
+        },
+        "collection": "",
+        "config": {
+          "fileIds": []
+        },
+        "createdAt": "<time+00:00>",
+        "deletedAtSource": "remove",
+        "health": {
+          "daysFailing": 0,
+          "failedRuns": 0,
+          "state": "never",
+          "tombstoned": 0
+        },
+        "id": "<src>",
+        "ingest": {
+          "approval": {
+            "approvedSteps": [
+              "card"
+            ],
+            "decidedAt": "<time+00:00>",
+            "decidedBy": "james@harborpine.example",
+            "requestedBy": null,
+            "status": "approved"
+          },
+          "childSize": 120,
+          "columns": [],
+          "model": "bank-standard",
+          "overlap": 40,
+          "preset": "documents",
+          "questionsPerSection": 3,
+          "size": 400,
+          "strategies": [
+            "structure",
+            "context_headers",
+            "card"
+          ]
+        },
+        "itemsFailed": 0,
+        "itemsIndexed": 0,
+        "itemsPending": 0,
+        "kind": "file",
+        "kindLabel": "Files",
+        "metadataMapping": [],
+        "name": "Cards on",
+        "notifyOnFailure": true,
+        "owner": "james@harborpine.example",
+        "parsing": {
+          "ocr": "auto",
+          "tables": true,
+          "vision": false
+        },
+        "permissions": {
+          "mode": "workspace"
+        },
+        "rebuild": null,
+        "rules": [],
+        "schedule": {
+          "kind": "manual"
+        },
+        "scopeSummary": "0 uploaded files",
+        "sensitivity": "internal",
+        "staleAfterDays": 365,
+        "status": "active",
+        "tags": [],
+        "titleFrom": "heading",
+        "type": "file",
+        "usedByKbIds": [],
+        "waitingHosts": []
+      },
+      "success": true
+    },
+    "status": 200
+  },
+  "approveNoStep": {
+    "body": {
+      "error": {
+        "code": "validation_failed",
+        "kind": "input",
+        "message": "Choose an AI step (likely questions) before approving it.",
+        "requestId": "<req>",
+        "retryable": false,
+        "status": 400
+      },
+      "success": false
+    },
+    "status": 400
+  },
   "changes": {
     "body": {
       "data": {
