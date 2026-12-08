@@ -6,6 +6,7 @@ import { GitCompare, History, Rocket, RotateCcw, Trash2 } from 'lucide-react';
 
 import { EvalSummaryLine } from '@/components/evals/eval-meta';
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog';
+import { DisabledReason } from '@/components/shared/disabled-reason';
 import { EmptyState } from '@/components/shared/empty-state';
 import { QueryError } from '@/components/shared/query-states';
 import { KeyValues, Section } from '@/components/shared/surface';
@@ -63,6 +64,9 @@ export function AgentVersionsView({
 
   const live = versions.find((v) => v.current);
   const discardable = !!onDiscard && !!live && selected.version === newest && !selected.current;
+  // The API refuses a discard while a publish request names any version newer than the live one; its version list
+  // already marks that version in_review, so the button says so up front instead of answering 409 after the confirm.
+  const requestOpen = live ? versions.find((v) => v.version > live.version && v.state === 'in_review') : undefined;
   const publishable = selected.version === newest && selected.state === 'draft' && onPublish;
   return (
     <div className="flex min-w-0 flex-col rounded-lg border bg-card" data-testid="agent-versions-view">
@@ -132,9 +136,11 @@ export function AgentVersionsView({
             </Button>
           )}
           {discardable && (
-            <Button variant="ghost" size="sm" onClick={() => setDiscardOpen(true)} data-testid="versions-discard-draft">
-              <Trash2 /> Discard draft
-            </Button>
+            <DisabledReason reason={requestOpen ? `A publish request for v${requestOpen.version} is waiting for review. Withdraw it first.` : undefined}>
+              <Button variant="ghost" size="sm" onClick={() => setDiscardOpen(true)} disabled={!!requestOpen} data-testid="versions-discard-draft">
+                <Trash2 /> Discard draft
+              </Button>
+            </DisabledReason>
           )}
           <Button variant="ghost" size="sm" asChild data-testid="agent-compare-link">
             <Link href={`/build/agents/${agentId}/versions/compare`}>
