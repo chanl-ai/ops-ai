@@ -62,3 +62,17 @@ def test_a_change_the_selection_cannot_place_runs_everything_never_nothing(tmp_p
     root = tree(tmp_path)
     py, _, notes = pick(["services/u-service/src/u/z.py"], root)
     assert set(py) == set(python_tests(root)) and any(n.startswith("unsure") for n in notes)
+
+
+def test_a_path_outside_every_package_and_service_runs_everything_never_nothing(tmp_path: Path) -> None:
+    root = tree(tmp_path)
+    picked = {}
+    for path in (
+        "builtin-plugins/ops_plugin_confluence/pages.py",
+        "sdk/typescript/src/agents.ts",
+        "apps/embed/next.config.ts",
+        "examples/readme-only.txt",
+    ):
+        py, _, notes = pick([path], root)
+        picked[path] = (len(py) == len(python_tests(root)) > 0, any(n.startswith("unsure") for n in notes))
+    assert picked == dict.fromkeys(picked, (True, True))

@@ -1,11 +1,18 @@
 """Test ownership, second round: a look-alike revert subject is not exempt and a real mixed revert is still refused; a
-delete-only test commit states why; a rename counts both paths; an unidentified author refuses the ship."""
+delete-only test commit states why; a rename counts both paths; an unidentified author refuses the ship; a missing push
+log refuses the ship and the help text says so; the check skips commits up to the start commit in its config and holds
+every commit after it."""
 
 from __future__ import annotations
 
+import json
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 from test_check_test_ownership import (  # pyright: ignore[reportMissingImports]
+    SCRIPT,
     branch_with_code_and_test,
     commit_check,
     git,
@@ -57,3 +64,46 @@ def test_an_unidentified_product_author_or_the_human_name_refuses_the_ship(tmp_p
     )
     assert no_product_author.returncode == 1 and "product" in no_product_author.stdout
     assert human.returncode == 1 and "unidentified" in human.stdout
+
+
+def test_a_missing_push_log_refuses_the_ship_and_the_help_says_so(tmp_path: Path) -> None:
+    repo, _, _ = branch_with_code_and_test(tmp_path)
+    script = [sys.executable, str(SCRIPT)]
+    absent = tmp_path / "absent.jsonl"
+    out = subprocess.run(
+        [*script, "ship", "--base", "develop", "--head", "HEAD", "--log", str(absent)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    helped = subprocess.run([*script, "--help"], capture_output=True, text=True, check=True).stdout
+    said = re.search(r"[^.]*missing (?:push )?log[^.]*\.", " ".join(helped.split()))
+    assert out.returncode == 1 and "no push log" in out.stdout
+    assert said and "refus" in said[0] and "skip" not in said[0], said and said[0]
+
+
+def test_the_check_starts_at_the_commit_in_its_config_and_holds_every_commit_after_it(tmp_path: Path) -> None:
+    repo = repo_with_first_commit(tmp_path)
+    git(repo, "checkout", "-q", "-b", "chore/x")
+    six_tests = "".join(f"def test_{i}():\n    pass\n" for i in range(6))
+    stage(repo, {"services/x/tests/test_old.py": six_tests})
+    git(repo, "commit", "-q", "-m", "test(x): old")
+    before = git(repo, "rev-parse", "HEAD")
+    stage(repo, {"docs/start.md": "start\n"})
+    git(repo, "commit", "-q", "-m", "docs(x): start")
+    start = git(repo, "rev-parse", "HEAD")
+    stage(repo, {"services/x/tests/test_new.py": six_tests})
+    git(repo, "commit", "-q", "-m", "test(x): new")
+    after = git(repo, "rev-parse", "HEAD")
+    (repo / "config").mkdir()
+    (repo / "config" / "test-ownership.json").write_text(json.dumps({"start": start}))
+    out = ship(repo, [{"verb": "commit", "sha": s, "agent": "me"} for s in (before, after)], tmp_path, "me")
+    lines = out.stdout.splitlines()
+    named = {
+        "a commit before the start point": any(before[:9] in ln for ln in lines),
+        "a commit after it with no agent name": any(after[:9] in ln and "set GW_AGENT" in ln for ln in lines),
+        "a commit after it over budget with no reason": any(after[:9] in ln and "budget-reason" in ln for ln in lines),
+    }
+    assert out.returncode == 1
+    assert named == dict(zip(named, (False, True, True), strict=True)), out.stdout

@@ -27,6 +27,6 @@ def test_a_change_to_one_service_selects_only_that_services_tests() -> None:
 
 
 def test_a_change_that_selects_nothing_says_so_and_runs_the_policy_checks_only() -> None:
-    jobs, note = apply_impacted(planned(), ["examples/readme-only.txt"], "origin/develop")
+    jobs, note = apply_impacted(planned(), ["docs/guide/readme-only.md"], "origin/develop")
     assert [j.name for j in jobs] == ["checks"]
     assert "no test is affected" in note and "policy checks only" in note
