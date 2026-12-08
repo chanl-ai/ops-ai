@@ -1,0 +1,239 @@
+"""A change that makes a tool ask more often applies at once; only a change that makes it ask less goes to Security.
+By failure mode: a stricter save sent to Security (and so lost for days), a looser one skipping it, a team's own entry
+for the tool hiding a loosening, one save carrying both, a stricter save lost or refused around a review, the wrong
+person changing it, and an at-once change that leaves no audit entry or that running agents keep ignoring. Driven
+through the real routes and the real gateway, with the team's switch held by a fake that asks a reviewer."""
+
+# Helpers shared with test_tool_approval_mode.py.
+# pyright: reportPrivateUsage=false
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_tools.store.modules import ModuleStore, service_outbox
+
+from . import test_tool_approval_mode as approval
+from .conftest import Api, service_headers
+from .test_provisioned_records import tools  # noqa: F401  # pyright: ignore[reportUnusedImport] - a fixture
+from .test_tool_approval_mode import ADDRESS, MOD, TeamAsksReviewer, _changes, _grantable, _op, _published_as, _set
+
+# The fixtures this file shares with test_tool_approval_mode.py.
+asking = approval.asking
+team = approval.team
+
+NONE = {"approvalMode": "none"}
+FOLLOW_APP = {"approvalMode": None}
+REVIEWER = {"approvalMode": "reviewer"}
+
+
+async def _detail(api: Api) -> dict[str, Any]:
+    return dict((await api.call("GET", MOD)).json()["data"])
+
+
+async def _stored(engine: AsyncEngine, tenant: str) -> dict[str, Any]:
+    stored = await ModuleStore(engine).get(tenant, "mod_core_banking")
+    assert stored is not None
+    return dict(stored)
+
+
+async def _call(api: Api, key: str) -> httpx.Response:
+    body = {"tool": "update_address", "input": ADDRESS, "key": key, "runContext": {"act": "test"}}
+    return await api.client.post("/v1/calls", json=body, headers=service_headers(api.tenant))
+
+
+@pytest.mark.parametrize(
+    ("start", "body"),
+    [
+        (NONE, {"requiresApproval": True}),
+        (NONE, REVIEWER),
+        (FOLLOW_APP, {"approvers": 2}),
+    ],
+    ids=["flag", "mode", "two-approvers"],
+)
+async def test_making_a_tool_ask_first_is_live_with_nothing_for_security(
+    asking: Api, engine: AsyncEngine, tenant: str, start: dict[str, Any], body: dict[str, Any]
+) -> None:
+    await _published_as(asking, "update_address", start)
+    published = (await _detail(asking))["version"]
+    saved = await _set(asking, "update_address", body)
+    assert saved["pendingChanges"] == [] and saved["version"] == published, saved["pendingChanges"]
+    assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"
+    mine = (await _grantable(asking))["update_address"]
+    assert (mine["answer"], mine["requiresApproval"]) == ("reviewer", True), mine
+    assert (await _stored(engine, tenant))["baseline"] is None, "nothing staged, so nothing to keep a baseline for"
+    publish = await asking.call("POST", f"{MOD}/versions", json={"note": "Ask first"})
+    assert publish.status_code == 400 and "There are no changes to publish." in publish.text, publish.text
+
+
+@pytest.mark.parametrize(
+    ("start", "after", "at_once"),
+    [
+        (REVIEWER, {"approvalMode": "person"}, False),
+        (FOLLOW_APP, {"approvalMode": "person"}, False),
+        (FOLLOW_APP, NONE, False),
+        ({"approvalMode": "person"}, FOLLOW_APP, False),
+        (NONE, {"approvalMode": "person"}, True),
+        (NONE, FOLLOW_APP, True),
+        (FOLLOW_APP, REVIEWER, True),
+        ({"approvalMode": "person"}, REVIEWER, True),
+    ],
+    ids=[
+        "reviewer-to-person",
+        "app-to-person",
+        "app-to-none",
+        "person-to-app",
+        "none-to-person",
+        "none-to-app",
+        "app-to-reviewer",
+        "person-to-reviewer",
+    ],
+)
+async def test_only_a_change_that_asks_less_waits_for_security(
+    asking: Api, start: dict[str, Any], after: dict[str, Any], at_once: bool
+) -> None:
+    if start != REVIEWER:  # the seed's tool already asks a reviewer
+        await _published_as(asking, "update_address", start)
+    answer_before = (await _grantable(asking))["update_address"]["answer"]
+    saved = await _set(asking, "update_address", after)
+    if at_once:
+        assert saved["pendingChanges"] == [], saved["pendingChanges"]
+        return
+    assert [c["major"] for c in _changes(saved, "update_address")] == [True], saved["pendingChanges"]
+    assert (await _grantable(asking))["update_address"]["answer"] == answer_before, "calls keep the old answer"
+    review = await asking.call("POST", f"{MOD}/versions", json={"note": "Ask less"})
+    assert review.json()["data"]["versions"][0]["status"] == "in_review", review.text[:300]
+
+
+async def test_discarding_returns_the_tool_to_the_stricter_answer_saved_before(asking: Api) -> None:
+    await _published_as(asking, "update_address", FOLLOW_APP)
+    await _set(asking, "update_address", REVIEWER)
+    await _set(asking, "update_address", NONE)
+    assert (await _op(asking, "update_address"))["approvalMode"] == "none"
+    discarded = await asking.call("DELETE", f"{MOD}/pending-changes")
+    assert discarded.status_code == 200, discarded.text
+    assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"
+    assert discarded.json()["data"]["pendingChanges"] == []
+
+
+async def test_one_to_two_approvers_applies_at_once_and_two_to_one_is_reviewed(asking: Api) -> None:
+    saved = await _set(asking, "update_address", {"approvers": 2})
+    assert saved["pendingChanges"] == [] and (await _op(asking, "update_address"))["approvers"] == 2
+    publish = await asking.call("POST", f"{MOD}/versions", json={"note": "Two approvers"})
+    assert publish.status_code == 400, publish.text
+    back = await _set(asking, "update_address", {"approvers": 1})
+    assert [c["major"] for c in back["pendingChanges"]] == [True], back["pendingChanges"]
+    # Calls keep needing two approvers until Security approves one.
+    policy = await asking.client.get("/v1/tools/update_address", headers=service_headers(asking.tenant))
+    assert policy.json()["data"]["approval"]["approvers"] == 2
+
+
+async def test_a_teams_own_entry_for_the_tool_does_not_hide_a_loosening(asking: Api, team: TeamAsksReviewer) -> None:
+    await _published_as(asking, "update_address", NONE)
+    team.by_app["tool:update_address"] = {"answer": "reviewer"}  # the team's answer is already "ask a reviewer"
+    tightened = await _set(asking, "update_address", REVIEWER)
+    assert tightened["pendingChanges"] == [], "the row got stricter, whatever the team answers"
+    loosened = await _set(asking, "update_address", NONE)
+    assert [c["major"] for c in _changes(loosened, "update_address")] == [True], loosened["pendingChanges"]
+    review = await asking.call("POST", f"{MOD}/versions", json={"note": "Run unattended"})
+    assert review.json()["data"]["versions"][0]["status"] == "in_review", review.text[:300]
+
+
+async def test_one_save_with_a_tightening_and_a_loosening_stages_only_the_loosening(
+    asking: Api, engine: AsyncEngine, tenant: str
+) -> None:
+    await _published_as(asking, "transfer_funds", {"approvers": 1, "approvalMode": None})
+    op = await _op(asking, "transfer_funds")
+    raised = float(op["amountMax"]) + 1000
+    saved = await _set(asking, "transfer_funds", {"approvalMode": "reviewer", "amountMax": raised})
+    staged = [(c["operation"], c["detail"], c["major"]) for c in saved["pendingChanges"]]
+    assert len(staged) == 1 and staged[0][0] == "transfer_funds" and "Amount limit" in staged[0][1], staged
+    assert staged[0][2] is True
+    found = await ModuleStore(engine).operation_named(tenant, "transfer_funds")
+    assert found is not None
+    served = found[1]
+    assert served["approval_mode"] == "reviewer", "calls already ask a reviewer: the ask is not waiting on the review"
+    assert served["amount_max"] is not None and float(served["amount_max"]) == float(op["amountMax"]), (
+        "the raised limit is still staged"
+    )
+
+
+@pytest.mark.parametrize("decision", ["approved", "returned"])
+async def test_a_stricter_answer_applies_while_a_version_waits_and_survives_the_decision(
+    asking: Api, decision: str
+) -> None:
+    await _published_as(asking, "update_address", NONE)
+    await _set(asking, "update_address", {"approverTeam": "team_retail"})
+    opened = await asking.call("POST", f"{MOD}/versions", json={"note": "Another approving team"})
+    assert opened.json()["data"]["versions"][0]["status"] == "in_review", opened.text[:300]
+    path = f"{MOD}/operations/{(await _op(asking, 'update_address'))['id']}"
+
+    stricter = await asking.call("PATCH", path, json=REVIEWER)
+    assert stricter.status_code == 200, stricter.text
+    assert any(v["status"] == "in_review" for v in stricter.json()["data"]["versions"]), "the review keeps waiting"
+    assert (await _call(asking, "r0")).status_code == 403, "the next call already waits for an approval"
+    for other in ({"description": "Wording"}, NONE):
+        refused = await asking.call("PATCH", path, json=other)
+        assert refused.status_code == 409 and "waiting for Security's review" in refused.text, refused.text
+
+    assert (await asking.decide(MOD, decision, "Checked")).status_code == 200
+    assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"
+    assert (await _grantable(asking))["update_address"]["answer"] == "reviewer"
+
+
+async def test_only_a_person_who_may_edit_changes_the_answer_and_a_builder_cannot_loosen_it_live(
+    tools: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+) -> None:
+    c, people = tools
+    store = ModuleStore(engine)
+    stored = await store.get(tenant, "mod_core_banking")
+    assert stored is not None
+    ops = [{**o, "approval_mode": None} if o["name"] == "update_address" else o for o in stored["operations"]]
+    await store.put(
+        {**stored, "operations": ops},  # pyright: ignore[reportArgumentType]
+        expected_revision=stored["revision"],
+    )
+    url = "/v1/tool-modules/mod_core_banking"
+    detail = (await c.get(url, headers=people["ana"])).json()["data"]
+    op = next(o for o in detail["operations"] if o["name"] == "update_address")
+
+    refused = await c.patch(f"{url}/operations/{op['id']}", json=REVIEWER, headers=people["ravi"])
+    assert refused.status_code == 403, refused.text
+    unchanged = (await c.get(url, headers=people["ana"])).json()["data"]
+    assert next(o for o in unchanged["operations"] if o["name"] == "update_address")["approvalMode"] is None
+
+    tight = await c.patch(f"{url}/operations/{op['id']}", json=REVIEWER, headers=people["james"])
+    assert tight.status_code == 200, tight.text[:300]
+    assert tight.json()["data"]["pendingChanges"] == [], "a builder's tightening applies at once"
+    loose = await c.patch(f"{url}/operations/{op['id']}", json=NONE, headers=people["james"])
+    assert [ch["major"] for ch in loose.json()["data"]["pendingChanges"]] == [True], "a builder's loosening is staged"
+
+
+async def test_an_at_once_change_is_audited_and_the_next_call_waits(
+    asking: Api, engine: AsyncEngine, tenant: str
+) -> None:
+    await _published_as(asking, "update_address", NONE)
+    assert (await _call(asking, "a0")).status_code == 200, "published to run without asking"
+
+    async def rows(name: str) -> list[dict[str, Any]]:
+        async with engine.connect() as conn:
+            q = sa.select(service_outbox).where(service_outbox.c.tenant_id == tenant, service_outbox.c.name == name)
+            return [dict(r) for r in (await conn.execute(q)).mappings()]
+
+    audit_before, told_before = len(await rows("audit.recorded")), len(await rows("policy.changed"))
+    await _set(asking, "update_address", REVIEWER)
+    entries = (await rows("audit.recorded"))[audit_before:]
+    assert len(entries) == 1, entries
+    [entry] = entries
+    assert entry["actor"], "names who changed it"
+    summary = str(entry["payload"]["detail"]["summary"])
+    assert "update_address" in summary and "reviewer" in summary, summary
+    assert len(await rows("policy.changed")) == told_before + 1, "agents are told to drop their kept tool list"
+    waits = await _call(asking, "a1")
+    assert waits.status_code == 403 and "needs an approval token" in waits.text, waits.text
