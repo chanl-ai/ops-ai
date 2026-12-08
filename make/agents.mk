@@ -1,6 +1,6 @@
 # The agent scripts (scripts/agents/): the repeatable part of a review, a test audit, a browser walk and the finder
 # scorecard, run before an agent reads anything. Every path and command they use comes from .claude/project-profile.md.
-.PHONY: agent-affected-usecases agent-review-context agent-test-audit agent-ui-walk agent-canary agent-canary-score agent-scripts-test agent-handback-check lane-review lane-review-status
+.PHONY: agent-affected-usecases agent-review-context agent-test-audit agent-ui-walk agent-canary agent-canary-score agent-scripts-test agent-handback-check lane-review lane-review-status walk-log
 
 ##@ Agent scripts
 
@@ -19,6 +19,10 @@ agent-ui-walk: ## Screenshots and findings per route, role and width on any cons
 	@[ -n "$(ROUTES)" ] || { echo "make agent-ui-walk: name the routes, e.g. ROUTES='/knowledge /tools'" >&2; exit 2; }
 	@$(if $(ORIGIN),:,bash $(STACK) head-fresh)
 	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) --as $(WALK_AS) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
+
+walk-log: ## Log one walk line (walk <sha9> clean|dirty pass|fail <journey>) in the shared store the pre-push hook and pr-ship read: make walk-log SHA=<commit> RESULT=pass|fail JOURNEY=<id> [TREE=<dir at that commit>]
+	@[ -n "$(SHA)" ] && [ -n "$(RESULT)" ] && [ -n "$(JOURNEY)" ] || { echo "make walk-log: name SHA, RESULT (pass|fail) and JOURNEY, e.g. make walk-log SHA=<commit> RESULT=pass JOURNEY=agents-build" >&2; exit 2; }
+	@python3 scripts/walk_log.py log --sha $(SHA) --result $(RESULT) --journey "$(JOURNEY)" $(if $(TREE),--tree $(TREE))
 
 agent-affected-usecases: ## The use cases to run for a change, with layers, and the changed files none covers: make agent-affected-usecases [BASE=origin/develop] [HEAD=HEAD]
 	@python3 scripts/agents/affected_usecases.py $(or $(BASE),origin/develop) $(or $(HEAD),HEAD)
