@@ -118,8 +118,13 @@ install_modules() {
   lock_id "$dir" > "$(stamp_file "$dir")"
 }
 
-# The most trees allowed under ops-ai-worktrees; the machine guard's cap is the same number.
-LANE_CAP=${LANE_CAP:-25}
+# The most working copies of this repo, wherever they sit (owner decision 2026-12-08). The main checkout and throwaway
+# copies (a path with /.cl/tmp/ or /scratchpad/) do not count. The machine guard's own cap (25) is a looser backstop.
+LANE_CAP=${LANE_CAP:-6}
+
+copy_paths() {
+  git -C "$1" worktree list --porcelain | awk '/^worktree /{n++; if (n > 1) print substr($0, 10)}' | grep -v -e '/\.cl/tmp/' -e '/scratchpad/' || true
+}
 
 # Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
 # parse for the gate and for this check). That checkout is named by LANE_PLATFORM or by `git config ops.planning` in this
@@ -167,9 +172,12 @@ create() {
   else
     [ ! -e "$dir" ] || { echo "lane: $dir exists and is not a worktree"; exit 2; }
     # git prints physical paths, so the folder is resolved the same way before matching.
-    n=0; phys=$(cd "${dir%/*}" 2>/dev/null && pwd -P) || phys=
-    [ -z "$phys" ] || n=$(git -C "$main" worktree list --porcelain | grep -c "^worktree $phys/" || true)
-    [ "$n" -lt "$LANE_CAP" ] || { echo "lane: $n trees under ${dir%/*} (limit $LANE_CAP); finish a lane or run scripts/pm/worktree-cleanup.sh --apply"; exit 2; }
+    copies=$(copy_paths "$main"); n=$(printf '%s' "$copies" | grep -c . || true)
+    if [ "$n" -ge "$LANE_CAP" ]; then
+      echo "lane: $n working copies of this repo (limit $LANE_CAP, decided 2026-12-08):"; printf '%s\n' "$copies" | sed 's/^/  /'
+      echo "lane: free one: finish its pull request and run scripts/pm/worktree-cleanup.sh --sweep --apply in the planning checkout (removes only merged or idle, clean, pushed copies), or git worktree remove a copy of yours"
+      exit 2
+    fi
     # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
     git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base"
     link_envs "$dir"
@@ -274,6 +282,7 @@ EOF
   check "a throwaway under .cl/tmp does not count toward the limit of 6" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
   git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill9" HEAD
   check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtcap/models" ]'
+  for d in "$tmp"/wtcap/fill* "$tmp/wtcap/console" "$tmp/wtcap/.cl/tmp/throwaway"; do git -C "$tmp/main" worktree remove --force "$d"; done
   check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
   check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'
   git -C "$tmp/main" config ops.planning "$tmp/plat"
