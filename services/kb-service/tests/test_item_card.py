@@ -222,6 +222,24 @@ async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
     assert ai.asked.count("card") == 1, ai.asked
 
 
+async def test_approving_the_card_step_on_a_source_with_questions_approved_writes_the_card(
+    client: httpx.AsyncClient, ai: Ai
+) -> None:
+    src = await file_source(client)
+    await questions_on(client, src)
+    first = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+    await finished(client, first["rebuild"]["id"])
+    assert "card" not in ai.asked and ai.asked, ai.asked  # the questions are approved and indexed, no card yet
+    strategies = ["structure", "faq", "card"]
+    data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": strategies}}))
+    approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+    assert approved["rebuild"] is not None, approved  # the settings key ignores the card, so nothing is rebuilt
+    await finished(client, approved["rebuild"]["id"])
+    assert ai.asked.count("card") == 1, ai.asked
+    card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
+    assert card["status"] == "done" and card["summary"], card
+
+
 def test_a_claim_is_shown_at_the_page_that_holds_its_quote_and_dropped_when_no_shown_paragraph_does() -> None:
     # One piece ran across the page break, so it carries page 1; the paragraph with the risk is on page 2.
     def claim(text: str, quote: str) -> JsonValue:
