@@ -26,7 +26,7 @@ def machine(tmp: Path, free: int, swap: str = "total = 1024.00M  used = 100.00M 
     return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
 
 
-def guard(tree: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def guard(tree: Path, env: dict[str, str], run_dir: Path | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             sys.executable,
@@ -35,7 +35,7 @@ def guard(tree: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
             "--tree",
             str(tree),
             "--run-dir",
-            str(tree / ".run"),
+            str(run_dir or tree / ".run"),
         ],
         capture_output=True,
         text=True,
@@ -58,10 +58,18 @@ def repo_with_lanes(tmp: Path, names: list[str]) -> list[Path]:
     return trees
 
 
-def running(tree: Path, offset: int = 0) -> None:
-    d = tree / ".run" / (f"offset-{offset}" if offset else "")
+def running(main: Path, lane: Path, offset: int = 0, pid: int | None = None) -> subprocess.Popen[bytes] | None:
+    """A stack as make/env.mk lays it out: its pids and stamp live in the main checkout's .run, whichever tree runs it.
+    By default the pid is a live process whose command line says `next`, as the console's does."""
+    d = main / ".run" / (f"offset-{offset}" if offset else "")
     d.mkdir(parents=True, exist_ok=True)
-    (d / "console.pid").write_text(str(os.getpid()))
+    proc = None
+    if pid is None:
+        proc = subprocess.Popen(["bash", "-c", "exec -a next-dev sleep 120"])
+        pid = proc.pid
+    (d / "console.pid").write_text(str(pid))
+    (d / "console.rev").write_text(f"{lane} deadbeef\n")
+    return proc
 
 
 def test_under_15_percent_free_refuses_and_names_the_percentage(tmp_path: Path) -> None:
@@ -76,16 +84,29 @@ def test_under_25_percent_warns_shows_swap_and_swap_alone_never_decides(tmp_path
     assert out.returncode == 0 and "warning" in out.stderr and "20%" in out.stderr and "8900" in out.stderr, out.stderr
     ok = guard(trees[1], machine(tmp_path, 60, "total = 9000.00M  used = 8900.00M  free = 100.00M"))
     assert ok.returncode == 0 and "warning" not in ok.stderr
+    if sys.platform == "darwin":  # memory_pressure failing on a Mac is said once, not skipped silently
+        (tmp_path / "bin/memory_pressure").write_text("#!/bin/sh\nexit 1\n")
+        gone = guard(trees[1], {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"})
+        assert gone.returncode == 0 and gone.stderr.count("memory check skipped") == 1, gone.stderr
 
 
 def test_a_third_stack_is_refused_naming_the_two_running_and_how_to_stop_one(tmp_path: Path) -> None:
-    a, b, c = repo_with_lanes(tmp_path, ["lane-a", "lane-b", "lane-c"])[1:]
-    running(a)
-    running(b, 36000)
-    out = guard(c, machine(tmp_path, 60))
-    msg = out.stdout + out.stderr
-    assert out.returncode == 1 and "lane-a" in msg and "lane-b" in msg and "make -C" in msg and "down" in msg, msg
-    # The stack being started again (a restart) is not a third one, and a stopped stack frees its slot.
-    assert guard(a, machine(tmp_path, 60)).returncode == 0
-    (b / ".run/offset-36000/console.pid").write_text(str(2**22 + 12345))
-    assert guard(c, machine(tmp_path, 60)).returncode == 0
+    main, a, b, c = repo_with_lanes(tmp_path, ["lane-a", "lane-b", "lane-c"])
+    procs = [running(main, a), running(main, b, 36000)]
+    try:
+        out = guard(c, machine(tmp_path, 60), main / ".run/offset-37000")
+        msg = out.stdout + out.stderr
+        assert out.returncode == 1 and "lane-a" in msg and "lane-b" in msg, msg
+        assert f"make -C {a} down" in msg, msg
+        # The stack being started again (a restart) is not a third one.
+        assert guard(c, machine(tmp_path, 60), main / ".run/offset-36000").returncode == 0
+        # A pid the system gave to another program is not a running stack, and a stopped one frees a slot.
+        (main / ".run/offset-36000/console.pid").write_text(str(os.getpid()))
+        assert guard(c, machine(tmp_path, 60), main / ".run/offset-37000").returncode == 0
+        (main / ".run/offset-36000/console.pid").write_text(str(2**22 + 12345))
+        assert guard(c, machine(tmp_path, 60), main / ".run/offset-37000").returncode == 0
+    finally:
+        for p in procs:
+            if p:
+                p.kill()
+                p.wait()
