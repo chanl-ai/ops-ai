@@ -11,6 +11,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -497,15 +498,48 @@ def test_a_docker_that_never_starts_the_disk_check_container_is_cut_off_and_its_
     assert "rm -f cid-mine" in calls and "cid-other" not in calls.split("rm -f", 1)[1]
 
 
+class Gateway(NamedTuple):
+    repo: Path
+    env: dict[str, str]
+    log: Path
+
+    def calls(self) -> str:
+        return self.log.read_text() if self.log.exists() else ""
+
+
+def stub(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/usr/bin/env bash\n" + body)
+    path.chmod(0o755)
+
+
+@pytest.fixture
+def gateway(tmp_path: Path) -> Gateway:
+    """The make files in a throwaway repository whose commit scripts and gateway hub are stubs that log each call, so a
+    test can tell that a recipe ran, and with which values, without committing or pushing anything."""
+    repo = checkout(tmp_path / "repo")
+    (repo / "a.txt").write_text("a\n")
+    log = tmp_path / "calls.log"
+    paths = (
+        """{ printf 'commit-paths message=<%s>\\n' "$(cat "$1")"; shift; printf 'commit-paths path=<%s>\\n' "$@"; }"""
+    )
+    stub(repo / "scripts/commit-paths.sh", paths + ' >> "$STUB_LOG"\n')
+    patch = """printf 'commit-patch message=<%s> patch=<%s>\\n' "$(cat "$1")" "$2" >> "$STUB_LOG"\n"""
+    stub(repo / "scripts/commit-patch.sh", patch)
+    hub = tmp_path / "hub"
+    stub(hub / "scripts/gateway/gw.sh", """printf 'gw %s\\n' "$*" >> "$STUB_LOG"\n""")
+    stub(hub / "scripts/pm/pr-ship.sh", """printf 'pr-ship %s\\n' "$*" >> "$STUB_LOG"\n""")
+    return Gateway(repo, {"GW_HUB": str(hub), "STUB_LOG": str(log)}, log)
+
+
 @pytest.mark.parametrize(
     "field",
     ["msg-quote", "msg-backtick", "msg-make-shell", "files-quote"],
 )
-def test_a_crafted_commit_message_or_file_list_runs_nothing(tmp_path: Path, field: str) -> None:
+def test_a_crafted_commit_message_or_file_list_runs_nothing(tmp_path: Path, gateway: Gateway, field: str) -> None:
     """`make commit` takes MSG and FILES from whoever calls it; make pastes `$(MSG)` and `$(FILES)` into the shell
-    text of the argument checks, so a quote, a backtick or `$(shell …)` in either value ran as a command."""
-    repo = checkout(tmp_path / "repo")
-    (repo / "a.txt").write_text("a\n")
+    text of the argument checks, so a quote, a backtick or `$(shell …)` in either value ran as a command. The recipe
+    must also be reached (the commit script is called): a make that stops before any recipe passes this vacuously."""
     marker = tmp_path / "pwned"
     crafted = {
         "msg-quote": {"MSG": f'x"; touch {marker}; "', "FILES": "a.txt"},
@@ -513,5 +547,70 @@ def test_a_crafted_commit_message_or_file_list_runs_nothing(tmp_path: Path, fiel
         "msg-make-shell": {"MSG": f"x$(shell touch {marker})", "FILES": "a.txt"},
         "files-quote": {"MSG": "test(ci): a message", "FILES": f'a.txt"; touch {marker}; "'},
     }[field]
-    make(repo, "commit", env={**crafted, "NOFIX": "1"})
+    done = make(gateway.repo, "commit", env={**gateway.env, **crafted, "NOFIX": "1"})
     assert not marker.exists(), f"{field}: the value ran as a command"
+    assert "commit-paths message=<" in gateway.calls(), f"{field}: the recipe never ran: {done.stderr.strip()}"
+
+
+@pytest.mark.parametrize("field", ["msg", "files"])
+def test_a_make_function_in_a_command_line_value_runs_nothing(tmp_path: Path, gateway: Gateway, field: str) -> None:
+    """`make commit 'MSG=x$(shell …)'` puts a make function in a command-line variable. Make expands such a value
+    when it builds the recipe's environment, so the function ran whatever the recipe says. The crafted-value test above
+    passes the same values through the environment, where make leaves them as text. The recipe must also be reached."""
+    marker = tmp_path / "pwned"
+    values = {"MSG": "test(ci): a message", "FILES": "a.txt"}
+    values[field.upper()] += f"$(shell touch {marker})"
+    done = make(gateway.repo, "commit", *(f"{k}={v}" for k, v in values.items()), "NOFIX=1", env=gateway.env)
+    assert not marker.exists(), f"{field}: the make function in the command-line value ran"
+    assert "commit-paths message=<" in gateway.calls(), f"{field}: the recipe never ran: {done.stderr.strip()}"
+
+
+@pytest.mark.parametrize(
+    ("target", "args", "ran"),
+    [
+        (
+            "commit-hunks",
+            ["PATCH=mine.patch", "MSG=docs(x): add a row"],
+            "commit-patch message=<docs(x): add a row> patch=<mine.patch>",
+        ),
+        ("whats-mine", ["FILES=a.txt"], None),
+    ],
+    ids=["commit-hunks", "whats-mine"],
+)
+def test_the_git_targets_run_their_recipe_under_the_make_on_path(
+    gateway: Gateway, target: str, args: list[str], ran: str | None
+) -> None:
+    """GNU Make 3.81, the stock /usr/bin/make on macOS, reads `target: export VARS` as a rule whose prerequisites are
+    named `export` and the variables, and stops with "No rule to make target `export'", so the target does nothing.
+    `make commit` has the same line; the crafted-value test above requires its recipe to run."""
+    done = make(gateway.repo, target, *args, env=gateway.env)
+    assert done.returncode == 0, f"make {target} stopped: {done.stderr.strip()}"
+    if ran:
+        assert ran in gateway.calls(), gateway.calls()
+    else:
+        assert "?? a.txt" in done.stdout, done.stdout
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["push"],
+        ["pr-ship", "PR=1"],
+        ["commit", "FILES=a.txt", "MSG=test(ci): a message", "NOFIX=1"],
+        ["commit-hunks", "PATCH=mine.patch", "MSG=docs(x): add a row"],
+    ],
+    ids=["push", "pr-ship", "commit", "commit-hunks"],
+)
+def test_a_bash_a_target_starts_does_not_run_the_callers_bash_env_file(
+    tmp_path: Path, gateway: Gateway, args: list[str]
+) -> None:
+    """`make push BASH_ENV=f` exports BASH_ENV to the recipe, and a `bash script` that is not started as
+    `env -u BASH_ENV -u ENV bash script` runs f before the script, with the caller's rights and ahead of any check the
+    script makes (gw.sh unsets BASH_ENV only after bash has read it). The recipe must also be reached."""
+    marker = tmp_path / "bash-env-ran"
+    hook = tmp_path / "bash-env.sh"
+    hook.write_text(f'echo "$0" >> {marker}\n')
+    done = make(gateway.repo, *args, f"BASH_ENV={hook}", env=gateway.env)
+    ran = marker.read_text().split() if marker.exists() else []
+    assert not ran, f"make {args[0]}: BASH_ENV ran before {[Path(r).name for r in ran]}"
+    assert gateway.calls(), f"make {args[0]}: the recipe never ran: {done.stderr.strip()}"
