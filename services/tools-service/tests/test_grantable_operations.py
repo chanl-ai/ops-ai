@@ -15,18 +15,27 @@ from ops_tools.store.modules import ModuleStore
 from .conftest import Api, service_headers
 
 
-async def grantable(api: Api, tenant: str | None = None) -> list[dict[str, Any]]:
-    r = await api.client.get("/v1/grantable-operations", headers=service_headers(tenant or api.tenant))
+async def team_of(engine: AsyncEngine, tenant: str, module_id: str) -> str | None:
+    """The team that owns a seeded module: a list or name lookup names it, as a list with no team shows only
+    workspace-level modules."""
+    module = await ModuleStore(engine).get(tenant, module_id)
+    assert module
+    return module["team_id"]
+
+
+async def grantable(api: Api, tenant: str | None = None, team: str | None = None) -> list[dict[str, Any]]:
+    r = await api.client.get("/v1/grantable-operations", headers=service_headers(tenant or api.tenant, team=team))
     assert r.status_code == 200, r.text
     return list(r.json()["data"])
 
 
-async def callable_names(store: ModuleStore, tenant: str) -> set[str]:
-    """What /v1/calls would run: enabled operations of published modules that have not drifted."""
+async def callable_names(store: ModuleStore, tenant: str, team: str | None) -> set[str]:
+    """What /v1/calls would run for `team`: enabled operations of its own and workspace-level published modules that
+    have not drifted."""
     return {
         op["name"]
         for m in await store.all(tenant)
-        if m["status"] == "published" and not m["drift"]
+        if m["status"] == "published" and not m["drift"] and m["team_id"] in (team, None)
         for op in m["operations"]
         if op["enabled"]
     }
@@ -39,20 +48,21 @@ async def test_only_operations_the_gateway_would_run_are_offered(api: Api, engin
     assert core and cards and core["status"] == "published" and cards["status"] == "published"
     hidden = core["operations"][0]["name"]
     ops = [{**o, "enabled": o["name"] != hidden} for o in core["operations"]]
-    await store.put({**core, "operations": ops}, expected_revision=core["revision"])
+    await store.put({**core, "operations": ops}, expected_revision=core["revision"])  # pyright: ignore[reportArgumentType]
     await store.put({**cards, "drift": True}, expected_revision=cards["revision"])
 
-    names = {o["name"] for o in await grantable(api)}
+    team = core["team_id"]
+    names = {o["name"] for o in await grantable(api, team=team)}
 
-    assert names == await callable_names(store, api.tenant)
+    assert names == await callable_names(store, api.tenant, team)
     assert hidden not in names
     assert not names & {o["name"] for o in cards["operations"]}
     in_review = [m for m in await store.all(api.tenant) if m["status"] != "published"]
     assert in_review and not names & {o["name"] for m in in_review for o in m["operations"]}
 
 
-async def test_each_operation_carries_a_json_schema_for_its_input(api: Api) -> None:
-    by_name = {o["name"]: o for o in await grantable(api)}
+async def test_each_operation_carries_a_json_schema_for_its_input(api: Api, engine: AsyncEngine) -> None:
+    by_name = {o["name"]: o for o in await grantable(api, team=await team_of(engine, api.tenant, "mod_core_banking"))}
     profile = by_name["get_customer_profile"]
     assert profile["description"] == "Name, contact details and products held by a customer"
     assert profile["access"] == "read" and profile["requiresApproval"] is False
@@ -82,16 +92,18 @@ async def test_another_tenants_operations_are_not_listed(api: Api) -> None:
 
 
 @pytest.mark.parametrize("path", ["/v1/grantable-operations", "/v1/tools/update_address"])
-async def test_the_registry_reads_are_for_services_holding_tools_view(api: Api, path: str) -> None:
+async def test_the_registry_reads_are_for_services_holding_tools_view(api: Api, engine: AsyncEngine, path: str) -> None:
+    team = await team_of(engine, api.tenant, "mod_core_banking")
     r = await api.client.get(path, headers={"X-Dev-User": "Maya Okafor"})
     assert r.status_code == 401, r.text
-    unscoped = await api.client.get(path, headers=service_headers(api.tenant, scopes=[]))
+    unscoped = await api.client.get(path, headers=service_headers(api.tenant, scopes=[], team=team))
     assert unscoped.status_code == 403 and unscoped.json()["error"]["code"] == "scope_required", unscoped.text
-    assert (await api.client.get(path, headers=service_headers(api.tenant))).status_code == 200
+    assert (await api.client.get(path, headers=service_headers(api.tenant, team=team))).status_code == 200
 
 
-async def test_a_registry_operations_access_class_is_known(api: Api) -> None:
-    r = await api.client.get("/v1/tools/update_address", headers=service_headers(api.tenant))
+async def test_a_registry_operations_access_class_is_known(api: Api, engine: AsyncEngine) -> None:
+    team = await team_of(engine, api.tenant, "mod_core_banking")
+    r = await api.client.get("/v1/tools/update_address", headers=service_headers(api.tenant, team=team))
     assert r.status_code == 200, r.text
     data = r.json()["data"]
     assert (data["name"], data["access"]) == ("update_address", "write")

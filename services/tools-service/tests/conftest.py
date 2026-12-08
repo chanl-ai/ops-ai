@@ -334,12 +334,15 @@ async def no_api_keys(_key: str) -> dict[str, Any] | None:
     return None
 
 
-def service_headers(tenant: str, service: str = "agents", scopes: list[str] | None = None) -> dict[str, str]:
-    """A calling service's Ed25519 token for tools-service (dev key), naming the tenant it calls for; agents-service
+def service_headers(
+    tenant: str, service: str = "agents", scopes: list[str] | None = None, team: str | None = None
+) -> dict[str, str]:
+    """A calling service's Ed25519 token for tools-service (dev key), naming the tenant it calls for, and the team
+    when the request has one (a list or name lookup with none shows only workspace-level modules); agents-service
     claims `tools:view` for the grantable operations unless `scopes` says otherwise."""
     claimed = scopes if scopes is not None else (["tools:view"] if service == "agents" else [])
     token = mint_service_token(
-        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed
+        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed, team_id=team
     )
     return {"Authorization": f"Bearer {token}"}
 
