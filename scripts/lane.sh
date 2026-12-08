@@ -122,8 +122,16 @@ install_modules() {
 # copies (a path with /.cl/tmp/ or /scratchpad/) do not count. The machine guard's own cap (25) is a looser backstop.
 LANE_CAP=${LANE_CAP:-6}
 
+LANE_CAP_SINCE=${LANE_CAP_SINCE:-2026-12-08}
+
+# Copies made before the limit existed never count. A copy's age is the mtime of its git admin folder
+# (<git common dir>/worktrees/<name>), which git creates with the copy; the copy's own folder moves with every edit.
 copy_paths() {
-  git -C "$1" worktree list --porcelain | awk '/^worktree /{n++; if (n > 1) print substr($0, 10)}' | grep -v -e '/\.cl/tmp/' -e '/scratchpad/' || true
+  local p admin
+  git -C "$1" worktree list --porcelain | awk '/^worktree /{n++; if (n > 1) print substr($0, 10)}' | grep -v -e '/\.cl/tmp/' -e '/scratchpad/' | while IFS= read -r p; do
+    admin=$(git -C "$p" rev-parse --absolute-git-dir 2>/dev/null) || continue
+    [ -n "$(find "$admin" -maxdepth 0 -newermt "$LANE_CAP_SINCE" 2>/dev/null)" ] && printf '%s\n' "$p"
+  done || true
 }
 
 # Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
