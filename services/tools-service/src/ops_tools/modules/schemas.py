@@ -191,6 +191,10 @@ class ModuleOperation(Out):
     answer_source: str | None = None
     answer_role: str | None = None
     waits: bool | None = None
+    # What calls run right now. Equal to answer and approvers unless a looser change waits for Security, when calls
+    # keep the published answer until it is decided. Null for a read.
+    live_answer: Literal["none", "person", "reviewer"] | None = None
+    live_approvers: int | None = None
     amount_max: float | None = None
     # The write approval policy: distinct approvers (1 or 2) and the team they come from. Whether the person who asked
     # may approve is the tenant's requesterMayDecide policy, not a per-operation setting.

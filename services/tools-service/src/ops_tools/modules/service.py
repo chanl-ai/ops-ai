@@ -28,7 +28,7 @@ import httpx
 import yaml
 from pydantic import JsonValue
 
-from ops_access import ANY_TEAM, Access, require_provisioner
+from ops_access import ANY_TEAM, Access, EffectiveAnswer, require_provisioner
 from ops_identity import Principal
 from ops_service_kit import narrow
 from ops_service_kit.errors import (
@@ -439,6 +439,9 @@ class AnswerView(TypedDict, total=False):
     answerSource: str
     answerRole: str | None
     waits: bool
+    # What calls run right now; differs from the above while a looser answer waits for Security.
+    liveAnswer: str
+    liveApprovers: int
 
 
 class OperationView(AnswerView):
@@ -789,13 +792,6 @@ def _refuse_during_review(m: Aggregate, what: str) -> None:
         raise Conflict(f"A version is waiting for Security's review; {what} once it is decided.")
 
 
-# An operation edit while a version waits: a stricter answer still applies (update_operation), so the refusal says so.
-_REVIEW_REFUSAL = (
-    "Only a stricter approval can be saved while Security reviews a version. "
-    "Ask someone on the Security team to decide it."
-)
-
-
 def _tighten_baseline(baseline: list[Any], op_id: str, tightened: Mapping[str, Any]) -> None:
     """Writes an at-once tightening into the baseline copy of the operation, which calls run while a change waits for
     Security. Where a looser answer is already staged, the copy keeps the stricter of its answer and the new one, so a
@@ -815,6 +811,33 @@ def _tighten_baseline(baseline: list[Any], op_id: str, tightened: Mapping[str, A
                 copy["requires_approval"] = tightened["requires_approval"]
         if "approvers" in tightened and "approvers" in copy:
             copy["approvers"] = max(int(copy["approvers"] or 1), int(tightened["approvers"]))
+
+
+class LiveAnswer(TypedDict):
+    approvalMode: str | None
+    approvers: int
+
+
+def _answer_of(o: Mapping[str, Any]) -> LiveAnswer:
+    return {"approvalMode": o.get("approval_mode"), "approvers": int(o.get("approvers") or 1)}
+
+
+def _as_json(a: LiveAnswer) -> dict[str, JsonValue]:
+    return {"approvalMode": a["approvalMode"], "approvers": a["approvers"]}
+
+
+def _live_answer(baseline: list[Any], o: Mapping[str, Any]) -> LiveAnswer:
+    """The answer calls run for operation `o`: its copy in `baseline` (the published operations calls keep while a
+    change waits for Security), field by field, falling back to the row for a field the copy lacks or a copy that is
+    missing (an operation added since publishing)."""
+    row = _answer_of(o)
+    copy = next((b for b in published_operations(baseline) if b.get("id") == o["id"]), None)
+    if copy is None:
+        return row
+    return {
+        "approvalMode": copy.get("approval_mode") if "approval_mode" in copy else row["approvalMode"],
+        "approvers": int(copy.get("approvers") or 1) if "approvers" in copy else row["approvers"],
+    }
 
 
 def refuse(problems: list[str]) -> None:
@@ -1212,23 +1235,39 @@ class ModuleService:
         tenant = str(m["tenant_id"])
         levels = levels or await self.approvals.levels(tenant, team.id)
         by_name = {str(o["name"]): o for o in m["operations"]}
+        baseline = m["baseline"]
         out: list[OperationView] = []
         for row in shown:
             o = by_name[str(row["name"])]
             if o["access"] not in WRITES:
                 out.append(row)
                 continue
-            ans = await self.approvals.answer(
-                tenant,
-                team.id,
-                m,
-                access=o["access"],
-                setting=tool_mode(o),
-                reviewer_role=o.get("reviewer_role"),
-                approvers=approval_policy(m, o)["approvers"],
-                levels=levels,
-                test_account=bool(m.get("sandbox")),
-                tool=str(o["name"]),
+
+            async def answer_for(op: Operation) -> EffectiveAnswer:
+                return await self.approvals.answer(
+                    tenant,
+                    team.id,
+                    m,
+                    access=op["access"],
+                    setting=tool_mode(op),
+                    reviewer_role=op.get("reviewer_role"),
+                    approvers=approval_policy(m, op)["approvers"],
+                    levels=levels,
+                    test_account=bool(m.get("sandbox")),
+                    tool=str(op["name"]),
+                )
+
+            ans = await answer_for(o)
+            # What calls run right now: while a change waits for Security they run the baseline copy, so the page shows
+            # that next to the staged row instead of the row's answer.
+            live = _live_answer(baseline, o) if baseline is not None else _answer_of(o)
+            row_now = _answer_of(o)
+            live_ans = (
+                ans
+                if live == row_now
+                else await answer_for(
+                    cast(Operation, {**o, "approval_mode": live["approvalMode"], "approvers": live["approvers"]})
+                )
             )
             out.append(
                 {
@@ -1237,6 +1276,8 @@ class ModuleService:
                     "answerSource": ans["source"],
                     "answerRole": ans["reviewerRole"],
                     "waits": ans["waits"],
+                    "liveAnswer": live_ans["answer"],
+                    "liveApprovers": live["approvers"],
                 }
             )
         return out
@@ -1952,6 +1993,23 @@ class ModuleService:
         m["pending"] = pending
 
     @staticmethod
+    def _drop_undone(m: Aggregate, o: Operation) -> None:
+        """Drops this operation's staged answer or approver count once the row is back at what calls run (a tightening
+        that undoes a staged loosening), and the baseline with it when nothing else waits, so Security is not asked
+        to review a change that changes nothing."""
+        live = _live_answer(m["baseline"] or [], o)
+        row = _answer_of(o)
+        same = {
+            "approvalMode": live["approvalMode"] == row["approvalMode"],
+            "approvers": live["approvers"] == row["approvers"],
+        }
+        m["pending"] = [
+            p for p in m["pending"] if not (p["operation"] == o["name"] and same.get(str(p.get("field")), False))
+        ]
+        if not m["pending"] and not _differs_from_published(m):
+            m["baseline"] = None
+
+    @staticmethod
     def _ever_published(m: Aggregate) -> bool:
         """Whether any call has run this module's operations: a module never published runs none."""
         return m["status"] == "published" or any(v["status"] in ("published", "deprecated") for v in m["versions"])
@@ -2446,9 +2504,15 @@ class ModuleService:
         if reviewing and (changes or not applied):
             # Names the setting the person tried to save: the first change that carries one, else the first key sent.
             refused = next((f for c in changes if (f := c.get("field"))), None) or next(iter(sorted(fields)), "")
-            raise Conflict(f"Can't save a change to {refused} now. {_REVIEW_REFUSAL}")
+            # A stricter answer still applies while a version waits, so the refusal says so and names the field.
+            raise Conflict(
+                "Only a stricter approval can be saved until a Security reviewer decides the version in review."
+                f"\nNot saved: {refused}."
+            )
         if not changes and not applied:
             raise ValidationFailed("Nothing changed.")
+        # What calls ran before this save: the baseline while a change waits for Security, else the row as published.
+        live_before = _live_answer(m["baseline"] if m["baseline"] is not None else published_copy, o)
         if changes and m["baseline"] is None and live:
             m["baseline"] = published_copy
         if applied and m["baseline"] is not None:
@@ -2457,6 +2521,9 @@ class ModuleService:
         answer_changed = o.get("approval_mode") != answer_before
         if changes:
             self._stage(m, changes)
+        if not reviewing and m["baseline"] is not None:
+            self._drop_undone(m, o)
+        live_after = _live_answer(m["baseline"], o) if m["baseline"] is not None else _answer_of(o)
         # A tool's own answer reaches agents' kept tool lists only when told: one event with the save.
         told: list[ServiceEvent] = (
             [policy_changed_event(m, o, who.team.id, who.principal.email if who.principal else None)]
@@ -2479,11 +2546,8 @@ class ModuleService:
                         detail={
                             "moduleId": m["id"],
                             "tool": name,
-                            "before": {"approvalMode": answer_before, "approvers": approvers_before},
-                            "after": {
-                                "approvalMode": o.get("approval_mode"),
-                                "approvers": int(o.get("approvers") or 1),
-                            },
+                            "before": _as_json(live_before),
+                            "after": _as_json(live_after),
                         },
                     ),
                 )
