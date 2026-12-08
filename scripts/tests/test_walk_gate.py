@@ -265,10 +265,12 @@ def test_ship_wants_a_pass_and_accepts_a_logged_skip_or_an_exempt_diff(tmp_path:
     repo, _ = make_repo(tmp_path)
     head = commit(repo, "app.txt", "2\n")
     assert ship(repo, head, "feat/x", "app.txt\n").returncode != 0
-    assert ship(repo, head, "feat/x", "docs/a.html\nREADME.md\n").returncode == 0  # exempt: one rule, in walk_log.py
+    # A head that is not in this tree is judged by the paths on stdin; the exempt rule is walk_log.py's alone.
+    assert ship(repo, "1" * 40, "feat/x", "docs/a.html\nREADME.md\n").returncode == 0
+    assert ship(repo, "1" * 40, "feat/x", "docs/a.html\nsrc/a.py\n").returncode != 0
     plat, _ = fake_platform(tmp_path)
     assert push(repo, head, head, WALK_SKIP="no screen", LANE_PLATFORM=str(plat)).returncode == 0
-    assert ship(repo, head, "walk-demo", "app.txt\n").returncode == 0  # a logged skip for the head is an exempt line
+    assert ship(repo, head, "feat/x", "app.txt\n").returncode == 0  # a logged skip for the head counts
     other = commit(repo, "b.txt")
     walk(repo, other)
     assert ship(repo, other, "feat/x", "b.txt\n").returncode == 0
@@ -304,7 +306,8 @@ def test_a_docs_only_commit_on_top_of_pushed_unwalked_code_is_not_exempt(tmp_pat
     # The exempt rule reads the whole branch against develop, not only what the remote has not seen yet.
     repo, base = make_repo(tmp_path)
     code = commit(repo, "app.txt", "2\n")
-    assert push(repo, base, code, WALK_SKIP="stack is down").returncode == 0
+    plat, _ = fake_platform(tmp_path)
+    assert push(repo, base, code, WALK_SKIP="stack is down", LANE_PLATFORM=str(plat)).returncode == 0
     docs = commit(repo, "README.md")
     done = push(repo, code, docs)
     assert done.returncode != 0 and docs[:9] in done.stdout, done.stdout
