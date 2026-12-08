@@ -34,6 +34,7 @@
     ],
     "usecases": [
       {"step": "Pick the use cases", "twin": "python3 scripts/ci_usecases.py pick --base \"$(git merge-base \"${BASE_SHA:-origin/develop}\" HEAD)\""},
+      {"step": "Start the converter worker", "twin": "make converter-up"},
       {"step": "Run them on the scripted model", "no_local_twin": "Starts the full stack for each use case, which runs on cloud runners and never on a Mac; `make usecase-pick` prints the set and `make usecase-test UC=<id>` runs one."}
     ],
     "release-proof": [
