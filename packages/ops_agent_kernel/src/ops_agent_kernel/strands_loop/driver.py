@@ -274,6 +274,9 @@ class _Gate(HookProvider):
         if not spec.gated or spec.barred() is not None:
             return
         arguments = cast(Json, dict(use.get("input") or {}))
+        if spec.approved(arguments):
+            run.approved.add(call_id)
+            return
         run.paused = (call_id, spec.name, arguments, None, None)
         # On the resumed run this returns the person's answer instead of stopping.
         answer = event.interrupt(APPROVAL)
@@ -428,6 +431,10 @@ async def _turns(
             return
         if result is not None and result.stop_reason in ("content_filtered", "guardrail_intervened"):
             raise ReplyEnded("content_filter")
+        if check is not None and not text.strip():
+            # A declined reply carries its words in `refusal`, which the loop library drops: asking again for JSON
+            # pays for the same refusal, and "not JSON" would misname it.
+            raise ReplyEnded("empty")
         problem = check(text) if check is not None else None
         if problem is None:
             usage = cast(dict[str, int], result.metrics.accumulated_usage if result is not None else {})

@@ -290,7 +290,16 @@ def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
     assert "pull_request.draft != true" in jobs["ready"]["if"], jobs["ready"]["if"]
     # Every other job waits on the plan (or on a job that does), so skipping the plan skips them; ci-ok alone runs.
     for name, job in jobs.items():
-        if name in ("plan", "ready", "ci-ok", "release-gate", "staging", "staging-scan", "generated-commit"):
+        if name in (
+            "plan",
+            "ready",
+            "ci-ok",
+            "release-gate",
+            "staging",
+            "staging-scan",
+            "staging-batch",
+            "generated-commit",
+        ):
             continue
         assert "plan" in job["needs"] and "always()" not in str(job.get("if")), name
     assert jobs["ci-ok"]["if"] == "always()" and jobs["ci-ok"]["needs"][0] == "plan"
@@ -394,7 +403,7 @@ def test_the_release_pull_request_runs_release_gate_alone_and_a_frozen_staging_i
     # A label restarts the run and cancels the one in progress, leaving its ci-ok failed on the same commit.
     assert "labeled" not in trigger["types"], trigger
     staging = yaml.safe_load((ROOT / ".github/workflows/deploy-staging.yml").read_text())["jobs"]
-    held = next(s for j in staging.values() for s in j["steps"] if "freeze or hold" in s.get("name", ""))
+    held = next(s for j in staging.values() for s in j["steps"] if "hold that skipped the deploy" in s.get("name", ""))
     assert "::notice" in held["run"] and "exit 1" not in held["run"], held
 
 
@@ -408,3 +417,197 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
     with_store = {p.parents[2].name for p in (ROOT / "services").glob("*/src/*/store")}
     assert with_store and with_store <= entries and "packages" in entries, (with_store, entries)
     assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
+
+
+def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]:
+    """An origin whose develop holds the real gate and whose feat branch replaces `weaken` with an exit 0, cloned to a
+    work tree at feat; returns the work tree, the base sha and the env the base-copy step runs with."""
+    up, work = tmp_path / "up", tmp_path / "work"
+    (up / "scripts" / "agents").mkdir(parents=True)
+    (up / "config").mkdir()
+    for f in [*ROOT.joinpath("scripts").glob("*.py"), *ROOT.joinpath("scripts/agents").glob("*.py")]:
+        (up / f.relative_to(ROOT)).write_text(f.read_text())
+    (up / "config/quarantine.json").write_text((ROOT / "config/quarantine.json").read_text())
+
+    def git(*a: str) -> str:
+        return subprocess.run(["git", "-C", str(up), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    git("init", "-q")
+    git("add", "-A")
+    git(*ident, "commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    git("branch", "develop")
+    git("checkout", "-qb", "feat")
+    (up / "scripts" / weaken).write_text("import sys\nsys.exit(0)\n")
+    git(*ident, "commit", "-qam", "weakened head")
+    subprocess.run(["git", "clone", "-q", str(up), str(work)], check=True)
+    (tmp_path / "runner").mkdir()
+    # A pull request names its base branch: the event's base sha can predate what is on develop now.
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": os.environ["HOME"],
+        "BASE_REF": "develop",
+        "RUNNER_TEMP": str(tmp_path / "runner"),
+    }
+    env["GITHUB_ENV"] = str(tmp_path / "github_env")
+    step = next(s for s in _ci_ok()[0]["steps"] if s.get("name") == "The base revision's copy of the gate")
+    subprocess.run(["bash", "-c", step["run"]], cwd=work, env=env, check=True, capture_output=True)
+    if Path(env["GITHUB_ENV"]).exists():
+        for line in Path(env["GITHUB_ENV"]).read_text().splitlines():
+            key, _, value = line.partition("=")
+            env[key] = value
+    return work, base, env
+
+
+def test_ci_ok_judges_a_pull_request_with_the_base_branchs_gate(tmp_path: Path) -> None:
+    """ci-ok ran the pull request's own gate: a head that made ci_ok.py, or a module it imports, exit 0 passed its own
+    red run."""
+    for weaken in ("ci_ok.py", "atomic_json.py"):
+        work, _, env = _gate_repos(tmp_path / weaken, weaken)
+        (work / "needs.json").write_text('{"plan": {"result": "success"}}')
+        (work / "jobs.json").write_text('{"jobs": [{"name": "usecases (1)", "conclusion": "failure"}]}')
+        run = next(s for s in _ci_ok()[0]["steps"] if s.get("name", "").startswith("A red job fails"))["run"]
+        gate = run.splitlines()[-1].replace(
+            '"$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"', "needs.json jobs.json"
+        )
+        gate = gate.replace('"$GATE', '"${GATE:-scripts}')
+        out = subprocess.run(["bash", "-c", gate], cwd=work, env=env, capture_output=True, text=True, check=False)
+        assert out.returncode == 1, (weaken, "the pull request's weakened gate judged its own run", out.stderr[-300:])
+
+
+def test_ci_ok_codeql_step_passes_when_the_base_gate_predates_it(tmp_path: Path) -> None:
+    """With the base's ci_ok.py, an open pull request based before --codeql existed failed ci-ok with exit 2; and a base
+    gate that has --codeql but crashes must fail, not read as one that predates the gate."""
+    (tmp_path / "scripts").mkdir()
+    step = next(s for s in _ci_ok()[0]["steps"] if "--codeql" in s.get("run", ""))
+    env = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "5"}
+    env["GATE"] = str(tmp_path / "scripts")
+    gate = tmp_path / "scripts/ci_ok.py"
+    gate.write_text('import sys\nprint("usage: ci_ok.py <needs> <jobs> | --self-test", file=sys.stderr)\nsys.exit(2)\n')
+    out = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0 and "codeql gate: base predates the gate, skipped" in out.stdout, out.stdout + out.stderr
+    gate.write_text('"""ci_ok.py --codeql"""\nimport missing_module\n')
+    out = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode != 0 and "predates" not in out.stdout, out.stdout + out.stderr
+
+
+def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path: Path) -> None:
+    """The pull request's own run already ran the use cases its diff picks; in the queue, a group that changes only
+    docs, use-case scripts or tests spent four browser runners again for nothing. A group with any other file runs them,
+    and a pull request's own run always does."""
+    docs = ("docs/architecture/x.md", "docs/usecases/console/scripts/test-uc-1-ui.mjs", "README.md")
+    tests = ("services/agents-service/tests/test_chat.py", "apps/console/src/a.test.tsx", "scripts/tests/test_x.py")
+    mixed = ("docs/architecture/x.md", "services/agents-service/tests/test_chat.py", "services/kb-service/src/a.py")
+    assert plan(tmp_path, *docs, event="merge_group")["usecases"] == "false"
+    assert plan(tmp_path, *tests, event="merge_group")["usecases"] == "false"
+    assert plan(tmp_path, *mixed, event="merge_group")["usecases"] == "true"
+    # A page under a route named tests, and the use-case harness, are code the shards exercise.
+    for code in ("apps/console/src/app/build/skills/[id]/tests/page.tsx", "docs/usecases/lib/runner.mjs"):
+        assert plan(tmp_path, "docs/architecture/x.md", code, event="merge_group")["usecases"] == "true", code
+    assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
+    wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
+    assert wf["plan"]["outputs"]["usecases"] == "${{ steps.plan.outputs.usecases }}"
+
+
+def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:
+    """With rename detection the diff named only the new path under docs/, so a moved module read as a docs change."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "ci-plan.sh").write_text((ROOT / "scripts" / "ci-plan.sh").read_text())
+    (repo / "scripts" / "verify-changed.sh").write_text("#!/bin/sh\n")  # plans no service: only the diff is judged
+    (repo / "scripts" / "verify-changed.sh").chmod(0o755)
+    (repo / "apps" / "x").mkdir(parents=True)
+    (repo / "apps" / "x" / "a.py").write_text("print('a module long enough to be seen as the same file')\n" * 5)
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=repo, check=True)
+    (repo / "docs").mkdir()
+    subprocess.run([*git, "mv", "apps/x/a.py", "docs/a.md"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "move"], cwd=repo, check=True)
+    out = subprocess.run(
+        ["bash", "scripts/ci-plan.sh", "HEAD~1"],
+        cwd=repo,
+        env={**CLEAN_MAKE_ENV, "GITHUB_EVENT_NAME": "merge_group"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "usecases=true" in out.stdout.splitlines(), out.stdout
+
+
+def _pull_request_test_merge(tmp_path: Path, pr_file: str) -> tuple[Path, str]:
+    """A repo shaped like a pull request's checkout: develop gained a Makefile change after the PR's base (A), and HEAD
+    is the test merge of the PR's commit into develop's tip, first parent the tip. Returns (repo, A)."""
+    repo = tmp_path / "repo"
+    for name in ("ci-plan.sh", "verify-changed.sh"):
+        (repo / "scripts").mkdir(parents=True, exist_ok=True)
+        (repo / "scripts" / name).write_text((ROOT / "scripts" / name).read_text())
+    (repo / "scripts" / "verify-changed.sh").chmod(0o755)
+    (repo / "make").mkdir()
+    (repo / "make" / "python.mk").write_text("VERIFY_POOL = pool-a\n")
+    (repo / "services" / "a-service").mkdir(parents=True)
+    (repo / "services" / "a-service" / "Makefile").write_text("verify:\n\t@true\n")
+    (repo / "Makefile").write_text("# v1\n")
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+
+    def run(*args: str) -> str:
+        return subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    run("init", "-q", "-b", "develop")
+    run("add", "-A")
+    run("commit", "-qm", "base")
+    base = run("rev-parse", "HEAD")
+    run("switch", "-qc", "pr")
+    (repo / pr_file).parent.mkdir(parents=True, exist_ok=True)
+    (repo / pr_file).write_text("# the pull request's change\n")
+    run("add", "-A")
+    run("commit", "-qm", "pr")
+    run("switch", "-q", "develop")
+    (repo / "Makefile").write_text("# v2\n")
+    run("commit", "-qam", "develop gains a Makefile change")
+    run("switch", "-qc", "merge")
+    run("merge", "-q", "--no-ff", "-m", "test merge", "pr")
+    return repo, base
+
+
+def _plan_of_pull_request(repo: Path, base: str) -> list[str]:
+    done = subprocess.run(
+        ["bash", "scripts/ci-plan.sh", base],
+        cwd=repo,
+        # Blanked like plan() does: a runner's own GITHUB_REF (an rc or hotfix branch) would make the plan full.
+        env={
+            **CLEAN_MAKE_ENV,
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_REF": "",
+            "CI_FULL": "",
+            "CI_TESTED": "",
+            "CI_TRIVIAL": "",
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.splitlines()
+
+
+def test_a_pull_request_is_planned_from_the_base_tip_not_from_the_lagging_base_sha(tmp_path: Path) -> None:
+    repo, base = _pull_request_test_merge(tmp_path, "services/a-service/a.py")
+    assert "full=false" in _plan_of_pull_request(repo, base)
+
+
+def test_a_pull_request_that_changes_the_makefile_is_still_a_full_plan(tmp_path: Path) -> None:
+    repo, base = _pull_request_test_merge(tmp_path, "make/x.mk")
+    assert "full=true" in _plan_of_pull_request(repo, base)
+
+
+def test_the_plan_job_checks_out_the_test_merge_so_head_caret_one_is_the_base_tip() -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["plan"]["steps"]
+    checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+    assert checkout.get("with") == {"fetch-depth": 0}, checkout  # no `ref:`: the default is refs/pull/N/merge

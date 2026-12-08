@@ -82,7 +82,8 @@ Outside development, Ops AI refuses a provider key in the settings file. Until a
 reports itself as unhealthy.
 
 A third key, `OPS_MODELS_KEY_KB`, lets the knowledge service embed documents for search by meaning. It also needs an
-embedding alias ([Set the embedding model](install.md#set-the-embedding-model)). Without them, search uses keywords.
+embedding alias, which start-up creates when it is missing ([Set the embedding model](install.md#set-the-embedding-model)).
+Without them, search uses keywords.
 
 ## Try it without a database or a provider
 
@@ -133,7 +134,11 @@ page, and the first admin can sign in. Health is also at `/api/platform/v1/healt
 
 ## Limits
 
-- Ops AI has no TLS inside. Put your own TLS terminator or load balancer in front of the published port.
+- Ops AI has no TLS inside. Put your own TLS terminator or load balancer in front of the published port, and add its
+  address, as the services see it, to `OPS_FORMS_TRUSTED_PROXIES`. The default trusts `172.16.0.0/12` and loopback.
+  With the terminator missing from the list, every caller counts as the terminator, and 50 wrong passwords from anyone
+  lock password sign-in for everyone for 15 minutes. If your terminator cannot add `X-Forwarded-For`, set
+  `OPS_SIGNIN_ADDRESS_MAX_FAILURES=0`. The rules are on [Sign-in behind a load balancer](../security/identity-and-sign-in.md#sign-in-behind-a-load-balancer).
 - With a release package, the default plugins folder is two levels above the package's `compose/` folder, outside the
   package. Set `OPS_PLUGINS_HOST_DIR` to a folder you own, even an empty one, or Docker creates the default folder
   there as root.

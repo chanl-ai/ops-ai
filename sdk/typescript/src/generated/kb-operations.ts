@@ -65,6 +65,17 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "items_delete": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/items/{item_id}",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "items_get": {
     "body": null,
     "headers": [],

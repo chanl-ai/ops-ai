@@ -1,0 +1,47 @@
+{
+  "fax": true,
+  "fields": [
+    {
+      "field": "invoice_no",
+      "page": 1,
+      "value": "ZZ-INV-82028"
+    },
+    {
+      "field": "vendor",
+      "page": 1,
+      "value": "Ostrander Facilities Ltd"
+    },
+    {
+      "field": "invoice_date",
+      "page": 1,
+      "value": "10/02/2026"
+    },
+    {
+      "field": "due_date",
+      "page": 1,
+      "value": "11/01/2026"
+    },
+    {
+      "field": "bill_to",
+      "page": 1,
+      "value": "Larkfield Office Supply Co"
+    },
+    {
+      "field": "tax",
+      "page": 5,
+      "value": "$551.92"
+    },
+    {
+      "field": "total",
+      "page": 5,
+      "value": "$7,241.90"
+    }
+  ],
+  "format": "pdf",
+  "id": "invoice-2",
+  "layout": "cells",
+  "pages": 5,
+  "scan": false,
+  "seed": 2026120302,
+  "type": "invoice"
+}

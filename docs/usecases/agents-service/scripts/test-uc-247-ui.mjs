@@ -68,7 +68,7 @@ await withUiStack(
       // The editor's test panel at phone width: it is reachable beside the brief and the page does not scroll sideways.
       await james.setViewportSize({ width: 390, height: 844 });
       await james.goto(`${consoleUrl}/build/agents/${AGENT}`, { waitUntil: 'networkidle', timeout: 120_000 });
-      const phonePanel = await james.getByTestId('agent-test-panel').getByRole('textbox').first().isVisible({ timeout: 30_000 }).catch(() => false);
+      const phonePanel = await james.getByTestId('agent-test-panel').getByRole('textbox').first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
       const sideways = await james.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
       check('6 at 390 James reaches the test panel in the editor and the page does not scroll sideways', phonePanel && !sideways, { phonePanel, sideways });
       check('no page errors', errors.length === 0, errors);

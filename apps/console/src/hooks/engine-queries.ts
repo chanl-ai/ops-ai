@@ -162,12 +162,13 @@ export function useRetryEngineRun() {
   });
 }
 
-/** Redrive on a Failed run: it is queued again from its failed step, on its own version, and the page polls it on. */
+/** Redrive on a Failed run: it is queued again from its failed step, on its own version or on the live one, and the
+ * page polls it on. */
 export function useRedriveEngineRun() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (runId: string) => api.engine.redriveRun(runId),
-    onSettled: (_r, _e, runId) => Promise.all([qc.invalidateQueries({ queryKey: ek.run(runId) }), qc.invalidateQueries({ queryKey: ['engine', 'runs'] })]),
+    mutationFn: ({ runId, version }: { runId: string; version?: 'pinned' | 'live' }) => api.engine.redriveRun(runId, version),
+    onSettled: (_r, _e, { runId }) => Promise.all([qc.invalidateQueries({ queryKey: ek.run(runId) }), qc.invalidateQueries({ queryKey: ['engine', 'runs'] })]),
   });
 }
 

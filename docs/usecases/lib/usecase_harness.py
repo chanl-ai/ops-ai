@@ -275,6 +275,8 @@ def _env() -> dict[str, str]:
     env["OPS_PLATFORM_INTERNAL_URL"] = f"http://127.0.0.1:{PLATFORM_INTERNAL_PORT}"
     # A service signs callers in unless told otherwise; a run that names no sign-in gets the fixed dev user.
     env.setdefault("OPS_AUTH_MODE", "dev")
+    # Named for the same reason: sign-in leaves a local caller uncounted only where dev is set, not defaulted.
+    env.setdefault("OPS_ENVIRONMENT", "dev")
     return env
 
 
@@ -404,13 +406,20 @@ def engine_worker(name: str, env: dict[str, str] | None = None) -> Generator[sub
         _stop(proc, grace=15)
 
 
-def until(what: Callable[[], Any], timeout: float = 60) -> Any:
-    """What `what` returns once it is truthy; None after `timeout` seconds."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+def until(
+    what: Callable[[], Any],
+    timeout: float = 60,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], None] = time.sleep,
+) -> Any:
+    """What `what` returns once it is truthy; None after `timeout` seconds. `clock` and `pause` are injectable so a
+    wait that must give up can be tested without waiting."""
+    deadline = clock() + timeout
+    while clock() < deadline:
         if found := what():
             return found
-        time.sleep(0.3)
+        pause(0.3)
     return None
 
 
@@ -514,12 +523,18 @@ def kb(
 
 @contextmanager
 def files(
-    files_dir: Path, *, scanning: str = "hook", platform_auth: bool = True, agents_url: str | None = None
+    files_dir: Path,
+    *,
+    scanning: str = "hook",
+    platform_auth: bool = True,
+    agents_url: str | None = None,
+    port: int | None = None,
 ) -> Generator[httpx.Client]:
     """files-service on the use-case database, its own chain applied, objects under `files_dir` on the local backend.
     With `platform_auth` it verifies platform-service tokens (start `platform()` first); `scanning` "hook" leaves files
-    pending until a scanner posts a verdict."""
-    port = FILES_PORT or free_port()
+    pending until a scanner posts a verdict. `port` sets one beside the run's own, for a page whose agents stack starts
+    kb() and its files-service on the run's port."""
+    port = port or FILES_PORT or free_port()
     env = _env()
     env["OPS_DATABASE_URL"] = pg_url()
     env["OPS_FILES_PORT"] = str(port)
@@ -556,11 +571,12 @@ def documents(
     platform_url: str | None = None,
     agents_url: str | None = None,
     env: dict[str, str] | None = None,
+    port: int | None = None,
 ) -> Generator[httpx.Client]:
     """documents-service on the use-case database, its own chain applied after files', reading bytes from
     `files_url` (dev auth). With `models_url` its extractions call that models-service with its own dev key, and with
     `platform_url` they read the workspace floor there."""
-    port = DOCUMENTS_PORT or free_port()
+    port = port or DOCUMENTS_PORT or free_port()
     extra = env or {}
     env = _env()
     env["OPS_DATABASE_URL"] = pg_url()
@@ -911,12 +927,18 @@ def assistant_sign_in(
     }
 
 
-def as_role(api: httpx.Client, role: str, team: str | None = None) -> dict[str, str]:
+def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team: int = 1) -> dict[str, str]:
     """A standard dev user's headers: the role's seeded person (services/platform-service/seed/dev-roles.json:
     admin, builder, approver, viewer, security, platform) signed in through the password sign-in, acting in the team the
-    sign-in names unless `team` is given. The same map and rule `make api AS=<role>` uses (scripts/api_as.py)."""
+    sign-in names unless `team` is given. The same map and rule `make api AS=<role>` uses (scripts/api_as.py).
+    `roles_team=2` signs in the role's person of the second roles team (deploy/fly/role_accounts.py TEAMS)."""
     if OPS_ENV == "staging":
-        return _staging_role(api, role, team)
+        return _staging_role(api, role, team, roles_team)
+    if roles_team != 1:
+        who = role_accounts().dev_account(role, roles_team)
+        if who is None:
+            raise SystemExit(f"FAIL the dev seed has no {role} in the second roles team's stand-in (people.json)")
+        return bearer(signed_in(api, who.email), team or who.team)
     sys.path.insert(0, str(ROOT / "scripts"))
     from api_as import roles, team_of  # scripts/ is on the path only from here
 
@@ -924,25 +946,34 @@ def as_role(api: httpx.Client, role: str, team: str | None = None) -> dict[str, 
     return bearer(session, team or team_of(session.get("principal", {})))
 
 
-_STAGING_SESSIONS: dict[str, dict[str, Any]] = {}
+# By (roles team, role): each roles team has its own account per role.
+_STAGING_SESSIONS: dict[tuple[int, str], dict[str, Any]] = {}
 
 
-def _staging_role(api: httpx.Client, role: str, team: str | None) -> dict[str, str]:
+def sign_in_again(role: str, roles_team: int = 1) -> None:
+    """Forgets the role's staging sign-in, so the next client of that role signs in anew. A policy change moves the team's
+    permission version, which makes the token a run signed in with before it stale (401 permissions_changed)."""
+    _STAGING_SESSIONS.pop((roles_team, role), None)
+
+
+def _staging_role(api: httpx.Client, role: str, team: str | None, roles_team: int = 1) -> dict[str, str]:
     """The role's staging account (STG_ROLE_<ROLE>_* in staging-roles.env, by deploy/fly/role_accounts.py) signed in
     once per run; its session token is the only credential sent. A role with no account is a FAIL, never a fallback
     to dev headers. The address and password are never printed."""
     _deployed_guard()
-    if role not in _STAGING_SESSIONS:
+    key = (roles_team, role)
+    named = role if roles_team == 1 else f"{role} (roles team {roles_team})"
+    if key not in _STAGING_SESSIONS:
         accounts = role_accounts()
-        who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), role)
+        who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), role, roles_team)
         if who is None:
-            raise SystemExit(f"FAIL no staging account for {role} in {accounts.roles_file()}; fix: {accounts.SEED_FIX}")
+            raise SystemExit(f"FAIL no staging account for {named} in {accounts.roles_file()}; fix: {accounts.SEED_FIX}")
         r = api.post("/v1/auth/sign-in", json={"email": who.email, "password": who.password})
-        check(f"the {role} staging account signs in (200)", r.status_code == 200, r.status_code)
+        check(f"the {named} staging account signs in (200)", r.status_code == 200, r.status_code)
         if r.status_code != 200:
-            raise SystemExit(f"FAIL the {role} staging account cannot sign in; fix: {accounts.SEED_FIX}")
-        _STAGING_SESSIONS[role] = {**data(r), "team": who.team}
-    session = _STAGING_SESSIONS[role]
+            raise SystemExit(f"FAIL the {named} staging account cannot sign in; fix: {accounts.SEED_FIX}")
+        _STAGING_SESSIONS[key] = {**data(r), "team": who.team}
+    session = _STAGING_SESSIONS[key]
     return bearer(session, team or session["team"])
 
 
@@ -1365,24 +1396,24 @@ _USED_MODEL_CALLS = {"count": 0}
 _MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)")
 
 
-def target_team() -> str:
-    """The one team a use case writes in: STG_ROLES_TEAM on staging, the sample team locally."""
-    if OPS_ENV == "local":
-        return _LOCAL_TEAM
+def target_team(roles_team: int = 1) -> str:
+    """A team a use case acts in: roles team 1 (STG_ROLES_TEAM on staging, the sample team locally) or 2
+    (STG_ROLES_TEAM_2, its dev-seed stand-in locally). A use case writes nowhere else."""
     accounts = role_accounts()
-    team = accounts.read_env(accounts.roles_file()).get(accounts.TEAM_KEY, "")
+    keys = accounts.TEAMS[roles_team]
+    if OPS_ENV == "local":
+        return _LOCAL_TEAM if roles_team == 1 else keys.local
+    team = accounts.read_env(accounts.roles_file()).get(keys.key, "")
     if not team:
-        raise SystemExit(f"FAIL {accounts.TEAM_KEY} is not set in {accounts.roles_file()}")
+        raise SystemExit(f"FAIL {keys.key} is not set in {accounts.roles_file()}; fix: {accounts.SEED_FIX}")
     return team
 
 
-def _role_headers(role: str, team: str | None) -> dict[str, str]:
-    if team not in (None, target_team()):
-        raise SystemExit(f"FAIL a use case acts only in {target_team()}, not {team}")
+def _role_headers(role: str, roles_team: int = 1) -> dict[str, str]:
     # The stack `make up` started signs people in through platform-service; locally that is the dev people's password
     # sign-in, on staging the role accounts' (as_role picks by OPS_ENV).
     with httpx.Client(base_url=service_url("platform"), timeout=30) as platform_api:
-        return as_role(platform_api, role, None)
+        return as_role(platform_api, role, None, roles_team=roles_team)
 
 
 def service_url(service: str) -> str:
@@ -1487,10 +1518,15 @@ def scratch() -> Generator[Scratch]:
 
 
 @contextmanager
-def client(service: str, role: str = "admin", run: Scratch | None = None) -> Generator[httpx.Client]:
-    """A client of `service` on the target, signed in as `role` and acting in the target team. Creates it sees are
-    deleted by `run.cleanup()`."""
-    headers = _role_headers(role, None)
+def client(
+    service: str, role: str = "admin", run: Scratch | None = None, *, team: int = 1, acts_in: int | None = None
+) -> Generator[httpx.Client]:
+    """A client of `service` on the target, signed in as `role` of roles team `team` (1, or 2 for a check across
+    teams) and acting in that team, or naming roles team `acts_in` on the same sign-in (a person who is not a member
+    there must be refused). Creates it sees are deleted by `run.cleanup()`."""
+    headers = _role_headers(role, team)
+    if acts_in is not None:
+        headers["X-Team-Id"] = target_team(acts_in)
     with _Client(base_url=service_url(service), headers=headers, timeout=60) as c:
         c.run = run
         try:

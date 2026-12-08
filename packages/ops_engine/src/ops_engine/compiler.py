@@ -771,48 +771,129 @@ async def kernel_turn(call: NodeCall) -> Outcome:
         model_alias=cast(str | None, call.params.get("model")) or None,
         max_tool_calls=cast(int | None, call.params.get("maxToolCalls")),
     )
-    woke = woken_with()
-    if woke is None:
-        result = await call.ports.agents.turn(request)
-        if result.code != PLAN_REVIEW:
-            return _agent_outcome(request, result)
-        woke = await _plan_review(call, result)
-    decided = cast(Json, woke) if isinstance(woke, dict) else {"decision": woke}
-    if decided.get("decision") != "approved":
-        # Rejected: the step's error port with the reviewer's reason; the agent is not asked again.
-        why = str(decided.get("reason") or "The plan was rejected.")
-        return Outcome("error", {"error": why, "code": "plan_rejected", "by": decided.get("by")})
-    # Approved: the same turn again with the plan kept, so the agent goes on with it instead of planning again. A
-    # second pause on this leg (a write waiting for approval) takes the error port: the step asks a person once.
-    result = await call.ports.agents.turn(replace(request, carried_plan=cast(Json | None, decided.get("plan"))))
-    if result.code == PLAN_REVIEW:
-        return Outcome("error", {"error": result.error, "code": result.code})
-    return _agent_outcome(request, result)
+    carried: Json | None = None
+    approved: list[Json] = []
+    # Writes sent before a pause, as the latest decision carries them back from its review (engine_resume).
+    ran: tuple[Json, ...] = ()
+    # Each pause is one review, decided in order: a pass after a decision runs no turn for the pauses already decided
+    # and runs the turn once more with every decision so far, so a write is approved once and sent once.
+    known = _decided()
+    for pause in range(MAX_STEP_REVIEWS):
+        woke = _resumed(pause, known)
+        if woke is None:
+            result = await call.ports.agents.turn(
+                replace(request, carried_plan=carried, approved_calls=tuple(approved), ran_calls=ran)
+            )
+            if result.code == PLAN_REVIEW:
+                woke = await _plan_review(call, result, pause)
+            elif result.code == WRITE_REVIEW:
+                woke = await _write_review(call, result, pause)
+            else:
+                return _agent_outcome(request, result)
+        else:
+            interrupt(None)  # this pause's decision, already read: moves on to the next one
+        decided = cast(Json, woke) if isinstance(woke, dict) else {"decision": woke}
+        plan = "plan" in decided
+        if decided.get("decision") != "approved":
+            # Rejected: the step's error port with the reviewer's reason; the agent is not asked again.
+            why = str(decided.get("reason") or ("The plan was rejected." if plan else "The write was rejected."))
+            code = "plan_rejected" if plan else "write_rejected"
+            return Outcome("error", {"error": why, "code": code, "by": decided.get("by")})
+        ran = tuple(cast(list[Json], decided.get(SENT) or [])) or ran
+        if plan:
+            # The same turn again with the plan kept, so the agent goes on with it instead of planning again.
+            carried = cast(Json | None, decided.get("plan"))
+        else:
+            approved.append({"call": decided.get("call"), "approval": decided.get("approval")})
+    return Outcome("error", {"error": f"The step stopped for approval {MAX_STEP_REVIEWS} times.", "code": "reviews"})
+
+
+# How many reviews one agent step may stop for: the turn's tool-call cap bounds its writes, this bounds a write the
+# gateway holds again after each approval.
+MAX_STEP_REVIEWS = 20
+
+
+def _resumed(pause: int, known: int | None = None) -> Any:
+    """The decision of the step's `pause`-th review on a pass after it was decided; None when it is still to be asked.
+    Read without using it up. `known` is how many decisions the pass started with (`_decided()`): the newest decision
+    answers only the pause after them, and LangGraph still shows it as new once interrupt() has used it."""
+    try:
+        pad = get_config().get("configurable", {}).get(CONFIG_KEY_SCRATCHPAD)
+    except RuntimeError:  # outside a graph run
+        return None
+    if pad is None:
+        return None
+    if pause < len(pad.resume):
+        return pad.resume[pause]
+    return pad.get_null_resume(False) if pause == (len(pad.resume) if known is None else known) else None
+
+
+def _decided() -> int:
+    """How many of the step's reviews were decided before this pass."""
+    try:
+        pad = get_config().get("configurable", {}).get(CONFIG_KEY_SCRATCHPAD)
+    except RuntimeError:
+        return 0
+    return len(pad.resume) if pad is not None else 0
 
 
 # AgentResult.code for a turn stopped at a plan a person reviews first: the step waits in Human Tasks.
 PLAN_REVIEW = "plan_review"
 
 
-async def _plan_review(call: NodeCall, result: AgentResult) -> Any:
+SENT = "ran"  # a review's payload key: the writes its agent step sent before the pause, with what each system answered
+
+
+def shown[T](payload: T) -> T:
+    """A wait's payload as anything outside the run reads it (its events, its view, a decision's row): without the
+    writes sent before the review, which only the step's rerun reads, from the run's own wait."""
+    if not isinstance(payload, dict):
+        return payload
+    return cast(T, {k: v for k, v in cast(Json, payload).items() if k != SENT})
+
+
+async def _plan_review(call: NodeCall, result: AgentResult, pause: int = 0) -> Any:
     """Pauses the run with the agent's plan as a review in Human Tasks, as a human step does; returns the decision.
     The payload holds the plan only (title and steps, as the kernel cleaned them): the worker hands it back with the
     decision, so the run stores no model transcript."""
+    payload = _step_review(call, pause, f"Approve the plan for {call.node.name or call.node.id}")
+    payload |= {"draft": plan_text(result.plan or {}), "plan": result.plan, SENT: list(result.ran)}
+    payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
+    return interrupt(payload)
+
+
+# AgentResult.code for a turn stopped at a write a person approves first: the step waits in Human Tasks.
+WRITE_REVIEW = "write_review"
+
+
+async def _write_review(call: NodeCall, result: AgentResult, pause: int) -> Any:
+    """Pauses the run with the write the agent's turn stopped at, as an approval step holds its call: the decision
+    records the approvals of that exact input, and the turn runs again with them. The payload holds the call and the
+    agent's text so far, never its messages."""
+    held = dict(result.call or {})
+    payload = _step_review(call, pause, f"Approve {held.get('tool')} for {call.node.name or call.node.id}")
+    payload |= {"draft": result.text or "", "call": held, SENT: list(result.ran)}
+    payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
+    return interrupt(payload)
+
+
+def _step_review(call: NodeCall, pause: int, title: str) -> Json:
+    """An agent step's review: its first keeps the step's id; each later one in the same pass is its own review."""
     step_id = f"{call.run_id}:{call.node.id}:{call.iteration}"
+    review = step_id if pause == 0 else f"{step_id}:{pause}"
     payload: Json = {
         "kind": "review",
         "node": call.node.id,
-        "review_id": step_id,
-        "step_id": step_id,
+        "review_id": review,
+        "step_id": review,
         "iteration": call.iteration,
-        "title": f"Approve the plan for {call.node.name or call.node.id}",
-        "draft": plan_text(result.plan or {}),
-        "plan": result.plan,
+        "title": title,
         "openedAt": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "onTimeout": "wait",
     }
-    payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
-    return interrupt(payload)
+    if pause:
+        payload["pause"] = pause
+    return payload
 
 
 def plan_text(plan: Json) -> str:
@@ -822,13 +903,15 @@ def plan_text(plan: Json) -> str:
 
 
 def _agent_outcome(request: AgentRequest, result: AgentResult) -> Outcome:
+    # A failure names the model that answered, as the AI steps' do (ai_steps.run); an answer stays the answer alone.
+    used: Json = {"model": result.model} if result.model is not None else {}
     if result.ok and request.output_schema is not None and result.output is None:
         # The step asked for structured output and got none: its error port, whatever the port called the turn.
         why = result.text or "The agent gave no answer matching the step's output schema."
-        return Outcome("error", {"error": why, "code": "no_output"})
+        return Outcome("error", {"error": why, "code": "no_output", **used})
     if result.ok:
         return Outcome("ok", result.output if request.output_schema is not None else {"text": result.text})
-    return Outcome("error", {"error": result.error, "code": result.code})
+    return Outcome("error", {"error": result.error, "code": result.code, **used})
 
 
 async def ai_prompt(call: NodeCall) -> Outcome:
@@ -918,9 +1001,10 @@ async def ai_extract(call: NodeCall) -> Outcome:
         )
     if status == "failed":
         error = cast(Json, answer.get("error") or {})
-        if error.get("code") == "schema_error":
+        # The document itself decided these, so a retry fails the same way: the workflow's error port handles them.
+        if error.get("code") in ("schema_error", "check_rejected"):
             return Outcome(
-                "error", {"error": error.get("message"), "code": "schema_error", "details": error.get("details")}
+                "error", {"error": error.get("message"), "code": error.get("code"), "details": error.get("details")}
             )
         raise OutsideAnswerError(f"the extraction failed ({error.get('code')}): {error.get('message')}")
     # The extraction's id stays on the output: the run page links the read to it, and its model call is logged under it.
@@ -942,13 +1026,7 @@ async def ai_extract(call: NodeCall) -> Outcome:
 def woken_with() -> Any:
     """What woke a parked step, on the pass that runs it again; None on a pass that never parked. The value interrupt()
     will return, read without using it up, so a step can choose what to ask before it reaches its park again."""
-    try:
-        pad = get_config().get("configurable", {}).get(CONFIG_KEY_SCRATCHPAD)
-    except RuntimeError:  # outside a graph run
-        return None
-    if pad is None:
-        return None
-    return pad.resume[0] if pad.resume else pad.get_null_resume(False)
+    return _resumed(0)
 
 
 async def _full_text(call: NodeCall, documents: DocumentsPort, file_id: str) -> Outcome:

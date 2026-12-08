@@ -18,7 +18,8 @@ receive. Each service holds a model key, and no service holds your provider's cr
 
 <!-- site: steps -->
 1. **Connect your endpoint.** Your operator binds an alias such as `default` to a model on any OpenAI-compatible
-   endpoint, and records its price and the highest data level it may receive.
+   endpoint, and the highest data level it may receive. It can also record a price; left out, the model catalogue's
+   price is used.
 2. **Save the provider's key once.** Your account admin saves it under **Settings › Workspace › Models › Connections**. No team can see
    it after that.
 3. **Issue a capped key per caller.** Agents, documents and each workflow get their own model key, each with its own
@@ -63,9 +64,17 @@ An account admin connects a provider and makes the aliases again on Settings ›
 Each alias has versions, and the newest current version is the one that serves calls. A version records:
 
 - the provider connection and the provider's model
-- its price per million input and output tokens
+- its price per million input and output tokens, which the cost log and the budgets use
 - the highest data sensitivity it is cleared for
 - whether it may receive images and files
+
+You set both prices or neither. With neither, the version takes the model catalogue's price. A model the catalogue
+does not list needs both prices, and a price of zero is accepted only for a model the catalogue lists as free. Anything
+else is refused with `price_required`, or with `price_incomplete` when only one price is given.
+
+A connection of the OpenAI-compatible type whose address is a provider the catalogue holds, such as api.openai.com,
+uses that provider's catalogue. Its models are listed and priced, and each is offered the settings it accepts, such as
+the output limit that GPT-5 and o-series models take.
 
 To move an alias to another model, you add a new version. No agent needs to change, because agents refer to the alias
 rather than the model.
@@ -75,7 +84,7 @@ rather than the model.
 | OpenAI-compatible endpoints: any provider or private gateway that serves the OpenAI chat completions API, streamed or not, with tool calls | Built |
 | Chat and embedding aliases, versioned, with prices and clearance | Built |
 | Embeddings through the same keys, budgets and clearance as chat (`POST /v1/models/embeddings`) | Built |
-| One embedding model per environment (`OPS_EMBEDDING_ALIAS`, `OPS_EMBEDDING_WIDTH`, at most 1,998 wide) | Built |
+| One embedding model per environment (`OPS_EMBEDDING_ALIAS`, `OPS_EMBEDDING_WIDTH`, at most 1,998 wide), created at start-up when missing (`OPS_PROVIDER_EMBEDDING_MODEL_ID`; OpenAI's `text-embedding-3-small` by default) | Built |
 | Binding an alias at install with the connect-model command | Built |
 | OpenAI, Anthropic, Google Gemini, Azure OpenAI and Amazon Bedrock as provider types, each with its own fields | Built: the console's Connect a provider lists them from the registry |
 | Failover between providers | Planned |

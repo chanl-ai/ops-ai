@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Bot, Copy, FileText, FlaskConical, Send } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { SearchTrace } from '@/components/knowledge/search-trace';
+import { SearchTrace, stepReason } from '@/components/knowledge/search-trace';
 import { Row, Rows, Section } from '@/components/shared/surface';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -204,6 +204,12 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
                   </p>
                 </Section>
               )}
+              {!t.search.noAnswer && t.search.shape === 'answer_with_citations' && <WrittenAnswer result={t.search} />}
+              {!t.search.noAnswer && t.search.answerSkipped && (
+                <Alert data-testid="pg-answer-skipped">
+                  <AlertDescription>No answer was written, so the pieces are shown: {stepReason(t.search.answerSkipped)}.</AlertDescription>
+                </Alert>
+              )}
               <PiecesUsed result={t.search} />
               <Section title="Search trace" description="What the search did, before any agent reads it" flush>
                 <div className="p-3">
@@ -216,6 +222,29 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
       ))}
       <div ref={endRef} />
     </div>
+  );
+}
+
+/** The answer the base itself writes from the pieces (shape answer_with_citations), as the query route returns it. */
+function WrittenAnswer({ result: r }: { result: PlaygroundAnswer }) {
+  const cited = new Set([...r.answer.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])));
+  const shown = r.citations.filter((c) => cited.has(c.n));
+  return (
+    <Section title="Answer · written by this base" description={`${shown.length ? `${plural(shown.length, 'citation')} · ` : ''}${ms(r.synthesisMs)}`}>
+      <div className="flex flex-col gap-3" data-testid="pg-base-answer">
+        <p className="text-sm leading-relaxed whitespace-pre-wrap">{r.answer}</p>
+        {shown.length > 0 && (
+          <ol className="flex flex-col gap-1.5 text-xs">
+            {shown.map((c) => (
+              <li key={c.n}>
+                <span className="font-mono">[{c.n}]</span> {c.title} › {c.section}
+                {c.page ? ` · page ${c.page}` : ''}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </Section>
   );
 }
 

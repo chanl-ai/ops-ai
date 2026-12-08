@@ -1,40 +1,39 @@
 # ops-handback
 
-Push, stop your stack and remove your worktree before handing back.
+Push, stop your stack and clear build output before handing back; the lane's tree stays until the branch merges.
 
 Status: current. Proven by `make skills-proof`.
 
 skill: ops-handback
-description: A builder's last step. Stop your own preview, push the branch, confirm the tree is clean, remove your worktree (the branch stays), and pass make agent-handback-check. Use at the end of every build, fix or review that made its own worktree, and before starting work in a new one.
+description: A builder's last step. Stop your own preview, push the branch, confirm the tree is clean, delete apps/*/.next, and pass make agent-handback-check. The lane's tree stays; the release tick removes it when the branch merges. Use at the end of every build or fix in a lane tree.
 targets: make agent-handback-check, make wt-stop
 
 ## When to use it
 
-You made a worktree for a card, a lane, a fix or a review, and the work in it is pushed or about to be. Every worktree
-left behind keeps a checkout, its packages and often a running stack: dozens of them filled the disk and the preview
-ports. The agent that made a worktree removes it. A specialist working inside another agent's worktree leaves it to
-that agent.
+You work in your lane's one tree. Build output and a running stack are what fill the disk, so you stop the preview and
+delete `apps/*/.next` before you hand back; the tree itself stays and `scripts/pm/worktree-cleanup.sh` removes it,
+with the lane's own compose volumes, when the branch merges.
 
 ## Where a worktree starts
 
-- Start every new worktree from `origin/develop`:
-  `git fetch origin develop` then `git worktree add ../ops-ai-worktrees/<name> -b <branch> origin/develop`.
+- Only `scripts/lane.sh <lane> <branch>` (`make lane LANE=<lane> BRANCH=<branch>`) makes a tree, at
+  `ops-ai-worktrees/<lane>` from `origin/develop`. A raw `git worktree add` is refused.
+- A later slice or a fix round reuses the tree: run `lane.sh` again with the new branch after the previous slice is
+  pushed and the tree is clean. Only the lane's builder switches its tree.
 - The main checkout is the shared local develop. Only the release keeper updates it; never commit, pull or switch
   branches there.
-- A review that asks for changes re-creates the worktree from the pushed branch:
-  `git worktree add ../ops-ai-worktrees/<name> <branch>`.
 
 ## Steps
 
 1. `make wt-stop BRANCH=<branch>` if you started a preview. It stops only that preview's own pids.
 2. `git push` the branch (never force, never to develop or main).
 3. `git status --porcelain` prints nothing. If it prints files, commit or drop them first. Never stash.
-4. From the main checkout: `git worktree remove <path>`. No `--force`, and the branch is not deleted.
+4. Delete `apps/*/.next` in the tree. Do not remove the tree.
 5. From the main checkout: `make agent-handback-check BRANCH=<branch>` prints `ok:`. Paste that line in the report.
-   It fails while the worktree is still there (dirty, unpushed, or clean and only waiting to be removed), while the
-   branch is not on origin or the local branch is ahead, and while the branch's preview still runs.
+   It fails while the tree is dirty or unpushed, while the branch is not on origin or the local branch is ahead, and
+   while the branch's preview still runs.
 
-A throwaway worktree (a reviewer's revert test, a one-off fix) is removed in the same run that pushes or discards it.
+A reviewer's revert test runs in `ops-ai-review`, never in a lane tree, and is restored before the report.
 
 ## Proof
 

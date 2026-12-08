@@ -125,12 +125,12 @@ custom app's connection id), and an account is a connection id.
 | `credentials` | `list()`, `get(credential)`, `create(app, client_id=, client_secret=, name=, scopes=)` (the team's own client for an app), `replace_secret(credential, client_secret)`, `set(app, credential, account=)` (sign an account in with that client, or with `None` for Ops AI's app), `test(app, account=)` and `finish(app, state=, code=, account=)` (Test with my account) |
 | `accounts` | `add(app, name, sandbox=)`, `connect(app, account=, team=)`, `test(app, account=, team=)`, `make_default(app, account)`, `mine()`, `set_key(account, key)`, `remove(account)` |
 | `tools` | `list(app)`, `run(app, tool, input, real=)` (Mock reaches nothing; Real is the gateway's call, as a test run unless you pass `environment=`); with no app, `list` and `get` are the tool modules' |
-| `tools` (modules) | `discover(spec_url)`, `import_openapi(module, spec_url, operations=)`, `request_review(module)`, `review_of(detail)` and `decide_review(review, decision)` (Security's answer; `approved` publishes), `create_module(name, display_name)`, `publish_version(module)`, `run_module(module, tool, input, real=)` |
+| `tools` (modules) | `discover(spec_url)`, `import_openapi(module, spec_url, operations=)`, `request_review(module)`, `review_of(detail)` and `decide_review(review, decision)` (Security's answer; `approved` publishes), `create_module(name, display_name)`, `publish_version(module)`, `publish(fn, name=, note=)` (uploads a function marked `@tool` as a code tool; `ops_ai.ToolRefused` before any request when the function reads names defined beside it or asks for secrets), `run_module(module, tool, input, real=)` |
 | `secrets` | `list()`, `create(name, value, teams=)`, `rotate(name, value)`, `rename(name, new_name)`, `delete(name)`; no answer carries a value |
 | `policies` | `get(key)`, `set(key, value)`: the team's policies a Security admin changes, such as `toolWritesNeedApproval` (use `with_team` to act in another team) |
 | `files.watches` | `list()`, `get(id)`, `add(name, plugin=, source=, values=, connection_id=)`, `change(id, name=, values=)`, `delete(id)`, `check(id, wait=seconds)`, `events(id, after=)`: the team's watched folders, which copy an app's folders into Files. Adding, changing, checking and deleting need watches.manage (Admin, Builder). `opsai files watch list \| show \| add \| check \| events \| delete` calls the same methods |
 | `egress` | `list()`, `allow_host(host)`, `allow_range(cidr)`, `remove_host`, `remove_range`; Security admins only |
-| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `spec(id)` (the agent as a spec document with its version and digest), `validate_spec(spec)`, `diff(id, spec, against=)`, `save_spec(id, spec, base=)` (raises `StaleBase` when the agent was saved after `base`), `apply_spec(spec)` (creates, saves, or answers `unchanged`), `export(id)`; `apply` sends an `apiVersion: ops.ai/v2` file to `apply_spec`. For older files, `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
+| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since; a `brief` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections and replaces the agent's instructions), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `spec(id)` (the agent as a spec document with its version and digest), `validate_spec(spec)`, `diff(id, spec, against=)`, `save_spec(id, spec, base=)` (raises `StaleBase` when the agent was saved after `base`), `apply_spec(spec)` (creates, saves, or answers `unchanged`), `export(id)`, `draft(description, ...)` (a spec drafted from a description, nothing saved), `try_spec(spec, say)` (one test turn of an unsaved spec; a write never runs), `loops()` (the loop kinds a spec may name), `eval(id, cases=None)` (runs the saved cases, or scores the ones you pass); `apply` sends an `apiVersion: ops.ai/v2` file to `apply_spec`. For older files, `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
 | `resources` | `list(app)`, `plan(resources)`, `add(resource)` (a copy in the team), `update(copy)`, `remove(copy)` |
 | `usage` | `list(**filters)`: this team's tool calls, newest first; `every(**filters)` pages through all of them |
 
@@ -168,12 +168,41 @@ A kind's own fields go in as keywords. A save applies at once to the live versio
 field) for a rule under the install's shortest interval or a trigger whose input schema needs more than `dueAt`.
 `ops.workflows.schedule(id, due_at=...)` is separate: it starts one live run at one time, and a repeated `key` is one run.
 
+## Correct a document read
+
+A read of a document type with groups and lists is corrected one leaf, cell or row at a time. Each call names the
+`revision` it was made against and answers the extraction with a new one; a stale revision raises `Conflict` (409) and
+writes nothing, so a repeated add adds one row. After each call the type's checks and the verdict are worked out again,
+with no model call, and the original stays in `corrections`.
+
+```python
+from ops_ai import Conflict
+
+docs = ops.raw.documents
+read = docs.documents_get_extraction(extraction_id)
+rev = read["revision"]
+# A cell: the path goes in the body, the field it is under in the address.
+read = docs.documents_correct_field(extraction_id, "line_items", {"path": "line_items[0].amount", "value": "5.50", "revision": rev})
+# A row the reader missed, at index 4 (the list's length adds it last).
+read = docs.documents_add_row(extraction_id, {"list": "line_items", "index": 4, "cells": {"description": "Fee", "amount": "-1.00"}, "revision": read["revision"]})
+# Leaves checked and found right; a group's or list's path confirms everything under it.
+read = docs.documents_confirm_fields(extraction_id, {"paths": ["invoice"], "revision": read["revision"]})
+try:
+    docs.documents_remove_row(extraction_id, {"list": "line_items", "index": 1, "revision": rev})
+except Conflict:
+    read = docs.documents_get_extraction(extraction_id)  # someone changed it: read it again before removing
+print(read["summary"]["checksFailed"], [(c["field"], c["action"]) for c in read["corrections"]])
+```
+
+A path that names nothing, a column the list does not have, or a row index past the end raises `BadRequest`; another
+team's extraction raises `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
+
 ## The command line
 
 `opsai` ships with this package and uses the same saved sign-in as `OpsAI(profile=...)`. Every area and verb is on
 [the opsai command line](../reference/cli.md) page.
 
-Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md).
+Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md#upgrade-to-100).
 
 ## When a call is refused
 
@@ -210,4 +239,4 @@ unless you pass `timeout=`.
 <!-- site: cards -->
 - **[TypeScript SDK](typescript.md)**: The same client for Node and the browser.
 - **[HTTP API](../reference/http-api.md)**: The routes under every call, for `raw` operations.
-- **[Upgrading to 1.0.0](upgrading.md)**: Paging, closed bodies and the one error format.
+- **[Upgrading to 1.0.0](upgrading.md#upgrade-to-100)**: Paging, closed bodies and the one error format.

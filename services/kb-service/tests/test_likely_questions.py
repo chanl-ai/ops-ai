@@ -203,3 +203,24 @@ def test_models_services_ceiling_refusals_stop_the_step_and_send_the_runs_ceilin
     with pytest.raises(ModelUnavailable) as refused:
         client.complete("Write questions", alias="default", max_tokens=10)
     assert not isinstance(refused.value, ModelReplyUnusable)
+
+
+def test_a_source_step_on_a_missing_alias_answers_through_the_teams_default() -> None:
+    """A source's AI step names bank-standard by default, which only development has: everywhere else every likely
+    question failed with alias_not_found though the team's default chat model was there to answer."""
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        name = json.loads(request.content)["model"]
+        asked.append(name)
+        if name != "default":
+            return httpx.Response(404, json={"error": {"code": "alias_not_found", "message": f"No alias {name}."}})
+        reply = {
+            "choices": [{"message": {"role": "assistant", "content": "1. Is there a fee?"}, "finish_reason": "stop"}]
+        }
+        return httpx.Response(200, json=reply)
+
+    client = models_clients(Endpoint(url=HttpUrl("http://models")), "mk_dev_kb")("t1", "airun_1", 5.0)
+    cast(Any, client).inner.http = httpx.Client(transport=httpx.MockTransport(answer), base_url="http://models")
+    assert client.complete("Write questions", alias="bank-standard", max_tokens=10) == "1. Is there a fee?"
+    assert asked == ["bank-standard", "default"] and client.calls == 1

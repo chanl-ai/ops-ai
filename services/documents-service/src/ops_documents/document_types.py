@@ -51,7 +51,7 @@ from ops_documents.store.document_types import (
     VersionRow,
 )
 from ops_documents.store.extractions import ExtractionRow
-from ops_extract import boxes, rules, templates
+from ops_extract import boxes, rules, shapes, templates
 from ops_extract.checks import fold
 from ops_extract.shapes import FieldDefinition, Template
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
@@ -126,8 +126,29 @@ def carried(template: Json, keys: set[str]) -> Json:
 
 
 def dated(fields: list[Json], order: str | None) -> list[Json]:
-    """The version's fields with its date order on each date field, so reading and scoring agree on 03/04/2026."""
-    return [{**f, "dateOrder": order or DEFAULT_DATE_ORDER} if f.get("type") == "date" else f for f in fields]
+    """The version's fields with its date order on each date field, inside groups and lists too, so reading and
+    scoring agree on 03/04/2026."""
+    out: list[Json] = []
+    for f in fields:
+        one: Json = dict(f)
+        if f.get("type") == "date":
+            one["dateOrder"] = order or DEFAULT_DATE_ORDER
+        elif f.get("type") in shapes.CONTAINERS and isinstance(inner := f.get("fields"), list):
+            one["fields"] = [*dated([json_object(c) for c in inner if isinstance(c, dict)], order)]
+        out.append(one)
+    return out
+
+
+def from_schema(body: Json) -> Json:
+    """The body with `fieldsFrom.jsonSchema` made into fields (`shapes.from_json_schema`), every refused keyword named
+    by its JSON Pointer in one refusal; a body with fields is as it was."""
+    given = body.get("fieldsFrom")
+    if not isinstance(given, dict):
+        return body
+    fields, problems = shapes.from_json_schema(given.get("jsonSchema"))
+    if problems:
+        raise InvalidRequestError("the JSON Schema cannot be read as fields: " + "; ".join(problems))
+    return {**{k: v for k, v in body.items() if k != "fieldsFrom"}, "fields": fields}
 
 
 class TypeSummary(TypedDict):
@@ -163,6 +184,28 @@ class TypePage(TypedDict):
     canCreate: bool
 
 
+def may_show_pages(who: Who, *, asked: bool) -> None:
+    """The one refusal for page images, which leave for the model provider: asking for them, on a read or a type
+    version, needs documents.manage (`manages`, from can())."""
+    if asked and not who.manages:
+        raise CreateNotAllowedError("Showing the model page images needs someone who manages the team's documents.")
+
+
+def tier_of(page_images: bool | None) -> str | None:
+    """A version's reading tier from its column: true accurate, false fast, null the team's default."""
+    return None if page_images is None else ("accurate" if page_images else "fast")
+
+
+def tier_column(body: Json) -> bool | None:
+    """The column a version's asked tier is kept in: readingTier, else its deprecated alias pageImages (true means
+    accurate), else null, which reads the team's default."""
+    tier = body.get("readingTier")
+    if tier is not None:
+        return tier == "accurate"
+    shown = body.get("pageImages")
+    return None if shown is None else bool(shown)
+
+
 def _version_view(v: VersionRow) -> Json:
     return {
         "version": v.version,
@@ -172,7 +215,10 @@ def _version_view(v: VersionRow) -> Json:
         "dateOrder": v.date_order or DEFAULT_DATE_ORDER,
         "templates": [*(v.templates or [])],
         "checks": [*(v.checks or [])],
+        # The deprecated alias of readingTier: true when the version reads accurate.
         "pageImages": bool(v.page_images),
+        "readingTier": tier_of(v.page_images),
+        "instructions": v.instructions,
         "offerAt": v.offer_at or DEFAULT_OFFER_AT,
         "note": v.note,
         "createdBy": v.created_by,
@@ -265,7 +311,7 @@ class DocumentTypes:
         name = str(body.get("name") or "").strip()
         if not name:
             raise InvalidRequestError("a document type has a name")
-        version = self._checked(body)
+        version = self._checked(from_schema(body))
         self._may_show_pages(who, version, held=False)
         now = self.clock()
         await self.store.create(
@@ -313,8 +359,12 @@ class DocumentTypes:
             raise InvalidRequestError("; ".join(found[:5]))
         held_checks: JsonValue = body.get("checks") or []
         checks: JsonList = json_list(held_checks)
-        types = {f["key"]: str(f.get("type") or "text") for f in asked}
-        if found := rules.problems(held_checks, keys, types):
+        # A check names leaves by path, a list's rows as `[*]`; a running balance names the list itself.
+        leaves = shapes.leaves(asked)
+        types = {p: str(f.get("type") or "text") for p, f in leaves}
+        lists = {p[: i + 3] for p in types for i in range(len(p)) if p.startswith("[*]", i)}
+        paths = {*types, *lists}
+        if found := rules.problems(held_checks, paths, types):
             raise InvalidRequestError("; ".join(found[:5]))
         return {
             "fields": a_list(request["fields"], "fields"),
@@ -323,7 +373,8 @@ class DocumentTypes:
             "date_order": order,
             "templates": layouts,
             "checks": checks,
-            "page_images": bool(body.get("pageImages")),
+            "page_images": tier_column(body),
+            "instructions": note if isinstance(note := body.get("instructions"), str) and note.strip() else None,
             "offer_at": offer_at,
             "note": body.get("note"),
         }
@@ -332,14 +383,14 @@ class DocumentTypes:
     def _may_show_pages(who: Who, version: VersionOptions, *, held: bool) -> None:
         """Page images leave for the model provider: turning them on needs documents.manage; a version keeping
         what the one before held, or turning them off, needs only documents.edit."""
-        if version["page_images"] and not held and not who.manages:
-            raise CreateNotAllowedError("Turning on page images needs someone who manages the team's documents.")
+        may_show_pages(who, asked=bool(version["page_images"]) and not held)
 
     async def add_version(self, who: Who, type_id: str, body: Json) -> Json | None:
         self._may_write(who)
         if await self._own(who, type_id) is None:
             return None
         latest = await self.resolve(who, type_id, None)
+        body = from_schema(body)
         keys = {str(an_object(f, "a field")["key"]) for f in entries(body.get("fields"))}
         carried_forward = body.get("templates") is None
         if carried_forward:
@@ -350,9 +401,12 @@ class DocumentTypes:
         if body.get("checks") is None:
             # Checks carry forward too; one naming a field the new version lacks is dropped, since it cannot run.
             held = latest["checks"]
-            body = {**body, "checks": [c for c in held if set(rules.named(c)) <= keys]}
-        if body.get("pageImages") is None:
-            body = {**body, "pageImages": latest["pageImages"]}
+            body = {**body, "checks": [c for c in held if rules.roots(c) <= keys]}
+        if body.get("readingTier") is None and body.get("pageImages") is None:
+            # Left out, the latest version's tier carries forward, a team default (null) included.
+            body = {**body, "readingTier": latest["readingTier"]}
+        if body.get("instructions") is None:
+            body = {**body, "instructions": latest["instructions"]}
         if body.get("offerAt") is None:
             body = {**body, "offerAt": latest["offerAt"]}
         version = self._checked(body, carried_forward=carried_forward)
@@ -439,6 +493,8 @@ class DocumentTypes:
             "allTemplates": found.templates or [],
             "checks": found.checks or [],
             "pageImages": bool(found.page_images),
+            "readingTier": tier_of(found.page_images),
+            "instructions": found.instructions,
             "offerAt": found.offer_at or DEFAULT_OFFER_AT,
         }
 

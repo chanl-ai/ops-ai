@@ -30,7 +30,10 @@ FETCH_TIMEOUT_S = 60
 # Models models.dev marks deprecated that the providers still serve and a first-run key still lists, so choosing one as
 # the chat model on first run is priced from the catalog (models.dev's list price) instead of refused.
 STILL_SERVED = {
-    "openai": frozenset({"gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini"}),
+    # The gpt-5 family and o3 take no temperature: catalogued, a call that sets one is refused naming the model.
+    "openai": frozenset(
+        {"gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini", "gpt-5", "gpt-5-mini", "gpt-5-nano", "o3"}
+    ),
     "anthropic": frozenset({"claude-sonnet-4-5"}),
 }
 
@@ -47,6 +50,26 @@ def _option(option: dict[str, Any]) -> dict[str, Any]:
     kept = {k: option[k] for k in ("type", "min", "max") if option.get(k) is not None}
     if option.get("values"):
         kept["values"] = [str(v) for v in option["values"]]
+    return kept
+
+
+def _embeddings(litellm: dict[str, Any], provider: str) -> dict[str, Any]:
+    """The provider's embedding models LiteLLM prices, by bare id: kb-service's embedding alias is priced from these at
+    start-up. A regional Azure row (`azure/eu/...`) is left out; the plain one prices the model."""
+    prefix = LITELLM_PREFIX.get(provider, "")
+    kept: dict[str, Any] = {}
+    for key, row in sorted(litellm.items()):
+        if not isinstance(row, dict) or row.get("mode") != "embedding" or row.get("litellm_provider") != provider:
+            continue
+        model_id = key.removeprefix(prefix) if prefix else key
+        price = row.get("input_cost_per_token")
+        if "/" in model_id or price is None:
+            continue
+        kept[model_id] = {
+            "name": model_id,
+            "inputPerMillion": round(price * 1_000_000, 6),
+            **({"width": row["output_vector_size"]} if row.get("output_vector_size") else {}),
+        }
     return kept
 
 
@@ -89,6 +112,7 @@ def snapshot(models_dev: dict[str, Any], litellm: dict[str, Any], knobs: dict[st
         "sources": {"modelsDev": MODELS_DEV, "litellm": LITELLM},
         "syncedAt": datetime.now(UTC).date().isoformat(),
         "providers": providers,
+        "embeddings": {pid: _embeddings(litellm, pid) for pid in knobs["providers"]},
     }
 
 

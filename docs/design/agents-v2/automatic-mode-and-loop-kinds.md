@@ -114,8 +114,12 @@ is in the conversation, so the plan waits in Human Tasks as a human step does (`
 run's team decides it. Approve runs the turn again with the plan kept (`AgentRequest.carried_plan`), so the agent goes
 on without planning again; Reject takes the step's error port with the reason (`plan_rejected`) and asks the model
 nothing. The run stores the plan only, never the model's messages: the worker hands the plan back with the decision.
-Any other pause in a step (a write waiting for approval, a second pause after an approved plan) takes the error port at
-once with code `paused`; a pause is answered by a person, never by running the turn again. Use case: uc-964.
+A write the gateway holds for approval is its own review in Human Tasks (`_write_review`), after the plan's when there
+is one. Approve runs the turn again with every approval so far (`AgentRequest.approved_calls`), so the write is sent
+once with its token; Reject takes the error port with `write_rejected`. Writes the turn sent before a pause travel back
+with the decision (`AgentRequest.ran_calls`, carried by `engine_resume.enqueue_resume`) and the rerun answers them from
+those records, so none is sent twice. Each review in one pass has its own resume row (`resume_key` names the pause). A
+helper's nested pause still takes the error port with code `paused`. Use cases: uc-964, uc-966.
 
 ## Interfaces
 

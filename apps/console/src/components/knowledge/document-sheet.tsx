@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, BadgeCheck, BookOpen, Copy, ExternalLink, History, MinusCircle, PauseCircle, Search, UserRound } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, BookOpen, Copy, ExternalLink, History, MinusCircle, PauseCircle, Search, Trash2, UserRound } from 'lucide-react';
 
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
+import { DeleteDialog } from '@/components/shared/delete-dialog';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { FieldRow, FieldSectionLabel } from '@/components/shared/field-row';
 import { FormField } from '@/components/shared/form-field';
@@ -21,7 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { bytes, count, mimeLabel, plural, shortDate, dateOnly } from '@/lib/format';
-import type { ItemWithDetail } from '@/lib/types/knowledge';
+import type { CitedPiece, ItemWithDetail } from '@/lib/types/knowledge';
 import { cn } from '@/lib/utils';
 
 import { PRESET_LABEL, STRATEGY_LABEL } from '@/components/sources/ingest-meta';
@@ -61,8 +62,10 @@ export function DocumentSheet({
   busy,
   onVerify,
   onSetOwner,
+  onDelete,
   onOpenItem,
   page,
+  piece,
 }: {
   open: boolean;
   item?: ItemWithDetail;
@@ -74,26 +77,35 @@ export function DocumentSheet({
   busy: boolean;
   onVerify: (verified: boolean) => void;
   onSetOwner: (owner: string) => Promise<unknown>;
+  /** Deletes the document; the sheet closes when it resolves. */
+  onDelete: () => Promise<unknown>;
   /** Opens another item in this sheet, such as an earlier version. */
   onOpenItem?: (id: string) => void;
   /** Opens on the Chunks tab at the first passage of this page, marked as the cited page. */
   page?: number;
+  /** Opens on the Chunks tab at this piece, marked as the cited piece, while the cited version is the item's current one; otherwise `page` decides. */
+  piece?: CitedPiece;
 }) {
   const [chunkQuery, setChunkQuery] = React.useState('');
   const [ownerOpen, setOwnerOpen] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
   const [owner, setOwner] = React.useState('');
   const [tab, setTab] = React.useState('content');
+  // A piece number names a piece of one version; once the document has a newer version it may point elsewhere, so the cited page is shown instead.
+  const citedPiece = piece && item && piece.version === item.version ? piece.number : undefined;
   React.useEffect(() => {
     setChunkQuery('');
-    setTab(page ? 'pieces' : 'content');
-  }, [item?.id, page]);
+    setTab(citedPiece || page ? 'pieces' : 'content');
+  }, [item?.id, page, citedPiece]);
   const citedRef = React.useRef<HTMLLIElement>(null);
-  const cited = page ? item?.detail?.chunks.find((c) => c.page === page)?.index : undefined;
+  const cited = citedPiece ?? (page ? item?.detail?.chunks.find((c) => c.page === page)?.pieceNumber : undefined);
+  const isCited = (c: { page?: number | null; pieceNumber: number }) => (citedPiece ? c.pieceNumber === citedPiece : !!page && c.page === page);
 
   const d = item?.detail;
   const synced = item && !['file', 'text'].includes(item.sourceType);
   const questions = (d?.chunks ?? []).flatMap((c) => (c.units ?? []).filter((u) => u.kind === 'question').map((u) => ({ text: u.text, piece: c })));
-  const pieces = useItemPieces(item?.id, chunkQuery, open && tab === 'pieces');
+  const pieces = useItemPieces(item?.id, chunkQuery, open && tab === 'pieces', citedPiece);
   const chunks = pieces.rows;
   // The pieces arrive after the tab opens, so the cited one is scrolled to once its page has loaded.
   React.useEffect(() => {
@@ -149,6 +161,9 @@ export function DocumentSheet({
                 }}
               >
                 <UserRound className="size-3.5" /> Set owner
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setDeleteOpen(true)} data-testid="document-delete">
+                <Trash2 className="size-3.5" /> Delete
               </Button>
             </>
           )
@@ -318,19 +333,24 @@ export function DocumentSheet({
                   <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-muted-foreground" />
                   <Input value={chunkQuery} onChange={(e) => setChunkQuery(e.target.value)} placeholder="Search within pieces" className="h-8 pl-8" aria-label="Search within pieces" />
                 </div>
+                {pieces.hasPreviousPage && (
+                  <Button variant="ghost" size="sm" className="self-start" disabled={pieces.isFetchingPreviousPage} onClick={() => void pieces.fetchPreviousPage()}>
+                    Show earlier
+                  </Button>
+                )}
                 <ol className="divide-y" data-testid="item-pieces">
                   {chunks.map((c) => (
                     <li
                       key={c.index}
-                      ref={c.index === cited ? citedRef : undefined}
-                      className={cn('flex flex-col gap-1.5 py-3', page && c.page === page && '-mx-2 rounded-md bg-primary/5 px-2')}
-                      data-testid={page && c.page === page ? 'cited-page-chunk' : undefined}
+                      ref={c.pieceNumber === cited ? citedRef : undefined}
+                      className={cn('flex flex-col gap-1.5 py-3', isCited(c) && '-mx-2 rounded-md bg-primary/5 px-2')}
+                      data-testid={isCited(c) ? (citedPiece ? 'cited-piece' : 'cited-page-chunk') : undefined}
                     >
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                        <span className="font-mono">#{c.index + 1}</span>
+                        <span className="font-mono">#{c.pieceNumber}</span>
                         <span>{c.location}</span>
                         <span className="tabular-nums">{c.tokens} tokens</span>
-                        {page && c.page === page && <Badge className="h-4 px-1 text-[10px]">Cited page</Badge>}
+                        {isCited(c) && <Badge className="h-4 px-1 text-[10px]">{citedPiece ? 'Cited piece' : 'Cited page'}</Badge>}
                       </div>
                       <p className="text-xs leading-relaxed whitespace-pre-wrap">{c.text}</p>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -366,7 +386,7 @@ export function DocumentSheet({
                       <li key={i} className="flex flex-col gap-0.5 py-2.5">
                         <span className="text-sm">{q.text}</span>
                         <span className="text-xs text-muted-foreground">
-                          Piece #{q.piece.index + 1} · {q.piece.location}
+                          Piece #{q.piece.pieceNumber} · {q.piece.location}
                         </span>
                       </li>
                     ))}
@@ -464,6 +484,28 @@ export function DocumentSheet({
           </div>
         )}
       </DetailSheet>
+      <DeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        entityType="document"
+        entityName={item?.title}
+        isLoading={deleting}
+        testIdPrefix="document"
+        description={
+          item?.sourceType === 'tool'
+            ? 'It leaves search in every knowledge base its source feeds. The next sync skips it until you lift it under Removed addresses on the source’s Sync history tab.'
+            : 'It leaves search in every knowledge base its source feeds, and the source no longer holds the file. Add the file again to bring it back.'
+        }
+        onConfirm={async () => {
+          setDeleting(true);
+          try {
+            await onDelete();
+            setDeleteOpen(false);
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
 
       <DialogShell
         open={ownerOpen}

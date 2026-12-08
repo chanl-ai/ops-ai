@@ -28,6 +28,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "agents_app_tool_ids": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/agents/{agent_id}/tool-apps/{app_id}/tool-ids",
+        "pathParams": ["agent_id", "app_id"],
+        "query": ["search"],
+        "stream": False,
+    },
     "agents_app_tools": {
         "body": None,
         "headers": [],
@@ -1247,7 +1256,7 @@ OPERATIONS: dict[str, Operation] = {
         "stream": False,
     },
     "runs_redrive_engine": {
-        "body": None,
+        "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/runs/{run_id}/redrive",
@@ -1667,6 +1676,15 @@ OPERATIONS: dict[str, Operation] = {
             "ids",
         ],
         "stream": False,
+    },
+    "threads_messages_retry": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/threads/{thread_id}/messages/{message_id}/retry",
+        "pathParams": ["thread_id", "message_id"],
+        "query": [],
+        "stream": True,
     },
     "threads_messages_update": {
         "body": "json",
@@ -2764,6 +2782,17 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def agents_app_tool_ids(self, agent_id: str, app_id: str, *, search: str | None = None) -> AppToolIds:
+        "App Tool Ids"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["agents_app_tool_ids"],
+            {"agent_id": agent_id, "app_id": app_id},
+            {"search": search},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def agents_app_tools(
         self,
         agent_id: str,
@@ -3487,9 +3516,9 @@ class Operations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    def runs_redrive_engine(self, run_id: str) -> RunRow:
+    def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
         "Redrive Engine"
-        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def runs_retry_engine(self, run_id: str) -> RunRow:
         "Retry Engine"
@@ -3785,6 +3814,17 @@ class Operations:
         return self._t.call(
             SERVICE,
             OPERATIONS["threads_messages_update"],
+            {"thread_id": thread_id, "message_id": message_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
+
+    def threads_messages_retry(self, thread_id: str, message_id: str, body: RetryIn) -> Any:
+        "Messages Retry"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["threads_messages_retry"],
             {"thread_id": thread_id, "message_id": message_id},
             {},
             {},
@@ -4701,6 +4741,17 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def agents_app_tool_ids(self, agent_id: str, app_id: str, *, search: str | None = None) -> AppToolIds:
+        "App Tool Ids"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["agents_app_tool_ids"],
+            {"agent_id": agent_id, "app_id": app_id},
+            {"search": search},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def agents_app_tools(
         self,
         agent_id: str,
@@ -5452,9 +5503,9 @@ class AsyncOperations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def runs_redrive_engine(self, run_id: str) -> RunRow:
+    async def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
         "Redrive Engine"
-        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def runs_retry_engine(self, run_id: str) -> RunRow:
         "Retry Engine"
@@ -5760,6 +5811,17 @@ class AsyncOperations:
         return await self._t.call(
             SERVICE,
             OPERATIONS["threads_messages_update"],
+            {"thread_id": thread_id, "message_id": message_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def threads_messages_retry(self, thread_id: str, message_id: str, body: RetryIn) -> Any:
+        "Messages Retry"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["threads_messages_retry"],
             {"thread_id": thread_id, "message_id": message_id},
             {},
             {},

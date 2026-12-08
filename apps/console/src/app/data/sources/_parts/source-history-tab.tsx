@@ -202,7 +202,7 @@ function TombstoneList({ source }: { source: SourceDetail }) {
     <section className="flex flex-col gap-2" aria-label="Removed addresses">
       <div>
         <h2 className="text-sm font-semibold">Removed addresses</h2>
-        <p className="text-xs text-muted-foreground">An address that answers gone on two syncs in a row is removed from search and left out of each sync until it is lifted.</p>
+        <p className="text-xs text-muted-foreground">An address that answers gone on two syncs in a row, or a document someone deleted, is out of search and left out of each sync until it is lifted.</p>
       </div>
       <DataTableWithViews
         columns={columns}

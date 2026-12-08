@@ -86,16 +86,26 @@ a test team's record is absent from it. `--tool-access` grants the team's workfl
 
 Staging runs with `OPS_ENVIRONMENT = "production"` (`deploy/fly/fly.toml`), so platform-service seeds no people and
 accepts no shared password: the dev people of `services/platform-service/seed/dev-roles.json` do not exist here and
-answer 401. Staging has its own account for each member role (admin, builder, approver, viewer, chat_user) in one team,
-kept in `~/.config/ops-ai/staging-roles.env` (template `deploy/fly/staging-roles.env.example`; the GitHub secret
-`STAGING_ROLES_ENV` on a runner). Emails and passwords are never printed.
+answer 401. Staging has its own account for each member role (admin, builder, approver, viewer, chat_user) in each of
+two roles teams, kept in `~/.config/ops-ai/staging-roles.env` (template `deploy/fly/staging-roles.env.example`; the
+GitHub secret `STAGING_ROLES_ENV` on a runner). Emails and passwords are never printed.
+
+| Team | Keys | Made by |
+|---|---|---|
+| Roles team 1, where use cases write | `STG_ROLES_TEAM`, `STG_ROLE_<ROLE>_EMAIL`, `STG_ROLE_<ROLE>_PASSWORD` | The team id is set by hand; the seed invites the accounts (`walk-<role>@`) |
+| Roles team 2, for checks across teams | `STG_ROLES_TEAM_2`, `STG_ROLE2_<ROLE>_EMAIL`, `STG_ROLE2_<ROLE>_PASSWORD` | The seed makes the team "Roles team 2" as the first admin (found by name on a later run) and invites its own accounts (`walk2-<role>@`) |
+
+A use case acts as a team-2 account with `client(service, role, team=2)` and reads the team's id with `target_team(2)`
+(`docs/usecases/lib/usecase_harness.py`); on a local stack the dev seed's Security team stands in for team 2. The sweep
+after a page or ui run deletes the run's prefix in both roles teams and nowhere else. A file with no `STG_ROLES_TEAM_2`
+(a runner's older secret) skips team 2 with a `SKIP team 2` line instead of failing the deploy.
 
 | To | Do |
 |---|---|
 | Make the accounts the install lacks and sign in as each | `make seed-roles ENV=staging` (safe to run again; `make stg-deploy` runs the same seed and check after the signed-in request, and fails the deploy on any FAIL line) |
 | Only check, changing nothing | `make roles-check ENV=staging` |
 | Call the API as a role | `make api GET /v1/me ENV=staging AS=builder` (`team-admin`, `builder`, `approver`, `viewer`, `chat_user`; `admin` stays the first admin) |
-| Walk the console as roles | `node scripts/agents/ui_walk.mjs --origin https://<your-app>.fly.dev --as admin,builder,viewer,chat_user --routes /agents` (runs the seed first; `member` names the viewer) |
+| Walk the console as roles | `make agent-ui-walk ORIGIN=https://<your-app>.fly.dev AS=admin,builder,viewer,chat_user ROUTES=/agents [ROLES_ENV=<file>]` (runs the seed first; `member` names the viewer; prints only failing pages and `walk: N pages, M failed`, `VERBOSE=1` for every page) |
 | Change an account's password | Reset it in the console, put the new one in the file, then update the `STAGING_ROLES_ENV` secret with the file's contents |
 
 A deploy never invents an account: a role with no lines in the file fails the deploy before the walk, naming
@@ -121,7 +131,10 @@ make stg-smoke               # the smoke check alone against staging, no deploy;
 ```
 
 `deploy/fly/stg_deploy.sh` deploys from `git archive REF`, so uncommitted files never reach the image, and exits
-non-zero on any failure:
+non-zero on any failure. Before the build it refuses a commit that has a migration which `origin/develop`, `origin/main`
+and `origin/release/*` lack (staging has one database; a revision no develop image knows fails every later develop deploy
+with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRATIONS=1` is the owner's override.
+`scripts/tests/test_stg_deploy.py` plants such a migration and sees the refusal.
 
 | Step | What it does | Measured on 4d5a9e56 |
 |---|---|---|
@@ -151,8 +164,8 @@ is replaced by a newer one, a running one finishes). It starts two ways:
 
 | Trigger | When | Pin |
 |---|---|---|
-| A merge to `develop` | `ci.yml` job `staging` calls it once `ci-ok` passed for that commit | Not deployed, and the `staging` job is skipped with a notice naming the reason, while an `rc/*` or `hotfix/*` branch exists on origin or a live `STAGING_HOLD` is set (docs/deploy/release.md) |
-| A push to `hotfix/*` | The same job | Not frozen by a branch: it is the hotfix being tested. A live `STAGING_HOLD` still stops it, whatever the ref |
+| A merge to `develop` | `ci.yml` job `staging` calls it once `ci-ok` passed for that commit | Deployed, whatever `rc/*`, `release/*` or `hotfix/*` branches exist on origin. Not deployed, with a notice naming the hold, only while a live `STAGING_HOLD` is set |
+| A push to `hotfix/*` | The same job | Deployed. A live `STAGING_HOLD` still stops it, whatever the ref |
 | A release candidate | `make release-rc` starts the run for the tag `vX.Y.Z-rc.N` | A run started by hand: deploys anyway |
 | By hand | `make stg-deploy-ci REF=<branch, tag or commit>` (`SKIP_WALK=1`, `REASON=`), or Actions, deploy-staging, Run workflow | Deploys anyway; the summary says which pin it overrode |
 
@@ -160,8 +173,8 @@ is replaced by a newer one, a running one finishes). It starts two ways:
 |---|---|
 | Put another commit, tag or branch on staging | `make stg-deploy-ci REF=<ref>`; it starts the run and watches it to the end |
 | Keep it there through later merges | Set the repository variable `STAGING_HOLD` to `X.Y.Z: reason` (the release it waits for; ignored once tag `vX.Y.Z` exists); merges are still checked but not deployed |
-| Test a release on staging | `make release-rc V=X.Y.Z` tags a develop commit and deploys the tag; a push to `hotfix/*` deploys the hotfix. `rc/X.Y.Z` or the hotfix branch freezes merges to `develop` until it is finished (`docs/deploy/release.md`) |
-| Go back to `develop` | The merge into `main` deletes `rc/X.Y.Z`; delete the hotfix branch after its merge and clear `STAGING_HOLD`; the next merge to `develop` deploys, or `make stg-deploy-ci` now |
+| Test a release on staging | `make release-rc V=X.Y.Z` tags a develop commit and deploys the tag; a push to `hotfix/*` deploys the hotfix. The next merge to `develop` replaces either; set `STAGING_HOLD` to keep it (`docs/deploy/release.md`) |
+| Go back to `develop` | Clear `STAGING_HOLD`; the next merge to `develop` deploys, or `make stg-deploy-ci` now |
 
 `REF` is what is deployed; the workflow file runs from `develop` (`WORKFLOW_REF=` changes that). GitHub offers a
 hand-started run only for a workflow that is also on the default branch, `main`, so the button and `make stg-deploy-ci`
@@ -174,7 +187,7 @@ shows the commit, the trigger, the reason, any pin it overrode, the URL, each st
 check's last line (passed and failed counts, and the step and reason when a request stopped it) and the rollback's result. A release is tagged by `release-finish.yml` when its pull request merges into `main`.
 
 The local pin (`staging-pin` in the config folder, written by `repo.sh snapshot`) still stops `make stg-deploy` on the
-owner's machine; the runner has no such file, so it lists the rc and hotfix branches on origin (`git ls-remote`) and reads `STAGING_HOLD` instead.
+owner's machine; the runner has no such file, so it reads `STAGING_HOLD` instead.
 
 The job runs in the GitHub environment `staging` (Settings, Environments) and fails, naming what is missing, while any of
 these is unset. The variables are the app names, written into `staging.env` on the runner; the secrets are written to
@@ -200,6 +213,12 @@ fly tokens create deploy -a <app-prefix>-db -n "github ops-ai staging grants" -x
 Not yet run on GitHub: the call from `ci.yml` with the environment's secrets, a hand-started run, the comma-joined
 token, `fly ssh console` and `fly releases` with a deploy token, the pin check and the rollback are proven on the first
 runs after merge.
+
+### Batch tests on staging
+
+After a push to develop deploys staging, the `staging-batch` job of `ci.yml` decides with `scripts/staging_batch.py` whether a batch is due: 10 commits (`BATCH_COMMITS`) or 2 hours (`BATCH_HOURS`) with at least one commit since the last commit that carries a `batch` status, and none while a `batch` status is pending and under 90 minutes old.
+When due, it runs `make usecase-test ENV=staging` (every use case marked safe) against staging and writes the `batch` status on the deployed commit: success, or failure naming the count of failed cases; the click walk and smoke check stay in the deploy.
+It is advisory: `ci-ok` does not need it and has finished before it starts, so a red batch never blocks a merge. A deploy skipped by a freeze still ends green, so a batch can then run against the release staging already had. Not yet run on GitHub.
 
 ### Production on GitHub: not built yet
 
@@ -243,8 +262,9 @@ same prices (nine 256 MB and four 512 MB machines). **Unverified** against an in
 
 No step after a deploy. While public sign-up is off, models-service writes the install's shared default model at
 start-up from `[env]` in `deploy/fly/fly.toml`: `OPENAI_API_BASE` (the keyless fake on this machine,
-`http://127.0.0.1:8746/v1`), `OPS_PROVIDER_MODEL_ID` (`fake-chat`) and `OPS_PRICES` (the price of `default` and
-`assistant`). Every account with no default of its own calls it, so Chat answers on a fresh database with no one's
+`http://127.0.0.1:8746/v1`), `OPS_PROVIDER_MODEL_ID` (`fake-chat`), `OPS_PROVIDER_EMBEDDING_MODEL_ID` (`fake-embed`, for
+the `bank-embed` alias knowledge search embeds with) and `OPS_PRICES` (the price of `default`, `assistant` and
+`bank-embed`). Every account with no default of its own calls it, so Chat answers on a fresh database with no one's
 action. Check it with `GET /v1/models/providers/shared` as any account admin, or on Settings, Models, Connections.
 
 | To | Do |

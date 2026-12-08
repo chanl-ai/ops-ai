@@ -18,6 +18,8 @@ names.
    `docs/design/data/sql-server.md`, `docs/deploy/database.md` and the service's own `CLAUDE.md`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|
@@ -57,6 +59,14 @@ read); `LY3` (database code only here); `EV1` and `EV5` when a store writes an o
 | Empty downgrades | `python3 scripts/check_downgrades.py --root . <migration files>` |
 | Data page from code | `uv run python scripts/store_inventory.py --check` |
 | SQL Server run | `make uc-sql-server` (starts a paid machine; only when the brief says so) |
+
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Test first: write the failing test, watch it fail locally, then write the fix. Run only the tests the change touches.
 
 ## Checks before committing
 | Check | Fails when |

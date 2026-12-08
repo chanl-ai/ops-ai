@@ -38,7 +38,7 @@ opsai people invite a.osei@example.com --role viewer
 
 On its own, `invite` prints what it would do and creates nothing, so you can check it first. Add `--send` to create the
 invites. Ops AI sends no email: each invite comes back with a token that the console turns into a link, which you pass on yourself. The link is shown
-once and is valid for 7 days. In the console you find the same views under **Govern › Access**, which holds the members, the
+once and is valid for 7 days. In the console you find the same views under **Governance › Access**, which holds the members, the
 teams, the **Roles** grid and **Tool access**.
 
 ## Team boundary
@@ -64,12 +64,20 @@ to ask.
 - The server checks access on every request. When an admin changes someone's roles, the change applies on that
   person's next request, so they do not need to sign out.
 
+## What each person sees
+
+The sidebar has four sections, **Work**, **Agent Builder**, **Data Gateway** and **Governance**, plus **AI Risk** where
+the install turns on `risk_area`. Each person sees only the sections and pages their role allows. If you go to a
+section's own address, such as `/work`, you land on the first page in that section your role lets you open. If your role
+allows no page in a section, you see the not-found page there. Someone with the Chat user role, who may only chat,
+lands on the chat home when they open **Work**.
+
 ## Default roles
 
 | Role | What it may do |
 |---|---|
 | Admin | Everything in the team |
-| Builder | Build and run agents, workflows, tools, knowledge, connections and secrets; not manage people or roles |
+| Builder | Build and run agents, workflows, tools and knowledge, read connections, and add, change and remove their own team's secrets; not manage people or roles |
 | Reviewer | Read the team's work and decide its reviews and Human Tasks |
 | Viewer | Read the team's work and chat with its agents. Every invite starts here |
 | Chat user | Chat with the team's published agents and read only their own chats. Given on a first single sign-on |
@@ -85,10 +93,11 @@ a paused workflow, they need the right to edit it. A Viewer or Chat user sees th
 
 | Setting | Where | What it does | Default |
 |---|---|---|---|
-| A cell in the roles grid | Govern › Access › Roles | Allows or refuses one action of one role, for all records or your own | As in the table above |
-| Team policies | Govern › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
-| Approvals | Settings › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
+| A cell in the roles grid | Governance › Access › Roles | Allows or refuses one action of one role, for all records or your own | As in the table above |
+| Team policies | Governance › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
+| Approvals | Settings › Govern › Policies › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
 | Sign-in | Settings | Single sign-on over OIDC or SAML, chosen by verified email domain, or password | Password |
+| Settings pages that show sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies and My security show sample data. While `sample_settings` is off, the sidebar, Find and the user menu leave these pages out, and their addresses return the not-found page | Off |
 
 ## Not built yet
 

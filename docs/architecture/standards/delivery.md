@@ -32,7 +32,9 @@ and typed-boundary ratchets and their history, the isolation markings and indexe
 sites, the files written from code, import contracts, the SDK drift check, the changelog entries, the console's
 standards). The pull-request `checks` job, `make verify` (through `python-verify`), `scripts/verify-changed.sh` and
 pre-commit (`make checks STAGED=1`, which runs a check when a staged path can change it) all run `make checks`. The
-leak scan and CodeQL run and are not required on the development trunk.
+leak scan is not required on the development trunk. CodeQL gates through `ci-ok` on a pull request: a high or critical
+alert in `apps/`, `services/`, `packages/` or `sdk/` that is open on the merge ref, not on the base branch, and not dismissed fails it, as does a failed analysis;
+one elsewhere (scripts, tests, docs) is printed only.
 
 Pattern (`.github/workflows/ci.yml`): `ci-ok` is the one required job; `scripts/ci-plan.sh` picks what runs from the changed
 paths: a documents-only change (markdown or `docs/`) runs the docs job and the leak scan; a service's jobs run when
@@ -43,7 +45,9 @@ under `services/`, `packages/` or `deploy/database/`. A skipped job counts as pa
 Before a pull request is pushed, the tests of the files it touches pass (`make test`, which selects from `origin/develop`); the hosted run gates, and the merge queue runs the heavy jobs. `make ci-local FULL=1` reproduces a red heavy job locally.
 
 Check: `.github/workflows/ci.yml` job `ci-ok`; `make checks`; `scripts/tests/test_checks_list.py` (every check named
-in it runs from `make checks`, and every place that checks calls it). Needed: make `scan` and CodeQL required.
+in it runs from `make checks`, and every place that checks calls it); `scripts/ci_ok.py --codeql` (its `--self-test`
+plants new, old, low-severity and ungated alerts, an unreadable alert list and an unfinished analysis). Needed: make
+`scan` required.
 
 ## DL3 A reviewer who did not write it
 

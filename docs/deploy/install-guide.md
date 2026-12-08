@@ -176,6 +176,8 @@ OPS_FLAGS=mcp_gateway,tool_search
 | `plugin_updates` | Each team keeps the plugin version it took and reviews an upgrade before its tools change |
 | `area_tabs` | The console shows one area at a time, picked from the top bar |
 | `agents_v2` | A workflow's agent step runs its agent's own loop, so a plan the agent's builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0 |
+| `risk_area` | The console shows the Risk area (portfolio, project hub, assessment draft) and platform-service answers its `/v1/risk` routes; off, both answer not found. Its data is a fictional sample until a stored source replaces it (`OPS_RISK_SOURCE`) |
+| `sample_settings` | The console's settings pages that still show sample data: Usage and cost, Notifications, Webhooks, Gate policies and My security. Off, they are hidden and their addresses answer not found |
 
 If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.
@@ -188,17 +190,21 @@ Knowledge search by meaning needs one embedding model for the whole install. Two
 |---|---|---|
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | The model alias of kind embedding that knowledge is embedded with |
 | `OPS_EMBEDDING_WIDTH` | `1536` | The vector width. Above 1,998 every service refuses to start, because no vector index holds more |
+| `OPS_PROVIDER_EMBEDDING_MODEL_ID` | `text-embedding-3-small` on OpenAI, none elsewhere | The model the embedding alias calls when start-up creates it |
 
 Three things must be true before search by meaning works.
 
-- An alias of kind embedding exists under that name and points at your provider's embedding model. The script's connect
-  step, and the console's **Aliases** page, create chat aliases only. An embedding alias is created through the models
-  service's API with `"kind": "embedding"`.
+- An alias of kind embedding exists under that name. When none does, the models service creates it at start-up on the
+  install's shared connection, with the model above, priced from its model catalogue (or from `OPS_PRICES` when that
+  names the alias). On Azure OpenAI or any other endpoint, set `OPS_PROVIDER_EMBEDDING_MODEL_ID` to your embedding
+  deployment's name, or nothing is created. An alias that already exists is never changed, so an admin's new version
+  under **Settings › Model aliases** stays.
 - The knowledge service has its own model key, `OPS_MODELS_KEY_KB`. The script issues keys for agents and documents
   only. Issue this one with `connect_model.py --key-id purpose:kb`, as in [Connect a model](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/compose.md#connect-a-model).
 - Your PostgreSQL offers the `vector` extension (pgvector 0.5 or newer). The built-in database has it.
 
-Until they are true, search runs on keywords alone and says so in each result. Changing either setting later embeds the
+Until they are true, search runs on keywords alone and says why in each result and on the base's **Settings** tab
+(for example, `alias_not_found` when no embedding alias exists). Changing either setting later embeds the
 stored knowledge again, without reading any source again.
 
 ### Install from a company registry

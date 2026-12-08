@@ -2,8 +2,9 @@
 
 Admin and admission routes are internal (the service token). `/v1/models/chat/completions` is OpenAI-compatible
 and streams when asked. It is authenticated by the model key's own secret, so a worker holds a key and never a
-provider credential. Every authenticated completion writes exactly one `model_call_log` row, a denial included,
-with no prompt or completion text in it.
+provider credential. Every authenticated completion writes one `model_call_log` row of its own, a denial included,
+with no prompt or completion text in it; a call sent through LiteLLM also writes one `retried` row per provider attempt
+that failed and was retried, linked to the call's row by `attempt_of`.
 """
 
 from __future__ import annotations
@@ -87,9 +88,12 @@ from .providers import (
     ADAPTERS,
     AzureOpenAIProvider,
     Completion,
+    LiteLLMProvider,
+    OpenAICompatibleProvider,
     ProviderError,
     StreamUsage,
     completion_chunks,
+    litellm_module,
     provider_for,
     region_mismatch,
 )
@@ -683,6 +687,9 @@ def create_models_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        # Loaded before serving: its import takes seconds and holds the event loop, which on the first call would
+        # spend that caller's whole wait (a kb rerank has 4 s) and stall every request beside it.
+        litellm_module()
         async with asyncio.TaskGroup() as group:
             tasks = [group.create_task(kept(start)) for start in loops]
             try:
@@ -985,13 +992,13 @@ def create_models_app(
     )
     async def list_catalog_models(provider_id: str, _: Tx, tenant: ActingScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The catalogued models of the connection's provider type, by id, each with its context, output limit, prices
-        and the knobs it takes; empty for a type the catalog does not hold (an OpenAI-compatible URL)."""
+        and the knobs it takes. An OpenAI-compatible connection lists the catalog of the provider its base URL calls,
+        and nothing for any other URL."""
         with isolation.scope(tenant, None):
             row = await providers.get(provider_id)
         if row is None:
             raise refusal(404, "provider_not_found", f"No provider connection {provider_id}.")
-        entry = registry.get(row.type)
-        kind = entry.catalog if entry else None
+        kind = registry.catalog_for(row.type, row.base_url)
         return typed([_catalog_view(i, m, sorted(catalog.ranges_for(kind, m))) for i, m in catalog.listed(kind)])
 
     @app.put(
@@ -1492,8 +1499,7 @@ def create_models_app(
         if held is None:
             raise refusal(404, "alias_not_found", f"No alias {name}.")
         # The joined connection's type: a shared alias's connection is not readable in the caller's account.
-        entry = registry.get(held.type)
-        schema = catalog.knob_schema(entry.catalog if entry else None, held.model_id)
+        schema = catalog.knob_schema(registry.catalog_for(held.type, held.base_url), held.model_id)
         return typed(
             KnobsOut(
                 alias=name,
@@ -1741,6 +1747,8 @@ def create_models_app(
 
         def __init__(self, key: KeyRow, row: dict[str, str | int | None], tenant: str | None) -> None:
             self.key, self.row, self.tenant = key, row, tenant
+            # The id of the call's own row, whether it settles or fails; a retried attempt's row names it.
+            self.call_id = new_id("mc")
             self.started = time.perf_counter()
             self.version: ServedVersion = {}
             self.alias_row: ServingAlias | None = None
@@ -1861,7 +1869,7 @@ def create_models_app(
             charged = {"input_tokens": input_tokens, "output_tokens": output_tokens, "cost": spend}
             # One id for the call's row whichever attempt or replay writes it, so one after a write that committed
             # fails on the row and adds no spend again.
-            row = self.row_of("error", "settle_failed", id=new_id("mc"), **charged, **self.version)
+            row = self.row_of("error", "settle_failed", id=self.call_id, **charged, **self.version)
             failed = Charge(row=row, per_tenant=self.key.tenant_budget is not None, at=datetime.now(UTC))
             task = asyncio.ensure_future(self._settle(failed))
             # Held until it ends, so the server's stop waits for it (`drain_settles`).
@@ -1883,6 +1891,7 @@ def create_models_app(
                     await self.spent(done.row)
                     await self.observed()
                     await charge(key_store, call_log, done)
+                    await self.retried()
                     await self.record(done.row["id"])
                     await self.release_hold()
             except Exception:
@@ -1899,7 +1908,7 @@ def create_models_app(
                     cost=str(row["cost"]),
                 )
                 # The call keeps its one row, an error with what the provider charged, and every ledger its cost, in a
-                # transaction of its own.
+                # transaction of its own. Its retried rows are left out: their write may be what failed.
                 try:
                     async with isolation.request_transaction():
                         await self.spent(failed.row)
@@ -1914,7 +1923,8 @@ def create_models_app(
             async with isolation.request_transaction():
                 await self.release()
                 await self.observed()
-                await self.log("error", reason, **self.version)
+                await self.log("error", reason, id=self.call_id, **self.version)
+                await self.retried()
                 await self.release_hold()
 
         async def observed(self) -> None:
@@ -1932,8 +1942,17 @@ def create_models_app(
             failure = e if isinstance(e, ProviderError) else ProviderError(why="the provider answered an empty stream")
             # The caller gets only the code; the reason (never a 401 or 403 body) is for whoever reads the log.
             log.warning("models.provider_refused", code=failure.code, why=str(failure)[:400])
-            await self.broke(failure.code)
+            # Shielded as on the stream path: a client gone now must not leave the hold or the call's row unwritten.
+            await asyncio.shield(self.broke(failure.code))
             return provider_refused(failure)
+
+        async def retried(self) -> None:
+            """One `retried` row per provider attempt that failed and was retried, linked to the call's own row, at no
+            cost and outside the key's rate limit: the call is counted once however many attempts it took. Written in
+            the transaction that writes the call's own row, so neither lands without the other."""
+            attempts = self.provider.attempts if isinstance(self.provider, LiteLLMProvider) else []
+            for a in attempts:
+                await self.log("retried", a.code, attempt_of=self.call_id, latency_ms=a.latency_ms, **self.version)
 
         @property
         def serving(self) -> ServingAlias:
@@ -2084,6 +2103,17 @@ def create_models_app(
         try:
             secrets_by_ref = {str(ref): provider_key} if ref and provider_key else {}
             gate.provider = provider_for(alias_row, secrets_by_ref, http, registry)
+            # Every openai-compatible chat, stream and embedding call goes through LiteLLM.
+            if type(gate.provider) is OpenAICompatibleProvider:
+                gate.provider = LiteLLMProvider(
+                    gate.provider.base_url,
+                    gate.provider.api_key,
+                    http,
+                    call=gate.call_id,
+                    retries=settings.models_litellm_retries,
+                    timeout=settings.models_provider_wait_s,
+                    deadline=settings.models_call_deadline_s,
+                )
         except ProviderError as e:
             await gate.log("error", e.code)
             return provider_refused(e)
@@ -2164,8 +2194,7 @@ def create_models_app(
             alias_row = gate.serving
             if alias_row.reasoning_effort and "reasoning_effort" not in body:
                 body["reasoning_effort"] = alias_row.reasoning_effort
-            served_type = registry.get(alias_row.type)
-            body = catalog.fit(body, served_type.catalog if served_type else None, alias_row.model_id)
+            body = catalog.fit(body, registry.catalog_for(alias_row.type, alias_row.base_url), alias_row.model_id)
             # The hold is part of the gate's transaction, taken once the request is fitted: the ceiling is what the
             # provider is sent.
             asked = body.get("max_completion_tokens") or body.get("max_tokens")

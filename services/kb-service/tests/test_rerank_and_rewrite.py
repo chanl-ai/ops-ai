@@ -6,6 +6,7 @@ not built being saved."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_contracts.knowledge_answer import BlockPassage
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import QueryStepFailed
 from ops_service_kit.settings import Endpoint, Settings
@@ -44,6 +46,10 @@ class FakeQuery:
         if self.fail:
             raise QueryStepFailed("model_unavailable: provider_down")
         return [next((v for w, v in self.by_word.items() if w in p), 0.0) for p in pieces]
+
+    async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
+        self.asked.append(("answer", (question, len(passages), alias)))
+        return f"{passages[0].text} [1]"
 
 
 async def base_with_pages(client: httpx.AsyncClient, retrieval: dict[str, Any] | None = None) -> str:
@@ -114,7 +120,11 @@ async def test_the_rewritten_question_is_the_one_searched_and_both_are_shown(
     assert answer["rewrite"]["asked"] == "how late can money leave", answer["rewrite"]
     assert answer["rewrite"]["rewritten"] == "domestic wire cutoff", answer["rewrite"]
     assert answer["passages"] and answer["passages"][0]["title"] == "Wire cutoff", answer["passages"]
-    assert fake.asked == [("rewrite", ("how late can money leave", "Use the bank's payment terms.", "bank-fast"))]
+    # The base's answer is written from the question as asked, on the same alias.
+    assert fake.asked == [
+        ("rewrite", ("how late can money leave", "Use the bank's payment terms.", "bank-fast")),
+        ("answer", ("how late can money leave", 2, "bank-fast")),
+    ]
 
 
 async def test_a_rewrite_mode_that_is_not_built_is_refused(client: httpx.AsyncClient) -> None:

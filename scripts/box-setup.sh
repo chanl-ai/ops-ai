@@ -26,6 +26,7 @@ CADDY_VERSION=2.10.2
 step() { STEP_AT=$SECONDS; printf '[box] %s\n' "$*"; }
 done_step() { printf '[box]   %ss\n' "$((SECONDS - STEP_AT))"; }
 die() { printf '[box] %s\n' "$*" >&2; exit 1; }
+declare -F box_stack_up >/dev/null || die "send scripts/box-stack.sh in front of this file (scripts/sprite-lane.sh does)"
 
 export UV_PYTHON=3.12
 export PATH="$BIN:/usr/lib/postgresql/18/bin:$PATH"
@@ -42,8 +43,9 @@ EXTERNAL_DB=0
 # ---- packages and the four stand-ins ---------------------------------------------------------------------------
 step "system packages"
 need=()
-# ffmpeg: the recorded-walk use cases; tesseract with English data: document OCR (ops_ingest reading).
-for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg tesseract-ocr tesseract-ocr-eng; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
+# ffmpeg: the recorded-walk use cases; tesseract with English and orientation data: document OCR and upright pages;
+# pandoc: Word, HTML, ODT and RTF to Markdown for extraction (ops_documents.markdown).
+for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
 if [ "${#need[@]}" -gt 0 ]; then
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null
@@ -73,11 +75,22 @@ if [ ! -d "$REPO/.git" ]; then
 fi
 cd "$REPO"
 git fetch -q origin "$BRANCH"
+# The stack's stop reaches the console's pnpm parent but not the next-server child, which keeps serving the old build
+# while the new branch's build rewrites .next under it: pages then name chunks the server no longer has ("Failed to load
+# chunk" at /login). A branch change kills the console and removes its build, so the next start builds a clean one.
+reset_console() {
+  pkill -f 'next-server' || true
+  pkill -f 'next start' || true
+  rm -rf "$REPO/apps/console/.next"
+}
+CHECKOUT_MOVED=0
 # The stack runs old code until it is stopped, so a branch change stops it first.
-if [ "$(git rev-parse HEAD 2>/dev/null)" != "$(git rev-parse FETCH_HEAD)" ] && [ -x scripts/stack.sh ]; then
-  OPS_INFRA=external make -s down KEEP_DB=1 >/dev/null 2>&1 || true
+if [ "$(git rev-parse HEAD 2>/dev/null)" != "$(git rev-parse FETCH_HEAD)" ]; then
+  CHECKOUT_MOVED=1
+  if [ -x scripts/stack.sh ]; then OPS_INFRA=external make -s down KEEP_DB=1 >/dev/null 2>&1 || true; fi
 fi
 git checkout -q -f -B "$BRANCH" FETCH_HEAD
+[ "$CHECKOUT_MOVED" = 1 ] && reset_console
 git clean -fdq -e node_modules -e .venv -e .run -e .logs -e .data -e .next
 done_step
 
@@ -106,16 +119,9 @@ make -s plugins-sync >"$BOX/plugins.log" 2>&1 || { tail -15 "$BOX/plugins.log" >
 done_step
 
 # ---- side services, kept by the box so they come back after a sleep -------------------------------------------
+# The side services' host names are written by scripts/box-standin-address.sh, which sprite-lane.sh runs before this.
 BOX_IP=$(hostname -I | awk '{print $1}')
 [ -n "$BOX_IP" ] || die "the box has no address"
-step "host names (box address $BOX_IP)"
-# dev_egress.py refuses loopback, so the mail stand-ins and the fake bank answer at the box's own address.
-sudo sed -i '/# ops-ai-box$/d' /etc/hosts
-{
-  echo "127.0.0.1 postgres opa # ops-ai-box"
-  echo "$BOX_IP mailpit greenmail api.bank.test # ops-ai-box"
-} | sudo tee -a /etc/hosts >/dev/null
-done_step
 
 # A service is a small script the box runs and restarts: sprite-env keeps it across a sleep.
 SERVICES_CHANGED=0
@@ -157,12 +163,11 @@ if [ "$EXTERNAL_DB" = 0 ]; then
     printf 'ops' >"$BOX/pg.pw"
     initdb -D "$BOX/pg" -U ops --pwfile="$BOX/pg.pw" --auth=scram-sha-256 >/dev/null
   fi
-  # A box that went cold leaves postmaster.pid and the socket lock behind; the pid they name is then another process
-  # (opa, on the box this was seen on), so postgres refuses to start naming a postmaster that does not exist.
-  if ! pgrep -x postgres >/dev/null 2>&1; then
-    rm -f "$BOX/pg/postmaster.pid" "$BOX/pg-run/.s.PGSQL.5432.lock" "$BOX/pg-run/.s.PGSQL.5432"
-  fi
-  define_service postgres "exec postgres -D $BOX/pg -k $BOX/pg-run -c listen_addresses=127.0.0.1 -c port=5432 -c max_connections=300"
+  # A box that went cold or restarted leaves postmaster.pid and the socket lock behind; the pid they name is then
+  # another process (opa or mailpit, seen on two boxes), so postgres refuses to start and sprite-env restarts it in a
+  # loop. The service clears them itself on each start, because a restart starts it again without this script.
+  define_service postgres "pgrep -x postgres >/dev/null || rm -f $BOX/pg/postmaster.pid $BOX/pg-run/.s.PGSQL.5432.lock $BOX/pg-run/.s.PGSQL.5432
+exec postgres -D $BOX/pg -k $BOX/pg-run -c listen_addresses=127.0.0.1 -c port=5432 -c max_connections=300"
   for _ in $(seq 40); do pg_isready -q -h 127.0.0.1 -p 5432 && break; sleep 1; done
   pg_isready -q -h 127.0.0.1 -p 5432 || die "postgres did not become ready"
   PGPASSWORD=ops psql -h 127.0.0.1 -U ops -d postgres -tAc "select 1 from pg_database where datname='ops_runtime'" | grep -q 1 \
@@ -245,18 +250,8 @@ fi
 if [ "${BOX_RESET:-}" = 1 ]; then
   make -s reset-db CONFIRM=yes >"$BOX/reset.log" 2>&1 || { tail -10 "$BOX/reset.log" >&2; die "reset-db failed"; }
 fi
-# `make up` ends with `make health`, which also fails on a background loop whose first tick met a database the migrations
-# were still building. The loops tick again within seconds, so health is read once more before the start counts as failed;
-# what must stay green either way is every service and side program (the rows with a port).
-if ! make -s up AUTH=platform DEMO_MODEL=fake >"$BOX/up.log" 2>&1; then
-  sleep 30
-  make -s health >"$BOX/health.log" 2>&1 || true
-  bad=$(grep -E '^ +[a-z]+ +[0-9]+ ' "$BOX/health.log" | grep -vc ' ok (' || true)
-  if [ "$bad" != 0 ] || ! grep -q ' ok (200)' "$BOX/health.log"; then
-    tail -25 "$BOX/up.log" >&2; die "make up failed (log $BOX/up.log)"
-  fi
-  printf '[box] warning: background loops still report an error; every service answers (log %s)\n' "$BOX/health.log" >&2
-fi
+# What counts as up, and the start itself, live in scripts/box-stack.sh, which sprite-lane.sh sends in front of this file.
+box_stack_up start >/dev/null || die "make up failed (log $BOX/up.log)"
 done_step
 
 step "demo data"

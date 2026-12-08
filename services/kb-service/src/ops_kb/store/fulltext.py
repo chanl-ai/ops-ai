@@ -123,7 +123,7 @@ _SEARCH = """
         SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms
     ),
     hits AS (
-        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.text,
+        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
@@ -162,6 +162,8 @@ class PieceHit(TypedDict):
     title: str
     section: str
     page: int | None
+    # The piece's place in the document's reading order, as its pieces tab numbers it.
+    position: int
     text: str
     unit_kind: str
     unit_text: str
@@ -190,6 +192,7 @@ def piece_of(r: RowMapping) -> PieceHit:
         title=r["title"],
         section=r["section"],
         page=r["page"],
+        position=r["position"],
         text=r["text"],
         unit_kind=r["unit_kind"],
         unit_text=r["unit_text"],

@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Extract from file says why a file is unreadable",
-  "description": "A broken PDF takes the Unreadable path, scans are read by OCR as in chat, and the run page shows why.",
-  "tag": "fix"
-}

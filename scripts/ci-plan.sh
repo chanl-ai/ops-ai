@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
-# plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, mssql,
+# plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
 # service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
@@ -20,13 +20,19 @@ cd "$(git rev-parse --show-toplevel)"
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if { [ "${CI_TESTED:-}" = true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ] || [ "$trivial" = true ]; } && [ "${CI_FULL:-}" != true ]; then
-  for k in full heavy release console docs scripts code mssql store; do echo "$k=false"; done
+  for k in full heavy release console docs scripts code mssql store usecases; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
   exit 0
 fi
-# A file of changed paths instead of a sha, as verify-changed.sh takes, for scripts/tests/test_ci_plan.py.
-if [ -f "$base" ]; then changed=$(cat "$base"); else changed=$(git diff --name-only "$base" HEAD); fi
+# A pull request's checkout is GitHub's test merge of the head into the base tip, whose first parent is that tip. The
+# event's base.sha lags develop, so a diff from it counts every file develop gained since (a Makefile change made an
+# unrelated pull request run the full plan); diffing from the tip leaves only the pull request's own change.
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ ! -f "$base" ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+  base=$(git rev-parse HEAD^1)
+fi
+# --no-renames: a moved file counts its old path too. A file of changed paths instead of a sha, as verify-changed.sh takes, for scripts/tests/test_ci_plan.py.
+if [ -f "$base" ]; then changed=$(cat "$base"); else changed=$(git diff --no-renames --name-only "$base" HEAD); fi
 flag() { if grep -qE "$1" <<<"$changed"; then echo true; else echo false; fi; }
 json() { if [ "$#" -eq 0 ]; then echo '[]'; else printf '"%s",' "$@" | sed 's/,$//; s/^/[/; s/$/]/'; fi; }
 
@@ -104,6 +110,18 @@ echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/)')"
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
 if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
   || grep -qE '^docs/usecases/.*\.(py|mjs|js|ts|sh)$' <<<"$changed"; then echo "code=true"; else echo "code=false"; fi
+# usecases=false for a merge queue group whose diff from develop (the merge-base ci.yml passes) holds only docs (markdown,
+# docs/, use-case scripts included) or tests: each pull request's own run already ran the use cases its diff picks, so
+# the queue skips the four browser runners. Any other file in the group runs them; ci-ok still gates the group. A tests
+# folder counts outside apps/*/src only (the console has a page route named tests), and the use-case harness
+# (docs/usecases/lib) is code the shards run.
+tests_or_docs='(\.md$|^docs/|^(tests|apps/[^/]+/tests|(services|packages|sdk|scripts)/(.*/)?tests)/|(^|/)test_[^/]*\.py$|\.(test|spec)\.[cm]?[jt]sx?$)'
+if [ "${GITHUB_EVENT_NAME:-}" = merge_group ] && [ "$full" != true ] && ! grep -vqE "$tests_or_docs" <<<"$changed" \
+  && ! grep -qE '^docs/usecases/lib/' <<<"$changed"; then
+  echo "usecases=false"
+else
+  echo "usecases=true"
+fi
 # The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
 # (platform-service's policies and reply pins among them), so any service, package or database script change runs it;
 # documents, the console, the SDK and scripts alone do not.

@@ -889,6 +889,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{agent_id}/tool-apps/{app_id}/tool-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * App Tool Ids
+         * @description The ids of every one of an app's tools that `search` matches and the agent does not hold yet, unpaged: the
+         *     picker's Select all ticks the whole answer, including tools on pages it has not drawn.
+         */
+        get: operations["agents_app_tool_ids"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{agent_id}/tool-apps/{app_id}/tools": {
         parameters: {
             query?: never;
@@ -2672,6 +2693,9 @@ export interface paths {
          *     not run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing
          *     (refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may
          *     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
+         *     With `version: live` the run moves to the live version first: steps of nodes the live version changed (and every
+         *     node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
+         *     (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
          *     No request transaction: the masking policy (platform-service) is asked after the write, with none open.
          */
         post: operations["runs_redrive_engine"];
@@ -3398,6 +3422,29 @@ export interface paths {
          * @description Rate a reply in one's conversation (chat.edit).
          */
         patch: operations["threads_messages_update"];
+        trace?: never;
+    };
+    "/v1/threads/{thread_id}/messages/{message_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messages Retry
+         * @description Run a failed reply again from the call that failed, streamed as a message's reply is: the checks of sending a
+         *     message (chat.run, the conversation's owner rule), then 409 when the reply is not the latest, did not fail on a
+         *     retryable error, or its run or its queue row is still open. No request transaction: the reply calls models while
+         *     it streams.
+         */
+        post: operations["threads_messages_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/threads/{thread_id}/migrate": {
@@ -5397,6 +5444,14 @@ export interface components {
             /** Requiresapproval */
             requiresApproval: boolean;
         };
+        /**
+         * AppToolIds
+         * @description Every tool of one app a search matches that the agent does not hold yet, for the picker's Select all.
+         */
+        AppToolIds: {
+            /** Ids */
+            ids: string[];
+        };
         /** AppToolsGiven */
         AppToolsGiven: {
             /** Agentid */
@@ -6872,6 +6927,11 @@ export interface components {
             /** @default null */
             budget: components["schemas"]["BudgetPause"] | null;
             /**
+             * Canretry
+             * @default false
+             */
+            canRetry: boolean;
+            /**
              * Citations
              * @default null
              */
@@ -7140,6 +7200,11 @@ export interface components {
              */
             page: number | null;
             /**
+             * Piecenumber
+             * @default null
+             */
+            pieceNumber: number | null;
+            /**
              * Precedencenote
              * @default null
              */
@@ -7176,6 +7241,8 @@ export interface components {
             kbName?: string | null;
             /** Page */
             page?: number | null;
+            /** Piecenumber */
+            pieceNumber?: number | null;
             /** Quote */
             quote?: string | null;
             /** Section */
@@ -8006,6 +8073,15 @@ export interface components {
         /** Envelope[AiStepOut] */
         Envelope_AiStepOut_: {
             data: components["schemas"]["AiStepOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[AppToolIds] */
+        Envelope_AppToolIds_: {
+            data: components["schemas"]["AppToolIds"];
             /**
              * Success
              * @constant
@@ -12610,6 +12686,19 @@ export interface components {
             toolLabel: string;
         };
         /**
+         * RedriveRequest
+         * @description `version: live` moves the run onto the workflow's live version before it runs again, so an item that failed
+         *     on a version since fixed runs on the fix; left out, the run stays on the version it pinned.
+         */
+        RedriveRequest: {
+            /**
+             * Version
+             * @default pinned
+             * @enum {string}
+             */
+            version: "pinned" | "live";
+        };
+        /**
          * Ref
          * @description Something a text or a step names: a tool, a knowledge base, a skill, an agent or a workflow, by its id. An
          *     agent or a workflow is named by its bare id; `grant` and `tool_name` are its two other spellings.
@@ -12825,6 +12914,14 @@ export interface components {
         Retried: {
             /** Retried */
             retried: number;
+        };
+        /**
+         * RetryIn
+         * @description A retry's own run id, so a dropped stream reattaches to it as a message's does.
+         */
+        RetryIn: {
+            /** Runid */
+            runId?: string | null;
         };
         /** RetryView */
         RetryView: {
@@ -22921,6 +23018,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_AgentToolAppsPage_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_app_tool_ids: {
+        parameters: {
+            query?: {
+                search?: string;
+            };
+            header?: never;
+            path: {
+                agent_id: string;
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AppToolIds_"];
                 };
             };
             /** @description Invalid request */
@@ -33345,7 +33548,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RedriveRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -37691,6 +37898,114 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_messages_retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetryIn"];
+            };
+        };
+        responses: {
+            /** @description Server-Sent Events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
             };
             /** @description Invalid request */
             400: {

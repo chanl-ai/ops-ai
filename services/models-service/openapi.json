@@ -1086,6 +1086,20 @@
         "additionalProperties": true,
         "description": "OpenAI's chat completion request. Fields this service does not read (temperature, tool_choice and the rest) are\nkept and forwarded to the provider.",
         "properties": {
+          "extra_body": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Body"
+          },
           "messages": {
             "items": {
               "additionalProperties": true,
@@ -7633,7 +7647,7 @@
     },
     "/v1/models/providers/{provider_id}/catalog": {
       "get": {
-        "description": "The catalogued models of the connection's provider type, by id, each with its context, output limit, prices\nand the knobs it takes; empty for a type the catalog does not hold (an OpenAI-compatible URL).",
+        "description": "The catalogued models of the connection's provider type, by id, each with its context, output limit, prices\nand the knobs it takes. An OpenAI-compatible connection lists the catalog of the provider its base URL calls,\nand nothing for any other URL.",
         "operationId": "providers_list_catalog_models",
         "parameters": [
           {

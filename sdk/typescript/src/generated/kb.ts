@@ -52,7 +52,12 @@ export interface paths {
         get: operations["items_get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete
+         * @description Takes the document out of every base its source feeds. A file leaves the source; a page or record a tool
+         *     source lists is tombstoned, so a sync skips it until the tombstone is lifted.
+         */
+        delete: operations["items_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1067,6 +1072,8 @@ export interface components {
             embedded: number;
             /** Model */
             model: string;
+            /** Refusal */
+            refusal?: string | null;
             /** Units */
             units: number;
             /** Width */
@@ -1655,6 +1662,8 @@ export interface components {
             };
             /** Page */
             page?: number | null;
+            /** Piecenumber */
+            pieceNumber: number;
             /** Text */
             text: string;
             /** Tokens */
@@ -2418,6 +2427,8 @@ export interface components {
         };
         /** PassageOut */
         PassageOut: {
+            /** Chunkindex */
+            chunkIndex?: number | null;
             /** Fileid */
             fileId?: string | null;
             /** Itemid */
@@ -2429,12 +2440,19 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Location
+             * @default
+             */
+            location: string;
+            /**
              * Matched
              * @default self
              */
             matched: string;
             /** Page */
             page?: number | null;
+            /** Piecenumber */
+            pieceNumber?: number | null;
             /** Reranked */
             reranked?: number | null;
             /** Score */
@@ -2461,6 +2479,8 @@ export interface components {
         PlaygroundAnswer: {
             /** Answer */
             answer: string;
+            /** Answerskipped */
+            answerSkipped?: string | null;
             /** Chunks */
             chunks: components["schemas"]["PlaygroundChunk"][];
             /** Citations */
@@ -2525,6 +2545,8 @@ export interface components {
             n: number;
             /** Page */
             page?: number | null;
+            /** Piecenumber */
+            pieceNumber?: number | null;
             /** Section */
             section: string;
             /** Snippet */
@@ -3743,6 +3765,107 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Envelope_ItemWithDetail_"];
                 };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Invalid request */
             400: {

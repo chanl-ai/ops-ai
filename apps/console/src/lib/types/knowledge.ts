@@ -129,6 +129,8 @@ export type ErrorClass = 'parse' | 'fetch' | 'permission' | 'too_large' | 'rate_
 
 export interface Chunk {
   index: number;
+  /** The piece counted from 1, as the pieces tab numbers it. */
+  pieceNumber: number;
   tokens: number;
   location: string;
   /** The PDF page the passage is on, when the document has pages. */
@@ -386,12 +388,20 @@ export type EmbeddingCoverage = NonNullable<Reply<'knowledge_bases_get'>['embedd
 
 export type KnowledgeBaseDetail = Narrow<Reply<'knowledge_bases_get'>, KbNarrow & { attached: KbSourceView[] }>;
 
+/** A cited piece and the document version it was cited from: the piece is shown only while that version is current. */
+export interface CitedPiece {
+  number: number;
+  version: string;
+}
+
 export interface Citation {
   n: number;
   documentId: string;
   title: string;
   section: string;
   page?: number;
+  /** The cited piece counted from 1, as the document's pieces tab numbers it; absent for attached files and older answers. */
+  pieceNumber?: number | null;
   version: string;
   snippet: string;
   /** Set when the passage is from a file attached in the conversation: the citation opens it in Files. */

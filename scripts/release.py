@@ -439,7 +439,6 @@ def rc(dry: bool) -> int:
     if not held:
         run("git", "tag", name, sha)
         run("git", "push", "origin", f"refs/tags/{name}")
-    # The pointer goes first: it freezes staging, so a develop merge cannot queue a deploy that replaces this one.
     # A plain push only fast-forwards: rc/X.Y.Z never moves back to an older candidate.
     run("git", "push", "origin", f"{sha}:refs/heads/{branch}")
     pointed = run("git", "ls-remote", "origin", f"refs/heads/{branch}").split()
@@ -449,7 +448,9 @@ def rc(dry: bool) -> int:
     title, text = f"release: {v}", release_body(v, "release", sha, sha, name)
     pr = open_pr(branch, "main")
     if pr:
-        run("gh", "pr", "edit", str(pr["number"]), "--body", text)
+        # REST, not `gh pr edit`: that reads projectCards over GraphQL, which GitHub has retired,
+        # and fails after the tag and the deploy have gone out. `{owner}/{repo}` is filled in by gh from the checkout.
+        run("gh", "api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/pulls/{pr['number']}", "-f", f"body={text}")
         print(f"release: updated {pr['url']} to {name}")
     else:
         print(run("gh", "pr", "create", "--base", "main", "--head", branch, "--title", title, "--body", text).strip())

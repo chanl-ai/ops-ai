@@ -371,6 +371,10 @@ class Settings(BaseSettings):
     documents_url: str | None = None
     # The converter worker that draws Word files and decks as PDF (deploy/images/converter); unset reads them as text.
     documents_converter_url: str | None = None
+    # How long pandoc may take on one Word, HTML or other text file, and Tesseract's orientation check on one page
+    # picture, before documents-service gives up on that file or page.
+    documents_pandoc_timeout_s: float = Field(default=60.0, gt=0)
+    documents_upright_timeout_s: float = Field(default=20.0, gt=0)
     # The OCR mode files are read with for a knowledge source and for a chat attachment or read_file: "auto" reads
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
@@ -456,6 +460,10 @@ class Settings(BaseSettings):
     models_replay_strip_fields: list[str] = Field(default_factory=list[str])
     # Life of a reservation whose call never settled.
     models_reservation_seconds: int = Field(default=300, ge=1)
+    # The most one model call may take before its answer starts, its retries and their waits included; below
+    # models_reservation_seconds, so the reservation outlives the call. A provider's Retry-After longer than the time
+    # left ends the call with the provider's refusal.
+    models_call_deadline_s: float = Field(default=240, gt=0)
     # Output tokens a reservation assumes when the request sets no max_tokens.
     models_reserve_output_tokens: int = Field(default=1024, ge=1)
     # Calls of purpose check or judge admitted past a spent budget, per replay key.
@@ -465,6 +473,12 @@ class Settings(BaseSettings):
     # Refuse a model key of kind agent, workflow or purpose that sends no X-Budget-Id (422 budget_required). Off
     # until every caller sends the budget headers.
     models_require_budget: bool = False
+    # How many times LiteLLM sends again an openai-compatible call the provider failed as passing (a 429, a 5xx, a
+    # timeout, a dropped connection).
+    models_litellm_retries: int = Field(default=2, ge=0, le=5)
+    # How long one LiteLLM attempt waits on the provider (to connect, and between the parts of its answer) before it is
+    # refused as provider_timeout; a stream that keeps sending runs past it.
+    models_provider_wait_s: float = Field(default=PROVIDER_WAIT_S, gt=0)
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.
     platform_url: str | None = None
@@ -485,6 +499,10 @@ class Settings(BaseSettings):
     # Dev only: the one password for every seeded person. Ignored outside dev, where password sign-in is closed.
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
+    # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
+    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
+    risk_source: Literal["sample"] = "sample"
+    risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
     platform_sample_teams_dir: Path = _REPO_ROOT / "scripts" / "sample-team" / "teams"
@@ -518,6 +536,12 @@ class Settings(BaseSettings):
     signin_max_failures: int = Field(default=5, ge=1)
     signin_failure_window_seconds: int = Field(default=900, ge=1)
     signin_lockout_seconds: int = Field(default=900, ge=1)
+    # Wrong passwords one source address may send in the same window, whichever emails they name, before sign-in
+    # from it is refused for the lockout time. Above the per-person limit, since an office behind one address
+    # shares it; a right password never clears it, or one account of the guesser's own would reset it. 0 turns the
+    # per-address count off, for an install whose proxy cannot pass the caller's address on (see
+    # forms_trusted_proxies): there every caller has the proxy's address, and one count would lock them all.
+    signin_address_max_failures: int = Field(default=50, ge=0)
     password_reset_max_per_window: int = Field(default=3, ge=1)
     password_reset_window_seconds: int = Field(default=3600, ge=1)
     # PBKDF2-SHA256 work factor for stored passwords; a hash made with fewer is replaced at the next sign-in.
@@ -674,12 +698,17 @@ class Settings(BaseSettings):
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of
     # them speaks for the bank page its session names; nothing in the request (Host, X-Forwarded-Host) can add one.
     embed_origins: list[str] = Field(default_factory=list[str])
-    # The proxies a request may pass through on its way here, as CIDRs (ops_service_kit.client_address): the caller is
-    # the right-most X-Forwarded-For entry outside them, so everyone behind Caddy or the embed app is not counted as one
-    # address. Read by every limit counted per address: hosted form submissions (agents-service) and assistant
+    # The proxies a request may pass through on its way here, as CIDRs (ops_service_kit.client_address): a request from
+    # one of them is counted as the right-most X-Forwarded-For entry outside them, so everyone behind Caddy or the
+    # embed app is not counted as one address; any other request is counted as its own peer, whatever it forwards.
+    # Read by every limit counted per address: hosted form submissions (agents-service) and assistant
     # registrations and sign-in starts (platform-service). Set per deploy: the compose network, or Fly's private one.
     forms_trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1/32"])
     gateway_sub: str = "runtime:local"
+    # Calls one person (or API key) may make to one tool operation in a minute, beside the operation's own limit for
+    # everyone, so one caller cannot spend a team's whole count. A run acting for nobody is held by the operation's
+    # limit alone: agents-service is the one caller of every such run in a tenant.
+    tools_rate_per_caller_per_min: int = Field(default=30, ge=1)
     opa_url: str = "http://127.0.0.1:8181"
     # make/env.mk's OPS_INFRA: "external" in the devcontainer, where PostgreSQL and OPA are compose side containers and
     # there is no docker to start a private OPA (opa_server.py).
@@ -836,6 +865,15 @@ class Settings(BaseSettings):
         return bool(self.plugin_folders) or _installed_plugins()
 
     @model_validator(mode="after")
+    def _call_inside_its_reservation(self) -> Settings:
+        if self.models_call_deadline_s >= self.models_reservation_seconds:
+            raise ValueError(
+                f"models_call_deadline_s ({self.models_call_deadline_s:g}) must be below models_reservation_seconds "
+                f"({self.models_reservation_seconds}): a reservation that lapses mid-call frees budget the call spends"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _signup_and_reserved_tenant(self) -> Settings:
         if self.public_signup and self.tenancy_mode == "single":
             raise ValueError("public_signup is on, but tenancy_mode is single: sign-up makes accounts, set multi")
@@ -913,6 +951,13 @@ def unanswered_endpoints(*names: str) -> None:
 
 # The live stack's database name; tests refuse it (testdb.refusal).
 LIVE_DATABASE = "ops_runtime"
+
+
+def litellm_import_switches() -> None:
+    """Set before LiteLLM is first imported, through the environment, which is where it reads them: its price map is
+    read from the copy it ships with, never fetched from GitHub, and it loads no `.env` file from the working folder."""
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
 
 
 def migration_test_urls() -> tuple[str | None, str | None]:

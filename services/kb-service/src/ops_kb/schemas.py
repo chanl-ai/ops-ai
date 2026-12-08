@@ -530,6 +530,9 @@ class EmbeddingCoverage(Out):
     width: int
     embedded: int
     units: int
+    # Why the model refused the team's last embedding call (alias_not_found, budget_exceeded, ...); None once one has
+    # answered. While it is set, search runs on keywords alone.
+    refusal: str | None = None
 
 
 class KnowledgeBaseDetail(KnowledgeBaseRow):
@@ -634,6 +637,8 @@ class ItemUnit(Out):
 
 class ItemChunk(Out):
     index: int
+    # The number the pieces tab shows and a citation names: the index counted from 1.
+    piece_number: int
     tokens: int
     location: str
     page: int | None = None
@@ -824,6 +829,13 @@ class PassageOut(Out):
     title: str
     section: str
     page: int | None = None
+    # Where the piece sits, as the document's pieces tab shows it: the page and section ("p. 3, Fees"), and its index in
+    # reading order, which opens the document at that paragraph. The index counts from 0, as the piece's `index` in the
+    # item detail does; the pieces tab counts from 1, so index 2 is piece #3.
+    location: str = ""
+    chunk_index: int | None = None
+    # The same piece counted from 1, as the pieces tab numbers it and a citation names it.
+    piece_number: int | None = None
     snippet: str
     text: str
     score: float
@@ -894,6 +906,8 @@ class PlaygroundCitation(Out):
     title: str
     section: str
     page: int | None = None
+    # The piece's number as the document's pieces tab shows it, when the passage has a position.
+    piece_number: int | None = None
     version: str
     snippet: str
 
@@ -929,6 +943,9 @@ class PlaygroundAnswer(Out):
     retrieval_ms: int
     synthesis_ms: int
     shape: str
+    # Why no answer was written for a base whose shape asks for one (no_query_model, timeout, model_unavailable: <code>,
+    # unreadable_answer); the passages are the answer then and shape is chunks.
+    answer_skipped: str | None = None
 
 
 class FaqDraft(Out):

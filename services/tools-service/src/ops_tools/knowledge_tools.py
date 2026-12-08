@@ -58,6 +58,10 @@ class KnowledgeSearch:
                 "title": p["title"],
                 "section": p.get("section"),
                 "page": p.get("page"),
+                # The piece's number and the version it was cited from, so a citation names the piece a person
+                # finds on the document's pieces tab, and only while that version is current.
+                "pieceNumber": p.get("pieceNumber"),
+                "version": p.get("version"),
                 "knowledgeBase": names.get(str(p["kbId"]), str(p["kbId"])),
                 "itemId": p["itemId"],
             }

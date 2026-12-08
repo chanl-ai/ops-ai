@@ -87,8 +87,10 @@ T0=$(date +%s)
 git clone -q "$SOURCE" "$CLONE"
 git -C "$CLONE" checkout -q "$REF"
 SHA=$(git -C "$CLONE" rev-parse HEAD)
-VERSION=$(tr -d ' \n' <"$CLONE/deploy/release/version")
-say "clone at $SHA; deploy/release/version says $VERSION"
+# The version install.sh installs by default (its checkout_version): the tag on the commit, else the version file. A
+# release candidate commit carries vX.Y.Z-rc.N while the file says X.Y.Z, so built images must use the tag's name.
+if t=$(git -C "$CLONE" describe --tags --exact-match HEAD 2>/dev/null); then VERSION=${t#v}; else VERSION=$(tr -d ' \n' <"$CLONE/deploy/release/version"); fi
+say "clone at $SHA; version $VERSION (deploy/release/version says $(tr -d ' \n' <"$CLONE/deploy/release/version"))"
 
 if [ "$BUILD" = 1 ]; then
   say "2a. BUILD=1: images.sh builds $SHA as $PREFIX/*:$VERSION and pushes it to a registry container on :$REG_PORT"

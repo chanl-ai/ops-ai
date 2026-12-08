@@ -3,8 +3,9 @@ mode: an app not found by the words of one of its tools; an app's counts and gra
 agent holds; another team's agent answering; a row repeated or skipped from page to page; the picker failing when
 tools-service cannot be reached; a caller without the tools or the agents view right reading either list; another
 team's agent offered as a tool; an app's state or its not-added count left for the console to work out; a search's
-listed tools cut before they are ordered; an app whose id holds a slash not opening. An unknown app answering is
-checked by use case uc-agents-1."""
+listed tools cut before they are ordered; an app whose id holds a slash not opening; Select all missing a tool past
+the first page, ignoring the search, or naming a tool the agent already holds. An unknown app answering is checked by
+use case uc-agents-1."""
 
 from __future__ import annotations
 
@@ -298,3 +299,20 @@ async def test_an_app_whose_id_holds_a_slash_opens_by_its_encoded_id(tmp_path: P
         tools = await c.get(f"/v1/agents/{FRAUD}/tool-apps/{quote(app_id, safe='')}/tools")
         assert tools.status_code == 200, tools.text
         assert [t["id"] for t in tools.json()["data"]["data"]] == ["read_invoice"]
+
+
+async def test_select_all_names_every_matching_tool_the_agent_lacks_past_the_first_page(tmp_path: Path) -> None:
+    wide = [
+        op(f"wide_{i:02d}", f"Wide {i}", "Reads" if i % 2 else "Writes", ("mod_wide", "Wide system")) for i in range(60)
+    ]
+    async with _app(tmp_path) as (c, app):
+        app.state.runtime.tool_directory = Directory(wide)
+        agent = _data(await c.post("/v1/agents", json={"name": "Wide desk", "role": "Reads"}), 201)["id"]
+        assert (await save_agent(c, agent, {"toolIds": ["wide_01"]})).status_code == 200
+        apps = _data(await c.get(f"/v1/agents/{agent}/tool-apps", params={"limit": 100}))["data"]
+        wide_app = next(a["id"] for a in apps if a["name"] == "Wide system")
+        url = f"/v1/agents/{agent}/tool-apps/{wide_app}/tool-ids"
+        every = _data(await c.get(url))["ids"]
+        assert sorted(every) == [f"wide_{i:02d}" for i in range(60) if i != 1], "every tool past one page, none held"
+        reads = _data(await c.get(url, params={"search": "reads"}))["ids"]
+        assert sorted(reads) == [f"wide_{i:02d}" for i in range(3, 60, 2)], "only the tools the search matches"

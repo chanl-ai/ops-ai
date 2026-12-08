@@ -20,6 +20,7 @@ from ops_platform.store.signin_secrets import SignInSecretStore
 from ops_platform.store.tables import (
     members,
     role_assignments,
+    signin_email_failures,
     signin_grants,
     signin_group_rules,
     signin_providers,
@@ -28,7 +29,7 @@ from ops_platform.store.tables import (
     tenants,
     users,
 )
-from ops_platform.store.tenancy import TenantDb
+from ops_platform.store.tenancy import SIGNIN_LOCKOUT, TenantDb
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
@@ -84,6 +85,29 @@ async def test_five_wrong_passwords_at_once_for_an_address_lock_once(store: Sign
     assert await store.email_locked_until(address, now=now_iso()) == UNTIL
     await store.clear_email_failures(address)
     assert await store.email_locked_until(address, now=now_iso()) is None
+
+
+async def test_two_counts_restarting_old_rows_at_once_both_count(store: SignInStore) -> None:
+    # A count that starts a window removes old rows in its own transaction; one held by another count restarting it
+    # at the same moment is skipped, not waited on, or the two wait on each other and one sign-in fails uncounted.
+    t, old, start = signin_email_failures, "1999-01-01T00:00:00.000Z", WINDOW
+    held, mine = new_id("hash"), new_id("hash")
+    async with store.install_tx(SIGNIN_LOCKOUT, tables=(t,)) as c:
+        await c.execute(
+            t.insert(),
+            [{"email_hash": k, "failures": 3, "first_failed_at": old, "locked_until": None} for k in (held, mine)],
+        )
+    async with store.install_tx(SIGNIN_LOCKOUT, tables=(t,)) as other:
+        await other.execute(t.update().where(t.c.email_hash == held).values(failures=1, first_failed_at=now_iso()))
+        counted = store.count_email_failure(mine, at=now_iso(), window_start=start, max_failures=5, lock_until=UNTIL)
+        assert await asyncio.wait_for(counted, 10) is False
+    async with store.install_tx(SIGNIN_LOCKOUT, tables=(t,)) as c:
+        rows = dict(
+            (await c.execute(sa.select(t.c.email_hash, t.c.failures).where(t.c.email_hash.in_([held, mine])))).all()
+        )
+    assert rows == {held: 1, mine: 1}, rows
+    await store.clear_email_failures(held)
+    await store.clear_email_failures(mine)
 
 
 async def test_me_reads_the_same_on_each_database(store_url: str) -> None:

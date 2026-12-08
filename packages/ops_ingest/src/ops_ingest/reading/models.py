@@ -135,6 +135,9 @@ class Page(_Model):
     words: list[Word] = Field(default_factory=list[Word])
     form_fields: list[FormField] = Field(default_factory=list[FormField])
     ocr: OcrQuality | None = None
+    #: The clockwise turn, in degrees, that shows the page upright as drawn, from OCR's orientation check; none when OCR
+    #: did not read the whole page. A page image sent to a model is turned by it, so the page is checked once.
+    turn: int | None = None
     unread_reason: str | None = None
     warnings: list[str] = Field(default_factory=list[str])
     duration_ms: int = 0
@@ -205,7 +208,13 @@ def page_text(blocks: list[Block]) -> str:
 
 
 ReadingErrorCode = Literal[
-    "unsupported_format", "legacy_format", "too_large", "too_many_pages", "ocr_unavailable", "unreadable_file"
+    "unsupported_format",
+    "legacy_format",
+    "too_large",
+    "too_many_pages",
+    "ocr_unavailable",
+    "unreadable_file",
+    "locked_file",
 ]
 
 

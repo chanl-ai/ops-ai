@@ -1,1 +1,0 @@
-{"date": "2026-11-28", "title": "Chat messages and approvals send reliably", "description": "Sending or approving in chat no longer fails with a server error, and a turn that fails to start no longer locks the thread.", "tag": "fix"}

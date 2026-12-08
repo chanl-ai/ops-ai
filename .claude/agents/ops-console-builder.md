@@ -18,6 +18,8 @@ browser; it reads through hooks; it is drawn from the components the console alr
    `docs/console/standards.md` and `apps/embed/CLAUDE.md`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|
@@ -55,6 +57,14 @@ through `useCan`, never a role name); `MD2` (types from the SDK, never hand-writ
 | After a route change | `make openapi` at the root, then `pnpm --filter @chanl-ai/ops-ai build` so `tsc` sees the new fields |
 | Screens as each role at both widths, with states | `make agent-ui-walk ROUTES="/a /b" AS=admin,member STATES=1` from the root |
 | Use cases | `make usecase-test UC=<id> LAYER=ui` from the root |
+
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Run the affected UI use cases locally with `make agent-ui-walk ... STATES=1` at 1440 and 390 wide before pushing; a layout check that fails prints every width, so fix them all in one round.
 
 ## Checks before committing
 | Check | Fails when |

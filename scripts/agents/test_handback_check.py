@@ -37,10 +37,11 @@ def repos(tmp_path: Path) -> tuple[Path, Path]:
     return main, wt
 
 
-def test_refuses_a_clean_pushed_worktree_still_on_disk(repos: tuple[Path, Path]) -> None:
+def test_passes_a_clean_pushed_lane_tree_that_stays_until_merge(repos: tuple[Path, Path]) -> None:
     main, wt = repos
     ok, line = handback_check.check(main, BRANCH)
-    assert not ok and "still there" in line and f"git worktree remove {wt}" in line
+    assert ok, line
+    assert wt.exists()
 
 
 def test_refuses_uncommitted_files(repos: tuple[Path, Path]) -> None:

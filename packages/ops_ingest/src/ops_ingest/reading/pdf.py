@@ -19,11 +19,13 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import Any, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
 
 import pdfplumber
+from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pdfminer.pdfparser import PDFSyntaxError
 from pdfplumber.utils.exceptions import PdfminerException
+from pdfplumber.utils.text import WordExtractor
 from PIL import Image
 
 from ops_ingest.reading.forms import page_fields
@@ -215,9 +217,40 @@ class _Layer:
     words: list[_Word]
 
 
+# How a /Rotate page's text runs as shown: drawn upright on the unturned page, its letters run top to bottom at 90,
+# right to left at 180 and bottom to top at 270, so pdfplumber reads them in that order or they come out reversed.
+_Dir = Literal["ttb", "btt", "ltr", "rtl"]
+
+
+class _Turned(TypedDict, total=False):
+    char_dir: _Dir
+    line_dir: _Dir
+    char_dir_rotated: _Dir
+    line_dir_rotated: _Dir
+
+
+_TURNED: dict[int, _Turned] = {
+    90: {"char_dir_rotated": "ttb", "line_dir_rotated": "rtl"},
+    180: {"char_dir": "rtl", "line_dir": "btt"},
+    270: {"char_dir_rotated": "btt", "line_dir_rotated": "ltr"},
+}
+
+
+def _words(page: Any) -> list[_Word]:
+    """The page's words in page points as shown, with the font size each was set in."""
+    turn = int(page.rotation or 0) % 360
+    chars = page.chars
+    if turn in (90, 270):
+        # pdfplumber gives a sideways letter's advance as its `size`, so every letter would differ and end its own
+        # word; across the line its box is the font size.
+        chars = [{**c, "size": float(c["x1"]) - float(c["x0"])} if not c["upright"] else c for c in chars]
+    found = WordExtractor(extra_attrs=["size"], **_TURNED.get(turn, _Turned())).extract_words(chars)
+    return [cast(_Word, w) for w in found]
+
+
 def _layer(page: Any, number: int) -> _Layer:
     tables = _tables(page, number)
-    words = [cast(_Word, w) for w in page.extract_words(extra_attrs=["size"])]
+    words = _words(page)
     rects = [t.box for t in tables]
     outside = [w for w in words if not _centre_in(_word_rect(w), rects)]
     return _Layer(_segments(outside) if outside else [], tables, words)
@@ -275,6 +308,10 @@ class PdfFile:
             self._pdf = pdfplumber.open(io.BytesIO(data))
             count = len(self._pdf.pages)
         except (PdfminerException, PDFSyntaxError, ValueError, KeyError, TypeError) as exc:
+            # A PDF that opens without a password (printing or copying restricted) is read; one that needs a
+            # password to open is locked, which the person fixes by sending an unlocked copy.
+            if isinstance(exc.__cause__ or (exc.args[0] if exc.args else None), PDFPasswordIncorrect):
+                raise ReadingError("locked_file", f"{filename} needs a password to open") from exc
             raise ReadingError("unreadable_file", f"{filename} is not a readable PDF: {exc}") from exc
         if count > MAX_PAGES:
             self._pdf.close()

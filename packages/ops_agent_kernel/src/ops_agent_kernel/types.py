@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, NotRequired, TypedDict
 
+from ops_contracts.knowledge_answer import withheld, withholds
 from ops_contracts.skill_run import SkillProgram, SkillRunState
 from ops_service_kit.http import Json
 
@@ -256,6 +257,8 @@ class Passage:
     kb_id: str
     # The page the passage starts on, when the source has pages (a PDF); cited with the section.
     page: int | None = None
+    # The piece's number as the document's pieces tab shows it (kb-service derives it); none for an attached file.
+    piece_number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -270,7 +273,13 @@ class BaseAnswer:
 
     @property
     def withholds(self) -> bool:
-        return self.withhold_uncited and self.shape != "chunks"
+        return withholds(self.shape, self.withhold_uncited)
+
+    def withheld(self, text: str) -> str | None:
+        """This base's no-answer message said instead of an uncited `text`, or None (ops_contracts.knowledge_answer)."""
+        return withheld(
+            text, shape=self.shape, withhold_uncited=self.withhold_uncited, no_answer_message=self.no_answer_message
+        )
 
     @classmethod
     def of(cls, a: Json) -> BaseAnswer:
@@ -341,6 +350,27 @@ class Resume:
     approval_token: str | None = None
 
 
+@dataclass(frozen=True)
+class RanCall:
+    """A write an earlier pass of this turn sent before it paused for approval: a rerun answers it from this record
+    instead of sending it again, whether the model replays it under the same key or asks it again by its input."""
+
+    key: str
+    tool: str
+    input_hash: str
+    output: Any
+
+
+@dataclass(frozen=True)
+class ApprovedCall:
+    """A write a person approved before this turn ran (a workflow agent step run again after its review): the call
+    with this key and input hash runs without stopping again, carrying `token`. Any other call is held as usual."""
+
+    key: str
+    input_hash: str
+    token: str
+
+
 # The knowledge id an attached file's passages carry: a citation of one names a Files file, not a knowledge item.
 ATTACHMENT_KB = "attachment"
 
@@ -383,6 +413,10 @@ class TurnRequest:
     knowledge_asked: bool | None = None
     variables: dict[str, str] = field(default_factory=dict[str, str])
     resume: Resume | None = None
+    # Writes a person approved before this turn ran (a workflow step's turn run again after its review), matched by
+    # key and input hash; a call that differs from them is held again.
+    approved_calls: list[ApprovedCall] = field(default_factory=list[ApprovedCall])
+    ran_calls: list[RanCall] = field(default_factory=list[RanCall])
     # On-match skills an earlier turn of the conversation loaded ({skillId, version, name, matched}): this turn keeps
     # them loaded with their bodies in the system prompt, so a follow-up does not load them again.
     carried_skills: list[Json] = field(default_factory=list[Json])

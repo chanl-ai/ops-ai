@@ -81,6 +81,7 @@ class DuplicateCopy(TypedDict, closed=True):
 class EmbeddingCoverage(TypedDict, closed=True):
     embedded: int
     model: str
+    refusal: NotRequired[str | None]
     units: int
     width: int
 
@@ -346,12 +347,15 @@ class Pagination(TypedDict, closed=True):
 
 
 class PassageOut(TypedDict, closed=True):
+    chunkIndex: NotRequired[int | None]
     fileId: NotRequired[str | None]
     itemId: str
     kbId: str
     lanes: NotRequired[dict[str, float]]
+    location: NotRequired[str]
     matched: NotRequired[str]
     page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
     reranked: NotRequired[float | None]
     score: float
     section: str
@@ -380,6 +384,7 @@ class PlaygroundCitation(TypedDict, closed=True):
     documentId: str
     n: int
     page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
     section: str
     snippet: str
     title: str
@@ -914,6 +919,7 @@ class ItemChunk(TypedDict, closed=True):
     location: str
     metadata: dict[str, JsonValue]
     page: NotRequired[int | None]
+    pieceNumber: int
     text: str
     tokens: int
     units: list[ItemUnit]
@@ -1080,6 +1086,7 @@ class ListResultSyncRun(TypedDict, closed=True):
 
 class PlaygroundAnswer(TypedDict, closed=True):
     answer: str
+    answerSkipped: NotRequired[str | None]
     chunks: list[PlaygroundChunk]
     citations: list[PlaygroundCitation]
     cost: SearchCost

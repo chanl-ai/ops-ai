@@ -190,5 +190,7 @@ async def run(
         )
     )
     if not result.ok:
-        return ERROR, {"error": result.error or result.text, "code": result.code}
+        # A failure names the model that answered, which the run's failure repeats; an answer stays the answer alone.
+        used: Json = {"model": result.model} if result.model is not None else {}
+        return ERROR, {"error": result.error or result.text, "code": result.code, **used}
     return job.route(cast(Json, result.output or {}), params)
