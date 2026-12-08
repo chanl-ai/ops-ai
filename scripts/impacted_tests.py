@@ -14,6 +14,8 @@ The pick, by changed file:
 - a console file: the .test.ts beside it; packages/usecase-runner: that package's own tests.
 A change to the root uv.lock, pyproject.toml, Makefile or make/ can affect everything, so it is reported and left to the
 full check (`make test`); the other picks still run. Documentation is skipped.
+A path the pick cannot place (outside every package and service, a hook, a config file, a script with no test and no
+importer, a module nothing refers to) selects every test and prints an `unsure` note: never nothing.
 """
 
 from __future__ import annotations
@@ -123,6 +125,11 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
     def add(test: str, why: str) -> None:
         py.setdefault(test, []).append(why)
 
+    def unplaced(f: str) -> None:
+        notes.append(f"unsure: {f} has no test and no dependant that selection can find; every test is picked")
+        for t in all_tests:
+            add(t, f"{f} cannot be placed")
+
     for f in changed:
         if f in BUILD_FILES or f.startswith("make/"):
             notes.append(f"{f}: shared build file, can affect everything; run `make test` for the full check")
@@ -141,8 +148,11 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             same = f"scripts/tests/test_{stem.replace('-', '_')}.py"
             if same in text:
                 add(same, f"tests {f}")
-            for t in importers(stem.replace("-", "_"), text):
+            hits = importers(stem.replace("-", "_"), text)
+            for t in hits:
                 add(t, f"imports {stem}")
+            if same not in text and not hits:
+                unplaced(f)
             continue
         if f.startswith("apps/console/src/") and f.endswith((".ts", ".tsx")):
             beside = re.sub(r"\.tsx?$", ".test.ts", f)
@@ -159,6 +169,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             continue
         member = member_of(f)
         if member is None:
+            unplaced(f)
             continue
         before = sum(len(v) for v in py.values())
         for dep in sorted(dependants(member, root)):
@@ -186,9 +197,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                     add(t, f"{f} is in {member}, whole package tests")
         if sum(len(v) for v in py.values()) == before:
             # Selection that cannot place a change runs everything: never nothing.
-            notes.append(f"unsure: {f} has no test and no dependant that selection can find; every test is picked")
-            for t in all_tests:
-                add(t, f"{f} cannot be placed")
+            unplaced(f)
     return py, node, notes
 
 

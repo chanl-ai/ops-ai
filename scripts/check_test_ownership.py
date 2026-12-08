@@ -9,7 +9,12 @@
   check_test_ownership.py ship --base REF --head REF --log PUSH_LOG [--human NAME]
       the pull-request check: a commit that touches test paths is refused when its author agent (read from the push
       log by full sha) also wrote a commit that touches product paths, when it has no push log entry, or when its
-      author is the human fallback name a gateway writes while no agent name is set. A missing log skips the check.
+      author is the human fallback name a gateway writes while no agent name is set. A missing push log refuses the
+      ship, because the author agents cannot be read without it.
+      `config/test-ownership.json` (read from the current directory) holds `start`, the full sha of the last commit
+      the check skips. That commit and its ancestors predate the check, and history is never rewritten. Every later
+      non-merge commit is also replayed through the commit rules (failure modes, budget, no mixed paths) and named by
+      its sha. Without the file the commit rules are not replayed at ship.
   check_test_ownership.py --self-test
 
 Test paths: tests/, test_*.py, *.test.ts, *.spec.ts, docs/usecases/**/scripts/*, conftest.py, fixtures. Documents and
@@ -110,8 +115,37 @@ def ship_problems(commits: list[tuple[str, list[str]]], log: list[dict[str, str]
     return out
 
 
+def replay_problems(sha: str, message: str, changes: list[Change], added_lines: list[str]) -> list[str]:
+    """The commit-msg rules for one commit already in history, each named by its sha."""
+    return [f"{sha[:9]} {p}" for p in commit_problems(message, changes, added_lines)]
+
+
+CONFIG = "config/test-ownership.json"
+FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
 def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
+
+
+def has_commit(sha: str) -> bool:
+    return (
+        subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True, check=False).returncode == 0
+    )
+
+
+def read_start(path: str = CONFIG) -> str | None:
+    """The `start` sha of the config, None when there is no config; a config that names no full sha is an error."""
+    cfg = Path(path)
+    if not cfg.is_file():
+        return None
+    try:
+        start = json.loads(cfg.read_text(encoding="utf-8")).get("start")
+    except (ValueError, AttributeError) as err:
+        raise ValueError(f"{path} is not a JSON object ({err})") from err
+    if not isinstance(start, str) or not FULL_SHA.match(start):
+        raise ValueError(f'{path} needs a "start" key holding a full 40-character commit sha')
+    return start
 
 
 def name_status(text: str) -> list[Change]:
@@ -135,19 +169,26 @@ def run_ship(base: str, head: str, log_path: str, human: str) -> int:
     if not path.is_file():
         print(f"test ownership: no push log at {log_path}; author agents cannot be read, so the ship is refused")
         return 1
+    try:
+        start = read_start()
+    except ValueError as err:
+        print(f"test ownership: {err}")
+        return 1
+    if start and not has_commit(start):
+        print(f"test ownership: start commit {start} of {CONFIG} is not in this clone; fetch the full history")
+        return 1
     log = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    commits = [
-        (
-            sha,
-            [
-                p
-                for _, ps in name_status(git("diff-tree", "--no-commit-id", "-M", "--name-status", "-r", "--root", sha))
-                for p in ps
-            ],
-        )
-        for sha in git("rev-list", "--no-merges", f"{base}..{head}").split()
-    ]
-    problems = ship_problems(commits, log, human)
+    skip = ["--not", start] if start else []
+    problems: list[str] = []
+    commits: list[tuple[str, list[str]]] = []
+    for sha in git("rev-list", "--no-merges", f"{base}..{head}", *skip).split():
+        changes = name_status(git("diff-tree", "--no-commit-id", "-M", "--name-status", "-r", "--root", sha))
+        commits.append((sha, [p for _, ps in changes for p in ps]))
+        if start:
+            message = git("log", "-1", "--format=%B", sha)
+            patch = git("diff-tree", "-p", "-U0", "-M", "--no-commit-id", "--root", sha).splitlines()
+            problems += replay_problems(sha, message, changes, [ln for ln in patch if ln.startswith("+")])
+    problems += ship_problems(commits, log, human)
     for p in problems:
         print(f"test ownership: {p}")
     return 1 if problems else 0
@@ -160,7 +201,8 @@ def self_test() -> int:
     ok = commit_problems("test(x): a\n\nfails-when: a\n", [t], ["+def test_a():"])
     docs = commit_problems("docs(x): a\n", [("M", ["docs/a.md"])], [])
     ship = ship_problems([("a" * 40, ["tests/test_a.py"])], [{"verb": "commit", "sha": "a" * 40, "agent": "t"}], "me")
-    good = [mixed, bare, not ok, not docs, not ship]
+    replayed = replay_problems("b" * 40, "test(x): a\n", [t], ["+def test_a():"])
+    good = [mixed, bare, not ok, not docs, not ship, replayed and replayed[0].startswith("b" * 9)]
     print("self-test: " + ("ok" if all(good) else f"FAILED {good}"))
     return 0 if all(good) else 1
 
