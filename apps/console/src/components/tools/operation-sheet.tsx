@@ -350,7 +350,7 @@ export function OperationSheet({
           )}
           {write && (
             <div className="mt-3 grid gap-3 sm:grid-cols-2" data-testid="op-approval-controls">
-              <FormField id="op-approvers" label="Approvals per call" hint="Fewer approvals is a major version that Security reviews.">
+              <FormField id="op-approvers" label="Approvals per call" hint="Two approvers apply at once. Going back to one is a major version that Security reviews.">
                 <Select value={String(d.approvers)} onValueChange={(v) => set({ approvers: v === '2' ? 2 : 1 })}>
                   <SelectTrigger id="op-approvers" className="w-full">
                     <SelectValue />
