@@ -313,6 +313,33 @@ def test_a_docs_only_commit_on_top_of_pushed_unwalked_code_is_not_exempt(tmp_pat
     assert done.returncode != 0 and docs[:9] in done.stdout, done.stdout
 
 
+def test_a_develop_only_merge_passes_but_a_merge_that_adds_its_own_change_is_refused(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    plat, _ = fake_platform(tmp_path)
+    feature = commit(repo, "apps/console/page.tsx", "feature\n")
+    assert push(repo, base, feature, WALK_SKIP="walked elsewhere", LANE_PLATFORM=str(plat)).returncode == 0
+    git(repo, "checkout", "-q", "-b", "dev-side", base)
+    develop = commit(repo, "svc/api.py", "develop's own change\n")
+    git(repo, "update-ref", "refs/remotes/origin/develop", develop)
+    git(repo, "checkout", "-q", "-b", "feat/walk-demo", feature)
+
+    # A merge that only brings in develop's files adds nothing of its own, so it needs no walk.
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge develop", develop)
+    clean = git(repo, "rev-parse", "HEAD")
+    done = push(repo, feature, clean)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+    # A merge whose result differs from both parents in a console file carries a change nobody walked.
+    git(repo, "reset", "-q", "--hard", feature)
+    git(repo, "merge", "-q", "--no-ff", "--no-commit", develop)
+    (repo / "apps/console/page.tsx").write_text("changed while merging\n")
+    git(repo, "add", "apps/console/page.tsx")
+    git(repo, "commit", "-qm", "merge develop with a console fix")
+    evil = git(repo, "rev-parse", "HEAD")
+    done = push(repo, feature, evil)
+    assert done.returncode != 0 and evil[:9] in done.stdout, done.stdout + done.stderr
+
+
 def test_an_unreadable_walk_log_refuses_with_one_clear_line(tmp_path: Path) -> None:
     repo, base = make_repo(tmp_path)
     head = commit(repo, "app.txt", "2\n")
