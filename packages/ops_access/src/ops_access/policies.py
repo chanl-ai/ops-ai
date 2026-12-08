@@ -279,6 +279,25 @@ POLICIES: tuple[Policy, ...] = (
         title="Page images to the model",
     ),
     Policy(
+        "readingTier",
+        # No team default until a team sets one: a read with no tier of its own reads accurate where pageImages allows
+        # it, else fast. Accurate still needs pageImages; this only picks between the tiers a team may use.
+        {},
+        "How the team's documents are read when a read or document type does not say: fast (text and OCR) or accurate "
+        "(a vision model reads the pages, where page images are on).",
+        kind="choice",
+        # The documents cell that turning on page images for a document type already needs; no new check.
+        changed_by=("documents", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Reading tier",
+        choices=(
+            ("fast", "Fast", "The text layer and OCR words; no page leaves the service."),
+            ("accurate", "Accurate", "A vision model reads the pages, where page images are on; costs more."),
+        ),
+    ),
+    Policy(
         "aiStepsMaskPersonalData",
         # Masks by default, as an agent's redactPii does; a team turns it off with false. It
         # covers what people see of a document type's examples too; the key stays, a generic name comes later.

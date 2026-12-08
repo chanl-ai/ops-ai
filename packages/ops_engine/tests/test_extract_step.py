@@ -95,10 +95,17 @@ async def test_an_unreadable_file_takes_the_unreadable_port() -> None:
     assert out.port == "unreadable" and out.out == {"fileId": "fil_1", "pages": 2, "extractionId": "ext_1"}, out
 
 
-async def test_a_schema_error_takes_the_error_port() -> None:
-    error = {"code": "schema_error", "message": "The answer did not match the fields asked for.", "details": ["x"]}
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"code": "schema_error", "message": "The answer did not match the fields asked for.", "details": ["x"]},
+        # A document type's reject check: retrying reads the same document and fails the same check.
+        {"code": "check_rejected", "message": "The document failed the check runs.", "details": ["x"]},
+    ],
+)
+async def test_a_failure_the_document_decides_takes_the_error_port(error: dict[str, Any]) -> None:
     out = await ai_extract(call(Files({"id": "ext_1", "status": "failed", "fileId": "fil_1", "error": error})))
-    assert out.port == "error" and out.out["code"] == "schema_error" and out.out["details"] == ["x"], out
+    assert out.port == "error" and out.out["code"] == error["code"] and out.out["details"] == ["x"], out
 
 
 async def test_a_floor_out_of_reach_is_raised_so_the_step_is_retried() -> None:

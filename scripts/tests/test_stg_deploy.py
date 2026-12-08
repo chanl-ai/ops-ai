@@ -21,7 +21,7 @@ STUBS = {
 }
 
 
-def run(tmp: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
+def run(tmp: Path, lab_migration: bool = False, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
     repo = tmp / "repo"
     (repo / "deploy/fly").mkdir(parents=True)
     for name in ("stg_deploy.sh", "stg_env.sh", "fly.toml"):
@@ -30,6 +30,14 @@ def run(tmp: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
     subprocess.run([*git[:3], "init", "-q"], check=True)
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "x"], check=True)
+    # origin/develop is what the deploy compares migrations with; a lab commit sits one past it.
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/develop", "HEAD"], check=True)
+    if lab_migration:
+        mig = repo / "services/kb-service/migrations/versions/20261206_1100_item_cards.py"
+        mig.parent.mkdir(parents=True)
+        mig.write_text("revision = '20261206_1100_item_cards'\n")
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", "lab"], check=True)
     bin_dir, conf = tmp / "bin", tmp / "conf"
     bin_dir.mkdir()
     conf.mkdir()
@@ -76,3 +84,17 @@ def test_deploy_of_a_pushed_image_still_applies_grants(tmp_path: Path) -> None:
     assert "--build-only" not in calls
     assert "docker run" in calls and "make -s" in calls and "psql" in calls, calls
     assert proc.returncode != 0  # stops at health: the stub machine never comes up
+
+
+def test_a_commit_with_a_migration_develop_lacks_never_reaches_the_shared_database(tmp_path: Path) -> None:
+    # A lab branch once stamped staging's kb database with a revision no develop image knew; every develop deploy then
+    # failed its migrate step with "Can't locate revision". The refusal comes before the build and the release command.
+    proc, calls = run(tmp_path, lab_migration=True)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "20261206_1100_item_cards" in proc.stderr
+    assert "fly deploy" not in calls and "--build-only" not in calls, calls
+
+
+def test_a_rollback_to_a_lab_image_is_not_refused(tmp_path: Path) -> None:
+    proc, _ = run(tmp_path, lab_migration=True, STG_ROLLBACK="1", HEALTH="up")
+    assert proc.returncode == 0, proc.stdout + proc.stderr

@@ -2693,6 +2693,9 @@ export interface paths {
          *     not run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing
          *     (refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may
          *     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
+         *     With `version: live` the run moves to the live version first: steps of nodes the live version changed (and every
+         *     node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
+         *     (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
          *     No request transaction: the masking policy (platform-service) is asked after the write, with none open.
          */
         post: operations["runs_redrive_engine"];
@@ -12686,6 +12689,19 @@ export interface components {
              * @default
              */
             toolLabel: string;
+        };
+        /**
+         * RedriveRequest
+         * @description `version: live` moves the run onto the workflow's live version before it runs again, so an item that failed
+         *     on a version since fixed runs on the fix; left out, the run stays on the version it pinned.
+         */
+        RedriveRequest: {
+            /**
+             * Version
+             * @default pinned
+             * @enum {string}
+             */
+            version: "pinned" | "live";
         };
         /**
          * Ref
@@ -33537,7 +33553,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RedriveRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

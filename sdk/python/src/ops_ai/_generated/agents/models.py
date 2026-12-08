@@ -2010,6 +2010,10 @@ class RecordWidget(TypedDict, closed=True):
     toolLabel: str
 
 
+class RedriveRequest(TypedDict, closed=True):
+    version: NotRequired[Literal["pinned", "live"]]
+
+
 class Ref(TypedDict, closed=True):
     id: str
     kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]

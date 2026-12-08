@@ -12,13 +12,13 @@ There is no merge-back. A short `release/<version>` branch cut from an rc tag is
 | Step | Who | Command | What fires |
 |---|---|---|---|
 | 1. Version | Maintainer | `make release-start V=X.Y.Z` (preview), then `DRY=0` | Pushes `chore/release-X-Y-Z` with one commit on develop's tip that sets `deploy/release/version`, both SDK versions and the folded changelog, and opens its pull request into `develop`, which merges through the queue like any other. Refuses while an `rc/*` or `hotfix/*` branch exists, when `vX.Y.Z` exists or is not above the newest tag, when develop's tip has no green run, or when the pull request is open already. A hotfix: `make hotfix-start V=X.Y.Z NAME=<what>` from the newest tag, into `main` |
-| 2. Candidate | Maintainer | `make release-rc V=X.Y.Z` (preview), then `DRY=0`; `AT=<commit>` names another develop commit | Tags the commit `vX.Y.Z-rc.N` (a rerun on the same commit reuses its tag), starts `deploy-staging.yml` for the tag, moves `rc/X.Y.Z` to it (fast-forward only) and opens the pull request `release: X.Y.Z` into `main`, or updates the open one. Refuses a commit that is not on `develop`, whose version file is not X.Y.Z, or that has no green run. An rc tag publishes nothing |
+| 2. Candidate | Maintainer | `make release-rc V=X.Y.Z` (preview), then `DRY=0`; `AT=<commit>` names another develop commit | Tags the commit `vX.Y.Z-rc.N` (a rerun on the same commit reuses its tag), starts `deploy-staging.yml` for the tag, moves `rc/X.Y.Z` to it (fast-forward only) and opens the pull request `release: X.Y.Z` into `main`, or updates the open one. Refuses a commit that is not on `develop`, whose version file is not X.Y.Z, or that has no green run, and refuses while a step of the staging walk (the journeys file named by `OPS_WALK_LIST`, else `docs/plans/ops-ai/journeys/journeys.json` in the checkout `git config ops.planning` names; a preview with neither says so and goes on; only journeys with a step whose route is a directory of a file changed since the newest release tag on `main`, or whose use case id is in a changed path) has no use case whose `Deployed` cell in `docs/usecases/README.md` is `safe`; it names each such step and tags nothing. An rc tag publishes nothing |
 | 3. Test | Automatic | none | The push of `rc/X.Y.Z` runs every job of `ci.yml` with `release-proof` and `release-security.yml`. The pull request into `main` starts no second run: its `release-gate` checks that the head is the commit of a `vX.Y.Z-rc.N` tag, waits for that push run (up to 150 minutes) and passes only when its `release-proof` and the tag's staging deploy both succeeded. A fix is a pull request into `develop`, then `make release-rc` again on the new commit |
 | 4. Finish | Owner | Click merge on the pull request | `release-finish.yml` tags the merge commit `vX.Y.Z` (the version in `deploy/release/version` on `main`; it refuses when the branch name differs), starts `sdk-publish.yml` and `release-images.yml` on the tag and deletes `rc/X.Y.Z` |
 | 5. Hotfix into develop | Maintainer | a pull request into `develop` | Only after a hotfix: the same change, through the queue, the same day. `make release-doctor LIVE=1` names a change of `main` that `develop` lacks |
 
-While an `rc/*` or `hotfix/*` branch exists, a push to `develop` still runs its checks and the staging job is skipped with a
-notice naming the branch, so the candidate on staging is not overwritten. The branch's deletion ends the freeze.
+Staging follows `develop` while a release candidate or hotfix is open: every merge to `develop` is deployed, so a hand-started
+candidate deploy can be replaced by the next merge. To keep a candidate on staging, set `STAGING_HOLD` ([Staging](fly-staging.md)).
 
 ## Versions and tags
 
@@ -39,7 +39,7 @@ notice naming the branch, so the candidate on staging is not overwritten. The br
 | `release-gate` says the head is not a candidate | Someone pushed to `rc/X.Y.Z`, or its tag is not on `develop`. `make release-rc V=X.Y.Z` fast-forwards it to a newer tagged develop commit; when that is refused, delete `rc/X.Y.Z` (`git push origin :rc/X.Y.Z`) and run it again |
 | `release-gate` finds no staging deploy | The deploy `make release-rc` started for the tag failed or did not start: run `make release-rc V=X.Y.Z DRY=0` again (it reuses the tag), then re-run the gate |
 | `main` has a hotfix `develop` lacks | Open a pull request into `develop` that merges the hotfix branch, or cherry-pick the commit `make release-doctor LIVE=1` names |
-| Staging shows the wrong build | `make stg-deploy-ci REF=vX.Y.Z-rc.N`; `STAGING_HOLD` and the freeze are in [Staging](fly-staging.md) |
+| Staging shows the wrong build | `make stg-deploy-ci REF=vX.Y.Z-rc.N`; `STAGING_HOLD` is in [Staging](fly-staging.md) |
 | `release-start` or `release-rc` refuses | The message names the reason: another branch, an existing tag, a version not above the newest tag, a version file that differs, or a red commit |
 | The tag push worked but nothing published | `gh workflow run sdk-publish.yml --ref vX.Y.Z` and `release-images.yml` the same way |
 
