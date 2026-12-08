@@ -155,12 +155,23 @@ def base_of(tree: str, sha: str, since: str) -> str:
     return ""
 
 
+def only_brings_in_parents(tree: str, sha: str) -> bool:
+    """A merge whose combined diff is empty adds no change of its own: every line matches one parent, so those
+    changes were walked (or exempt) where they were made. An evil merge shows its own hunks and is not exempt."""
+    if not sha or len(git(tree, "rev-list", "--parents", "-n", "1", sha).split()) < 3:
+        return False
+    return not git(tree, "diff-tree", "--cc", "--no-commit-id", "-r", sha).strip()
+
+
 def cmd_gate(a: argparse.Namespace) -> int:
     if not gated_ref(a.ref):
         return 0
     branch = a.ref.removeprefix("refs/heads/")
     sha = a.sha
     sha9 = sha[:9]
+    if only_brings_in_parents(a.tree, sha):
+        print(f"pre-push: {sha9} is a merge that only brings in its parents' changes; no walk needed")
+        return 0
     files: list[str] = []
     base = base_of(a.tree, sha, a.since)
     if base:
@@ -193,6 +204,11 @@ def cmd_gate(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_merge_only(a: argparse.Namespace) -> int:
+    """The pre-push hook's question: exit 0 when the pushed commit is a merge that adds nothing of its own."""
+    return 0 if only_brings_in_parents(a.tree, a.sha) else 1
+
+
 def cmd_record(a: argparse.Namespace) -> int:
     if gated_ref(a.ref):
         append(a.tree, f"push {a.ref.removeprefix('refs/heads/')} {a.sha[:9]}")
@@ -207,6 +223,8 @@ def cmd_ship(a: argparse.Namespace) -> int:
     """
     sha9 = a.sha[:9]
     full = git(a.tree, "rev-parse", "--verify", "-q", f"{a.sha}^{{commit}}")
+    if only_brings_in_parents(a.tree, full):
+        return 0
     base = base_of(a.tree, full, "") if full else ""
     files = changed_files(a.tree, base, full) if base else [f for f in sys.stdin.read().splitlines() if f]
     if exempt(a.branch, files):
@@ -263,6 +281,7 @@ def main() -> int:
         ("gate", cmd_gate),
         ("record", cmd_record),
         ("ship", cmd_ship),
+        ("merge-only", cmd_merge_only),
     ):
         p = sub.add_parser(name)
         p.add_argument("--tree", default=".")

@@ -55,6 +55,9 @@ printf '%s\n' "$refs" | while read -r _local_ref local_sha remote_ref remote_sha
         ;;
     esac
   fi
+  # A merge that only brings in its parents' changes holds nothing new to lint or test: those commits were checked where
+  # they were made.
+  if [ -f "$walklog" ] && python3 "$walklog" merge-only --sha "$local_sha" --tree "$root" >/dev/null 2>&1; then continue; fi
   since=$remote_sha
   if [ "$since" = "$zero" ] || ! git cat-file -e "$since^{commit}" 2>/dev/null; then
     since=$(git merge-base "$local_sha" origin/develop 2>/dev/null || true)
