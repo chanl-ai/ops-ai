@@ -381,7 +381,13 @@ class BankTools:
         def op(name: str, access: str) -> OperationRef:
             return OperationRef(name, name, access, {"type": "object", "properties": {}}, False, None, "Bank")
 
-        return [op("get_customer", "read"), op("add_note", "write"), op("refund", "write"), op("transfer", "write")]
+        return [
+            op("get_customer", "read"),
+            op("add_note", "write"),
+            op("exit", "write"),
+            op("refund", "write"),
+            op("transfer", "write"),
+        ]
 
 
 # One call a reply, in this order (the loop asks for the plan before any write).
@@ -389,6 +395,7 @@ CALLS = [
     ToolCall("plan", PLAN),
     ToolCall("get_customer", {"customerId": "C-1"}),
     ToolCall("add_note", {"text": "called"}),
+    ToolCall("exit", {}),
     ToolCall("refund", {"amount": 5}),
     ToolCall("transfer", {"amount": 50}),
 ]
@@ -401,10 +408,12 @@ def writes_then_transfers(messages: list[Json], tools: list[Json]) -> Answer:
 
 async def test_a_step_paused_for_a_review_keeps_only_the_writes_it_sent(local_tenant: None) -> None:
     # The rerun after the decision answers these from the record instead of sending them again, so a read, a failed
-    # write or a kernel tool kept here would be skipped on the rerun or answered with the wrong result.
+    # write or a kernel tool kept here would be skipped on the rerun or answered with the wrong result. The team's
+    # write tool named like a kernel tool ("exit", granted by the kernel only to skill-step agents) is the one a
+    # kernel tool can look like: a write by access, kept out by name.
     writes = Writes()
     spec: Json = {"name": "Teller", "role": "Moves money", "instructions": "",
-                  "toolIds": ["get_customer", "add_note", "refund", "transfer"]}  # fmt: skip
+                  "toolIds": ["get_customer", "add_note", "exit", "refund", "transfer"]}  # fmt: skip
     db = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     async with db.begin() as c:
         await c.run_sync(metadata.create_all)
