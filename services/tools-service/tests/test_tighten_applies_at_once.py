@@ -178,16 +178,16 @@ async def test_a_stricter_answer_applies_while_a_version_waits_and_survives_the_
     assert stricter.status_code == 200, stricter.text
     assert any(v["status"] == "in_review" for v in stricter.json()["data"]["versions"]), "the review keeps waiting"
     assert (await _call(asking, "r0")).status_code == 403, "the next call already waits for an approval"
-    sentence = (
-        "Only a stricter approval can be saved while Security reviews a version. "
-        "Ask someone on the Security team to decide it."
-    )
+    first = "Only a stricter approval can be saved until a Security reviewer decides the version in review."
     for other in ({"description": "Wording"}, NONE):
         refused = await asking.call("PATCH", path, json=other)
-        assert refused.status_code == 409 and sentence in refused.text, refused.text
+        assert refused.status_code == 409, refused.text
+        lines = refused.json()["error"]["message"].split("\n")
+        assert lines[0] == first, lines
+        assert lines[1].startswith("Not saved: "), lines
     # The refusal names the field it refused.
     wording = await asking.call("PATCH", path, json={"description": "Wording"})
-    assert "description" in wording.text.lower(), wording.text
+    assert wording.json()["error"]["message"].split("\n")[1] == "Not saved: description.", wording.text
 
     assert (await asking.decide(MOD, decision, "Checked")).status_code == 200
     assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"
@@ -246,3 +246,73 @@ async def test_an_at_once_change_is_audited_and_the_next_call_waits(
     assert len(await rows("policy.changed")) == told_before + 1, "agents are told to drop their kept tool list"
     waits = await _call(asking, "a1")
     assert waits.status_code == 403 and "needs an approval token" in waits.text, waits.text
+
+
+async def _audit_entries(engine: AsyncEngine, tenant: str) -> list[dict[str, Any]]:
+    async with engine.connect() as conn:
+        q = sa.select(service_outbox).where(
+            service_outbox.c.tenant_id == tenant, service_outbox.c.name == "audit.recorded"
+        )
+        return [dict(r) for r in (await conn.execute(q)).mappings()]
+
+
+async def test_a_tightening_never_loosens_what_calls_run_while_a_looser_answer_waits(asking: Api) -> None:
+    # Published: asks a reviewer. Staged: runs without asking. Then "ask the person", stricter than the staged answer
+    # but looser than what calls run: calls keep the reviewer.
+    await _set(asking, "update_address", NONE)
+    await _set(asking, "update_address", {"approvalMode": "person"})
+    assert (await _grantable(asking))["update_address"]["answer"] == "reviewer"
+
+
+async def test_a_second_approver_reaches_calls_while_another_change_waits(asking: Api) -> None:
+    await _set(asking, "update_address", {"approverTeam": "team_retail"})  # staged: gives the module a baseline
+    saved = await _set(asking, "update_address", {"approvers": 2})
+    assert [c["field"] for c in _changes(saved, "update_address")] == ["approverTeam"], saved["pendingChanges"]
+    policy = await asking.client.get("/v1/tools/update_address", headers=service_headers(asking.tenant))
+    assert policy.json()["data"]["approval"]["approvers"] == 2, "calls need two approvers at once"
+
+
+async def test_the_audit_entry_records_what_calls_ran_before_not_the_edited_row(
+    asking: Api, engine: AsyncEngine, tenant: str
+) -> None:
+    await _published_as(asking, "update_address", {"approvalMode": "person"})
+    await _set(asking, "update_address", FOLLOW_APP)  # staged: calls still ask the person
+    before = len(await _audit_entries(engine, tenant))
+    await _set(asking, "update_address", REVIEWER)
+    [entry] = (await _audit_entries(engine, tenant))[before:]
+    detail = entry["payload"]["detail"]
+    assert entry["actor"], "names who changed it"
+    assert detail["before"]["approvalMode"] == "person", detail
+    assert detail["after"]["approvalMode"] == "reviewer", detail
+
+
+async def test_a_tightening_that_undoes_a_staged_loosening_leaves_nothing_for_security(asking: Api) -> None:
+    await _set(asking, "update_address", {"approvers": 2})
+    staged = await _set(asking, "update_address", {"approvers": 1})
+    assert [c["major"] for c in _changes(staged, "update_address") if c["field"] == "approvers"] == [True]
+    back = await _set(asking, "update_address", {"approvers": 2})
+    assert [c for c in back["pendingChanges"] if c["operation"] == "update_address"] == [], back["pendingChanges"]
+    publish = await asking.call("POST", f"{MOD}/versions", json={"note": "Nothing to review"})
+    assert publish.status_code == 400, publish.text
+    detail = await _detail(asking)
+    assert not any(v["status"] == "in_review" for v in detail["versions"]), detail["versions"]
+
+
+@pytest.mark.parametrize(
+    ("setup", "loosen", "live_field", "live"),
+    [
+        ([], NONE, "liveAnswer", "reviewer"),
+        ([{"approvers": 2}], {"approvers": 1}, "liveApprovers", 2),
+    ],
+    ids=["answer", "approvers"],
+)
+async def test_a_staged_loosening_shows_what_calls_run_right_now(
+    asking: Api, setup: list[dict[str, Any]], loosen: dict[str, Any], live_field: str, live: Any
+) -> None:
+    for body in setup:
+        await _set(asking, "update_address", body)
+    await _set(asking, "update_address", loosen)
+    op = await _op(asking, "update_address")
+    assert op.get(live_field) == live, op
+    key = "answer" if live_field == "liveAnswer" else "approvers"
+    assert op[key] == next(iter(loosen.values())), "the row keeps the staged value"
