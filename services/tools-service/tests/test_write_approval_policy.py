@@ -84,7 +84,7 @@ async def test_a_policy_nobody_could_satisfy_is_refused(api: Api) -> None:
     assert r.status_code == 400 and "access" in r.json()["error"]["message"], r.text
 
 
-async def test_tightening_applies_once_published(api: Api) -> None:
+async def test_a_stricter_approver_count_applies_at_once_while_a_new_team_waits(api: Api) -> None:
     op = await _op(api, "mod_core_banking", "update_address")
     staged = await _ok(
         await api.call(
@@ -92,7 +92,9 @@ async def test_tightening_applies_once_published(api: Api) -> None:
         )
     )
     assert any(c["major"] for c in staged["pendingChanges"]), "another approving team is reviewed by Security"
-    assert (await _policy(api, "update_address"))["approvers"] == 1, "a staged edit waits for publish"
+    live = await _policy(api, "update_address")
+    assert live["approvers"] == 2, "a stricter count applies at once"
+    assert live["approverTeam"] != "team_ops", "the other approving team stays staged for Security"
 
 
 async def test_a_loosened_policy_waits_for_security(api: Api) -> None:
@@ -174,6 +176,7 @@ async def test_a_staged_limit_raise_or_binding_removal_is_not_served_until_revie
     found = await ModuleStore(engine).operation_named(api.tenant, "transfer_funds")
     assert found is not None
     served = found[1]
+    assert served["amount_max"] is not None, "the limit is still served"
     assert float(served["amount_max"]) == float(op["amountMax"]) and served["binding"], "staged, so not served"
     await _ok(await api.call("POST", "/mod_core_banking/versions", json={"note": "Bigger transfers"}))
     await _ok(await api.decide("mod_core_banking", "returned", "Keep the limit and the binding"))
