@@ -16,7 +16,8 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def repo_with_first_commit(tmp_path: Path) -> Path:
+def repo_with_first_commit(tmp_path: Path, config: bool = True) -> Path:
+    """`develop` holds the check's config with the first commit as its start: ship reads the config from the base."""
     repo = tmp_path / "r"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
@@ -25,6 +26,9 @@ def repo_with_first_commit(tmp_path: Path) -> Path:
     (repo / "README.md").write_text("x\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "chore: first")
+    if config:
+        stage(repo, {"config/test-ownership.json": json.dumps({"start": git(repo, "rev-parse", "HEAD")})})
+        git(repo, "commit", "-q", "-m", "chore: ownership config")
     return repo
 
 
@@ -102,14 +106,15 @@ def ship(
     )
 
 
-def branch_with_code_and_test(tmp_path: Path) -> tuple[Path, str, str]:
-    repo = repo_with_first_commit(tmp_path)
+def branch_with_code_and_test(tmp_path: Path, config: bool = True) -> tuple[Path, str, str]:
+    """A product commit, then a test commit that states its failure mode, on a base with (or without) the config."""
+    repo = repo_with_first_commit(tmp_path, config)
     git(repo, "checkout", "-q", "-b", "chore/x")
     stage(repo, {"services/x/src/a.py": "A = 1\n"})
     git(repo, "commit", "-q", "-m", "feat(x): a")
     code = git(repo, "rev-parse", "HEAD")
     stage(repo, {"services/x/tests/test_a.py": "def test_a():\n    pass\n"})
-    git(repo, "commit", "-q", "-m", "test(x): a")
+    git(repo, "commit", "-q", "-m", "test(x): a", "-m", "fails-when: a is missing")
     return repo, code, git(repo, "rev-parse", "HEAD")
 
 

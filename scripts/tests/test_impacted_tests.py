@@ -27,9 +27,13 @@ def test_a_changed_script_picks_its_own_test() -> None:
 
 
 def test_a_console_file_picks_the_test_beside_it() -> None:
-    _, node, notes = pick(["apps/console/src/lib/egress.ts", "apps/console/src/lib/ui-only-file.tsx"])
+    _, node, _ = pick(["apps/console/src/lib/egress.ts"])
     assert ("apps/console", "src/lib/egress.test.ts") in node
-    assert any("ui-only-file.tsx: no test beside it" in n for n in notes)
+
+
+def test_a_console_file_with_no_test_beside_it_picks_the_consoles_tests_never_nothing() -> None:
+    _, node, _ = pick(["apps/console/src/lib/ui-only-file.tsx"])
+    assert ("apps/console", "src/**/*.test.ts") in node
 
 
 def test_a_root_build_file_is_reported_and_not_guessed_at() -> None:

@@ -1,5 +1,5 @@
 """ci-local runs only what the change touches: a one-service change selects that service's tests and no other's; a
-change that selects nothing says so and keeps only the policy checks."""
+change that selects nothing says so and keeps only the policy checks; an unsure pick says so in the note."""
 
 from __future__ import annotations
 
@@ -30,3 +30,8 @@ def test_a_change_that_selects_nothing_says_so_and_runs_the_policy_checks_only()
     jobs, note = apply_impacted(planned(), ["docs/guide/readme-only.md"], "origin/develop")
     assert [j.name for j in jobs] == ["checks"]
     assert "no test is affected" in note and "policy checks only" in note
+
+
+def test_an_unsure_pick_is_printed_and_says_every_python_test() -> None:
+    _, note = apply_impacted(planned(), ["builtin-plugins/ops_plugin_confluence/pages.py"], "origin/develop")
+    assert "unsure" in note and "every Python test" in note and "every test" not in note, note

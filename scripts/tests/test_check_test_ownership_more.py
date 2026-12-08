@@ -1,7 +1,8 @@
 """Test ownership, second round: a look-alike revert subject is not exempt and a real mixed revert is still refused; a
 delete-only test commit states why; a rename counts both paths; an unidentified author refuses the ship; a missing push
-log refuses the ship and the help text says so; the check skips commits up to the start commit in its config and holds
-every commit after it."""
+log refuses the ship and the help text says so; the ship reads the check's config from the base, so a pull request
+cannot move its own start commit, and refuses a missing config or a start the base does not contain; every commit after
+the start is held to the commit rules."""
 
 from __future__ import annotations
 
@@ -83,27 +84,68 @@ def test_a_missing_push_log_refuses_the_ship_and_the_help_says_so(tmp_path: Path
     assert said and "refus" in said[0] and "skip" not in said[0], said and said[0]
 
 
-def test_the_check_starts_at_the_commit_in_its_config_and_holds_every_commit_after_it(tmp_path: Path) -> None:
+def test_every_commit_after_the_start_commit_in_the_base_config_is_held_to_the_commit_rules(tmp_path: Path) -> None:
     repo = repo_with_first_commit(tmp_path)
     git(repo, "checkout", "-q", "-b", "chore/x")
-    six_tests = "".join(f"def test_{i}():\n    pass\n" for i in range(6))
-    stage(repo, {"services/x/tests/test_old.py": six_tests})
-    git(repo, "commit", "-q", "-m", "test(x): old")
-    before = git(repo, "rev-parse", "HEAD")
-    stage(repo, {"docs/start.md": "start\n"})
-    git(repo, "commit", "-q", "-m", "docs(x): start")
-    start = git(repo, "rev-parse", "HEAD")
-    stage(repo, {"services/x/tests/test_new.py": six_tests})
+    stage(repo, {"services/x/tests/test_new.py": "".join(f"def test_{i}():\n    pass\n" for i in range(6))})
     git(repo, "commit", "-q", "-m", "test(x): new")
     after = git(repo, "rev-parse", "HEAD")
-    (repo / "config").mkdir()
-    (repo / "config" / "test-ownership.json").write_text(json.dumps({"start": start}))
-    out = ship(repo, [{"verb": "commit", "sha": s, "agent": "me"} for s in (before, after)], tmp_path, "me")
+    out = ship(repo, [{"verb": "commit", "sha": after, "agent": "me"}], tmp_path, "me")
     lines = out.stdout.splitlines()
     named = {
-        "a commit before the start point": any(before[:9] in ln for ln in lines),
-        "a commit after it with no agent name": any(after[:9] in ln and "set GW_AGENT" in ln for ln in lines),
-        "a commit after it over budget with no reason": any(after[:9] in ln and "budget-reason" in ln for ln in lines),
+        "no agent name": any(after[:9] in ln and "set GW_AGENT" in ln for ln in lines),
+        "over budget with no reason": any(after[:9] in ln and "budget-reason" in ln for ln in lines),
     }
     assert out.returncode == 1
-    assert named == dict(zip(named, (False, True, True), strict=True)), out.stdout
+    assert named == dict.fromkeys(named, True), out.stdout
+
+
+def test_a_pull_request_cannot_move_the_start_commit_and_the_start_must_be_in_the_base(tmp_path: Path) -> None:
+    moved_dir, outside_dir = tmp_path / "moved", tmp_path / "outside"
+    moved_dir.mkdir()
+    outside_dir.mkdir()
+    # The base config starts at the first commit. The branch adds a test commit with no failure mode, then moves the
+    # config's start up to that commit.
+    repo = repo_with_first_commit(moved_dir)
+    git(repo, "checkout", "-q", "-b", "chore/x")
+    stage(repo, {"services/x/tests/test_a.py": "def test_a():\n    pass\n"})
+    git(repo, "commit", "-q", "-m", "test(x): a")
+    bare = git(repo, "rev-parse", "HEAD")
+    stage(repo, {"config/test-ownership.json": json.dumps({"start": bare})})
+    git(repo, "commit", "-q", "-m", "chore(x): move the start")
+    moved = ship(
+        repo,
+        [
+            {"verb": "commit", "sha": bare, "agent": "t1"},
+            {"verb": "commit", "sha": git(repo, "rev-parse", "HEAD"), "agent": "b1"},
+        ],
+        moved_dir,
+    )
+    # The base config names a commit that is not in the base's history.
+    other = repo_with_first_commit(outside_dir, config=False)
+    git(other, "checkout", "-q", "-b", "side")
+    stage(other, {"side.txt": "x\n"})
+    git(other, "commit", "-q", "-m", "chore: side")
+    side = git(other, "rev-parse", "HEAD")
+    git(other, "checkout", "-q", "develop")
+    stage(other, {"config/test-ownership.json": json.dumps({"start": side})})
+    git(other, "commit", "-q", "-m", "chore: ownership config")
+    git(other, "checkout", "-q", "-b", "chore/y")
+    stage(other, {"docs/a.md": "a\n"})
+    git(other, "commit", "-q", "-m", "docs(y): a")
+    outside = ship(other, [], outside_dir)
+    refused = {
+        "the commit with no failure mode is named": any(
+            bare[:9] in ln and "fails-when" in ln for ln in moved.stdout.splitlines()
+        ),
+        "a start outside the base refuses": outside.returncode == 1,
+    }
+    assert refused == dict.fromkeys(refused, True), (moved.stdout, outside.stdout)
+
+
+def test_a_missing_config_refuses_the_ship_and_names_the_file(tmp_path: Path) -> None:
+    repo, code, test = branch_with_code_and_test(tmp_path, config=False)
+    out = ship(
+        repo, [{"verb": "commit", "sha": code, "agent": "b1"}, {"verb": "commit", "sha": test, "agent": "t1"}], tmp_path
+    )
+    assert out.returncode == 1 and "config/test-ownership.json" in out.stdout, out.stdout

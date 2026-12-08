@@ -76,3 +76,18 @@ def test_a_path_outside_every_package_and_service_runs_everything_never_nothing(
         py, _, notes = pick([path], root)
         picked[path] = (len(py) == len(python_tests(root)) > 0, any(n.startswith("unsure") for n in notes))
     assert picked == dict.fromkeys(picked, (True, True))
+
+
+def test_a_config_hook_gitignore_or_shell_script_change_picks_the_script_tests_not_every_service(
+    tmp_path: Path,
+) -> None:
+    # ci.yml's checks job runs `make checks` for any code change and `pytest scripts/tests` when scripts/ changes; the
+    # script tests are the only pytest that drives these files (hooks, quarantine and leak config, shell gates).
+    root = tree(tmp_path)
+    (root / "scripts/tests").mkdir(parents=True)
+    (root / "scripts/tests/test_tool.py").write_text("def test_tool(): pass\n")
+    picked = {}
+    for path in ("config/quarantine.json", ".gitignore", ".githooks/commit-msg", "scripts/run-thing.sh"):
+        py, _, notes = pick([path], root)
+        picked[path] = (set(py) == {"scripts/tests/test_tool.py"}, any(n.startswith("unsure") for n in notes))
+    assert picked == dict.fromkeys(picked, (True, True))
