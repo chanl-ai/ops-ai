@@ -28,6 +28,7 @@ from ops_store.search import contains
 from ops_store.team_scope import any_team, team_visible
 
 from .base import metadata
+from .evals import eval_runs
 from .graphs import graph_threads, mine
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
 from .versioned import VersionedRegistry
@@ -282,16 +283,19 @@ async def hold_pins(c: AsyncConnection, agent_id: str, team_id: str, held: JsonV
         await c.execute(p.insert(), rows)
 
 
-async def publish_requested(c: AsyncConnection, kind: str, subject_id: str, version: int) -> bool:
-    """Whether a publish request names this version, decided or not. A saver that finds one opens the next version
-    instead of rewriting the draft a reviewer saw. The request table is read under RLS, so the tenant is named for
-    its policy in this transaction (the registry tables are not per tenant yet, phase B)."""
+async def publish_requested(c: AsyncConnection, kind: str, subject_id: str, version: int, saved_at: str) -> bool:
+    """Whether a publish request names this copy of the version, decided or not. A saver that finds one opens the next
+    version instead of rewriting the draft a reviewer saw. Only a request made since the copy was last saved counts:
+    a decided request kept from a discarded draft still names the same number, and the next draft takes that number
+    again, so it is not that draft's request. The request table is read under RLS, so the tenant is named for its
+    policy in this transaction (the registry tables are not per tenant yet, phase B)."""
     await _name_tenant(c)
     q = sa.select(publish_requests.c.id).where(
         _mine(),
         publish_requests.c.kind == kind,
         publish_requests.c.subject_id == subject_id,
         publish_requests.c.version == version,
+        publish_requests.c.created_at >= saved_at,
     )
     return (await c.execute(q)).first() is not None
 
@@ -552,7 +556,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
 
     async def named_versions(self, keys: set[tuple[str, int]]) -> dict[tuple[str, int], tuple[str, str]]:
         """Each (agent, version) of `keys` the acting team sees, as that version's name and the agent's slug, in one
-        query; a key the team does not see is left out. A list of publish requests reads its agents this way."""
+        query (a second for versions a discard dropped); a key the team does not see is left out. A list of publish
+        requests reads its agents this way."""
         if not keys:
             return {}
         v, a = registry_agent_versions, registry_agents
@@ -564,7 +569,21 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         )
         async with self.tx() as c:
             rows = (await c.execute(q)).mappings().all()
-        return {(str(r["agent_id"]), int(r["version"])): (str(r["spec"]["name"]), str(r["slug"])) for r in rows}
+            found = {(str(r["agent_id"]), int(r["version"])): (str(r["spec"]["name"]), str(r["slug"])) for r in rows}
+            # A decided request kept from a discarded draft names a version that is gone; the agent's newest version
+            # names it, so the request still opens and still lists.
+            gone = {agent for agent, n in keys if (agent, n) not in found}
+            if gone:
+                newest = (
+                    sa.select(a.c.id, a.c.slug, v.c.spec)
+                    .join(v, sa.and_(v.c.agent_id == a.c.id, v.c.version == a.c.version))
+                    .where(a.c.id.in_(sorted(gone)), team_visible(a), team_visible(v))
+                )
+                for r in (await c.execute(newest)).mappings().all():
+                    for agent, n in keys:
+                        if agent == r["id"] and (agent, n) not in found:
+                            found[(agent, n)] = (str(r["spec"]["name"]), str(r["slug"]))
+        return found
 
     async def published_spec(self, agent_id: str, version: int) -> Json | None:
         """A version's spec when it was published at some point, so a deployment pinned to it keeps serving it after a
@@ -699,7 +718,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             newest = await self.newest(c, agent_id, n)
             if base is not None:
                 refuse_stale(base, n, digest_of(newest.spec), saved_by=newest.saved_by, saved_at=newest.saved_at)
-            asked = await publish_requested(c, "agent", agent_id, n)
+            asked = await publish_requested(c, "agent", agent_id, n, newest.saved_at)
             if newest.published_at is None and not asked:
                 # The draft keeps every change made to it, so its history entry reads as one change set.
                 changes = list(dict.fromkeys([*newest.changes, *changes_between(newest.spec, spec)]))
@@ -737,8 +756,9 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
 
     async def discard_draft(self, agent_id: str) -> int:
         """Drops every version newer than the live one and points the agent back at it; returns the live version. The
-        live version and the history up to it are untouched. The requests that named a dropped version go with it, so
-        the next draft, which takes the same number, is not read as already put to a reviewer.
+        live version and the history up to it are untouched. Decided requests that named a dropped version stay as
+        review history; the next draft takes the same number, and `publish_requested` tells its requests from theirs by
+        when they were made. The dropped versions' eval runs go, so they do not show against that draft.
 
         Raises:
             Conflict: `never_published` when nothing is live to go back to, `no_draft` when the live version is the
@@ -764,7 +784,14 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 raise Conflict(
                     f"Publish request {pending} is open on the draft. Withdraw it first.", code="review_open"
                 )
-            await c.execute(publish_requests.delete().where(*scope))
+            await c.execute(
+                eval_runs.delete().where(
+                    mine(eval_runs),
+                    eval_runs.c.kind == "agent",
+                    eval_runs.c.asset_id == agent_id,
+                    eval_runs.c.version > live,
+                )
+            )
             await c.execute(v.delete().where(v.c.agent_id == agent_id, v.c.version > live))
             await c.execute(
                 registry_agents.update()
