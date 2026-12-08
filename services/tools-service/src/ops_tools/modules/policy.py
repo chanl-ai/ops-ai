@@ -16,6 +16,12 @@ from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_object
 
 from ..store.modules import Module, ModuleColumns, Operation
+from .seed import PLATFORM_TOOLS, READ_TOOLS, SENDS, WORKSPACE_TOOLS
+
+# Whether the platform's own declaration of a tool says it waits: the origin of a seeded wait on these tools.
+DECLARED_WAITS: dict[str, bool] = {name: waits for name, (_, waits) in SENDS.items()} | {
+    str(t["name"]): bool(t["requires_approval"]) for t in [*PLATFORM_TOOLS, *READ_TOOLS, *WORKSPACE_TOOLS]
+}
 
 # The area a per-team requesterMayDecide names for a tool access request or write approval: every decision here is a
 # review, as `can()` asks it (`BY_AREA_TAKES`).
@@ -145,14 +151,18 @@ class WriteApprovals:
 
 def maker_asks(module: Module | None, tool: str | None) -> bool:
     """Whether the tool's reviewer answer is its maker's: a plugin's operation (its row has no editor, so the answer is
-    the manifest's) or a seeded one that declared the wait (requires_approval true beside it)."""
+    the manifest's) or a seeded one that declared the wait (requires_approval true beside it; a person's answer is
+    stored without the flag). A row in that shape on a platform tool whose declaration runs at once was saved by a
+    person before their answers dropped the flag, so it is theirs."""
     if not module or not tool:
         return False
     operations = module["operations"]
     op = next((o for o in operations if o.get("name") == tool), None)
     if op is None or op.get("approval_mode") != "reviewer":
         return False
-    return str(module.get("template_id") or "").startswith("plugin:") or op.get("requires_approval") is True
+    if str(module.get("template_id") or "").startswith("plugin:"):
+        return True
+    return op.get("requires_approval") is True and DECLARED_WAITS.get(tool) is not False
 
 
 def tool_key(tool: str) -> str:

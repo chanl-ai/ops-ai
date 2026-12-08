@@ -92,6 +92,7 @@ from ..store.modules import (
     StoredOperation,
     TitleOf,
     Version,
+    asks_first,
     grant_views,
     operation_defaults,
     restored_operation,
@@ -1047,7 +1048,7 @@ class ModuleService:
             "maskedOutput": o["masked_output"],
             "binding": o["binding"],
             "rateLimitPerMin": o["rate_limit_per_min"],
-            "requiresApproval": o["requires_approval"],
+            "requiresApproval": asks_first(o),
             "approvalMode": o.get("approval_mode"),
             "reviewerRole": o.get("reviewer_role"),
             "approvers": policy["approvers"],
@@ -2131,9 +2132,15 @@ class ModuleService:
                 detail = "Hidden from workflows; no workflow is approved for it"
                 changes.append({"operation": name, "kind": "removed", "detail": detail, "major": False})
             o["enabled"] = patch.enabled
-        flag_changed = flag is not None and flag != o.get("requires_approval")
-        if flag is not None:
-            # Kept as sent for older readers; the approval_mode change below is what is logged and enforced.
+        flag_changed = flag is not None and flag != asks_first(o)
+        # A person's answer on a write never stores requires_approval true: true beside a reviewer is the shape a seed
+        # writes for a wait its maker declared, which a workspace's makersAsk off drops (policy.maker_asks), so a
+        # person's ask-first stored that way would be dropped the same way. Their answer is approval_mode.
+        if "approval_mode" in fields and o["access"] == "write":
+            # A maker's declared wait the person now answers becomes theirs: an edit, though calls see no change.
+            flag_changed = flag_changed or o.get("requires_approval") is True
+            o["requires_approval"] = False if flag is False else None
+        elif flag is not None:
             o["requires_approval"] = flag
         if "approval_mode" in fields and mode != o.get("approval_mode"):
             before_mode = o.get("approval_mode")
@@ -2179,7 +2186,8 @@ class ModuleService:
                         "major": False,
                     }
                 )
-                o["requires_approval"] = True
+                # The person's answer, not a maker's declared wait, so makersAsk off never drops it.
+                o["requires_approval"] = None
                 o["approval_mode"] = "reviewer"
         if team is not None and team != o.get("approver_team"):
             detail = f"Approved by {team}"

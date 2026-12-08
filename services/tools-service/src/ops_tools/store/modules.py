@@ -841,6 +841,19 @@ def _cut(text: object) -> str | None:
     return None if not words else words if len(words) <= DESCRIPTION_MAX else words[: DESCRIPTION_MAX - 1] + "…"
 
 
+def asks_first(o: Mapping[str, Any]) -> bool | None:
+    """The older requiresApproval as callers read it: whether the tool's own answer asks first. A person's answer is
+    stored as approval_mode alone, since requires_approval true beside a reviewer marks a wait a seed declared
+    (policy.maker_asks); None when neither says, so the app and team decide."""
+    mode = o.get("approval_mode")
+    if mode in ("person", "reviewer"):
+        return True
+    if mode == "none":
+        return False
+    flag = o.get("requires_approval")
+    return None if flag is None else bool(flag)
+
+
 def catalog_of(agg: Aggregate, *, deleted: bool = False, titles: TitleOf | None = None) -> ToolModule:
     """What the agents lane's catalogue copy keeps of a module: its served operations only, so a staged edit Security
     has not approved never reaches another service's list. `titles` names each tool as the grantable list does; without
@@ -864,7 +877,7 @@ def catalog_of(agg: Aggregate, *, deleted: bool = False, titles: TitleOf | None 
                 title=titles(agg, str(o["name"])) if titles is not None else None,
                 description=_cut(o.get("description")),
                 access=str(o["access"]),
-                requires_approval=bool(o.get("requires_approval")),
+                requires_approval=bool(asks_first(o)),
                 enabled=bool(o.get("enabled", True)),
             )
             for o in ops
