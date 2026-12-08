@@ -2,11 +2,13 @@
 // items.md, story S6. Signed in through platform-service as James, a builder adds a typed text source in Add source and
 // the agents' search returns the page. Lena, a chat-only member, then reads a cited answer: no way to the document she
 // may not open, no request the knowledge routes refuse her, and no knowledge picker.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AGENTS_PORT, KB_PORT, PLATFORM_PORT, check, chromium, finish, mediaPath, replyDone, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, KB_PORT, PLATFORM_PORT, check, chromium, evidenceDir, finish, replyDone, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+const SHOTS = evidenceDir('676', 'uc');
+mkdirSync(SHOTS, { recursive: true });
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 // A chat-only member: chat_user in team_ops (services/platform-service/seed/people.json), no knowledge.view.
@@ -129,7 +131,7 @@ await withUiStack(
           const passage = await chatter.getByRole('dialog').getByText(/limit/i).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
           const opens = await chatter.getByRole('dialog').getByRole('button', { name: /^Open (document|at)/ }).count();
           // A viewport shot leaves out the popover, drawn in a portal; a full-page shot keeps it beside the answer.
-          await chatter.screenshot({ path: mediaPath('knowledge', `uc-676-cited-${who}-${width}.png`), fullPage: true });
+          await chatter.screenshot({ path: join(SHOTS, `uc-676-cited-${who}-${width}.png`), fullPage: true });
           await chatter.keyboard.press('Escape');
           // A Sources chip that opens its document is a button named Open <title>; a plain chip is not a button.
           const chips = await chatter.locator('div').filter({ has: chatter.getByText('Sources', { exact: true }) }).last().getByRole('button', { name: /^Open / }).count();
