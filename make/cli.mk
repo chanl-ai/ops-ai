@@ -41,7 +41,7 @@ chat: ## make chat AS=james AGENT='Case helper' SAY='…' [THREAD=th_…] [TEST=
 		$(if $(KB),--kb $(KB)) $(if $(CONNECTOR),--connector '$(CONNECTOR)') $(if $(SAY),-m '$(SAY)') $(if $(CONNECTED),--connected '$(CONNECTED)')
 chat-script: ## make chat-script FILE=docs/usecases/chat/<x>.yaml AS=james: a scripted conversation, PASS or FAIL per turn
 	$(call need,FILE,FILE=docs/usecases/chat/salesforce-case-helper.yaml)
-	@$(OPS_CLI) chat $(OPS_AS) script '$(FILE)'
+	@$(OPS_CLI) chat $(OPS_AS) script "$$FILE"
 # The real-model subset moves only the assistant's alias, on its own provider connection, to a real model and back,
 # so memory and every other alias stay on the fake (scripts/demo_model.py PROVIDER=).
 ASSISTANT_ALIAS ?= assistant
@@ -132,11 +132,11 @@ kb-sample-score: ## make kb-sample-score [OPS_PORT_OFFSET=] [AS=james]: the 40-d
 kb-add-file: ## make kb-add-file KB=kb_… FILE=path AS=james: upload a file into a knowledge base and sync it
 	$(call need,KB,KB=kb_…)
 	$(call need,FILE,FILE=docs/policy.pdf)
-	@$(OPS_CLI) kb $(OPS_AS) add-file $(KB) '$(FILE)'
+	@$(OPS_CLI) kb $(OPS_AS) add-file $(KB) "$$FILE"
 kb-add-text: ## make kb-add-text KB=kb_… TITLE='…' TEXT='…' AS=james: a written page (TEXT=@file reads a file)
 	$(call need,KB,KB=kb_…)
 	$(call need,TITLE,TITLE='Overdraft fees')
-	@$(OPS_CLI) kb $(OPS_AS) add-text $(KB) --title '$(TITLE)' --text '$(TEXT)'
+	@$(OPS_CLI) kb $(OPS_AS) add-text $(KB) --title "$$TITLE" --text '$(TEXT)'
 kb-sync: ## make kb-sync SRC=src_…|KB=kb_… [FULL=1] AS=james: sync a source, or every source of a knowledge base
 	@$(if $(SRC)$(KB),,echo "make kb-sync: give SRC= or KB=" >&2; exit 2)
 	@$(OPS_CLI) kb $(OPS_AS) sync $(or $(SRC),$(KB)) $(if $(FULL),--full)
@@ -282,7 +282,7 @@ files-show: ## make files-show ID=fil_… AS=james: one file
 files-upload: ## make files-upload FILE=path PURPOSE=case_attachment AS=james: upload a file
 	$(call need,FILE,FILE=notice.pdf)
 	$(call need,PURPOSE,PURPOSE=case_attachment)
-	@$(OPS_CLI) files $(OPS_AS) upload '$(FILE)' --purpose $(PURPOSE)
+	@$(OPS_CLI) files $(OPS_AS) upload "$$FILE" --purpose $(PURPOSE)
 documents-types: ## make documents-types AS=builder: the document types
 	@$(OPS_CLI) documents $(OPS_AS) types
 documents-type: ## make documents-type ID=… AS=builder: one document type
