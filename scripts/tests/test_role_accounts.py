@@ -220,3 +220,24 @@ def test_staging_calls_verify_with_certifi_unless_ssl_cert_file_is_set(monkeypat
     assert ctx is not None and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname is True
     monkeypatch.setenv("SSL_CERT_FILE", "/etc/ssl/cert.pem")
     assert role_accounts.tls_context() is None
+
+
+def test_a_seed_with_no_team_one_id_makes_the_team_by_name_when_generating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # After a staging database reset the id typed into the file belongs to the dropped database; the reset clears it.
+    install = Install({"first@x": ("admin-pw", "admin")})
+    (tmp_path / "staging-roles.env").write_text("")
+    monkeypatch.setenv("OPS_STAGING_CONFIG", str(tmp_path))
+    monkeypatch.delenv("STG_ROLES_TEAM", raising=False)
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+
+    assert role_accounts.seed(install.origin, admin_env, generate=True) == 0
+
+    values = role_accounts.read_env(tmp_path / "staging-roles.env")
+    assert install.team_posts[0] == "Roles team 1"
+    assert values["STG_ROLES_TEAM"] == install.teams[0]["id"]
+    assert sorted(m["role"] for m in install.members if m["team"] == values["STG_ROLES_TEAM"]) == sorted(
+        role_accounts.ROLES
+    )

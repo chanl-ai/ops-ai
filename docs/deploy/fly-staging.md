@@ -293,6 +293,39 @@ action. Check it with `GET /v1/models/providers/shared` as any account admin, or
 | Roll back | `make stg-rollback` (the release before) or `TO=<older sha>`; `make stg-deploy-ci REF=<older sha>` does it on GitHub without a build when that sha's image was pushed. Migrations do not roll back: roll back only to an image whose chains the database already has |
 | Stop | `fly machine stop <id> -a <your-app>`; the next request starts it |
 
+## Reset the database and snapshots
+
+Staging's database is throwaway (decided 2026-12-08). A pull request head with new migrations may be deployed with
+`STG_ALLOW_NEW_MIGRATIONS=1`; the database then holds revisions no develop image knows, and develop's deploy fails with
+"Can't locate revision" until the database is reset.
+
+| To | Run |
+|---|---|
+| Reset, then put develop back (one command) | `make stg-db-reset CONFIRM=staging` |
+| Copy the database now | `make stg-db-snapshot` |
+| Undo to a copy | `make stg-db-restore SNAP=<id> CONFIRM=staging` (without `SNAP` it lists the ids) |
+
+`stg-db-reset` refuses unless `STG_APP` and `STG_DB_APP` are exactly the names in `staging.env` (an app named like staging
+but not in the file, or one named prod, is refused) and `CONFIRM=staging` is set. It prints the tables it will drop, takes a
+snapshot, stops the machines, drops and recreates the `public` schema (every service's tables and version tables, and the
+vector extension; staging has one database), then runs `stg_deploy.sh` at `origin/develop`, so the release command migrates
+every chain and makes the first admin, `grants.sql` is applied, and the role accounts, walk and smoke check run. The roles
+teams' ids in `staging-roles.env` belong to the dropped database, so the reset sets them aside
+(`staging-roles.env.before-reset`) and the seed makes "Roles team 1" and "Roles team 2" again with the same accounts.
+Afterwards copy the new `STG_ROLES_TEAM*` lines into the `STAGING_ROLES_ENV` secret. The demo team is not re-seeded.
+
+A snapshot is a `pg_dump -Fc` file in `~/.config/ops-ai/staging-snapshots` (mode 600), taken before every reset and before
+every deploy with `STG_ALLOW_NEW_MIGRATIONS=1`; the newest 3 are kept (`STG_SNAP_KEEP`). Dumps were chosen over Fly volume
+snapshots because a dump restores into the running cluster with one command and runs the same on a local throwaway
+Postgres, while a volume snapshot restores only into a new volume, so a new Postgres machine and a new attach URL. They run
+in the cluster's major version through docker (`STG_PG_IMAGE`). A restore stops the machines, drops `public`, restores the
+dump and starts the machines; it does not deploy, so redeploy the commit whose migrations the snapshot holds if the running
+image differs.
+
+Proof on a local throwaway Postgres (`STG_DB_DIRECT_URL` points the scripts at it): a table held `original`, a snapshot was
+taken, the row was changed to `CHANGED`, `stg_db_restore.sh` ran, and the row read `original` again; the same restore with
+`STG_APP=stg-prod` was refused. Tests: `scripts/tests/test_stg_db_reset.py`.
+
 ## Not covered
 
 | Item | State |

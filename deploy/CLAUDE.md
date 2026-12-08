@@ -72,6 +72,7 @@ Run from the repo root; `make help` lists them with their arguments.
 | `make install-proof` | `release/install_proof.sh`: a fresh clone through `./install.sh` on GHCR images | Slow; pulls images |
 | `make release-start`, `hotfix-start`, `release-rc` | `scripts/release.py`: the version pull request into `develop`, the `-rc.N` tag on a develop commit with its staging deploy and the pull request from `rc/X.Y.Z` into `main` ([docs/deploy/release.md](../docs/deploy/release.md)) | Push a branch or tag with `DRY=0` |
 | `make stg-deploy`, `stg-rollback`, `stg-health` | `fly/stg_deploy.sh` on the app named by `STG_APP` in your staging config | Changes a live Fly app |
+| `make stg-db-reset CONFIRM=staging`, `stg-db-snapshot`, `stg-db-restore SNAP= CONFIRM=staging` | `fly/stg_db_reset.sh`, `stg_db_snapshot.sh`, `stg_db_restore.sh` (shared helpers in `fly/stg_db.sh`) | Drop and rebuild or restore staging's database; refuse any app not named exactly in staging.env; snapshots in `~/.config/ops-ai/staging-snapshots`, newest 3 kept |
 | `make stg-smoke` | `fly/stg_smoke.sh`: the deploy's smoke check alone, no deploy | Writes to staging (makes and removes records in the roles team); only the owner runs it |
 | `make stg-deploy-ci REF=` | `fly/stg_deploy_ci.sh`: starts `.github/workflows/deploy-staging.yml` on GitHub and watches it | Changes a live Fly app |
 | `make uc-sql-server` | `fly/mssql/run-usecases.sh` on a SQL Server test machine | Starts paid machines |
@@ -107,7 +108,9 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - A route the console calls but `fly/Caddyfile` does not list falls through to the console and answers 404 on every target that shares the file => models-service routes only its settings paths, so a new console call on it needs its pattern in `@models_settings`. `scripts/check_gateway_routes.py` (in `make checks`) fails the missing route.
 
-- A lab or feature branch deployed to the shared staging app ran its new migration there, and every later develop deploy failed with "Can't locate revision" => `fly/stg_deploy.sh` refuses a commit whose migrations are not on origin/develop, main or release/*; test a new migration on its own database, and repair by merging the branch, never by stamping or downgrading.
+- A lab or feature branch deployed to the shared staging app ran its new migration there, and every later develop deploy failed with "Can't locate revision" => `fly/stg_deploy.sh` refuses a commit whose migrations are not on origin/develop, main or release/*; test a new migration on its own database, and repair by merging the branch, never by stamping or downgrading. When the owner allowed it (`STG_ALLOW_NEW_MIGRATIONS=1`, which snapshots first), repair with `make stg-db-reset CONFIRM=staging`; staging's database is throwaway.
+
+- A destructive staging script that trusted `stg_env.sh` accepted any app named with the prefix, and a `STG_APP` in the environment beats the file => destructive scripts call `stg_require_staging_app` (`fly/stg_db.sh`), which accepts only the names in staging.env.
 
 ## Generated files
 

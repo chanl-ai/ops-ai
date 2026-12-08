@@ -14,7 +14,8 @@ STUBS = {
     "fly": 'echo "fly $*" >> "$LOG"\n'
     'case "$1 $2" in\n  "machine list") printf "m1\\nm2\\n" ;;\n'
     '  "ssh console") [ "$HEALTH" = up ] && echo "ok processes" || exit 1 ;;\nesac\n',
-    "docker": 'echo "docker $*" >> "$LOG"\n[ "$1" != port ] || echo 127.0.0.1:55432\n',
+    "docker": 'echo "docker $*" >> "$LOG"\n[ "$1" != port ] || echo 127.0.0.1:55432\n'
+    'case "$*" in *pg_dump*) echo DUMP ;; esac\n',
     "make": 'echo "make $*" >> "$LOG"\n',
     "psql": 'echo "psql" >> "$LOG"\n',
     "nc": "exit 0\n",
@@ -24,7 +25,7 @@ STUBS = {
 def run(tmp: Path, lab_migration: bool = False, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
     repo = tmp / "repo"
     (repo / "deploy/fly").mkdir(parents=True)
-    for name in ("stg_deploy.sh", "stg_env.sh", "fly.toml"):
+    for name in ("stg_deploy.sh", "stg_env.sh", "stg_db.sh", "fly.toml"):
         shutil.copy(ROOT / "deploy/fly" / name, repo / "deploy/fly" / name)
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git[:3], "init", "-q"], check=True)
@@ -98,3 +99,16 @@ def test_a_commit_with_a_migration_develop_lacks_never_reaches_the_shared_databa
 def test_a_rollback_to_a_lab_image_is_not_refused(tmp_path: Path) -> None:
     proc, _ = run(tmp_path, lab_migration=True, STG_ROLLBACK="1", HEALTH="up")
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_a_deploy_allowed_new_migrations_snapshots_the_database_before_it_builds(tmp_path: Path) -> None:
+    # STG_ALLOW_NEW_MIGRATIONS=1 lets a pull request head migrate the shared database; the copy comes first.
+    proc, calls = run(tmp_path, lab_migration=True, STG_ALLOW_NEW_MIGRATIONS="1", HEALTH="down")
+    assert "snapshot " in proc.stdout, proc.stdout + proc.stderr
+    assert calls.index("pg_dump") < calls.index("--build-only"), calls
+    assert list((tmp_path / "conf" / "staging-snapshots").glob("*.dump")), calls
+
+
+def test_a_plain_deploy_takes_no_snapshot(tmp_path: Path) -> None:
+    _, calls = run(tmp_path, HEALTH="down")
+    assert "pg_dump" not in calls

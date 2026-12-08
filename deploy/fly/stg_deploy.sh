@@ -24,6 +24,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 # App names come from staging.env (stg_env.sh), which also refuses an app outside STG_APP_PREFIX.
 . "$root/deploy/fly/stg_env.sh"
+. "$root/deploy/fly/stg_db.sh"
 app=$STG_APP
 ref=${REF:-HEAD}
 rollback=${STG_ROLLBACK:-0}
@@ -67,6 +68,14 @@ if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" != 1 ]; then
   fi
 fi
 
+# A head with new migrations is about to change the shared database: keep a copy first (make stg-db-restore).
+if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" = 1 ]; then
+  open_db_proxy
+  snapshot_take
+  [ -z "$proxy" ] || kill "$proxy" 2>/dev/null || true
+  proxy=""
+fi
+
 mkdir -p "$work/src"
 git -C "$root" archive "$sha" | tar -x -C "$work/src"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.
@@ -108,12 +117,7 @@ if [ "$rollback" != 1 ]; then
   until docker exec "$ddl_db" pg_isready -U postgres -q 2>/dev/null; do sleep 1; done
   make -s -C "$root" db-ddl SERVER="postgresql://postgres:ddl@127.0.0.1:$ddl_port/postgres" REF="$sha" OUT="$work/ddl" \
     >"$work/ddl.log" 2>&1 || { tail -20 "$work/ddl.log"; exit 1; }
-  proxy_port=${STG_PROXY_PORT:-15433}
-  fly proxy "$proxy_port:5432" -a "$STG_DB_APP" >/dev/null 2>&1 &
-  proxy=$!
-  for _ in $(seq 30); do nc -z 127.0.0.1 "$proxy_port" 2>/dev/null && break; sleep 1; done
-  # The attach's URL with the proxy's address; read from the file, never echoed.
-  superuser=$(sed -E "s#@[^/]+/#@127.0.0.1:$proxy_port/#; s#\?.*##" "$conf/staging-db-url.txt")
+  open_db_proxy
   psql -q -v ON_ERROR_STOP=1 "$superuser" -f "$work/ddl/grants.sql" >"$work/grants.log" 2>&1 \
     || { tail -20 "$work/grants.log"; exit 1; }
   kill "$proxy" 2>/dev/null || true
@@ -186,7 +190,7 @@ step "signed-in request"
 # through the public origin and must hold its role, so a role walk can run on every deploy. Before the SKIP_WALK exit.
 platform="$origin/api/platform"
 uv run --quiet --project "$root" python "$root/deploy/fly/role_accounts.py" seed --platform "$platform" \
-  --admin-env "$conf/staging-admin.env" \
+  --admin-env "$conf/staging-admin.env" ${STG_SEED_GENERATE:+--generate} \
   || { echo "stg-deploy: role accounts are not ready (fix lines above; docs/deploy/fly-staging.md, Role accounts)"; exit 1; }
 step "role accounts seeded and signed in"
 
