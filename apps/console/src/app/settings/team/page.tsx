@@ -13,6 +13,7 @@ import { SettingCard } from '@/components/shared/setting/setting-card';
 import { Section } from '@/components/shared/surface';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { LockNote } from '@/components/shared/locked-reason';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCanSetDefaultAgent, useChatAgents, useDefaultAgent } from '@/hooks/chat-queries';
 import { useTeam } from '@/hooks/use-team';
@@ -64,7 +65,7 @@ export default function GeneralSettingsPage() {
             label="Agent"
             hint={
               !isAdmin
-                ? 'A team admin changes this.'
+                ? <LockNote area="team" action="manage" />
                 : gone
                   ? 'The default is no longer live, so new chats ask people to pick an agent until you choose another.'
                   : !value

@@ -2,11 +2,16 @@
 
 Status: current.
 
-A new release arrives, and you need to move your install to it without losing the work that is in flight. The database
-changes first and the services follow, and a run that is waiting for a person resumes on the new release with the
-workflow or agent version it started on. The script takes a backup first and rolls back by itself if its check fails. Its upgrade, rollback and same-version
-rerun have been run end to end on one machine. An upgrade across two releases that change the schema has not run yet,
-because 1.0.0 is the first release.
+If a new release is out and you need to move your install to it without losing work in progress, this page shows how.
+The database changes first and the services follow. A run that is waiting for a person resumes on the new release, with
+the workflow or agent version it started on. The script takes a backup first and rolls back by itself if its check
+fails. Its upgrade, rollback and same-version rerun have been run end to end on one machine. A separate proof upgrades a database
+built from a schema older than 1.0.0 with the generated database scripts and compares the result with the current schema.
+
+## Upgrade path
+
+- Upgrade from 1.0.0 or later to any later release.
+- What each release needs from you is in [Upgrading](../sdk/upgrading.md).
 
 ## Upgrade with the script
 
@@ -27,8 +32,8 @@ The script works in this order.
 5. **Install script → Services**: Checks the result
    - If the check fails, the script restores the backup on the old version and exits with an error.
 
-If the install is already on that version, it checks and changes nothing. `--version V` upgrades to a version other than the checkout's. Afterwards, run `./install.sh status` and confirm that it
-shows the new version.
+If the install is already on that version, the script checks it and changes nothing. Use `--version V` to upgrade to a
+version other than the checkout's. Afterwards, run `./install.sh status` and confirm that it shows the new version.
 
 In `dba` mode the script writes the upgrade scripts to `./dba/upgrade-<from>-to-<to>/` and waits for your DBA to apply
 them. It also needs `--admin-url-file <file>` to take the backup.
@@ -73,23 +78,22 @@ leave the existing keys as they are.
 ## What to expect during an upgrade
 
 - Every service checks the database's schema version when it starts and refuses a version it does not match, naming the
-  upgrade that is missing. This keeps you from running two releases side by side by mistake.
+  upgrade that is missing. This stops you from running two releases side by side by mistake.
 - Each step of `upgrade.sql` checks the version it starts from. If the database is somewhere else, it stops before it
   changes anything, so running the same SQL script twice is refused.
 - Some steps move rows that the running release still writes, so stop the services before the database step and start
   only the new release after it. The step that rewrites stored skill step tools is the exception. It works through skill
   and agent versions one batch at a time, so you can leave the services running while it runs. If the earlier release
-  saves a version after that step's last pass, the version is refused when someone publishes or attaches it, until its
-  builder marks the step's tool.
+  saves a version after that step's last pass, Ops AI refuses to publish or attach that
+  version until the person who built it marks the step's tool.
 
 ## Roll back
 
 Migrations do not roll back on their own. You can restore the backup taken before the upgrade, or your DBA can run the
-release's `downgrade.sql` where every step has one. Then start the previous images. The script does this for you when
-its check fails. Restoring the backup drops anything people did after the upgrade began.
+release's `downgrade.sql` where every step has one. Then start the previous images. If the script's own check fails after an
+upgrade, the script does all of this for you. Restoring the backup drops anything that people did after the upgrade began.
 
 ## Limits
 
 - On a table with more than about a million rows, an index that the upgrade adds holds writes while it builds. The
   upgrade names such indexes, so you can build them first with `CREATE INDEX CONCURRENTLY` and the upgrade then uses them.
-- Upgrades from the dated releases before 1.0.0 run through the schema job only, not through the DBA scripts.

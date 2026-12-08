@@ -41,7 +41,7 @@ elif args[:2] == ["pr", "list"]:
     head = args[args.index("--head") + 1]
     prs = json.load(open(os.environ["FAKE_PRS"])) if os.path.exists(os.environ["FAKE_PRS"]) else {}
     print(json.dumps([prs[head]] if head in prs else []))
-elif args[:2] in (["pr", "create"], ["pr", "edit"], ["workflow", "run"]):
+elif args[:2] in (["pr", "create"], ["workflow", "run"]) or args[:3] == ["api", "-X", "PATCH"]:
     with open(os.environ["FAKE_LOG"], "a") as log:
         log.write("gh " + json.dumps(args) + chr(10))
     if args[1] == "create":
@@ -111,6 +111,9 @@ def release_cmd(
     env = {**os.environ, **IDENT, "PATH": f"{bin_dir}:{os.environ['PATH']}", "V": "1.1.0"}
     env |= {"FAKE_GH": json.dumps(gh_state if gh_state is not None else GREEN), "FAKE_LOG": str(tmp / "calls.log")}
     env["FAKE_PRS"] = str(tmp / "prs.json")
+    empty_walk = tmp / "walk-empty.json"
+    empty_walk.write_text('{"journeys": []}')
+    env["WALK_LIST"] = str(empty_walk)
     env.update(env_changes)
     return subprocess.run(
         [sys.executable, str(SCRIPT), command], cwd=work, capture_output=True, text=True, env=env, check=False
@@ -200,6 +203,72 @@ def test_a_candidate_is_refused_on_a_commit_whose_version_file_says_another_vers
     assert "workflow" not in calls(tmp_path) and "pr" not in calls(tmp_path)
 
 
+def test_a_candidate_is_refused_while_a_walk_step_has_no_staging_safe_use_case_and_nothing_is_tagged(
+    tmp_path: Path,
+) -> None:
+    work = release_repo(tmp_path)
+    registry = (
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-001 | a | Covered | api | current | safe: api |\n"
+        "| uc-002 | a | Local only | api | current |\n"
+    )
+    (work / "docs/usecases").mkdir(parents=True)
+    (work / "docs/usecases/README.md").write_text(registry)
+    (work / "apps/console/src/app/govern/access").mkdir(parents=True)
+    (work / "apps/console/src/app/govern/access/page.tsx").write_text("x")
+    git(work, "add", ".")
+    git(work, "commit", "-q", "-m", "docs: registry")
+    git(work, "push", "-q", "origin", "HEAD:develop")
+    merge_version_pull_request(work, tmp_path)
+    walk = tmp_path / "walk.json"
+
+    def journeys(touched_steps: list[dict[str, Any]]) -> str:
+        quiet = [{"id": "q1", "step": "untouched", "short": "Untouched", "route": "/tools", "usecases": []}]
+        return json.dumps({"journeys": [{"name": "quiet", "steps": quiet}, {"name": "hit", "steps": touched_steps}]})
+
+    steps = [
+        {"id": "s1", "step": "covered", "route": "/govern/access", "usecases": ["uc-001"]},
+        {"id": "s2", "step": "local only", "short": "Local only", "route": "/x", "usecases": ["uc-002"]},
+        {"id": "s3", "step": "no use case", "route": "/y", "usecases": []},
+    ]
+    walk.write_text(journeys(steps))
+    run = release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST=str(walk))
+    assert run.returncode == 1, run.stderr
+    assert "s2 Local only" in run.stderr and "s3 no use case" in run.stderr, run.stderr
+    assert "s1" not in run.stderr and "q1" not in run.stderr, run.stderr  # covered, and its journey is untouched
+    assert "-rc" not in git(work, "ls-remote", "--tags", "origin") and "rc/" not in branches(work)
+    assert '"workflow", "run"' not in calls(tmp_path) and '"--base", "main"' not in calls(tmp_path)
+    steps[1]["usecases"] = ["uc-001"]
+    steps[2]["usecases"] = ["uc-001"]
+    walk.write_text(journeys(steps))  # the untouched journey's empty step never refuses
+    assert release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST=str(walk)).returncode == 0
+    gone = release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST="")
+    assert gone.returncode == 1 and "OPS_WALK_LIST" in gone.stderr, gone.stderr
+
+
+def test_the_walk_list_is_found_in_the_planning_checkout_without_an_env_var_and_a_preview_never_needs_it(
+    tmp_path: Path,
+) -> None:
+    work = release_repo(tmp_path)
+    merge_version_pull_request(work, tmp_path)
+    preview = release_cmd(work, tmp_path, command="rc", DRY="1", WALK_LIST="")
+    assert preview.returncode == 0, preview.stderr  # no list anywhere: a preview says so and goes on
+    assert "walk list not found" in preview.stdout, preview.stdout
+    assert release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST="").returncode == 1  # a real run still needs it
+    planning = tmp_path / "planning"
+    (planning / "docs/plans/ops-ai/journeys").mkdir(parents=True)
+    listed = planning / "docs/plans/ops-ai/journeys/journeys.json"
+    gap = {"id": "g1", "step": "gap", "short": "Gap", "route": "/", "usecases": []}
+    listed.write_text(json.dumps({"journeys": [{"name": "all", "steps": [gap]}]}))
+    git(work, "config", "ops.planning", str(planning))
+    default = release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST="")
+    assert default.returncode == 0, default.stderr  # found by default; its journey is untouched
+    listed.write_text(json.dumps({"journeys": [{"name": "all", "steps": [{**gap, "route": "/apps"}]}]}))
+    other = tmp_path / "other.json"
+    other.write_text('{"journeys": []}')
+    assert release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST=str(other)).returncode == 0  # env overrides
+
+
 def test_the_rc_branch_points_at_the_tagged_commit_not_develops_tip(tmp_path: Path) -> None:
     work = release_repo(tmp_path)
     candidate = merge_version_pull_request(work, tmp_path)
@@ -267,7 +336,9 @@ def test_a_rerun_updates_the_one_rc_pull_request_instead_of_opening_a_second(tmp
         done = release_cmd(work, tmp_path, command="rc", DRY="0")
         assert done.returncode == 0, done.stderr
     log = calls(tmp_path)
-    assert log.count('"pr", "create", "--base", "main"') == 1 and log.count('"pr", "edit"') == 1, log
+    assert log.count('"pr", "create", "--base", "main"') == 1, log
+    assert log.count('"api", "-X", "PATCH", "repos/{owner}/{repo}/pulls/2"') == 1, log
+    assert '"pr", "edit"' not in log  # gh pr edit reads projectCards over GraphQL, which GitHub retired
     assert "v1.1.0-rc.2" not in git(work, "ls-remote", "--tags", "origin")  # same commit, same candidate
 
 

@@ -28,14 +28,16 @@ export interface ServerListPage<T> {
 export function useServerList<T>(
   queryKey: QueryKey,
   fetchPage: (ask: ServerListAsk) => Promise<ServerListPage<T>>,
-  { search = '', enabled = true, pageSize = 25 }: { search?: string; enabled?: boolean; pageSize?: number } = {},
+  { search = '', enabled = true, pageSize = 25, firstPage = 1 }: { search?: string; enabled?: boolean; pageSize?: number; firstPage?: number } = {},
 ) {
   const debounced = useDebounced(search.trim(), 200);
+  // `firstPage` opens a list part-way down, such as on a cited piece; the pages before it load with `fetchPreviousPage`.
   const query = useTeamInfiniteQuery({
-    queryKey: [...queryKey, 'server-list', debounced, pageSize],
+    queryKey: [...queryKey, 'server-list', debounced, pageSize, firstPage],
     queryFn: ({ pageParam }) => fetchPage({ page: pageParam, pageSize, search: debounced || undefined }),
-    initialPageParam: 1,
+    initialPageParam: firstPage,
     getNextPageParam: (last: ServerListPage<T>) => (last.pagination.hasNext ? last.pagination.page + 1 : undefined),
+    getPreviousPageParam: (first: ServerListPage<T>) => (first.pagination.page > 1 ? first.pagination.page - 1 : undefined),
     placeholderData: keepPreviousData,
     enabled,
   });

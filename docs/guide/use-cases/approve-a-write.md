@@ -26,7 +26,7 @@ agent that has a tool able to change data. If you don't have one yet, [Connect a
 builds one.
 
 <!-- site: steps -->
-1. **Turn on approvals.** Your team admin opens **Settings › Approvals** and turns on **Ask before an agent changes
+1. **Turn on approvals.** Your team admin opens **Settings › Govern › Policies › Approvals** and turns on **Ask before an agent changes
    anything in an app**.
 2. **Choose who approves.** With **Ask the person**, the person in the chat confirms, and nobody else can. With **Ask a
    reviewer**, someone else who holds the role you choose approves it.

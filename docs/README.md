@@ -16,6 +16,7 @@ These documents design an operational AI platform for banks and describe the con
 | Reference | `reference/README.md` | The HTTP API, the SDKs, the CLI and MCP, and the changelog |
 | Contributing | `contributing/README.md` | How Ops AI is built: architecture, standards, services, packages, the use-case catalogue, designs, agent skills, releases |
 | Background | `contributing/figure-guide.md` | Which figure fits which content, the tokens, caption and size rules, and how a figure reads at 390 wide |
+| Contributing | `contributing/building-a-change.md` | The rules for building a change: confirm the criteria first, limits per pull request, dos and nevers |
 | `background/problem-statement.md` | Why bank AI workflows stall and what the platform needs |
 | Architecture | `architecture/README.md` | The system as built: services, runtime, human in the loop, identity, data, operations, and the decision records in `architecture/decisions/` |
 | Design, by area | The design table below | Proposed and approved designs with their wireframes and mocks: workflows and agents, tools, human tasks, cases, chat, data, and the prior-art research behind them |
@@ -59,6 +60,7 @@ Each page opens with the problem it solves and says what is built. Images sit be
 | `design/agents-v2/sandbox-backend-kubernetes.md` | Agents version 2: running sandboxes as pods with gVisor or small virtual machines in an enterprise's cluster |
 | `design/agents-v2/workflow-teams-and-human-tasks.md` | Agents version 2: teams drawn on the workflow canvas as connected agents and roles, shared notes, human tasks and undo steps |
 | `design/agents-v2/workflow-durability.md` | Agents version 2: rebuilding a run from its journal, run budgets, an agent step that pauses, and the SQL Server statements left to port |
+| `design/agents-v2/chat-retry.md` | Agents version 2: retrying a chat reply from the call that failed under the same turn identity, so answered calls replay and sent writes return their record |
 | `design/agents-v2/evals.md` | Agents version 2: eval checks for the new agent behaviour, the publish gate and team tests |
 | `design/agents-v2/api.md` | Agents version 2: every route the three releases add, change or remove |
 | `design/agents-v2/sdk.md` | Agents version 2: the Python and TypeScript SDK methods and typed errors |
@@ -164,6 +166,14 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/standards/security.md` | Standards: security (`SC1` to `SC6`): two gateways, audit in the same transaction, write-only secrets, dependencies, nothing committed that identifies a customer |
 | `architecture/standards/testing.md` | Standards: tests (`TS1` to `TS8`): failure modes first, a budget per change, seen failing once, public seams, use cases per layer |
 | `architecture/standards/delivery.md` | Standards: delivery, deploy and upgrade (`DL1` to `DL9`): branch and pull request, one gate, a separate reviewer, staging on every merge, proven upgrades |
+| `architecture/services/agents-service.md` | Service page: agents and workflows, chat, runs, Reviews: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/tools-service.md` | Service page: the data gateway: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/platform-service.md` | Service page: identity and the audit log: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/models-service.md` | Service page: the AI gateway: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/kb-service.md` | Service page: knowledge bases and retrieval: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/files-service.md` | Service page: file bytes: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/documents-service.md` | Service page: readings and extractions: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/runner-service.md` | Service page: the code-tool sandbox: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
 | `architecture/migration/api-changes.md` | Every API change the migration makes, per service, with what a caller must change; read by the console and SDK steps |
 | `architecture/definitions-and-versions.md` | Draft to publish, pointers, the pin per thread, what happens without it, migrate |
 | `architecture/durability-failure-and-audit.md` | Leases, sweeper, fencing, re-execution, idempotency, side-effect classes, journal, checkpoint growth and pruning |
@@ -239,6 +249,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/data-and-database.md` | The entities, each service's tables, tenant and team isolation, files and knowledge, retention and the audit trail |
 | `guide/security-and-governance.md` | Sign-in and SSO, roles, approvals, the tool gateway and allow-list, secrets, masking, hardening |
 | `guide/models.md` | The AI gateway: aliases, keys, budgets, data sensitivity and the test model |
+| `guide/reading-settings.md` | Reading settings for documents: the fast and accurate tiers, page images, OCR, page limits, cost per page and the fallback reasons |
 | `guide/deployment-options.md` | Compose, Kubernetes, single- and multi-tenant, the network and sizing |
 | `guide/install.md` | What to arrange before an install, then the install script's steps, included from `deploy/install.md` |
 | `guide/install-cli.md` | The `opsai` command on its own: install from a clone, behind a company package mirror, or offline from a wheelhouse |
@@ -728,9 +739,12 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-workflow-step-waits-for-its.md` | uc-964: A workflow step waits for its plan to be approved |
 | `usecases/agents/edit-an-agents-brief-and-skills.md` | uc-965: A builder rewrites an agent's brief and the saved agent keeps its skill, tool and model |
 | `usecases/workflows/an-agent-step-holds-a-write-for-approval.md` | uc-966: An agent step holds a write for approval |
+| `usecases/agents-service/a-failed-run-continues-on-the-fixed-version.md` | uc-968: A failed run continues on the fixed workflow version |
 | `usecases/platform-service/one-caller-cannot-spend-everyone-s.md` | uc-967: One caller cannot spend everyone's limits |
 | `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
 | `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
+| `usecases/models-service/a-rate-limited-model-call-is.md` | uc-992: A rate-limited model call is retried and answered once |
+| `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |

@@ -1058,6 +1058,7 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
                 text=str(p["text"]),
                 kb_id=str(p.get("knowledgeBase") or ""),
                 page=page if isinstance(page := p.get("page"), int) else None,
+                piece_number=piece if isinstance(piece := p.get("pieceNumber"), int) else None,
             )
         )
         numbered.append({"n": len(state.passages), **p})

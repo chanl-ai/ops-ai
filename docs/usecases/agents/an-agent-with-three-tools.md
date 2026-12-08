@@ -355,7 +355,7 @@ script checks that the clip is under 15 s and 2 MB.
 | # | Step | Expected |
 |---|---|---|
 | 1 | Sam (Security admin) allows the bank's host and range | 201 |
-| 2 | James adds `BANK_API_KEY` and `STATEMENTS_API_KEY` in Settings > Secrets, as Operations' secrets: a secret belongs to the team that uses it | 201 each; no response or page shows the value |
+| 2 | James adds `BANK_API_KEY` and `STATEMENTS_API_KEY` in Data > Secrets, as Operations' secrets: a secret belongs to the team that uses it | 201 each; no response or page shows the value |
 | 3 | James imports `https://api.bank.test/openapi.json`, ticks `place_hold`, unticks `get_statement`, saves the draft | 201; reads are Read, `place_hold` is Write |
 | 4 | James requests a security review; Nadia approves it on the module's Approval tab | the module is published |
 | 5 | James imports `get_statement` into the module and publishes a version | the version is listed on the Versions tab; `get_statement` has no `api_key` input |

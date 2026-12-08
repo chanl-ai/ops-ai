@@ -21,6 +21,8 @@ class Citation(ReplyShape):
     title: str
     section: str
     page: int | None = None
+    # The piece's number as the document's pieces tab shows it; absent for an attached file and older messages.
+    piece_number: int | None = None
     version: str
     snippet: str
     # Set when the passage is from a file attached in the conversation: the citation opens it in Files.
@@ -484,6 +486,9 @@ class ChatMessage(ReplyShape):
     turn: TurnBlocks | None = None
     # The run that wrote this reply, for its trace; absent on a message no run wrote.
     run_id: str | None = None
+    # Retry may run this reply again from the call that failed: it is the latest reply, it failed on a retryable
+    # error, and its run stored a question. Decided by the service, so the console never repeats the rule.
+    can_retry: bool = False
 
 
 class ChatThreadBase(ReplyShape):

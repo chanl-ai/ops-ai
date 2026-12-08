@@ -581,6 +581,7 @@ class Citation(TypedDict, closed=True):
     inForceOn: str | None
     n: int
     page: int | None
+    pieceNumber: int | None
     precedenceNote: str | None
     section: str
     snippet: str
@@ -595,6 +596,7 @@ class CitationView(TypedDict, closed=True):
     kbId: NotRequired[str | None]
     kbName: NotRequired[str | None]
     page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
     quote: NotRequired[str | None]
     section: str
     source: str
@@ -2007,6 +2009,10 @@ class RecordWidget(TypedDict, closed=True):
     toolLabel: str
 
 
+class RedriveRequest(TypedDict, closed=True):
+    version: NotRequired[Literal["pinned", "live"]]
+
+
 class Ref(TypedDict, closed=True):
     id: str
     kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]
@@ -2087,6 +2093,10 @@ class Retired(TypedDict, closed=True):
 
 class Retried(TypedDict, closed=True):
     retried: int
+
+
+class RetryIn(TypedDict, closed=True):
+    runId: NotRequired[str | None]
 
 
 class RetryView(TypedDict, closed=True):
@@ -6580,6 +6590,7 @@ class ChatMessage(TypedDict, closed=True):
     at: str
     attachments: list[ChatAttachment] | None
     budget: BudgetPause | None
+    canRetry: bool
     citations: list[Citation] | None
     content: str
     error: str | None

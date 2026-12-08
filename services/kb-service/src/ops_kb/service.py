@@ -18,6 +18,7 @@ import time
 from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
 from typing import Any, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -1683,7 +1684,9 @@ class KnowledgeService:
             # A version its scan refused was never read, so once Files clears it, it is read like a new one.
             unread = existing is not None and (existing.status == "reading" or existing.error_class == "scan")
             same = existing is not None and existing.digest == found.digest and not unread
-            stale = existing is not None and self.built_under_other_settings(s, existing)
+            stale = existing is not None and (
+                self.built_under_other_settings(s, existing) or self.titled_by_placeholder(s, existing, name)
+            )
             if same and existing is not None and not (stale or full or (retry and existing.status == "failed")):
                 counts["unchanged"] += 1
                 settled.add(name)
@@ -1982,7 +1985,7 @@ class KnowledgeService:
         row, and the file's bytes are not read again."""
         error: tuple[str, str] | None = None
         warning: str | None = None
-        title, pages = title_given or doc.title or name, doc.source.page_count
+        title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         settings = self.settings_of(s)
         chunks, result = await self._chunks(who, s, doc, item_id=existing.id, version=existing.version, title=title)
         if chunks:
@@ -2006,6 +2009,18 @@ class KnowledgeService:
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
         await self._settle_drafts(who, s, existing.id, chunks, result)
         return await self._duplicates(who, s, settled_row(existing, values))
+
+    @staticmethod
+    def titled_by_placeholder(s: SourceRow, item: ItemRow, name: str) -> bool:
+        """Whether an indexed file was titled by a placeholder ("(anonymous)") rather than its file name, so the next
+        sync splits it again from its stored reading and its citations name the file. A file whose own name reads like
+        a placeholder ("Untitled", "Microsoft Word - x.pdf") is already titled by that name and is left as it is."""
+        return (
+            s.type == "file"
+            and item.status == "indexed"
+            and placeholder_title(item.title)
+            and item.title != PurePosixPath(name).name
+        )
 
     def built_under_other_settings(self, s: SourceRow, item: ItemRow) -> bool:
         """Whether an indexed item's pieces were split, or its file read, under settings the source no longer has.
@@ -2245,7 +2260,7 @@ class KnowledgeService:
         error: tuple[str, str] | None = None
         warning: str | None = None
         settings = self.settings_of(s)
-        title, pages = title_given or doc.title or name, doc.source.page_count
+        title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         chunks, result = await self._chunks(who, s, doc, item_id=item_id, version=version, title=title)
         if chunks:
             warning = _unread(doc)
@@ -2543,6 +2558,7 @@ class KnowledgeService:
                     "title": p.title,
                     "section": p.section,
                     **cast(CitationParts, {"page": p.page} if p.page else {}),
+                    **piece_parts(p.position),
                     "version": f"v{p.version}",
                     "snippet": p.snippet,
                 }
@@ -3587,6 +3603,42 @@ def written_bytes(i: ItemInput, title: str) -> tuple[bytes, str]:
     return f"{body}\n".encode(), mime
 
 
+def item_title(s: SourceRow, name: str, doc: ParsedDocument, given: str | None) -> str:
+    """What an item is cited by: the title its system or the builder gave, else the document's own title, else an
+    uploaded file's name (with its extension, as the item is titled while it is read or when it fails). A file's
+    placeholder metadata title ("(anonymous)", "Microsoft Word - x.docx") and a workbook's first sheet name are not
+    its title, so those files are cited by their name; the title is never empty."""
+    if given:
+        return given
+    if s.type == "file":
+        return own_title(doc) or PurePosixPath(name).name or name
+    return doc.title or name
+
+
+# A title a tool writes when the author gave none: "(anonymous)", "Untitled", "Microsoft Word - fees.docx".
+PLACEHOLDER_TITLE = re.compile(
+    r"^\(?\s*(anonymous|untitled|no title)\s*\)?$|^microsoft (word|excel|powerpoint) - ", re.IGNORECASE
+)
+SHEET_MIMES = frozenset({
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "text/csv",
+})  # fmt: skip
+
+
+def placeholder_title(title: str | None) -> bool:
+    """Whether a title names nothing a person knows the document by: empty or a tool's placeholder."""
+    t = (title or "").strip()
+    return not t or bool(PLACEHOLDER_TITLE.search(t))
+
+
+def own_title(doc: ParsedDocument) -> str | None:
+    """The title the document gives itself, if any: its metadata title or first heading, and for a workbook only its
+    metadata title, since its first heading is its first sheet's name. The file name the reader falls back to is not."""
+    title = doc.source.title if doc.source.mime_type in SHEET_MIMES else doc.title
+    if placeholder_title(title) or (title or "").strip() == doc.source.filename:
+        return None
+    return (title or "").strip()
+
+
 def kind_of(s: SourceRow) -> str:
     """The kind a source's defaults are chosen by: a plugin source whose items are one website's pages is `web`."""
     if s.type == "tool" and dict(s.config or {}).get("site"):
@@ -4249,6 +4301,13 @@ class ChangeListView(TypedDict):
 
 class CitationParts(TypedDict, total=False):
     page: int
+    pieceNumber: int
+
+
+def piece_parts(position: int | None) -> CitationParts:
+    """A piece's number as the pieces tab shows it and a citation names it: its split position counted from 1. The one
+    place the number is derived; a passage with no position has none."""
+    return {"pieceNumber": position + 1} if position is not None else {}
 
 
 class CitationView(CitationParts):
@@ -4356,6 +4415,7 @@ def _chunk_detail(c: ChunkRow, searched: Mapping[str, list[SearchedAs]]) -> Chun
         "tokens": c.tokens,
         "location": _location(c.section, c.page),
         **cast(CitationParts, {"page": c.page} if c.page else {}),
+        **piece_parts(c.position),
         "kind": "content",
         "text": c.text,
         # What search matches for this piece: its own text, its children and its questions.
@@ -4518,6 +4578,7 @@ def passage_out(p: Passage) -> PassageOut:
             **({"page": p.page} if p.page else {}),
             "location": _location(p.section, p.page),
             **({"chunkIndex": p.position} if p.position is not None else {}),
+            **piece_parts(p.position),
             "snippet": p.snippet,
             "text": p.text,
             "score": p.score,

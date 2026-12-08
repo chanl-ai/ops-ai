@@ -1,20 +1,20 @@
 # Security
 
-Status: current. Each page is checked against the code of this release.
+Status: current.
 
-Answers for a security or risk reviewer judging Ops AI for a regulated team. Each page states the behaviour, the
-default, how an admin changes it, and the limits, and holds for a self-hosted install and a hosted one alike unless it
-says otherwise.
+These pages are for a security or risk reviewer who is judging Ops AI for a regulated team. Each page states the
+behaviour, the default, how an admin changes it and the limits. Unless a page says otherwise, it applies to a self-hosted
+install and a hosted one alike.
 
 ## In short
 
-- Every team's data is closed to every other team; an organisation's data is closed to every other organisation.
-- People sign in through your identity provider over OIDC or SAML; a first sign-in never makes anyone an admin.
-- Software drafts changes; a team decides which writes wait for a person, and every write over MCP does.
-- People see personal data masked by default; the model sees real values, and only models cleared for the data serve.
+- Every team's data is closed to every other team, and every organisation's data is closed to every other organisation.
+- People sign in through your identity provider over OIDC or SAML. A first sign-in never makes anyone an admin.
+- Agents and workflows draft changes to your systems. Each team decides which of those changes wait for a person. Every change sent over MCP waits, except a call that only creates a draft.
+- People see personal data masked by default. The model sees the real values, and only a model cleared for the data may serve a call.
 - Every model call goes through one AI gateway in the install, with a key, a budget and no prompt text in its log.
-- Tools reach only HTTPS hosts a Security admin allows; agents hold no credentials.
-- A crash never sends a write twice: a replacement process continues from the last recorded step.
+- Tools reach only the HTTPS hosts a Security admin allows, and agents hold no credentials.
+- A crash does not send a write twice. A replacement process continues from the last recorded step.
 - Nothing in the platform calls home.
 
 ## Topics

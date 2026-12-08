@@ -406,13 +406,20 @@ def engine_worker(name: str, env: dict[str, str] | None = None) -> Generator[sub
         _stop(proc, grace=15)
 
 
-def until(what: Callable[[], Any], timeout: float = 60) -> Any:
-    """What `what` returns once it is truthy; None after `timeout` seconds."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+def until(
+    what: Callable[[], Any],
+    timeout: float = 60,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], None] = time.sleep,
+) -> Any:
+    """What `what` returns once it is truthy; None after `timeout` seconds. `clock` and `pause` are injectable so a
+    wait that must give up can be tested without waiting."""
+    deadline = clock() + timeout
+    while clock() < deadline:
         if found := what():
             return found
-        time.sleep(0.3)
+        pause(0.3)
     return None
 
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { RecordActions } from '@/components/shared/record-actions';
+import { PhoneIconTip, PhoneLabel } from '@/components/shared/phone-icon-tip';
 import { SaveState } from '@/components/shared/save-state';
 import { ReviewNotice } from '@/components/shared/review-notice';
 import * as React from 'react';
@@ -128,9 +129,14 @@ function SkillView({ skill: s }: { skill: SkillDetail }) {
             <span className="text-xs text-muted-foreground">
               {s.publishedVersion ? `v${s.publishedVersion} published` : 'Not published'}
               {s.draftVersion && s.draftVersion !== s.publishedVersion ? ` · draft v${s.draftVersion}` : ''} · {s.ownerTeamName ?? s.ownerTeam} ·{' '}
-              <Button variant="link" size="sm" onClick={() => setPanel('used_by')} data-testid="skill-used-by-link">
-                Used by {plural(s.usedBy, 'agent')}
-              </Button>
+              {/* Nothing to open when no agent uses it, so it reads as text. */}
+              {s.usedBy > 0 ? (
+                <Button variant="link" size="sm" onClick={() => setPanel('used_by')} data-testid="skill-used-by-link">
+                  Used by {plural(s.usedBy, 'agent')}
+                </Button>
+              ) : (
+                <span data-testid="skill-used-by-none">Used by {plural(s.usedBy, 'agent')}</span>
+              )}
             </span>
           </>
         }
@@ -152,13 +158,17 @@ function SkillView({ skill: s }: { skill: SkillDetail }) {
             test={
               <>
                 {canBuild && ((newest.content.steps ?? []).length > 0 || !!newest.content.source) && (
-                  <Button variant="outline" onClick={() => setTrying(true)} title="Run one path with sample values; writes wait for your confirm" data-testid="skill-open-try">
-                    <Play className="size-4" /> Try
-                  </Button>
+                  <PhoneIconTip label="Try" hint="Run one path with sample values; writes wait for your confirm">
+                    <Button variant="outline" onClick={() => setTrying(true)} data-testid="skill-open-try">
+                      <Play className="size-4" /> <PhoneLabel>Try</PhoneLabel>
+                    </Button>
+                  </PhoneIconTip>
                 )}
-                <Button variant="outline" onClick={() => setTab('tests')} title={`${plural(s.tests.length, 'test')}`} data-testid="skill-open-tests">
-                  <FlaskConical className="size-4" /> Test
-                </Button>
+                <PhoneIconTip label="Test" hint={plural(s.tests.length, 'test')}>
+                  <Button variant="outline" onClick={() => setTab('tests')} data-testid="skill-open-tests">
+                    <FlaskConical className="size-4" /> <PhoneLabel>Test</PhoneLabel>
+                  </Button>
+                </PhoneIconTip>
               </>
             }
             primary={

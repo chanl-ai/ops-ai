@@ -1596,7 +1596,7 @@ export const agentsOperations = {
     "stream": false
   },
   "runs_redrive_engine": {
-    "body": null,
+    "body": "json",
     "headers": [],
     "method": "POST",
     "path": "/v1/runs/{run_id}/redrive",
@@ -2108,6 +2108,18 @@ export const agentsOperations = {
       "ids"
     ],
     "stream": false
+  },
+  "threads_messages_retry": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/threads/{thread_id}/messages/{message_id}/retry",
+    "pathParams": [
+      "thread_id",
+      "message_id"
+    ],
+    "query": [],
+    "stream": true
   },
   "threads_messages_update": {
     "body": "json",

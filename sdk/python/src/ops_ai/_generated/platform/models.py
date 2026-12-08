@@ -254,6 +254,7 @@ class FlagOut(TypedDict, closed=True):
         "area_tabs",
         "agents_v2",
         "risk_area",
+        "sample_settings",
     ]
     on: bool
 
