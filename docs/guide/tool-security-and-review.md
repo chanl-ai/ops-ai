@@ -117,30 +117,3 @@ An approval record is tied to the tool, the step and the exact input the approve
 | New outside addresses | The Security team | Decide secrets and egress in the Security team; New app addresses says who |
 | Approval rules | The team's admin | Manage approvals in the team, inside the Security team's minimum |
 | The minimum | The Security team's admin | Change settings in the Security team |
-
-## For engineers
-
-Names, codes and cites behind the sections above, on develop at 294502f96. Each line is checked against that commit.
-
-| Label or claim | Name or code | Where |
-|---|---|---|
-| Ask before an agent changes anything in an app | `appChanges` | `packages/ops_access/src/ops_access/policies.py` |
-| By app | `appChangesByApp`, an entry `tool:<name>` for one tool | `policies.py`; `services/tools-service/src/ops_tools/modules/policy.py` `answer` |
-| Two-person rule, shown inverted | `requesterMayDecide`, default on | `policies.py:73` |
-| The Security team's minimum | `approvalsFloor`; a team value below it is refused 409 `approval_floor`, set by `PUT /v1/policies/approvalsFloor`, not listed by the console | `policies.py:512`, `:525`; `apps/console/src/lib/approval-rules.ts:24-28` |
-| Older forms | `toolWritesNeedApproval`, `appWritesNeedApproval`, `appsChangeWithoutAsking` | `policies.py`; `approval-rules.ts:28` |
-| Step-up, Review before publishing, Review deadline | `stepUp`, `publishReview`, `reviewSlaHours` | `policies.py` |
-| New app addresses, Only Security adds secrets, Check before sending, Assistant connection length | `egressNewHosts`, `securityTeamAddsSecrets`, `checkBeforeSend`, `mcpConnectionHours` | `policies.py` |
-| The asker rule for a Security review | 403 `own_request`: "You asked for this, so someone else has to decide it." The Admin test runs before `requester_may_decide` and the minimum, and `not_by` still binds an Admin | `packages/ops_access/src/ops_access/check.py:199-209` |
-| The minimum's own message | "The Security team does not let whoever asked decide their own request." and "The Security team requires every change to an app to ask the person or a reviewer." | `policies.py:532`, `:538` |
-| Which team decides a Security review | The Security team for a security change, else the module's team | `services/agents-service/src/ops_agents/api/tool_module_reviews.py:114-118`; `publish_reviews.py:245-263` |
-| The same rule on one call's approval | `asker_refusal`, `own_request_refusal` | `services/tools-service/src/ops_tools/approvals.py:241-246`; `modules/policy.py:199-234` |
-| Two approvers means a reviewer, and the same person cannot approve twice | `tool.approvers == 2` in `effective_answer`; the second approver is barred by `not_by` | `policies.py:597`; `check.py:199-204` |
-| The write rule | `effective_answer` | `policies.py:569` |
-| Publish waits | `waits = major or mode.mode == "always"` | `services/tools-service/src/ops_tools/modules/service.py:2538` |
-| Unreadable publish setting counts as always | `ToolsMode("always", unreadable=True)` | `modules/policy.py:50-51` |
-| Header, transform and timeout edits are minor | `_shape_changes` | `modules/service.py:2364` |
-| Approval answer major unless Ask a reviewer | `major: mode != "reviewer"` | `modules/service.py:2143` |
-| Other major or minor rules in the review table | Cited in the order of the table | `modules/service.py:1753`, `:1935`, `:2104-2108`, `:2125`, `:2154`, `:2163`, `:2169`, `:2186`, `:2192`, `:2198`, `:2225`, `:2269`, `:2542` |
-| No Security team named | 403 `no_security_team` | `check.py:225` |
-| Reason needed to reject or return | `reason_required` | `publish_reviews.py:289` |
