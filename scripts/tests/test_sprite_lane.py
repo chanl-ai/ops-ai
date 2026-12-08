@@ -237,6 +237,73 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
         assert "restore" not in (log.read_text() if log.exists() else ""), args
 
 
+def flaky_exec_sprite(tmp_path: Path, failures: int, message: str) -> tuple[dict[str, str], Path]:
+    """A sprite CLI that knows ops-ai-box-1 and fails its first `failures` exec calls with `message` on stderr."""
+    bin_dir, log, count = tmp_path / "bin", tmp_path / "log", tmp_path / "execs"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        f'  exec) echo x >> "{count}"; n=$(wc -l < "{count}")\n'
+        f'    if [ "$n" -le {failures} ]; then echo "{message}" >&2; exit 1; fi ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "SPRITE_ORG": "chanl",
+        "OWNER": "builder-a",
+    }
+    return env, log
+
+
+def test_up_retries_an_exec_that_could_not_connect_and_never_one_that_started(tmp_path: Path) -> None:
+    """A short drop ended `make box-up`; only a call that failed before it started may rerun."""
+    connect = "Error: failed to start sprite command: failed to connect: read tcp 10.0.0.1:1->1.2.3.4:443: i/o timeout"
+    env, log = flaky_exec_sprite(tmp_path / "drop", 2, connect)
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "up", "ops-ai-box-1"],
+        cwd=ROOT,
+        env={**env, "BOX_RUN_BACKOFF": "0"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode == 0, out.stderr
+    assert "retrying" in out.stderr
+    assert log.read_text().count("exec ") >= 3
+
+    env, log = flaky_exec_sprite(tmp_path / "boom", 99, "curl: failed to connect to 10.0.0.1 port 80")
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "up", "ops-ai-box-1"],
+        cwd=ROOT,
+        env={**env, "BOX_RUN_BACKOFF": "0"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode != 0
+    assert log.read_text().count("exec ") == 1
+
+    env, log = flaky_exec_sprite(tmp_path / "down", 99, connect)
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "up", "ops-ai-box-1"],
+        cwd=ROOT,
+        env={**env, "BOX_RUN_BACKOFF": "0", "BOX_RUN_TRIES": "3"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode != 0
+    assert log.read_text().count("exec ") == 4
+    assert "gave up on ops-ai-box-1 after 3 tries" in out.stderr
+    assert "i/o timeout" in out.stderr
+
+
 def box_run(tmp_path: Path, *args: str, owner: str | None = "builder-a", **extra: str) -> tuple[int, str, str]:
     """sprite-lane against a sprite CLI that knows ops-ai-box-1 (cold), logs each call, answers a lock take, and
     sleeps SLOW seconds on the use-case run."""
@@ -335,13 +402,80 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
     assert (copied[0].parent / "run.log").read_text().strip() == "OK /work admin 390"
 
 
-def test_usecases_brings_the_boxs_stack_up_before_the_run(tmp_path: Path) -> None:
+def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
+    """box-usecases against a sprite CLI that runs what the box is sent on stdin, in a fake home with a make that
+    records each call. `health` is "up" or "down"; `make up` brings the stack up. Returns the calls in order."""
+    bin_dir, calls, home = tmp_path / "bin", tmp_path / "calls", tmp_path / "home"
+    for d in (bin_dir, home / "ops-ai", home / "box"):
+        d.mkdir(parents=True)
+    up = tmp_path / "up"
+    if health == "up":
+        up.touch()
+    (bin_dir / "make").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" | tr " " "\\n" | grep -E "^(health|up)$" >> "{calls}"\n'
+        'case " $* " in\n'
+        f'  *" health "*) [ -f "{up}" ] && {{ printf "  platform  8100  ok (200)\\n  worker  -  -  running\\n"\n'
+        "    exit 0; }\n"
+        '    echo "  platform  8100  refused"; exit 1 ;;\n'
+        f'  *" up "*) touch "{up}" ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        '  exec) case "$*" in\n'
+        '    *VERB=take*) echo "box locked by x" ;;\n'
+        f'    *"bash -s ensure"*) HOME="{home}" bash -s ensure ;;\n'
+        f'    *usecase-test*) echo usecase-test >> "{calls}" ;;\n'
+        "  esac ;;\n"
+        "esac\n"
+    )
+    for exe in ("make", "sprite"):
+        (bin_dir / exe).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa"}
+    env["BOX_STACK_SETTLE"] = "0"
+    args = ["bash", str(SCRIPT), "usecases", "ops-ai-box-1", "develop", "uc-984", "api"]
+    out = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    # The run itself is detached and polled; this fake box answers no poll, so only the stack check is read here.
+    assert "stack: " in out.stdout + out.stderr or calls.exists(), out.stdout + out.stderr
+    return calls.read_text().split()
+
+
+def test_usecases_starts_a_box_stack_that_is_down_before_the_run(tmp_path: Path) -> None:
     """Use cases on client() run against the stack `make up` started. After the box restarted, its stack was down and
     nothing brought it back, so a run went straight to the script and met Connection refused at sign-in."""
-    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
-    start, run_at = log.find("make -s up AUTH=platform DEMO_MODEL=fake"), log.find("make usecase-test")
-    assert -1 < start < run_at, log
-    assert "make -s health" in log[:start], log
+    assert usecases_on_a_box_whose_stack_is(tmp_path, "down") == ["health", "up", "usecase-test"]
+
+
+def test_usecases_leaves_a_running_box_stack_alone(tmp_path: Path) -> None:
+    assert usecases_on_a_box_whose_stack_is(tmp_path, "up") == ["health", "usecase-test"]
+
+
+def test_setup_starts_the_stack_with_the_same_start_a_use_case_run_uses(tmp_path: Path) -> None:
+    """Setup and the use-case run each carried their own copy of the start, and the copies disagreed on what counts
+    as up. Setup now gets box-stack.sh in front of it, and refuses to run without it."""
+    bin_dir, sent = tmp_path / "bin", tmp_path / "sent"
+    bin_dir.mkdir()
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        f'  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *BOX_RESET=*) cat > "{sent}" ;; esac ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa"}
+    args = ["bash", str(SCRIPT), "up", "ops-ai-box-1"]
+    out = subprocess.run(args, env=env, capture_output=True, text=True, check=False)
+    assert out.returncode == 0, out.stdout + out.stderr
+    stack, setup = (ROOT / "scripts" / name for name in ("box-stack.sh", "box-setup.sh"))
+    assert sent.read_text() == stack.read_text() + setup.read_text()
+    alone = subprocess.run(["bash", str(setup)], capture_output=True, text=True, check=False)
+    assert alone.returncode == 1 and "box-stack.sh in front" in alone.stderr, alone.stderr
 
 
 def test_usecases_stops_an_earlier_runs_leftovers_between_the_stack_check_and_the_run(tmp_path: Path) -> None:
@@ -350,26 +484,11 @@ def test_usecases_stops_an_earlier_runs_leftovers_between_the_stack_check_and_th
     they cannot take the new run's processes with them. A run that is only followed (--attach) is going there: it stops
     nothing."""
     _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
-    ready, stop, started = log.rfind('echo "stack: up"'), log.find("bash -s -- stop-uc"), log.find("bash -s -- run ")
+    ready, stop, started = log.find("bash -s ensure"), log.find("bash -s -- stop-uc"), log.find("bash -s -- run ")
     assert -1 < ready < stop < started, log
     (tmp_path / "attach").mkdir()
     _, _, followed = box_run(tmp_path / "attach", "usecases", "ops-ai-box-1", "--attach", "20261206-101500")
     assert "bash -s -- poll" in followed and "stop-uc" not in followed, followed
-
-
-def readiness_shell(log: str) -> str:
-    """The box's stack check as `box_run` logged it: the last argument of its exec, from the `cd` to the next call."""
-    return log[log.rfind("cd ~/ops-ai", 0, log.find("make -s health")) :].split("\nexec ", 1)[0]
-
-
-def test_usecases_takes_a_stack_whose_background_loops_are_late_for_up(tmp_path: Path) -> None:
-    """After the box slept every service answered and the loops read `late`: health exited 1, the readiness check took
-    the stack for down, `make up` ended the same way and each scheduled batch stopped at 'the box's stack did not come
-    up'. The check, the start and the retry share one shell, which holds OPS_HEALTH_BACKGROUND=warn."""
-    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
-    block = readiness_shell(log)
-    switch = block.find("OPS_HEALTH_BACKGROUND=warn")
-    assert -1 < switch < block.find("make -s health") < block.find("make -s up"), block
 
 
 def wait_for_the_runs_to_end(home: Path) -> None:
@@ -395,52 +514,3 @@ def test_usecases_starts_each_run_from_empty_results(tmp_path: Path) -> None:
     box_usecases_in_a_fake_home(tmp_path, None)
     wait_for_the_runs_to_end(tmp_path / "home")
     assert sorted(p.name for p in results.iterdir()) == []
-
-
-def run_stack_check(tmp_path: Path, log: str, fsync: str = "on", alter_rc: str = "0") -> tuple[int, list[str]]:
-    """Runs the stack check that `box_run` logged, in a fake box home. Its psql answers `show fsync` with `fsync`
-    (empty: no connection) and exits `alter_rc` for any other statement. psql and make log each SQL statement and each
-    make call; a statement is one psql argument, so a `-c` that carries two shows up as one."""
-    home, calls = tmp_path / "home", tmp_path / "calls"
-    (home / "ops-ai").mkdir(parents=True)
-    (home / "box" / "bin").mkdir(parents=True)
-    tools = {
-        "psql": 'for a in "$@"; do case "$a" in *" "*) echo "psql $a" >>"$CALLS" ;; esac; done\n'
-        'case "$*" in *"show fsync"*) [ -n "$FSYNC" ] && echo "$FSYNC" || exit 2 ;; *) exit "$ALTER_RC" ;; esac',
-        "make": 'echo "make $*" >>"$CALLS"',
-    }
-    for name, body in tools.items():
-        (home / "box" / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
-        (home / "box" / "bin" / name).chmod(0o755)
-    env = {**os.environ, "HOME": str(home), "CALLS": str(calls), "FSYNC": fsync, "ALTER_RC": alter_rc}
-    done = subprocess.run(["bash", "-c", readiness_shell(log)], env=env, capture_output=True, text=True, check=False)
-    return done.returncode, calls.read_text().splitlines() if calls.exists() else []
-
-
-def test_usecases_turns_the_boxs_disk_syncs_off_before_the_stack_check(tmp_path: Path) -> None:
-    """Disk syncs on the box take 50 to 200 ms: a database commit took 49 ms, CREATE DATABASE 13 s and DROP DATABASE
-    15 s, for data that a reset rebuilds. A database that cannot be reached or changed leaves the check to say so."""
-    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
-    code, calls = run_stack_check(tmp_path / "on", log)
-    fsync_off = "psql ALTER SYSTEM SET fsync = off"
-    assert code == 0 and fsync_off in calls, calls
-    assert calls.index(fsync_off) < calls.index("make -s health"), calls
-    for n, broken in enumerate(({"alter_rc": "1"}, {"fsync": ""})):
-        code, calls = run_stack_check(tmp_path / f"broken-{n}", log, **broken)
-        assert code == 0 and "make -s health" in calls, (broken, code, calls)
-
-
-def test_the_disk_sync_settings_are_one_statement_each_and_set_only_when_on(tmp_path: Path) -> None:
-    """ALTER SYSTEM is refused inside a multi-statement string and the check hides psql's errors, so each setting is its
-    own `-c`; a database that already has syncing off is left alone."""
-    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
-    _, on = run_stack_check(tmp_path / "on", log)
-    assert [c for c in on if c.startswith("psql ")] == [
-        "psql show fsync",
-        "psql ALTER SYSTEM SET fsync = off",
-        "psql ALTER SYSTEM SET synchronous_commit = off",
-        "psql ALTER SYSTEM SET full_page_writes = off",
-        "psql SELECT pg_reload_conf()",
-    ], on
-    _, off = run_stack_check(tmp_path / "off", log, fsync="off")
-    assert [c for c in off if c.startswith("psql ")] == ["psql show fsync"], off

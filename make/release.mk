@@ -18,8 +18,8 @@ release-start: ## A PR into develop with one commit that sets version V and writ
 hotfix-start: ## hotfix/NAME from the newest vX.Y.Z tag with one version commit and a PR into main (V=X.Y.Z NAME=<what>; DRY=0 pushes and opens)
 	DRY=$(or $(DRY),1) python3 $(ROOT)/scripts/release.py hotfix-start
 
-release-rc: ## Tag a develop commit vX.Y.Z-rc.N, deploy it to staging, point rc/V at it and open its PR into main (V=X.Y.Z, AT=<commit>; DRY=0 does it)
-	DRY=$(or $(DRY),1) python3 $(ROOT)/scripts/release.py rc
+release-rc: ## Tag a develop commit vX.Y.Z-rc.N, deploy it to staging, point rc/V at it and open its PR into main (V=X.Y.Z, AT=<commit>, OPS_WALK_LIST=<journeys.json>, default the planning checkout's docs/plans/ops-ai/journeys/journeys.json; DRY=0 does it)
+	DRY=$(or $(DRY),1) WALK_LIST=$(or $(WALK_LIST),$(OPS_WALK_LIST)) python3 $(ROOT)/scripts/release.py rc
 
 release-doctor: ## Check the release flow is one path: stale mentions, matching versions, the docs' targets (LIVE=1 also reads GitHub: branches, tags, hotfixes develop lacks)
 	python3 $(ROOT)/scripts/release_doctor.py $(if $(LIVE),--live)
