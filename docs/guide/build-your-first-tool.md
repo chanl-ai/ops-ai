@@ -45,6 +45,8 @@ these steps start from.
    breaks a rule, you see every problem at once rather than one at a time.
 6. **Run it for real.** Switch to **Real** and press **Run**. You see the app's answer with a Real badge, along with
    **Request sent**, which shows the address with your values filled in, the key hidden and the body as it was encoded.
+   If the tool changes data on a live account, the Real run first waits for your own yes, even when your role approves
+   reviews. A run on the app's test account never waits.
 7. **Give it to an agent.** Grant the tool to an agent in a workflow, then publish the workflow. The agent can now call
    the tool. If approvals are turned on for the team, the app or the tool, any action that changes data waits for
    someone to approve it.
