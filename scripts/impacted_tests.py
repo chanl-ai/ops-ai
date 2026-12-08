@@ -11,11 +11,14 @@ The pick, by changed file:
   neither exists, the member's own tests;
 - any other file inside a Python member (migrations, seed, openapi.json): that member's whole tests folder;
 - a script in scripts/: scripts/tests/test_<script>.py and the tests that import it;
-- a console file: the .test.ts beside it; packages/usecase-runner: that package's own tests.
+- a gate file (config/*.json, .gitignore, .githooks/*, or any file in scripts/ that is not Python, such as a shell or
+  Node gate): every test in scripts/tests, the only pytest that drives them, plus an `unsure` note;
+- a console file: the .test.ts beside it, or the console's own tests when none sits beside it; packages/usecase-runner:
+  that package's own tests.
 A change to the root uv.lock, pyproject.toml, Makefile or make/ can affect everything, so it is reported and left to the
 full check (`make test`); the other picks still run. Documentation is skipped.
 A path the pick cannot place (outside every package and service, a hook, a config file, a script with no test and no
-importer, a module nothing refers to) selects every test and prints an `unsure` note: never nothing.
+importer, a module nothing refers to) selects every Python test and prints an `unsure` note: never nothing.
 """
 
 from __future__ import annotations
@@ -31,6 +34,9 @@ BUILD_FILES = ("uv.lock", "pyproject.toml", "Makefile", "package.json", "pnpm-lo
 
 
 SHARED_PREFIXES = ("packages/contracts/", "sdk/python/", "deploy/", ".github/")
+# Files only scripts/tests drives: ci.yml runs `make checks` for any code change and `pytest scripts/tests` when
+# scripts/ changes, so a service's own tests never reach a hook, a quarantine or leak list, or a shell gate.
+GATE_FILE = re.compile(r"^(config/[^/]+\.json|\.gitignore|\.githooks/.+|scripts/.+)$")
 
 
 def needs_full(path: str) -> bool:
@@ -126,7 +132,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
         py.setdefault(test, []).append(why)
 
     def unplaced(f: str) -> None:
-        notes.append(f"unsure: {f} has no test and no dependant that selection can find; every test is picked")
+        notes.append(f"unsure: {f} has no test and no dependant that selection can find; every Python test is picked")
         for t in all_tests:
             add(t, f"{f} cannot be placed")
 
@@ -138,7 +144,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             continue
         if needs_full(f):
             for t in all_tests:
-                add(t, f"{f} is shared: every test")
+                add(t, f"{f} is shared: every Python test")
             continue
         if f in text:
             add(f, "changed itself")
@@ -154,14 +160,24 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             if same not in text and not hits:
                 unplaced(f)
             continue
+        if GATE_FILE.match(f):
+            gate = [t for t in all_tests if t.startswith("scripts/tests/")]
+            if not gate:
+                unplaced(f)
+                continue
+            notes.append(f"unsure: {f} is a gate or config file only the script tests drive; scripts/tests is picked")
+            for t in gate:
+                add(t, f"{f} is a gate file: the script tests")
+            continue
         if f.startswith("apps/console/src/") and f.endswith((".ts", ".tsx")):
             beside = re.sub(r"\.tsx?$", ".test.ts", f)
             if f.endswith(".test.ts"):
                 node.append(("apps/console", f.removeprefix("apps/console/")))
             elif (root / beside).is_file():
                 node.append(("apps/console", beside.removeprefix("apps/console/")))
-            else:
-                notes.append(f"{f}: no test beside it, nothing picked")
+            elif ("apps/console", "src/**/*.test.ts") not in node:
+                # A console file nothing tests directly still feeds pages and hooks that something does.
+                node.append(("apps/console", "src/**/*.test.ts"))
             continue
         if f.startswith("packages/usecase-runner/"):
             if (root / "packages/usecase-runner").is_dir() and ("packages/usecase-runner", "src/*.test.ts") not in node:

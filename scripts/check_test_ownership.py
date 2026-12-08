@@ -11,10 +11,12 @@
       log by full sha) also wrote a commit that touches product paths, when it has no push log entry, or when its
       author is the human fallback name a gateway writes while no agent name is set. A missing push log refuses the
       ship, because the author agents cannot be read without it.
-      `config/test-ownership.json` (read from the current directory) holds `start`, the full sha of the last commit
-      the check skips. That commit and its ancestors predate the check, and history is never rewritten. Every later
-      non-merge commit is also replayed through the commit rules (failure modes, budget, no mixed paths) and named by
-      its sha. Without the file the commit rules are not replayed at ship.
+      `config/test-ownership.json` holds `start`, the full sha of the last commit the check skips. That commit and
+      its ancestors predate the check, and history is never rewritten. The file is read from the base
+      (`git show BASE:config/test-ownership.json`), never from the working tree, so a pull request cannot move its own
+      start. The ship is refused when the base has no such file or its `start` is not an ancestor of the base. Every
+      later non-merge commit is also replayed through the commit rules (failure modes, budget, no mixed paths) and
+      named by its sha.
   check_test_ownership.py --self-test
 
 Test paths: tests/, test_*.py, *.test.ts, *.spec.ts, docs/usecases/**/scripts/*, conftest.py, fixtures. Documents and
@@ -134,17 +136,30 @@ def has_commit(sha: str) -> bool:
     )
 
 
-def read_start(path: str = CONFIG) -> str | None:
-    """The `start` sha of the config, None when there is no config; a config that names no full sha is an error."""
-    cfg = Path(path)
-    if not cfg.is_file():
-        return None
+def parse_start(text: str, label: str) -> str:
+    """The `start` sha of the config text; a config that names no full sha is an error."""
     try:
-        start = json.loads(cfg.read_text(encoding="utf-8")).get("start")
+        start = json.loads(text).get("start")
     except (ValueError, AttributeError) as err:
-        raise ValueError(f"{path} is not a JSON object ({err})") from err
+        raise ValueError(f"{label} is not a JSON object ({err})") from err
     if not isinstance(start, str) or not FULL_SHA.match(start):
-        raise ValueError(f'{path} needs a "start" key holding a full 40-character commit sha')
+        raise ValueError(f'{label} needs a "start" key holding a full 40-character commit sha')
+    return start
+
+
+def read_base_start(base: str) -> str:
+    """The `start` sha of the config as `base` holds it; a base that cannot be read or has no config is an error."""
+    if not has_commit(base):
+        raise ValueError(f"base {base} is not in this clone; fetch it so {CONFIG} can be read from it")
+    shown = subprocess.run(["git", "show", f"{base}:{CONFIG}"], capture_output=True, text=True, check=False)
+    if shown.returncode != 0:
+        raise ValueError(f"{CONFIG} is missing from {base}; the ship cannot know where the check starts")
+    start = parse_start(shown.stdout, f"{CONFIG} on {base}")
+    if not has_commit(start):
+        raise ValueError(f"start commit {start} of {CONFIG} on {base} is not in this clone; fetch the full history")
+    ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", start, base], capture_output=True, check=False)
+    if ancestor.returncode != 0:
+        raise ValueError(f"start commit {start} of {CONFIG} on {base} is not an ancestor of {base}")
     return start
 
 
@@ -170,24 +185,19 @@ def run_ship(base: str, head: str, log_path: str, human: str) -> int:
         print(f"test ownership: no push log at {log_path}; author agents cannot be read, so the ship is refused")
         return 1
     try:
-        start = read_start()
+        start = read_base_start(base)
     except ValueError as err:
         print(f"test ownership: {err}")
         return 1
-    if start and not has_commit(start):
-        print(f"test ownership: start commit {start} of {CONFIG} is not in this clone; fetch the full history")
-        return 1
     log = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    skip = ["--not", start] if start else []
     problems: list[str] = []
     commits: list[tuple[str, list[str]]] = []
-    for sha in git("rev-list", "--no-merges", f"{base}..{head}", *skip).split():
+    for sha in git("rev-list", "--no-merges", f"{base}..{head}", "--not", start).split():
         changes = name_status(git("diff-tree", "--no-commit-id", "-M", "--name-status", "-r", "--root", sha))
         commits.append((sha, [p for _, ps in changes for p in ps]))
-        if start:
-            message = git("log", "-1", "--format=%B", sha)
-            patch = git("diff-tree", "-p", "-U0", "-M", "--no-commit-id", "--root", sha).splitlines()
-            problems += replay_problems(sha, message, changes, [ln for ln in patch if ln.startswith("+")])
+        message = git("log", "-1", "--format=%B", sha)
+        patch = git("diff-tree", "-p", "-U0", "-M", "--no-commit-id", "--root", sha).splitlines()
+        problems += replay_problems(sha, message, changes, [ln for ln in patch if ln.startswith("+")])
     problems += ship_problems(commits, log, human)
     for p in problems:
         print(f"test ownership: {p}")
@@ -202,7 +212,12 @@ def self_test() -> int:
     docs = commit_problems("docs(x): a\n", [("M", ["docs/a.md"])], [])
     ship = ship_problems([("a" * 40, ["tests/test_a.py"])], [{"verb": "commit", "sha": "a" * 40, "agent": "t"}], "me")
     replayed = replay_problems("b" * 40, "test(x): a\n", [t], ["+def test_a():"])
-    good = [mixed, bare, not ok, not docs, not ship, replayed and replayed[0].startswith("b" * 9)]
+    try:
+        parse_start('{"start": "abc"}', CONFIG)
+        short_start_refused = False
+    except ValueError:
+        short_start_refused = True
+    good = [mixed, bare, not ok, not docs, not ship, replayed and replayed[0].startswith("b" * 9), short_start_refused]
     print("self-test: " + ("ok" if all(good) else f"FAILED {good}"))
     return 0 if all(good) else 1
 

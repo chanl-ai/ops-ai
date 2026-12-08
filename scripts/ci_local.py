@@ -180,13 +180,15 @@ def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list
             jobs,
             "ci-local: a shared build, contract, SDK, deploy or workflow file changed, so every planned job runs",
         )
-    py, node, _ = impacted_tests.pick(changed)
+    py, node, notes = impacted_tests.pick(changed)
     kept = [j for j in jobs if j.name not in ("service", "package")]
+    # The pick's notes carry its reasons, the unsure ones above all; they are printed, never swallowed.
+    tail = "".join(f"\nci-local: {n}" for n in notes)
     if not (py or node):
-        return kept, "ci-local: no test is affected by this change; policy checks only"
+        return kept, "ci-local: no test is affected by this change; policy checks only" + tail
     members = sorted({impacted_tests.member_of(t) or "scripts/tests" for t in py} | {cwd for cwd, _ in node})
     kept.append(Job("impacted", "impacted tests", commands=[f"make -s test-impacted BASE={base}"]))
-    return kept, f"ci-local: impacted tests only, in {', '.join(members)}"
+    return kept, f"ci-local: impacted tests only, in {', '.join(members)}" + tail
 
 
 def mssql_files() -> dict[str, list[str]]:
