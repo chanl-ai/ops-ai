@@ -107,7 +107,10 @@ def ai_step_allowed(settings: IngestSettings, step: IngestStrategy, *, preview: 
     if preview:
         return True
     approval = settings.approval
-    return approval.status == "approved" and step in approval.approved_steps
+    # A step the owner approved keeps running while a step added since waits for the next approval: the settings save
+    # that adds one sets the status to pending, and taking the approved ones away then would rebuild every piece
+    # without them. A revoke empties approved_steps, so nothing runs after one.
+    return approval.status in ("approved", "pending") and step in approval.approved_steps
 
 
 class Pipeline:

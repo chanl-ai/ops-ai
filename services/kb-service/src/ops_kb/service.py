@@ -1530,14 +1530,18 @@ class KnowledgeService:
             logger.warning("kb_embed_deferred", tenant=tenant, code=e.code)
             return 0
 
-    async def start_rebuild(self, who: Who, s: SourceRow) -> RunView | None:
+    async def start_rebuild(self, who: Who, s: SourceRow, *, cards: bool = False) -> RunView | None:
         """Rebuilds, in the background, every item of the source built under other settings: split again from its
         stored reading, or read again when the OCR mode changed. Nothing is fetched from where the item came from. The
-        run holds the source's lease, so no sync runs beside it, and stops between two items when cancelled. None when
-        no item needs it, or a sync holds the source now (that sync, or the next, rebuilds them)."""
+        run holds the source's lease, so no sync runs beside it, and stops between two items when cancelled. `cards`
+        adds the indexed items that have no card for their text, for a card step just approved: the card is not part
+        of the settings key, so only this call finds them. None when no item needs it, or a sync holds the source now
+        (that sync, or the next, rebuilds them)."""
         tenant, source_id = who.tenant_id, str(s.id)
         stale = [
-            i for i in await self.store.items(tenant, source_ids=[source_id]) if self.built_under_other_settings(s, i)
+            i
+            for i in await self.store.items(tenant, source_ids=[source_id])
+            if self.built_under_other_settings(s, i) or (cards and await self._lacks_card(tenant, i))
         ]
         lease = await self.take_lease(tenant, source_id) if stale else None
         if lease is None:
@@ -1558,6 +1562,14 @@ class KnowledgeService:
         await self.store.add_run(run)
         self._in_background(self._rebuild(who, s, run, stale, lease))
         return _run(run_row(run))
+
+    async def _lacks_card(self, tenant: str, item: ItemRow) -> bool:
+        """Whether an indexed document has no card written for its current text."""
+        if item.status != "indexed":
+            return False
+        async with isolation.request_transaction():
+            held = await self.store.card(tenant, item.id)
+        return held is None or held.content_digest != item.content_digest
 
     async def _rebuild(self, who: Who, s: SourceRow, run: RunWrite, stale: list[ItemRow], lease: Lease) -> None:
         # A run of its own for the AI steps: its task may be made inside a sync, whose run it must not share.
@@ -2884,9 +2896,11 @@ class KnowledgeService:
         )
         await self.store.update_source(who.tenant_id, source_id, values, audit=entry)
         changed = s.model_copy(update=values)
+        after = self.settings_of(changed)
         rebuild = None
-        if rebuild_for(before, self.settings_of(changed)) != "none":
-            rebuild = await self.start_rebuild(who, changed)
+        newly_carded = card_on(after.ingest) and not card_on(before.ingest)
+        if newly_carded or rebuild_for(before, after) != "none":
+            rebuild = await self.start_rebuild(who, changed, cards=newly_carded)
         _, by_source = await self._joined(who.tenant_id)
         return {**self._source(changed, by_source.get(source_id, [])), "rebuild": rebuild}
 

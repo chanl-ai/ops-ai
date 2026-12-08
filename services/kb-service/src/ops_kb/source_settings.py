@@ -20,7 +20,7 @@ from ops_ingest import IngestSettings, InvalidIngestError, validate_settings
 from ops_ingest.metadata import MappingError, MetadataMapping, validate_mapping
 from ops_ingest.models import AI_STEPS, IngestStrategy
 from ops_ingest.rules import Rule
-from ops_ingest.split import preset_for
+from ops_ingest.split import ai_step_allowed, preset_for
 from ops_service_kit.http import JsonValue
 from ops_store.schedule import InvalidSchedule, checked
 
@@ -180,7 +180,7 @@ def index_key(s: SourceSettings, repeats: list[str] | None = None) -> str:
     decide which items are in, not how one is split, so they are not part of it."""
     ingest = s.ingest.model_dump(mode="json", exclude={"approval"})
     ingest["strategies"] = [x for x in s.ingest.strategies if x != "card"]
-    on = s.ingest.approval.approved_steps if s.ingest.approval.status == "approved" else []
+    on = [x for x in AI_STEPS if x in s.ingest.approval.approved_steps and ai_step_allowed(s.ingest, x, preview=False)]
     approved = sorted(x for x in on if x != "card")
     return _digest(
         {

@@ -51,6 +51,12 @@ const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
 
 const OCR: Record<OcrMode, string> = { off: 'Off', auto: 'Auto', always: 'Always' };
+const AI_STEPS: { value: IngestStrategy; label: string }[] = [
+  { value: 'faq', label: 'likely questions' },
+  { value: 'faq_pairs', label: 'FAQ drafts' },
+  { value: 'card', label: 'document cards' },
+];
+
 const SPLITTERS: { value: IngestStrategy; label: string; hint: string }[] = [
   { value: 'structure', label: 'At headings', hint: 'Sections split at headings; a long one splits at sentences.' },
   { value: 'fixed', label: 'Fixed size', hint: 'Equal windows of tokens with overlap, ignoring headings.' },
@@ -102,7 +108,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   const kind = cfg ? kinds.data?.find((k) => k.plugin === cfg.plugin && k.source === cfg.source) : undefined;
   const ruleInputs = Object.fromEntries(Object.entries(kind?.inputs ?? {}).filter(([n]) => RULE_INPUTS.includes(n)));
   const web = source.kind === 'web';
-  const savedAi = saved.ingest.strategies.some((x) => x === 'faq' || x === 'faq_pairs' || x === 'card');
+  const savedAi = AI_STEPS.some((s) => saved.ingest.strategies.includes(s.value));
   const estimate = useAiEstimate(source.id, savedAi);
   const approval = source.ingest.approval;
 
@@ -151,7 +157,10 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
       onSuccess: () => toast.success(decision === 'approve' ? 'AI steps approved' : 'Approval taken back', { description: decision === 'approve' ? 'The pieces are rebuilt with them in the background.' : 'Syncs run without them until they are approved again.' }),
       onError: (e) => toast.error('Couldn’t record the decision', { description: e.message }),
     });
-  const shownRebuild = rebuild ?? (source.rebuild?.status === 'running' ? source.rebuild : null);
+  // Named from the saved settings: the approval covers what is saved, not unsaved edits.
+  const aiSteps = AI_STEPS.filter((s) => saved.ingest.strategies.includes(s.value)).map((s) => s.label);
+  const aiStepNames = aiSteps.length ? new Intl.ListFormat('en', { type: 'conjunction' }).format(aiSteps).replace(/^./, (c) => c.toUpperCase()) : 'AI steps';
+  const shownRebuild = rebuild ??(source.rebuild?.status === 'running' ? source.rebuild : null);
 
   return (
     <div className="flex max-w-4xl flex-col gap-4">
@@ -322,7 +331,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
               <ShieldCheck className="size-4" />
               <AlertTitle>Approve AI steps</AlertTitle>
               <AlertDescription className="flex flex-col items-start gap-2">
-                <p>Likely questions and FAQ drafts call a model at each sync. The knowledge owner approves them once, with this estimate in view. Until then syncs run without them.</p>
+                <p>{aiStepNames} call a model at each sync. The knowledge owner approves them once, with this estimate in view. Until then syncs run without them.</p>
                 <LoadingButton size="sm" isLoading={decide.isPending} onClick={() => decideSteps('approve')} data-testid="approve-ai-steps">
                   Approve AI steps
                 </LoadingButton>
