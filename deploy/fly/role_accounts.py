@@ -219,6 +219,9 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
             # Found by name on a run whose file lost the line, so a second team is never made twice.
             values[keys.key] = sample_team.ensure_team(admin, {"name": keys.name})
             new_lines.append(f"{keys.key}={values[keys.key]}")
+            # A token names its teams when it is issued; the one signed in above predates this team, so every
+            # invitation into it would answer 403 team_forbidden (ops_identity/resolve.py `_pick_team`).
+            admin = sample_team.sign_in(urls, admin_email, admin_values["OPS_BOOTSTRAP_ADMIN_PASSWORD"], team)
         made, lost = _seed_team(sample_team, admin, values, n, admin_email.rpartition("@")[2], generate=generate)
         new_lines += made
         failed += lost
