@@ -200,6 +200,18 @@ class ReadingsStore(Store):
             query = sa.select(*ROW).where(self._where(t, team, digest, version, key), team_visible(t))
             return await one(c, query, ReadingRow)
 
+    async def first_done(self, team: str, digest: str, version: str, keys: list[str]) -> str | None:
+        """The first of `keys`, in their order, holding a finished reading of these bytes; one statement, no write."""
+        t = documents_readings
+        stored = {stored_key(k): k for k in keys}
+        query = sa.select(t.c.settings_key).where(
+            t.c.tenant_id == isolation.tenant(), t.c.team == team, t.c.file_digest == digest,
+            t.c.reader_version == version, t.c.settings_key.in_(list(stored)), t.c.status == "done", team_visible(t),
+        )  # fmt: skip
+        async with self.tx() as c:
+            found = {stored[k] for k in (await c.execute(query)).scalars().all()}
+        return next((k for k in keys if k in found), None)
+
     async def rendition(self, team: str, digest: str) -> str | None:
         """The PDF the team's bytes were already drawn into, under any reading of them: drawn once per digest."""
         t = documents_readings

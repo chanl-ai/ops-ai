@@ -200,6 +200,14 @@ jobs:
           # Only the checks run the chat loader in a browser; installing one took most of a test shard's time.
           browser: ${{ matrix.service == 'agents-service' && !startsWith(matrix.part, 'test') }}
           infra: "true"
+      # documents-service converts Word, HTML and RTF through pandoc and turns scans upright with Tesseract's
+      # orientation data; its tests fail rather than skip when CI lacks them (tests/test_vision_reader.py). It is a
+      # short suite (scripts/ci-plan.sh SHORT), so its tests run in the shared verify job alone.
+      - name: Install pandoc and Tesseract for documents-service
+        if: contains(matrix.service, 'documents-service') && matrix.part == 'verify'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
       - env:
           SERVICE: ${{ matrix.service }}
           PART: ${{ matrix.part }}

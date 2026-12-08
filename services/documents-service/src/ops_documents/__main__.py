@@ -43,7 +43,7 @@ def build(settings: Settings) -> FastAPI:
         settings, service="documents", scopes=["files:view", "files:create", "files:edit"]
     )
     files = Files(client)
-    readings = Readings(files, ReadingsStore(engine))
+    readings = Readings(files, ReadingsStore(engine), pandoc_timeout_s=settings.documents_pandoc_timeout_s)
     if settings.documents_converter is not None:
         worker = ServiceClient.for_settings(settings, service="documents", audience="documents_converter")
         converter = settings.documents_converter

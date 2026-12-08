@@ -15,7 +15,7 @@ inputs:
     description: Start OPA and the test mail servers, and raise PostgreSQL's connection limit
     default: "false"
   usecase_tools:
-    description: Install ffmpeg and clone the plugins repository, which some use cases call (sets OPS_PLUGINS_REPO)
+    description: Install ffmpeg, pandoc and Tesseract and clone the plugins repository, which some use cases call (sets OPS_PLUGINS_REPO)
     default: "false"
 runs:
   using: composite
@@ -72,13 +72,14 @@ runs:
         docker compose -p ops-ci -f deploy/compose/compose.yaml up -d --wait opa greenmail mailpit
     - if: inputs.usecase_tools == 'true'
       shell: bash
-      # ffmpeg turns the recorded browser video into the demo gifs (packages/usecase-runner/src/harness.ts); tesseract
-      # reads the scanned pages of the OCR use cases (uc-672); the runner image has neither. The plugins
-      # repository is public and deploy/plugins.json pins no plugin yet, so main is what a laptop runs against; OPS_PLUGINS_REPO is the folder the runner otherwise looks for beside the checkout.
+      # ffmpeg turns the recorded browser video into the demo gifs (packages/usecase-runner/src/harness.ts); the runner
+      # image has none. The plugins repository is public and deploy/plugins.json pins no plugin yet, so main is what a
+      # laptop runs against; OPS_PLUGINS_REPO is the folder the runner otherwise looks for beside the checkout.
+      # documents-service reads scans with Tesseract and converts office files with pandoc; without them every scan
+      # read in a use case ends ocr_unavailable.
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng
+        sudo apt-get install -y -qq --no-install-recommends ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
         git clone --quiet --depth 1 https://github.com/chanl-ai/ops-ai-plugins.git "$RUNNER_TEMP/ops-ai-plugins"
         echo "OPS_PLUGINS_REPO=$RUNNER_TEMP/ops-ai-plugins" >> "$GITHUB_ENV"
         ffmpeg -version | head -1
-        tesseract --version 2>&1 | head -1

@@ -5,7 +5,7 @@ when last, and whether the converter refused the file for good, so the finished 
 a drawing is made. Null on every other reading. Runs on PostgreSQL and SQL Server.
 
 Revision ID: documents_0024
-Revises: documents_0023
+Revises: 20261204_0304_structured_extract
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "documents_0024"
-down_revision = "documents_0023"
+down_revision = "20261204_0304_structured_extract"
 branch_labels = None
 depends_on = None
 
