@@ -178,7 +178,7 @@ function patchOf(kb: KnowledgeBaseDetail, before: Values, v: Values): KnowledgeB
 }
 
 /**
- * Settings: every setting of a knowledge base in six sections. Chunking holds the defaults a new source copies;
+ * Settings: every setting of a knowledge base in six sections. Passages holds the defaults a new source copies;
  * Embedding is the installation's; Search, Answer and Sync apply to every search and sync of the base; Access names its
  * owner and whether it is offered as an MCP tool. A member sees it read-only (the page's BuilderFieldset). Saving sends
  * only the sections that changed, and kb-service merges each over what it holds.
@@ -211,7 +211,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   return (
     <form className="flex flex-col gap-4" data-testid="kb-settings" onSubmit={(e) => void save(e)}>
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <SettingsSection title="Chunking" description="Defaults for each new source of this base. A source keeps its own copy, changed on its Settings; changing these never re-splits a source.">
+        <SettingsSection title="Passages" description="Defaults for each new source of this base. A source keeps its own copy, changed on its Settings; changing these never re-splits a source.">
           <div className="flex flex-col gap-5">
             <FormField id="set-split" label="Split" hint={SPLITS.find((s) => s.value === v.chunking.split)?.hint}>
               <Controller control={control} name="chunking.split" render={({ field }) => (
