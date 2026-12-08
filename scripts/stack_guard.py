@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Checks run before a stack starts (make up, so make wt too): enough free memory, and at most two lane stacks running.
+"""Checks run before a stack starts (make up, so make wt too): enough free memory, and at most two stacks running.
 
   stack_guard.py check --tree DIR --run-dir DIR [--limit 2]
 
 Memory: the free percentage from macOS `memory_pressure`. Under 15% the start is refused, under 25% it warns. Swap is
 printed with the message and never decides: a Mac with a full swap file and free pages is fine, and the reverse is not.
-A machine with no memory_pressure (Linux, the CI runners) skips the memory check.
+On a Mac where memory_pressure is missing or fails, one line says the check was skipped; other systems skip silently.
 
-Stacks: a stack runs while the pid in its console.pid is alive, in any worktree of this repository except the main
-checkout, in .run/ or .run/offset-N/. The stack being started is not counted, so a restart is not a third stack.
+Stacks: every stack keeps its pids and stamp in the main checkout's .run/ (offset 0) or .run/offset-N/ (make/env.mk
+STACK_HOME), whichever checkout runs it, so those folders are the whole list. A stack runs while the pid in its
+console.pid is a live `next` process (stack.sh's own test, so a pid the system reused does not count). Two stacks fill
+the Mac's memory whichever offset they use, so the default stack counts too. The stack being started is not counted,
+so a restart is not a third stack.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -33,11 +37,14 @@ def out(cmd: list[str]) -> str:
 
 
 def alive(pid: int) -> bool:
+    """The pid exists (a process of another user answers EPERM, which still means it exists) and runs `next`."""
     try:
-        subprocess.run(["kill", "-0", str(pid)], check=True, capture_output=True)
-    except (subprocess.CalledProcessError, OSError):
+        os.kill(pid, 0)
+    except PermissionError:
+        pass
+    except OSError:
         return False
-    return True
+    return "next" in out(["ps", "-p", str(pid), "-o", "command="])
 
 
 def free_percent() -> int | None:
@@ -53,6 +60,8 @@ def swap_text() -> str:
 def check_memory() -> int:
     free = free_percent()
     if free is None:
+        if sys.platform == "darwin":
+            print("stack-guard: memory check skipped: memory_pressure is missing or failed.", file=sys.stderr)
         return 0
     swap = swap_text()
     if free < REFUSE_BELOW:
@@ -67,36 +76,42 @@ def check_memory() -> int:
     return 0
 
 
-def running_stacks(tree: Path, own: Path) -> list[tuple[Path, int]]:
-    """(worktree, offset) of each running stack outside the main checkout and other than `own`."""
+def stack_home(tree: Path) -> Path:
     listing = out(["git", "-C", str(tree), "worktree", "list", "--porcelain"])
-    paths = [
-        Path(line.removeprefix("worktree ")).resolve() for line in listing.splitlines() if line.startswith("worktree ")
-    ]
+    first = next((ln.removeprefix("worktree ") for ln in listing.splitlines() if ln.startswith("worktree ")), "")
+    return Path(first or tree).resolve()
+
+
+def running_stacks(home: Path, own: Path) -> list[tuple[str, str]]:
+    """(name, offset) of each live stack in the main checkout's .run other than `own`."""
+    run = home / ".run"
     found = []
-    for wt in paths[1:]:
-        run = wt / ".run"
-        for pidfile in [run / "console.pid", *sorted(run.glob("offset-*/console.pid"))]:
-            if pidfile.parent.resolve() == own:
-                continue
-            try:
-                pid = int(pidfile.read_text().strip())
-            except (OSError, ValueError):
-                continue
-            if alive(pid):
-                offset = pidfile.parent.name.removeprefix("offset-") if pidfile.parent != run else "0"
-                found.append((wt, int(offset)))
+    for pidfile in [run / "console.pid", *sorted(run.glob("offset-*/console.pid"))]:
+        if pidfile.parent.resolve() == own:
+            continue
+        try:
+            pid = int(pidfile.read_text().strip())
+        except (OSError, ValueError):
+            continue
+        if not alive(pid):
+            continue
+        offset = pidfile.parent.name.removeprefix("offset-") if pidfile.parent != run else "0"
+        try:
+            where = pidfile.with_name("console.rev").read_text().split()[0]
+        except (OSError, IndexError):
+            where = str(home)
+        found.append((where, offset))
     return found
 
 
 def check_stacks(tree: Path, run_dir: Path, limit: int) -> int:
-    live = running_stacks(tree, run_dir.resolve())
+    live = running_stacks(stack_home(tree), run_dir.resolve())
     if len(live) < limit:
         return 0
-    names = ", ".join(f"{wt.name}" + (f" (offset {o})" if o else "") for wt, o in live)
-    wt, o = live[0]
-    stop = f"make -C {wt} down" + (f" OPS_PORT_OFFSET={o}" if o else "")
-    print(f"stack-guard: refused: {len(live)} lane stacks already run: {names}. Stop one: {stop}", file=sys.stderr)
+    names = ", ".join(f"{Path(w).name}" + (f" (offset {o})" if o != "0" else " (default)") for w, o in live)
+    where, o = live[0]
+    stop = f"make -C {where} down" + (f" OPS_PORT_OFFSET={o}" if o != "0" else "")
+    print(f"stack-guard: refused: {len(live)} stacks already run: {names}. Stop one: {stop}", file=sys.stderr)
     return 1
 
 
