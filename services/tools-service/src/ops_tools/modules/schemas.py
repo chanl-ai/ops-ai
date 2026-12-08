@@ -554,7 +554,8 @@ class OperationPatchIn(In):
     enabled: bool | None = None
     # Still accepted: true is stored as approvalMode "reviewer", false clears it. Send approvalMode instead.
     requires_approval: Annotated[bool | None, Field(deprecated=True)] = None
-    # none, person or reviewer; null clears it, back to the app's and team's answer. A loosening is a major change.
+    # none, person or reviewer; null clears it, back to the app's and team's answer. A stricter answer applies at once;
+    # a looser one is a major change that Security reviews (policy.asks_less).
     approval_mode: Literal["none", "person", "reviewer"] | None = None
     reviewer_role: Annotated[str, Field(max_length=64)] | None = None
     rate_limit_per_min: int | None = None

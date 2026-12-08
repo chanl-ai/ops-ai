@@ -170,6 +170,21 @@ def tool_mode(op: Operation) -> str | None:
     return None
 
 
+def asks_less(before: str | None, after: str | None) -> bool:
+    """Whether moving a tool's own answer (none, person, reviewer, or None to follow its app) from `before` to `after`
+    lets any call run with less asking, so Security reviews it. Read from the row alone, never a team's answer: the
+    row applies in every team, and a team's own entry for the tool would hide a loosening elsewhere. Only asking a
+    reviewer, or leaving "runs without asking", is stricter everywhere; following the app and asking the person are
+    each looser than the other, since the app may ask a reviewer in one team and nobody in another."""
+    return after not in (before, "reviewer") and before != "none"
+
+
+def stricter_answer(kept: str | None, new: str | None) -> str | None:
+    """The answer calls keep while a loosening waits for Security and a tightening arrives: the new one unless moving
+    to it from the kept one asks less, so the published answer never loosens before a review."""
+    return kept if asks_less(kept, new) else new
+
+
 def approves_own_writes(access: Access, p: Principal) -> bool:
     """Whether the caller is their own approver: a person holding reviews.decide in the team they
     act in, as one who decides the team's reviews, while the requesterMayDecide policy lets an asker decide (off, the

@@ -23,6 +23,7 @@ from ops_service_kit.http import Json
 from ops_service_kit.logging import configure_logging, get_logger
 from ops_service_kit.model_calls import ModelCalls
 from ops_service_kit.settings import Settings, require_keys
+from ops_store.audit import AUDIT_SCOPE
 from ops_store.background import run_sweep
 from ops_store.database import open_database
 from ops_store.outbox import run_relay
@@ -303,9 +304,22 @@ def main() -> None:
         cors_origins=tuple(settings.cors_origins),
         background=(
             lambda: keep_handing_over(ReviewHandoffs(engine), client("agents", agents_url, ["tools:publish"])),
-            # Tool access requests and module reviews start their system workflows through these events.
+            # Tool access requests and module reviews start their system workflows through these events; a tool made
+            # to ask first at once is written to the account's audit log on platform-service's internal port.
             lambda: run_relay(
-                tools_relay(engine, client("agents", agents_url, ["events:emit", "agents:create"])),
+                tools_relay(
+                    engine,
+                    client("agents", agents_url, ["events:emit", "agents:create"]),
+                    ServiceClient.for_settings(
+                        settings,
+                        service="tools",
+                        audience="platform",
+                        scopes=[AUDIT_SCOPE],
+                        endpoint="platform_internal",
+                    )
+                    if settings.platform_internal is not None
+                    else None,
+                ),
                 key=RELAY_KEY,
                 stop=asyncio.Event(),
             ),

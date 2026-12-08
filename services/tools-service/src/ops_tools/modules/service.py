@@ -6,8 +6,11 @@ workflow approvals with expiry that the requester never decides, the refusal of 
 console's deny reasons. A method reads the module aggregate, changes it, and writes it back against the revision it
 read, so two concurrent edits cannot overwrite each other.
 
-Not here yet: discovery and import from OpenAPI or MCP, auditing to platform-service, and granting approved
-operations to a workflow's agent (agents-service owns grants).
+A tool made to ask first applies at once and is written to the account's audit log (ops_store.audit), since no
+version records it; every other change waits for publish.
+
+Not here yet: discovery and import from OpenAPI or MCP, auditing other edits to platform-service, and granting
+approved operations to a workflow's agent (agents-service owns grants).
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NotRequired, TypedDict, cast
@@ -42,6 +45,7 @@ from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
 from ops_service_kit.names import slugify
 from ops_store import isolation
+from ops_store.audit import entry as audit_entry
 from ops_store.listing import ListPage
 
 from .. import mcp, transform
@@ -104,7 +108,16 @@ from . import openapi
 from .directory import Directory, Team, owns_module
 from .discovered import Discovered, DiscoveredOperation, DiscoverySummary, PublicDiscovered, PublicOperation
 from .executions import CallRowJson, DayJson, ModuleActivityJson, call_row
-from .policy import PublishPolicy, RequesterMayDecide, ToolsMode, WriteApprovals, own_request_refusal, tool_mode
+from .policy import (
+    PublishPolicy,
+    RequesterMayDecide,
+    ToolsMode,
+    WriteApprovals,
+    asks_less,
+    own_request_refusal,
+    stricter_answer,
+    tool_mode,
+)
 from .review_events import ACCESS_REQUESTED, access_event, policy_changed_event
 from .reviews import ReviewOpener
 from .schemas import (
@@ -774,6 +787,34 @@ def _refuse_during_review(m: Aggregate, what: str) -> None:
     or another version on top would ride along unreviewed or leave the approval deciding nothing."""
     if any(v["status"] == "in_review" for v in m["versions"]):
         raise Conflict(f"A version is waiting for Security's review; {what} once it is decided.")
+
+
+# An operation edit while a version waits: a stricter answer still applies (update_operation), so the refusal says so.
+_REVIEW_REFUSAL = (
+    "A version is waiting for Security's review (someone who decides reviews in the Security team decides it); "
+    "only a stricter approval can be saved now, other edits once it is decided."
+)
+
+
+def _tighten_baseline(baseline: list[Any], op_id: str, tightened: Mapping[str, Any]) -> None:
+    """Writes an at-once tightening into the baseline copy of the operation, which calls run while a change waits for
+    Security. Where a looser answer is already staged, the copy keeps the stricter of its answer and the new one, so a
+    tightening on top of a staged loosening never loosens what calls see. A copy without the field (written before it
+    existed) is left alone: calls read that field from the operation itself, which holds the new answer."""
+    for b in baseline:
+        if not isinstance(b, dict):
+            continue
+        copy = cast(dict[str, Any], b)
+        if copy.get("id") != op_id:
+            continue
+        if "approval_mode" in tightened and "approval_mode" in copy:
+            kept = copy["approval_mode"]
+            copy["approval_mode"] = stricter_answer(kept, tightened["approval_mode"])
+            took = copy["approval_mode"] == tightened["approval_mode"]
+            if took and "requires_approval" in tightened and "requires_approval" in copy:
+                copy["requires_approval"] = tightened["requires_approval"]
+        if "approvers" in tightened and "approvers" in copy:
+            copy["approvers"] = max(int(copy["approvers"] or 1), int(tightened["approvers"]))
 
 
 def refuse(problems: list[str]) -> None:
@@ -1911,13 +1952,15 @@ class ModuleService:
         m["pending"] = pending
 
     @staticmethod
-    def _take_baseline(m: Aggregate) -> None:
+    def _ever_published(m: Aggregate) -> bool:
+        """Whether any call has run this module's operations: a module never published runs none."""
+        return m["status"] == "published" or any(v["status"] in ("published", "deprecated") for v in m["versions"])
+
+    @classmethod
+    def _take_baseline(cls, m: Aggregate) -> None:
         """Keeps the published operations as the baseline calls run while edits wait for review. A module never
         published runs no call, so its edits apply as made and the first review approves them."""
-        ever_published = m["status"] == "published" or any(
-            v["status"] in ("published", "deprecated") for v in m["versions"]
-        )
-        if m["baseline"] is None and ever_published:
+        if m["baseline"] is None and cls._ever_published(m):
             m["baseline"] = json.loads(json.dumps(m["operations"], default=str))
 
     async def _append(self, who: Caller, m: Aggregate, ops_in: list[DiscoveredOperation]) -> None:
@@ -2034,7 +2077,8 @@ class ModuleService:
         o = next((x for x in m["operations"] if x["id"] == op_id), None)
         if o is None:
             raise NotFound("Operation")
-        _refuse_during_review(m, "edit operations")
+        # While a version waits for Security only a stricter answer is saved (below); anything else is refused then.
+        reviewing = any(v["status"] == "in_review" for v in m["versions"])
         # Read through the dump: the attribute is deprecated, and reading it warns on every edit.
         flag = patch.model_dump(include={"requires_approval"})["requires_approval"]
         two = int(o.get("approvers") or 1) > 1 and patch.approvers != 1
@@ -2095,7 +2139,16 @@ class ModuleService:
             )
         access = patch.access
         answer_before = o.get("approval_mode")
-        self._take_baseline(m)
+        approvers_before = int(o.get("approvers") or 1)
+        # What calls run while a change waits for Security, copied before this edit touches the row; kept as the
+        # baseline only when something here is staged, so a save that only makes the tool stricter leaves none.
+        published_copy = json.loads(json.dumps(m["operations"], default=str))
+        # A published module's stricter answer reaches calls at once: Security reviews only a change that asks less.
+        # A module never published runs no call, so its edits are staged for the first version as before.
+        live = self._ever_published(m)
+        # The at-once part of this save: what it said, and the fields the baseline takes too.
+        applied: list[str] = []
+        tightened: dict[str, Any] = {}
         changes: list[Change] = self._shape_changes(o, shape)
         name = o["name"]
         if new_input is not None:
@@ -2137,10 +2190,17 @@ class ModuleService:
             o["requires_approval"] = flag
         if "approval_mode" in fields and mode != o.get("approval_mode"):
             before_mode = o.get("approval_mode")
-            # Asking less than the app and team do, or handing the answer back to them, widens what runs unattended:
-            # Security reviews it. Asking a reviewer is stricter and publishes as a minor change.
+            # Asking less, or handing the answer back to an app that may ask less in some team, widens what runs
+            # unattended: Security reviews it. A stricter answer applies at once (asks_less holds the rule).
             detail = f"Approval {_MODE_WORDS[before_mode]} → {_MODE_WORDS[mode]}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": mode != "reviewer"})
+            looser = asks_less(before_mode, mode)
+            if live and not looser:
+                applied.append(detail)
+                tightened["approval_mode"] = mode
+                if flag is not None:
+                    tightened["requires_approval"] = flag
+            else:
+                changes.append({"operation": name, "kind": "settings", "detail": detail, "major": looser})
             o["approval_mode"] = mode
         elif flag_changed:
             # The stored flag moved but the answer did not (a tool already following its app, told false): still an
@@ -2162,23 +2222,26 @@ class ModuleService:
             detail = f"Amount limit ${before or 0:g} → ${amount:g}"
             changes.append({"operation": name, "kind": "settings", "detail": detail, "major": amount > (before or 0)})
             o["amount_max"] = amount
-        # Fewer approvers, another approving team or the asker approving their own call loosens the policy, so each
-        # is a major change that Security reviews; tightening is minor.
-        if approvers is not None and approvers != int(o.get("approvers") or 1):
-            detail = f"Approvers {o.get('approvers') or 1} → {approvers}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": approvers < 2})
+        # Fewer approvers loosens the policy, so it is a major change that Security reviews; a second approver applies
+        # at once.
+        if approvers is not None and approvers != approvers_before:
+            detail = f"Approvers {approvers_before} → {approvers}"
+            if live and approvers > approvers_before:
+                applied.append(detail)
+                tightened["approvers"] = approvers
+            else:
+                major = approvers < approvers_before
+                changes.append({"operation": name, "kind": "settings", "detail": detail, "major": major})
             o["approvers"] = approvers
             if approvers > 1 and o.get("approval_mode") != "reviewer":
                 # Asking for two approvers makes the tool ask a reviewer: a write two people approve always waits for
                 # them, even one switched to run at once.
-                changes.append(
-                    {
-                        "operation": name,
-                        "kind": "settings",
-                        "detail": "Every call waits for an approval",
-                        "major": False,
-                    }
-                )
+                waits = "Every call waits for an approval"
+                if live:
+                    applied.append(waits)
+                    tightened.update(approval_mode="reviewer", requires_approval=True)
+                else:
+                    changes.append({"operation": name, "kind": "settings", "detail": waits, "major": False})
                 o["requires_approval"] = True
                 o["approval_mode"] = "reviewer"
         if team is not None and team != o.get("approver_team"):
@@ -2238,16 +2301,49 @@ class ModuleService:
                 o["stub"] = stub
         if "code" in fields and patch.code is not None:
             changes.extend(self._code_changes(o, _code_settings(patch.code)))
-        if not changes:
+        if reviewing and (changes or not applied):
+            raise Conflict(_REVIEW_REFUSAL)
+        if not changes and not applied:
             raise ValidationFailed("Nothing changed.")
+        if changes and m["baseline"] is None and live:
+            m["baseline"] = published_copy
+        if applied and m["baseline"] is not None:
+            # Calls run the baseline while a change waits for Security, so the stricter answer goes there too.
+            _tighten_baseline(m["baseline"], o["id"], tightened)
         answer_changed = o.get("approval_mode") != answer_before
-        self._stage(m, changes)
+        if changes:
+            self._stage(m, changes)
         # A tool's own answer reaches agents' kept tool lists only when told: one event with the save.
-        told = (
+        told: list[ServiceEvent] = (
             [policy_changed_event(m, o, who.team.id, who.principal.email if who.principal else None)]
-            if answer_changed
+            if answer_changed or applied
             else []
         )
+        if applied:
+            # No version records a change that applied at once, so the account's audit log does.
+            told.append(
+                cast(
+                    ServiceEvent,
+                    audit_entry(
+                        tenant_id=who.tenant_id,
+                        team_id=who.team.id,
+                        actor=_person(who),
+                        action="tool.approval.tightened",
+                        target_kind="tool",
+                        target_id=f"{m['id']}/{name}",
+                        summary=f"{name} in {m['display_name']}: {'; '.join(applied)}. Applies now.",
+                        detail={
+                            "moduleId": m["id"],
+                            "tool": name,
+                            "before": {"approvalMode": answer_before, "approvers": approvers_before},
+                            "after": {
+                                "approvalMode": o.get("approval_mode"),
+                                "approvers": int(o.get("approvers") or 1),
+                            },
+                        },
+                    ),
+                )
+            )
         return await self._detail(await self._save(m, events=told), who.team, who, levels=levels)
 
     @staticmethod
