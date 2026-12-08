@@ -275,14 +275,26 @@ EOF
   check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
-  # Copies are counted across the whole repo, 6 at most; a throwaway under .cl/tmp does not count.
+  # Copies are counted across the whole repo, 6 at most; a throwaway under .cl/tmp or a scratchpad does not count. Five real
+  # copies plus one throwaway of each kind: the new lane is the sixth only if both kinds are left out, so dropping either
+  # exemption makes it the seventh and it is refused.
   nreal=$(( $(git -C "$tmp/main" worktree list --porcelain | grep -c '^worktree ') - 1 ))
-  for i in $(seq 1 $((4 - nreal))); do git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill$i" HEAD; done
+  for i in $(seq 1 $((5 - nreal))); do git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill$i" HEAD; done
   git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/.cl/tmp/throwaway" HEAD
-  check "a throwaway under .cl/tmp does not count toward the limit of 6" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
+  git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/scratchpad/throwaway2" HEAD
+  check "throwaways under .cl/tmp and a scratchpad do not count: with five real copies a sixth lane still starts" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
   git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill9" HEAD
   check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtcap/models" ]'
-  for d in "$tmp"/wtcap/fill* "$tmp/wtcap/console" "$tmp/wtcap/.cl/tmp/throwaway"; do git -C "$tmp/main" worktree remove --force "$d"; done
+  for d in "$tmp"/wtcap/fill* "$tmp/wtcap/console" "$tmp/wtcap/.cl/tmp/throwaway" "$tmp/wtcap/scratchpad/throwaway2"; do git -C "$tmp/main" worktree remove --force "$d" 2>/dev/null || true; done
+  # Copies that existed before the limit (made before 2026-12-08, dated here by backdating their git admin folders) are
+  # never counted: eight of them, over the limit, and a new lane still starts. Only copies made since count: with six of
+  # those (the first lane's tree, the new lane, four more) the next lane is refused.
+  for i in 1 2 3 4 5 6 7 8; do git -C "$tmp/main" worktree add -q --detach "$tmp/wtold/old$i" HEAD; done
+  find "$tmp/main/.git/worktrees"/old* -exec touch -t 202601010000 {} +
+  check "with eight copies made before the limit, a new lane still starts" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" models fix/models-old >/dev/null 2>&1" && [ -d "$tmp/wtold/models" ]'
+  for i in 1 2 3 4; do git -C "$tmp/main" worktree add -q --detach "$tmp/wtold/new$i" HEAD; done
+  check "the limit still counts copies made since it: six of them refuse the next lane" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" console fix/console-old 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtold/console" ]'
+  for d in "$tmp"/wtold/*; do git -C "$tmp/main" worktree remove --force "$d"; done
   check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
   check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'
   git -C "$tmp/main" config ops.planning "$tmp/plat"
@@ -292,7 +304,7 @@ EOF
   : > "$tmp/none-names"
   check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
   check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 26 cases passed"
+  [ "$fail" -eq 0 ] && echo "lane self-test: 28 cases passed"
   return "$fail"
 }
 
