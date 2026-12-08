@@ -118,7 +118,7 @@ jobs:
             if [ "$(python3 scripts/ci_trivial.py "$BASE_SHA" HEAD)" = true ]; then export CI_TRIVIAL=true; fi
           fi
           echo "trivial=${CI_TRIVIAL:-false}" >> "$GITHUB_OUTPUT"
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           scripts/ci-plan.sh "$base" | tee -a "$GITHUB_OUTPUT"
 
   checks:
@@ -154,12 +154,12 @@ jobs:
           infra: ${{ needs.plan.outputs.scripts }}
       - name: Lint and format the changed Python
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py')
           if [ "${#files[@]}" -gt 0 ]; then uv run ruff format --check "${files[@]}" && uv run ruff check "${files[@]}"; fi
       - name: Types of the packages
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           if git diff --name-only "$base" HEAD | grep -q '^packages/'; then uv run python scripts/check_tests_typecheck.py packages; fi
       - run: make -s checks
       - name: Script tests
@@ -499,7 +499,7 @@ jobs:
         run: |
           review=$(uv run python scripts/check_review_approval.py --repo "$GITHUB_REPOSITORY" --pr "$PR" --base "$BASE_SHA" --head "$HEAD_SHA")
           echo "maintainer review: $review"
-          OPS_STANDARDS_BASE=$(git merge-base "$BASE_SHA" HEAD) OPS_STANDARDS_REVIEW="$review" make -s checks-history
+          OPS_STANDARDS_BASE=$(scripts/ci-own-base.sh "$BASE_SHA") OPS_STANDARDS_REVIEW="$review" make -s checks-history
 
   usecases:
     # Only the use cases the changed files affect (scripts/agents/usecase_map.json, the map `make usecase-pick` prints),
@@ -538,7 +538,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           ids=$(python3 scripts/ci_usecases.py pick --base "$base" --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
@@ -565,7 +565,7 @@ jobs:
           ref=""
           if [ "${{ github.event_name }}" = pull_request ]; then ref="origin/${{ github.base_ref }}"; fi
           # shellcheck disable=SC2086
-          python3 scripts/ci_usecases.py run --base "$(git merge-base "$BASE_SHA" HEAD)" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
+          python3 scripts/ci_usecases.py run --base "$(scripts/ci-own-base.sh "$BASE_SHA")" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -597,7 +597,7 @@ jobs:
       - id: touched
         name: Did a route, a model or the SDK generator change
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           if git diff --name-only "$base" HEAD | grep -qE '^(services|packages|sdk)/'; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.touched.outputs.run == 'true'
         uses: ./.github/actions/setup
