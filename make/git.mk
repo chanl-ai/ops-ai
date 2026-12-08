@@ -29,13 +29,17 @@ commit: ## Commit only FILES, with MSG (and CHANGELOG, BODY), through both hooks
 	@[ -n "$(MSG)" ] || { echo "make commit: give a subject, e.g. MSG='fix(tools): fill query placeholders'"; exit 2; }
 	@# The named Python files are linted and formatted as the gate will see them (named paths, so examples/ too), which
 	@# is what refused most commits; NOFIX=1 leaves them as they are. The gate itself is unchanged.
-	@if [ -z "$(NOFIX)" ]; then py=$$(for f in $(FILES); do [ -f "$$f" ] && echo "$$f"; done | grep '\.py$$'); \
+	@# Values are read from the environment ($$MSG, $$FILES), never pasted into the recipe, so a quote or backtick in a
+	@# message cannot run as shell text; the gateway hook relies on that. The commit is also one line in the push log.
+	@if [ -z "$$NOFIX" ]; then py=$$(for f in $$FILES; do [ -f "$$f" ] && echo "$$f"; done | grep '\.py$$'); \
 	  if [ -n "$$py" ]; then $(ROOT)/.venv/bin/ruff check --fix --quiet $$py || true; $(ROOT)/.venv/bin/ruff format --quiet $$py; fi; fi
+	@if printf '%s' "$$MSG$$BODY" | grep -qiE 'claude-session|claude\.ai|co-authored-by:[[:space:]]*claude'; then echo "make commit: the message carries a Claude-Session trailer, a claude.ai link or a Claude co-author line"; exit 1; fi
 	@msg=$$(mktemp "$${TMPDIR:-/tmp}/commit-msg.XXXXXX"); \
-	  printf '%s\n' "$(MSG)" > "$$msg"; \
-	  if [ -n "$(BODY)" ]; then printf '\n%s\n' "$(BODY)" >> "$$msg"; fi; \
-	  if [ -n "$(CHANGELOG)" ]; then printf '\nChangelog: %s\n' "$(CHANGELOG)" >> "$$msg"; fi; \
-	  bash scripts/commit-paths.sh "$$msg" $(FILES); rc=$$?; rm -f "$$msg"; exit $$rc
+	  printf '%s\n' "$$MSG" > "$$msg"; \
+	  if [ -n "$$BODY" ]; then printf '\n%s\n' "$$BODY" >> "$$msg"; fi; \
+	  if [ -n "$$CHANGELOG" ]; then printf '\nChangelog: %s\n' "$$CHANGELOG" >> "$$msg"; fi; \
+	  bash scripts/commit-paths.sh "$$msg" $$FILES; rc=$$?; rm -f "$$msg"; \
+	  if [ $$rc -eq 0 ] && [ -f "$(HUB)/scripts/gateway/gw.sh" ]; then bash $(HUB)/scripts/gateway/gw.sh log commit; fi; exit $$rc
 
 unstage: ## Take FILES out of the shared index; the working files keep every line
 	@[ -n "$(FILES)" ] || { echo "make unstage: name the files, e.g. FILES='a.py'"; exit 2; }
