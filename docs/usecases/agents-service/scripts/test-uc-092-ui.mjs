@@ -128,6 +128,9 @@ await withUiStack(
       // 6. A live run reaches the End step, and its output is the run's result.
       const worker = await stack.startWorker();
       await page.getByTestId('definition-start-run').click();
+      // The dialog opens on Test run; a live run is a choice.
+      const openedOn = await page.locator('#definition-run-live').getAttribute('data-state');
+      await page.locator('#definition-run-live').click();
       const liveChosen = await page.locator('#definition-run-live').getAttribute('data-state');
       // The trigger declares no inputs, so its start form sends JSON from the JSON tab.
       await page.getByTestId('run-input-json-tab').click();
@@ -139,7 +142,7 @@ await withUiStack(
       const resultText = shown ? await result.innerText() : '';
       const outcome = shown ? await result.getAttribute('data-outcome') : null;
       const ended = await page.getByText(/Finished at the Done end/i).count();
-      check('8 the live run ends at Done and the page shows its output, 42, as the result', liveChosen === 'checked' && shown && outcome === 'refunded' && /\b42\b/.test(resultText) && ended >= 1, { liveChosen, shown, outcome, resultText, ended });
+      check('8 the live run ends at Done and the page shows its output, 42, as the result', openedOn === 'unchecked' && liveChosen === 'checked' && shown && outcome === 'refunded' && /\b42\b/.test(resultText) && ended >= 1, { liveChosen, shown, outcome, resultText, ended });
 
       // 7. Pause stops live starts; resume lets them through again.
       await page.goto(`${consoleUrl}/workflows/definitions/${id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
