@@ -37,6 +37,19 @@ box_side_up() {
   return 1
 }
 
+# Disk syncs on the box take 50 to 200 ms (a commit 49 ms, CREATE DATABASE 13 s, DROP DATABASE 15 s) and its database
+# holds scratch data a reset rebuilds, so syncing is switched off before a use-case run (`ensure` only). It is not in
+# `start`: box-base runs setup, stops the stack and checkpoints the database files, and those must stay synced. The
+# setting lives in postgresql.auto.conf, which the reset at the start of box-base drops with the cluster. Each setting
+# is its own -c because ALTER SYSTEM is refused inside a multi-statement string. A psql that cannot connect changes
+# nothing; the stack check reports a database that is down.
+box_db_unsynced() {
+  pg() { PGPASSWORD=ops PGCONNECT_TIMEOUT=5 psql -h 127.0.0.1 -U ops -d postgres "$@"; }
+  [ "$(pg -tAc "show fsync" 2>/dev/null)" = on ] || return 0
+  pg -qc "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" \
+    -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()" >/dev/null 2>&1 || true
+}
+
 # start: run `make up`; ensure: only when the stack is not up. Prints "stack: up", or the end of the start's log and
 # fails. Called from ~/ops-ai.
 box_stack_up() {
@@ -63,8 +76,10 @@ box_stack_up() {
 # Sent on its own (not in front of box-setup.sh): act on the mode given.
 if [ -n "${1:-}" ]; then
   cd ~/ops-ai || exit 1
-  export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external
+  # A box that slept comes back with its background loops hours late; health then only warns on them.
+  export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_HEALTH_BACKGROUND=warn
   if [ "$1" = side ]; then box_side_up; exit $?; fi
+  [ "$1" != ensure ] || box_db_unsynced
   box_stack_up "$1"
   exit $?
 fi

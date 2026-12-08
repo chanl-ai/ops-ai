@@ -79,7 +79,9 @@ with ExitStack() as stack:
     o = data(api.get("/v1/overview", headers=MAYA))
     check(
         "1 Maya's tasks are listed for her, the one waiting longest first",
-        [r["id"] for r in o["waitingForMe"]] == reviews,
+        # The worker may reach the two runs' review steps in either order, so the order is read from createdAt.
+        sorted(r["id"] for r in o["waitingForMe"]) == sorted(reviews)
+        and [r["createdAt"] for r in o["waitingForMe"]] == sorted(r["createdAt"] for r in o["waitingForMe"]),
         o["waitingForMe"],
     )
     mine = data(api.get("/reviews", params={"view": "mine", "pageSize": 1}, headers=MAYA))["viewCounts"]["mine"]

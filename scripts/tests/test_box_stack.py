@@ -139,3 +139,47 @@ def test_side_services_stopped_with_the_stack_are_started_before_it(tmp_path: Pa
     # Running side services are left alone.
     rc, out, made = stack(tmp_path / "up", "ensure", DOWN, side="up")
     assert rc == 0 and made == ["health", "up"], (out, made)
+
+
+def run_with_psql(tmp_path: Path, mode: str, fsync: str = "on", alter_rc: str = "0") -> tuple[int, list[str]]:
+    """box-stack.sh against a fake psql and a make that logs each call and the OPS_HEALTH_BACKGROUND it sees. psql
+    answers `show fsync` with `fsync` (empty: no connection) and exits `alter_rc` for any other statement."""
+    bin_dir, calls = tmp_path / "bin", tmp_path / "calls"
+    for d in (bin_dir, tmp_path / "ops-ai", tmp_path / "box"):
+        d.mkdir(parents=True)
+    (bin_dir / "psql").write_text(
+        '#!/bin/sh\nfor a in "$@"; do case "$a" in *" "*) echo "psql $a" >>"$CALLS" ;; esac; done\n'
+        'case "$*" in *"show fsync"*) [ -n "$FSYNC" ] && echo "$FSYNC" || exit 2 ;; *) exit "$ALTER_RC" ;; esac\n'
+    )
+    (bin_dir / "make").write_text(
+        f'#!/bin/sh\necho "make $* bg=$OPS_HEALTH_BACKGROUND" >>"$CALLS"\ncat <<\'ROWS\'\n{UP}ROWS\n'
+    )
+    for exe in ("psql", "make"):
+        (bin_dir / exe).chmod(0o755)
+    env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    env.update({"CALLS": str(calls), "FSYNC": fsync, "ALTER_RC": alter_rc, "BOX_STACK_SETTLE": "0"})
+    with SCRIPT.open() as script:
+        out = subprocess.run(["bash", "-s", mode], stdin=script, env=env, capture_output=True, text=True, check=False)
+    return out.returncode, calls.read_text().splitlines() if calls.exists() else []
+
+
+def test_a_use_case_run_turns_the_boxs_disk_syncs_off_once_and_tolerates_late_loops(tmp_path: Path) -> None:
+    """Disk syncs on the box cost 13 s per CREATE DATABASE for data a reset rebuilds, so `ensure` switches them off,
+    one statement per -c, and only while they are on. `start` (setup, box-base) leaves them alone. A box that slept has
+    loops hours late: health runs with OPS_HEALTH_BACKGROUND=warn so they do not mark the stack down."""
+    code, calls = run_with_psql(tmp_path / "on", "ensure")
+    assert code == 0 and [c for c in calls if c.startswith("psql ")] == [
+        "psql show fsync",
+        "psql ALTER SYSTEM SET fsync = off",
+        "psql ALTER SYSTEM SET synchronous_commit = off",
+        "psql ALTER SYSTEM SET full_page_writes = off",
+        "psql SELECT pg_reload_conf()",
+    ], calls
+    assert "make -s health bg=warn" in calls, calls
+    _, off = run_with_psql(tmp_path / "off", "ensure", fsync="off")
+    assert [c for c in off if c.startswith("psql ")] == ["psql show fsync"], off
+    _, started = run_with_psql(tmp_path / "start", "start")
+    assert not any(c.startswith("psql ") for c in started), started
+    for n, broken in enumerate(({"alter_rc": "1"}, {"fsync": ""})):
+        code, _ = run_with_psql(tmp_path / f"broken-{n}", "ensure", **broken)
+        assert code == 0

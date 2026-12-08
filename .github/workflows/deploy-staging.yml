@@ -17,6 +17,10 @@ run-name: "deploy-staging ref=${{ inputs.ref }} walk=${{ inputs.skip_walk && 'sk
 
 on:
   workflow_call:
+    outputs:
+      sha:
+        description: The commit deployed, empty when the deploy was skipped
+        value: ${{ jobs.deploy.outputs.sha }}
     inputs:
       ref:
         description: Commit, tag or branch to deploy
@@ -51,6 +55,9 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-24.04
+    # The commit this run put on staging; empty when a freeze skipped the deploy (ci.yml's staging-batch reads it).
+    outputs:
+      sha: ${{ steps.plan.outputs.go == 'true' && steps.plan.outputs.sha || '' }}
     timeout-minutes: 75
     environment:
       name: staging

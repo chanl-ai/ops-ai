@@ -58,6 +58,13 @@
       {"step": "The base revision's copy of the gate", "no_local_twin": "Takes develop's scripts/pr_flow.py inside the merge queue's run on GitHub."},
       {"step": "Ready for the queue", "no_local_twin": "Reads the other jobs' results, CodeQL's check runs on GitHub; `python3 scripts/pr_flow.py --self-test` proves the decisions."}
     ],
+    "staging-batch": [
+      {"step": "Is a batch due", "twin": "DEPLOYED=$(. deploy/fly/stg_env.sh && fly image show -a \"$STG_APP\" --json | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d[0] if isinstance(d,list) else d; print(d.get(\"Tag\") or d.get(\"tag\") or \"\")') SHA=$(git rev-parse HEAD) GITHUB_REPOSITORY=$(gh repo view --json nameWithOwner -q .nameWithOwner) python3 scripts/staging_batch.py"},
+      {"step": "Mark the batch running", "no_local_twin": "Writes the `batch` commit status on GitHub for the deployed commit."},
+      {"step": "Staging config from secrets", "no_local_twin": "Writes the staging config files from the staging environment's secrets; locally `make env-pull` fetches them."},
+      {"step": "Use cases on staging", "twin": "make -s usecase-test ENV=staging"},
+      {"step": "Record the batch result", "no_local_twin": "Writes the `batch` commit status on GitHub from the previous step's counts."}
+    ],
     "staging-scan": [
       {"step": "Require a staging host", "no_local_twin": "Guards a CI-only staging variable (STG_APP, set on the staging environment); no local equivalent."},
       {"step": "ZAP baseline scan of staging", "no_local_twin": "Scans the staging app after a release candidate's or hotfix branch's deploy; the same docker command runs against any origin."}

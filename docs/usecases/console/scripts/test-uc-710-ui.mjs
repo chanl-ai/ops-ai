@@ -1,4 +1,5 @@
-// uc-710 a new row shows right after it is added, ui layer: docs/usecases/console/new-row-shows-after-add.md. The
+// uc-710 a new row shows right after it is added, ui layer: docs/usecases/console/new-row-shows-after-add.md. Only the
+// write steps are here; what a member sees on the page is the shared member-write check. The
 // Egress hosts list is paged by name on tools-service; with a full page of hosts that sort before it, or a search typed
 // that it does not match, a new host would land out of view unless the shared data table keeps it there.
 import { join } from 'node:path';
@@ -10,7 +11,6 @@ const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const PASSWORD = 'northfield-demo';
 const ADMIN = 's.adeyemi@harborpine.example';
-const MEMBER = 'r.menon@harborpine.example';
 const shots = evidenceDir('uc-710');
 mkdirSync(shots, { recursive: true });
 const tokenFor = async (email) => (await (await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
@@ -118,13 +118,6 @@ await withUiStack(
       await rd.waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
       check('a new private range shows right after it is added, marked New', rangeStatus === 201 && rangeShown && (await rangeRow.innerText()).includes('New'), { rangeStatus, rangeShown });
       check('no page errors for the admin', admin.errors.length === 0, admin.errors);
-
-      const member = await signIn(browser, consoleUrl, MEMBER);
-      await member.goto(`${consoleUrl}/settings/egress`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await member.getByTestId('egress-hosts').getByText(seeded[0], { exact: true }).waitFor({ timeout: 120_000 });
-      check('a member reads the hosts and has no Add host', (await member.getByRole('button', { name: 'Add host' }).count()) === 0);
-      await shoot(member, 'member-reads-the-list');
-      check('no page errors for the member', member.errors.length === 0, member.errors);
     } finally {
       await browser.close();
     }

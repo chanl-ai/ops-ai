@@ -105,7 +105,7 @@ after a page or ui run deletes the run's prefix in both roles teams and nowhere 
 | Make the accounts the install lacks and sign in as each | `make seed-roles ENV=staging` (safe to run again; `make stg-deploy` runs the same seed and check after the signed-in request, and fails the deploy on any FAIL line) |
 | Only check, changing nothing | `make roles-check ENV=staging` |
 | Call the API as a role | `make api GET /v1/me ENV=staging AS=builder` (`team-admin`, `builder`, `approver`, `viewer`, `chat_user`; `admin` stays the first admin) |
-| Walk the console as roles | `node scripts/agents/ui_walk.mjs --origin https://<your-app>.fly.dev --as admin,builder,viewer,chat_user --routes /agents` (runs the seed first; `member` names the viewer) |
+| Walk the console as roles | `make agent-ui-walk ORIGIN=https://<your-app>.fly.dev AS=admin,builder,viewer,chat_user ROUTES=/agents [ROLES_ENV=<file>]` (runs the seed first; `member` names the viewer; prints only failing pages and `walk: N pages, M failed`, `VERBOSE=1` for every page) |
 | Change an account's password | Reset it in the console, put the new one in the file, then update the `STAGING_ROLES_ENV` secret with the file's contents |
 
 A deploy never invents an account: a role with no lines in the file fails the deploy before the walk, naming
@@ -210,6 +210,12 @@ fly tokens create deploy -a <app-prefix>-db -n "github ops-ai staging grants" -x
 Not yet run on GitHub: the call from `ci.yml` with the environment's secrets, a hand-started run, the comma-joined
 token, `fly ssh console` and `fly releases` with a deploy token, the pin check and the rollback are proven on the first
 runs after merge.
+
+### Batch tests on staging
+
+After a push to develop deploys staging, the `staging-batch` job of `ci.yml` decides with `scripts/staging_batch.py` whether a batch is due: 10 commits (`BATCH_COMMITS`) or 2 hours (`BATCH_HOURS`) with at least one commit since the last commit that carries a `batch` status, and none while a `batch` status is pending and under 90 minutes old.
+When due, it runs `make usecase-test ENV=staging` (every use case marked safe) against staging and writes the `batch` status on the deployed commit: success, or failure naming the count of failed cases; the click walk and smoke check stay in the deploy.
+It is advisory: `ci-ok` does not need it and has finished before it starts, so a red batch never blocks a merge. A deploy skipped by a freeze still ends green, so a batch can then run against the release staging already had. Not yet run on GitHub.
 
 ### Production on GitHub: not built yet
 
