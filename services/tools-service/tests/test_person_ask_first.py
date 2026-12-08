@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
 import httpx
 import pytest
@@ -30,6 +30,7 @@ class Team(WriteApprovals):
         self.makers_ask: bool | None = False
 
     async def levels(self, tenant_id: str, team_id: str | None) -> tuple[Any, dict[str, Any]]:
+        _ = (tenant_id, team_id)
         team: dict[str, Any] = {}
         if self.makers_ask is not None:
             team["makersAsk"] = self.makers_ask
@@ -94,10 +95,9 @@ async def test_a_setting_saved_before_the_fix_holds(api_with_team: Api, team: Te
     module = next(
         m for m in await store.all(api_with_team.tenant) if any(o["name"] == "open_case" for o in m["operations"])
     )
-    ops: Any = [
-        {**o, "approval_mode": "reviewer", "requires_approval": True} if o["name"] == "open_case" else o
-        for o in module["operations"]
-    ]
-    await store.put(cast(Any, {**module, "operations": ops}), expected_revision=module["revision"])
+    op = next(o for o in module["operations"] if o["name"] == "open_case")
+    op["approval_mode"] = "reviewer"
+    op["requires_approval"] = True
+    await store.put(module, expected_revision=module["revision"])
     team.makers_ask = False
     assert await _waits(api_with_team, "open_case")
