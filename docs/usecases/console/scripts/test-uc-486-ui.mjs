@@ -321,10 +321,12 @@ await withUiStack(
       await james.screenshot({ path: join(EDITOR_SHOTS, 'levy_case-tidied-1280.png') });
 
       // A run's canvas: laid out, lines clear of steps, no Tidy up and no dragging.
-      await fetch(`${agents}/v1/workflows/definitions/uc486_unplaced/publish-requests`, { method: 'POST', headers: H, body: '{}' });
+      // A test run of the draft: its canvas is what is judged, and publishing is refused on a stack with no tool
+      // gateway because the workflow has a tool step.
       const started = await (
-        await fetch(`${agents}/v1/runs`, { method: 'POST', headers: H, body: JSON.stringify({ workflowId: 'uc486_unplaced', input: { record: { name: 'Ana Example' } } }) })
+        await fetch(`${agents}/v1/runs`, { method: 'POST', headers: H, body: JSON.stringify({ workflowId: 'uc486_unplaced', mode: 'test', input: { record: { name: 'Ana Example' } } }) })
       ).json();
+      if (!started.success) throw new Error(`starting a test run of uc486_unplaced: ${JSON.stringify(started.error).slice(0, 300)}`);
       const runId = started.data?.runId ?? started.data?.id;
       await james.goto(`${consoleUrl}/workflows/runs/${encodeURIComponent(runId)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await james.locator('[data-testid=run-canvas] [data-testid=definition-node]').first().waitFor({ timeout: 120_000 });
