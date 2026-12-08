@@ -151,9 +151,10 @@ class WriteApprovals:
 
 def maker_asks(module: Module | None, tool: str | None) -> bool:
     """Whether the tool's reviewer answer is its maker's: a plugin's operation (its row has no editor, so the answer is
-    the manifest's) or a seeded one that declared the wait (requires_approval true beside it; a person's answer is
-    stored without the flag). A row in that shape on a platform tool whose declaration runs at once was saved by a
-    person before their answers dropped the flag, so it is theirs."""
+    the manifest's) or a platform tool whose own declaration waits (requires_approval true beside it; a person's answer
+    is stored without the flag). Any other row in that shape, a workspace's own tool or one declared to run at once,
+    was saved by a person before their answers dropped the flag, so it is theirs: an unknown origin never drops a
+    wait."""
     if not module or not tool:
         return False
     operations = module["operations"]
@@ -162,7 +163,7 @@ def maker_asks(module: Module | None, tool: str | None) -> bool:
         return False
     if str(module.get("template_id") or "").startswith("plugin:"):
         return True
-    return op.get("requires_approval") is True and DECLARED_WAITS.get(tool) is not False
+    return op.get("requires_approval") is True and DECLARED_WAITS.get(tool) is True
 
 
 def tool_key(tool: str) -> str:
