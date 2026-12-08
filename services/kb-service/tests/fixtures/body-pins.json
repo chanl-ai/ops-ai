@@ -163,7 +163,25 @@
         "permissions": {
           "mode": "workspace"
         },
-        "rebuild": null,
+        "rebuild": {
+          "counts": {
+            "checked": 0,
+            "failed": 0,
+            "reading": 0,
+            "rebuilt": 0,
+            "skipped": 0,
+            "total": 1
+          },
+          "durationSec": "<durationSec>",
+          "errors": [],
+          "id": "<run>",
+          "log": [],
+          "phases": [],
+          "sourceId": "<src>",
+          "startedAt": "<time+00:00>",
+          "status": "running",
+          "trigger": "settings"
+        },
         "rules": [],
         "schedule": {
           "kind": "manual"
