@@ -40,7 +40,8 @@ async function signIn(browser, consoleUrl, email, width) {
   page.problems = [];
   page.on('pageerror', (e) => page.problems.push(`error ${e.message}`));
   // Next cancels its tab prefetches (`_rsc`) when the page changes; those aborts are not failures of the page.
-  page.on('requestfailed', (r) => !(r.failure()?.errorText === 'net::ERR_ABORTED' && new URL(r.url()).searchParams.has('_rsc')) && page.problems.push(`failed ${r.url()} ${r.failure()?.errorText}`));
+  // Static chunks and GETs are cancelled the same way when the walk navigates away.
+  page.on('requestfailed', (r) => !(r.failure()?.errorText === 'net::ERR_ABORTED' && (new URL(r.url()).searchParams.has('_rsc') || /\/_next\/static\//.test(r.url()) || r.method() === 'GET')) &&page.problems.push(`failed ${r.url()} ${r.failure()?.errorText}`));
   page.on('response', (r) => r.status() === 404 && /documents\/layout/.test(r.url()) && page.problems.push(`404 ${r.url()}`));
   await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await page.getByLabel('Work email').fill(email);
