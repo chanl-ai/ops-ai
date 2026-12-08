@@ -26,7 +26,9 @@ def make_repo(tmp_path: Path) -> tuple[Path, str]:
     git(tmp_path, "init", "-q", str(repo))
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
-    return repo, git(repo, "rev-parse", "HEAD")
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    return repo, base
 
 
 def commit(repo: Path, name: str, text: str = "x\n") -> str:
@@ -128,3 +130,22 @@ def test_the_override_pushes_and_logs_a_catch_line(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
     line = out.read_text()
     assert "--kind catch" in line and f"walk skipped on feat/walk-demo {head[:9]}: stack is down" in line, line
+
+
+def test_a_docs_only_commit_on_top_of_pushed_unwalked_code_is_not_exempt(tmp_path: Path) -> None:
+    # The exempt rule reads the whole branch against develop, not only what the remote has not seen yet.
+    repo, base = make_repo(tmp_path)
+    code = commit(repo, "app.txt", "2\n")
+    assert push(repo, base, code, WALK_SKIP="stack is down").returncode == 0
+    docs = commit(repo, "README.md")
+    done = push(repo, code, docs)
+    assert done.returncode != 0 and docs[:9] in done.stdout, done.stdout
+
+
+def test_an_unreadable_walk_log_refuses_with_one_clear_line(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    (repo / ".git/walks.log").write_bytes(b"\xff\xfe\x00walk\n")
+    done = push(repo, base, head)
+    out = done.stdout + done.stderr
+    assert done.returncode != 0 and "walks.log unreadable" in out and "Traceback" not in out, out

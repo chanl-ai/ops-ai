@@ -45,7 +45,10 @@ def store(tree: str) -> Path:
 
 def lines(tree: str) -> list[str]:
     path = store(tree)
-    return path.read_text().splitlines() if path.exists() else []
+    try:
+        return path.read_text().splitlines() if path.exists() else []
+    except (OSError, UnicodeDecodeError):
+        sys.exit(f'pre-push: walks.log unreadable at {path}; fix or remove it, or use WALK_SKIP="<reason>" git push')
 
 
 def append(tree: str, line: str) -> None:

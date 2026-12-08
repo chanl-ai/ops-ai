@@ -4,6 +4,7 @@
 # checkpoint push reports a red suite and goes on: the head commit's message holds "[skip ci]", or OPS_CHECKPOINT_PUSH=1.
 # A lane branch is pushed only after a local walk of that exact commit is logged (scripts/walk_log.py; WALK_SKIP="<reason>"
 # overrides, logged), and a third push without a new walk is refused. develop, main and release branches are not gated.
+# A push is counted when the hook lets it through, before it reaches the remote, so a failed network push spends a slot.
 # The other tests run in CI. A ref whose commits all exist on the remote already (an rc pointer at a develop commit,
 # a tag on a merged commit) skips the console suite: those commits were tested before they reached the remote, and a
 # fresh worktree has no node_modules to run it with. Lint and format still run.
@@ -18,7 +19,10 @@ if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-
 zero=0000000000000000000000000000000000000000
 walklog=$root/scripts/walk_log.py
 walk_gate() {
-  [ -f "$walklog" ] || return 0
+  if [ ! -f "$walklog" ]; then
+    echo "pre-push: walk gate skipped, no scripts/walk_log.py in $root (this branch predates it; merge origin/develop)" >&2
+    return 0
+  fi
   printf '%s\n' "$refs" | while read -r _l lsha rref rsha; do
     [ -n "$lsha" ] && [ "$lsha" != "$zero" ] || continue
     case "$rref" in
@@ -26,8 +30,9 @@ walk_gate() {
       refs/heads/*) ;;
       *) continue ;;
     esac
-    since=$rsha
-    [ "$since" != "$zero" ] || since=$(git merge-base "$lsha" origin/develop 2>/dev/null || true)
+    # The exempt diff is the whole branch against develop; a diff against the remote sha would let a docs-only commit
+    # on top of pushed, unwalked code through. With no merge base the branch is gated.
+    since=$(git merge-base "$lsha" origin/develop 2>/dev/null || true)
     python3 "$walklog" gate --branch "$rref" --sha "$lsha" --since "$since" --tree "$root" || exit 1
   done
 }
