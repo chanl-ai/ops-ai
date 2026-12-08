@@ -124,13 +124,15 @@ LANE_CAP=${LANE_CAP:-6}
 
 LANE_CAP_SINCE=${LANE_CAP_SINCE:-2026-12-08}
 
-# Copies made before the limit existed never count. A copy's age is the mtime of its git admin folder
-# (<git common dir>/worktrees/<name>), which git creates with the copy; the copy's own folder moves with every edit.
+# `make lane` marks each copy it creates with lane-created (UTC time) in the copy's git folder. A copy counts only if the
+# marker exists and is dated on or after LANE_CAP_SINCE; older copies and unmarked ones never count. Folder mtimes are not
+# used: any git operation in the admin folder moves them.
 copy_paths() {
-  local p admin
+  local p admin made
   git -C "$1" worktree list --porcelain | awk '/^worktree /{n++; if (n > 1) print substr($0, 10)}' | grep -v -e '/\.cl/tmp/' -e '/scratchpad/' | while IFS= read -r p; do
     admin=$(git -C "$p" rev-parse --absolute-git-dir 2>/dev/null) || continue
-    [ -n "$(find "$admin" -maxdepth 0 -newermt "$LANE_CAP_SINCE" 2>/dev/null)" ] && printf '%s\n' "$p"
+    made=$(head -c 10 "$admin/lane-created" 2>/dev/null) || continue
+    [ -n "$made" ] && [ "$made" \> "$LANE_CAP_SINCE" -o "$made" = "$LANE_CAP_SINCE" ] && printf '%s\n' "$p"
   done || true
 }
 
@@ -188,6 +190,7 @@ create() {
     fi
     # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
     git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base"
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-created"
     link_envs "$dir"
   fi
   printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$branch" "$dir" >> "$(git -C "$main" rev-parse --path-format=absolute --git-common-dir)/lanes.tsv"
