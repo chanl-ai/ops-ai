@@ -735,6 +735,46 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             await hold_pins(c, agent_id, row.team_id, spec.get("skillPins"))
         return n
 
+    async def discard_draft(self, agent_id: str) -> int:
+        """Drops every version newer than the live one and points the agent back at it; returns the live version. The
+        live version and the history up to it are untouched. The requests that named a dropped version go with it, so
+        the next draft, which takes the same number, is not read as already put to a reviewer.
+
+        Raises:
+            Conflict: `never_published` when nothing is live to go back to, `no_draft` when the live version is the
+                newest, `review_open` while a request for a dropped version is pending.
+        """
+        v = registry_agent_versions
+        async with self.tx() as c:
+            row = await self.row(agent_id, c, lock=True)
+            live = row.published_version
+            if live is None:
+                raise Conflict(
+                    "This agent was never published, so there is no live version to go back to.", code="never_published"
+                )
+            if row.version <= live:
+                raise Conflict("This agent has no draft to discard.", code="no_draft")
+            await _name_tenant(c)
+            dropped = publish_requests.c.version > live
+            scope = (_mine(), publish_requests.c.kind == "agent", publish_requests.c.subject_id == agent_id, dropped)
+            open_ = await c.execute(
+                sa.select(publish_requests.c.id).where(*scope, publish_requests.c.status == "pending")
+            )
+            if (pending := open_.scalars().first()) is not None:
+                raise Conflict(
+                    f"Publish request {pending} is open on the draft. Withdraw it first.", code="review_open"
+                )
+            await c.execute(publish_requests.delete().where(*scope))
+            await c.execute(v.delete().where(v.c.agent_id == agent_id, v.c.version > live))
+            await c.execute(
+                registry_agents.update()
+                .where(registry_agents.c.id == agent_id)
+                .values(version=live, updated_at=now_iso())
+            )
+            kept = await self.newest(c, agent_id, live)
+            await hold_pins(c, agent_id, row.team_id, kept.spec.get("skillPins"))
+        return live
+
     async def publish(self, agent_id: str, version: int, *, by: str | None, review_id: str) -> None:
         at = now_iso()
         async with self.tx() as c:

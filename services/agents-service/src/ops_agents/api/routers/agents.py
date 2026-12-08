@@ -666,6 +666,16 @@ async def recent_runs(
     )
 
 
+@router.delete("/{agent_id}/draft", name="discard_draft", tags=["agents"], response_model=Envelope[Agent])
+async def discard_draft(rt: Rt, me: Me, agent_id: str) -> JSONResponse:
+    """Drops the draft and returns the agent as its live version. 409 `never_published` when no version is live (the
+    draft is the only copy), `no_draft` when there is nothing newer than the live version, and `review_open` while
+    a publish request for the draft is pending."""
+    await changeable(rt, me, agent_id, "discard the draft of")
+    await registry(rt).discard_draft(agent_id)
+    return ok(await _view(rt, agent_id))
+
+
 @router.post("/{agent_id}/versions/{version}/restore", response_model=Envelope[Agent])
 async def restore_version(rt: Rt, me: Me, agent_id: str, version: int) -> JSONResponse:
     """Copies a version into a new draft; nothing publishes."""
