@@ -17,6 +17,7 @@ import { ClientGate } from '@/components/client-gate';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { SiteHeader } from '@/components/site-header';
+import { useChatBarFolded } from '@/components/shell/chat-bar-folded';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { useKeyboardScrollRegions } from '@/components/shared/edge-fade';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
@@ -69,6 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function Guarded({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const chatBarFolded = useChatBarFolded();
   const params = useSearchParams();
   const router = useRouter();
   const { session, status } = useSession();
@@ -126,19 +128,22 @@ function Guarded({ children }: { children: React.ReactNode }) {
       </main>
     );
   return (
-    <SidebarProvider defaultOpen={sidebarWasOpen} style={{ '--header-height': 'calc(var(--spacing) * 14)', '--sidebar-width': '14rem' } as React.CSSProperties}>
+    <SidebarProvider defaultOpen={sidebarWasOpen} style={{ '--header-height': chatBarFolded ? '0px' : 'calc(var(--spacing) * 14)', '--sidebar-width': '14rem' } as React.CSSProperties}>
       {/* Inside settings the app sidebar is replaced by the settings sidebar. */}
       {inSettings(pathname) ? <SettingsSidebar variant="inset" tree={LIVE_TREE} /> : <AppSidebar variant="inset" />}
       <SidebarInset className="h-[calc(100svh-1rem)] min-w-0 overflow-hidden">
-        <SiteHeader
-          actions={
-            <>
-              <HeaderSearch />
-              <WhatsNew />
-              <HeaderNotifications />
-            </>
-          }
-        />
+        {/* A chat page's own title bar carries the trigger, search and notifications, so this header is not drawn there. */}
+        {!chatBarFolded && (
+          <SiteHeader
+            actions={
+              <>
+                <HeaderSearch />
+                <WhatsNew />
+                <HeaderNotifications />
+              </>
+            }
+          />
+        )}
         {/* The page scrolls here; it and every box inside that scrolls take a keyboard stop when nothing in them can. */}
         <div ref={setScroller} className="@container/main flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
           <ServicesDownBanner />

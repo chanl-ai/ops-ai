@@ -13,6 +13,7 @@ import { useChatAgents, useDefaultAgent } from '@/hooks/chat-queries';
 import { useCan } from '@/hooks/me-queries';
 import { useOverview } from '@/hooks/queries';
 import { hintsFrom } from '@/lib/overview';
+import { ChatBar, ChatBarTools } from './chat-bar';
 import type { ChatAttachment, SkillPick } from '@/lib/types/chat';
 
 /** The four general ways to begin when nothing waits, each sent as the first message; the Ops Assistant answers them with cards. */
@@ -72,10 +73,11 @@ export function ChatHome({
 
   return (
     <>
-      <header className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
+      <ChatBar>
         {header}
-        {list.length > 0 && (
-          <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <ChatBarTools />
+          {list.length > 0 && (
             <Select value={agent?.id ?? ''} onValueChange={setPicked}>
               <SelectTrigger size="sm" className="w-auto max-w-56 [&_[data-slot=select-value]]:truncate" aria-label="Agent" data-testid="home-agent">
                 <Bot className="size-4 text-muted-foreground" />
@@ -91,9 +93,9 @@ export function ChatHome({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-        )}
-      </header>
+          )}
+        </div>
+      </ChatBar>
       {agents.isError ? (
         <div className="p-6">
           <QueryError what="agents" onRetry={() => agents.refetch()} error={agents.error} retrying={agents.isFetching} />

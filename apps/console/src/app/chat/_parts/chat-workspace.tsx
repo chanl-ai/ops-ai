@@ -9,7 +9,9 @@ import { toast } from 'sonner';
 
 import { ChatLayout } from '@/components/chat/chat-layout';
 import type { OpenDocument } from '@/components/chat/citation-popover';
+import { ChatBar, ChatBarTools } from './chat-bar';
 import { ChatHome } from './chat-home';
+import { useChatBarFolded } from '@/components/shell/chat-bar-folded';
 import { Composer, KbChips, type KbOption } from '@/components/chat/composer';
 import { ConnectorsPicker } from '@/components/chat/connectors-picker';
 import { useApplyChatConnectors } from '@/hooks/chat-settings-queries';
@@ -229,6 +231,7 @@ function ThreadView({
   onFeedback: (messageId: string, fb: MessageFeedback | null) => void;
   onWidgetAction: (messageId: string, widgetId: string, action: WidgetAction) => Promise<void>;
 }) {
+  const folded = useChatBarFolded();
   const t = query.data && query.data.id === threadId ? query.data : undefined;
   const messages = visibleMessages(t, live);
   const streaming = !!live?.streaming;
@@ -250,9 +253,12 @@ function ThreadView({
   if (someoneElses)
     return (
       <>
-        <header className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
+        <ChatBar>
           <span className="px-1 text-sm font-semibold">Someone else’s conversation</span>
-        </header>
+          <div className="ml-auto">
+            <ChatBarTools />
+          </div>
+        </ChatBar>
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
             icon={MessageSquareDashed}
@@ -269,9 +275,12 @@ function ThreadView({
   if (notFound)
     return (
       <>
-        <header className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
+        <ChatBar>
           <span className="px-1 text-sm font-semibold">Chat not found</span>
-        </header>
+          <div className="ml-auto">
+            <ChatBarTools />
+          </div>
+        </ChatBar>
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
             icon={MessageSquareDashed}
@@ -286,9 +295,9 @@ function ThreadView({
 
   return (
     <>
-      {/* Two lines at any width: the title beside the actions, then the agent and its knowledge. */}
-      <header className="flex min-h-12 items-start gap-2 border-b px-3 py-2">
-        <div className="min-w-0 flex-1">
+      {/* Two lines on a phone: the title beside the actions, then the agent and its knowledge. Folded into the app header (tablet width up) it is one line. */}
+      <ChatBar className={folded ? '' : 'items-start'}>
+        <div className={folded ? 'flex min-w-0 flex-1 items-center gap-2' : 'min-w-0 flex-1'}>
           {t && editingTitle ? (
             <Input
               autoFocus
@@ -310,7 +319,7 @@ function ThreadView({
               type="button"
               disabled={!owner}
               title={owner ? 'Rename' : undefined}
-              className="max-w-full truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent"
+              className={`truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent ${folded ? 'min-w-0 shrink' : 'max-w-full'}`}
               onClick={() => {
                 setTitleDraft(t.title);
                 setEditingTitle(true);
@@ -322,7 +331,7 @@ function ThreadView({
             <Skeleton className="h-5 w-48" />
           )}
           {t && (
-            <div className="mt-1 flex min-w-0 items-center gap-2 px-1">
+            <div className={`flex min-w-0 items-center gap-2 px-1 ${folded ? 'shrink-0' : 'mt-1'}`}>
               <Link href={`/build/agents/${t.agentId}`} className="inline-flex max-w-[60%] shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
                 <Bot className="size-3.5 shrink-0" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
               </Link>
@@ -331,8 +340,10 @@ function ThreadView({
             </div>
           )}
         </div>
+        {!t && <ChatBarTools />}
         {t && (
           <div className="flex shrink-0 items-center gap-1">
+            <ChatBarTools />
             {owner && !t.archived && <ThreadSettingsButton threadId={t.id} />}
             {owner && (
               <Button variant="ghost" size="sm" onClick={() => setMemoryOpen(true)} data-testid="memory-button">
@@ -368,7 +379,7 @@ function ThreadView({
             )}
           </div>
         )}
-      </header>
+      </ChatBar>
 
       {query.isPending && !live ? (
         <div className="mx-auto w-full max-w-3xl flex-1 space-y-4 p-4">
