@@ -8,20 +8,15 @@ import { connectionId, definitionNodeData, indexTypes, typeKey } from '@/compone
 import { RoutedLines, routedEdgeTypes } from '@/components/workflows/definition-editor/routed-edge';
 import { useLayout } from '@/components/workflows/layout/use-layout';
 import { Skeleton } from '@/components/ui/skeleton';
-import { type DefinitionFlowNode, definitionNodeTypes, type RunMark } from '@/components/workflows/definition-editor/definition-node';
+import { type DefinitionFlowNode, definitionNodeTypes } from '@/components/workflows/definition-editor/definition-node';
+import { type RunMark, runMarkFor } from '@/lib/run-mark';
 import { CanvasControls } from '@/components/workflows/canvas-controls';
 import { MIN_ZOOM, readableFit } from '@/components/workflows/definition-editor/canvas-view';
 import type { EngineDefinition, EngineNodeType, EngineRunStep } from '@/lib/types/engine';
 
-const TERMINAL = ['succeeded', 'failed', 'cancelled'];
-
 /** What one node did in a run, from its last step (a node run in a loop shows its latest iteration). */
 export function runMark(step: EngineRunStep | undefined, runStatus: string): RunMark {
-  if (!step) return TERMINAL.includes(runStatus) ? 'skipped' : 'not_reached';
-  if (step.status === 'ok' || step.status === 'pinned') return 'passed';
-  if (step.status === 'error') return 'failed';
-  if (step.status === 'abandoned' || step.status === 'redriven' || step.status === 'withdrawn') return 'stopped';
-  return step.status === 'waiting' ? 'waiting' : 'running';
+  return runMarkFor(step?.status, runStatus);
 }
 
 export interface RunCanvasProps {
