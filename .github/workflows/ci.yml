@@ -58,6 +58,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       full: ${{ steps.plan.outputs.full }}
       release: ${{ steps.plan.outputs.release }}
@@ -79,6 +80,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - if: ${{ github.event_name == 'pull_request' }}
+        name: At most 3 CI runs per pull request
+        # A fourth run on one pull request is refused unless it carries the label ci-runs-ok (scripts/ci_run_cap.py).
+        # Never on merge_group or push. It runs before the toolchain setup, so a refused run costs seconds.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 scripts/ci_run_cap.py
       - uses: ./.github/actions/setup
       - id: plan
         name: Plan the jobs
@@ -101,11 +112,13 @@ jobs:
               | scripts/ci-last-green.sh "$GITHUB_SHA" || true)
             if [ -n "$green" ]; then BASE_SHA=$green; else export CI_FULL=true; fi
           fi
+          # A pull request is compared with the base tip (the test merge's first parent), as ci-plan.sh does: base.sha lags develop.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^2 >/dev/null; then BASE_SHA=$(git rev-parse HEAD^1); fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             if [ "$(python3 scripts/ci_trivial.py "$BASE_SHA" HEAD)" = true ]; then export CI_TRIVIAL=true; fi
           fi
           echo "trivial=${CI_TRIVIAL:-false}" >> "$GITHUB_OUTPUT"
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           scripts/ci-plan.sh "$base" | tee -a "$GITHUB_OUTPUT"
 
   checks:
@@ -141,12 +154,12 @@ jobs:
           infra: ${{ needs.plan.outputs.scripts }}
       - name: Lint and format the changed Python
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py')
           if [ "${#files[@]}" -gt 0 ]; then uv run ruff format --check "${files[@]}" && uv run ruff check "${files[@]}"; fi
       - name: Types of the packages
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           if git diff --name-only "$base" HEAD | grep -q '^packages/'; then uv run python scripts/check_tests_typecheck.py packages; fi
       - run: make -s checks
       - name: Script tests
@@ -187,6 +200,14 @@ jobs:
           # Only the checks run the chat loader in a browser; installing one took most of a test shard's time.
           browser: ${{ matrix.service == 'agents-service' && !startsWith(matrix.part, 'test') }}
           infra: "true"
+      # documents-service converts Word, HTML and RTF through pandoc and turns scans upright with Tesseract's
+      # orientation data; its tests fail rather than skip when CI lacks them (tests/test_vision_reader.py). It is a
+      # short suite (scripts/ci-plan.sh SHORT), so its tests run in the shared verify job alone.
+      - name: Install pandoc and Tesseract for documents-service
+        if: contains(matrix.service, 'documents-service') && matrix.part == 'verify'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
       - env:
           SERVICE: ${{ matrix.service }}
           PART: ${{ matrix.part }}
@@ -297,6 +318,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.part == 'checks' || matrix.part == 'sdk' || matrix.part == 'scripts' }}
+          # The check list's usecase-runner check drives Chromium (as in the checks job).
+          browser: ${{ matrix.part == 'checks' }}
           infra: "true"
       - env:
           PART: ${{ matrix.part }}
@@ -476,7 +499,7 @@ jobs:
         run: |
           review=$(uv run python scripts/check_review_approval.py --repo "$GITHUB_REPOSITORY" --pr "$PR" --base "$BASE_SHA" --head "$HEAD_SHA")
           echo "maintainer review: $review"
-          OPS_STANDARDS_BASE=$(git merge-base "$BASE_SHA" HEAD) OPS_STANDARDS_REVIEW="$review" make -s checks-history
+          OPS_STANDARDS_BASE=$(scripts/ci-own-base.sh "$BASE_SHA") OPS_STANDARDS_REVIEW="$review" make -s checks-history
 
   usecases:
     # Only the use cases the changed files affect (scripts/agents/usecase_map.json, the map `make usecase-pick` prints),
@@ -515,7 +538,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           ids=$(python3 scripts/ci_usecases.py pick --base "$base" --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
@@ -542,7 +565,7 @@ jobs:
           ref=""
           if [ "${{ github.event_name }}" = pull_request ]; then ref="origin/${{ github.base_ref }}"; fi
           # shellcheck disable=SC2086
-          python3 scripts/ci_usecases.py run --base "$(git merge-base "$BASE_SHA" HEAD)" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
+          python3 scripts/ci_usecases.py run --base "$(scripts/ci-own-base.sh "$BASE_SHA")" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -574,7 +597,7 @@ jobs:
       - id: touched
         name: Did a route, a model or the SDK generator change
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           if git diff --name-only "$base" HEAD | grep -qE '^(services|packages|sdk)/'; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.touched.outputs.run == 'true'
         uses: ./.github/actions/setup
@@ -679,7 +702,7 @@ jobs:
   ci-ok:
     # The one required check: it always runs, waits for every other job, and fails when any of them failed or was
     # cancelled. A job the plan skipped counts as passed, so a narrow change is not held up by suites it did not touch;
-    # a draft pull request skips the plan and so every job, and this reports success without waiting for any.
+    # a draft pull request skips the plan and so every job, and this fails it (last step), so a green ci-ok always means a run.
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
     if: always()
@@ -751,8 +774,16 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          EVENT: ${{ github.event_name }}
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
         run: |
           if grep -qE '"result": "(failure|cancelled)"' <<<"$NEEDS"; then echo "$NEEDS"; exit 1; fi
+          # On a pull request a skipped plan or ready means nothing was tested (a draft, mostly), and a green here would read
+          # as a pass. It fails until the pull request is marked ready and the run starts again; release-gate judges rc and hotfix.
+          if [ "$EVENT" = pull_request ] && [ "$PLAN_MAY_SKIP" != true ] \
+            && tr -d '\n' <<<"$NEEDS" | grep -qE '"(plan|ready)": \{[^}]*"result": "skipped"'; then
+            echo "ci-ok: plan or ready was skipped, so no check ran on this commit (a draft: mark it ready to start the run)"; exit 1
+          fi
           if [ "$DRAFT" = true ]; then echo "draft pull request: no job ran; the checks start when it is marked ready"; exit 0; fi
           echo "every check that ran passed"
 
@@ -813,8 +844,8 @@ jobs:
     # Every merge to develop, and every push to a hotfix branch, goes to staging once ci-ok passed for that commit, so
     # the owner tests the real combination. Pull requests, pushes to main and rc branches never reach this job: a
     # candidate is deployed by `make release-rc`, which starts deploy-staging.yml for its tag.
-    # deploy-staging.yml holds the deploy, the freeze rules (an rc or hotfix branch on origin, or STAGING_HOLD, skips
-    # a develop deploy and skips the deploy with a notice), the checks, the rollback and the summary.
+    # deploy-staging.yml holds the deploy, the one hold (STAGING_HOLD skips
+    # a develop deploy with a notice; no branch on origin does), the checks, the rollback and the summary.
     needs: ci-ok
     if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/hotfix/')) && needs.ci-ok.result == 'success' }}
     permissions:
@@ -823,6 +854,87 @@ jobs:
     with:
       ref: ${{ github.sha }}
     secrets: inherit
+
+  staging-batch:
+    # Advisory: the staging use cases run once per batch of merges (scripts/staging_batch.py decides), not once per pull
+    # request. It is not in ci-ok's needs, and ci-ok has finished before staging starts, so a red here never blocks a
+    # merge; the result is the commit status `batch` on the deployed commit. A workflow on `schedule` runs only from the
+    # default branch, so the batch hangs off this push run instead.
+    needs: [ci-ok, staging]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.staging.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: staging
+    # One batch at a time, never cancelled: two batches on one staging app would write to each other's data, and a
+    # cancelled one would leave its `batch` status pending. (The deploy has its own group, staging-deploy.)
+    concurrency:
+      group: staging-batch
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STG_APP: ${{ vars.STG_APP }}
+      STG_DB_APP: ${{ vars.STG_DB_APP }}
+      STG_APP_PREFIX: ${{ vars.STG_APP_PREFIX }}
+      STAGING_ADMIN_ENV: ${{ secrets.STAGING_ADMIN_ENV }}
+      STAGING_ROLES_ENV: ${{ secrets.STAGING_ROLES_ENV }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: batch
+        name: Is a batch due
+        run: python3 scripts/staging_batch.py | tee -a "$GITHUB_OUTPUT"
+        env:
+          SHA: ${{ github.sha }}
+          DEPLOYED: ${{ needs.staging.outputs.sha }}
+      - if: steps.batch.outputs.due == 'true'
+        name: Mark the batch running
+        env:
+          TARGET: ${{ steps.batch.outputs.sha }}
+          NOTE: ${{ steps.batch.outputs.note }}
+        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$TARGET" -f state=pending -f context=batch -f description="staging use cases running${NOTE:+ ($NOTE)}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - if: steps.batch.outputs.due == 'true'
+        uses: ./.github/actions/setup
+        with:
+          node: "true"
+          browser: "true"
+      - if: steps.batch.outputs.due == 'true'
+        name: Staging config from secrets
+        run: |
+          umask 077
+          conf="$RUNNER_TEMP/ops-ai"; mkdir -p "$conf"
+          echo "OPS_STAGING_CONFIG=$conf" >> "$GITHUB_ENV"
+          printf '%s\n' "$STAGING_ADMIN_ENV" > "$conf/staging-admin.env"
+          printf '%s\n' "$STAGING_ROLES_ENV" > "$conf/staging-roles.env"
+          printf 'STG_APP=%s\nSTG_DB_APP=%s\n' "$STG_APP" "$STG_DB_APP" > "$conf/staging.env"
+          [ -z "$STG_APP_PREFIX" ] || printf 'STG_APP_PREFIX=%s\n' "$STG_APP_PREFIX" >> "$conf/staging.env"
+      - id: run
+        if: steps.batch.outputs.due == 'true'
+        name: Use cases on staging
+        # The deploy already ran the click walk and the smoke check on this commit; this runs every use case marked safe.
+        run: |
+          scripts/ensure-sdk-ts-built.sh
+          set +e
+          make -s usecase-test ENV=staging 2>&1 | tee "$RUNNER_TEMP/batch.txt"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "failed=$(grep -c '^FAIL' "$RUNNER_TEMP/batch.txt" || true)" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.batch.outputs.due == 'true'
+        name: Record the batch result
+        env:
+          FAILED: ${{ steps.run.outputs.failed }}
+          CODE: ${{ steps.run.outputs.code }}
+          TARGET: ${{ steps.batch.outputs.sha }}
+          NOTE: ${{ steps.batch.outputs.note }}
+        run: |
+          if [ "$CODE" = 0 ]; then state=success; text="staging use cases: 0 failed"
+          elif [ -n "$CODE" ] && [ "${FAILED:-0}" != 0 ]; then state=failure; text="staging use cases: $FAILED failed"
+          else state=failure; text="staging use cases did not finish"; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$TARGET" -f state="$state" -f context=batch -f description="$text${NOTE:+ ($NOTE)}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   staging-scan:
     # An rc or hotfix branch's web scan: an OWASP ZAP baseline of staging after the candidate's deploy, so it reads the

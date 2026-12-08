@@ -17,9 +17,9 @@ import { FormField, StopRowClick } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { EmptyState } from '@/components/shared/empty-state';
-import { ListEmpty, QueryError } from '@/components/shared/query-states';
+import { LockNote } from '@/components/shared/locked-reason';
+import { ListEmpty, NoAccess, QueryError } from '@/components/shared/query-states';
 import { selectColumn } from '@/components/shared/select-column';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -112,6 +112,7 @@ export default function EgressPage() {
   const remove = useRemoveEgress();
   // The allow-list decides what every tool may reach, so only the Security team's admins change it; everyone else reads it.
   const canEdit = useCan('secrets_egress', 'manage') === true;
+  const mayRead = useCan('secrets_egress', 'view');
   const [adding, setAdding] = React.useState<EgressKind | null>(null);
   const [removing, setRemoving] = React.useState<{ kind: EgressKind; value: string } | null>(null);
   const hosts = React.useMemo(() => hostColumns(canEdit, (value) => setRemoving({ kind: 'host', value })), [canEdit]);
@@ -134,12 +135,10 @@ export default function EgressPage() {
         )
       }
     >
-      {!canEdit && (
-        <Alert>
-          <AlertDescription>Only a workspace admin can change the allow-list. You can see what is listed and which modules call each host.</AlertDescription>
-        </Alert>
-      )}
-      {query.isPending ? (
+      {mayRead === true && !canEdit && <LockNote area="secrets_egress" action="manage" />}
+      {mayRead === false ? (
+        <NoAccess what="the egress allow-list" needs={{ area: 'secrets_egress', action: 'view' }} />
+      ) : query.isPending ? (
         <PageSkeleton statCards={0} tableRows={4} />
       ) : query.isError && !query.data ? (
         <QueryError what="the egress allow-list" onRetry={() => query.refetch()} error={query.error} retrying={query.isFetching} />
