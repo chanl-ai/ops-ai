@@ -495,3 +495,23 @@ def test_a_docker_that_never_starts_the_disk_check_container_is_cut_off_and_its_
     assert "Docker did not start a container within 1 s" in done.stderr
     assert "--label ops.harness.owner=" in calls
     assert "rm -f cid-mine" in calls and "cid-other" not in calls.split("rm -f", 1)[1]
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["msg-quote", "msg-backtick", "msg-make-shell", "files-quote"],
+)
+def test_a_crafted_commit_message_or_file_list_runs_nothing(tmp_path: Path, field: str) -> None:
+    """`make commit` takes MSG and FILES from whoever calls it; make pastes `$(MSG)` and `$(FILES)` into the shell
+    text of the argument checks, so a quote, a backtick or `$(shell …)` in either value ran as a command."""
+    repo = checkout(tmp_path / "repo")
+    (repo / "a.txt").write_text("a\n")
+    marker = tmp_path / "pwned"
+    crafted = {
+        "msg-quote": {"MSG": f'x"; touch {marker}; "', "FILES": "a.txt"},
+        "msg-backtick": {"MSG": f"x`touch {marker}`", "FILES": "a.txt"},
+        "msg-make-shell": {"MSG": f"x$(shell touch {marker})", "FILES": "a.txt"},
+        "files-quote": {"MSG": "test(ci): a message", "FILES": f'a.txt"; touch {marker}; "'},
+    }[field]
+    make(repo, "commit", env={**crafted, "NOFIX": "1"})
+    assert not marker.exists(), f"{field}: the value ran as a command"
