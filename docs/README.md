@@ -248,6 +248,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/developer-surface-coverage.md` | Generated: API, Python, TypeScript, CLI and UI proof per lifecycle operation |
 | `guide/data-and-database.md` | The entities, each service's tables, tenant and team isolation, files and knowledge, retention and the audit trail |
 | `guide/security-and-governance.md` | Sign-in and SSO, roles, approvals, the tool gateway and allow-list, secrets, masking, hardening |
+| `guide/tool-security-and-review.md` | Which tool changes go to Security review, when a call asks first, who decides, and every setting that changes it |
 | `guide/models.md` | The AI gateway: aliases, keys, budgets, data sensitivity and the test model |
 | `guide/reading-settings.md` | Reading settings for documents: the fast and accurate tiers, page images, OCR, page limits, cost per page and the fallback reasons |
 | `guide/deployment-options.md` | Compose, Kubernetes, single- and multi-tenant, the network and sizing |
