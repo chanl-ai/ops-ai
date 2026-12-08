@@ -586,10 +586,23 @@ owner_of() {
 
 # The Docker VM's disk, seen from a container of an image the stack already has: when it fills, PostgreSQL goes into
 # recovery and every service with it (2026-10-19). A warning only; OPS_DOCKER_DISK_WARN sets the percentage (80).
+# A wedged Docker Desktop never returns from `docker run`, so each call is cut off after OPS_DOCKER_TIMEOUT_S (60) with
+# perl's alarm (stock macOS has no timeout); the container carries the harness label with this shell's pid, so a start
+# that hung is removed here and a reaper (ops_service_kit.harness_containers) finds one left by a killed run.
+# The same 60 s is START_TIMEOUT_S in ops_service_kit/harness_containers.py and DOCKER_TIMEOUT_MS in usecase-runner/src/harness.ts.
+docker_bounded() { perl -e 'alarm shift; exec @ARGV' "${OPS_DOCKER_TIMEOUT_S:-60}" docker "$@"; }
+
 docker_disk() {
   command -v docker >/dev/null 2>&1 || return 0
-  local used image=${OPS_DOCKER_DISK_IMAGE:-postgres:17-alpine}
-  used=$(docker run --rm --entrypoint df "$image" -P / 2>/dev/null | awk 'NR==2 {gsub("%", "", $5); print $5}') || true
+  local used out rc=0 image=${OPS_DOCKER_DISK_IMAGE:-postgres:17-alpine} label="ops.harness.owner=$$" own
+  out=$(docker_bounded run --rm --label "$label" --entrypoint df "$image" -P / 2>/dev/null) || rc=$?
+  if (( rc == 142 )); then
+    own=$(docker_bounded ps -aq --filter "label=$label" 2>/dev/null) || own=
+    [[ -z "$own" ]] || docker_bounded rm -f $own >/dev/null 2>&1 || true
+    echo "  WARNING: Docker did not start a container within ${OPS_DOCKER_TIMEOUT_S:-60} s; restart Docker Desktop" >&2
+    return 0
+  fi
+  used=$(awk 'NR==2 {gsub("%", "", $5); print $5}' <<<"$out")
   [[ -n "$used" ]] || return 0
   if (( used >= ${OPS_DOCKER_DISK_WARN:-80} )); then
     echo "  WARNING: the Docker disk is ${used}% full (warns from ${OPS_DOCKER_DISK_WARN:-80}%). make db-sweep drops finished runs' databases; docker system df shows the rest" >&2
@@ -600,7 +613,9 @@ docker_disk() {
 
 # The background processes each service reports at /health/background: one row per process, its state and how
 # long since its last pass. Late or stopped fails the command, so a stuck worker or relay shows here as on Govern >
-# Background; not reported (an event-run process that has had nothing to do yet) does not.
+# Background; not reported (an event-run process that has had nothing to do yet) does not. OPS_HEALTH_BACKGROUND=warn
+# prints the same rows and leaves them out of the verdict, which then rests on the services, the worker and the fakes:
+# a cloud box that slept answers on every port while its loops are hours late, until each runs its next pass.
 background_rows() {
   local svc body bad=0
   printf '  %-8s %-18s %-14s %s\n' PROCESS KEY STATE "LAST RUN"
@@ -652,7 +667,7 @@ health() {
       fi
     fi
   elif [[ -z "$only" ]]; then row worker - - DOWN -; failed=1; fi
-  [[ -z "$only" ]] && { background_rows || failed=1; }
+  [[ -z "$only" ]] && { background_rows || [[ "${OPS_HEALTH_BACKGROUND:-}" == warn ]] || failed=1; }
   if [[ -z "$only" ]]; then
     for svc in "${FAKES[@]}"; do
       if [[ -n "$(url_of "$svc")" ]]; then

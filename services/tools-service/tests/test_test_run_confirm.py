@@ -58,3 +58,19 @@ async def test_a_reviewer_answer_is_not_let_through_by_the_persons_yes(
     held = await _run(g, confirmed=True)
     assert (held["decision"], held.get("denyReason")) == ("deny", "approval_token_missing"), held
     assert g.received == [], "the asker's yes sent a write the team gave to a reviewer"
+
+
+@pytest.fixture
+def requester_may_decide(monkeypatch: pytest.MonkeyPatch) -> None:
+    """requesterMayDecide on, as a team that saved nothing has it: the caller, who holds the approver role, may
+    approve their own review request. Requested before `g` so the gateway is built with it."""
+    monkeypatch.setenv("OPS_DEV_POLICIES", '{"requesterMayDecide": true}')
+
+
+async def test_a_tester_who_decides_reviews_is_still_asked_on_a_live_account_test_run(
+    requester_may_decide: None, g: Gateway, engine: AsyncEngine
+) -> None:
+    await _on_accounts(g, engine, test_account=False)
+    asked = await _run(g)
+    assert (asked["decision"], asked.get("denyReason")) == ("deny", "approval_token_missing"), asked
+    assert g.received == [], "an approver's test run was sent without their yes"

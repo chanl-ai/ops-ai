@@ -57,6 +57,9 @@ const ofTeam = (value: unknown, teamId: string) => {
   return { ...part('*'), ...part(teamId) };
 };
 
+/** The team's approval rules are saved under approvals.manage in the acting team. */
+const APPROVALS_MANAGE = { area: 'approvals', action: 'manage' };
+
 /** Govern › Approvals: one switch for whether an agent asks before it changes an app, and who answers. */
 export default function ApprovalsPage() {
   const policies = useWorkspacePolicies();
@@ -175,8 +178,8 @@ export default function ApprovalsPage() {
             title={SWITCH}
             description="Off: agents change apps without asking. On: the person in the chat confirms, or a reviewer approves. Reading never asks."
             help="Default: off · Changed by a team admin"
-            locked={locked}
-            requiredRole="admin"
+            locked={sample || undefined}
+            cell={APPROVALS_MANAGE}
             onSave={saveTeam}
             saving={set.isPending}
             dirty={Object.keys(form.formState.dirtyFields).some((k) => k !== 'testAccountsNeverAsk' && k !== 'testRunsAsk' && k !== 'makersAsk' && k !== 'twoPersonRule')}
@@ -227,8 +230,8 @@ export default function ApprovalsPage() {
             title={MAKERS}
             description="Some app actions and template tools are marked by their maker to ask first. Off: they run like any other write, and the switch above decides. A new workspace starts with this off."
             help="Default: off in a new workspace · Changed by a team admin"
-            locked={locked}
-            requiredRole="admin"
+            locked={sample || undefined}
+            cell={APPROVALS_MANAGE}
             onSave={saveMakers}
             saving={set.isPending}
             dirty={form.formState.dirtyFields.makersAsk === true}
@@ -257,8 +260,8 @@ export default function ApprovalsPage() {
                 title={TWO_PERSON}
                 description="On: whoever asked for a decision cannot make it, so someone else in the team approves. Admins of the team still decide their own requests. Off: people approve their own requests where their role lets them."
                 help="Default: off · Changed by a team admin"
-                locked={locked}
-                requiredRole="admin"
+                locked={sample || undefined}
+                cell={APPROVALS_MANAGE}
                 onSave={saveTwoPerson}
                 saving={set.isPending}
                 dirty={form.formState.dirtyFields.twoPersonRule === true}
@@ -279,8 +282,8 @@ export default function ApprovalsPage() {
                 title={TEST_ACCOUNTS}
                 description="A write signed in with an app’s test account changes nothing real, so it runs without asking even while the switch above is on."
                 help="Default: on · Changed by a team admin"
-                locked={locked}
-                requiredRole="admin"
+                locked={sample || undefined}
+                cell={APPROVALS_MANAGE}
                 onSave={saveTestAccounts}
                 saving={set.isPending}
                 dirty={form.formState.dirtyFields.testAccountsNeverAsk === true}
@@ -301,8 +304,8 @@ export default function ApprovalsPage() {
                 title={TEST_RUNS}
                 description="A test run that writes with an app’s live account pauses for a yes from the person running it, even while the switch above is off."
                 help="Default: on · Changed by a team admin"
-                locked={locked}
-                requiredRole="admin"
+                locked={sample || undefined}
+                cell={APPROVALS_MANAGE}
                 onSave={saveTestRuns}
                 saving={set.isPending}
                 dirty={form.formState.dirtyFields.testRunsAsk === true}
@@ -322,8 +325,8 @@ export default function ApprovalsPage() {
                 id="approvals-apps"
                 title="By app"
                 description="An app can follow the team or choose its own answer. The app’s answer wins over the team’s. A tool can override its app on the tool’s own page."
-                locked={locked}
-                requiredRole="admin"
+                locked={sample || undefined}
+                cell={APPROVALS_MANAGE}
                 onSave={saveApps}
                 saving={set.isPending}
                 dirty={JSON.stringify(overrides) !== JSON.stringify(savedByApp)}

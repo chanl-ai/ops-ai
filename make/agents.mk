@@ -12,10 +12,13 @@ agent-review-context: ## One bundle for a reviewer: diff stat, files by layer wi
 agent-test-audit: db-up ## Test effectiveness on the changed lines (mutation score, tests that cannot fail, failure modes with no test): make agent-test-audit [BASE=origin/develop] [DESIGN=docs/design/<area>/<topic>.md] [PATHS="…"]
 	@python3 scripts/agents/test_audit.py --base $(or $(BASE),origin/develop) $(if $(DESIGN),--design $(DESIGN)) $(if $(PATHS),--paths $(PATHS)) --out $(AGENT_OUT)/test-audit.md
 
-agent-ui-walk: ## Screenshots and findings per route, role and width on the running console: make agent-ui-walk ROUTES="/knowledge /tools" [AS=admin,member] [WIDTHS=1440,390] [STATES=1]
+# The walks' roles: dev.mk sets AS to admin for the api target, so an AS that came from a makefile means none was given.
+WALK_AS = $(if $(filter file,$(origin AS)),admin$(comma)member,$(AS))
+
+agent-ui-walk: ## Screenshots and findings per route, role and width on any console, printing only failing pages and one summary line: make agent-ui-walk ROUTES="/knowledge /tools" [AS=admin,member] [WIDTHS=1440,390] [STATES=1] [ORIGIN=<url>] [ROLES_ENV=<file>] [VERBOSE=1]
 	@[ -n "$(ROUTES)" ] || { echo "make agent-ui-walk: name the routes, e.g. ROUTES='/knowledge /tools'" >&2; exit 2; }
-	@bash $(STACK) head-fresh
-	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) $(if $(AS),--as $(AS)) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) --out $(AGENT_OUT)/ui-walk
+	@$(if $(ORIGIN),:,bash $(STACK) head-fresh)
+	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) --as $(WALK_AS) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
 
 local-verify: ## Run the checks for this branch's diff locally and record the green a box run needs: make local-verify [ROUTES="/knowledge /tools"] (ROUTES required for a console diff; walks 1440 and 390 wide)
 	@python3 scripts/local_verify.py run $(if $(BASE),--base $(BASE)) $(if $(ROUTES),--routes $(ROUTES))

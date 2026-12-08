@@ -30,7 +30,7 @@ them when it is configured, so only on the mock do they take the notice.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-125-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `sample-data` check (`scripts/agents/ui_walk.mjs`); not carried over: the preview-edit and live-save steps |
 
 ## Non-vacuous check
 

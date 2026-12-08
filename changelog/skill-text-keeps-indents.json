@@ -1,0 +1,1 @@
+{"date": "2026-12-04", "title": "Skill text keeps its indents and spacing", "description": "Indented if and otherwise lines stay as written when you edit or paste a skill, and pasting a table keeps its columns apart.", "tag": "fix"}

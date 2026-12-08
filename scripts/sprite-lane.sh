@@ -19,6 +19,11 @@
 #   scripts/sprite-lane.sh usecases <name> [branch] [uc] [layer]  run the use cases on the branch, logs to .logs/usecases/
 #       BOX_LOCAL_BRANCH=1 takes the branch from the box's own clone, not from origin (the qa batch's evidence branches);
 #       a uc holding a space or a colon is a list of id[:layer] run with ci_usecases.py, result in .logs/usecases/qa-batch.json
+#       The run is detached on the box and followed with short polls, so a dropped connection costs a poll and not the run
+#       (BOX_RUN_LIMIT, BOX_RUN_POLL, BOX_RUN_EXEC, BOX_RUN_TRIES and BOX_RUN_BACKOFF below); its id is printed first.
+#   scripts/sprite-lane.sh usecases <name> --attach <id>  follow a run that is already going (the session that started it is
+#       gone), or fetch the folder and the results of one that ended: each run keeps its own results on the box
+#   scripts/sprite-lane.sh run <name> [--attach <id>] -- <command>  any command as such a run, its folder in .logs/box-runs/
 #   scripts/sprite-lane.sh qa-batch-up|qa-batch-down|qa-batch-busy <name> [args]  the box half of `make qa-batch` (qa-batch-box.sh)
 #   scripts/sprite-lane.sh walk <name> <routes> [as] [widths]  walk console routes in the box, evidence to .logs/agents/
 #   scripts/sprite-lane.sh lock|unlock <name>   take or give back the box for OWNER (up, reset, base, branch and
@@ -54,10 +59,32 @@ base_hash() {
   { git -C "$repo" rev-parse origin/develop:pnpm-lock.yaml origin/develop:uv.lock
     git -C "$repo" show origin/develop:scripts/box-setup.sh | setup_lines; } | shasum | cut -c1-12
 }
+# One `sprite exec` of <command> on <sprite>, with the script for bash -s on stdin. A network drop of a few seconds
+# fails the call before the command starts (the CLI's own line "Error: failed to start sprite command: failed to
+# connect ...", never the command's output); only then is it tried again (retry_wait, BOX_RUN_TRIES). Any other failure returns at once: a command that started is never rerun.
+# Stdin is kept in a file so a retry sends the same script.
+sprite_exec() { # <sprite> <command...>
+  local sprite=$1 in err rc tries=0
+  shift
+  in=$(mktemp) && err=$(mktemp) || return 1
+  cat >"$in"
+  while :; do
+    rc=0
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- "$@" <"$in" 2>"$err" || rc=$?
+    cat "$err" >&2
+    [ "$rc" -ne 0 ] && grep -qE '^Error: failed to (start sprite command|connect)' "$err" || break
+    tries=$((tries + 1))
+    retry_wait "$tries" || { echo "sprite-lane: gave up on $sprite after $((tries - 1)) tries" >&2; break; }
+    echo "sprite-lane: could not reach $sprite, retrying (try $tries)" >&2
+  done
+  rm -f "$in" "$err"
+  return "$rc"
+}
+
 # Puts the stand-ins' private address and the side services' host names on the box (scripts/box-standin-address.sh);
 # a checkpoint restore can drop the address and a restart drops the names.
 standin_address() {
-  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env BOX_STEP=standin-address bash -s \
+  sprite_exec "$1" env BOX_STEP=standin-address bash -s \
     <"$(dirname "$0")/box-standin-address.sh" || die "could not set the stand-in address in $1"
 }
 # Side services a sleep or restart left "failed"; box-setup.sh defines them, nothing else restarts them.
@@ -75,7 +102,7 @@ base_id() {
 # and give it back when they end; a `make box-lock` hold of the same owner stays theirs. Nested calls ($0 reset, $0 up,
 # $0 stop) run under the caller's lock (BOX_LOCK_HELD).
 box_lock() {
-  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env "VERB=$2" "OWNER=${OWNER:-}" "KIND=${3:-run}" \
+  sprite_exec "$1" env "VERB=$2" "OWNER=${OWNER:-}" "KIND=${3:-run}" \
     bash -s <"$(dirname "$0")/box-lock.sh"
 }
 # The cloud box is scarce: a run starts only for a branch tip with a local green (scripts/local_verify.py), and a pull
@@ -122,6 +149,127 @@ release_box() {
   [ "$BOX_LOCK_KIND" = hold ] || box_lock "$1" release >/dev/null || true
 }
 
+# --- detached runs ----------------------------------------------------------------------------------------------------
+# A run that outlives one `sprite exec`: a single exec held open for hours ended with "connection closed" and the run
+# half done. The run starts detached on the box (scripts/qa-batch-box.sh run: log, status and start time in
+# ~/box/runs/<id>) and this side polls it with short execs, so a dropped connection costs one poll and not the run.
+#   BOX_RUN_LIMIT=43200  seconds a run may take in all before it is ended as failed (twelve hours: 121 rows took 4 hours,
+#                        so the 171 api rows alone take 5.7 before any ui row)
+#   BOX_RUN_POLL=5       seconds between polls              BOX_RUN_EXEC=30    seconds one poll may take
+#   BOX_RUN_TRIES=5      retries of a dropped poll          BOX_RUN_BACKOFF=2  first wait, doubled with each retry
+box_script() { # <sprite> <verb> [args...]: one verb of scripts/qa-batch-box.sh, run on the box
+  local sprite=$1
+  shift
+  "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -s -- "$@" <"$(dirname "$0")/qa-batch-box.sh"
+}
+# After the nth failed try wait, doubling from BOX_RUN_BACKOFF; false once BOX_RUN_TRIES retries are used up.
+retry_wait() { # <failed tries so far>
+  [ "$1" -le "${BOX_RUN_TRIES:-5}" ] || return 1
+  sleep $((${BOX_RUN_BACKOFF:-2} * (1 << ($1 - 1))))
+}
+# A poll's answer is a header line, then the bytes the header counts. False when the exec dropped, failed, ran past
+# BOX_RUN_EXEC seconds (macOS has no timeout(1), so the exec is watched from here) or answered short.
+box_poll() { # <sprite> <id> <offset> <file for the answer>
+  local sprite=$1 id=$2 offset=$3 into=$4 pid left first want got
+  "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -s -- poll "$id" "$offset" "${BOX_RUN_CHUNK:-200000}" \
+    <"$(dirname "$0")/qa-batch-box.sh" >"$into" 2>"$into.err" &
+  pid=$!
+  left=$((${BOX_RUN_EXEC:-30} * 5))
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$left" -le 0 ]; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      echo "the poll ran past ${BOX_RUN_EXEC:-30}s" >>"$into.err"
+      return 1
+    fi
+    sleep 0.2
+    left=$((left - 1))
+  done
+  wait "$pid" || return 1
+  first=$(head -n 1 "$into")
+  case "$first" in state=*) ;; *) return 1 ;; esac
+  want=${first#*chunk=}
+  want=${want%% *}
+  got=$(($(wc -c <"$into") - ${#first} - 1))
+  [ "$got" -eq "$want" ] 2>/dev/null
+}
+valid_id() { # <run id>: the box refuses any other, but its answer would be taken for a dropped poll and retried
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "an id is letters, digits, dots, hyphens and underscores: $1"
+}
+kv() { # <header line> <key>: the value of key=value in a poll's header
+  local w
+  for w in $1; do
+    case "$w" in "$2="*) echo "${w#*=}"; return 0 ;; esac
+  done
+}
+# Follows run <id> to its end, copying its new log lines to the screen and to <out>/run.log, and returns the run's exit
+# code. 124: past its limit, ended here. 75: the polls gave up and the run keeps going. 70: its process is gone. 66: no such run.
+box_follow() { # <sprite> <id> <out dir> <how to follow it again, ending where the id goes>
+  local sprite=$1 id=$2 out=$3 again=$4 offset=0 drops=0 stops=0 tmp first state code size chunk elapsed limit
+  tmp=$(mktemp -d)
+  : >"$out/run.log"
+  while :; do
+    if ! box_poll "$sprite" "$id" "$offset" "$tmp/poll"; then
+      drops=$((drops + 1))
+      if ! retry_wait "$drops"; then
+        echo "sprite-lane: $drops polls of run $id in a row failed ($(tail -n 1 "$tmp/poll.err" 2>/dev/null)); it keeps going on $sprite" >&2
+        echo "sprite-lane: follow it again with: $again$id" >&2
+        rm -rf "$tmp"
+        return 75
+      fi
+      continue
+    fi
+    drops=0
+    first=$(head -n 1 "$tmp/poll")
+    state=$(kv "$first" state)
+    code=$(kv "$first" code)
+    size=$(kv "$first" size)
+    chunk=$(kv "$first" chunk)
+    elapsed=$(kv "$first" elapsed)
+    limit=$(kv "$first" limit)
+    tail -n +2 "$tmp/poll" | tee -a "$out/run.log"
+    offset=$((offset + chunk))
+    # More of the log is waiting: ask again at once, and give no verdict before the whole log is here.
+    if [ "$offset" -lt "$size" ]; then continue; fi
+    case "$state" in
+      exit) rm -rf "$tmp"; return "$code" ;;
+      lost) rm -rf "$tmp"; echo "sprite-lane: run $id on $sprite has no process and no exit status (did the box restart?)" >&2; return 70 ;;
+      missing) rm -rf "$tmp"; echo "sprite-lane: no run $id on $sprite" >&2; return 66 ;;
+    esac
+    if [ "$elapsed" -gt "$limit" ]; then
+      echo "sprite-lane: run $id passed its limit of ${limit}s; ending it as failed"
+      until box_script "$sprite" stop "$id"; do
+        stops=$((stops + 1))
+        retry_wait "$stops" || { echo "sprite-lane: could not end run $id on $sprite; it is still running" >&2; break; }
+      done
+      rm -rf "$tmp"
+      return 124
+    fi
+    # Under 15 s: a box with no command attached freezes after about 15 s, and while it is frozen the run, every wait inside
+    # it and its time limit stand still. Each poll is a command attached for a moment.
+    sleep "${BOX_RUN_POLL:-5}"
+  done
+}
+# Starts the run, or follows the one named in <attach>; follows it to its end and copies its folder from the box into
+# <out>. The id is printed first: a session that dies can come back to the run with it.
+box_detached() { # <sprite> <id> <out dir> <attach id or empty> <how to follow it again> <script> [NAME=value ...]
+  local sprite=$1 id=$2 out=$3 attach=$4 again=$5 script=$6 rc=0
+  shift 6
+  if [ -z "$attach" ]; then
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "$@" bash -s -- run "$id" "${BOX_RUN_LIMIT:-43200}" "$script" \
+      <"$(dirname "$0")/qa-batch-box.sh" || return $?
+    echo "run: $id (follow it again with: $again$id)"
+  else
+    echo "run: $id (following the run that is already going)"
+  fi
+  box_follow "$sprite" "$id" "$out" "$again" || rc=$?
+  if [ "$rc" -ne 75 ]; then
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c 'cd ~/box/runs && tar -cz "$1"' _ "$id" |
+      tar -xz -C "$out" 2>/dev/null || true
+  fi
+  return "$rc"
+}
+
 case "${1:-}" in
   add)
     name=${2:?usage: sprite-lane.sh add <name>}
@@ -154,7 +302,7 @@ case "${1:-}" in
     reset_flag=; [ "$verb" = reset ] && reset_flag=1
     # First: box-setup.sh starts the stack, which needs the side services' host names.
     standin_address "$sprite"
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
+    sprite_exec "$sprite" \
       env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s <"$(dirname "$0")/box-setup.sh"
     ;;
   base)
@@ -203,48 +351,116 @@ case "${1:-}" in
     echo "$sprite: $branch up in $((SECONDS - start))s from the base"
     ;;
   usecases)
-    sprite=$(sprite_name "${2:?usage: sprite-lane.sh usecases <name> [branch] [uc] [layer]}")
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh usecases <name> [branch] [uc] [layer] | --attach <id>}")
+    attach=
+    [ "${3:-}" != --attach ] || attach=${4:?usage: sprite-lane.sh usecases <name> --attach <id>}
+    [ -z "$attach" ] || valid_id "$attach"
     branch=${3:-develop} uc=${4:-} layer=${5:-}
+    [ -z "$attach" ] || { branch=develop uc='' layer=''; }
     case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
     exists "$sprite" || die "no box named $sprite"
-    gate_box "$sprite" "$branch" count
-    hold_box "$sprite"
-    # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
-    # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
-    # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" "LOCAL=${BOX_LOCAL_BRANCH:-}" bash -c \
-      'export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 CI=true &&
-       if [ -n "$LOCAL" ]; then ref=$(git -C ~/ops-ai rev-parse --verify "refs/heads/$BRANCH"); else git -C ~/ops-ai fetch -q origin "$BRANCH" && ref=$(git -C ~/ops-ai rev-parse FETCH_HEAD); fi &&
-       if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$ref"; else git -C ~/ops-ai worktree add -q --detach ~/uc "$ref"; fi &&
-       cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
-      || die "could not check $branch out in $sprite"
-    standin_address "$sprite"
-    resume_services "$sprite"
-    # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
-    # was stopped or restarted comes back with it down, so it is started here as box-setup.sh starts it.
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-      'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external &&
-       if make -s health >/dev/null 2>&1; then echo "stack: up"; else echo "stack: down, starting it";
-         make -s up AUTH=platform DEMO_MODEL=fake >"$HOME/box/up.log" 2>&1 || { sleep 30; make -s health >/dev/null 2>&1; } ||
-         { tail -15 "$HOME/box/up.log"; exit 1; }; echo "stack: up"; fi' \
-      || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
-    out=".logs/usecases/box-$sprite-$(date +%Y%m%d-%H%M%S)"
+    if [ -z "$attach" ]; then
+      gate_box "$sprite" "$branch" count
+      hold_box "$sprite"
+      # A run that is still going owns ~/uc and the stack. A second one is refused before it moves either: the box lock
+      # alone does not stop it, because a lock goes stale 45 minutes after the session that held it is gone.
+      going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
+      [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: make box-usecases NAME=$2 ATTACH=$going"
+      # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
+      # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
+      # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
+      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" "LOCAL=${BOX_LOCAL_BRANCH:-}" bash -c \
+        'export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 CI=true &&
+         if [ -n "$LOCAL" ]; then ref=$(git -C ~/ops-ai rev-parse --verify "refs/heads/$BRANCH"); else git -C ~/ops-ai fetch -q origin "$BRANCH" && ref=$(git -C ~/ops-ai rev-parse FETCH_HEAD); fi &&
+         if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$ref"; else git -C ~/ops-ai worktree add -q --detach ~/uc "$ref"; fi &&
+         cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
+        || die "could not check $branch out in $sprite"
+      standin_address "$sprite"
+      resume_services "$sprite"
+      # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
+      # was stopped or restarted comes back with it down, so it is started here as box-setup.sh starts it. A box that
+      # slept comes back with its background loops hours late; health then only warns on them (OPS_HEALTH_BACKGROUND=warn),
+      # and a service or fake that does not answer still fails it.
+      # The box's disk syncs take 50 to 200 ms (a commit 49 ms, CREATE DATABASE 13 s, DROP DATABASE 15 s) and its database
+      # holds scratch data that a reset rebuilds, so syncing is switched off here while it is on. It is not in box-setup.sh:
+      # box-base runs that script, stops the stack and checkpoints the database files, and those must stay synced. The
+      # setting made here lives in postgresql.auto.conf, which the reset at the start of box-base drops with the cluster,
+      # so a base never carries it. A psql that cannot connect changes nothing; the stack check below reports a database
+      # that is down.
+      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
+        'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_HEALTH_BACKGROUND=warn &&
+         pg() { PGPASSWORD=ops PGCONNECT_TIMEOUT=5 psql -h 127.0.0.1 -U ops -d postgres "$@"; } &&
+         { [ "$(pg -tAc "show fsync" 2>/dev/null)" = on ] &&
+           pg -qc "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" \
+              -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()" >/dev/null 2>&1 || true; } &&
+         if make -s health >/dev/null 2>&1; then echo "stack: up"; else echo "stack: down, starting it";
+           make -s up AUTH=platform DEMO_MODEL=fake >"$HOME/box/up.log" 2>&1 || { sleep 30; make -s health >/dev/null 2>&1; } ||
+           { tail -15 "$HOME/box/up.log"; exit 1; }; echo "stack: up"; fi' \
+        || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
+      # What an earlier run left under ~/uc: a use case cut at its limit ends only its make, and its node runner, uv and
+      # service processes go on there and slow this run. No run is going (refused above), so whatever is there is left over.
+      box_script "$sprite" stop-uc ||
+        echo "sprite-lane: could not stop the leftovers under ~/uc on $sprite; the run starts anyway" >&2
+      id=$(date +%Y%m%d-%H%M%S)
+    else
+      id=$attach
+    fi
+    out=".logs/usecases/box-$sprite-$id"
     mkdir -p "$out"
-    rc=0
     # The runner keeps the model keys only when APPROVED_REAL_CALLS reaches it. Unset stays unset, because a page reads
     # any value, even 0, as a real run. Only such a run on a box given its own read-only token (make box-secrets-token)
     # goes through ~/box/secrets-run, since that puts the whole config in the run's env.
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "UC=$uc" "LAYER=$layer" \
-      ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} bash -c \
-      'cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm .logs/usecases/*.log 2>/dev/null
+    # Each run starts from empty results: the box copies ~/uc/.logs/usecases into the run's folder when the script ends, so
+    # every earlier run's files would come along (2591 files, 91 MB took 28 minutes on the box's disk), and a use case that
+    # did not run this time would leave an older result to be mistaken for this run's. The folder is made again because
+    # ci_usecases.py writes its result file into it.
+    script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external
        case "$UC" in
-         *[\ :]*) rm -rf .logs/usecases/batch .logs/usecases/qa-batch.json; "${secrets[@]}" python3 scripts/ci_usecases.py run --no-gate --out .logs/usecases/qa-batch.json $UC ;;
+         *[\ :]*) "${secrets[@]}" python3 scripts/ci_usecases.py run --no-gate --out .logs/usecases/qa-batch.json $UC ;;
          *) "${secrets[@]}" make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER} ;;
-       esac' 2>&1 | tee "$out/run.log" || rc=$?
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-      'cd ~/uc && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
+       esac'
+    rc=0
+    box_detached "$sprite" "$id" "$out" "$attach" "make box-usecases NAME=$2 ATTACH=" "$script" "UC=$uc" "LAYER=$layer" \
+      BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} || rc=$?
+    # This run's own results: the box copied ~/uc/.logs/usecases into the run's folder (BOX_RUN_KEEP) when the script ended,
+    # and the folder came back with it. ~/uc/.logs/usecases itself holds whichever run ended last, so an earlier run's id
+    # would bring back another run's results. Not when the polls gave up: the box did not answer them, the run is not over.
+    if [ "$rc" -ne 75 ] && [ -d "$out/$id/kept" ]; then
+      rm -rf "$out/.logs/usecases"
+      mkdir -p "$out/.logs" && mv "$out/$id/kept" "$out/.logs/usecases"
+    fi
+    echo "logs: $out"
+    exit "$rc"
+    ;;
+  run)
+    name=${2:?usage: sprite-lane.sh run <name> [--attach <id>] -- <command>}
+    sprite=$(sprite_name "$name")
+    shift 2
+    attach=
+    if [ "${1:-}" = --attach ]; then
+      attach=${2:?usage: sprite-lane.sh run <name> --attach <id>}
+      valid_id "$attach"
+    else
+      [ "${1:-}" = -- ] && [ "$#" -gt 1 ] || die "usage: sprite-lane.sh run <name> [--attach <id>] -- <command>"
+      shift
+    fi
+    exists "$sprite" || die "no box named $sprite"
+    if [ -z "$attach" ]; then
+      hold_box "$sprite"
+      # The box refuses a second run on its own (qa-batch-box.sh run); asking first names this command's way back to the
+      # first one, which the box's answer cannot.
+      going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
+      [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: sprite-lane.sh run $name --attach $going"
+      id=$(date +%Y%m%d-%H%M%S)
+    else
+      id=$attach
+    fi
+    out=".logs/box-runs/$sprite-$id"
+    mkdir -p "$out"
+    rc=0
+    box_detached "$sprite" "$id" "$out" "$attach" "sprite-lane.sh run $name --attach " "$*" || rc=$?
     echo "logs: $out"
     exit "$rc"
     ;;
@@ -349,7 +565,7 @@ case "${1:-}" in
     die "$sprite is still $state after ${BOX_SLEEP_WAIT:-420}s"
     ;;
   *)
-    sed -n '2,24p' "$0" >&2
+    sed -n '2,30p' "$0" >&2
     exit 2
     ;;
 esac
