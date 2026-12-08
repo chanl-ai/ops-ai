@@ -79,6 +79,7 @@ gets 401 there; aliases also answer an account admin. Reference:
 - A new read of provider connections or aliases => run it in `self.tx()` with `providers.mine()` or `aliases.ours()` in the query; an install-wide read lets one account see, re-point or call another account's connection
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/models-service -q <tests>` before the push
 - A LiteLLM call routed with `litellm.aclient_session` => LiteLLM caches the OpenAI client it builds on the first session, so a second app's calls reach the first app's HTTP client; pass `client=` (an OpenAI client on the app's own) per call
+- A heavy library imported on the first call (LiteLLM takes 1-5 s and holds the event loop) => the first caller's wait runs out (a kb rerank has 4 s); load it in the app's lifespan, never at module import, which `test_importing_the_app_does_not_load_litellm` refuses
 - A LiteLLM logger method whose parameters are renamed => LiteLLM calls it by the names `kwargs, response_obj, start_time, end_time` and drops the event otherwise, so a retried attempt writes no row
 - Connections and chat aliases are read install-wide (one install serves one account) => a second account on the same install would let its admin choose where the first account's keys are sent; make connections per account before adding one
 
