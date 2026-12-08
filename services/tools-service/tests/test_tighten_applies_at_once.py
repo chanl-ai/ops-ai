@@ -127,6 +127,8 @@ async def test_one_to_two_approvers_applies_at_once_and_two_to_one_is_reviewed(a
     assert publish.status_code == 400, publish.text
     back = await _set(asking, "update_address", {"approvers": 1})
     assert [c["major"] for c in back["pendingChanges"]] == [True], back["pendingChanges"]
+    # The console reads which setting is staged and to what, not the detail text.
+    assert [(c["field"], c["staged"]) for c in _changes(back, "update_address")] == [("approvers", 1)], back
     # Calls keep needing two approvers until Security approves one.
     policy = await asking.client.get("/v1/tools/update_address", headers=service_headers(asking.tenant))
     assert policy.json()["data"]["approval"]["approvers"] == 2
@@ -176,9 +178,16 @@ async def test_a_stricter_answer_applies_while_a_version_waits_and_survives_the_
     assert stricter.status_code == 200, stricter.text
     assert any(v["status"] == "in_review" for v in stricter.json()["data"]["versions"]), "the review keeps waiting"
     assert (await _call(asking, "r0")).status_code == 403, "the next call already waits for an approval"
+    sentence = (
+        "Only a stricter approval can be saved while Security reviews a version. "
+        "Ask someone on the Security team to decide it."
+    )
     for other in ({"description": "Wording"}, NONE):
         refused = await asking.call("PATCH", path, json=other)
-        assert refused.status_code == 409 and "waiting for Security's review" in refused.text, refused.text
+        assert refused.status_code == 409 and sentence in refused.text, refused.text
+    # The refusal names the field it refused.
+    wording = await asking.call("PATCH", path, json={"description": "Wording"})
+    assert "description" in wording.text.lower(), wording.text
 
     assert (await asking.decide(MOD, decision, "Checked")).status_code == 200
     assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"

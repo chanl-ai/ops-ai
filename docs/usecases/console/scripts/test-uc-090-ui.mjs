@@ -199,7 +199,7 @@ await withUiStack(
             down.saved.res?.status() === 200 &&
             downLines.includes('Approvers 2 → 1') &&
             down.text.includes(`Staged changes to ${WRITE}`) &&
-            down.text.includes('Security reviews this before it applies.'),
+            down.text.includes('Security reviews this before it applies. To send it, publish from the Versions tab.'),
           { up: { text: up.text, op: upOp, lines: upLines }, down: { text: down.text, lines: downLines } },
         );
       });
