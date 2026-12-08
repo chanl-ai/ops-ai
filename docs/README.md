@@ -738,6 +738,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-workflow-step-waits-for-its.md` | uc-964: A workflow step waits for its plan to be approved |
 | `usecases/agents/edit-an-agents-brief-and-skills.md` | uc-965: A builder rewrites an agent's brief and the saved agent keeps its skill, tool and model |
 | `usecases/workflows/an-agent-step-holds-a-write-for-approval.md` | uc-966: An agent step holds a write for approval |
+| `usecases/agents-service/a-failed-run-continues-on-the-fixed-version.md` | uc-968: A failed run continues on the fixed workflow version |
 | `usecases/platform-service/one-caller-cannot-spend-everyone-s.md` | uc-967: One caller cannot spend everyone's limits |
 | `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
 | `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |
