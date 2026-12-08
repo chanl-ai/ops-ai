@@ -73,7 +73,7 @@ only never writes an answer and returns passages alone.
 
 Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
 `chunkIndex` is the passage's place in the document's reading order, counted from 0. `pieceNumber` is the same
-place counted from 1, which is the number the **Pieces** tab shows, so a passage with `chunkIndex` 4 has `pieceNumber` 5
+place counted from 1, which is the number the **Passages** tab shows, so a passage with `chunkIndex` 4 has `pieceNumber` 5
 and is piece #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
 so a reader can find the cited piece without adding 1. A passage with no position has no piece number, and neither does
 a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
@@ -88,7 +88,7 @@ piece and version, and its button opens the document where the passage sits.
 1. **Press a citation marker** in the answer, or a document's name in the list of sources under the answer.
 2. **Press the button in the popover.** It reads **Open at piece 5** when the citation names a piece, **Open at p.3**
    when it names only a page, and **Open document** otherwise.
-3. **Read the marked passage.** The document opens on its **Pieces** tab at the cited piece, marked **Cited piece**. If
+3. **Read the marked passage.** The document opens on its **Passages** tab at the cited passage, marked **Cited passage**. If
    the piece is far down the list, press **Show earlier** to load the pieces above it.
 
 A piece number belongs to one version of a document. If the document has changed since the answer cited it, the piece

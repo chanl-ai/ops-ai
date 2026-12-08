@@ -43,7 +43,7 @@ const blocksText = (blocks: Record<string, number>) =>
 /** What search matches a piece as, counted by kind: "1 piece · 3 questions". */
 function unitsText(units: { kind: string }[]) {
   const by = units.reduce<Record<string, number>>((m, u) => ({ ...m, [u.kind]: (m[u.kind] ?? 0) + 1 }), {});
-  const word: Record<string, [string, string]> = { self: ['piece', 'pieces'], text: ['piece', 'pieces'], child: ['child', 'children'], question: ['question', 'questions'], faq: ['FAQ pair', 'FAQ pairs'] };
+  const word: Record<string, [string, string]> = { self: ['passage', 'passages'], text: ['passage', 'passages'], child: ['child', 'children'], question: ['question', 'questions'], faq: ['FAQ pair', 'FAQ pairs'] };
   return Object.entries(by).map(([k, n]) => plural(n, word[k]?.[0] ?? k, word[k]?.[1])).join(' · ') || 'Its text';
 }
 
@@ -240,7 +240,7 @@ export function DocumentSheet({
               <TabsList>
                 <TabsTrigger value="content">Content</TabsTrigger>
                 <TabsTrigger value="pieces">
-                  Pieces <span className="ml-1 text-muted-foreground">{d.chunks.length}</span>
+                  Passages <span className="ml-1 text-muted-foreground">{d.chunks.length}</span>
                 </TabsTrigger>
                 <TabsTrigger value="questions">
                   Questions <span className="ml-1 text-muted-foreground">{questions.length}</span>
@@ -331,7 +331,7 @@ export function DocumentSheet({
               <TabsContent value="pieces" className="flex flex-col gap-2 pt-3">
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-muted-foreground" />
-                  <Input value={chunkQuery} onChange={(e) => setChunkQuery(e.target.value)} placeholder="Search within pieces" className="h-8 pl-8" aria-label="Search within pieces" />
+                  <Input value={chunkQuery} onChange={(e) => setChunkQuery(e.target.value)} placeholder="Search within passages" className="h-8 pl-8" aria-label="Search within passages" />
                 </div>
                 {pieces.hasPreviousPage && (
                   <Button variant="ghost" size="sm" className="self-start" disabled={pieces.isFetchingPreviousPage} onClick={() => void pieces.fetchPreviousPage()}>
@@ -350,7 +350,7 @@ export function DocumentSheet({
                         <span className="font-mono">#{c.pieceNumber}</span>
                         <span>{c.location}</span>
                         <span className="tabular-nums">{c.tokens} tokens</span>
-                        {isCited(c) && <Badge className="h-4 px-1 text-[10px]">{citedPiece ? 'Cited piece' : 'Cited page'}</Badge>}
+                        {isCited(c) && <Badge className="h-4 px-1 text-[10px]">{citedPiece ? 'Cited passage' : 'Cited page'}</Badge>}
                       </div>
                       <p className="text-xs leading-relaxed whitespace-pre-wrap">{c.text}</p>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -367,9 +367,9 @@ export function DocumentSheet({
                     </li>
                   ))}
                   {pieces.isPending && [0, 1, 2].map((i) => <Skeleton key={i} className="my-3 h-12 w-full" />)}
-                  {!pieces.isPending && !pieces.isError && chunks.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">{chunkQuery ? 'No piece matches.' : 'No pieces yet.'}</li>}
+                  {!pieces.isPending && !pieces.isError && chunks.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">{chunkQuery ? 'No passage matches.' : 'No passages yet.'}</li>}
                 </ol>
-                {pieces.isError && <QueryError what="pieces" error={pieces.error} onRetry={() => pieces.refetch()} retrying={pieces.isFetching} />}
+                {pieces.isError && <QueryError what="passages" error={pieces.error} onRetry={() => pieces.refetch()} retrying={pieces.isFetching} />}
                 {pieces.hasNextPage && (
                   <div className="flex justify-center">
                     <LoadingButton variant="ghost" size="sm" isLoading={pieces.isFetchingNextPage} onClick={() => void pieces.fetchNextPage()} data-testid="item-pieces-more">
@@ -386,14 +386,14 @@ export function DocumentSheet({
                       <li key={i} className="flex flex-col gap-0.5 py-2.5">
                         <span className="text-sm">{q.text}</span>
                         <span className="text-xs text-muted-foreground">
-                          Piece #{q.piece.pieceNumber} · {q.piece.location}
+                          Passage #{q.piece.pieceNumber} · {q.piece.location}
                         </span>
                       </li>
                     ))}
                   </ol>
                 ) : (
                   <p className="py-6 text-center text-sm text-muted-foreground" data-testid="item-no-questions">
-                    No questions. Likely questions are off for {item.sourceName}, or its pieces are still waiting for them.
+                    No questions. Likely questions are off for {item.sourceName}, or its passages are still waiting for them.
                   </p>
                 )}
               </TabsContent>

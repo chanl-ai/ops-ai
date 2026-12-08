@@ -14,13 +14,13 @@ import type { PlaygroundAnswer, RetrievalSettings, SearchPassage } from '@/lib/t
 
 const LANE: Record<string, string> = { keyword: 'Keyword', meaning: 'Meaning' };
 const laneWord = (l: string) => LANE[l] ?? l;
-const MATCHED: Record<string, string> = { self: 'Piece text', question: 'Question', faq: 'FAQ pair', child: 'Part of the piece' };
+const MATCHED: Record<string, string> = { self: 'Passage text', question: 'Question', faq: 'FAQ pair', child: 'Part of the passage' };
 
 /** Why a lane was skipped, in words; the code itself follows for anything else. */
 function skipReason(reason: string) {
   if (reason === 'no_embedding_model') return 'no embedding model is set for this installation';
   if (reason === 'no_vector_store') return 'this installation keeps no vectors';
-  if (reason === 'no_vectors') return 'no piece of this base is embedded yet';
+  if (reason === 'no_vectors') return 'no passage of this base is embedded yet';
   if (reason.startsWith('embedding_unavailable')) return refusalWhy(reason.split(':').slice(1).join(':').trim() || 'unavailable');
   return reason;
 }
@@ -30,7 +30,7 @@ const score = (n: number | undefined) => (n === undefined ? '—' : n.toFixed(n 
 const COLUMNS: ColumnDef<SearchPassage>[] = [
   {
     id: 'piece',
-    header: 'Piece',
+    header: 'Passage',
     cell: ({ row }) => (
       <div className="max-w-sm min-w-56 whitespace-normal">
         <div className="font-medium">{row.original.section || row.original.title}</div>
@@ -49,7 +49,7 @@ const COLUMNS: ColumnDef<SearchPassage>[] = [
 ];
 const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Reranked', cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.reranked === undefined ? '—' : `${row.original.reranked} of 10`}</span> };
 
-// A rerank's score is the one the order follows, so it sits beside the piece: at phone width the columns after the
+// A rerank's score is the one the order follows, so it sits beside the passage: at phone width the columns after the
 // first two are past the table's edge.
 const RERANK_SHOWN = { reranked: true };
 

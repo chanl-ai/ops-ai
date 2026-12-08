@@ -184,7 +184,7 @@ export default function SourcePage() {
                 <Layers className="size-4" />
                 <AlertTitle>Some items wait for a rebuild</AlertTitle>
                 <AlertDescription>
-                  <p>They were built under earlier settings. The next sync rebuilds them from their stored readings; search uses the current pieces until then.</p>
+                  <p>They were built under earlier settings. The next sync rebuilds them from their stored readings; search uses the current passages until then.</p>
                 </AlertDescription>
               </Alert>
             )}
