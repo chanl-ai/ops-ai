@@ -137,7 +137,7 @@ def test_template_text_cannot_run_code(tmp_path, monkeypatch):
 
 def test_failed_job_shows_one_sentence_without_traceback_or_paths():
     log = (
-        'Traceback (most recent call last):\n  File "/home/build/x/docfill.py", line 3, in <module>\n'
+        'Traceback (most recent call last):\n  File "/srv/build/docfill.py", line 3, in <module>\n'
         "    import docx\nModuleNotFoundError: No module named 'docx'"
     )
     msg = jobs.plain_error(log)
