@@ -11,11 +11,17 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# What `fly secrets list --json` prints in flyctl v0.5.12: lower-case name, digest and status keys. The stub keeps that
+# shape so the precheck is read against real output, not against whichever spelling the test author chose.
+SECRETS_WITH_OPENAI = '[{"name":"OPENAI_API_KEY","digest":"3f9a1c5e7b2d4a60","status":"Deployed"}]'
+SECRETS_WITHOUT_OPENAI = '[{"name":"DATABASE_URL","digest":"b7d20e91c4a85f13","status":"Deployed"}]'
 STUBS = {
     "fly": 'echo "fly $*" >> "$LOG"\n'
     'case "$1 $2" in\n  "machine list") printf "m1\\nm2\\n" ;;\n'
     '  "ssh console") [ "$HEALTH" = up ] && echo "ok processes" || exit 1 ;;\n'
-    '  "secrets list") [ "$SECRETS" = missing ] && echo "[]" || echo \'[{"Name":"OPENAI_API_KEY"}]\' ;;\nesac\n',
+    '  "secrets list") if [ "$SECRETS" = missing ]; then\n'
+    f"    echo '{SECRETS_WITHOUT_OPENAI}'\n  else\n    echo '{SECRETS_WITH_OPENAI}'\n  fi ;;\n"
+    "esac\n",
     "docker": 'echo "docker $*" >> "$LOG"\n[ "$1" != port ] || echo 127.0.0.1:55432\n',
     "make": 'echo "make $*" >> "$LOG"\n',
     "psql": 'echo "psql" >> "$LOG"\n',
