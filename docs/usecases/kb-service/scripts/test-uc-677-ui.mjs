@@ -54,7 +54,9 @@ await withUiStack(
       await page.locator('#pg-question').fill('domestic wire', { timeout: 120_000 });
       // The search is held back for two seconds so the working state is on screen long enough to read.
       const slow = `**/v1/knowledge-bases/${base.id}/query*`;
-      await page.route(slow, async (route) => { await new Promise((r) => setTimeout(r, 2000)); await route.continue(); });
+      // The page.unroute below can release this request while the hold is still running; continuing it then throws
+      // "Route is already handled" out of the handler, which Node reports as an uncaught error and ends the script.
+      await page.route(slow, async (route) => { await new Promise((r) => setTimeout(r, 2000)); await route.continue().catch(() => {}); });
       await page.getByTestId('pg-ask').click();
       const askLabel = (await page.getByTestId('pg-ask').innerText().catch(() => '')).trim();
       const status = (await page.getByRole('status').first().innerText({ timeout: 1500 }).catch(() => '')).trim();
