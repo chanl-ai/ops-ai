@@ -267,8 +267,13 @@ EOF
   check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
-  for i in $(seq 1 12); do git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill$i" HEAD; done
-  check "the default limit lets a thirteenth tree in" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
+  # Copies are counted across the whole repo, 6 at most; a throwaway under .cl/tmp does not count.
+  nreal=$(( $(git -C "$tmp/main" worktree list --porcelain | grep -c '^worktree ') - 1 ))
+  for i in $(seq 1 $((4 - nreal))); do git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill$i" HEAD; done
+  git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/.cl/tmp/throwaway" HEAD
+  check "a throwaway under .cl/tmp does not count toward the limit of 6" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
+  git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill9" HEAD
+  check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtcap/models" ]'
   check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
   check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'
   git -C "$tmp/main" config ops.planning "$tmp/plat"
