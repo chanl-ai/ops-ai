@@ -101,3 +101,24 @@ async def test_a_setting_saved_before_the_fix_holds(api_with_team: Api, team: Te
     await store.put(module, expected_revision=module["revision"])
     team.makers_ask = False
     assert await _waits(api_with_team, "open_case")
+
+
+async def test_a_saved_setting_on_a_workspaces_own_tool_holds(
+    api_with_team: Api, team: Team, engine: AsyncEngine
+) -> None:
+    # The same pre-fix row on a tool no seed declares at all (a workspace's own module), so no declaration can say
+    # it was the maker's.
+    store = ModuleStore(engine)
+    module = next(
+        m for m in await store.all(api_with_team.tenant) if any(o["name"] == "open_case" for o in m["operations"])
+    )
+    custom = next(o for o in module["operations"] if o["name"] == "open_case").copy()
+    custom["id"] = f"{custom['id']}_custom"
+    custom["tool_id"] = "tl_file_claim"
+    custom["name"] = "file_claim"
+    custom["approval_mode"] = "reviewer"
+    custom["requires_approval"] = True
+    module["operations"].append(custom)
+    await store.put(module, expected_revision=module["revision"])
+    team.makers_ask = False
+    assert await _waits(api_with_team, "file_claim")
