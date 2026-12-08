@@ -76,11 +76,25 @@ def test_a_test_commit_over_its_budget_needs_a_budget_reason(tmp_path: Path) -> 
     assert allowed.returncode == 0, allowed.stderr
 
 
-def ship(repo: Path, log: list[dict[str, str]], tmp_path: Path) -> subprocess.CompletedProcess[str]:
+def ship(
+    repo: Path, log: list[dict[str, str]], tmp_path: Path, human: str = "nobody"
+) -> subprocess.CompletedProcess[str]:
     path = tmp_path / "push-log.jsonl"
     path.write_text("".join(json.dumps(e) + "\n" for e in log))
     return subprocess.run(
-        [sys.executable, str(SCRIPT), "ship", "--base", "develop", "--head", "HEAD", "--log", str(path)],
+        [
+            sys.executable,
+            str(SCRIPT),
+            "ship",
+            "--base",
+            "develop",
+            "--head",
+            "HEAD",
+            "--log",
+            str(path),
+            "--human",
+            human,
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
