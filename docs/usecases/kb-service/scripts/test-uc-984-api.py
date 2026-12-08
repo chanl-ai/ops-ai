@@ -32,12 +32,12 @@ def ask(k: httpx.Client, kb: str, question: str) -> dict[str, Any]:
     return data(k.post(f"/v1/knowledge-bases/{kb}/query", json={"question": question}))
 
 
-QUALITY_REASON = "answer quality needs a real model; staging answers on scripted models, so it runs in the documents real-model set"
-
-
-def skip(name: str, reason: str = QUALITY_REASON) -> None:
-    """A step this install cannot judge: printed, never counted as a pass or a fail."""
-    print(f"SKIP {name}: {reason}", flush=True)
+def reached(res: dict[str, Any], page: int | None, *words: str, title: str = "") -> bool:
+    """Whether the question's passages hold a piece of `title` (when given) on `page` (when given) with every word."""
+    return any(
+        (page is None or p.get("page") == page) and (not title or title in str(p.get("title", ""))) and all(w in p.get("text", "") for w in words)
+        for p in res.get("passages") or []
+    )
 
 
 def save_collections(ag: httpx.Client, agent_id: str, kb: str) -> None:
@@ -75,8 +75,8 @@ def main() -> None:
             check("1 the policy PDF is listed by its file name, not '(anonymous)' [known: titles, #434]", policy.get("title") not in ("", "(anonymous)", None), policy.get("title"))
 
             # 2 A rate in a table on page 4: what the answer says is judged only with a real model.
-            skip("2 the table question is answered with $52 and cites page 4")
-
+            dinner = ask(k, kb, "What is the dinner allowance for a trip to Lisbon?")
+            check("2 the table question reaches page 4 with $52", reached(dinner, 4, "$52"), [(p.get("page"), p.get("text", "")[:60]) for p in dinner.get("passages") or []])
             # 3 A rule on page 30, asked in a person's own words rather than the policy's. On scripted models this proves the
             # meaning lane ran and returned passages; which passage ranks first and what the answer says need a real model.
             # The scripted embeddings match on shared words, so this wording (step 8's) is the one that reaches the page-30 piece;
@@ -84,12 +84,12 @@ def main() -> None:
             hotel = ask(k, kb, "What is the conference lodging cap outside the United States?")
             lanes = hotel.get("lanes")
             check("3 the meaning search ran and returned passages", "meaning" in str(lanes) and bool(hotel.get("passages")), {"lanes": lanes, "passages": len(hotel.get("passages") or [])})
-            skip("3b asked as \"What is the nightly hotel limit for a conference in Europe?\", page 30 ranks first and the answer says 265 euros")
-
+            check("3a the lodging question reaches page 30 with 265 euros", reached(hotel, 30, "265"), [(p.get("page"), p.get("text", "")[:60]) for p in hotel.get("passages") or []])
             # 4 and 5 One FAQ answer and a scanned page's closing time: both are what the answer says.
-            skip("4 the FAQ answer gives the number to call, 1-800-555-0173")
-            skip("5 the scanned notice answers 4:30 PM and cites page 1")
-
+            fraud = ask(k, kb, "How do I dispute a charge from a foreign merchant?")
+            check("4 the FAQ answer reaches the number to call, 1-800-555-0173", reached(fraud, None, "1-800-555-0173", title="member-support-faq"), [p.get("title") for p in fraud.get("passages") or []])
+            closing = ask(k, kb, "What time does the Elm Street branch close on weekdays?")
+            check("5 the scanned notice is read: 4:30 PM on page 1", reached(closing, 1, "4:30", title="branch-notice-scan"), [(p.get("title"), p.get("page")) for p in closing.get("passages") or []])
             # 6 and 7 A file that cannot be read says why, in words that tell the person what to do.
             locked = rows.get("salary-bands-locked.pdf", {})
             check("6 a password-protected PDF says it is protected by a password [known: K18-K20]", locked.get("status") == "failed" and "password" in str(locked.get("error", "")).lower(), locked.get("error"))
@@ -98,8 +98,12 @@ def main() -> None:
             check("7 a blank scan's reason is plain words with no internal code [known: K18-K20]", blank.get("status") == "failed" and reason != "" and "_" not in reason.split(":", maxsplit=1)[0], reason)
 
             # 8 A new version of the policy changes the answer: what the answer says needs a real model.
-            skip("8 after the new version the answer says 290 euros and cites v2")
-
+            newer = put_in_files(fl, "travel-expense-policy.pdf", docs.policy(290))
+            k.post(f"/v1/knowledge-bases/{kb}/documents", json={"fileIds": [newer]}).raise_for_status()
+            settled(k, kb, {"travel-expense-policy.pdf"})
+            moved = ask(k, kb, "What is the conference lodging cap outside the United States?")
+            text = " ".join(p.get("text", "") for p in moved.get("passages") or [] if p.get("page") == 30)
+            check("8 after the new version page 30 says 290 euros and not 265, from v2", "290" in text and "265" not in text and reached(moved, 30, "290") and any(p.get("version") == "v2" for p in moved["passages"]), [(p.get("page"), p.get("version")) for p in moved.get("passages") or []])
             # 9 A chat user may not view knowledge: search is refused, so reading the same text another way is refused too.
             # Known P3 inconsistency, not a leak: the chunks route answers for the same team where search says 403.
             refused = cu.post("/v1/knowledge-bases/search", json={"kbIds": [kb], "question": "lodging cap"})
@@ -108,9 +112,8 @@ def main() -> None:
 
             # 10 and 11 An agent given only this base answers from it with the fact, and never from the other base.
             model = data(ag.get("/v1/model-aliases"))[0]["name"]
-            agent = data(ag.post("/v1/agents", json={"name": "Harbor policy helper", "role": "Answers staff questions from the travel policy", "model": model}))
+            agent = data(ag.post("/v1/agents", json={"name": run.name("Harbor policy helper"), "role": "Answers staff questions from the travel policy", "model": model}))
             save_collections(ag, agent["id"], kb)
-            skip("10 the agent's reply states $52 and cites page 4")
             wider = ag.post("/chat/threads", json={"agentId": agent["id"], "kbIds": [other]})
             check("11 a chat cannot add a base the agent was not given", wider.status_code == 422, wider.text[:200])
 
