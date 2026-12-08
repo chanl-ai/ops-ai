@@ -50,6 +50,7 @@ from ..agent_registry import (
     go_live,
     refuse_new_turns,
     registry,
+    rejected_versions,
     require_newest_draft,
     review_view,
     take_down,
@@ -606,10 +607,11 @@ async def list_versions(rt: Rt, _: Reader, __: Tx, agent_id: str) -> JSONRespons
     row = await reg.row(agent_id)
     requests = await reg.requests("agent", agent_id)
     pending = next((r for r in requests if r.status == "pending"), None)
-    rejected = {int(r.version) for r in requests if r.status == "rejected"}
+    versions = await reg.versions(agent_id)
+    rejected = rejected_versions(requests, versions)
     asked = {int(r.version) for r in requests}
     out: list[Json] = []
-    for v in await reg.versions(agent_id):
+    for v in versions:
         n = int(v.version)
         # History is what was published or put to a reviewer, plus the one draft; saves the per-save model
         # left behind are not listed.
