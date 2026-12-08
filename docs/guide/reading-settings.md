@@ -14,13 +14,14 @@ or the rows of a bank statement, is read as a list of rows, and each row is chec
 | Ops AI running and you signed in | [Quickstart](quickstart.md) |
 | The permission to manage documents, to make a document type or change the reading tier | A team admin grants it ([Teams and access](teams-and-access.md)) |
 | The permission to edit documents, to correct a read | The same admin |
-| A file uploaded to Files | **Data › Files**, or the [HTTP API](../reference/http-api.md) |
+| A file uploaded to Files, and its id | **Data Gateway › Files**, where the file's page shows its id, or the [HTTP API](../reference/http-api.md) |
 | Page images switched on for the team, if you want the accurate tier | **Governance › Policies**, the **Page images to the model** setting, which the Security team decides |
 
-The console lists your document types under **Data › Document types** and shows the reading tier as a team setting
-under **Governance › Policies**. Groups, lists, checks, the tier on a type or a read, the cost per page and row
-corrections are set and used through the HTTP API and the SDKs. The samples below use the Python SDK. The console has no
-screen for those parts yet.
+In the console, you can see your document types under **Data Gateway › Document types** and the team's reading tier
+under **Governance › Policies**. Everything else on this page has no console screen yet. That covers groups, lists and
+checks, the tier on a type or on a single read, the cost per page and row corrections, and you use the HTTP API or the
+SDKs for all of it. The samples below use the Python SDK. Routes on this page are written `/v1/...` and are served under
+`/api/documents` ([HTTP API](../reference/http-api.md) explains the key and the team header).
 
 ## Steps
 
@@ -28,7 +29,8 @@ screen for those parts yet.
 1. **Describe the fields.** A field is text, a number, money, a date or one of a fixed list of values. A group holds
    fields that belong together, such as the billing address. A list holds rows with columns, such as the lines of an
    invoice. Groups and lists nest up to three levels, with at most 150 fields and 30 columns. Add a few lines of
-   instructions when the document needs a hint, such as which total to read.
+   instructions when the document needs a hint, such as which total to read. Every field, group and list needs a `key`
+   that you choose, such as `line_items`.
 
    ```python tab="Python"
    from ops_ai import OpsAI
@@ -89,8 +91,9 @@ screen for those parts yet.
 3. **Choose the reading tier.** Fast reads the text already in the file, and uses OCR on pages that are pictures.
    Accurate has a vision model read each page image first. Set it for the team in **Governance › Policies › Reading
    tier**, on the document type's version, or on one read. [Reading tiers](#reading-tiers) says which one wins.
-4. **Read a file.** Name the file and the document type. A read returns each field with the quote and page it came
-   from and a confidence, a list's rows with their cells, the tier it used and the checks that failed.
+4. **Read a file.** Name the file and the document type. A read returns its own `id` and `revision`, which correction
+   needs, each field with the quote and page it came from and a confidence, a list's rows with their cells, the tier it
+   used and the checks that failed.
 
    ```python tab="Python"
    read = docs.documents_extract({"fileId": file_id, "documentTypeId": "supplier_invoice", "readingTier": "fast"})
@@ -121,18 +124,19 @@ that needs a person is marked for review, and the person's corrections are kept 
   - **Who reads the page**: The text layer, or OCR for a picture page
   - **Page images sent**: Never
   - **Cost per page**: About $0.012, an upper bound
-  - **Needs**: Nothing beyond the model alias
+  - **Needs**: Nothing beyond a model alias ([Models](models.md#aliases))
 - **Accurate**: A vision model reads each page image into text
   - **Who reads the page**: The vision model, for up to 50 pages; later pages are read like Fast
   - **Page images sent**: Yes, to the model provider, turned upright
   - **Cost per page**: About $0.013
   - **Needs**: Page images switched on for the team, and a model alias cleared for images
 
-With Fast, the first reader reads the page text, and a second reader and the judge read the same text. With Accurate,
-the first reader reads the vision model's text, and the second reader and the judge also look at the page images, so
-they can settle a field the first reader got wrong.
+A read uses three roles. A first reader fills the fields, a second reader fills them again, and a judge settles the
+fields where the two differ. With Fast, all three work from the page text. With Accurate, the first reader works from
+the vision model's text, and the second reader and the judge also look at the page images, so they can settle a field
+the first reader got wrong.
 
-Every read records the tier it asked for, the tier it used, a reason when the two differ, and for each page which
+Every read records the tier it asked for, the tier it used, a reason when Accurate was asked and Fast was used, and for each page which
 reader it came from: `model`, `ocr` or `text`. A page the vision model was asked for and did not transcribe has a
 `missed` entry saying how the model ended, for example `reply_cut_off`, and was read from its text layer or OCR
 instead.
@@ -146,7 +150,7 @@ The first row that names a tier decides.
 | 1 | The call: `readingTier` set to `fast` or `accurate`. The older `pageImages: true` means accurate | The person or program making the read |
 | 2 | The document type version's `readingTier` | A builder, on the type |
 | 3 | The team's **Reading tier** policy | A person who manages documents in the team |
-| 4 | Accurate, where the team's page images policy allows it | |
+| 4 | Accurate, where the team's page images policy allows it | The Security team, with the page images policy |
 | 5 | Fast | |
 
 A read with fields of its own and no document type follows the same order. In a team where page images are on, it
@@ -156,20 +160,21 @@ reads Accurate unless the call names `"readingTier": "fast"`.
 
 | Situation | What happens |
 |---|---|
-| The call names Accurate and page images are off for the team | The call is refused with 400 `validation_failed` before any model is called. A team setting stops it, not your role |
+| The call names Accurate and page images are off for the team | The call is refused with 400 `validation_failed` before any model is called. The team's page images setting blocks the call, whatever your role allows |
 | The type or the team names Accurate and page images are off | The read runs Fast, and the read's tier reason says the pages were read from their text layer and OCR |
-| The team's tier cannot be read because platform-service is out of reach | The read runs Fast, as if the team had chosen Fast |
+| The team's tier cannot be fetched | The read runs Fast, as if the team had chosen Fast |
+| The call names Accurate and the team's page images setting cannot be fetched | The call is refused with 503 `policy_unread` |
 | The vision model does not transcribe a page: its reply is cut off, declined or empty | The page is read from its text layer or OCR and marked `missed` |
 | The vision model misses a page that has no text layer or OCR text | The read fails with the model's code, for example `reply_cut_off`, and the message names the page |
 | An Accurate read of a picture-only file longer than 50 pages, with OCR off | The read fails with `page_limit` |
-| Page images are on and the model alias is not cleared for images | The read goes on with text only and says the alias is not cleared for page images |
+| Page images are on and the model alias is not cleared for images | The read goes on with text only for pages that have a text layer or OCR, and says the alias is not cleared for page images. A page with neither fails the read with `model_unavailable` |
 
 ### Read the kept Markdown
 
 Each file is read once into Markdown, page by page, and the Markdown is kept with the tier it was read on. A later read
 of the same file on the same tier reuses it, so the pages are not transcribed again. `GET /v1/documents/readings/{fileId}`
-returns the kept Markdown for each page with its tier, without calling a model. The vision model's pages are kept only when it transcribed every page it was
-asked for. Otherwise the file is read again next time.
+returns the kept Markdown for each page with its tier, without calling a model. The vision model's pages are kept only
+when it transcribed every page it was asked for. Otherwise the file is read again next time.
 
 ## Estimate the cost
 
@@ -178,14 +183,18 @@ it yet.
 
 | Tier | Estimate per page |
 |---|---|
-| Fast | $0.0120. This is an upper bound: it was measured with page images, which Fast never sends |
+| Fast | $0.0120. This is an upper bound, because the figure was measured with page images and Fast never sends them |
 | Accurate | $0.0128 |
 
 ## Checks
 
-A check names its values by path: `total`, `bill_to.name`, or a column of a list for every row as
-`line_items[*].amount`. A check runs only when the values it compares are present, with two exceptions: a list with no
-rows adds up to 0, so an empty table fails the total it should reach, and `required_if` fails on the missing value.
+A check refers to values by their path, such as `total` or `bill_to.name`. To refer to one column across every row of a
+list, write `line_items[*].amount`. A check runs only when the values it compares are present, with two exceptions.
+
+- A list with no rows adds up to 0, so an empty table fails the total it should match.
+- `required_if` fails when the value it expects is missing.
+
+Checks do not run on a document type that reads many records from one file.
 
 | Kind | Fails when |
 |---|---|
@@ -197,22 +206,22 @@ rows adds up to 0, so an empty table fails the total it should reach, and `requi
 | `required_if` | `field` is empty while `when` has a value |
 | `ordered` | A column is not in ascending order |
 
-`onFail` says what a failing check does.
+`onFail` says what a failing check does. Put it on the check next to `kind`, as in
+`{"id": "lines_add_up", "kind": "rows_sum", "rows": "line_items[*].amount", "equals": "total", "onFail": "reject"}`.
 
 | `onFail` | What happens |
 |---|---|
-| `judge` | The values the check names go to the judge with the page images. The judge's answer replaces them and the checks run again. This is the default for every kind but `sum` and `before`. A check that still fails goes to review |
+| `judge` | The values the check names go to the judge, with the page images on an Accurate read and the page text alone on a Fast read. The judge's answer replaces them and the checks run again. This is the default for every kind but `sum` and `before`. A check that still fails goes to review |
 | `review` | The values the check names are marked for a person. This is the default for `sum` and `before` |
 | `reject` | The read ends as failed with the code `check_rejected` and the check's id. Neither the judge nor review runs for that document |
 
-If your install has the second reader turned off, the judge does not run and a `judge` check goes straight to review.
-
 ## Correct a read
 
-People correct a read one field, cell or row at a time. Each call names the read's `revision`, the number the last
-change left on it. If someone else changed the read in between, the call answers 409 and writes nothing, so a repeated
-add never adds two rows. Setting one field takes `revision` as optional for callers written before rows existed. Such a
-change is not checked, and the last writer wins. Adding or removing a row and confirming need it.
+People correct a read one field, cell or row at a time. Each call sends the read's `revision`, the number left on it by
+the last change. If someone else has changed the read since then, the call returns 409 and saves nothing, so sending the
+same row twice cannot add it twice. When you set a single field, `revision` is optional, so programs written before
+lists existed keep working. That change is not checked against other edits, and the last one saved wins. Adding a row,
+removing a row and confirming all require `revision`.
 
 After each correction the checks and the verdict are worked out again, with no model call, and the original value stays
 in the read's `corrections`. The [Python](../sdk/python.md#correct-a-document-read) and
@@ -220,13 +229,14 @@ in the read's `corrections`. The [Python](../sdk/python.md#correct-a-document-re
 
 | To | Call |
 |---|---|
-| Fix one cell or leaf | `PATCH /v1/documents/extractions/{id}/fields/{key}` with the `path` of the cell, the new `value` and the `revision` |
-| Add a row the reader missed | `POST /v1/documents/extractions/{id}/rows` with the `list`, the `index`, the `cells` and the `revision` |
+| Fix one cell or leaf | `PATCH /v1/documents/extractions/{id}/fields/{key}` with the `path` of the cell, the new `value` and the `revision`. `{key}` is the top-level field, for example `line_items`, and `path` is the cell, for example `line_items[0].amount` |
+| Add a row the reader missed | `POST /v1/documents/extractions/{id}/rows` with the `list`, the `index` (counted from 0), the `cells` and the `revision` |
 | Remove a row that is not on the document | `POST /v1/documents/extractions/{id}/rows/remove` with the `list`, the `index` and the `revision` |
 | Mark leaves as checked and right | `POST /v1/documents/extractions/{id}/confirm` with the `paths` and the `revision`. A group's or list's path confirms everything under it |
 
-A path that names nothing, a column the list does not have, or a row index past the end is refused as a bad request.
-A read of another team is not found. Correcting needs the permission to edit documents in the read's team.
+A call is refused as a bad request if its path points to nothing, names a column the list does not have, or gives a row
+number past the end. A read that belongs to another team returns not found. To correct a read, you need permission to
+edit documents in that read's team.
 
 ## Limits
 
@@ -240,10 +250,11 @@ A read of another team is not found. Correcting needs the permission to edit doc
 | Page images sent with one call | At most 4 |
 | Reading part of a file | `maxPages` reads only the first pages. `maxTokens` stops at a ceiling on the text sent, and the answer says it is partial |
 
-OCR runs by default on a page with no text layer. Send `"ocr": false` to read text layers only. A scan then has no
-words, so its fields are located on the page by the model and not boxed.
+OCR runs by default on a page with no text layer. To read only the text layers, send `"ocr": false`. A scanned page then
+has no text, so the model places its fields on the page without drawing boxes around them.
 
-A document type saved with more than 150 fields before the limit still reads. Only saving a new version applies it.
+A type with more than 150 fields, saved under an older limit, still works. The limit applies when you save a new version
+of it.
 
 ## Next
 

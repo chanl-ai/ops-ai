@@ -58,7 +58,7 @@ You can edit Builder, Reviewer, Viewer and Chat user, and you can create your ow
 - An approval covers one tool, one step of one run and a hash of the exact input the approver saw.
 - An approval token lives 15 minutes. When a run resumes later, Ops AI renews the token from the recorded decision for up to 24 hours, so the approver is not asked again. Past 24 hours the call needs a fresh review.
 - By default the person who asked may also decide, as their role allows. A team can turn on the two-person rule, so someone else must decide. Admins of the team can still decide their own requests.
-- A person whose role approves reviews is not asked for a reviewer's approval of their own write, and the log names them as the approver. When the question is for the person themselves, for example a Real test run of a write on a live account or a chat where the team asks the person first, that person answers it, and holding an approver role never answers it for them.
+- If your role lets you approve reviews, a change you make yourself does not wait for a reviewer, and the log names you as the approver. The two-person rule overrides this for anyone who is not a team admin. Some questions are meant for you personally, such as a Real test run that changes a live account, or a chat where the team asks you before going ahead. You answer those yourself, and an approver role does not answer them for you.
 - The Security team can set a floor that no team can loosen. The floor can require that whoever asked never decides, and that an agent's change to an app always waits for a person or a reviewer.
 - A step-up check asks an approver to sign in again before deciding. Operations that ask for it, such as payments, need a sign-in less than five minutes old.
 

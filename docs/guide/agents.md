@@ -98,20 +98,25 @@ edit, the page says **Someone else saved this agent** and offers to save your ch
 
 ## Caller limits
 
-The **Settings** tab holds **Caller limits**: what a person in chat, a service calling the API or a widget may change
-when they use the agent. A limit is saved with the version and approved in its publish review, and a request outside it
-is refused and never adjusted.
+On the **Settings** tab, **Caller limits** set what someone using the agent may change: a person in chat or a service
+calling the API. Limits are saved with the version and approved in its publish review. Ops AI refuses any request
+outside the limits and does not quietly adjust it to fit.
 
 | Limit | What callers may do |
 |---|---|
 | **Models callers may choose** | Switch to any model you tick. The agent's own model is always ticked and is the default |
-| **Callers may set temperature** | Pick a temperature between **Lowest** and **Highest**, from 0 to 2, with a **Default** inside that range. Left off, the model's own default applies |
-| **Budget per run** | Lower the budget of a run, never raise it past the ceiling |
+| **Callers may set temperature** | Pick a temperature between **Lowest** and **Highest**, from 0 to 2, with a **Default** inside that range. When you switch it on, it starts at 0 to 1 with a default of 0.3. Left off, the model's own default applies |
+| **Budget per run** | Switch it on, then set **Default (USD)**, the budget a run gets, and **Ceiling (USD)**, the most a caller may set. Callers may lower the budget and cannot go above the ceiling |
+| **Knowledge callers may choose from** | Narrow the run to some of the knowledge you allow. The agent's own knowledge is always allowed |
+| **Tools callers may switch off** | Switch off any tool you tick. Callers never add a tool |
+| **Callers may add instructions** | Add instructions after the agent's own, which they never replace |
+| **A public widget key may** | Switch tools off, narrow knowledge, lower the budget, set an output schema or set variables. A public key never sets the model, the temperature or instructions |
 
-Every model a caller may switch to must take the default temperature. A model that takes none, such as GPT-5 or o3, makes
-a save or a publish fail with `model_setting_invalid`, and the message names the model and the setting. A save does not
-judge a model that your gateway does not serve yet. A publish refuses it with `unknown_model_alias`, and judges every
-model the agent allows.
+With **Callers may set temperature** on, the agent's own model and every model a caller may switch to must accept the
+default temperature. Some models accept none, such as GPT-5 and o3, so a save fails with `model_setting_invalid`, and the message names the
+model and the setting. To fix it, switch the temperature limit off or untick the model. The agent's own model cannot be
+unticked. A save skips models your gateway does not serve yet. A publish checks every model the agent allows and refuses
+one the gateway does not serve with `unknown_model_alias`.
 
 ## Choose a loop
 

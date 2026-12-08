@@ -28,7 +28,14 @@ When a chat reply fails and someone presses **Retry**, the gateway does not call
 
 ## A busy provider
 
-When your provider answers that it is busy, the gateway sends the call again, up to two times, and a call has 240 seconds from the start until its answer begins. It sends a call again only when the provider reports that it did not process it: a 429, a 502 or 503, or a connection that failed before the request was sent. After a 500 or 504, a read timeout or a dropped connection the provider may still be working and billing, so the gateway does not send the call a second time. A streamed answer is sent again only before its first piece reaches the caller. The call log shows the call once. Each attempt that was sent again is a row with the outcome `retried` and a cost of zero. [Models](../guide/models.md#retries) has the full table.
+On connections of the OpenAI-compatible type, when your provider says it is busy, the gateway resends the call up to
+two times by default. Connections of other types are not retried. Each call has 240 seconds from the start until its
+answer begins. The gateway resends only when the provider reports it did not process the call, which means a 429, a 502
+or 503, or a connection that failed before the request went out. After a 500 or 504, a read timeout or a dropped
+connection, the provider may still be working on the request and charging for it, so the gateway does not send it again.
+A streamed answer is resent only before its first piece reaches the caller. Each resent attempt is kept as a row with the
+outcome `retried` and a cost of zero, next to the call's own row, and an operator reads those rows in the database.
+[Models](../guide/models.md#retries) has the full table.
 
 ## Direct model calls
 
