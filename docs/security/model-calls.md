@@ -26,6 +26,10 @@ A test turn answers from the endpoint you chose, and the call log records its co
 
 When a chat reply fails and someone presses **Retry**, the gateway does not call the model again for the steps that already succeeded. It answers those calls from its record of the first attempt, so only the call that failed goes to the model again, and the answered calls are not charged a second time. There is one exception. If the agent read the same thing from an app twice within five minutes, on the person's own sign-in and in the same process, the model call after that second read is made and charged again.
 
+## A busy provider
+
+When your provider answers that it is busy, the gateway sends the call again, up to two times, and a call has 240 seconds from the start until its answer begins. It sends a call again only when the provider reports that it did not process it: a 429, a 502 or 503, or a connection that failed before the request was sent. After a 500 or 504, a read timeout or a dropped connection the provider may still be working and billing, so the gateway does not send the call a second time. A streamed answer is sent again only before its first piece reaches the caller. The call log shows the call once. Each attempt that was sent again is a row with the outcome `retried` and a cost of zero. [Models](../guide/models.md#retries) has the full table.
+
 ## Direct model calls
 
 If each agent held its own provider key, you could not tell which agent spent the money, a leaked key would mean finding every place that held it, and a confidential document could reach a model nobody had cleared for it. Routing every call through one gateway gives you one place to set budgets, rotate keys and read the log.
@@ -58,6 +62,8 @@ If each agent held its own provider key, you could not tell which agent spent th
 | Budget per organisation on a shared key | An organisation's share of a key's budget | Not set | Whoever operates the installation |
 | Budget per conversation | Caps on model calls and cost for each chat. A spent budget pauses the chat until a person continues or ends it | 200 calls and 5.00 in the price table's currency, when the agent sets none. Never unlimited | A builder, on the agent |
 | Model calls per turn | How many model calls one answer may make | 50 | A builder, on the agent |
+| Retries on a busy provider | How many times a call is sent again when the provider reports that it did not process it | 2, from 0 to 5 | Whoever operates the installation, with `OPS_MODELS_LITELLM_RETRIES` |
+| Time one call has | Seconds from the start until the answer begins, retries and waits included | 240 | Whoever operates the installation, with `OPS_MODELS_CALL_DEADLINE_S` |
 | AI steps in workflows | Whether a team's workflows may call a model at all | Off | A builder or admin of the team, in Governance › Policies |
 
 ## Gaps to plan around

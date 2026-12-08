@@ -74,7 +74,8 @@ else is refused with `price_required`, or with `price_incomplete` when only one 
 
 A connection of the OpenAI-compatible type whose address is a provider the catalogue holds, such as api.openai.com,
 uses that provider's catalogue. Its models are listed and priced, and each is offered the settings it accepts, such as
-the output limit that GPT-5 and o-series models take.
+the output limit that GPT-5 and o-series models take. GPT-5 and o3 models take no temperature, so a call that carries one
+runs without it.
 
 To move an alias to another model, you add a new version. No agent needs to change, because agents refer to the alias
 rather than the model.
@@ -103,6 +104,36 @@ rather than the model.
 | Admission before work starts | The agents service asks the gateway before it opens a thread, so a spent key stops new work up front | Built |
 | Budget per conversation | Caps on model calls, tokens and cost per chat or thread; a spent budget pauses the thread until a person raises it or ends it | Built |
 | Budget per team | | Planned |
+
+## Retries
+
+If your provider is briefly busy, the gateway sends the call again, so an agent's turn does not fail on a limit that
+clears in a second. This applies to connections of the OpenAI-compatible type. Other connection types are not retried.
+The gateway only sends a call again when the provider reports that it did not process it, because a second send of a
+request the provider is still working on could be billed twice.
+
+| What the provider answered | Sent again |
+|---|---|
+| 429, too many requests | Yes, after the provider's wait when it is 60 seconds or less, otherwise after a short backoff |
+| 502 or 503, or a connection that failed before the request was sent | Yes |
+| 500 or 504, a read timeout, a connection that dropped after the request was sent, or an answer that could not be read | No |
+| 400, 401, 403 or 404 | No |
+
+A call is sent again up to two times. A streamed answer is sent again only before its first piece reaches the caller. A
+failure after that ends the stream, because the caller already holds part of the answer. A call has 240 seconds from the
+start until its answer begins, waits included. A wait longer than the time left is not taken, and the call ends with the
+provider's last answer, a 429 carrying the provider's wait.
+
+The call log lists a retried call once. Each attempt that was sent again has its own row with the outcome `retried` and
+a cost of zero, and the counts by key read only the call's own row. Your operator changes the number of retries with
+`OPS_MODELS_LITELLM_RETRIES` (0 to 5) and the 240 seconds with `OPS_MODELS_CALL_DEADLINE_S`.
+
+A streamed answer comes back in the shape LiteLLM builds, which OpenAI clients read as the same message. A program that
+reads the raw stream should take the token counts from the last piece that carries them and the end from the first
+`finish_reason`.
+
+A request that carries `extra_body` must send a JSON object. Any other value is refused with 400 `validation_failed`
+before the provider is called.
 
 ## Data sensitivity
 

@@ -96,6 +96,23 @@ edit, the page says **Someone else saved this agent** and offers to save your ch
 | Versions | Compare drafts and published versions |
 | Settings | Name, model, limits and memory |
 
+## Caller limits
+
+The **Settings** tab holds **Caller limits**: what a person in chat, a service calling the API or a widget may change
+when they use the agent. A limit is saved with the version and approved in its publish review, and a request outside it
+is refused and never adjusted.
+
+| Limit | What callers may do |
+|---|---|
+| **Models callers may choose** | Switch to any model you tick. The agent's own model is always ticked and is the default |
+| **Callers may set temperature** | Pick a temperature between **Lowest** and **Highest**, from 0 to 2, with a **Default** inside that range. Left off, the model's own default applies |
+| **Budget per run** | Lower the budget of a run, never raise it past the ceiling |
+
+Every model a caller may switch to must take the default temperature. A model that takes none, such as GPT-5 or o3, makes
+a save or a publish fail with `model_setting_invalid`, and the message names the model and the setting. A save does not
+judge a model that your gateway does not serve yet. A publish refuses it with `unknown_model_alias`, and judges every
+model the agent allows.
+
 ## Choose a loop
 
 The loop decides how the agent works. Each reply records the mode it used, and the Test panel shows the plan with each
