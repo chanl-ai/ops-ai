@@ -96,17 +96,93 @@
   },
   "aiApproval": {
     "body": {
-      "error": {
-        "code": "validation_failed",
-        "kind": "input",
-        "message": "Choose an AI step (likely questions) before approving it.",
-        "requestId": "<req>",
-        "retryable": false,
-        "status": 400
+      "data": {
+        "aiCeiling": 4.0,
+        "aiStepsWaiting": [],
+        "cleaning": {
+          "duplicates": "flag",
+          "furniture": false,
+          "mainContent": false,
+          "siteRepeats": false
+        },
+        "collection": "",
+        "config": {
+          "fileIds": [
+            "fil_0001"
+          ]
+        },
+        "createdAt": "<time+00:00>",
+        "deletedAtSource": "remove",
+        "health": {
+          "daysFailing": 0,
+          "failedRuns": 0,
+          "lastGoodSyncAt": "<time+00:00>",
+          "state": "healthy",
+          "tombstoned": 0
+        },
+        "id": "<src>",
+        "ingest": {
+          "approval": {
+            "approvedSteps": [
+              "card"
+            ],
+            "decidedAt": "<time+00:00>",
+            "decidedBy": "james@harborpine.example",
+            "requestedBy": null,
+            "status": "approved"
+          },
+          "childSize": 120,
+          "columns": [],
+          "model": "bank-standard",
+          "overlap": 40,
+          "preset": "documents",
+          "questionsPerSection": 3,
+          "size": 400,
+          "strategies": [
+            "structure",
+            "context_headers",
+            "card"
+          ]
+        },
+        "itemsFailed": 0,
+        "itemsIndexed": 1,
+        "itemsPending": 0,
+        "kind": "file",
+        "kindLabel": "Files",
+        "lastRunStatus": "success",
+        "lastSyncAt": "<time+00:00>",
+        "metadataMapping": [],
+        "name": "Policies",
+        "notifyOnFailure": true,
+        "owner": "james@harborpine.example",
+        "parsing": {
+          "ocr": "auto",
+          "tables": true,
+          "vision": false
+        },
+        "permissions": {
+          "mode": "workspace"
+        },
+        "rebuild": null,
+        "rules": [],
+        "schedule": {
+          "kind": "manual"
+        },
+        "scopeSummary": "1 uploaded file",
+        "sensitivity": "internal",
+        "staleAfterDays": 365,
+        "status": "active",
+        "tags": [],
+        "titleFrom": "heading",
+        "type": "file",
+        "usedByKbIds": [
+          "<kb>"
+        ],
+        "waitingHosts": []
       },
-      "success": false
+      "success": true
     },
-    "status": 400
+    "status": 200
   },
   "attach": {
     "body": {
@@ -362,7 +438,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -388,7 +466,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -399,7 +477,8 @@
           "size": 800,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -443,7 +522,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -469,7 +550,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -480,7 +561,8 @@
           "size": 800,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -854,7 +936,9 @@
     "body": {
       "data": {
         "aiCeiling": 3.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -883,7 +967,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -894,7 +978,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -941,7 +1026,9 @@
     "body": {
       "data": {
         "aiCeiling": 4.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -970,7 +1057,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -981,7 +1068,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,

@@ -295,7 +295,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -321,7 +323,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -332,7 +334,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -653,7 +656,9 @@
             "running": false,
             "source": {
               "aiCeiling": 5.0,
-              "aiStepsWaiting": [],
+              "aiStepsWaiting": [
+                "card"
+              ],
               "cleaning": {
                 "duplicates": "flag",
                 "furniture": false,
@@ -683,7 +688,7 @@
                   "decidedAt": null,
                   "decidedBy": null,
                   "requestedBy": null,
-                  "status": "not_needed"
+                  "status": "pending"
                 },
                 "childSize": 120,
                 "columns": [],
@@ -694,7 +699,8 @@
                 "size": 400,
                 "strategies": [
                   "structure",
-                  "context_headers"
+                  "context_headers",
+                  "card"
                 ]
               },
               "itemsFailed": 0,
@@ -1002,7 +1008,8 @@
           "preset": "documents",
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "sizeBytes": 2284,
@@ -1053,7 +1060,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "canDelete": true,
         "canEdit": true,
         "canPublish": false,
@@ -1093,7 +1102,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -1104,7 +1113,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemCount": 2,
@@ -1690,7 +1700,9 @@
         "data": [
           {
             "aiCeiling": 5.0,
-            "aiStepsWaiting": [],
+            "aiStepsWaiting": [
+              "card"
+            ],
             "cleaning": {
               "duplicates": "flag",
               "furniture": false,
@@ -1716,7 +1728,7 @@
                 "decidedAt": null,
                 "decidedBy": null,
                 "requestedBy": null,
-                "status": "not_needed"
+                "status": "pending"
               },
               "childSize": 120,
               "columns": [],
@@ -1727,7 +1739,8 @@
               "size": 400,
               "strategies": [
                 "structure",
-                "context_headers"
+                "context_headers",
+                "card"
               ]
             },
             "itemsFailed": 0,
@@ -1765,7 +1778,9 @@
           },
           {
             "aiCeiling": 5.0,
-            "aiStepsWaiting": [],
+            "aiStepsWaiting": [
+              "card"
+            ],
             "cleaning": {
               "duplicates": "flag",
               "furniture": false,
@@ -1795,7 +1810,7 @@
                 "decidedAt": null,
                 "decidedBy": null,
                 "requestedBy": null,
-                "status": "not_needed"
+                "status": "pending"
               },
               "childSize": 120,
               "columns": [],
@@ -1806,7 +1821,8 @@
               "size": 400,
               "strategies": [
                 "structure",
-                "context_headers"
+                "context_headers",
+                "card"
               ]
             },
             "itemsFailed": 0,
@@ -2111,7 +2127,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -2141,7 +2159,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -2152,7 +2170,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,

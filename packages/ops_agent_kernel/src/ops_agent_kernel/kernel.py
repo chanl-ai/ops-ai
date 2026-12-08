@@ -1532,7 +1532,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         answered = endpoint.model_id if endpoint is not None and all_messages else None
         every = state.passages
         # A reply that says it cannot answer cites nothing, whatever markers it ends in, and says only what is missing.
+        # A base's own no-answer message is said whole: its owner wrote the follow-up sentence on purpose.
         refused = states_no_answer(state.text)
+        configured = state.text in {a.no_answer_message for a in state.kb_answers.values() if a.no_answer_message}
         cited = (
             [] if refused else [CitationRef(n, every[n - 1]) for n in cited_numbers(state.text) if 0 < n <= len(every)]
         )
@@ -1541,7 +1543,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 turn_id=req.turn_id,
                 status=status,
                 stop_reason=cast(Any, stop),
-                text=refusal_only(state.text) if refused else state.text,
+                text=refusal_only(state.text) if refused and not configured else state.text,
                 tool_calls=records,
                 citations=cited,
                 context_digest=digest,
