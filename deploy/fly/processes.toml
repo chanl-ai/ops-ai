@@ -15,7 +15,7 @@ restart_window_seconds = 300
 backoff_max_seconds = 30
 withhold = [
   "DATABASE_URL", "OPS_DATABASE_URL", "OPS_DATABASE_URL_*", "OPS_SVC_KEY_*", "OPS_MODELS_KEY_*",
-  "OPS_PLATFORM_SIGNING_KEY", "OPS_REVIEW_KEY", "OPS_SESSION_TOKEN_KEY", "OPS_SECRETS_KEY", "OPS_BOOTSTRAP_ADMIN_PASSWORD",
+  "OPS_PLATFORM_SIGNING_KEY", "OPENAI_API_KEY", "OPS_REVIEW_KEY", "OPS_SESSION_TOKEN_KEY", "OPS_SECRETS_KEY", "OPS_BOOTSTRAP_ADMIN_PASSWORD",
   "OPS_RISK_LAB_USER", "OPS_RISK_LAB_KEY",
 ]
 
@@ -35,11 +35,11 @@ ready = "http://127.0.0.1:8750/health"
 
 [process.models]
 command = ["/app/.venv/bin/python", "-m", "ops_models"]
-env = { OPS_DATABASE_URL = "${OPS_DATABASE_URL_MODELS}", OPS_SERVICE_SIGNING_KEY = "${OPS_SVC_KEY_MODELS}", OPS_SERVICE_SIGNING_KID = "svc-models-1", OPS_SECRETS_KEY = "${OPS_SECRETS_KEY}" }
+env = { OPS_DATABASE_URL = "${OPS_DATABASE_URL_MODELS}", OPS_SERVICE_SIGNING_KEY = "${OPS_SVC_KEY_MODELS}", OPS_SERVICE_SIGNING_KID = "svc-models-1", OPS_SECRETS_KEY = "${OPS_SECRETS_KEY}", OPENAI_API_KEY = "${OPENAI_API_KEY}" }
 ready = "http://127.0.0.1:8730/health"
 
-# The fake model: answers from committed rules and never calls a provider. Staging's only model connection, bound by
-# deploy/fly/connect_model.py --base-url http://127.0.0.1:8746/v1.
+# The fake model: answers from committed rules and never calls a provider. For automated runs, bound by
+# deploy/fly/connect_model.py --base-url http://127.0.0.1:8746/v1; staging's shared default is a real model (fly.toml).
 [process.fake]
 command = ["/app/.venv/bin/python", "-m", "fake_openai", "/app/services/models-service/seed/demo-fake-openai"]
 env = { FAKE_OPENAI_HOST = "127.0.0.1", FAKE_OPENAI_PORT = "8746", PYTHONPATH = "/app/services/models-service/scripts" }

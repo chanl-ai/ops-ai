@@ -434,6 +434,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | current |
 | uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | draft |
+| uc-968 | agents-service | A failed run continues on the fixed workflow version | api, ui | current |
 | uc-980 | tools-service | A builder finds a tool by describing its job | api | draft | safe |
 | uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | draft | safe |
 | uc-982 | tools-service | Each app shows the state its test call proves | api | draft | safe |
@@ -450,3 +451,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | passing |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
 | uc-994 | kb-service | A document says what it is and what it claims | api | draft |
+| uc-995 | tools-service | A team is never offered another team's tool | api | draft |

@@ -81,7 +81,7 @@ async def imported_before_levy(gw: Api) -> str:
 
 async def served(gw: Api) -> dict[str, dict[str, Any]]:
     """What the registry offers agents and the gateway runs: the test that a staged operation is not yet one."""
-    r = await gw.client.get("/v1/grantable-operations", headers=service_headers(gw.tenant))
+    r = await gw.client.get("/v1/grantable-operations", headers=service_headers(gw.tenant, team="team_ops"))
     assert r.status_code == 200, r.text
     return {o["name"]: o for o in r.json()["data"]}
 

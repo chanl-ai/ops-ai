@@ -109,10 +109,11 @@ FROM ${IMAGE_REGISTRY}python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e
 ARG APT_MIRROR=
 ARG UV_DEFAULT_INDEX=
 ARG OPS_RUNNER_WASM_URL=
-# tesseract for scanned pages in knowledge sources and documents (ops_ingest[ocr]).
+# tesseract for scanned pages in knowledge sources and documents (ops_ingest[ocr]), with orientation data to turn a
+# sideways scan upright; pandoc converts Word, HTML, ODT and RTF to Markdown for extraction (ops_documents.markdown).
 RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g; s|http://security.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
  && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tesseract-ocr tesseract-ocr-eng \
+ && apt-get install -y --no-install-recommends ca-certificates pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
 COPY --from=uv-image /uv /usr/local/bin/uv
 WORKDIR /app

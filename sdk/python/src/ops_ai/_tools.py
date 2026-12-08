@@ -155,9 +155,27 @@ def code_body(fn: Callable[..., Any]) -> dict[str, Any]:
     }
 
 
-def _code_module(raw: Any, name: str) -> dict[str, Any] | None:
-    found = cast(dict[str, Any], raw.tools.tool_modules_list(type=["code"], search=name, page_size=50))
+def _code_module(found: dict[str, Any], name: str) -> dict[str, Any] | None:
     return next((m for m in cast(list[dict[str, Any]], found.get("data") or []) if m.get("name") == name), None)
+
+
+def _upload(fn: Callable[..., Any], name: str | None, refused: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """The body sent and the module's name; secrets and calls to other tools are refused here, before any request."""
+    if refused:
+        raise ToolRefused(f"publish takes no {', '.join(sorted(refused))}: an uploaded function has no secrets.")
+    return code_body(fn), name or fn.__name__.replace("_", "-")
+
+
+def _new_module(name: str, body: dict[str, Any]) -> dict[str, Any]:
+    display = name.replace("-", " ").capitalize()
+    return {"name": name, "displayName": display, "type": "code", "endpoint": "", "function": body}
+
+
+def _changed(body: dict[str, Any]) -> dict[str, Any]:
+    return {"code": body["code"], "input": body["input"], "description": body["description"]}
+
+
+_LISTED = {"type": ["code"], "page_size": 50}
 
 
 def publish(
@@ -167,30 +185,42 @@ def publish(
     function's name with dashes), a later one changes that module's function. Answers the module id, the version and
     its status (`published`, or `in_review` when the team reviews new tools). Secrets and calls to other tools are not
     part of an upload; asking for them is refused before any request."""
-    if refused:
-        raise ToolRefused(f"publish takes no {', '.join(sorted(refused))}: an uploaded function has no secrets.")
-    body = code_body(fn)
-    module_name = name or fn.__name__.replace("_", "-")
-    existing = _code_module(raw, module_name)
+    body, module_name = _upload(fn, name, refused)
+    existing = _code_module(raw.tools.tool_modules_list(search=module_name, **_LISTED), module_name)
     if existing is None:
-        display = module_name.replace("-", " ").capitalize()
-        made = cast(
-            dict[str, Any],
-            raw.tools.tool_modules_create(
-                {"name": module_name, "displayName": display, "type": "code", "endpoint": "", "function": body}
-            ),
-        )
+        made = cast(dict[str, Any], raw.tools.tool_modules_create(_new_module(module_name, body)))
         # A new module's first version is its draft, which goes to a review as a whole; there is no change to publish.
         out = cast(dict[str, Any], raw.tools.tool_modules_request_review(str(made["id"]), {"note": note or "New"}))
         return _answer(str(made["id"]), out)
-    else:
-        module_id = str(existing["id"])
-        detail = cast(dict[str, Any], raw.tools.tool_modules_get(module_id))
-        op = next(o for o in detail["operations"] if o["name"] == body["name"])
-        patch = {"code": body["code"], "input": body["input"], "description": body["description"]}
-        raw.tools.tool_modules_update_operation(module_id, str(op["id"]), patch)
+    module_id = str(existing["id"])
+    detail = cast(dict[str, Any], raw.tools.tool_modules_get(module_id))
+    op = next(o for o in detail["operations"] if o["name"] == body["name"])
+    raw.tools.tool_modules_update_operation(module_id, str(op["id"]), _changed(body))
     out = cast(
         dict[str, Any], raw.tools.tool_modules_publish_version(module_id, {"note": note or f"Uploaded {fn.__name__}"})
+    )
+    return _answer(module_id, out)
+
+
+async def publish_async(
+    raw: Any, fn: Callable[..., Any], *, name: str | None = None, note: str = "", **refused: Any
+) -> dict[str, Any]:
+    """`publish` on the async client's transport: the same requests in the same order, each awaited."""
+    body, module_name = _upload(fn, name, refused)
+    existing = _code_module(await raw.tools.tool_modules_list(search=module_name, **_LISTED), module_name)
+    if existing is None:
+        made = cast(dict[str, Any], await raw.tools.tool_modules_create(_new_module(module_name, body)))
+        out = cast(
+            dict[str, Any], await raw.tools.tool_modules_request_review(str(made["id"]), {"note": note or "New"})
+        )
+        return _answer(str(made["id"]), out)
+    module_id = str(existing["id"])
+    detail = cast(dict[str, Any], await raw.tools.tool_modules_get(module_id))
+    op = next(o for o in detail["operations"] if o["name"] == body["name"])
+    await raw.tools.tool_modules_update_operation(module_id, str(op["id"]), _changed(body))
+    out = cast(
+        dict[str, Any],
+        await raw.tools.tool_modules_publish_version(module_id, {"note": note or f"Uploaded {fn.__name__}"}),
     )
     return _answer(module_id, out)
 

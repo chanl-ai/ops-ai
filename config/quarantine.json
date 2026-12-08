@@ -721,6 +721,13 @@
       "expires": "2026-12-17",
       "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up",
       "added": "2026-12-06"
+    },
+    {
+      "id": "uc-agents-4:ui",
+      "owner": "ops-builder",
+      "expires": "2026-12-14",
+      "reason": "models-service now retries the fake model's one 429 itself, so the chat never shows the busy reply and its Retry button; the case needs a new busy signal",
+      "added": "2026-12-08"
     }
   ]
 }
