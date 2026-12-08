@@ -47,6 +47,8 @@ def ran_cap_step(run: dict[str, Any]) -> bool:
     cancelled before a runner started never reach it."""
     if datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")) < COUNT_FROM:
         return False
+    if run.get("jobs_unknown"):
+        return True
     return any(
         j.get("name") == "plan"
         and any(
@@ -129,10 +131,19 @@ def _runs(repo: str, pr: int, branch: str, current: str) -> list[dict[str, Any]]
         recent = [r for r in listing if datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) >= COUNT_FROM]
         for r in recent:
             if pr in [p["number"] for p in r.get("pull_requests") or []] and str(r["id"]) != current:
-                jobs = _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
-                found.append(
-                    {k: r[k] for k in ("id", "created_at", "status", "conclusion", "head_sha")} | {"jobs": jobs}
-                )
+                run = {k: r[k] for k in ("id", "created_at", "status", "conclusion", "head_sha")}
+                if not finished(run):
+                    continue  # the run list already says it never counts, so its jobs are not needed
+                try:
+                    run["jobs"] = _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+                except subprocess.CalledProcessError as err:
+                    # GitHub answers 502 for the jobs of some old runs for good. A fact the API does not give counts
+                    # the run, so the run is kept and marked instead of failing the plan job or letting it go free.
+                    run["jobs_unknown"] = True
+                    print(
+                        f"ci run cap: jobs of run {r['id']} unreadable: {(err.stderr or '').strip()}", file=sys.stderr
+                    )
+                found.append(run)
         if len(listing) < PAGE or not recent:
             break
         page += 1

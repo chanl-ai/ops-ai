@@ -257,6 +257,11 @@ class FakeReviews:
 class Api:
     client: httpx.AsyncClient
     tenant: str
+    engine: AsyncEngine | None = None  # set by the `api` fixture, for looking up a seeded module's team
+
+    async def team_of(self, module_id: str) -> str | None:
+        assert self.engine, "this Api was built without its engine"
+        return await team_of(self.engine, self.tenant, module_id)
 
     async def call(
         self, method: str, path: str, *, user: str | None = None, team: str | None = None, **kw: Any
@@ -334,12 +339,23 @@ async def no_api_keys(_key: str) -> dict[str, Any] | None:
     return None
 
 
-def service_headers(tenant: str, service: str = "agents", scopes: list[str] | None = None) -> dict[str, str]:
-    """A calling service's Ed25519 token for tools-service (dev key), naming the tenant it calls for; agents-service
+async def team_of(engine: AsyncEngine, tenant: str, module_id: str) -> str | None:
+    """The team that owns a seeded module: a list or name lookup names it, as a request with no team sees only
+    workspace-level modules."""
+    module = await ModuleStore(engine).get(tenant, module_id)
+    assert module
+    return module["team_id"]
+
+
+def service_headers(
+    tenant: str, service: str = "agents", scopes: list[str] | None = None, team: str | None = None
+) -> dict[str, str]:
+    """A calling service's Ed25519 token for tools-service (dev key), naming the tenant it calls for, and the team
+    when the request has one (a list or name lookup with none shows only workspace-level modules); agents-service
     claims `tools:view` for the grantable operations unless `scopes` says otherwise."""
     claimed = scopes if scopes is not None else (["tools:view"] if service == "agents" else [])
     token = mint_service_token(
-        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed
+        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed, team_id=team
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -523,7 +539,7 @@ async def api(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks
     ) as c:
-        yield Api(c, tenant)
+        yield Api(c, tenant, engine)
 
 
 @dataclass
@@ -553,7 +569,7 @@ async def bank(
                 transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks
             ) as client,
         ):
-            yield Bank(Api(client, tenant), received, mcp_tools)
+            yield Bank(Api(client, tenant, engine), received, mcp_tools)
 
 
 @pytest.fixture

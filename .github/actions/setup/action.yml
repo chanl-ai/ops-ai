@@ -77,9 +77,21 @@ runs:
       # laptop runs against; OPS_PLUGINS_REPO is the folder the runner otherwise looks for beside the checkout.
       # documents-service reads scans with Tesseract and converts office files with pandoc; without them every scan
       # read in a use case ends ocr_unavailable.
+      # A step inside a composite action cannot carry timeout-minutes, and a hung apt or clone otherwise holds the shard
+      # until the job is cancelled (about 44 minutes). Each network command gets a time limit and three tries.
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
-        git clone --quiet --depth 1 https://github.com/chanl-ai/ops-ai-plugins.git "$RUNNER_TEMP/ops-ai-plugins"
+        retry() {
+          local secs=$1 try; shift
+          for try in 1 2 3; do
+            timeout "$secs" "$@" && return 0
+            echo "attempt $try failed or timed out after ${secs}s: $*" >&2
+            sleep 5
+          done
+          return 1
+        }
+        retry 120 sudo apt-get update -qq
+        retry 300 sudo apt-get install -y -qq --no-install-recommends ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
+        # A timed-out clone leaves a partial folder that would fail the next try, so each try starts by removing it.
+        retry 60 bash -c 'rm -rf "$1" && git clone --quiet --depth 1 https://github.com/chanl-ai/ops-ai-plugins.git "$1"' _ "$RUNNER_TEMP/ops-ai-plugins"
         echo "OPS_PLUGINS_REPO=$RUNNER_TEMP/ops-ai-plugins" >> "$GITHUB_ENV"
         ffmpeg -version | head -1
