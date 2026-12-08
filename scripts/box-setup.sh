@@ -26,6 +26,7 @@ CADDY_VERSION=2.10.2
 step() { STEP_AT=$SECONDS; printf '[box] %s\n' "$*"; }
 done_step() { printf '[box]   %ss\n' "$((SECONDS - STEP_AT))"; }
 die() { printf '[box] %s\n' "$*" >&2; exit 1; }
+declare -F box_stack_up >/dev/null || die "send scripts/box-stack.sh in front of this file (scripts/sprite-lane.sh does)"
 
 export UV_PYTHON=3.12
 export PATH="$BIN:/usr/lib/postgresql/18/bin:$PATH"
@@ -42,8 +43,9 @@ EXTERNAL_DB=0
 # ---- packages and the four stand-ins ---------------------------------------------------------------------------
 step "system packages"
 need=()
-# ffmpeg: the recorded-walk use cases; tesseract with English data: document OCR (ops_ingest reading).
-for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg tesseract-ocr tesseract-ocr-eng; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
+# ffmpeg: the recorded-walk use cases; tesseract with English and orientation data: document OCR and upright pages;
+# pandoc: Word, HTML, ODT and RTF to Markdown for extraction (ops_documents.markdown).
+for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
 if [ "${#need[@]}" -gt 0 ]; then
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null
@@ -248,18 +250,8 @@ fi
 if [ "${BOX_RESET:-}" = 1 ]; then
   make -s reset-db CONFIRM=yes >"$BOX/reset.log" 2>&1 || { tail -10 "$BOX/reset.log" >&2; die "reset-db failed"; }
 fi
-# `make up` ends with `make health`, which also fails on a background loop whose first tick met a database the migrations
-# were still building. The loops tick again within seconds, so health is read once more before the start counts as failed;
-# what must stay green either way is every service and side program (the rows with a port).
-if ! make -s up AUTH=platform DEMO_MODEL=fake >"$BOX/up.log" 2>&1; then
-  sleep 30
-  make -s health >"$BOX/health.log" 2>&1 || true
-  bad=$(grep -E '^ +[a-z]+ +[0-9]+ ' "$BOX/health.log" | grep -vc ' ok (' || true)
-  if [ "$bad" != 0 ] || ! grep -q ' ok (200)' "$BOX/health.log"; then
-    tail -25 "$BOX/up.log" >&2; die "make up failed (log $BOX/up.log)"
-  fi
-  printf '[box] warning: background loops still report an error; every service answers (log %s)\n' "$BOX/health.log" >&2
-fi
+# What counts as up, and the start itself, live in scripts/box-stack.sh, which sprite-lane.sh sends in front of this file.
+box_stack_up start >/dev/null || die "make up failed (log $BOX/up.log)"
 done_step
 
 step "demo data"
