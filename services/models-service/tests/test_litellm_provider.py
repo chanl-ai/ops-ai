@@ -429,6 +429,27 @@ def test_importing_the_app_does_not_load_litellm() -> None:
     assert loaded.stdout.strip() == "False", "importing the app loaded LiteLLM"
 
 
+STARTED = """
+import asyncio, sys
+from ops_models.app import create_models_app
+from ops_store.database import open_database
+
+async def main() -> None:
+    app = create_models_app(open_database(sys.argv[1]), background=[])
+    async with app.router.lifespan_context(app):
+        print("litellm" in sys.modules)
+
+asyncio.run(main())
+"""
+
+
+def test_a_started_app_has_litellm_loaded_before_its_first_call(database_url: str) -> None:
+    # LiteLLM's import takes seconds on a cold runner and holds the event loop; paid by the first call, it spends
+    # the caller's whole wait (kb-service gives a rerank 4 s) and stalls every request beside it.
+    started = subprocess.run([sys.executable, "-c", STARTED, database_url], capture_output=True, text=True, check=True)
+    assert started.stdout.strip().splitlines()[-1] == "True", "the app served before LiteLLM was loaded"
+
+
 async def test_a_stream_refused_before_its_first_chunk_is_retried_and_charged_once(rig: Rig) -> None:
     rig.upstream.steps["gpt-up"] = ["429"]
     rig.upstream.headers = {"Retry-After": "1"}
