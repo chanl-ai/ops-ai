@@ -15,6 +15,11 @@ from tests.api.test_chat_retry import (
     _messages,  # pyright: ignore[reportPrivateUsage]
     signed_in,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
+from tests.api.test_team_default_agent import move
+from tests.engine.test_lifecycle_rights import person
+
+# A builder whose role an admin took the chat run cell off: still tests the team's agents (agents.edit).
+BUILDER_WITHOUT_CHAT_RUN = person("james", "team_ops", "builder", unticked=(("chat", "run"),))
 
 # The route a reply starts from, and the body that starts it.
 ROUTES = {
@@ -59,3 +64,49 @@ async def test_a_person_without_chat_run_cannot_stop_a_reply_in_their_own_conver
     assert refused.status_code == 403, refused.text
     allowed = await client.post(f"/v1/threads/{thread}/runs/{run_id}/cancel", headers=VIEWER)
     assert allowed.status_code == 409 and allowed.json()["error"]["code"] == "run_finished", allowed.text
+
+
+async def test_a_builder_without_chat_run_still_gets_replies_in_their_test_of_an_agent(
+    signed_in: Stack,  # noqa: F811
+) -> None:
+    # A test conversation is the builder's check of a draft and is guarded by agents.edit on every turn; asking it for
+    # chat.run as well would stop a builder from testing the agent they are changing.
+    client, _, models = signed_in
+    made = await client.post(
+        "/v1/chat/threads",
+        json={"agentId": "ag_fraud", "kbIds": [], "test": True},
+        headers=BUILDER_WITHOUT_CHAT_RUN,
+    )
+    assert made.status_code == 201, made.text
+    thread = str(made.json()["data"]["id"])
+    paid = len(models.reply_calls())
+    sent = await client.post(
+        f"/v1/chat/threads/{thread}/messages",
+        json={"content": "And for a joint account?"},
+        headers={**BUILDER_WITHOUT_CHAT_RUN, **STREAM},
+    )
+    assert sent.status_code == 200, sent.text
+    assert len(models.reply_calls()) > paid, "the test conversation's reply never ran the model"
+    assert (await _messages(client, thread, BUILDER_WITHOUT_CHAT_RUN))[-1]["role"] == "assistant"
+
+
+async def test_a_reply_is_checked_in_the_agents_team_when_the_agent_moved_to_another_team_after_the_conversation_began(
+    signed_in: Stack,  # noqa: F811
+) -> None:
+    # The conversation stays in the team it started in, but chat.run is the agent's team's to give: reading it from the
+    # conversation's team would let a team that no longer owns the agent keep running it.
+    client, rt, models = signed_in
+    thread = await _ask(client, VIEWER)
+    reply = (await _messages(client, thread, VIEWER))[-1]["id"]
+    await move(rt, "ag_fraud", "team_fraud")
+    paid = len(models.reply_calls())
+    refused = await client.post(
+        f"/v1/chat/threads/{thread}/messages",
+        json={"content": "And for a joint account?"},
+        headers={**VIEWER, **STREAM},
+    )
+    assert refused.status_code == 403, refused.text
+    error = refused.json()["error"]
+    assert (error["code"], error["details"]["teamId"]) == ("team_forbidden", "team_fraud"), refused.text
+    assert len(models.reply_calls()) == paid, "a refused reply ran the model"
+    assert (await _messages(client, thread, VIEWER))[-1]["id"] == reply, "a refused reply changed the conversation"
