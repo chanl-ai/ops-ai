@@ -9,15 +9,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from impacted_tests import commands, pick  # pyright: ignore[reportMissingImports]
+from impacted_tests import commands, pick, python_tests  # pyright: ignore[reportMissingImports]
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_a_one_file_change_picks_its_importers_not_the_suite() -> None:
+def test_a_one_file_change_picks_its_importers_and_dependants_not_the_suite() -> None:
     py, node, _ = pick(["packages/ops_store/src/ops_store/audit.py"])
-    assert py and len(py) < 10 and not node
-    assert all("imports ops_store.audit" in why[0] for why in py.values())
+    assert py and not node
+    assert any(w.startswith("imports ops_store.audit") for why in py.values() for w in why)
+    assert len(py) < len(python_tests())
 
 
 def test_a_changed_script_picks_its_own_test() -> None:

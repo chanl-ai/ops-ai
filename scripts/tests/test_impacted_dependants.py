@@ -1,0 +1,64 @@
+"""A package change selects the tests of what imports it, directly or through another package; a shared file selects
+every test; a path selection cannot place selects every test rather than none."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from impacted_tests import pick, python_tests  # pyright: ignore[reportMissingImports]
+
+
+def tree(tmp_path: Path) -> Path:
+    """Package a, imported by package b, imported by service s; service t imports nothing; service u has no tests."""
+    files = {
+        "packages/a/src/a/__init__.py": "A = 1\n",
+        "packages/a/tests/test_a.py": "def test_a(): pass\n",
+        "packages/b/src/b/m.py": "import a\n",
+        "packages/b/tests/test_b.py": "def test_b(): pass\n",
+        "services/s-service/src/s/x.py": "from b import m\n",
+        "services/s-service/tests/test_s.py": "def test_s(): pass\n",
+        "services/t-service/src/t/y.py": "Y = 1\n",
+        "services/t-service/tests/test_t.py": "def test_t(): pass\n",
+        "services/u-service/src/u/z.py": "Z = 1\n",
+    }
+    for name, text in files.items():
+        f = tmp_path / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    return tmp_path
+
+
+def test_a_package_change_picks_the_tests_of_what_imports_it_directly(tmp_path: Path) -> None:
+    py, _, _ = pick(["packages/b/src/b/m.py"], tree(tmp_path))
+    assert set(py) == {"packages/b/tests/test_b.py", "services/s-service/tests/test_s.py"}
+
+
+def test_a_package_change_follows_imports_through_another_package(tmp_path: Path) -> None:
+    py, _, _ = pick(["packages/a/src/a/__init__.py"], tree(tmp_path))
+    assert set(py) == {
+        "packages/a/tests/test_a.py",
+        "packages/b/tests/test_b.py",
+        "services/s-service/tests/test_s.py",
+    }
+
+
+def test_a_shared_contract_sdk_deploy_dependency_or_workflow_file_picks_every_test(tmp_path: Path) -> None:
+    root = tree(tmp_path)
+    everything = set(python_tests(root))
+    for path in (
+        "packages/contracts/src/c/x.py",
+        "sdk/python/x.py",
+        "deploy/x.yaml",
+        "services/t-service/pyproject.toml",
+        ".github/workflows/ci.yml",
+    ):
+        py, _, _ = pick([path], root)
+        assert set(py) == everything, path
+
+
+def test_a_change_the_selection_cannot_place_runs_everything_never_nothing(tmp_path: Path) -> None:
+    root = tree(tmp_path)
+    py, _, notes = pick(["services/u-service/src/u/z.py"], root)
+    assert set(py) == set(python_tests(root)) and any(n.startswith("unsure") for n in notes)
