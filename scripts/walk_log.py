@@ -3,14 +3,17 @@
 
 A lane branch is pushed, or marked ready, only after a local walk of that exact commit is logged. The store is
 <git common dir>/walks.log: shared by every lane tree and the main checkout (like lanes.tsv), never
-committed. Three kinds of line, in time order:
+committed. Four kinds of line, in time order:
 
   walk <sha9> clean|dirty pass|fail <journey>     written by `make walk-log`, by the builder's lane-walker and by pm
-  push <branch> <sha9>                            written by the pre-push hook for each push it let through
+  ci-local <sha9> pass|fail                       written by `make ci-local` after a full run of a clean tree
+  push <branch> <sha9>                          written by the pre-push hook for each push it let through
   skip <branch> <sha9> <reason>                   written for each WALK_SKIP override
 
   walk_log.py log --sha S --result pass|fail --journey J [--tree DIR]   append a walk line
   walk_log.py has --sha S [--tree DIR]                                  exit 0 when S has a clean pass line
+  walk_log.py ci-log --sha S --rc N [--partial] [--tree DIR]   append a ci-local line (none: partial run, dirty tree)
+  walk_log.py ci-has --sha S [--tree DIR]                      exit 0 when S's latest ci-local line is pass
   walk_log.py gate --branch B --sha S --since X [--tree DIR]            the pre-push check; exit 1 refuses
   walk_log.py record --branch B --sha S [--tree DIR]                    count one allowed push
   walk_log.py --self-test
@@ -97,6 +100,40 @@ def cmd_log(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ci_log(a: argparse.Namespace) -> int:
+    tree = a.tree
+    sha = git(tree, "rev-parse", a.sha)
+    if not sha:
+        print(f"ci-log: {a.sha} is not a commit in {tree}", file=sys.stderr)
+        return 2
+    if a.partial:
+        print("ci-local: a partial run (JOB, PLAN, RERUN or SHARDS), not logged")
+        return 0
+    if git(tree, "rev-parse", "HEAD") != sha or git(tree, "status", "--porcelain", "--untracked-files=no"):
+        print(f"ci-local: the tree is not clean at {sha[:9]}, not logged")
+        return 0
+    line = f"ci-local {sha[:9]} {'pass' if a.rc == 0 else 'fail'}"
+    append(tree, line)
+    print(line)
+    return 0
+
+
+def ci_passed(rows: list[str], sha9: str) -> bool:
+    mine = [row for row in rows if row.startswith(f"ci-local {sha9} ")]
+    return bool(mine) and mine[-1] == f"ci-local {sha9} pass"
+
+
+def cmd_ci_has(a: argparse.Namespace) -> int:
+    sha9 = git(a.tree, "rev-parse", a.sha)[:9] or a.sha[:9]
+    if ci_passed(lines(a.tree), sha9):
+        return 0
+    print(
+        f"no ci-local pass of {sha9} is logged; run make ci-local in a clean tree at that commit "
+        "(a full run, no JOB, PLAN, RERUN or SHARDS), then try again"
+    )
+    return 1
+
+
 def cmd_has(a: argparse.Namespace) -> int:
     sha9 = git(a.tree, "rev-parse", a.sha)[:9] or a.sha[:9]
     return 0 if walked(lines(a.tree), sha9) >= 0 else 1
@@ -166,6 +203,8 @@ def self_test() -> int:
         "push b ccccccccc",
     ]
     assert walked(rows, "aaaaaaaaa") == -1 and walked(rows, "bbbbbbbbb") == -1 and walked(rows, "ccccccccc") == 2
+    ci = ["ci-local aaaaaaaaa pass", "ci-local bbbbbbbbb pass", "ci-local bbbbbbbbb fail"]
+    assert ci_passed(ci, "aaaaaaaaa") and not ci_passed(ci, "bbbbbbbbb") and not ci_passed(ci, "ccccccccc")
     print("walk_log self-test: ok")
     return 0
 
@@ -175,10 +214,21 @@ def main() -> int:
         return self_test()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, fn in (("log", cmd_log), ("has", cmd_has), ("gate", cmd_gate), ("record", cmd_record)):
+    kinds = (
+        ("log", cmd_log),
+        ("has", cmd_has),
+        ("ci-log", cmd_ci_log),
+        ("ci-has", cmd_ci_has),
+        ("gate", cmd_gate),
+        ("record", cmd_record),
+    )
+    for name, fn in kinds:
         p = sub.add_parser(name)
         p.add_argument("--tree", default=".")
         p.add_argument("--sha", required=True)
+        if name == "ci-log":
+            p.add_argument("--rc", type=int, required=True)
+            p.add_argument("--partial", action="store_true")
         if name == "log":
             p.add_argument("--result", required=True, choices=["pass", "fail"])
             p.add_argument("--journey", required=True)

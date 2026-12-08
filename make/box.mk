@@ -60,8 +60,7 @@ box-unlock: ## Give the box back; only the OWNER= that holds it can
 	@[ -n "$(NAME)" ] || { echo "make box-unlock: name the box, e.g. NAME=ops-ai-box-1 [OWNER=builder-roles]"; exit 2; }
 	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh unlock $(NAME)
 
-box-lock-status: ## Who holds the box and for how long, or free
-	@[ -n "$(NAME)" ] || { echo "make box-lock-status: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
+box-lock-status: ## Each box's lock: who holds it, its age, STALE past BOX_LOCK_STALE (default 2700 s), or free; NAME=<box> for one
 	@bash $(ROOT)/scripts/sprite-lane.sh lock-status $(NAME)
 
 qa-batch: ## One evidence run for every ready pull request (open, not draft, into develop, ci-ok green): merge them on a throwaway box branch, run the api use cases and the touched ui ones once, attribute reds, comment each PASS; make qa-batch [BOX=ops-ai-box-1] [PRS="12 14"] [DRY=1 prints the comments, posts none]; a run cut off from this session keeps going on the box: make box-usecases NAME=<box> ATTACH=<id>
