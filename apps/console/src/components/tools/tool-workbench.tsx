@@ -197,7 +197,7 @@ export function ToolWorkbench(p: ToolWorkbenchProps) {
         <>
           {p.extraActions}
           {!p.readOnly && p.canEdit !== false && (
-            <BuilderOnly>
+            <BuilderOnly area="tools">
               <LoadingButton isLoading={p.staging} loadingText="Staging…" onClick={p.onStage} disabled={!p.dirty || !!urlError} data-testid="workbench-stage">
                 Stage changes
               </LoadingButton>
@@ -206,7 +206,7 @@ export function ToolWorkbench(p: ToolWorkbenchProps) {
         </>
       }
     >
-      <ReadOnlyNotice noun="tools" />
+      <ReadOnlyNotice noun="tools" area="tools" canEdit={p.canEdit} />
       <SignInHeaderNotice header={p.op.signInHeader} />
       <Tabs value={view} onValueChange={(v) => setView(v as 'definition' | 'run')} className="gap-4">
       <TabsList className="w-full lg:hidden" aria-label="Workbench">

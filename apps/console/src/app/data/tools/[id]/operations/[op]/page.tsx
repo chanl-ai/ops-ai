@@ -99,7 +99,7 @@ export default function OperationWorkbenchPage() {
     );
 
   const policy = (
-    <BuilderOnly>
+    <BuilderOnly area="tools">
       <Button variant="outline" onClick={() => setPolicyOpen(true)} data-testid="workbench-policy">
         <ShieldCheck className="size-4" /> Access and approval
       </Button>
@@ -169,7 +169,7 @@ export default function OperationWorkbenchPage() {
         extraActions={m.canEdit === false ? undefined : policy}
       />
       )}
-      <OperationSheet policyOnly op={policyOpen ? op : null} base={base} stagedCall={stagedCall} onOpenChange={setPolicyOpen} saving={update.isPending} onSave={(p) => stage(p)} />
+      <OperationSheet policyOnly op={policyOpen ? op : null} base={base} stagedCall={stagedCall} staged={m.pendingChanges.filter((c) => c.operation === op.name)} reviewOpen={m.versions.some((v) => v.status === 'in_review')} onOpenChange={setPolicyOpen} saving={update.isPending} onSave={(p) => stage(p)} />
     </>
   );
 }

@@ -188,7 +188,7 @@ export function RestTool(p: RestToolProps) {
       actions={
         <>
           {p.extraActions}
-          <BuilderOnly>
+          <BuilderOnly area="tools">
             <LoadingButton isLoading={p.saving} loadingText="Saving…" onClick={p.onSave} disabled={!p.dirty || !!urlError} data-testid="workbench-stage">
               Save
             </LoadingButton>
@@ -196,7 +196,7 @@ export function RestTool(p: RestToolProps) {
         </>
       }
     >
-      <ReadOnlyNotice noun="tools" />
+      <ReadOnlyNotice noun="tools" area="tools" canEdit={p.canEdit} />
       <SignInHeaderNotice header={p.op.signInHeader} />
       {p.saveProblems && p.saveProblems.length > 0 && (
         <Alert variant="destructive" data-testid="save-problems">
