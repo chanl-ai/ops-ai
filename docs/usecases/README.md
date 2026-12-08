@@ -449,3 +449,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | draft |
 | uc-992 | models-service | A rate-limited model call is retried and answered once; retired: proven by models-service tests/test_litellm_provider.py, since no person holds a model key on the target | api | retired |
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | passing |
+| uc-996 | tools-service | A tool asks first at once | api | draft |

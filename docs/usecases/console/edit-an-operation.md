@@ -4,7 +4,7 @@ Status: current. Id: `uc-090`. Service: `console`. Layers: ui.
 
 In one run, signed in as the seeded people: a builder changes what an agent may send to an operation, its
 access and its step-up, sees which secrets it reads, and every change is staged as major or minor by what it changes
-for the agent. The design is [tool lifecycle](../../architecture/tool-lifecycle.md).
+for the agent; a change that only makes a tool ask more (a second approver) applies at once. The design is [tool lifecycle](../../architecture/tool-lifecycle.md).
 
 ## Preconditions
 
@@ -25,6 +25,7 @@ for the agent. The design is [tool lifecycle](../../architecture/tool-lifecycle.
 | 5 | He adds a required field `branch` and stages, then opens Publish version | staged as major ("branch added (required)"); the dialog asks "Publish a major version?" |
 | 6 | He turns on the write's step-up, and makes the read a write | both staged; the read now waits for an approval; the access change is major |
 | 7 | Sam sets the secret; James reopens the read and the list | the sheet says Set; the list no longer warns |
+| 8 | On the write, with its step-up still staged, he sets Approvals per call to Two different people and saves, then back to One person | first: applies at once, the tool asks a reviewer, no Approvers line is staged, toast "Saved place_fx_hold_…" with "Applies now. Agents ask before it runs on their next call." and no "Publish a version"; then: "Approvers 2 → 1" is staged, toast "Staged changes to place_fx_hold_…" with "Security reviews this before it applies." |
 
 ## Acceptance layers
 
@@ -35,4 +36,4 @@ for the agent. The design is [tool lifecycle](../../architecture/tool-lifecycle.
 ## Non-vacuous check
 
 Steps 3 to 6 read tools-service's answer to the console's PATCH, so a sheet that only redraws its own state fails
-them; step 1 and 7 read the list tools-service serves.
+them; step 1 and 7 read the list tools-service serves. Step 8 reads the toast and the PATCH answer together, so a toast fixed to one wording fails one of its two saves.

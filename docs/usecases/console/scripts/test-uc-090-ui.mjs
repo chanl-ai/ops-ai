@@ -167,6 +167,43 @@ await withUiStack(
         check('7 setting the secret clears both warnings', set && warning === 0, { set, warning });
       });
 
+      // 8. A second approver on the write applies at once, even with its step-up still staged; going back to one
+      // approver is staged for Security. The toast says which, from the module the service answers.
+      await step('8 two approvers apply at once and one approver is staged', async () => {
+        const toastAfter = async (approvers) => {
+          await sheet(WRITE);
+          await policy();
+          await page.getByLabel('Approvals per call').click();
+          await page.getByRole('option', { name: approvers === 2 ? /Two/ : /One/ }).click();
+          const saved = await stage('op-stage');
+          const toast = page.locator('[data-sonner-toast]').last();
+          await toast.waitFor({ timeout: 30_000 });
+          const text = await toast.innerText();
+          await page.keyboard.press('Escape');
+          return { saved, text };
+        };
+        const up = await toastAfter(2);
+        const upOp = (up.saved.body.data?.operations ?? []).find((o) => o.name === WRITE);
+        const upLines = (up.saved.body.data?.pendingChanges ?? []).filter((c) => c.operation === WRITE).map((c) => c.detail);
+        const down = await toastAfter(1);
+        const downLines = (down.saved.body.data?.pendingChanges ?? []).filter((c) => c.operation === WRITE).map((c) => c.detail);
+        check(
+          '8 two approvers apply at once and one approver is staged',
+          up.saved.res?.status() === 200 &&
+            upOp?.approvers === 2 &&
+            upOp?.approvalMode === 'reviewer' &&
+            !upLines.some((d) => /^Approv/.test(d)) &&
+            up.text.includes(`Saved ${WRITE}`) &&
+            up.text.includes('Applies now. Agents ask before it runs on their next call.') &&
+            !up.text.includes('Publish a version') &&
+            down.saved.res?.status() === 200 &&
+            downLines.includes('Approvers 2 → 1') &&
+            down.text.includes(`Staged changes to ${WRITE}`) &&
+            down.text.includes('Security reviews this before it applies.'),
+          { up: { text: up.text, op: upOp, lines: upLines }, down: { text: down.text, lines: downLines } },
+        );
+      });
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
