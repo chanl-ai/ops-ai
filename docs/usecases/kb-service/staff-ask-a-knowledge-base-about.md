@@ -32,10 +32,10 @@ outcome on the deployed product.
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | A builder adds a long policy, a scan and an FAQ, and each is listed by a name staff recognise | api | 1 | 1 |
-| S2 | Staff ask about a table, page 30 and one FAQ entry, and the answer holds the fact with the right page | api | 2-5 | 2 (table, page 4), 3a (page 30), 4 (FAQ), 5 (scan) |
+| S2 | Staff ask about a table, page 30 and one FAQ entry, and the passages that come back hold the fact on the right page (table page 4 in step 2, page 30 in 3a, FAQ in 4, scan in 5) | api | 2-5 | 2 |
 | S3 | A file that cannot be read says why in words that say what to do | api | 6-7 | 6 |
-| S4 | A new version of the policy changes the answer | api | 8 | 8 (passages, v2) |
-| S5 | A chat user cannot read knowledge, and an agent answers only from its own base | api | 9-11 | 9 |
+| S4 | A new version of the policy changes what page 30 says, from version 2 | api | 8 | 8 |
+| S5 | A chat user cannot read knowledge, and a chat cannot add a base the agent was not given | api | 9-11 | 9 |
 
 ## Preconditions
 

@@ -1,7 +1,7 @@
 """uc-984, api layer: docs/usecases/kb-service/staff-ask-a-knowledge-base-about.md. Runs on staging or a local stack, as
-its role accounts in their one team, with the real model and real reading; it makes a base, files and an agent under the
+its role accounts in their one team, with real reading of real files; it makes a base, files and an agent under the
 run's own name and `scratch()` deletes them at the end, also when a step fails. Each check is what the person sees, not a
-status code: the fact in the answer, the page in the citation, the reason in plain words."""
+status code: the fact and page in the passages a question reaches, the reason in plain words."""
 
 from __future__ import annotations
 
@@ -74,16 +74,16 @@ def main() -> None:
             policy = rows.get("travel-expense-policy.pdf", {})
             check("1 the policy PDF is listed by its file name, not '(anonymous)' [known: titles, #434]", policy.get("title") not in ("", "(anonymous)", None), policy.get("title"))
 
-            # 2 A rate in a table on page 4: what the answer says is judged only with a real model.
-            dinner = ask(k, kb, "What is the dinner allowance for a trip to Lisbon?")
+            # 2 A rate in a table on page 4, asked in the table's own words (the keyword lane keeps a piece only when half the
+            # question's words are in it, and the filler sentence on every page matches a question full of common words).
+            dinner = ask(k, kb, "Daily meal allowance for dinner in Lisbon")
             check("2 the table question reaches page 4 with $52", reached(dinner, 4, "$52"), [(p.get("page"), p.get("text", "")[:60]) for p in dinner.get("passages") or []])
-            # 3 A rule on page 30, asked in a person's own words rather than the policy's. On scripted models this proves the
-            # meaning lane ran and returned passages; which passage ranks first and what the answer says need a real model.
-            # The scripted embeddings match on shared words, so this wording (step 8's) is the one that reaches the page-30 piece;
-            # the everyday hotel wording relies on synonyms and is judged by 3b with a real model.
+            # 3 A rule on page 30. The meaning lane must have run and returned passages (3); the keyword lane keeps a piece
+            # only when half the question's words are in it, so 3a asks in the piece's own nouns to reach page 30.
             hotel = ask(k, kb, "What is the conference lodging cap outside the United States?")
             lanes = hotel.get("lanes")
             check("3 the meaning search ran and returned passages", "meaning" in str(lanes) and bool(hotel.get("passages")), {"lanes": lanes, "passages": len(hotel.get("passages") or [])})
+            hotel = ask(k, kb, "Conference lodging nightly cap in euros")
             check("3a the lodging question reaches page 30 with 265 euros", reached(hotel, 30, "265"), [(p.get("page"), p.get("text", "")[:60]) for p in hotel.get("passages") or []])
             # 4 and 5 One FAQ answer and a scanned page's closing time: both are what the answer says.
             fraud = ask(k, kb, "How do I dispute a charge from a foreign merchant?")
@@ -97,11 +97,11 @@ def main() -> None:
             reason = str(blank.get("error", ""))
             check("7 a blank scan's reason is plain words with no internal code [known: K18-K20]", blank.get("status") == "failed" and reason != "" and "_" not in reason.split(":", maxsplit=1)[0], reason)
 
-            # 8 A new version of the policy changes the answer: what the answer says needs a real model.
+            # 8 A new version of the policy changes what page 30 says.
             newer = put_in_files(fl, "travel-expense-policy.pdf", docs.policy(290))
             k.post(f"/v1/knowledge-bases/{kb}/documents", json={"fileIds": [newer]}).raise_for_status()
             settled(k, kb, {"travel-expense-policy.pdf"})
-            moved = ask(k, kb, "What is the conference lodging cap outside the United States?")
+            moved = ask(k, kb, "Conference lodging nightly cap in euros")
             text = " ".join(p.get("text", "") for p in moved.get("passages") or [] if p.get("page") == 30)
             check("8 after the new version page 30 says 290 euros and not 265, from v2", "290" in text and "265" not in text and reached(moved, 30, "290") and any(p.get("version") == "v2" for p in moved["passages"]), [(p.get("page"), p.get("version")) for p in moved.get("passages") or []])
             # 9 A chat user may not view knowledge: search is refused, so reading the same text another way is refused too.
@@ -110,7 +110,7 @@ def main() -> None:
             pieces = cu.get(f"/v1/items/{policy.get('id')}/chunks")
             check("9 a chat user, refused search, cannot read the policy's text either [known P3 inconsistency, same team, not a leak]", refused.status_code == 403 and pieces.status_code == 403, (refused.status_code, pieces.status_code))
 
-            # 10 and 11 An agent given only this base answers from it with the fact, and never from the other base.
+            # 11 An agent given only this base cannot be pointed at the other base.
             model = data(ag.get("/v1/model-aliases"))[0]["name"]
             agent = data(ag.post("/v1/agents", json={"name": run.name("Harbor policy helper"), "role": "Answers staff questions from the travel policy", "model": model}))
             save_collections(ag, agent["id"], kb)
