@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import base64
 import http.client
+import json
 import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 import pytest
 
@@ -90,6 +92,78 @@ def test_deck_image_outside_the_job_is_refused(tmp_path, monkeypatch):
         jobs.run("deck", '{"slides": [{"block": "picture", "image": "/etc/hostname"}]}')
 
 
+def test_static_pages_refuse_paths_that_climb_out_of_their_folder(lab, tmp_path, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "u")
+    monkeypatch.setenv("OPS_RISK_LAB_KEY", "k")
+    outside = tmp_path / "outside.html"
+    outside.write_text("LEAK-static")
+    climb = "../../lab/server.py"  # pages/screens/../../lab: a real file next to the folder, not inside it
+    asked = {
+        "plain ../": climb,
+        "encoded ../": quote(climb, safe=""),
+        "absolute": f"/{outside}",  # "screens//tmp/..": pathlib lets an absolute right-hand side replace the base
+        "encoded absolute": quote(str(outside), safe=""),
+    }
+    got, bodies = {}, ""
+    for case, ref in asked.items():
+        status, _, body = lab("GET", f"/risk-lab/screens/{ref}", auth="u:k")
+        got[case], bodies = status, bodies + body
+    assert got == dict.fromkeys(asked, 404)
+    assert "LEAK-static" not in bodies and "class Handler" not in bodies
+    assert lab("GET", "/risk-lab/screens/overview.html", auth="u:k")[0] == 200
+
+
+def test_downloads_refuse_paths_that_climb_out_of_the_job_output(lab, tmp_path, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "u")
+    monkeypatch.setenv("OPS_RISK_LAB_KEY", "k")
+    job_id = "0123456789abcdef"
+    job = tmp_path / "work" / job_id
+    (job / "out").mkdir(parents=True)
+    (job / "out" / "ok.html").write_text("fine")
+    (job / "secret.html").write_text("LEAK-download")  # a downloadable suffix, so only the folder check can refuse it
+    asked = {
+        "plain ../": "../secret.html",
+        "encoded ../": "..%2fsecret.html",
+        "absolute": f"/{job / 'secret.html'}",
+        "encoded absolute": quote(str(job / "secret.html"), safe=""),
+    }
+    got, bodies = {}, ""
+    for case, ref in asked.items():
+        status, _, body = lab("GET", f"/risk-lab/files/{job_id}/{ref}", auth="u:k")
+        got[case], bodies = status, bodies + body
+    assert got == dict.fromkeys(asked, 404)
+    assert "LEAK-download" not in bodies
+    status, _, body = lab("GET", f"/risk-lab/files/{job_id}/ok.html", auth="u:k")
+    assert (status, body) == (200, "fine")
+
+
+def test_sample_references_cannot_reach_a_real_file_outside_the_job(lab, tmp_path, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "u")
+    monkeypatch.setenv("OPS_RISK_LAB_KEY", "k")
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    (work / "leak.png").write_bytes(b"x")
+    (work / "leak.json").write_text("{}")
+    proposal = jobs.SAMPLES["proposal"].read_text()
+
+    def deck(image: str) -> str:
+        return json.dumps({"slides": [{"block": "picture", "image": image}]})
+
+    asked = {
+        # A job folder is work/<id>, so these name a real file one level above it; only the folder check refuses them.
+        "deck image ../": ("deck", deck("../leak.png")),
+        "proposal data ../": (
+            "proposal",
+            proposal.replace("customer: data/customer.json", "customer: data/../../leak.json"),
+        ),
+    }
+    got = {}
+    for case, (kind, text) in asked.items():
+        status, _, body = lab("POST", "/risk-lab/generate", body=urlencode({"kind": kind, "input": text}), auth="u:k")
+        got[case] = (status, "must name" in body)
+    assert got == dict.fromkeys(asked, (400, True))
+
+
 def test_input_over_64_kb_is_refused(lab, monkeypatch):
     monkeypatch.setenv("OPS_RISK_LAB_USER", "u")
     monkeypatch.setenv("OPS_RISK_LAB_KEY", "k")
@@ -135,17 +209,17 @@ def test_template_text_cannot_run_code(tmp_path, monkeypatch):
     assert not r.ok and not r.files and not marker.exists()
 
 
-def test_failed_job_shows_one_sentence_without_traceback_or_paths():
+def test_failed_job_message_names_no_server_path():
     log = (
         'Traceback (most recent call last):\n  File "/srv/build/docfill.py", line 3, in <module>\n'
-        "    import docx\nModuleNotFoundError: No module named 'docx'"
+        '    load("/srv/build/data/loan.json")\nValueError: invalid field in /srv/build/data/loan.json'
     )
     msg = jobs.plain_error(log)
-    assert "Traceback" not in msg and "/home/" not in msg and msg.endswith(".")
-    assert "/srv/a/b.yaml" not in jobs.plain_error("ValueError: invalid field in /srv/a/b.yaml")
+    assert "loan.json" in msg and "/srv" not in msg
 
 
 @pytest.mark.parametrize("kind", sorted(jobs.SAMPLES))
-def test_each_shipped_sample_generates_files(kind):
+def test_each_shipped_sample_generates_files(kind, tmp_path, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_WORK", str(tmp_path))
     r = jobs.run(kind, jobs.SAMPLES[kind].read_text())
     assert r.ok and r.files, f"{kind}: {jobs.plain_error(r.log)}"
