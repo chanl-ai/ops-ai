@@ -668,6 +668,8 @@ class Settings(BaseSettings):
                 "workflows:create",
                 "guardrails:create",
                 "workflows:run",
+                # audit:create: its relay writes a tool made to ask first at once to the account's audit log.
+                "audit:create",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source
