@@ -278,6 +278,45 @@ class CheckBeforeSend:
             return True
 
 
+# Where platform-service answers how many people the workspace has, and the admin opt-in that keeps security steps on
+# for a one-person workspace. Neither is served yet: until they are, the reader fails strict (two people, opted in).
+PEOPLE_COUNT_PATH = "/v1/workspace/people-count"
+OPT_IN_KEY = "securityStepsAlways"
+
+
+class WorkspacePeople:
+    def __init__(self, platform: ServiceClient | None) -> None:
+        """Whether a workspace meets security steps (a Security review of a looser tool, a second approver): only once
+        a second person joins or an admin opts in, so a lone first user never does (R-ACCESS-4). Read live from
+        platform-service with this service's `settings:view` token for the tenant. Without `platform`, or when either
+        read fails, it counts two people: a failed read never drops a review."""
+        self.platform = platform
+
+    async def count(self, tenant_id: str) -> int:
+        """How many people the workspace has; 2 when it cannot be read."""
+        if self.platform is None:
+            return 2
+        try:
+            data = await self.platform.get(PEOPLE_COUNT_PATH, tenant=tenant_id)
+            return int(data["count"])
+        except (ServiceCallError, ServiceUnreachable, KeyError, TypeError, ValueError, AttributeError):
+            return 2
+
+    async def opted_in(self, tenant_id: str) -> bool:
+        """Whether an admin keeps security steps on with one person; true when it cannot be read."""
+        if self.platform is None:
+            return True
+        try:
+            data = await self.platform.get(f"/v1/policies/{OPT_IN_KEY}", tenant=tenant_id)
+            return data.get("value") is not False
+        except (ServiceCallError, ServiceUnreachable, KeyError, TypeError, ValueError, AttributeError):
+            return True
+
+    async def security_steps(self, tenant_id: str) -> bool:
+        """Whether a looser change in this workspace waits for Security: two or more people, or an admin opt-in."""
+        return await self.count(tenant_id) >= 2 or await self.opted_in(tenant_id)
+
+
 class RequesterMayDecide:
     def __init__(self, platform: ServiceClient | None, *, dev: Json | None = None) -> None:
         """The tenant's `requesterMayDecide`, read live from platform-service, for decisions this service

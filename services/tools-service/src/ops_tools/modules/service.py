@@ -112,6 +112,7 @@ from .policy import (
     PublishPolicy,
     RequesterMayDecide,
     ToolsMode,
+    WorkspacePeople,
     WriteApprovals,
     asks_less,
     own_request_refusal,
@@ -885,6 +886,9 @@ class ModuleService:
     # when the same call from chat would. Left as is, the settings cannot be read and every write without its own
     # answer waits.
     approvals: WriteApprovals = WriteApprovals()
+    # How many people the workspace has and whether an admin keeps security steps on, set where the app is built. Left
+    # as is it reads nothing and counts two people, so every looser change waits for Security.
+    people: WorkspacePeople = WorkspacePeople(None)
 
     def __init__(
         self,

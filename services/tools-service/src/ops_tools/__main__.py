@@ -53,7 +53,7 @@ from .mcp_links import mcp_links_router
 from .mcp_server import platform_tools
 from .mock_routes import mocks_router
 from .modules.directory import Directory
-from .modules.policy import CheckBeforeSend, PublishPolicy, RequesterMayDecide, WriteApprovals
+from .modules.policy import CheckBeforeSend, PublishPolicy, RequesterMayDecide, WorkspacePeople, WriteApprovals
 from .modules.review_handoff import keep_handing_over
 from .modules.reviews import Reviews
 from .modules.routes import executions_router, modules_router
@@ -243,6 +243,10 @@ def main() -> None:
         client("platform", settings.platform_url, ["settings:view"]) if settings.platform_url else None
     )
     apps.write_approvals = write_approvals
+    # A one-person workspace meets no security step until a second person joins or an admin opts in (R-ACCESS-4).
+    modules.people = WorkspacePeople(
+        client("platform", settings.platform_url, ["settings:view"]) if settings.platform_url else None
+    )
     registry = ToolRegistry(catalog, store, plugins, connection_store)
     mcp_links = McpLinks(engine)
     app = create_gateway_app(
