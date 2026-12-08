@@ -743,6 +743,7 @@ class NoteIn(TypedDict, closed=True):
 
 class OperationChange(TypedDict, closed=True):
     detail: str
+    field: NotRequired[str | None]
     kind: Literal[
         "added",
         "removed",
@@ -753,6 +754,7 @@ class OperationChange(TypedDict, closed=True):
     ]
     major: bool
     operation: str
+    staged: NotRequired[JsonValue | None]
 
 
 class OperationHeader(TypedDict, closed=True):

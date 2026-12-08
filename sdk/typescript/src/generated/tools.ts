@@ -5047,6 +5047,8 @@ export interface components {
         OperationChange: {
             /** Detail */
             detail: string;
+            /** Field */
+            field?: string | null;
             /**
              * Kind
              * @enum {string}
@@ -5056,6 +5058,7 @@ export interface components {
             major: boolean;
             /** Operation */
             operation: string;
+            staged?: components["schemas"]["JsonValue"] | null;
         };
         /** OperationHeader */
         OperationHeader: {

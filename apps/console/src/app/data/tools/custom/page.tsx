@@ -200,7 +200,7 @@ export default function CustomToolsPage() {
   const stats = query.data?.stats;
   const counts = query.data?.viewCounts;
   const facets = query.data?.facets ?? {};
-  const canBuild = useCanBuild();
+  const canBuild = useCanBuild('tools');
   const cols = React.useMemo(() => columns(setDeleting, canBuild), [canBuild]);
   const rows: Row[] = React.useMemo(() => modules.map((m) => ({ ...m, onRowClick: (x: ToolModule) => router.push(`/data/tools/${x.id}`), href: `/data/tools/${m.id}` })), [modules, router]);
   // Tools the caller cannot edit are left out of the bulk delete: the route would refuse them one by one.

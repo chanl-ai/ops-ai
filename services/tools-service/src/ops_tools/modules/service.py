@@ -791,8 +791,8 @@ def _refuse_during_review(m: Aggregate, what: str) -> None:
 
 # An operation edit while a version waits: a stricter answer still applies (update_operation), so the refusal says so.
 _REVIEW_REFUSAL = (
-    "A version is waiting for Security's review (someone who decides reviews in the Security team decides it); "
-    "only a stricter approval can be saved now, other edits once it is decided."
+    "Only a stricter approval can be saved while Security reviews a version. "
+    "Ask someone on the Security team to decide it."
 )
 
 
@@ -2158,7 +2158,16 @@ class ModuleService:
             # Either way the agent-facing contract changes: a read that writes needs an approval, a write made a read
             # loses it. Security reviews both.
             detail = f"Access {o['access']} → {access}"
-            changes.append({"operation": name, "kind": "access_widened", "detail": detail, "major": True})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "access_widened",
+                    "detail": detail,
+                    "major": True,
+                    "field": "access",
+                    "staged": access,
+                }
+            )
             o["access"] = access
             # A read never waits; a read made a write has no approval setting of its own yet, so the team default
             # decides. A requiresApproval in the same patch applies after this.
@@ -2175,14 +2184,41 @@ class ModuleService:
                 )
             )
             if patch.enabled:
-                changes.append({"operation": name, "kind": "added", "detail": "Exposed to workflows", "major": True})
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "added",
+                        "detail": "Exposed to workflows",
+                        "major": True,
+                        "field": "enabled",
+                        "staged": True,
+                    }
+                )
             elif users:
                 verb = "calls" if len(users) == 1 else "call"
                 detail = f"Hidden from workflows; breaks {', '.join(users)}, which {verb} it"
-                changes.append({"operation": name, "kind": "removed", "detail": detail, "major": True})
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "removed",
+                        "detail": detail,
+                        "major": True,
+                        "field": "enabled",
+                        "staged": False,
+                    }
+                )
             else:
                 detail = "Hidden from workflows; no workflow is approved for it"
-                changes.append({"operation": name, "kind": "removed", "detail": detail, "major": False})
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "removed",
+                        "detail": detail,
+                        "major": False,
+                        "field": "enabled",
+                        "staged": False,
+                    }
+                )
             o["enabled"] = patch.enabled
         flag_changed = flag is not None and flag != o.get("requires_approval")
         if flag is not None:
@@ -2200,7 +2236,16 @@ class ModuleService:
                 if flag is not None:
                     tightened["requires_approval"] = flag
             else:
-                changes.append({"operation": name, "kind": "settings", "detail": detail, "major": looser})
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "settings",
+                        "detail": detail,
+                        "major": looser,
+                        "field": "approvalMode",
+                        "staged": mode,
+                    }
+                )
             o["approval_mode"] = mode
         elif flag_changed:
             # The stored flag moved but the answer did not (a tool already following its app, told false): still an
@@ -2211,16 +2256,43 @@ class ModuleService:
             role = patch.reviewer_role
             anyone = "anyone who can approve"
             detail = f"Reviewer role {o.get('reviewer_role') or anyone} → {role or anyone}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": role is None})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": role is None,
+                    "field": "reviewerRole",
+                    "staged": role,
+                }
+            )
             o["reviewer_role"] = role
         if rate is not None and rate != o["rate_limit_per_min"]:
             detail = f"Rate limit {o['rate_limit_per_min']} → {rate} a minute"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": False})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": False,
+                    "field": "rateLimitPerMin",
+                    "staged": rate,
+                }
+            )
             o["rate_limit_per_min"] = rate
         before = float(o["amount_max"]) if o["amount_max"] is not None else None
         if amount is not None and amount != before:
             detail = f"Amount limit ${before or 0:g} → ${amount:g}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": amount > (before or 0)})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": amount > (before or 0),
+                    "field": "amountMax",
+                    "staged": amount,
+                }
+            )
             o["amount_max"] = amount
         # Fewer approvers loosens the policy, so it is a major change that Security reviews; a second approver applies
         # at once.
@@ -2231,7 +2303,16 @@ class ModuleService:
                 tightened["approvers"] = approvers
             else:
                 major = approvers < approvers_before
-                changes.append({"operation": name, "kind": "settings", "detail": detail, "major": major})
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "settings",
+                        "detail": detail,
+                        "major": major,
+                        "field": "approvers",
+                        "staged": approvers,
+                    }
+                )
             o["approvers"] = approvers
             if approvers > 1 and o.get("approval_mode") != "reviewer":
                 # Asking for two approvers makes the tool ask a reviewer: a write two people approve always waits for
@@ -2241,34 +2322,87 @@ class ModuleService:
                     applied.append(waits)
                     tightened.update(approval_mode="reviewer", requires_approval=True)
                 else:
-                    changes.append({"operation": name, "kind": "settings", "detail": waits, "major": False})
+                    changes.append(
+                        {
+                            "operation": name,
+                            "kind": "settings",
+                            "detail": waits,
+                            "major": False,
+                            "field": "approvalMode",
+                            "staged": "reviewer",
+                        }
+                    )
                 o["requires_approval"] = True
                 o["approval_mode"] = "reviewer"
         if team is not None and team != o.get("approver_team"):
             detail = f"Approved by {team}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": True})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": True,
+                    "field": "approverTeam",
+                    "staged": team,
+                }
+            )
             o["approver_team"] = team
         # Part of the approval policy, which Security reviews either way (publish compares it with the baseline).
         step_up = patch.step_up
         if step_up is not None and step_up != bool(o.get("step_up")):
             detail = "Approving asks for a step-up" if step_up else "Approving no longer asks for a step-up"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": True})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": True,
+                    "field": "stepUp",
+                    "staged": step_up,
+                }
+            )
             o["step_up"] = step_up
         # Off lets a run with nobody behind it sign in with the team's backup account, so Security reviews it.
         needs_person = patch.needs_person
         if needs_person is not None and needs_person != bool(o.get("needs_person")):
             detail = "Signs in as a person only" if needs_person else "No longer signs in as a person only"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": not needs_person})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": not needs_person,
+                    "field": "needsPerson",
+                    "staged": needs_person,
+                }
+            )
             o["needs_person"] = needs_person
         # Not reviewed: a scope only asks the person for more consent, and the system decides what a token may do.
         scopes = patch.scopes
         if scopes is not None and list(dict.fromkeys(scopes)) != list(o.get("scopes") or []):
             scopes = list(dict.fromkeys(scopes))
             detail = f"Needs the scopes {', '.join(scopes)}" if scopes else "Needs no scopes beyond the connection's"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": False})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": False,
+                    "field": "scopes",
+                    "staged": scopes,
+                }
+            )
             o["scopes"] = scopes
         if patch.description is not None and patch.description.strip() != o["description"]:
-            changes.append({"operation": name, "kind": "settings", "detail": "Description edited", "major": False})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": "Description edited",
+                    "major": False,
+                    "field": "description",
+                }
+            )
             o["description"] = patch.description.strip()
         if "binding" in fields and binding != o["binding"]:
             old = o["binding"]
@@ -2285,7 +2419,15 @@ class ModuleService:
                 detail = f"{binding['arg']} {rel} {binding['bindTo']}{optional}"
             else:
                 detail = "No record binding"
-            changes.append({"operation": name, "kind": "binding_changed", "detail": detail, "major": widened})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "binding_changed",
+                    "detail": detail,
+                    "major": widened,
+                    "field": "binding",
+                }
+            )
             o["binding"] = binding
         # Writes the operation's example mock under its old name, while the console still sends it; removed in D3c/D3d,
         # when the console writes the example through the mock routes.
@@ -2302,7 +2444,9 @@ class ModuleService:
         if "code" in fields and patch.code is not None:
             changes.extend(self._code_changes(o, _code_settings(patch.code)))
         if reviewing and (changes or not applied):
-            raise Conflict(_REVIEW_REFUSAL)
+            # Names the setting the person tried to save: the first change that carries one, else the first key sent.
+            refused = next((f for c in changes if (f := c.get("field"))), None) or next(iter(sorted(fields)), "")
+            raise Conflict(f"Can't save a change to {refused} now. {_REVIEW_REFUSAL}")
         if not changes and not applied:
             raise ValidationFailed("Nothing changed.")
         if changes and m["baseline"] is None and live:

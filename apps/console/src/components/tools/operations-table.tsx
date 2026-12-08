@@ -8,14 +8,15 @@ import { AccessBadge } from '@/components/status-badges';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { count } from '@/lib/format';
-import type { ModuleOperation } from '@/lib/types/tool-modules';
+import type { ModuleOperation, OperationChange } from '@/lib/types/tool-modules';
 import { cn } from '@/lib/utils';
 
 import { BindingText, errorTone, pctText } from './module-meta';
+import { liveApprovers } from './staged-text';
 
 /** How a call to this operation is supervised, in one line: the service's answer for the team in view. */
-export function SupervisionText({ op }: { op: Pick<ModuleOperation, 'access' | 'approvers' | 'answer' | 'answerSource' | 'waits'> }) {
-  if (op.access === 'write' && op.approvers === 2)
+export function SupervisionText({ op, staged }: { op: Pick<ModuleOperation, 'name' | 'access' | 'approvers' | 'answer' | 'answerSource' | 'waits'>; staged?: OperationChange[] }) {
+  if (op.access === 'write' && liveApprovers(op, staged) === 2)
     return (
       <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap text-warning-text">
         <Users className="size-3.5" /> Two approvals
@@ -33,7 +34,7 @@ export function SupervisionText({ op }: { op: Pick<ModuleOperation, 'access' | '
 
 /** The module's operations; a row opens the operation (its name is the row's one tab stop, a link to `hrefOf`), the switch exposes or hides it (a staged change). */
 /** `stagedCalls` names operations whose call (method, path or body) is staged: the row shows the staged call, labelled, since calls still run the published one. */
-export function OperationsTable({ operations, onOpen, hrefOf, onToggle, toggling, stagedCalls }: { operations: ModuleOperation[]; onOpen: (op: ModuleOperation) => void; hrefOf: (op: ModuleOperation) => string; onToggle: (op: ModuleOperation, enabled: boolean) => void; toggling: boolean; stagedCalls?: Set<string> }) {
+export function OperationsTable({ operations, onOpen, hrefOf, onToggle, toggling, stagedCalls, staged }: { operations: ModuleOperation[]; onOpen: (op: ModuleOperation) => void; hrefOf: (op: ModuleOperation) => string; onToggle: (op: ModuleOperation, enabled: boolean) => void; toggling: boolean; stagedCalls?: Set<string>; staged?: OperationChange[] }) {
   return (
     <div className="overflow-x-auto rounded-md border bg-card">
       <Table>
@@ -85,7 +86,7 @@ export function OperationsTable({ operations, onOpen, hrefOf, onToggle, toggling
                 )}
               </TableCell>
               <TableCell>
-                <SupervisionText op={o} />
+                <SupervisionText op={o} staged={staged} />
                 <div className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                   {o.rateLimitPerMin} a minute{o.amountMax ? ` · up to $${count(o.amountMax)}` : ''}
                 </div>

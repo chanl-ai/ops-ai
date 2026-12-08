@@ -9806,6 +9806,17 @@
             "title": "Detail",
             "type": "string"
           },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
           "kind": {
             "enum": [
               "added",
@@ -9825,6 +9836,16 @@
           "operation": {
             "title": "Operation",
             "type": "string"
+          },
+          "staged": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

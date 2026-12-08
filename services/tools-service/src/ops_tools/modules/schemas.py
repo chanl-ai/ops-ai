@@ -71,6 +71,10 @@ class OperationChange(Out):
     kind: ChangeKind
     detail: str
     major: bool
+    # The API patch key this change moves (approvers, approvalMode, amountMax) and the value it stages, so a screen
+    # marks the setting without reading the detail text. Unset for a change that is not one setting.
+    field: str | None = None
+    staged: JsonValue | None = None
 
 
 # Responses

@@ -13,6 +13,7 @@ import { RecordSkeleton } from '@/components/shared/record-skeleton';
 import { OperationSheet } from '@/components/tools/operation-sheet';
 import { ToolTabs } from '@/components/tools/tool-tabs';
 import { UsedBySection } from '@/components/tools/used-by';
+import { looserSentence } from '@/components/tools/staged-text';
 import { RestTool } from '@/components/tools/rest-tool';
 import { baseOfApp, draftOf, patchOf, ToolAddress, ToolWorkbench, type WorkbenchDraft } from '@/components/tools/tool-workbench';
 import { Button } from '@/components/ui/button';
@@ -74,17 +75,29 @@ export default function OperationWorkbenchPage() {
         setInputErrors({});
         setSaveProblems([]);
         const after = saved.operations.find((o) => o.id === op.id);
-        // The tool asks more right now: its own answer or its approver count moved without a staged line for it.
-        const asksMore = Boolean(after) && (after?.approvalMode !== op.approvalMode || after?.approvers !== op.approvers);
         // Only the lines this save staged: an earlier staged change on the same tool does not make this one staged.
         const was = new Set(m.pendingChanges.filter((c) => c.operation === op.name).map((c) => `${c.kind}:${c.detail}`));
         const staged = saved.pendingChanges.filter((c) => c.operation === op.name && !was.has(`${c.kind}:${c.detail}`));
         const newlyStaged = stagedFor(saved.pendingChanges) !== stagedBefore;
+        // The tool asks more right now where its answer or approver count moved and this save staged no line for that field.
+        const tighter: string[] = [];
+        if (after && after.approvers > op.approvers && !staged.some((c) => c.field === 'approvers')) tighter.push(`asks ${after.approvers === 2 ? 'two people' : 'one person'} to approve every call`);
+        if (after && after.approvalMode !== op.approvalMode && !staged.some((c) => c.field === 'approvalMode') && !tighter.length)
+          tighter.push(after.approvalMode === 'person' ? 'asks the person before it runs' : after.approvalMode === 'reviewer' ? 'asks a reviewer before it runs' : 'follows the app’s setting');
+        // Which of the staged lines Security reviews is the service's call (`major`), not a reading of the wording.
+        const sent = staged.filter((c) => c.major);
         if (!newlyStaged)
-          toast.success(`Saved ${op.name}`, { description: asksMore ? 'Applies now. Agents ask before it runs on their next call.' : 'Applies now.' });
-        else if (asksMore && staged.length > 0 && !staged.some((c) => /^Approv/.test(c.detail)))
-          toast.success(`Saved ${op.name}`, { description: `Applies now: asks before it runs. Waiting for Security: ${staged.map((c) => c.detail).join('; ')}.` });
-        else toast.success(`Staged changes to ${op.name}`, { description: 'Security reviews this before it applies. Publish a version to send it.' });
+          toast.success(`Saved ${op.name}`, tighter.length ? { description: 'Applies now. Agents ask before it runs on their next call.' } : undefined);
+        else if (tighter.length > 0 && staged.length > 0)
+          toast.success(`Saved ${op.name}`, {
+            description: (
+              <>
+                <span className="block">Applies now: {tighter.join(' and ')}.</span>
+                <span className="block">Sent to Security: {(sent.length ? sent : staged).map(looserSentence).join('; ')}.</span>
+              </>
+            ),
+          });
+        else toast.success(`Staged changes to ${op.name}`, { description: 'Security reviews this before it applies. To send it, publish from the Versions tab.' });
       },
       (e: Error) => {
         // A refused input schema names its field (input.<name>); the reason shows on that row. A refused call lists every

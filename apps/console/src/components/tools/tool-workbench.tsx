@@ -218,7 +218,7 @@ export function ToolWorkbench(p: ToolWorkbenchProps) {
         </TabsTrigger>
       </TabsList>
       {/* The tabs sit outside the fieldset: a disabled fieldset disables every button in it, and a viewer must still reach Run. */}
-      <BuilderFieldset canEdit={p.canEdit}>
+      <BuilderFieldset area="tools" canEdit={p.canEdit}>
       <div data-testid="tool-workbench"><SplitView id="tool-workbench" defaultLeft={60} leftMin="35" rightMin="25" bare left={
 <div id="wb-panel-definition" role="tabpanel" aria-labelledby="wb-tab-definition" className={cn('flex min-w-0 flex-col gap-4', view !== 'definition' && 'max-lg:hidden')}>
           <Section title="Request" description={p.readOnly ? 'What the gateway sends. The app’s plugin sets it; it changes when the plugin is updated.' : 'What the gateway sends. Path, query and headers may read {{SECRET}} and {{field}} values.'}>

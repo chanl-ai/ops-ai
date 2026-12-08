@@ -226,6 +226,9 @@ export interface OperationChange {
   detail: string;
   /** Makes the version major: needs a new security review and new workflow approvals (00 A1). */
   major: boolean;
+  /** The patch key this change moves (approvers, approvalMode, amountMax) and the value it stages; unset when the change is not one setting. */
+  field?: string;
+  staged?: unknown;
 }
 
 export interface ModuleVersion {

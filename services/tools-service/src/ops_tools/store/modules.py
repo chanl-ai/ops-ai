@@ -401,6 +401,8 @@ class Change(TypedDict):
     kind: str
     detail: str
     major: bool
+    field: NotRequired[str]
+    staged: NotRequired[Any]
 
 
 class Reachability(TypedDict):
