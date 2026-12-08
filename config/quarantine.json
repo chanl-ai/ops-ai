@@ -688,13 +688,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-agents-4:ui",
-      "owner": "ops-builder",
-      "expires": "2026-12-14",
-      "reason": "models-service now retries the fake model's one 429 itself (providers.py retry), so the chat never shows the busy reply and its Retry button; the case needs a new busy signal",
-      "added": "2026-12-08"
-    },
-    {
       "id": "uc-957:ui",
       "owner": "ops-builder",
       "expires": "2026-12-17",
