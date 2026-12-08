@@ -13,13 +13,14 @@ it is read here only through OPS_PROVIDER_KEY_ENV, the name of a secret variable
 
 from __future__ import annotations
 
-import os
 import re
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from ops_service_kit.settings import named_env_value
 
 # Azure's v1 API: no dated version, the deployment sent as `model`. A dated version builds the deployment path;
 # 2024-10-21 is the first GA whose streams carry usage under stream_options.include_usage, and an older one streams
@@ -93,7 +94,7 @@ class ModelConnectionSettings(BaseSettings):
 
     def env_key(self) -> str | None:
         """The key the variable named by OPS_PROVIDER_KEY_ENV holds; None when none is named."""
-        return os.environ.get(self.provider_key_env, "").strip() or None if self.provider_key_env else None
+        return named_env_value(self.provider_key_env)
 
     @model_validator(mode="after")
     def _can_work(self) -> ModelConnectionSettings:
