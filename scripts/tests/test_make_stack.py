@@ -614,3 +614,59 @@ def test_a_bash_a_target_starts_does_not_run_the_callers_bash_env_file(
     ran = marker.read_text().split() if marker.exists() else []
     assert not ran, f"make {args[0]}: BASH_ENV ran before {[Path(r).name for r in ran]}"
     assert gateway.calls(), f"make {args[0]}: the recipe never ran: {done.stderr.strip()}"
+
+
+@pytest.mark.parametrize(
+    ("target", "name", "script"),
+    [
+        ("requeue", "PR", "scripts/requeue.sh"),
+        ("update-from-diff", "FILE", "scripts/update_from_diff.sh"),
+        ("mssql-remote-sweep", "HOURS", "deploy/database/mssql_remote.sh"),
+    ],
+    ids=["requeue-PR", "update-from-diff-FILE", "mssql-remote-sweep-HOURS"],
+)
+def test_a_shell_substitution_in_a_name_other_targets_paste_into_their_recipe_runs_nothing(
+    tmp_path: Path, gateway: Gateway, target: str, name: str, script: str
+) -> None:
+    """git.mk and gateway.mk keep PR, FILE and HOURS literal text for the git and gateway targets. Every other target
+    that pastes `$(PR)`, `$(FILE)` or `$(HOURS)` into its recipe then hands sh the caller's text, so a `$(touch m)` in
+    the value ran there; make drops it as an unset variable when the name is not kept literal. Both ways a value
+    arrives are tried. The script must also be reached: a make that stops before the recipe passes this vacuously."""
+    stub(gateway.repo / script, f'echo "{Path(script).name} $*" >> "$STUB_LOG"\n')
+    ran: list[str] = []
+    unreached: list[str] = []
+    for how in ("command-line", "environment"):
+        marker = tmp_path / f"pwned-{how}"
+        value = f"1$(touch {marker})"
+        gateway.log.write_text("")
+        if how == "command-line":
+            done = make(gateway.repo, target, f"{name}={value}", "TO=v1", env=gateway.env)
+        else:
+            done = make(gateway.repo, target, "TO=v1", env={**gateway.env, name: value})
+        if marker.exists():
+            ran.append(how)
+        if Path(script).name not in gateway.calls():
+            unreached.append(f"{how}: {done.stderr.strip()}")
+    assert not ran, f"make {target} {name}: the substitution ran as a command when given on the {ran}"
+    assert not unreached, f"make {target}: the script was never called: {unreached}"
+
+
+@pytest.mark.parametrize(("target", "name"), [("pr-open", "TITLE"), ("push", "DRY")], ids=["pr-open-TITLE", "push-DRY"])
+def test_the_gateway_targets_hand_the_hub_a_make_function_in_their_input_as_text(
+    tmp_path: Path, gateway: Gateway, target: str, name: str
+) -> None:
+    """Make expands a command-line variable when it builds the recipe's environment, so a make function in the value of
+    TITLE or DRY ran unless the name is kept literal. Keeping every name literal for the whole make run is what puts a
+    substitution into the recipes that paste PR, FILE and HOURS; this holds the other side: the gateway targets still
+    receive the value through the environment, as the text it was."""
+    stub(Path(gateway.env["GW_HUB"]) / "scripts/gateway/gw.sh", f"""printf 'got=<%s>\\n' "${name}" >> "$STUB_LOG"\n""")
+    for how in ("command-line", "environment"):
+        marker = tmp_path / f"pwned-{how}"
+        value = f"x $(shell touch {marker}) y"
+        gateway.log.write_text("")
+        if how == "command-line":
+            make(gateway.repo, target, f"{name}={value}", env=gateway.env)
+        else:
+            make(gateway.repo, target, env={**gateway.env, name: value})
+        assert not marker.exists(), f"make {target} {name} from the {how}: the make function ran"
+        assert gateway.calls() == f"got=<{value}>\n", f"make {target} from the {how}: {gateway.calls()!r}"
