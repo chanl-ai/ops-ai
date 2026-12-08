@@ -13,6 +13,9 @@ There is no release branch: a candidate is a tag vX.Y.Z-rc.N on a develop commit
                  vX.Y.Z-rc.N, reusing an rc tag of X.Y.Z already on that commit, starts deploy-staging.yml for the tag,
                  moves rc/X.Y.Z to it (fast-forward only) and opens the pull request rc/X.Y.Z into main, or updates the
                  open one. An rc tag publishes nothing
+                 Refuses first, naming each step, while a step of the staging walk (WALK_LIST) in a journey the
+                 release touches has no use case whose
+                 Deployed cell is `safe`
   rc-head        exits 1 unless SHA, the head of the pull request from BRANCH (rc/X.Y.Z), is the commit of a
                  vX.Y.Z-rc.N tag and on origin/develop (release-gate)
   finish         what release-finish.yml does after the pull request merged: prints the tag to make for BRANCH at SHA
@@ -38,6 +41,8 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+import check_usecases
 
 VERSION_FILE = "deploy/release/version"
 SDK_PY = "sdk/python/pyproject.toml"
@@ -341,6 +346,59 @@ def start(dry: bool, hotfix: bool) -> int:
     return 0
 
 
+def touched(step: dict[str, Any], changed: list[str]) -> bool:
+    """A step is touched when its route (a path segment run such as /govern/access, never the root) is a directory of a
+    changed file, or one of its use case ids appears in a changed file's path (docs/usecases/**/test-uc-NNN-*)."""
+    route = str(step.get("route") or "").split("?")[0].strip("/")
+    ids = [u for u in step.get("usecases") or [] if u]
+    return any((route and f"/{route}/" in f"/{f}/") or any(u in f for u in ids) for f in changed)
+
+
+WALK_LIST_HELP = (
+    "WALK_LIST (make: OPS_WALK_LIST) names it, else docs/plans/ops-ai/journeys/journeys.json in the checkout that "
+    "`git config ops.planning` names"
+)
+
+
+def walk_list_path() -> str:
+    """The journeys record: WALK_LIST when set, else the planning checkout's committed file (the checkout `git config
+    ops.planning` names, which scripts/lane.sh already needs). Empty when neither is a file."""
+    named = os.environ.get("WALK_LIST", "").strip()
+    if named:
+        return named if Path(named).is_file() else ""
+    planning = subprocess.run(["git", "config", "--get", "ops.planning"], capture_output=True, text=True, check=False)
+    default = Path(planning.stdout.strip()) / "docs/plans/ops-ai/journeys/journeys.json"
+    return str(default) if planning.stdout.strip() and default.is_file() else ""
+
+
+def walk_gaps(sha: str, tags: list[str], dry: bool = False) -> list[str]:
+    """The steps of the staging walk, in journeys the release touches, that no staging-safe use case proves. WALK_LIST
+    (OPS_WALK_LIST in make) names the journeys record: journeys[].steps[] with id, step, route, usecases. A journey is
+    touched when one step is `touched` by a file changed from the newest vX.Y.Z tag on main to `sha`. A use case is
+    staging-safe when its Deployed cell in docs/usecases/README.md at `sha` marks a layer `safe`."""
+    path = walk_list_path()
+    if not path:
+        if dry:
+            print(f"release: walk list not found ({WALK_LIST_HELP}); the staging walk is not checked in this preview")
+            return []
+        raise Refusal(f"walk list not found ({WALK_LIST_HELP}); a candidate is not tagged without it")
+    journeys = json.loads(Path(path).read_text())["journeys"]
+    if not journeys:
+        return []
+
+    def on_main(t: str) -> bool:
+        return subprocess.run(["git", "merge-base", "--is-ancestor", t, "origin/main"], check=False).returncode == 0
+
+    base = latest_release(tags, on_main) or "4b825dc642cb6eb9a060e54bf8d69288fbd53727"  # no release yet: all of it
+    changed = run("git", "diff", "--name-only", base, sha).split()
+    steps = [s for j in journeys if any(touched(s, changed) for s in j["steps"]) for s in j["steps"]]
+    if not steps:
+        return []
+    rows = check_usecases.registry_rows(run("git", "show", f"{sha}:docs/usecases/README.md"))
+    safe = {uc for uc, row in rows.items() if check_usecases.marked_layers(row)}
+    return [f"{s['id']} {s.get('short') or s['step']}" for s in steps if not safe & set(s.get("usecases") or [])]
+
+
 def rc(dry: bool) -> int:
     v = version()
     run("git", "fetch", "--quiet", "--no-tags", "origin", "develop")
@@ -357,6 +415,10 @@ def rc(dry: bool) -> int:
     low = floor_problem(v, tags)
     if low:
         raise Refusal(low)
+    # Before any tag, push or dispatch: a step walked on staging needs a use case that may run there.
+    gaps = walk_gaps(sha, tags, dry)
+    if gaps:
+        raise Refusal("staging walk steps with no staging-safe use case (Deployed: safe):\n  " + "\n  ".join(gaps))
     state = ci_status(sha)
     if state != "success":
         raise Refusal(f"{sha[:8]} has no green ci.yml run ({state})")

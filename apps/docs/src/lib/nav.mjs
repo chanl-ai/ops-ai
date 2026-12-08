@@ -53,6 +53,7 @@ export const SITE = [
           { page: 'guide/cases.md', title: 'Cases', icon: 'folder-open' },
           { page: 'guide/teams-and-access.md', title: 'Teams and access', icon: 'users' },
           { page: 'guide/security-and-governance.md', title: 'Governance', icon: 'shield-check' },
+          { page: 'guide/tool-security-and-review.md', title: 'Tool security and review', icon: 'shield-check' },
           { page: 'guide/models.md', title: 'Models', icon: 'cpu' },
           { page: 'console/embedding-the-chat.md', title: 'Chat on your own pages', icon: 'messages-square' },
         ],
@@ -239,6 +240,7 @@ export const SITE = [
         open: true,
         entries: [
           { page: 'contributing/README.md', title: 'Contributing', icon: 'hammer' },
+          { page: 'contributing/building-a-change.md', title: 'Building a change', icon: 'hammer' },
           { page: 'contributing/figure-guide.md', title: 'Figure guide', icon: 'shapes' },
           { page: 'contributing/figures.md', title: 'Figures', icon: 'gallery-horizontal' },
           { page: 'README.md', title: 'All documents', icon: 'list' },
