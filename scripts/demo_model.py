@@ -78,6 +78,20 @@ def usable(model: str) -> None:
         raise SystemExit(f"demo-model: the key cannot use {model}; cheap ones it can: {', '.join(near)}")
 
 
+def save_account_key(m: httpx.Client, name: str | None) -> None:
+    """Saves OPENAI_API_KEY as the account's provider key `name` when it holds none. An alias made in the account
+    (every alias here, since the shared defaults are moved through account copies) reads its key from the account's
+    provider keys; the settings fallback answers only the install's shared scope, so without this the first call on
+    the alias is refused 503 provider_key_missing."""
+    key = os.environ.get("OPENAI_API_KEY")
+    if not name or not key:
+        return
+    if data(m.get("/v1/provider-keys", params={"ids": name}))["data"]:
+        return
+    data(m.put(f"/v1/provider-keys/{name}", json={"value": key}))
+    print(f"provider key {name}: saved for the account from OPENAI_API_KEY")
+
+
 def admin_headers() -> dict[str, str]:
     """The dev stack's first admin (.run/dev-admin.env), signed in; the password stays in memory."""
     found: dict[str, str] = {}
@@ -166,6 +180,7 @@ def main() -> int:
             base_url, key_ref, model_id = (FAKE, None, alias) if to_fake else (OPENAI, KEY_REF, model)
             if not to_fake:
                 usable(model)
+        save_account_key(m, key_ref)
         if created:
             # A new alias (guardrail-check, for the guardrail checks) starts on the runtime alias's clearance; `default`
             # is the one every dev seed has.
