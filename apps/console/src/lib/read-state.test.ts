@@ -6,7 +6,7 @@ import type { Extraction } from './types/extractions.ts';
 
 const field = (confidence: number | null, extra: Record<string, unknown> = {}) => ({ value: 'x', extractedValue: 'x', confidence, needsReview: true, citation: null, ...extra });
 
-const read = (over: Partial<Extraction>): Extraction => ({ id: 'ext_1', fileId: 'f_1', status: 'done', outcome: 'review', floor: 0.8, ...over });
+const read = (over: Partial<Extraction>): Extraction => ({ id: 'ext_1', revision: 1, fileId: 'f_1', status: 'done', outcome: 'review', floor: 0.8, ...over });
 
 test('a field under the floor is named with its confidence and the floor', () => {
   const r = read({ needsReview: ['notice_no'], fields: { notice_no: field(0.72) } });
