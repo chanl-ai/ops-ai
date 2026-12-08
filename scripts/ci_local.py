@@ -175,8 +175,11 @@ def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list
     The merge queue and the nightly run the full set; `--full` does here. A shared build file can affect everything,
     so the planned jobs stay. When nothing is picked the test jobs go and the policy checks, console and docs remain.
     """
-    if any(f in impacted_tests.BUILD_FILES or f.startswith("make/") for f in changed):
-        return jobs, "ci-local: a shared build file changed, so every planned job runs"
+    if any(f in impacted_tests.BUILD_FILES or f.startswith("make/") or impacted_tests.needs_full(f) for f in changed):
+        return (
+            jobs,
+            "ci-local: a shared build, contract, SDK, deploy or workflow file changed, so every planned job runs",
+        )
     py, node, _ = impacted_tests.pick(changed)
     kept = [j for j in jobs if j.name not in ("service", "package")]
     if not (py or node):

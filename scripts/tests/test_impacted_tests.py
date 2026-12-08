@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_a_one_file_change_picks_its_importers_and_dependants_not_the_suite() -> None:
     py, node, _ = pick(["packages/ops_store/src/ops_store/audit.py"])
     assert py and not node
-    assert any(why[0].startswith("imports ops_store.audit") for why in py.values())
+    assert any(w.startswith("imports ops_store.audit") for why in py.values() for w in why)
     assert len(py) < len(python_tests())
 
 

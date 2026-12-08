@@ -28,6 +28,38 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD_FILES = ("uv.lock", "pyproject.toml", "Makefile", "package.json", "pnpm-lock.yaml")
 
 
+SHARED_PREFIXES = ("packages/contracts/", "sdk/python/", "deploy/", ".github/")
+
+
+def needs_full(path: str) -> bool:
+    """A file every service can feel: contracts, the Python SDK, deploy, any pyproject.toml, any workflow."""
+    return path.startswith(SHARED_PREFIXES) or Path(path).name == "pyproject.toml"
+
+
+def dependants(member: str, root: Path = ROOT) -> set[str]:
+    """Members whose src imports `member`'s top-level package, directly or through another member."""
+    tops: dict[str, str] = {}
+    imports: dict[str, set[str]] = {}
+    for top in ("packages", "services"):
+        for src in sorted((root / top).glob("*/src")):
+            m = f"{top}/{src.parent.name}"
+            for pkg in src.iterdir():
+                if pkg.is_dir() and not pkg.name.startswith(("_", ".")):
+                    tops[pkg.name] = m
+            text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in src.rglob("*.py"))
+            imports[m] = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", text, re.MULTILINE))
+    uses = {m: {tops[i] for i in names if i in tops and tops[i] != m} for m, names in imports.items()}
+    found: set[str] = set()
+    todo = [member]
+    while todo:
+        cur = todo.pop()
+        for m, deps in uses.items():
+            if cur in deps and m not in found and m != member:
+                found.add(m)
+                todo.append(m)
+    return found
+
+
 def changed_files(base: str) -> list[str]:
     """Files changed since the merge base with `base`, working tree included, plus untracked files."""
     mb = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
@@ -97,6 +129,10 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             continue
         if f.endswith(".md") or f.startswith("docs/"):
             continue
+        if needs_full(f):
+            for t in all_tests:
+                add(t, f"{f} is shared: every test")
+            continue
         if f in text:
             add(f, "changed itself")
             continue
@@ -124,6 +160,11 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
         member = member_of(f)
         if member is None:
             continue
+        before = sum(len(v) for v in py.values())
+        for dep in sorted(dependants(member, root)):
+            for t in all_tests:
+                if t.startswith(dep + "/"):
+                    add(t, f"{dep} imports {member}")
         mod = module_of(f)
         if mod is not None:
             leaf = f"test_{mod.rsplit('.', 1)[-1]}"
@@ -139,12 +180,15 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                 own = [t for t in all_tests if t.startswith(member + "/")]
                 for t in own:
                     add(t, f"no test imports {mod}; {member}'s own tests")
-                if not own:
-                    notes.append(f"{f}: no test imports {mod} and {member} has no tests, nothing picked")
         elif member and (root / member / "tests").is_dir():
             for t in all_tests:
                 if t.startswith(member + "/tests/"):
                     add(t, f"{f} is in {member}, whole package tests")
+        if sum(len(v) for v in py.values()) == before:
+            # Selection that cannot place a change runs everything: never nothing.
+            notes.append(f"unsure: {f} has no test and no dependant that selection can find; every test is picked")
+            for t in all_tests:
+                add(t, f"{f} cannot be placed")
     return py, node, notes
 
 

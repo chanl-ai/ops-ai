@@ -40,6 +40,7 @@ def test_a_rename_from_a_product_path_into_a_test_path_is_a_mixed_commit(tmp_pat
     repo = repo_with_first_commit(tmp_path)
     stage(repo, {"services/x/src/a.py": "A = 1\nB = 2\nC = 3\n"})
     git(repo, "commit", "-q", "-m", "feat(x): a")
+    (repo / "services/x/tests").mkdir(parents=True)
     git(repo, "mv", "services/x/src/a.py", "services/x/tests/test_a.py")
     out = commit_check(repo, "test(x): a\n\nfails-when: a\n")
     assert out.returncode == 1 and "mixes test paths and product paths" in out.stderr
