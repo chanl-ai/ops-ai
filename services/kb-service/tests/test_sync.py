@@ -228,11 +228,13 @@ async def test_a_bases_counts_and_health_come_from_its_documents(client: httpx.A
     data(await client.post(f"/v1/sources/{src['id']}/sync"))
     got = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
     chunks = sum(i["chunkCount"] for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"])
-    assert (got["stats"]["documents"], got["stats"]["failures"], got["stats"]["chunks"]) == (1, 1, chunks), got["stats"]
+    assert (got["stats"]["documents"], got["stats"]["failures"], got["stats"]["chunks"]) == (2, 1, chunks), got["stats"]
+    table = data(await client.get(f"/v1/knowledge-bases/{kb['id']}/documents"))
+    assert got["stats"]["documents"] == table["pagination"]["total"], (got["stats"], table["pagination"])
     assert chunks > 0 and got["health"] == "degraded" and got["healthReasons"], got
     assert [s["itemsContributed"] for s in got["sources"]] == [1], got["sources"]
     listed = next(b for b in data(await client.get("/v1/knowledge-bases"))["data"] if b["id"] == kb["id"])
-    assert listed["stats"]["documents"] == 1, listed["stats"]
+    assert listed["stats"]["documents"] == 2, listed["stats"]
 
 
 async def test_a_base_reads_as_synced_when_its_source_last_synced(client: httpx.AsyncClient) -> None:
