@@ -33,6 +33,20 @@ The generators each have their own page: [proposal-spec](risk-team-lab/proposal-
 The process host has no memory cap per process. The 4 GB staging machine is shared with the services, so the lab runs
 one job at a time.
 
+## The flag
+
+The two secrets are the lab's on and off switch. `credentials()` in `experiments/risk-team/lab/server.py` is the one
+place that reads them; the lab is a standalone script, so it has no service settings class.
+
+| State | Where | What happens |
+|---|---|---|
+| Either one unset (the default) | production, and any install that does not set them | Every `/risk-lab` request answers 503; the other processes start as usual |
+| Both set | Fly staging only, set by hand with `fly secrets set` | The lab asks for that user and password and serves its pages |
+
+No deploy outside `deploy/fly` runs the lab. Nothing in the product imports or calls it: the only product-side pieces
+are the staging Caddy route and process above. The console's AI Risk area is a separate feature behind its own
+`risk_area` flag and does not read the lab.
+
 ## The password gate
 
 - With no user or no password set, every page answers 503. A missing secret never opens the site.

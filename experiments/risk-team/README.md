@@ -12,6 +12,11 @@ documents. Nothing in the product imports it. The full page is `docs/background/
 | `generators/` | proposal-spec, deck-blocks, deck-html, doc-generation, risk-deck, and the fonts they embed |
 | `lab/` | The server staging runs at `/risk-lab`, its Generate jobs and their tests |
 
+## The flag
+
+Off by default: with `OPS_RISK_LAB_USER` or `OPS_RISK_LAB_KEY` unset, every `/risk-lab` request answers 503. Only
+Fly staging sets both; production leaves them unset. See "The flag" in `docs/background/risk-team-lab.md`.
+
 ## Run it
 
 ```sh
