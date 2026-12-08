@@ -1,6 +1,7 @@
 """deploy/fly/stg_deploy.sh with every outside tool replaced by a stub that logs its command line. Failure modes: a
 rollback that repeats the grants (a failed schema dump then fails the rollback too); a normal deploy that reuses a
-pushed image (SKIP_BUILD=1) and so skips the grants. Nothing here reaches Fly or a database."""
+pushed image (SKIP_BUILD=1) and so skips the grants; a deploy to an app without the OPENAI_API_KEY secret that goes on
+to build and replace the machine. Nothing here reaches Fly or a database."""
 
 from __future__ import annotations
 
@@ -13,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 STUBS = {
     "fly": 'echo "fly $*" >> "$LOG"\n'
     'case "$1 $2" in\n  "machine list") printf "m1\\nm2\\n" ;;\n'
-    '  "ssh console") [ "$HEALTH" = up ] && echo "ok processes" || exit 1 ;;\nesac\n',
+    '  "ssh console") [ "$HEALTH" = up ] && echo "ok processes" || exit 1 ;;\n'
+    '  "secrets list") [ "$SECRETS" = missing ] && echo "[]" || echo \'[{"Name":"OPENAI_API_KEY"}]\' ;;\nesac\n',
     "docker": 'echo "docker $*" >> "$LOG"\n[ "$1" != port ] || echo 127.0.0.1:55432\n',
     "make": 'echo "make $*" >> "$LOG"\n',
     "psql": 'echo "psql" >> "$LOG"\n',
@@ -84,6 +86,13 @@ def test_deploy_of_a_pushed_image_still_applies_grants(tmp_path: Path) -> None:
     assert "--build-only" not in calls
     assert "docker run" in calls and "make -s" in calls and "psql" in calls, calls
     assert proc.returncode != 0  # stops at health: the stub machine never comes up
+
+
+def test_a_deploy_without_the_openai_secret_stops_before_the_build_and_the_grants(tmp_path: Path) -> None:
+    proc, calls = run(tmp_path, SECRETS="missing")
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "OPENAI_API_KEY" in proc.stderr
+    assert "fly deploy" not in calls and "docker run" not in calls, calls
 
 
 def test_a_commit_with_a_migration_develop_lacks_never_reaches_the_shared_database(tmp_path: Path) -> None:
