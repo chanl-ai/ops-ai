@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import dev_service_signer, mint_service_token
@@ -19,7 +20,7 @@ from .test_bases_and_sources import data
 from .test_sync import file_source, upload
 
 
-def agents(tenant: str, scopes: tuple[str, ...] = ("knowledge:view",)) -> dict[str, str]:
+def agents(tenant: str, scopes: tuple[str, ...] = ("knowledge:view",), team: str | None = None) -> dict[str, str]:
     token = mint_service_token(
         dev_service_signer(),
         service="agents",
@@ -27,6 +28,7 @@ def agents(tenant: str, scopes: tuple[str, ...] = ("knowledge:view",)) -> dict[s
         tenant_id=tenant,
         ttl_s=TEST_TOKEN_TTL_S,
         scopes=list(scopes),
+        team_id=team,
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -129,6 +131,32 @@ async def test_a_person_lists_and_searches_only_their_teams_bases_and_those_no_t
     assert (await client.post("/v1/knowledge-bases/search", json=ask_mine, headers=ops)).status_code == 200
     refused = await client.post("/v1/knowledge-bases/search", json=ask_theirs, headers=ops)
     assert refused.status_code == 404, refused.text
+
+
+# Strict: it passes, and so fails the run, the moment kb refuses a token with no team; the marker goes with that change.
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="kb still reads every team's bases for a token with no team"
+)
+async def test_a_service_token_naming_no_team_is_refused_every_teams_bases(
+    client: httpx.AsyncClient, tenant: str
+) -> None:
+    """The database's team policy already limits a token that names a team, so refs and search show only its team's
+    bases there. A token that names none is the open path: kb read it as the whole tenant."""
+    ops, fraud = {"X-Team-Id": "team_ops"}, {"X-Team-Id": "team_fraud"}
+    mine = data(await client.post("/v1/knowledge-bases", json={"name": "Ops", "owner": "a@x.com"}, headers=ops), 201)
+    theirs = data(
+        await client.post("/v1/knowledge-bases", json={"name": "Fraud", "owner": "b@x.com"}, headers=fraud), 201
+    )
+    ask_theirs = {"kbIds": [theirs["id"]], "question": "fixed rate"}
+    for route, reply in (
+        ("refs", await client.get("/v1/knowledge-bases/refs", headers=agents(tenant))),
+        ("search", await client.post("/v1/knowledge-bases/search", json=ask_theirs, headers=agents(tenant))),
+    ):
+        error: dict[str, Any] = reply.json().get("error") or {}
+        assert (reply.status_code, error.get("code")) == (403, "team_required"), (route, reply.text)
+    named = agents(tenant, team="team_ops")
+    refs = [r["id"] for r in data(await client.get("/v1/knowledge-bases/refs", headers=named))]
+    assert mine["id"] in refs and theirs["id"] not in refs, refs
 
 
 async def test_an_agent_citing_a_retired_base_still_answers_from_its_others(

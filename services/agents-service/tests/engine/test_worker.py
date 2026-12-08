@@ -84,7 +84,9 @@ def worker(engine: AsyncEngine, tools: CountingTools, saver: InMemorySaver, *, t
     return Worker(host)
 
 
-async def start(engine: AsyncEngine, tenant: str, payload: dict[str, Any], key: str | None = None) -> str:
+async def start(
+    engine: AsyncEngine, tenant: str, payload: dict[str, Any], key: str | None = None, *, team: str = "team_a"
+) -> str:
     tx = EngineTransactions(engine)
     with tenant_scope(tenant):
         version, _ = await DefinitionStore(tx).publish(
@@ -95,7 +97,7 @@ async def start(engine: AsyncEngine, tenant: str, payload: dict[str, Any], key: 
             tx,
             {
                 "id": run_id,
-                "team_id": "team_a",
+                "team_id": team,
                 "workflow_id": BASIC.id,
                 "version": version,
                 "digest": BASIC.digest(),
