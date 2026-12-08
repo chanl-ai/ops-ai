@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-08",
+  "title": "Discard an agent's draft",
+  "description": "On an agent's Versions tab, Discard draft removes the unpublished changes and leaves the live version as it is.",
+  "tag": "new"
+}
