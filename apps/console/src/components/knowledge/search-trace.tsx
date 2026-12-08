@@ -6,8 +6,10 @@ import { AlertTriangle, BadgeCheck, MinusCircle } from 'lucide-react';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { refusalWhy } from '@/lib/embedding-refusal';
 import { count, ms } from '@/lib/format';
+import { questionCost, searchNumbers, TRACE_WORDS } from '@/lib/knowledge-words';
 import type { PlaygroundAnswer, RetrievalSettings, SearchPassage } from '@/lib/types/knowledge';
 
 const LANE: Record<string, string> = { keyword: 'Keyword', meaning: 'Meaning' };
@@ -75,7 +77,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
     <div className="flex flex-col gap-3" data-testid="search-trace">
       <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3">
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <span className="text-muted-foreground">Lanes</span>
+          <span className="text-muted-foreground">{TRACE_WORDS.searchesLabel}</span>
           {lanes.asked.map((l) => {
             const skipped = lanes.skipped.find((s) => s.lane === l);
             return lanes.ran.includes(l) ? (
@@ -88,12 +90,15 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
               </Badge>
             );
           })}
-          <span className="text-xs text-muted-foreground">
-            {settings.searchMode === 'hybrid' ? `fused by rank · weight ${settings.hybridWeight} toward meaning · ` : ''}threshold {settings.threshold} · limit {settings.chunkLimit}
-          </span>
+          <Collapsible className="w-full">
+            <CollapsibleTrigger className="text-xs text-muted-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-testid="search-trace-details">
+              {TRACE_WORDS.detailsLabel}
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-1 text-xs text-muted-foreground">{searchNumbers(settings)}</CollapsibleContent>
+          </Collapsible>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>{count(result.cost?.embeddingTokens ?? 0)} embedding tokens for the question</span>
+          <span>{questionCost(result.cost?.embeddingTokens ?? 0)}</span>
           <span>Searched in {ms(result.retrievalMs)}</span>
           {rewrite && <span>Rewrite {ms(rewrite.ms)}</span>}
           {rerank && <span>Rerank {ms(rerank.ms)}</span>}
