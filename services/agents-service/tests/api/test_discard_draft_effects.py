@@ -1,7 +1,9 @@
 """What discarding an agent's draft removes and what it leaves, by failure mode: the dropped version's row stays so the
 next save collides with it (F1); a discard goes through with no draft, or while a review of the draft is open (F2,
 F3); a decided request on the draft is erased with it, losing the review history (F4); the dropped version's eval
-runs stay and show against the next draft saved under the same number (F5)."""
+runs stay and show against the next draft saved under the same number (F5); the decided request kept from the dropped
+draft counts against the next draft saved under that number, so its second save opens a new version instead of
+rewriting it (F6)."""
 
 from __future__ import annotations
 
@@ -104,3 +106,22 @@ async def test_the_discarded_drafts_eval_runs_do_not_show_against_the_next_draft
 
         runs: Any = _ok(await c.get(f"/v1/agents/{aid}/eval-runs"))
         assert [r["version"] for r in runs["data"]] == [], runs
+
+
+async def test_the_next_draft_is_rewritten_in_place_not_moved_on_by_the_discarded_drafts_rejected_request(
+    tmp_path: Path,
+) -> None:
+    async with _reviewed_app(tmp_path) as c:
+        aid = await _live_agent(c)
+        await _draft(c, aid, "turned down")
+        rid = _ok(await c.post(f"/v1/agents/{aid}/publish-requests", json={"version": 2, "note": "go"}), 201)["id"]
+        body = {"decision": "rejected", "reason": "Needs a fraud check"}
+        _ok(await c.post(f"/v1/publish-requests/{rid}/decision", json=body, headers=KIM))
+        assert (await c.delete(f"/v1/agents/{aid}/draft")).status_code < 300
+
+        assert _ok(await save_agent(c, aid, {"role": "next draft"}))["version"] == 2
+        again = _ok(await save_agent(c, aid, {"role": "next draft, edited"}))
+
+        assert (again["version"], again["role"]) == (2, "next draft, edited"), again
+        history = _ok(await c.get(f"/v1/agents/{aid}/versions"))
+        assert [v["version"] for v in history] == [2, 1], history
