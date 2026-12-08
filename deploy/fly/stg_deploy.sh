@@ -67,6 +67,13 @@ if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" != 1 ]; then
   fi
 fi
 
+# Chat calls a real model through the Fly secret OPENAI_API_KEY (fly.toml, OPS_PROVIDER_KEY_ENV); without it models-service
+# stops at start-up, so refuse here, before the build, and never fall back to the fake. A rollback keeps the machine's secrets.
+if [ "$rollback" != 1 ] && ! fly secrets list -a "$app" 2>/dev/null | grep -q '^OPENAI_API_KEY'; then
+  echo "stg-deploy: the Fly secret OPENAI_API_KEY is not set on $app, so chat has no model; the owner sets it with: fly secrets set OPENAI_API_KEY=... -a $app" >&2
+  exit 2
+fi
+
 mkdir -p "$work/src"
 git -C "$root" archive "$sha" | tar -x -C "$work/src"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.
