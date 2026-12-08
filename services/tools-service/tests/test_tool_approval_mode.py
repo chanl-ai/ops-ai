@@ -80,8 +80,10 @@ def _changes(detail: dict[str, Any], name: str) -> list[dict[str, Any]]:
     return [c for c in detail["pendingChanges"] if c["operation"] == name and c["kind"] == "settings"]
 
 
-async def _grantable(api: Api) -> dict[str, dict[str, Any]]:
-    r = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant))
+async def _grantable(api: Api, engine: AsyncEngine) -> dict[str, dict[str, Any]]:
+    core = await ModuleStore(engine).get(api.tenant, MOD.lstrip("/"))
+    assert core
+    r = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant, team=core["team_id"]))
     assert r.status_code == 200, r.text
     return {str(o["name"]): o for o in r.json()["data"]}
 
@@ -103,15 +105,17 @@ async def test_a_loosening_is_staged_major_and_a_stricter_answer_minor(asking: A
     assert (await _op(asking, "update_address"))["approvalMode"] == "person"
 
 
-async def test_a_loosened_tool_waits_for_security_before_calls_see_it(asking: Api) -> None:
+async def test_a_loosened_tool_waits_for_security_before_calls_see_it(asking: Api, engine: AsyncEngine) -> None:
     await _set(asking, "update_address", {"approvalMode": "none"})
     # Staged only: calls still see the published tool, which follows the team and waits.
-    assert (await _grantable(asking))["update_address"]["answer"] == "reviewer"
+    assert (await _grantable(asking, engine))["update_address"]["answer"] == "reviewer"
     published = await asking.call("POST", f"{MOD}/versions", json={"note": "Run at once"})
     assert published.json()["data"]["versions"][0]["status"] == "in_review", published.text[:300]
-    assert (await _grantable(asking))["update_address"]["answer"] == "reviewer", "not live before Security decides"
+    assert (await _grantable(asking, engine))["update_address"]["answer"] == "reviewer", (
+        "not live before Security decides"
+    )
     assert (await asking.decide(MOD)).status_code == 200
-    mine = (await _grantable(asking))["update_address"]
+    mine = (await _grantable(asking, engine))["update_address"]
     assert (mine["answer"], mine["source"], mine["requiresApproval"]) == ("none", "tool", False), mine
 
 

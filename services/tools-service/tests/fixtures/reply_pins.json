@@ -1028,222 +1028,6 @@
       "added": true,
       "answer": "reviewer",
       "approvers": 1,
-      "description": "Book a branch or advisor appointment",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "branch": {
-         "type": "string"
-        },
-        "slot": {
-         "type": "string"
-        },
-        "topic": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "branch",
-        "slot"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_branch_scheduler",
-      "moduleName": "Branch scheduler",
-      "name": "book_appointment",
-      "outputShape": null,
-      "requiresApproval": true,
-      "reviewerRole": null,
-      "source": "tool",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Book appointment"
-     },
-     {
-      "access": "read",
-      "added": true,
-      "answer": "none",
-      "approvers": 1,
-      "description": "Card transactions for a date range",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "cardAccount": {
-         "type": "string"
-        },
-        "from": {
-         "type": "string"
-        },
-        "to": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "cardAccount",
-        "from"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_card_platform",
-      "moduleName": "Card platform",
-      "name": "get_transactions",
-      "outputShape": null,
-      "requiresApproval": false,
-      "reviewerRole": null,
-      "source": "team",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Get transactions"
-     },
-     {
-      "access": "write",
-      "added": true,
-      "answer": "reviewer",
-      "approvers": 2,
-      "description": "Post a provisional credit to a card account",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "amount": {
-         "description": "CAD",
-         "type": "number"
-        },
-        "cardAccount": {
-         "type": "string"
-        },
-        "disputeId": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "cardAccount",
-        "amount",
-        "disputeId"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_card_platform",
-      "moduleName": "Card platform",
-      "name": "issue_provisional_credit",
-      "outputShape": null,
-      "requiresApproval": true,
-      "reviewerRole": null,
-      "source": "tool",
-      "stepUp": true,
-      "testAccount": false,
-      "title": "Issue provisional credit"
-     },
-     {
-      "access": "write",
-      "added": true,
-      "answer": "reviewer",
-      "approvers": 1,
-      "description": "Reverse a card fee",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "amount": {
-         "description": "CAD",
-         "type": "number"
-        },
-        "cardAccount": {
-         "type": "string"
-        },
-        "feeId": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "cardAccount",
-        "feeId",
-        "amount"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_card_platform",
-      "moduleName": "Card platform",
-      "name": "waive_fee",
-      "outputShape": null,
-      "requiresApproval": true,
-      "reviewerRole": null,
-      "source": "tool",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Waive fee"
-     },
-     {
-      "access": "read",
-      "added": true,
-      "answer": "none",
-      "approvers": 1,
-      "description": "Look up a business and its owners",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "jurisdiction": {
-         "type": "string"
-        },
-        "registryNumber": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "registryNumber"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_compliance_mcp",
-      "moduleName": "Compliance screening",
-      "name": "corporate_registry",
-      "outputShape": null,
-      "requiresApproval": false,
-      "reviewerRole": null,
-      "source": "team",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Corporate registry"
-     },
-     {
-      "access": "read",
-      "added": true,
-      "answer": "none",
-      "approvers": 1,
-      "description": "PEP, sanctions and adverse media screening",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "country": {
-         "type": "string"
-        },
-        "dateOfBirth": {
-         "type": "string"
-        },
-        "name": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "name",
-        "country"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_compliance_mcp",
-      "moduleName": "Compliance screening",
-      "name": "screen_watchlists",
-      "outputShape": null,
-      "requiresApproval": false,
-      "reviewerRole": null,
-      "source": "team",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Screen watchlists"
-     },
-     {
-      "access": "write",
-      "added": true,
-      "answer": "reviewer",
-      "approvers": 1,
       "description": "Defer one or more loan payments under the hardship program",
       "inputSchema": {
        "additionalProperties": false,
@@ -1454,33 +1238,65 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
-      "description": "Pull a bureau report and score",
+      "description": "Read a document's fields with one of the team's document types: each field's value, how sure the read is, and whether a person should check it.",
       "inputSchema": {
        "additionalProperties": false,
        "properties": {
-        "applicantId": {
+        "documentType": {
+         "description": "The team's document type, by its id or name",
          "type": "string"
         },
-        "consentRef": {
+        "file": {
+         "description": "The file's id, or its name in the team's files",
          "type": "string"
         }
        },
        "required": [
-        "applicantId",
-        "consentRef"
+        "file",
+        "documentType"
        ],
        "type": "object"
       },
-      "moduleId": "mod_equifax",
-      "moduleName": "Equifax credit",
-      "name": "run_credit_check",
+      "moduleId": "mod_builtin_document-types_team_platform",
+      "moduleName": "Document types",
+      "name": "read_document",
       "outputShape": null,
       "requiresApproval": false,
       "reviewerRole": null,
       "source": "team",
       "stepUp": false,
       "testAccount": false,
-      "title": "Run credit check"
+      "title": "Read a document"
+     },
+     {
+      "access": "read",
+      "added": true,
+      "answer": "none",
+      "approvers": 1,
+      "description": "Read a file the team uploaded: its name, type and full text. Name it by its id or its name.",
+      "inputSchema": {
+       "additionalProperties": false,
+       "properties": {
+        "file": {
+         "description": "The file's id, or its name in the team's files",
+         "type": "string"
+        }
+       },
+       "required": [
+        "file"
+       ],
+       "type": "object"
+      },
+      "moduleId": "mod_builtin_files_team_platform",
+      "moduleName": "Files",
+      "name": "read_file",
+      "outputShape": null,
+      "requiresApproval": false,
+      "reviewerRole": null,
+      "source": "team",
+      "stepUp": false,
+      "testAccount": false,
+      "title": "Read a file"
      },
      {
       "access": "read",
@@ -1523,41 +1339,42 @@
      {
       "access": "write",
       "added": true,
-      "answer": "reviewer",
+      "answer": "none",
       "approvers": 1,
-      "description": "Create a pre-approval in the loan system",
+      "description": "Email an automatic acknowledgement to the sender of a message; no approval.",
       "inputSchema": {
        "additionalProperties": false,
        "properties": {
-        "amount": {
-         "description": "CAD",
-         "type": "number"
-        },
-        "applicationId": {
+        "body": {
          "type": "string"
         },
-        "rate": {
-         "description": "%",
-         "type": "number"
+        "mailbox": {
+         "type": "string"
+        },
+        "subject": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
         }
        },
        "required": [
-        "applicationId",
-        "amount",
-        "rate"
+        "to",
+        "subject",
+        "body"
        ],
        "type": "object"
       },
-      "moduleId": "mod_loan_origination",
-      "moduleName": "Loan origination",
-      "name": "issue_preapproval",
+      "moduleId": "mod_builtin_mailboxes_team_platform",
+      "moduleName": "Mailboxes",
+      "name": "send_acknowledgement",
       "outputShape": null,
-      "requiresApproval": true,
+      "requiresApproval": false,
       "reviewerRole": null,
       "source": "tool",
       "stepUp": false,
       "testAccount": false,
-      "title": "Issue preapproval"
+      "title": "Send an acknowledgement"
      },
      {
       "access": "read",
@@ -1702,111 +1519,6 @@
       "stepUp": true,
       "testAccount": false,
       "title": "Place wire hold"
-     },
-     {
-      "access": "read",
-      "added": true,
-      "answer": "none",
-      "approvers": 1,
-      "description": "Read a document's fields with one of the team's document types: each field's value, how sure the read is, and whether a person should check it.",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "documentType": {
-         "description": "The team's document type, by its id or name",
-         "type": "string"
-        },
-        "file": {
-         "description": "The file's id, or its name in the team's files",
-         "type": "string"
-        }
-       },
-       "required": [
-        "file",
-        "documentType"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_platform_tools",
-      "moduleName": "Platform tools",
-      "name": "read_document",
-      "outputShape": null,
-      "requiresApproval": false,
-      "reviewerRole": null,
-      "source": "team",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Read a document"
-     },
-     {
-      "access": "read",
-      "added": true,
-      "answer": "none",
-      "approvers": 1,
-      "description": "Read a file the team uploaded: its name, type and full text. Name it by its id or its name.",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "file": {
-         "description": "The file's id, or its name in the team's files",
-         "type": "string"
-        }
-       },
-       "required": [
-        "file"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_platform_tools",
-      "moduleName": "Platform tools",
-      "name": "read_file",
-      "outputShape": null,
-      "requiresApproval": false,
-      "reviewerRole": null,
-      "source": "team",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Read a file"
-     },
-     {
-      "access": "write",
-      "added": true,
-      "answer": "none",
-      "approvers": 1,
-      "description": "Email an automatic acknowledgement to the sender of a message; no approval.",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "body": {
-         "type": "string"
-        },
-        "mailbox": {
-         "type": "string"
-        },
-        "subject": {
-         "type": "string"
-        },
-        "to": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "to",
-        "subject",
-        "body"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_platform_tools",
-      "moduleName": "Platform tools",
-      "name": "send_acknowledgement",
-      "outputShape": null,
-      "requiresApproval": false,
-      "reviewerRole": null,
-      "source": "tool",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Send an acknowledgement"
      },
      {
       "access": "read",
@@ -2010,41 +1722,84 @@
       "title": "Search sites"
      },
      {
-      "access": "read",
+      "access": "write",
       "added": true,
       "answer": "none",
       "approvers": 1,
-      "description": "Employment and income verification",
+      "description": "Make a new agent in this team as a draft, as you: it is not live until its publish review. Refused unless you may create agents.",
       "inputSchema": {
        "additionalProperties": false,
        "properties": {
-        "applicantId": {
+        "instructions": {
+         "description": "Short instructions for the agent",
          "type": "string"
         },
-        "consentRef": {
+        "name": {
+         "description": "The agent's name",
          "type": "string"
         },
-        "employer": {
+        "role": {
+         "description": "What the agent does, in one sentence",
          "type": "string"
         }
        },
        "required": [
-        "applicantId",
-        "employer",
-        "consentRef"
+        "name",
+        "role"
        ],
        "type": "object"
       },
-      "moduleId": "mod_work_number",
-      "moduleName": "The Work Number",
-      "name": "verify_employment",
+      "moduleId": "mod_builtin_workspace_team_platform",
+      "moduleName": "Workspace",
+      "name": "draft_agent",
       "outputShape": null,
       "requiresApproval": false,
       "reviewerRole": null,
-      "source": "team",
+      "source": "tool",
       "stepUp": false,
       "testAccount": false,
-      "title": "Verify employment"
+      "title": "Draft an agent"
+     },
+     {
+      "access": "write",
+      "added": true,
+      "answer": "person",
+      "approvers": 1,
+      "description": "Invite people to this team by email with one built-in role, as you; the person you are talking with confirms on a card first. Refused unless you may invite people to the team.",
+      "inputSchema": {
+       "additionalProperties": false,
+       "properties": {
+        "emails": {
+         "description": "The people's emails",
+         "type": "array"
+        },
+        "role": {
+         "description": "The role they get in the team",
+         "enum": [
+          "admin",
+          "builder",
+          "reviewer",
+          "viewer"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "emails",
+        "role"
+       ],
+       "type": "object"
+      },
+      "moduleId": "mod_builtin_workspace_team_platform",
+      "moduleName": "Workspace",
+      "name": "invite_people",
+      "outputShape": null,
+      "requiresApproval": true,
+      "reviewerRole": null,
+      "source": "tool",
+      "stepUp": false,
+      "testAccount": false,
+      "title": "Invite people"
      }
     ],
     "success": true
