@@ -50,7 +50,9 @@ def test_a_check_naming_another_field_or_of_no_known_kind_is_refused() -> None:
     assert problems([{**SUM, "equals": "grand_total"}], keys) == [
         "check total_adds_up names 'grand_total', not fields of the version"
     ]
-    assert problems([{"id": "x", "kind": "ratio"}], keys) == ["check x: kind is one of sum, before"]
+    assert problems([{"id": "x", "kind": "ratio"}], keys) == [
+        "check x: kind is one of sum, before, rows_sum, running_balance, format, required_if, ordered"
+    ]
 
 
 def test_a_check_over_a_field_of_the_wrong_type_is_refused_at_save_and_never_fails_a_read() -> None:
@@ -63,3 +65,28 @@ def test_a_check_over_a_field_of_the_wrong_type_is_refused_at_save_and_never_fai
     fields = read(subtotal=100.0, tax="thirteen", total=118.0)
     apply(fields, [SUM])
     assert not failed(fields), fields
+
+
+def test_row_checks_read_paths_and_fail_on_what_they_name() -> None:
+    """A check over rows never failing (a format, a required value, an order, a period on every row) lets a wrong
+    table through; the cell or leaf it names is what goes to review."""
+    lines = [{"date": "2026-01-03", "iban": "GB12X"}, {"date": "2026-01-02", "iban": "12"}]
+    fields: dict[str, Any] = {
+        "start": {"value": "2026-01-04", "needsReview": False},
+        "po": {"value": None, "needsReview": False},
+        "ordered_on": {"value": "2026-01-01", "needsReview": False},
+        "lines": {
+            "value": lines,
+            "rows": [{"cells": {k: {"value": v, "needsReview": False} for k, v in r.items()}} for r in lines],
+        },
+    }
+    checks: list[Check] = [
+        {"id": "form", "kind": "format", "field": "lines[*].iban", "pattern": "^[A-Z]{2}[0-9]{2}"},
+        {"id": "po", "kind": "required_if", "field": "po", "when": "ordered_on"},
+        {"id": "order", "kind": "ordered", "rows": "lines[*].date"},
+        {"id": "period", "kind": "before", "earlier": "start", "later": "lines[*].date"},
+    ]
+    assert [c["id"] for c in apply(fields, checks)] == ["form", "po", "order", "period"]
+    assert fields["po"]["rejected"] == "check:po" and fields["start"]["rejected"] == "check:period"
+    assert fields["lines"]["rows"][1]["cells"]["iban"]["rejected"] == "check:form"
+    assert failed(fields, checks) == {"start": (None, "breaks the check period")}, "only sum and before re-read"

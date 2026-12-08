@@ -64,3 +64,55 @@ def test_every_run_puts_back_the_side_service_names(tmp_path: Path) -> None:
     assert lines.count("127.0.0.1 postgres opa # ops-ai-box") == 1, lines
     assert lines.count("10.1.2.3 mailpit greenmail api.bank.test # ops-ai-box") == 1, lines
     assert "127.0.0.1   localhost" in lines
+
+
+def test_a_branch_change_stops_the_console_and_clears_its_build(tmp_path: Path) -> None:
+    """The stack's stop reaches only the console's pnpm parent; the next-server child kept serving the old build while
+    the new branch's build wrote .next under it, so the page named chunks the server no longer had and every walk failed
+    at /login with 'Failed to load chunk'."""
+    text = SETUP.read_text()
+    body = re.search(r"^reset_console\(\) \{\n(.*?)^\}\n", text, re.S | re.M)
+    assert body, "box-setup.sh defines no reset_console"
+    repo = tmp_path / "repo"
+    (repo / "apps/console/.next/static/chunks").mkdir(parents=True)
+    (repo / "apps/console/.next/static/chunks/old.js").write_text("old")
+    log = tmp_path / "kills"
+    path = fake_bin(tmp_path, {"pkill": f'echo "$@" >> {log}'})
+    script = tmp_path / "run.sh"
+    script.write_text(f"set -e\nREPO={repo}\nreset_console() {{\n{body.group(1)}}}\nreset_console\n")
+    out = subprocess.run(
+        ["bash", str(script)], env={**os.environ, "PATH": path}, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0, out.stderr
+    assert "next-server" in log.read_text() and "next start" in log.read_text()
+    assert not (repo / "apps/console/.next").exists()
+    # It runs after the checkout, only when the checkout moved.
+    assert re.search(r'CHECKOUT_MOVED=1.*?git checkout.*?\[ "\$CHECKOUT_MOVED" = 1 \] && reset_console', text, re.S)
+
+
+def test_failed_side_services_are_started_and_running_ones_left_alone(tmp_path: Path) -> None:
+    """After a sleep sprite-env leaves opa and fakebank 'failed' (exit 137/143) and nothing restarts them, so `make up`
+    died on ConnectionRefused. box-stack.sh's `side` mode (what sprite-lane.sh sends) is the one owner of starting
+    them."""
+    (tmp_path / "ops-ai").mkdir()
+    log = tmp_path / "log"
+    path = fake_bin(
+        tmp_path,
+        {
+            "pg_isready": "exit 0",
+            "sprite-env": f"""[ "$2" = list ] && {{
+  echo '[{{"name": "opa"}}, {{"name": "fakebank"}}, {{"name": "postgres"}}]'; exit 0; }}
+[ "$2" = get ] && {{ [ "$3" = postgres ] && echo '{{"status": "running"}}' || echo '{{"status": "failed"}}'; exit 0; }}
+[ "$2" = start ] && [ "$3" = fakebank ] && exit 1
+echo "$*" >> {log}""",
+        },
+    )
+    script = ROOT / "scripts" / "box-stack.sh"
+    env = {**os.environ, "PATH": path, "HOME": str(tmp_path)}
+    out = subprocess.run(
+        ["bash", "-s", "side"], input=script.read_text(), env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0, out.stderr
+    assert log.read_text().splitlines() == ["services start opa"]
+    assert out.stdout == "" and out.stderr.strip() == "box: could not start fakebank", (out.stdout, out.stderr)
+    assert not (ROOT / "scripts" / "box-services-resume.sh").exists()

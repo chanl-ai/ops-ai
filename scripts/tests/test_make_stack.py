@@ -9,13 +9,20 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-# Without pytest's marker where a case needs the stack rules themselves, not the rule for tests.
-CLEAN = {k: v for k, v in os.environ.items() if not k.startswith(("OPS_", "MAKE", "PYTEST_CURRENT_TEST", "STACK_"))}
+# Without pytest's marker where a case needs the stack rules themselves, not the rule for tests. Without the caller's
+# model key either: a key already in the environment wins over the main checkout's .env, so a run started with a real
+# key (make ci-local from a worktree exports it) would read that key where a case expects the file's.
+CLEAN = {
+    k: v
+    for k, v in os.environ.items()
+    if k != "OPENAI_API_KEY" and not k.startswith(("OPS_", "MAKE", "PYTEST_CURRENT_TEST", "STACK_"))
+}
 
 
 def git(where: Path, *args: str) -> str:
@@ -66,7 +73,10 @@ def test_a_worktree_stack_reads_the_main_checkouts_model_key_and_nothing_else(tm
     show = 'show:\n\t@echo "key=$(OPENAI_API_KEY) agents=$(OPS_AGENTS_PORT)"\n'
     run = ["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "/dev/stdin", "show", "OPS_PORT_OFFSET=30000"]
     out = subprocess.run(run, cwd=lane, input=show, env=CLEAN, capture_output=True, text=True, check=True).stdout
-    assert out.strip() == "key=sk-main agents=38700", out
+    key, agents = out.split()
+    # The message leaves the key's value out: a failure in a run that holds a real key would print it into a kept log.
+    read_main_key = key == "key=sk-main"
+    assert read_main_key and agents == "agents=38700", f"read the main checkout's key: {read_main_key}; {agents}"
     own = {**CLEAN, "OPENAI_API_KEY": "sk-own"}
     given = subprocess.run(run, cwd=lane, input=show, env=own, capture_output=True, text=True, check=True).stdout
     assert given.startswith("key=sk-own "), given
@@ -150,12 +160,26 @@ def stack_repo(tmp_path: Path):
         (repo / "services/agents-service/app.py").write_text(text)
         git(repo, "add", "-A")
         git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", text.strip())
-    process = subprocess.Popen(["sleep", "60"])
     (repo / ".run").mkdir()
-    (repo / ".run/agents.pid").write_text(f"{process.pid}\n")
+    serve(repo, repo)
     yield repo
-    process.kill()
-    process.wait()
+    for process in SERVED.pop(repo, []):
+        process.kill()
+        process.wait()
+
+
+SERVED: dict[Path, list[subprocess.Popen[bytes]]] = {}
+
+
+def serve(repo: Path, where: Path, name: str = "agents", command: str = "python -m ops_agents.api") -> Path:
+    """Runs a process that reads as the service `name` (agents-service unless told) from `where` and records it as the
+    stack's, the way `start` does; a pid counts as the service only while it runs that command from the tree its stamp
+    names."""
+    where.mkdir(parents=True, exist_ok=True)
+    process = subprocess.Popen(["bash", "-c", f'exec -a "{command}" sleep 60'], cwd=where)
+    SERVED.setdefault(repo, []).append(process)
+    (repo / f".run/{name}.pid").write_text(f"{process.pid}\n")
+    return where
 
 
 def fresh(repo: Path, root: Path | str, rev: str) -> subprocess.CompletedProcess[str]:
@@ -175,8 +199,9 @@ def test_a_service_still_running_another_commits_code_is_stale(stack_repo: Path)
 
 def test_a_service_started_from_another_checkout_is_stale(stack_repo: Path) -> None:
     head = git(stack_repo, "rev-parse", "HEAD").strip()
-    out = fresh(stack_repo, "/elsewhere/ops-ai", head)
-    assert out.returncode == 1 and "runs from /elsewhere/ops-ai" in out.stderr, out.stderr
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    out = fresh(stack_repo, elsewhere, head)
+    assert out.returncode == 1 and f"runs from {elsewhere}" in out.stderr, out.stderr
 
 
 def test_health_warns_for_a_service_whose_recorded_commit_is_not_head(stack_repo: Path) -> None:
@@ -200,6 +225,63 @@ def test_health_warns_for_a_service_whose_recorded_commit_is_not_head(stack_repo
     assert (
         f"WARNING: agents runs {older[:8]}, tree is at {head[:8]}; restart with make restart SVC=agents" in out.stdout
     )
+
+
+Health = Callable[..., "subprocess.CompletedProcess[str]"]
+
+
+@pytest.fixture
+def stack_health(stack_repo: Path, tmp_path: Path) -> Health:
+    """`stack.sh health` over the whole stack, with stand-ins for what a machine supplies: curl answers 200 for every
+    service (000 for a URL holding `down`) and lists one late background loop, nc accepts so the database and the fake
+    bank's address need no network, and docker reads no disk. The worker row needs a live process, as `serve` makes."""
+    serve(stack_repo, stack_repo, "worker", "python -m ops_agents.api.worker")
+    bin_dir = tmp_path / "stand-ins"
+    bin_dir.mkdir()
+    late = '{"processes":[{"key":"memory_cleanup","state":"late","lastRunAt":1}]}'
+    shims = {
+        "curl": "for url; do :; done\n"
+        f"case \"$url\" in */health/background) printf '%s' '{late}'; exit 0 ;; esac\n"
+        'code=200\n[ -z "$FAKE_DOWN" ] || case "$url" in *"$FAKE_DOWN"*) code=000 ;; esac\n'
+        'case "$*" in *http_code*) printf %s "$code" ;; esac\n',
+        "nc": "exit 0\n",
+        "docker": "exit 1\n",
+    }
+    for name, body in shims.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}")
+        (bin_dir / name).chmod(0o755)
+
+    def health(down: str = "", **extra: str) -> subprocess.CompletedProcess[str]:
+        # OPS_FILES_PORT: another stack's worker on this machine names the default files port and would count as ours.
+        env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "HOME": os.environ["HOME"], "OPS_FILES_PORT": "1"}
+        return subprocess.run(
+            ["bash", "scripts/stack.sh", "health"],
+            cwd=stack_repo,
+            env={**env, "FAKE_DOWN": down, **extra},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    return health
+
+
+def test_a_late_background_loop_fails_health_unless_the_switch_makes_it_a_warning(stack_health: Health) -> None:
+    """A cloud box that had slept came back with every service answering and its loops hours late, and health ended
+    `make up` with exit 1 on them. OPS_HEALTH_BACKGROUND=warn keeps the rows and leaves them out of the verdict."""
+    strict = stack_health()
+    assert strict.returncode == 1 and " late " in strict.stdout, strict.stdout
+    warn = stack_health(OPS_HEALTH_BACKGROUND="warn")
+    assert warn.returncode == 0, warn.stdout
+    assert "memory_cleanup" in warn.stdout and " late " in warn.stdout, warn.stdout
+
+
+def test_a_service_that_is_down_still_fails_health_when_background_loops_only_warn(stack_health: Health) -> None:
+    """The switch covers the background rows alone: a service that does not answer is a stack that is down."""
+    out = stack_health(down=":8740/", OPS_HEALTH_BACKGROUND="warn")  # kb answers at 8740
+    kb = [line for line in out.stdout.splitlines() if line.split()[:1] == ["kb"]]
+    assert out.returncode == 1 and kb and "DOWN" in kb[0], out.stdout
+    assert " late " in out.stdout, "the switch was on, so the late rows were read and let through"
 
 
 def fake_secrets(tmp_path: Path, *, fail: bool = False) -> dict[str, str]:
@@ -336,10 +418,23 @@ def test_a_stack_started_from_another_tree_is_refused_by_default(stack_repo: Pat
     """A lane ran use cases against the stack of the main checkout (offset 0) and the run proved that tree's code, not
     the lane's. The stack answering must be the caller's own, so the refusal needs no OPS_REQUIRE_FRESH."""
     head = git(stack_repo, "rev-parse", "HEAD").strip()
-    out = head_fresh(stack_repo, f"/elsewhere/ops-ai {head}\n")
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    out = head_fresh(stack_repo, f"{elsewhere} {head}\n")
     assert out.returncode == 1, (out.returncode, out.stdout, out.stderr)
-    assert "agents runs from /elsewhere/ops-ai" in out.stdout
+    assert f"agents runs from {elsewhere}" in out.stdout
     assert "refused" in out.stderr and "OPS_INFRA=shared" in out.stderr and "OPS_PORT_OFFSET" in out.stderr, out.stderr
+
+
+def test_a_box_run_in_its_use_case_tree_accepts_the_one_tree_that_owns_the_stack(stack_repo: Path) -> None:
+    """On a box the use cases run in ~/uc against the stack started from ~/ops-ai, so the stack always looks foreign.
+    sprite-lane.sh names that one tree in OPS_STACK_TREE; any other tree, and a Mac run with it unset, stay refused."""
+    head = git(stack_repo, "rev-parse", "HEAD").strip()
+    box = serve(stack_repo, stack_repo.parent / "srv/box/ops-ai")
+    ok = head_fresh(stack_repo, f"{box} {head}\n", OPS_STACK_TREE=str(box))
+    assert ok.returncode == 0, (ok.stdout, ok.stderr)
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    other = head_fresh(stack_repo, f"{elsewhere} {head}\n", OPS_STACK_TREE=str(box))
+    assert other.returncode == 1 and "refused" in other.stderr, other.stderr
 
 
 def test_no_running_stack_is_quiet(tmp_path: Path) -> None:
@@ -365,3 +460,38 @@ def test_use_case_and_walk_targets_check_the_stack_first() -> None:
         dry = make(ROOT, "-n", *goal).stdout
         assert "stack.sh head-fresh" in dry, (goal, dry)
     assert "head-fresh" not in make(ROOT, "-n", "usecase-test", "ENV=staging").stdout
+
+
+def test_a_docker_that_never_starts_the_disk_check_container_is_cut_off_and_its_container_removed(
+    tmp_path: Path,
+) -> None:
+    """`make up` runs docker_disk; a wedged Docker Desktop never returned from `docker run`."""
+    fake = tmp_path / "docker"
+    log = tmp_path / "calls.log"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'echo "$@" >> "$LOG"\n'
+        'case "$1" in\n'
+        "  run) exec sleep 30 ;;\n"
+        # Another run's container is listed only when the filter names no pid.
+        '  ps) case "$*" in\n'
+        "    *label=ops.harness.owner=[0-9]*) echo cid-mine ;;\n"
+        "    *) echo cid-mine; echo cid-other ;;\n"
+        "  esac ;;\n"
+        "esac\n"
+    )
+    fake.chmod(0o755)
+    text = (ROOT / "scripts/stack.sh").read_text()
+    body = text[text.index("docker_bounded()") : text.index("# The background processes each service reports")]
+    done = subprocess.run(
+        ["bash", "-c", f"{body}\ndocker_disk"],
+        env={**CLEAN, "PATH": f"{tmp_path}:{os.environ['PATH']}", "LOG": str(log), "OPS_DOCKER_TIMEOUT_S": "1"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    calls = log.read_text()
+    assert "Docker did not start a container within 1 s" in done.stderr
+    assert "--label ops.harness.owner=" in calls
+    assert "rm -f cid-mine" in calls and "cid-other" not in calls.split("rm -f", 1)[1]

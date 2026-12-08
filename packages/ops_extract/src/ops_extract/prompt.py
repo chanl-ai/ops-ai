@@ -8,7 +8,7 @@ from typing import Any, cast
 import jsonschema
 
 from ops_extract.checks import answer_schema, records_schema
-from ops_extract.shapes import FieldDefinition
+from ops_extract.shapes import CONTAINERS, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 
 SYSTEM = (
@@ -59,23 +59,39 @@ def schema_for(fields: list[FieldDefinition], *, many: bool) -> Json:
     return records_schema(fields) if many else answer_schema(fields)
 
 
+def wanted(fields: list[FieldDefinition], indent: str = "") -> str:
+    """One line per field with its type and description; a group's or list's fields indented under it."""
+    lines: list[str] = []
+    for f in fields:
+        kind = kind_of(f)
+        how = " (each row: one quote and page for the row, then its cells' values)" if kind == LIST else ""
+        lines.append(
+            f"{indent}- {f['key']} ({kind}{', required' if f.get('required') else ''}){how}"
+            f"{': ' + str(f.get('description')) if f.get('description') else ''}"
+        )
+        if kind in CONTAINERS:
+            lines.append(wanted(children(f), indent + "  "))
+    return "\n".join(lines)
+
+
+def told(instructions: str | None) -> str:
+    """What the document type tells every reader of its kind; nothing when it says nothing."""
+    return f"\n\nInstructions for this kind of document:\n{instructions}" if instructions else ""
+
+
 def user_prompt(
     fields: list[FieldDefinition],
     texts: dict[int, str],
     *,
     many: bool,
     examples: list[Json] | None = None,
+    instructions: str | None = None,
 ) -> str:
-    """The fields wanted, each with its type and description, the corrections people made on earlier documents of
-    the kind, then the document page by page."""
-    wanted = "\n".join(
-        f"- {f['key']} ({f.get('type') or 'text'}{', required' if f.get('required') else ''})"
-        f"{': ' + str(f.get('description')) if f.get('description') else ''}"
-        for f in fields
-    )
+    """The fields wanted, each with its type and description, the type's instructions, the corrections people made on
+    earlier documents of the kind, then the document page by page."""
     document = "\n\n".join(f"Page {n}:\n{t}" for n, t in sorted(texts.items()))
     each = "\n\nThe document may name several; answer one record per one it names, in its order." if many else ""
-    return f"Fields:\n{wanted}{each}{taught(examples)}\n\nDocument:\n{document}"
+    return f"Fields:\n{wanted(fields)}{each}{told(instructions)}{taught(examples)}\n\nDocument:\n{document}"
 
 
 def taught(examples: list[Json] | None) -> str:
@@ -98,15 +114,14 @@ def reread(
     texts: dict[int, str],
     failures: dict[str, tuple[JsonValue, str]],
     examples: list[Json] | None = None,
+    instructions: str | None = None,
 ) -> str:
     """The one targeted re-read: only the fields that failed a rule, each with what was read and why it
     failed, then the document again."""
     why = "\n".join(f"- {key}: {said!r} {reason}" for key, (said, reason) in failures.items())
-    return (
-        f"{user_prompt(fields, texts, many=False, examples=examples)}\n\nThese values were read before and failed a "
-        "check. "
-        f"Read each again from the page, exactly as printed:\n{why}"
-    )
+    asked = user_prompt(fields, texts, many=False, examples=examples, instructions=instructions)
+    again = "These values were read before and failed a check. Read each again from the page, exactly as printed"
+    return f"{asked}\n\n{again}:\n{why}"
 
 
 def reask(user: str, errors: list[str]) -> str:
@@ -115,5 +130,11 @@ def reask(user: str, errors: list[str]) -> str:
 
 
 def schema_errors(answer: JsonValue, schema: Json) -> list[str]:
+    """Why the answer does not fit the schema. An empty object counts as unfit when the schema names any property:
+    the model client turns a reply that is not JSON into {}, which would otherwise pass as a read that found nothing."""
     validator = cast(Any, jsonschema.Draft202012Validator(schema))
-    return [f"{'/'.join(str(p) for p in e.path) or '(root)'}: {e.message}" for e in validator.iter_errors(answer)][:20]
+    empty = ["(root): the reply is empty"] if answer == {} and schema.get("properties") else []
+    return [
+        *empty,
+        *(f"{'/'.join(str(p) for p in e.path) or '(root)'}: {e.message}" for e in validator.iter_errors(answer)),
+    ][:20]

@@ -719,6 +719,7 @@ export function createFilesMock(deps: FilesDeps): { api: FilesApi; links: FileLi
           const quote = (value: string, confidence: number) => ({ value, extractedValue: value, confidence, needsReview: confidence < 0.8, citation: { page: 1, quote: value } });
           const row: Extraction = {
             id: id('ext'),
+            revision: 1,
             fileId: f.id,
             status: 'done',
             outcome: 'review',

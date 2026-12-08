@@ -50,6 +50,20 @@ queries = 6
 transactions = 2
 connections = 2
 
+# The two estimate rows below, read once at startup; no row and no other service.
+["GET /v1/documents/reading-cost"]
+queries = 0
+
+# Not routes: the per-page estimate the reading-cost route serves, labelled Estimate (a later FinOps change replaces it
+# with the measured average per tier). From the v3 structured runs (arms c, c-r2, c-r3; 34 vision pages, cached
+# Markdown): readers and judge $0.0120 a page; accurate adds the measured page transcription, $0.0008 a page. The
+# fast figure is an upper bound: those readers were shown page images, which fast never sends.
+["reading-cost fast"]
+per_page = "0.0120"
+
+["reading-cost accurate"]
+per_page = "0.0128"
+
 # Every row in one transaction, closed before models-service prices the alias.
 ["GET /v1/document-types/{type_id}/versions/{version}/test-estimate"]
 queries = 4

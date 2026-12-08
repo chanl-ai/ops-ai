@@ -26,7 +26,7 @@ the record, so nobody presses a button that answers 403.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-123-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `member-write` check (`scripts/agents/ui_walk.mjs`); not carried over: the Cancel and decision-form steps for a run |
 
 ## Non-vacuous check
 
