@@ -54,7 +54,6 @@ export const SITE = [
           { page: 'guide/teams-and-access.md', title: 'Teams and access', icon: 'users' },
           { page: 'guide/security-and-governance.md', title: 'Governance', icon: 'shield-check' },
           { page: 'guide/tool-security-and-review.md', title: 'Tool security and review', icon: 'shield-check' },
-          { page: 'guide/reading-settings.md', title: 'Reading settings', icon: 'settings' },
           { page: 'guide/models.md', title: 'Models', icon: 'cpu' },
           { page: 'console/embedding-the-chat.md', title: 'Chat on your own pages', icon: 'messages-square' },
         ],
