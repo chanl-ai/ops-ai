@@ -37,7 +37,7 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | Stale after a number of days read by freshness | Designed, not built yet | stored and served, but not shown in Settings until freshness reads it; freshness still follows the schedule |
 | A new source copies its base's source defaults | Built | `service.py` (`create_source`, `_base_split`) |
 | JavaScript pages rendered in a headless browser worker | Designed, not built yet | |
-| An answer with no cited passage withheld, on by default | Built | on in the Balanced and Precise presets, off in Search only; applies whether or not the agent's own end check is on |
+| An answer with no cited passage withheld, on by default | Built | on in the Answers with sources and Fewer, safer answers presets, off in Passages only; applies whether or not the agent's own end check is on |
 | Test sheet: the base's own written answer with its citations, an agent's answer from a kernel turn, the pieces used with scores, the search trace, one collection, the base's no-answer message | Built | `apps/console/src/components/knowledge/test-sheet.tsx`; `schemas.py` (`QueryIn.collection`, `PlaygroundAnswer.answer_skipped`); `service.py` (`query`, `_written`), `query_steps.py` (`ModelsQuery.answer`) |
 | Documents table filtered and faceted by source, status, collection, type, freshness, sensitivity and tag | Built | `service.py` (`documents`, `doc_type`, `DOCUMENT_FACETS`); each facet counts over the rows the other filters keep |
 | Refresh one document | Built as a sync of its source | no per-document route; the row's Refresh syncs the source it came from |
@@ -113,14 +113,14 @@ keep them, nor `reranker`, `expandCount`, `asOf`, `structuredTables`, `citationS
 before kb_0024 keeps those keys in its row until its next save; they are left out when read, and its answer shape and
 no-answer message carry over into `answer`.
 
-A preset given at create (`balanced`, `precise`, or `raw`, shown as "Search only") fills every section; the values a
+A preset given at create (`balanced`, `precise`, or `raw`, shown as "Answers with sources", "Fewer, safer answers" and "Passages only") fills every section; the values a
 create sends override it, and any later patch wins. The base does not record which preset it started from.
 
-| Preset | Pieces | Keyword floor | Meaning floor | Gives back | Withholds uncited |
+| Preset | Passages | Keyword floor | Meaning floor | Gives back | Withholds uncited |
 |---|---|---|---|---|---|
 | `balanced` | 8 | 0.50 | 0.38 | Answer with citations | Yes |
 | `precise` | 5 | 0.65 | 0.45 | Answer with citations | Yes |
-| `raw` (Search only) | 10 | 0.40 | 0.30 | Pieces only | No |
+| `raw` (Passages only) | 10 | 0.40 | 0.30 | Passages only | No |
 
 When a source feeds several bases, its syncs follow the strictest of their sync settings: review over apply, keep over
 remove, the fewest days to stale, and the failing alert sent when any base asks. A held version waits in Changes as a

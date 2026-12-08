@@ -55,44 +55,44 @@ without a setup step. On other providers, set the variable or no alias is create
 keywords alone, and the base's **Settings** tab says why under **Search uses keywords only**. See
 [Set the embedding model](../deploy/install.md#set-the-embedding-model).
 
-In the Balanced and Precise presets, an answer without a citation is withheld by default. An agent searches only the
-bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
+In the **Answers with sources** and **Fewer, safer answers** starting points, an answer without a citation is withheld by
+default. An agent searches only the bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
 people and agents outside that team cannot search it.
 
 ## Read an answer and its passages
 
-Bases set to the Balanced or Precise preset write an answer from the passages they find and cite those passages by
-number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
+Bases started from **Answers with sources** or **Fewer, safer answers** write an answer from the passages they find and
+cite those passages by number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
 it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns it in `answer`, with the passages in
 `chunks` and `citations`. If an answer cites nothing, the base shows its no-answer message instead.
 
 When no model can write the answer, you get the passages on their own, and `answerSkipped` gives the reason. The
 knowledge service may have no model service, the model may have taken too long, its answer may have been unreadable,
-or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base set to Search
-only never writes an answer and returns passages alone.
+or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base that gives back
+**Passages only** never writes an answer and returns passages alone.
 
 Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
 `chunkIndex` is the passage's place in the document's reading order, counted from 0. `pieceNumber` is the same
 place counted from 1, which is the number the **Passages** tab shows, so a passage with `chunkIndex` 4 has `pieceNumber` 5
-and is piece #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
-so a reader can find the cited piece without adding 1. A passage with no position has no piece number, and neither does
-a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
+and is passage #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
+so a reader can find the cited passage without adding 1. A passage with no position has no `pieceNumber`, and neither
+does a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
 open the document at the cited paragraph.
 
 ## Open a cited passage
 
 If you want to check an answer against its source, press the citation in the chat. The popover names the section, page,
-piece and version, and its button opens the document where the passage sits.
+passage and version, and its button opens the document where the passage sits.
 
 <!-- site: steps -->
 1. **Press a citation marker** in the answer, or a document's name in the list of sources under the answer.
-2. **Press the button in the popover.** It reads **Open at piece 5** when the citation names a piece, **Open at p.3**
+2. **Press the button in the popover.** It reads **Open at passage 5** when the citation names a passage, **Open at p.3**
    when it names only a page, and **Open document** otherwise.
 3. **Read the marked passage.** The document opens on its **Passages** tab at the cited passage, marked **Cited passage**. If
-   the piece is far down the list, press **Show earlier** to load the pieces above it.
+   the passage is far down the list, press **Show earlier** to load the passages above it.
 
-A piece number belongs to one version of a document. If the document has changed since the answer cited it, the piece
-number may now point to a different passage. In that case the document opens at the cited page instead, marked
+A passage number belongs to one version of a document. If the document has changed since the answer cited it, the
+passage number may now point to a different passage. In that case the document opens at the cited page instead, marked
 **Cited page**. A citation of a file attached in the chat shows **Open in Files** instead of these buttons.
 
 An uploaded file is cited by the title stored in the file. When a file has no title, or has a placeholder such as
@@ -159,13 +159,14 @@ From code, call `DELETE /v1/items/{id}`, which answers 204, or `ops.raw.kb.items
 ## Settings
 
 Each base's settings are grouped into five sections: retrieval, answer, sync, source defaults and enrichment. When you
-pick a preset, it fills in all five sections at once.
+pick a starting point when you create the base, it fills in all five sections at once. The base does not remember which
+one it started from, and every value stays editable on **Settings**.
 
-| Preset | What it does |
+| Starting point | What it does |
 |---|---|
-| Balanced (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
-| Precise | Up to 5 passages with higher match floors, an answer with citations, an uncited answer withheld |
-| Search only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
+| Answers with sources (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
+| Fewer, safer answers | Up to 5 passages with higher match floors, an answer with citations, an uncited answer withheld |
+| Passages only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
 
 | Sync setting | What it does |
 |---|---|

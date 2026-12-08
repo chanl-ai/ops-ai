@@ -132,7 +132,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
           <AlertTriangle className="size-4" />
           <AlertTitle>{laneWord(onlyLane)} search only for this question</AlertTitle>
           <AlertDescription>
-            {lanes.skipped.map((s) => `${laneWord(s.lane)} search was skipped: ${skipReason(s.reason)}.`).join(' ')} Results come from the {laneWord(onlyLane).toLowerCase()} lane.
+            {lanes.skipped.map((s) => `${laneWord(s.lane)} search was skipped: ${skipReason(s.reason)}.`).join(' ')} Results come from {laneWord(onlyLane).toLowerCase()} search alone.
           </AlertDescription>
         </Alert>
       )}
@@ -141,7 +141,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
         <Alert>
           <MinusCircle className="size-4" />
           <AlertTitle>No passage passed the threshold</AlertTitle>
-          <AlertDescription>Nothing in this knowledge base scored {settings.threshold} or more in a lane. An agent says its no-answer message.</AlertDescription>
+          <AlertDescription>Nothing in this knowledge base scored {settings.threshold} or more. An agent says its no-answer message.</AlertDescription>
         </Alert>
       ) : (
         <DataTableWithViews columns={columns} initialColumnVisibility={RERANK_SHOWN} data={passages} getRowId={(p) => `${p.itemId}-${p.section}-${p.score}`} hideViewSwitcher hidePaginationOnOnePage rowNoun="passage" />

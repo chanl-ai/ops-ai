@@ -17,7 +17,7 @@ still use it.
 
 <!-- site: steps -->
 1. **Search the base as it is**, with both settings off, to see the plain result.
-2. **Turn on rerank**, so a model scores the best pieces from 0 to 10 and the pieces follow its order.
+2. **Turn on rerank**, so a model scores the best passages from 0 to 10 and the passages follow its order.
 3. **Turn on question rewrite**, with an instruction, so a loosely worded question is rewritten before it searches.
 4. **Retire the base**, which means deleting it, when nothing should use it any more.
 
@@ -65,14 +65,14 @@ wording or the base is at fault. If you delete a base without reading the dialog
 
 ## Limits
 
-- Only rerank and rewrite are tested end to end. The other search settings under **Settings**, such as piece size, the
-  number of pieces returned and the minimum scores, have no test showing that a change takes effect on the next answer.
+- Only rerank and rewrite are tested end to end. The other search settings under **Settings**, such as passage size, the
+  number of passages returned and the minimum scores, have no test showing that a change takes effect on the next answer.
 - Nothing yet scores answers against a set of questions with known answers, so a drop in accuracy after you change a
   setting can go unnoticed.
 - Deleting a base is tested as far as the base disappearing and the dialog naming the agents that use it. It is not yet
   tested that those agents stop using the base afterwards, or that they carry on answering from their other knowledge
   bases.
-- Rerank and rewrite each make a model call on every search, and rerank scores the top 20 pieces. The written answer is one more model call per question in **Test** and on the query route. When no model can write it, the passages come back with the reason.
+- Rerank and rewrite each make a model call on every search, and rerank scores the top 20 passages. The written answer is one more model call per question in **Test** and on the query route. When no model can write it, the passages come back with the reason.
 
 ## Next
 

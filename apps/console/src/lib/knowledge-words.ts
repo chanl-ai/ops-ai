@@ -1,6 +1,15 @@
 import type { RetrievalPreset } from '@/lib/types/knowledge';
 
 /**
+ * What a base gives back, named once. The Settings tab's "Gives back" select, the retrieval shapes and the "Passages
+ * only" starting point below all read these labels, so one thing has one name on every screen.
+ */
+export const GIVES_BACK = {
+  answer_with_citations: { label: 'An answer with citations', hint: 'An answer that cites the passages it uses.' },
+  chunks: { label: 'Passages only', hint: 'No answer is withheld; the agent or workflow answers from the passages.' },
+} as const;
+
+/**
  * What each starting point fills, as kb-service's PRESETS and DEFAULT_SETTINGS (services/kb-service/src/ops_kb/service.py)
  * hold them; that file is the one source, and these lines say it back. Each is named by what the person gets, with
  * the numbers kept apart in `numbers` for a Details control. The base does not remember its preset.
@@ -22,7 +31,7 @@ export const KB_PRESETS: { value: RetrievalPreset; label: string; use: string; g
   },
   {
     value: 'raw',
-    label: 'Passages only',
+    label: GIVES_BACK.chunks.label,
     use: 'An agent or workflow answers from the passages itself.',
     gets: ['Finds passages by meaning and by exact words, with a lower bar', 'Gives back the passages, with no written answer', 'Splits new sources at headings'],
     numbers: ['Weight 0.6 toward meaning', '10 passages; floors 0.40 keyword, 0.30 meaning', 'New sources split at headings, 400 tokens'],

@@ -24,10 +24,11 @@ import { useUpdateKb } from '@/hooks/knowledge-queries';
 import { peopleOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
+import { GIVES_BACK } from '@/lib/knowledge-words';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
 const MODES = [
-  { value: 'hybrid', label: 'Meaning and keyword', hint: 'Both lanes, fused by rank. Keyword only while passages are being embedded.' },
+  { value: 'hybrid', label: 'Meaning and keyword', hint: 'Searches both ways and ranks the results together. Keyword only while passages are being embedded.' },
   { value: 'meaning', label: 'Meaning only', hint: 'Passages close in meaning to the question.' },
   { value: 'keyword', label: 'Keyword only', hint: 'Passages that share the question’s words.' },
 ] as const;
@@ -343,13 +344,14 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
 
         <SettingsSection title="Answer" description="What a search of this base gives back. In a conversation the agent’s own model writes the words; the query route writes them with the query model.">
           <div className="flex flex-col gap-5">
-            <FormField id="set-shape" label="Gives back" hint={v.answer.shape === 'chunks' ? 'Passages only: no answer is withheld; the agent or workflow answers from the passages.' : 'An answer that cites the passages it uses.'}>
+            <FormField id="set-shape" label="Gives back" hint={GIVES_BACK[v.answer.shape].hint}>
               <Controller control={control} name="answer.shape" render={({ field }) => (
                 <Select value={field.value} onValueChange={field.onChange}>
                   <SelectTrigger id="set-shape" className="w-60 bg-background"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="answer_with_citations">An answer with citations</SelectItem>
-                    <SelectItem value="chunks">Passages only</SelectItem>
+                    {(Object.keys(GIVES_BACK) as (keyof typeof GIVES_BACK)[]).map((shape) => (
+                      <SelectItem key={shape} value={shape}>{GIVES_BACK[shape].label}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               )} />

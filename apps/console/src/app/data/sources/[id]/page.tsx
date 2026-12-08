@@ -263,7 +263,7 @@ export default function SourcePage() {
             entityType="source"
             entityName={s.name}
             requireNameConfirmation={s.readers.length > 0}
-            description={`Its sync history and ${plural(s.itemCount, 'item')} are removed.${s.readers.length ? ` Chunks leave ${s.readers.map((k) => k.name).join(', ')}.` : ''}`}
+            description={`Its sync history and ${plural(s.itemCount, 'item')} are removed.${s.readers.length ? ` Passages leave ${s.readers.map((k) => k.name).join(', ')}.` : ''}`}
             isLoading={remove.isPending}
             onConfirm={async () => {
               try {
