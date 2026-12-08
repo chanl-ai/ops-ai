@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-08",
+  "title": "Workflow runs start as test runs",
+  "description": "The start dialog opens on Test run and says what a live run does. A cancelled run shows its waiting step as Withdrawn.",
+  "tag": "improved"
+}

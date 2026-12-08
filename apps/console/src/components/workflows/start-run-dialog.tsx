@@ -18,9 +18,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { BatchFilePicker, batchCheckHref, type PickedFile } from '@/components/workflows/start-from-file';
 import { useDefinition, useStartEngineRun, useStartWorkflow } from '@/hooks/engine-queries';
 import { fileWorkflowOptions, type OptionSource, startableWorkflowOptions } from '@/hooks/options-queries';
+import { defaultRunMode, LIVE_RUN_WARNING, type RunMode } from '@/lib/run-mode';
 import type { StartForm } from '@/lib/types/engine';
 
-export type RunMode = 'live' | 'test';
+export type { RunMode };
 
 /**
  * The frame both ways of starting a run share: the title and description, Cancel and Start run in the footer, and the
@@ -121,10 +122,10 @@ export function StartDefinitionRunDialog({
   fileSource?: OptionSource;
 }) {
   const canLive = liveVersion !== null && !paused;
-  const [mode, setMode] = React.useState<RunMode>(canLive ? 'live' : 'test');
+  const [mode, setMode] = React.useState<RunMode>(defaultRunMode());
   React.useEffect(() => {
-    if (open) setMode(canLive ? 'live' : 'test');
-  }, [open, canLive]);
+    if (open) setMode(defaultRunMode());
+  }, [open]);
   const [text, setText] = React.useState('{}');
   const [values, setValues] = React.useState<Record<string, unknown>>({});
   const [error, setError] = React.useState<string | undefined>();
@@ -206,7 +207,7 @@ export function StartDefinitionRunDialog({
           <span>
             <span className="font-medium">Live run</span>
             <span className="block text-xs text-muted-foreground">
-              {liveVersion === null ? 'No version is live yet; publish one through Reviews first.' : paused ? `Version ${liveVersion} is live but paused.` : `On version ${liveVersion}, the live version.`}
+              {liveVersion === null ? 'No version is live yet; publish one through Reviews first.' : paused ? `Version ${liveVersion} is live but paused.` : `On version ${liveVersion}, the live version. ${LIVE_RUN_WARNING}`}
             </span>
           </span>
         </Label>
