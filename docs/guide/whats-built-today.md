@@ -18,6 +18,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | A base's own written answer in the Test sheet and on the query route | Built for bases on the Balanced or Precise preset. When no model can write the answer, the passages come back with the reason |
 | Deleting one document from a knowledge source | Built. A builder or admin of the team can do it, and the document leaves search in every base the source feeds |
 | Skills: versioned instructions an agent loads when they match, published through review | Built |
+| Editing a skill's steps in a rich editor with a button bar, indented paths and pasted tables kept | Built ([Step-by-step skills](examples/step-by-step-skills.md)) |
 | Guardrails: blocked topics with a written scope, checked before and after each answer, failing closed | Partial: blocked topics; other kinds, such as required citations or an output shape, planned |
 | Personal data masked in what people see | Built: emails, national ID, card, phone and account numbers; names planned |
 | Agent memories, with a retention setting | Built |
@@ -28,6 +29,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Eval cases saved on an agent, run before it publishes | Built |
 | Stopping a reply while it runs | Built: SDKs and command line |
 | Retrying a failed chat reply from the step that failed | Built in the console. Model calls that already returned an answer are reused, and a change already sent to an app is not sent again. If the agent read the same thing from an app twice within five minutes, the model call after that read is made again. No command line retry, and the SDKs reach it only through the raw route. A reply that followed an approval or a budget answer is asked again from the start instead |
+| Caller limits on an agent: the models, temperature range and budget a caller may use | Built: Settings tab of the agent ([Agents](agents.md#caller-limits)) |
 | An agent as a workflow step, and a published workflow as an agent's tool | Built: a write the step needs approved waits in Human Tasks and runs once when approved |
 | Starting a published agent from code, waiting for it, streaming it or running it in the background | Built: REST API, Python and the command line; TypeScript planned. A background run is lost if the program that started it exits first |
 | Chat widgets on your other web pages ([Chat on your own pages](../console/embedding-the-chat.md)) | Partial: widgets are configured, published and keyed in the console, and the embed app is built; the installer does not run it yet |
@@ -74,7 +76,10 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Document types, versioned, with fields, checks and a score floor | Built |
 | Reading a document: layout, OCR for scans, fields with the place on the page each came from | Built |
 | A person checking a doubtful read beside the page, and corrections taught back as examples | Built |
-| Tables inside documents, splitting one file into several documents, accuracy per field | Planned |
+| Fields in groups and repeating lists (such as the lines of an invoice), checks on rows, balances and formats, and a rejecting check that fails a read | Built through the API and SDKs; the console has no screen for them yet ([Read documents into fields](reading-settings.md)) |
+| Fast and accurate reading tiers, a cost estimate per page, and the kept Markdown served with its tier | Built through the API and SDKs; the team's tier is set in Governance › Policies |
+| Correcting a cell and adding or removing a row of a read | Built through the API and SDKs |
+| Splitting one file into several documents, accuracy per field | Planned |
 
 ## Data gateway and tools
 
@@ -100,8 +105,10 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Versioned aliases over any OpenAI-compatible endpoint, with prices and clearance | Built |
 | Model keys per caller with budgets, tenant shares, rate limits, expiry and rotation | Built |
 | A metadata-only call log | Built |
+| Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of an `extra_body` that is not a JSON object | Built for OpenAI-compatible connections ([Models](models.md#retries)) |
 | A data sensitivity gate per alias | Partial: the gate is built; callers do not yet mark each call's level |
-| Anthropic's own API, failover between providers, a console page for aliases and keys | Planned |
+| A console page for connections and aliases | Built: Settings › Workspace › Models |
+| Anthropic's own API, failover between providers | Planned |
 
 ## Identity, governance and audit
 
