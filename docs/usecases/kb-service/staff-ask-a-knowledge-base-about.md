@@ -56,7 +56,7 @@ outcome on the deployed product.
 | 6 | Add a password-protected PDF | It fails and the reason says it is protected by a password |
 | 7 | Add a blank scan | It fails with a reason in plain words and no internal code |
 | 8 | Add a new version of the policy with 290 euros | Page 30's passages say 290, not 265, from version 2 |
-| 9 | As the chat user, search the base and read the policy's pieces | Both are refused. Known P3 inconsistency, not a leak: the pieces route answers 200 within the same team |
+| 9 | As the chat user, search the base and read the policy's pieces | Both are refused. Red until #480 merges: the pieces route answers 200 within the same team |
 | 11 | Make an agent with only this base, then open a chat on that agent with the other base added | Refused |
 
 ## Skipped and known
@@ -67,7 +67,7 @@ outcome on the deployed product.
 | 1 | Known red | Titles, item #434 |
 | 6, 7 | Known red | Plain unreadable-file reasons, items K18 to K20 |
 | 3 (meaning lane) | Pending | Waits on the scripted embeddings fix (#437) being deployed to staging; not re-run since |
-| 9 | Known P3 | Same-team inconsistency, not a leak |
+| 9 | Known red | The pieces route answers 200 to a chat user in the same team while search says 403; the base content access fix, #480, turns it green |
 
 ## Gaps
 
