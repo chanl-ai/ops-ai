@@ -1901,6 +1901,8 @@ class ModuleOperation(TypedDict, closed=True):
     id: str
     idempotent: bool
     input: list[SchemaField]
+    liveAnswer: NotRequired[Literal["none", "person", "reviewer"] | None]
+    liveApprovers: NotRequired[int | None]
     maskedOutput: list[str]
     method: NotRequired[Literal["GET", "POST", "PUT", "PATCH", "DELETE"] | None]
     name: str

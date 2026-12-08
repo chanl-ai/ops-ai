@@ -150,6 +150,9 @@ export interface ModuleOperation {
   answerSource?: string | null;
   answerRole?: string | null;
   waits?: boolean | null;
+  /** What calls run right now: equal to `answer` and `approvers` unless a looser change waits for Security, when calls keep the published answer. */
+  liveAnswer?: 'none' | 'person' | 'reviewer' | null;
+  liveApprovers?: number | null;
   /** A write's approval policy: how many distinct people of the run's team approve each call. */
   approvers: 1 | 2;
   /** Approving asks the approver to step up (implied by two approvers). */

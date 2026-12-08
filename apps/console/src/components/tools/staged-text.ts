@@ -47,9 +47,27 @@ export function looserSentence(c: OperationChange): string {
   }
 }
 
-/** What calls run for approvals: a staged return to one approver waits for Security, so calls still need two. */
-export function liveApprovers(op: Pick<ModuleOperation, 'approvers' | 'name'>, changes: OperationChange[] = []): number {
-  return changes.some((c) => c.operation === op.name && c.field === 'approvers' && c.staged === 1) ? 2 : op.approvers;
+type LiveFields = Pick<ModuleOperation, 'approvers' | 'answer' | 'waits' | 'liveAnswer' | 'liveApprovers'>;
+
+/** What calls run right now, from the service: while a looser change waits for Security, calls keep the published
+ * answer and approver count, so the row's own values describe the staged change, not the calls. */
+export function liveOf(op: LiveFields): { answer: ModuleOperation['answer']; waits: boolean; approvers: number } {
+  const approvers = op.liveApprovers ?? op.approvers;
+  if (op.liveAnswer === undefined || op.liveAnswer === op.answer) return { answer: op.answer, waits: !!op.waits, approvers };
+  return { answer: op.liveAnswer, waits: op.liveAnswer === 'person' || op.liveAnswer === 'reviewer', approvers };
+}
+
+/** What a save made the tool do at once, as the rest of a sentence ("asks a reviewer before it runs"), read from what
+ * calls run before and after it; null when calls run as before (a staged change, or nothing that asks more). */
+export function appliedNowSentence(before: LiveFields, after: LiveFields | undefined): string | null {
+  if (!after) return null;
+  const was = liveOf(before);
+  const now = liveOf(after);
+  if (now.approvers > was.approvers) return `asks ${now.approvers === 2 ? 'two people' : 'one person'} to approve every call`;
+  if (now.answer === was.answer && now.waits === was.waits) return null;
+  if (now.answer === 'person' && now.waits) return 'asks the person before it runs';
+  if (now.answer === 'reviewer' && now.waits) return 'asks a reviewer before it runs';
+  return null;
 }
 
 /** The staged setting the page marks, by the control it belongs to; keyed on the service's `field`, never on the detail text. */

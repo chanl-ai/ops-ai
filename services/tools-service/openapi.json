@@ -8532,6 +8532,33 @@
             "title": "Input",
             "type": "array"
           },
+          "liveAnswer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "person",
+                  "reviewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveanswer"
+          },
+          "liveApprovers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveapprovers"
+          },
           "maskedOutput": {
             "items": {
               "type": "string"

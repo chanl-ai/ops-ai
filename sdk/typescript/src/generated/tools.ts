@@ -4668,6 +4668,10 @@ export interface components {
             idempotent: boolean;
             /** Input */
             input: components["schemas"]["SchemaField"][];
+            /** Liveanswer */
+            liveAnswer?: ("none" | "person" | "reviewer") | null;
+            /** Liveapprovers */
+            liveApprovers?: number | null;
             /** Maskedoutput */
             maskedOutput: string[];
             /** Method */

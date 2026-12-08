@@ -27,7 +27,7 @@ import { HttpOperationBuilder } from './http-operation-builder';
 import { fieldDrafts, InputSchemaEditor, schemaOf, type FieldDraft } from './input-schema-editor';
 import { BINDING_LABEL } from './module-meta';
 import { SupervisionText } from './operations-table';
-import { liveApprovers, stagedFields, stagedValue } from './staged-text';
+import { liveOf, stagedFields, stagedValue } from './staged-text';
 
 const SOURCES = Object.keys(BINDING_LABEL) as BindingSource[];
 type Draft = { description: string; bound: boolean; binding: SubjectBinding; rate: string; amountMax: string; approvers: 1 | 2; stepUp: boolean; access: ToolAccess; input: FieldDraft[]; http: HttpOperationInput; transform: string; timeout: string };
@@ -47,13 +47,17 @@ export function unusedInputs(op: ModuleOperation, http: HttpOperationInput): str
   return op.input.map((f) => f.name).filter((n) => ![`{${n}}`, `{{${n}}}`, `{{ ${n} }}`].some((p) => text.includes(p)));
 }
 
-/** The service's answer for a write, in words: who is asked and which level said so. */
-const answerText = (o: ModuleOperation, approvers: number = o.approvers) =>
-  approvers === 2
+/** What calls of a write do right now, in words: who is asked and which level said so. */
+const answerText = (o: ModuleOperation) => {
+  const live = liveOf(o);
+  // While a looser answer waits for Security the published one decides, so the row's level is not named.
+  const from = live.answer === o.answer ? ` (from the ${o.answerSource === 'test-account' ? 'test account' : (o.answerSource ?? 'team')} setting)` : ' (until Security decides the staged change)';
+  return live.approvers === 2
     ? 'two different people approve every call'
-    : !o.answer
+    : !live.answer
     ? 'it follows the app’s setting'
-    : `${o.waits ? (o.answer === 'person' ? 'asks the person' : 'asks a reviewer') : 'runs without asking'} (from the ${o.answerSource === 'test-account' ? 'test account' : (o.answerSource ?? 'team')} setting)`;
+    : `${live.waits ? (live.answer === 'person' ? 'asks the person' : 'asks a reviewer') : 'runs without asking'}${from}`;
+};
 
 const draftOf = (o: ModuleOperation, appBase: string): Draft => ({
   description: o.description,
@@ -182,7 +186,7 @@ export function OperationSheet({
       tags={
         <span className="flex flex-wrap items-center gap-2">
           <AccessBadge access={op.access} />
-          <SupervisionText op={op} staged={staged} />
+          <SupervisionText op={op} />
           {headerStaged && <span className="text-xs text-warning-text">Staged for review: {headerStaged}</span>}
           {!op.enabled && <span className="text-xs text-muted-foreground">Hidden</span>}
         </span>
@@ -368,7 +372,7 @@ export function OperationSheet({
           </div>
           {write && (
             <div className="mt-3" data-testid="op-tool-answer">
-              <FormField id="op-tool-answer" label="When an agent calls this tool" action={marks.answer ? <Staged text={marks.answer} /> : undefined} hint={`${twoApprovers ? 'Two different people approve every call, as the operation’s approval policy requires. ' : ''}Your team’s answer for this tool alone. It wins over the app’s and the team’s, and a team admin changes it. A plugin’s tools are set here too. Right now: ${answerText(op, liveApprovers(op, staged))}.`}>
+              <FormField id="op-tool-answer" label="When an agent calls this tool" action={marks.answer ? <Staged text={marks.answer} /> : undefined} hint={`${twoApprovers ? 'Two different people approve every call, as the operation’s approval policy requires. ' : ''}Your team’s answer for this tool alone. It wins over the app’s and the team’s, and a team admin changes it. A plugin’s tools are set here too. Right now: ${answerText(op)}.`}>
                 <Select
                   value={mine.entry?.answer ?? (op.answerSource === 'tool' && op.answer ? op.answer : 'app')}
                   disabled={!mayAnswer || mine.pending || twoApprovers}

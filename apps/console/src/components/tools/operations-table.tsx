@@ -12,22 +12,24 @@ import type { ModuleOperation, OperationChange } from '@/lib/types/tool-modules'
 import { cn } from '@/lib/utils';
 
 import { BindingText, errorTone, pctText } from './module-meta';
-import { liveApprovers } from './staged-text';
+import { liveOf } from './staged-text';
 
 /** How a call to this operation is supervised, in one line: the service's answer for the team in view. */
-export function SupervisionText({ op, staged }: { op: Pick<ModuleOperation, 'name' | 'access' | 'approvers' | 'answer' | 'answerSource' | 'waits'>; staged?: OperationChange[] }) {
-  if (op.access === 'write' && liveApprovers(op, staged) === 2)
+export function SupervisionText({ op }: { op: Pick<ModuleOperation, 'access' | 'approvers' | 'answer' | 'waits' | 'liveAnswer' | 'liveApprovers'> }) {
+  // What calls run right now: a looser change waiting for Security does not show here until it is decided.
+  const live = liveOf(op);
+  if (op.access === 'write' && live.approvers === 2)
     return (
       <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap text-warning-text">
         <Users className="size-3.5" /> Two approvals
       </span>
     );
   if (op.access === 'read') return <span className="text-xs text-muted-foreground">None</span>;
-  if (!op.answer) return <span className="text-xs whitespace-nowrap text-muted-foreground">Follows the app</span>;
-  if (!op.waits) return <span className="text-xs whitespace-nowrap text-muted-foreground">Runs without asking</span>;
+  if (!live.answer) return <span className="text-xs whitespace-nowrap text-muted-foreground">Follows the app</span>;
+  if (!live.waits) return <span className="text-xs whitespace-nowrap text-muted-foreground">Runs without asking</span>;
   return (
     <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap text-warning-text">
-      <UserCheck className="size-3.5" /> {op.answer === 'person' ? 'Asks the person' : 'Asks a reviewer'}
+      <UserCheck className="size-3.5" /> {live.answer === 'person' ? 'Asks the person' : 'Asks a reviewer'}
     </span>
   );
 }
@@ -86,7 +88,7 @@ export function OperationsTable({ operations, onOpen, hrefOf, onToggle, toggling
                 )}
               </TableCell>
               <TableCell>
-                <SupervisionText op={o} staged={staged} />
+                <SupervisionText op={o} />
                 <div className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                   {o.rateLimitPerMin} a minute{o.amountMax ? ` · up to $${count(o.amountMax)}` : ''}
                 </div>
