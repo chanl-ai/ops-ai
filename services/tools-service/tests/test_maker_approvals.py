@@ -4,7 +4,7 @@ them; and a team added later in that workspace not getting the workspace's value
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
@@ -14,15 +14,15 @@ from .service_clients import fake_service
 
 PLUGIN = {"id": "mod_sf", "template_id": "plugin:salesforce", "operations": [
     {"name": "salesforce_update", "access": "write", "approval_mode": "reviewer"}]}  # fmt: skip
-SEEDED = {"id": "mod_bank", "operations": [
-    {"name": "hold_account", "access": "write", "approval_mode": "reviewer", "requires_approval": True}]}  # fmt: skip
+SEEDED = {"id": "mod_mail", "operations": [
+    {"name": "send_reply", "access": "write", "approval_mode": "reviewer", "requires_approval": True}]}  # fmt: skip
 ADMINS = {"id": "mod_own", "operations": [{"name": "own_write", "access": "write", "approval_mode": "reviewer"}]}
 
 
 async def waits(levels: tuple[Any, dict[str, Any]], module: dict[str, Any]) -> bool:
     op = module["operations"][0]
     ans = await WriteApprovals(None).answer(
-        "t", "team_ops", module, access="write", setting="reviewer", levels=levels, tool=str(op["name"])
+        "t", "team_ops", cast(Any, module), access="write", setting="reviewer", levels=levels, tool=str(op["name"])
     )
     return bool(ans["waits"])
 
