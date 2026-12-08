@@ -19,7 +19,7 @@ A builder fixes the cause of a failure and then sends the run on from where it s
 
 Without the console, send `POST /v1/runs/{id}/redrive` with `{"version": "pinned"}` or `{"version": "live"}`. A call with no body stays on the version the run started on. From TypeScript, `ops.runs.redrive(runId)` does the same on the version the run started on. From Python, `ops.runs.redrive(run_id)` and `opsai runs redrive` fail today, and [What you cannot do yet](#what-you-cannot-do-yet) has the workaround. For bulk work, run `opsai runs bulk redrive` with a filter.
 
-## What a retry looks like
+## What a redrive looks like
 
 The run ends as Succeeded. The steps that had already finished show one attempt each, the failed step shows its earlier attempt marked as redriven, and nothing was sent to your systems twice. A run that cannot continue on its own ends as Failed with one error record that names the step, the attempt, the kind of error and whether a retry can help.
 
@@ -53,7 +53,7 @@ Without saved steps, the usual answer to a crash is to start the whole run again
 
 Ops AI tries reads and writes up to three times, model calls up to twice, and a step that waits for a person once. A step stops retrying after 15 minutes. Ops AI only tries again when the error is one that a second attempt could get past.
 
-A model call is also sent again by the AI gateway when the provider is busy, up to two times inside each attempt, and only when the provider reports that it did not process the call. With the default settings one step can therefore send a model call at most six times, and never repeats a call the provider may already have worked on ([Model calls](model-calls.md#a-busy-provider)).
+A model call is also sent again by the AI gateway when the provider is busy, up to two times inside each attempt, and only when the provider reports that it did not process the call. With the default settings one step can therefore send a model call up to six times. The gateway's own resends skip any call the provider may already have worked on, and a step's retry is a new attempt of that step ([Model calls](model-calls.md#a-busy-provider)).
 
 ## Retry and redrive
 

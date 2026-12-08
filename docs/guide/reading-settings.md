@@ -150,8 +150,8 @@ The first row that names a tier decides.
 | 1 | The call: `readingTier` set to `fast` or `accurate`. The older `pageImages: true` means accurate | The person or program making the read |
 | 2 | The document type version's `readingTier` | A builder, on the type |
 | 3 | The team's **Reading tier** policy | A person who manages documents in the team |
-| 4 | Accurate, where the team's page images policy allows it | The Security team, with the page images policy |
-| 5 | Fast | |
+| 4 | Accurate, where the team's page images policy allows it | A Security admin, in **Governance › Policies**, with the page images policy |
+| 5 | Fast | Nobody: it is the default |
 
 A read with fields of its own and no document type follows the same order. In a team where page images are on, it
 reads Accurate unless the call names `"readingTier": "fast"`.
