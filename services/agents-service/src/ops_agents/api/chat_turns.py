@@ -47,23 +47,32 @@ async def refuse_at_capacity(rt: Runtime, team_id: str) -> None:
         raise TooManyRequests(AT_CAPACITY, code="team_at_capacity")
 
 
-async def enqueue(rt: Runtime, thread_id: str, team_id: str, turn_id: str) -> Work:
-    """Queues the reply `turn_id` and claims it for this process, which runs it."""
+async def enqueue(rt: Runtime, thread_id: str, team_id: str, run_id: str, turn_id: str | None = None) -> Work:
+    """Queues the reply run `run_id` and claims it for this process, which runs it. Its model calls and writes key on
+    `turn_id`: the run's own id, or for a retry the failed reply's turn, so a worker that takes it over pays nothing
+    the first attempt paid."""
+    turn_id = turn_id or run_id
     queue = turn_queue(rt)
     # Written claimed: a worker polling between a queued insert and a separate claim took the row, and the reply
     # failed with nothing to stream.
     row, created = await queue.enqueue(
         thread_id,
         TURN,
-        f"turn:{turn_id}",
+        f"turn:{run_id}",
         {"threadId": thread_id, "turnId": turn_id, "teamId": team_id},
         team_id=team_id,
         claimed=True,
     )
-    assert created and row["claimed_by"] == queue.owner, "a new turn id is queued once, by the process that runs it"
+    assert created and row["claimed_by"] == queue.owner, "a new run id is queued once, by the process that runs it"
     return Work(
         int(row["id"]), str(row["tenant_id"]), thread_id, TURN, row["payload"], 1, queue.owner, str(row["created_at"])
     )
+
+
+async def unfinished(rt: Runtime, run_id: str) -> bool:
+    """Whether the reply run `run_id`'s row is still queued or claimed: its process is still closing, or a worker has
+    yet to take it over under a live lease, so a write of it may be in flight."""
+    return await turn_queue(rt).open_key(f"turn:{run_id}")
 
 
 def take_over(rt: Runtime) -> Callable[[Work], Awaitable[float | None]]:

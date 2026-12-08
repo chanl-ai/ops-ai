@@ -168,6 +168,35 @@ A kind's own fields go in as keywords. A save applies at once to the live versio
 field) for a rule under the install's shortest interval or a trigger whose input schema needs more than `dueAt`.
 `ops.workflows.schedule(id, due_at=...)` is separate: it starts one live run at one time, and a repeated `key` is one run.
 
+## Correct a document read
+
+A read of a document type with groups and lists is corrected one leaf, cell or row at a time. Each call names the
+`revision` it was made against and answers the extraction with a new one; a stale revision raises `Conflict` (409) and
+writes nothing, so a repeated add adds one row. After each call the type's checks and the verdict are worked out again,
+with no model call, and the original stays in `corrections`.
+
+```python
+from ops_ai import Conflict
+
+docs = ops.raw.documents
+read = docs.documents_get_extraction(extraction_id)
+rev = read["revision"]
+# A cell: the path goes in the body, the field it is under in the address.
+read = docs.documents_correct_field(extraction_id, "line_items", {"path": "line_items[0].amount", "value": "5.50", "revision": rev})
+# A row the reader missed, at index 4 (the list's length adds it last).
+read = docs.documents_add_row(extraction_id, {"list": "line_items", "index": 4, "cells": {"description": "Fee", "amount": "-1.00"}, "revision": read["revision"]})
+# Leaves checked and found right; a group's or list's path confirms everything under it.
+read = docs.documents_confirm_fields(extraction_id, {"paths": ["invoice"], "revision": read["revision"]})
+try:
+    docs.documents_remove_row(extraction_id, {"list": "line_items", "index": 1, "revision": rev})
+except Conflict:
+    read = docs.documents_get_extraction(extraction_id)  # someone changed it: read it again before removing
+print(read["summary"]["checksFailed"], [(c["field"], c["action"]) for c in read["corrections"]])
+```
+
+A path that names nothing, a column the list does not have, or a row index past the end raises `BadRequest`; another
+team's extraction raises `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
+
 ## The command line
 
 `opsai` ships with this package and uses the same saved sign-in as `OpsAI(profile=...)`. Every area and verb is on

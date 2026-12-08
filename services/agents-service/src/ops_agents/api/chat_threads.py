@@ -68,6 +68,7 @@ from ops_contracts.chat import (
     WidgetEvent,
     WidgetPart,
 )
+from ops_contracts.errors import run_error
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillRunState, hands_to_agent
 from ops_metering import Totals
 from ops_service_kit.errors import Forbidden
@@ -93,6 +94,28 @@ from .runs import graph_store
 
 CHAT_GRAPH = "agent_wrapper"
 NEW_TITLE = "New chat"
+
+
+# The runs that draw a reply in a conversation. A retry runs a failed reply's stored question again, so it draws a reply
+# with its settings and no second question.
+REPLY_KINDS = ("input", "retry", "resume", "recovery")
+ASKED_KINDS = ("input", "retry")
+
+
+def retry_refusal(message: ChatMessage, *, latest: bool, kind: str | None) -> tuple[str, str] | None:
+    """Why Retry may not run `message` again, as (code, sentence), or None when it may: the rules that read the reply
+    alone. The retry route refuses with them and the thread read's `canRetry` is their None, so the two agree; a run
+    still writing, an open queue row and a wait are the route's own refusals."""
+    if not latest:
+        return "not_latest_reply", "A later reply has gone on from this one; send the message again."
+    if not message.error and not message.error_code:
+        return "not_failed", "This reply did not fail."
+    if not run_error(message.error_code or "internal_error", message.error or "").retryable:
+        return "not_retryable", "Trying this reply again would fail the same way; send the message again."
+    # A reply of a resume or a recovery has no stored question to run again under its own turn.
+    if kind not in ASKED_KINDS:
+        return "not_retryable", "This reply cannot be retried; send the message again."
+    return None
 
 
 def assistant_id(run_id: str) -> str:
@@ -565,7 +588,7 @@ async def messages_of(
 async def _thread_messages(
     rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False, me: Principal | None = None
 ) -> list[MessageDraft]:
-    runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in ("input", "resume", "recovery")]
+    runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in REPLY_KINDS]
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
     titles = await tool_titles(rt) if runs else {}
@@ -602,7 +625,7 @@ async def _thread_messages(
                 )
             )
         reply = MessageDraft(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
-        if run.kind == "input" and given.get("settings"):
+        if run.kind in ASKED_KINDS and given.get("settings"):
             reply.settings = EffectiveSettings.model_validate(given["settings"])
         if given.get("agent_id"):
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
@@ -651,7 +674,12 @@ async def _thread_messages(
                 for w in m.widgets
             ]
     await _with_usage(rt, thread_id, runs, messages)
-    return [m for m in messages if m.id not in superseded]
+    shown = [m for m in messages if m.id not in superseded]
+    last = shown[-1] if shown else None
+    if last is not None and last.role == "assistant" and last.run_id is not None:
+        kinds = {r.id: r.kind for r in runs}
+        last.can_retry = retry_refusal(last, latest=True, kind=kinds.get(last.run_id)) is None
+    return shown
 
 
 async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages: list[MessageDraft]) -> None:

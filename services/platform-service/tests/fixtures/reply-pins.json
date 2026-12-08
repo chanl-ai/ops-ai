@@ -5775,6 +5775,7 @@
       "memoryRetentionDays": null,
       "pageImages": {},
       "publishReview": {},
+      "readingTier": {},
       "requesterMayDecide": true,
       "reviewSlaHours": 8,
       "securityTeamAddsSecrets": false,

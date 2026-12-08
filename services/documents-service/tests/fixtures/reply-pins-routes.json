@@ -61,7 +61,9 @@
         },
         "confidence": 0.9,
         "extractedValue": "1,250.00 CAD",
+        "located": "page",
         "needsReview": false,
+        "status": "found",
         "value": 1250.0
       },
       "invoice": {
@@ -72,7 +74,9 @@
         },
         "confidence": 1.0,
         "extractedValue": "INV-2207",
+        "located": "page",
         "needsReview": false,
+        "status": "found",
         "value": "INV-2207"
       }
     },
@@ -82,6 +86,17 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "readingTier": {
+      "asked": null,
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
+      "used": "fast"
+    },
+    "revision": 1,
     "schema": [
       {
         "key": "invoice",
@@ -96,7 +111,14 @@
         "type": "money"
       }
     ],
-    "status": "done"
+    "status": "done",
+    "summary": {
+      "checksFailed": [],
+      "counts": {
+        "found": 2
+      },
+      "rows": {}
+    }
   },
   "layout": {
     "blocks": [
@@ -167,7 +189,7 @@
   "offers": [],
   "purge": {
     "extractions": 1,
-    "readings": 1,
+    "readings": 3,
     "samples": 0
   },
   "review": {

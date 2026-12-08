@@ -12,9 +12,9 @@ import base64
 import json
 import math
 import re
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Coroutine, Sequence
 from contextlib import aclosing
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, TypeAlias, cast
 
 from fastapi import APIRouter, Body, Depends, Query, Request
@@ -44,6 +44,7 @@ from ops_contracts.chat import (
     ChatThreadInput,
     ChatThreadPatch,
     DoneEvent,
+    EffectiveSettings,
     ErrorEvent,
     FeedbackInput,
     FormWidget,
@@ -103,6 +104,7 @@ from ..chat_threads import (
     may_open_helper,
     may_read,
     messages_of,
+    retry_refusal,
     store_summary,
     thread_row_view,
     thread_view,
@@ -679,10 +681,18 @@ START_FAILED = "The reply could not start. Send the message again."
 
 
 async def _start_run(
-    rt: Runtime, thread_id: str, graph_input: Json, run_id: str | None = None
+    rt: Runtime,
+    thread_id: str,
+    graph_input: Json,
+    run_id: str | None = None,
+    *,
+    kind: str = "input",
+    journal: Json | None = None,
+    turn_id: str | None = None,
 ) -> tuple[str, Json, Any, Work]:
     """Takes the thread's lease, records the run, as POST /v1/threads/{id}/runs/stream does, and queues the reply as
-    a turn this process claims (chat_turns.py): a worker continues it if this process dies."""
+    a turn this process claims (chat_turns.py): a worker continues it if this process dies. A retry records its
+    `journal` beside the input and queues under its own run id with the failed reply's `turn_id`."""
     store = graph_store(rt)
     row, graph = await resolve(rt, thread_id)
     if waiting := pending(await graph.aget_state(config(thread_id))):
@@ -700,12 +710,13 @@ async def _start_run(
         generation = await rt.leases.acquire(thread_id, run_id)
     except LeaseHeldError as e:
         raise Conflict("A reply is already being written in this conversation.", code="run_active") from e
-    if not await store.start_run(run_id, thread_id, "input", now_iso(), {"input": graph_input}, generation=generation):
+    recorded: Json = {"input": graph_input, **(journal or {})}
+    if not await store.start_run(run_id, thread_id, kind, now_iso(), recorded, generation=generation):
         await rt.leases.release(thread_id, run_id)
         raise Conflict("That run id is already in use.", code="run_active")
     try:
         await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
-        work = await chat_turns.enqueue(rt, thread_id, str(row["team_id"]), run_id)
+        work = await chat_turns.enqueue(rt, thread_id, str(row["team_id"]), run_id, turn_id)
     except BaseException:
         # The run is recorded but nothing will run it: end it and let the thread go, or every message after this one
         # is refused as `run_active` until the lease lapses.
@@ -750,9 +761,17 @@ async def chat_turn(
     """One turn of a conversation, checked and started before the first frame: its frames bare (the private route
     and the widget) or, `logged`, as thread-stream envelopes whose every frame is a log row first (chat_frames)."""
     row = await _thread_row(rt, me, thread_id)
-    meta = _meta(row)
     if not body.content.strip() and not body.regenerate:
         raise ValidationFailed("Type a message first.")
+    agent = await _turn_agent(rt, me, row)
+    prepared = await _prepare_message(rt, me, row, agent, body)
+    return await _reply(rt, me, row, agent, prepared, run_id=run_id, logged=logged)
+
+
+async def _turn_agent(rt: Runtime, me: Principal, row: StoredThread) -> AgentDefinition:
+    """The agent a new reply in the conversation runs on, refused when no model is configured or the agent is no
+    longer live."""
+    meta = _meta(row)
     if rt.ports is None:
         raise ServiceUnavailable(rt.model_error or "No model is configured.")
     # A widget conversation serves the version its deployment pins; every other one the live version.
@@ -776,7 +795,39 @@ async def chat_turn(
         await refuse_new_turns(rt, str(meta.get("agentId")))
         raise Unprocessable("This conversation's agent is no longer live.")
     # A conversation from before per-conversation caps takes them now.
-    await ensure_budget(rt, thread_id, agent)
+    await ensure_budget(rt, row.id, agent)
+    return agent
+
+
+@dataclass
+class _Prepared:
+    """What one reply runs on, as a message or a retry prepares it."""
+
+    graph_input: Json
+    question: str
+    effective: EffectiveSettings
+    # The messages before the question, which memory extraction reads.
+    transcript: Sequence[ChatMessage]
+    learns: bool
+    user_message: ChatMessage | None = None
+    # The messages the reply takes the place of, recorded as superseded once its run has started.
+    replaced: list[str] = field(default_factory=list[str])
+    # What could not be read of the attached files, told at the reply's end.
+    notes: list[str] = field(default_factory=list[str])
+    kind: str = "input"
+    # A retry's `retries` and `turn`, recorded on its run beside the input.
+    journal: Json | None = None
+    # The id the reply's model calls and writes key on: the run's own unless it retries a failed reply.
+    turn_id: str | None = None
+
+
+async def _prepare_message(
+    rt: Runtime, me: Principal, row: StoredThread, agent: AgentDefinition, body: SendInput
+) -> _Prepared:
+    """A message's reply: the graph input built from the conversation so far, the message and its settings."""
+    thread_id, meta = row.id, _meta(row)
+    pinned = meta.get("agentVersion") if meta.get("deploymentId") else None
+    test = bool(meta.get("test"))
     current = (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
 
     question = body.content.strip()
@@ -892,7 +943,94 @@ async def chat_turn(
         ]
         if read.passages:
             graph_input["attached_passages"] = [*read.passages]
-    run_id, thread_row, graph, turn = await _start_run(rt, thread_id, graph_input, run_id)
+    return _Prepared(
+        graph_input=graph_input,
+        question=question,
+        effective=effective,
+        transcript=transcript,
+        # A test remembers nothing about the builder.
+        learns=not body.regenerate and agent.memory_enabled and not test,
+        user_message=user_message,
+        replaced=replaced,
+        notes=notes,
+    )
+
+
+async def _prepare_retry(rt: Runtime, me: Principal, row: StoredThread, message_id: str) -> _Prepared:
+    """A failed reply run again from its run's stored input as it was, under the turn id of its first attempt: a
+    model call answered before the failure hashes and keys the same, so models-service answers it from its record,
+    and a write sent before it keeps its key (docs/design/agents-v2/chat-retry.md)."""
+    thread_id = row.id
+    current = (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
+    i = next((n for n, m in enumerate(current) if m.id == message_id), None)
+    if i is None or current[i].role != "assistant" or current[i].run_id is None:
+        raise NotFound("Message")
+    failed = current[i]
+    failed_run = cast(str, failed.run_id)
+    run = await graph_store(rt).run(failed_run)
+    if refused := retry_refusal(failed, latest=i == len(current) - 1, kind=run.kind if run is not None else None):
+        code, sentence = refused
+        raise Conflict(sentence, code=code)
+    assert run is not None
+    # A reply still being written is refused as run_active where the run starts (_start_run), as for any send.
+    if await chat_turns.unfinished(rt, failed_run):
+        raise Conflict("The failed reply is still closing; try again in a moment.", code="turn_unfinished")
+    journal = json_object(run.input)
+    given = json_object(journal.get("input"))
+    asked = next((n for n in range(i - 1, -1, -1) if current[n].role == "user"), 0)
+    return _Prepared(
+        graph_input=given,
+        question=str(given.get("message") or ""),
+        effective=EffectiveSettings.model_validate(given.get("settings") or {}),
+        transcript=current[:asked],
+        # A test remembers nothing about the builder.
+        learns=not _meta(row).get("test"),
+        replaced=[failed.id],
+        kind="retry",
+        journal={"retries": run.id, "turn": str(journal.get("turn") or run.id)},
+        turn_id=str(journal.get("turn") or run.id),
+    )
+
+
+async def chat_retry(
+    rt: Runtime, me: Principal, thread_id: str, message_id: str, *, run_id: str | None = None
+) -> AsyncIterator[dict[str, str]]:
+    """A failed reply run again from the call that failed, checked and started before the first frame, its frames
+    as thread-stream envelopes. A run id used before replays that run's frames, as a message's does."""
+    row = await _thread_row(rt, me, thread_id)
+    # A retry runs the reply again, so it takes chat.run in the agent's team, as sending does; chat.view alone reads.
+    agent_id = str(_meta(row).get("agentId") or "")
+    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or row.team_id or None)
+    store = graph_store(rt)
+    if run_id is not None and (existing := await store.run(run_id)) is not None:
+        if existing.thread_id != row.id or existing.status == "running":
+            raise Conflict("That run id is already in use.", code="run_active")
+        return chat_frames.follow(rt, me, row, run_id, 0, live=False)
+    agent = await _turn_agent(rt, me, row)
+    prepared = await _prepare_retry(rt, me, row, message_id)
+    return await _reply(rt, me, row, agent, prepared, run_id=run_id, logged=True)
+
+
+async def _reply(
+    rt: Runtime,
+    me: Principal,
+    row: StoredThread,
+    agent: AgentDefinition,
+    prepared: _Prepared,
+    *,
+    run_id: str | None,
+    logged: bool,
+) -> AsyncIterator[dict[str, str]]:
+    """Starts the prepared reply's run and answers its frames: bare (the private route and the widget) or, `logged`,
+    as thread-stream envelopes whose every frame is a log row first (chat_frames)."""
+    thread_id, meta = row.id, _meta(row)
+    graph_input, question, effective = prepared.graph_input, prepared.question, prepared.effective
+    transcript, user_message, notes = prepared.transcript, prepared.user_message, prepared.notes
+    run_id, thread_row, graph, turn = await _start_run(
+        rt, thread_id, graph_input, run_id, kind=prepared.kind, journal=prepared.journal, turn_id=prepared.turn_id
+    )
+    turn_id = prepared.turn_id or run_id
+    replaced = prepared.replaced
     if replaced:
         # The supersede rule: the replaced turns stay in the log and drop out of the conversation.
         await EventLog(graph_store(rt).engine).append(
@@ -929,8 +1067,7 @@ async def chat_turn(
         opens=lambda team: may_open_helper(me, team),
     )
 
-    # A test remembers nothing about the builder.
-    learns = not body.regenerate and agent.memory_enabled and not test
+    learns = prepared.learns and agent.memory_enabled
 
     async def learn(into: asyncio.Future[Extraction]) -> None:
         """What the person said about themselves, read while the reply is written: the extraction needs only the
@@ -1003,9 +1140,9 @@ async def chat_turn(
         # The turn runs for this person: a workflow tool is offered and started only if they may start it.
         # The turn's id keys its model calls and writes, so a worker that continues it pays and sends nothing twice.
         cards: list[ChatStreamEvent] = []
-        with acting_for(me), step_calls(run_id):
+        with acting_for(me), step_calls(turn_id):
             async with aclosing(
-                execute(rt, thread_row, graph, graph_input=graph_input, run_id=run_id, kind="input")
+                execute(rt, thread_row, graph, graph_input=graph_input, run_id=run_id, kind=prepared.kind)
             ) as run:
                 async for e in run:
                     for out in builder.apply_run_event(e):
@@ -1043,6 +1180,8 @@ async def chat_turn(
             # offered; the streamed partial carries the sentence too (a reload reads the stored text).
             err = run_error(assistant.error_code or "internal_error", assistant.error)
             said = assistant.error if assistant.error_code else err.user_message
+            # The live reply is the latest: Retry is offered on it by the rule the thread read applies on a reload.
+            assistant.can_retry = retry_refusal(assistant, latest=True, kind=prepared.kind) is None
             partial = assistant if assistant.error_code else assistant.model_copy(update={"error": said})
             yield ErrorEvent(message=said, partial=partial, code=err.code, kind=err.kind, retryable=err.retryable)
         else:
