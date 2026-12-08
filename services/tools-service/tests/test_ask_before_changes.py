@@ -25,7 +25,7 @@ from ops_tools.modules.policy import WriteApprovals
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
 
-from .conftest import build_app, opa_client, service_headers
+from .conftest import build_app, opa_client, service_headers, team_of
 
 
 class Quiet(WriteApprovals):
@@ -51,16 +51,21 @@ Rows = Callable[[Quiet], Any]
 def grantable(engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]]) -> Rows:
     async def rows(approvals: Quiet) -> dict[str, dict[str, Any]]:
         await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
-        approvals.modules = await ModuleStore(engine).all_teams(tenant)
+        approvals.modules = [dict(m) for m in await ModuleStore(engine).all_teams(tenant)]
         async with opa_client() as opa:
             app = build_app(engine, seed, tenant, opa=opa, write_approvals=approvals)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as c,
             ):
-                r = await c.get("/v1/grantable-operations", headers=service_headers(tenant))
-                assert r.status_code == 200, r.text
-                return {str(o["name"]): o for o in r.json()["data"]}
+                found: dict[str, dict[str, Any]] = {}
+                # Each team is offered its own and workspace-level tools; these tests read tools of two teams.
+                for module in ("mod_core_banking", "mod_payments_hub"):
+                    team = await team_of(engine, tenant, module)
+                    r = await c.get("/v1/grantable-operations", headers=service_headers(tenant, team=team))
+                    assert r.status_code == 200, r.text
+                    found |= {str(o["name"]): o for o in r.json()["data"]}
+                return found
 
     return rows
 

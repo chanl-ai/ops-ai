@@ -451,3 +451,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | passing |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
 | uc-994 | kb-service | A document says what it is and what it claims | api | draft |
+| uc-995 | tools-service | A team is never offered another team's tool | api | draft |

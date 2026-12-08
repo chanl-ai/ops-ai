@@ -248,6 +248,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/developer-surface-coverage.md` | Generated: API, Python, TypeScript, CLI and UI proof per lifecycle operation |
 | `guide/data-and-database.md` | The entities, each service's tables, tenant and team isolation, files and knowledge, retention and the audit trail |
 | `guide/security-and-governance.md` | Sign-in and SSO, roles, approvals, the tool gateway and allow-list, secrets, masking, hardening |
+| `guide/tool-security-and-review.md` | Which tool changes go to Security review, when a call asks first, who decides, and every setting that changes it |
 | `guide/models.md` | The AI gateway: aliases, keys, budgets, data sensitivity and the test model |
 | `guide/reading-settings.md` | Reading settings for documents: the fast and accurate tiers, page images, OCR, page limits, cost per page and the fallback reasons |
 | `guide/deployment-options.md` | Compose, Kubernetes, single- and multi-tenant, the network and sizing |
@@ -749,3 +750,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |
 | `usecases/kb-service/open-one-document-in-the-sheet.md` | uc-993: Open one document in the sheet and on its page and read it the same |
 | `usecases/kb-service/a-document-says-what-it-is.md` | uc-994: A document says what it is and what it claims |
+| `usecases/tools-service/a-team-is-never-offered-another.md` | uc-995: A team is never offered another team's tool |

@@ -244,7 +244,8 @@ class ToolRegistry:
         if self.plugins is not None:
             await self.plugins.ensure(tenant_id, datetime.now(UTC))
         rows: list[GrantableTool] = []
-        # A person's grant list reads their team's modules; another service's, every team's (`all_teams`).
+        # A list a caller receives always carries `sees`. Only a read with no caller to answer to (`sees` None: the
+        # registry's own tests) reads every team's modules (`all_teams`).
         modules = await (self.modules.all(tenant_id) if sees is not None else self.modules.all_teams(tenant_id))
         # A tool the acting team holds in a module of its own (its built-in copy) is the one a call resolves to,
         # so the workspace-level module's operation of that name is not offered beside it.
@@ -301,11 +302,11 @@ class ToolRegistry:
         return self._access(tool, await self.resolve(tool, tenant_id=tenant_id, team_id=team_id))
 
     async def described(
-        self, tool: str, tenant_id: str, team_id: str | None = None
+        self, tool: str, tenant_id: str, team_id: str | None = None, sees: Sees | None = None
     ) -> tuple[str, ApprovalPolicy | None, Json | None, float | None]:
         """access_for, policy_for, output_schema_for and the deadline of `tool`, from one resolve: a review list asks
         this once per tool, and resolving three times read the tool's module three times."""
-        resolved = await self.resolve(tool, tenant_id=tenant_id, team_id=team_id)
+        resolved = await self.resolve(tool, tenant_id=tenant_id, team_id=team_id, sees=sees)
         return (
             self._access(tool, resolved),
             self._policy(tool, resolved),
@@ -397,6 +398,7 @@ class ToolRegistry:
         account: str | None = None,
         accounts: Mapping[str, str] | None = None,
         person: str | None = None,
+        sees: Sees | None = None,
     ) -> Resolved | None:
         """`run` is the kind of run the call is made in (test or live). The module comes back with the account
         its call signs in with (`connection_id`, from connections.records.account_for, and whether it is a `sandbox`),
@@ -414,6 +416,9 @@ class ToolRegistry:
         if found is None and tool in PLATFORM_MODULE_TOOLS:
             await self._platform_tools(tenant_id, team_id)
             found = await self.modules.operation_named(tenant_id, tool, team_id)
+        if found is not None and sees is not None and not sees(found[0], tool):
+            # A name lookup with no team finds any team's module; the caller's view hides what it may not reach.
+            found = None
         if found is None:
             # A system tool is no module's operation, so no agent can be granted it; it resolves as the
             # platform's own, and the gateway runs it only for its system workflow.
