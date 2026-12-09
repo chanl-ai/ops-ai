@@ -292,9 +292,7 @@ def test_the_hook_gates_a_hotfix_branch_that_carries_code(tmp_path: Path) -> Non
     repo, base = make_repo(tmp_path)
     head = commit(repo, "app.txt", "2\n")
     done = push(repo, base, head, ref="refs/heads/hotfix/1.2.4")
-    if done.returncode == 0:
-        pytest.skip("the owner-applied pre-push patch is not in this hook yet")
-    assert head[:9] in done.stdout, done.stdout
+    assert done.returncode != 0 and head[:9] in done.stdout, done.stdout
 
 
 def test_the_self_test_passes() -> None:
@@ -323,10 +321,11 @@ def test_a_develop_only_merge_passes_but_a_merge_that_adds_its_own_change_is_ref
     git(repo, "update-ref", "refs/remotes/origin/develop", develop)
     git(repo, "checkout", "-q", "-b", "feat/walk-demo", feature)
 
-    # A merge that only brings in develop's files adds nothing of its own, so it needs no walk.
+    # A merge that only brings in develop's files adds nothing of its own, so it needs no walk. Lint still runs on
+    # develop's .py file, so the workspace's ruff is replaced by one that passes.
     git(repo, "merge", "-q", "--no-ff", "-m", "merge develop", develop)
     clean = git(repo, "rev-parse", "HEAD")
-    done = push(repo, feature, clean)
+    done = push(repo, feature, clean, OPS_RUFF="true")
     assert done.returncode == 0, done.stdout + done.stderr
 
     # A merge whose result differs from both parents in a console file carries a change nobody walked.
@@ -338,6 +337,67 @@ def test_a_develop_only_merge_passes_but_a_merge_that_adds_its_own_change_is_ref
     evil = git(repo, "rev-parse", "HEAD")
     done = push(repo, feature, evil)
     assert done.returncode != 0 and evil[:9] in done.stdout, done.stdout + done.stderr
+
+
+def merge_develop(repo: Path, base: str, tip: str, path: str = "svc/api.txt") -> str:
+    """Move origin/develop one commit past base, then merge it into the lane branch at tip; returns the merge."""
+    git(repo, "checkout", "-q", "-b", "dev-side", base)
+    develop = commit(repo, path, "develop's own change\n")
+    git(repo, "update-ref", "refs/remotes/origin/develop", develop)
+    git(repo, "checkout", "-q", "-b", "feat/walk-demo", tip)
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge develop", develop)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def test_unwalked_unpushed_commits_under_a_develop_merge_are_refused(tmp_path: Path) -> None:
+    # The merge adds nothing of its own, but its branch parent is code that nobody walked and no remote holds.
+    repo, base = make_repo(tmp_path)
+    unwalked = commit(repo, "app.txt", "2\n")
+    merge = merge_develop(repo, base, unwalked)
+    done = push(repo, base, merge)
+    assert done.returncode != 0 and merge[:9] in done.stdout, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("how", ["walked", "pushed"])
+def test_a_develop_merge_over_a_walked_or_pushed_branch_needs_no_walk(tmp_path: Path, how: str) -> None:
+    repo, base = make_repo(tmp_path)
+    feature = commit(repo, "app.txt", "2\n")
+    if how == "walked":
+        walk(repo, feature)
+    else:
+        git(repo, "update-ref", "refs/remotes/origin/feat/walk-demo", feature)
+    merge = merge_develop(repo, base, feature)
+    done = push(repo, feature, merge)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_lint_still_runs_on_a_develop_merge_head(tmp_path: Path) -> None:
+    # A merge that needs no walk is still linted: develop's .py file reaches the remote through this push.
+    repo, base = make_repo(tmp_path)
+    feature = commit(repo, "app.txt", "2\n")
+    walk(repo, feature)
+    merge = merge_develop(repo, base, feature, "svc/api.py")
+    done = push(repo, feature, merge, OPS_RUFF="false")
+    assert done.returncode == 1 and "lint or format failed" in done.stdout, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    ("ref", "refused"),
+    [
+        ("refs/heads/main", False),
+        ("refs/heads/develop", False),
+        ("refs/heads/rc/1.2.3", False),
+        ("refs/heads/release/1.2.3", False),
+        ("refs/heads/dependabot/npm/x", False),
+        ("refs/tags/v1.2.3", False),
+        ("refs/heads/hotfix/x", True),
+    ],
+)
+def test_the_hook_gates_only_the_refs_walk_log_gates(tmp_path: Path, ref: str, refused: bool) -> None:
+    repo, base = make_repo(tmp_path)
+    head = commit(repo, "app.txt", "2\n")
+    done = push(repo, base, head, ref=ref)
+    assert done.returncode == int(refused), done.stdout + done.stderr
 
 
 def test_an_unreadable_walk_log_refuses_with_one_clear_line(tmp_path: Path) -> None:
