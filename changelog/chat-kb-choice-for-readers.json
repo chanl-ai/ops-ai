@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-04",
+  "title": "Only knowledge readers choose a chat's bases",
+  "description": "A chat user chats on the agent's own knowledge bases: choosing bases is refused, and the agent list no longer names them.",
+  "tag": "fix"
+}

@@ -44,6 +44,7 @@ import {
   useUpdateThread,
 } from '@/hooks/chat-queries';
 import { useKnowledgeBaseNames } from '@/hooks/knowledge-queries';
+import { useCan } from '@/hooks/me-queries';
 import { useSticky } from '@/hooks/use-sticky';
 import { teamOfError } from '@/hooks/use-team';
 import { SOMEONE_ELSES } from '@/lib/api';
@@ -236,6 +237,8 @@ function ThreadView({
   const someoneElses = query.isError && (query.error as { code?: string }).code === SOMEONE_ELSES;
   const owner = !!t && !!me && t.owner === me;
   const readOnly = !t || !owner || t.archived;
+  // Picking knowledge searches the bases list, which a reader without knowledge.view in the team (a chat user) is refused.
+  const picksKnowledge = useCan('knowledge', 'view') === true;
   // What I remember is the person's own memories with this agent, so only the chat's owner is offered it.
   const [memoryOpen, setMemoryOpen] = React.useState(false);
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
@@ -324,7 +327,7 @@ function ThreadView({
                 <Bot className="size-3.5 shrink-0" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
               </Link>
               {agent && agent.version !== t.agentVersion && <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">(v{agent.version} is live; new chats use it)</span>}
-              <KbChips kbs={kbs} within={within} value={t.kbIds} onChange={(ids) => onPatch(t.id, { kbIds: ids }, 'Knowledge updated for the next answer')} disabled={readOnly} agentName={agent?.name} oneLine />
+              {picksKnowledge && <KbChips kbs={kbs} within={within} value={t.kbIds} onChange={(ids) => onPatch(t.id, { kbIds: ids }, 'Knowledge updated for the next answer')} disabled={readOnly} agentName={agent?.name} oneLine />}
             </div>
           )}
         </div>

@@ -321,6 +321,17 @@ class Who:
             return
         can(self.caller, "knowledge", step, team=team_id or self.team_id, what=f"to {action}", protection=protection)
 
+    def reads(self, team_id: str | None) -> bool:
+        """Whether a person may read the team's knowledge (knowledge.view, what search asks). A service and the seed
+        are decided by the write's own check."""
+        if self.caller is None or self.caller.kind == "service":
+            return True
+        try:
+            can(self.caller, "knowledge", "view", team=team_id or self.team_id, what="knowledge")
+        except Forbidden:
+            return False
+        return True
+
     def require_provisioner_for(self, body: Provisioned | Mapping[str, JsonValue]) -> None:
         """Only the provisioning service sets `templateId` or `protection`; the seed, with no caller, may."""
         if self.caller is not None and (body.get("templateId") is not None or body.get("protection") is not None):
@@ -960,7 +971,8 @@ class KnowledgeService:
     async def _changeable(self, who: Who, kb_id: str, step: str = "edit") -> BaseRow:
         """The knowledge base, when the caller may change it (`_may_change`)."""
         b = await self.store.base(who.tenant_id, kb_id)
-        if b is None:
+        # A person who may not read the base gets the made-up id's answer, so a refusal never names it.
+        if b is None or not who.reads(b.team_id):
             raise NotFound("No knowledge base with that id.")
         self._may_change(who, b.team_id, b.name, step, protection=b.protection)
         return b
@@ -1332,6 +1344,8 @@ class KnowledgeService:
     async def _changeable_source(self, who: Who, source_id: str, step: str = "edit") -> SourceRow:
         """The source, when the caller may change what it holds (`_may_change`)."""
         s = await self._source_row(who, source_id)
+        if not who.reads(s.team_id):
+            raise NotFound("No source with that id.")
         self._may_change(who, s.team_id, s.name, step)
         return s
 
@@ -3031,6 +3045,8 @@ class KnowledgeService:
             raise NotFound("No item with that id.")
         i = found[0]
         s = await self._source_row(who, i.source_id)
+        if not who.reads(s.team_id):
+            raise NotFound("No item with that id.")
         self._may_change(who, s.team_id, i.title, step)
         return i, s
 

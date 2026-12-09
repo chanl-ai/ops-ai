@@ -17,7 +17,7 @@ async def test_a_person_refused_knowledge_search_reads_no_knowledge_file_by_atta
     read; the person's own attachment is still read, and told as unread once a base uses it."""
     c, rt = stack
     rig = Rig(rt)
-    made = await c.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=NO_SEARCH)
+    made = await c.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": []}, headers=NO_SEARCH)
     assert made.status_code == 201, made.text
     tid = made.json()["data"]["id"]
     stored = await rig.put("team_ops", "board-minutes.pdf", FEES, tenant=TENANT, purpose="knowledge_source")
