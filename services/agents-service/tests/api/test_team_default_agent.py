@@ -673,14 +673,15 @@ WIRE_LIMIT = "What is the daily wire limit for a personal account?"
 class KbRoute(NamedTuple):
     """A route that chooses or names an agent's bases. `ok` is the statuses of its calls for someone who holds
     knowledge.view; `refused` that a chat user is refused it; `shows` that its reply names the agent's bases to that
-    reader (their ids at least); `kept` what must still come back for a chat user, so a blanket refusal or an emptied
-    reply cannot pass."""
+    reader, by id and by name unless `ids_only` (a run's state and its stream carry ids); `kept` what must still
+    come back for a chat user, so a blanket refusal or an emptied reply cannot pass."""
 
     call: KbCall
     ok: tuple[int, ...]
     refused: bool = False
     shows: bool = False
     kept: Callable[[list[Response]], bool] | None = None
+    ids_only: bool = False
 
 
 async def _fraud_thread(c: AsyncClient, who: dict[str, str]) -> str:
@@ -784,8 +785,8 @@ KB_ROUTES = {
     "choose-for-one-turn": KbRoute(_choose_for_one_turn, (200,), refused=True),
     "hand-over": KbRoute(_hand_over_to_fraud, (200, 200), shows=True, kept=_is_on_fraud),
     "choose-no-bases": KbRoute(_choose_no_bases, (200,), kept=_has_no_bases),
-    "read-run-state": KbRoute(_read_run_state, (200,), shows=True, kept=_has_values),
-    "stream-a-turn": KbRoute(_stream_a_turn, (200,), shows=True, kept=_ends_with_done),
+    "read-run-state": KbRoute(_read_run_state, (200,), shows=True, kept=_has_values, ids_only=True),
+    "stream-a-turn": KbRoute(_stream_a_turn, (200,), shows=True, kept=_ends_with_done, ids_only=True),
     "list-threads": KbRoute(_list_threads, (200,), shows=True, kept=_lists_the_chat),
 }
 KB_READERS = {"lena": person("lena", "team_ops", "chat_user"), "viewer": VIEWER}
@@ -823,5 +824,5 @@ async def test_every_route_that_chooses_or_names_an_agents_bases_asks_for_knowle
         if chat_user:
             assert [s for s in shown if s in text] == [], text[:600]
         elif route.shows:
-            # The ids: a run's state and its stream name the bases by id only.
-            assert [k for k in fraud.default_kb_ids if k not in text] == [], text[:600]
+            wanted = fraud.default_kb_ids if route.ids_only else shown
+            assert [s for s in wanted if s not in text] == [], text[:600]
