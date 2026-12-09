@@ -87,6 +87,7 @@ import {
   useModelAliases,
   useRequestAgentPublish,
   useReview,
+  useDiscardAgentDraft,
   useRestoreAgent,
   useChangeAgentKnowledge,
   useChangeAgentTools,
@@ -176,6 +177,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const changeKnowledge = useChangeAgentKnowledge(agent.id);
   const setPaused = useAgentPaused(agent.id);
   const restore = useRestoreAgent(agent.id);
+  const discard = useDiscardAgentDraft(agent.id);
   const requestPublish = useRequestAgentPublish(agent.id);
   const me = useWorkspaceIdentity()?.user.email;
   const [publishOpen, setPublishOpen] = React.useState(false);
@@ -502,6 +504,16 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                 isError={versions.isError}
                 onRetry={() => versions.refetch()}
                 restoring={restore.isPending}
+                discarding={discard.isPending}
+                onDiscard={
+                  agent.canEdit === false
+                    ? undefined
+                    : async () => {
+                        const a = await discard.mutateAsync();
+                        setDraft(draftOf(a));
+                        toast.success(`Discarded the draft. v${a.version} is live.`);
+                      }
+                }
                 onPublish={agent.canPublish !== false && !(dirty && !purposeMissing) ? () => (purposeMissing ? goTo('brief.purpose') : setPublishOpen(true)) : undefined}
                 onRestore={async (v) => {
                   try {

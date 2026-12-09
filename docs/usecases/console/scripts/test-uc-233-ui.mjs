@@ -100,6 +100,8 @@ await withUiStack(
       await step('2 an uploaded file reaches the run as its id and name', async () => {
         await dialog.locator('input[type="file"]').first().setInputFiles(PDF);
         await dialog.getByText('TEST012.pdf').first().waitFor({ timeout: 60_000 });
+        // The upload is held by the Form tab, which the JSON tab unmounts: opening JSON before it finishes loses the file.
+        await dialog.getByText(/Uploaded · scan clean|Already stored in your team/).first().waitFor({ timeout: 120_000 });
         // The JSON tab shows the same input once the upload has its id.
         let input = {};
         for (let i = 0; i < 60; i++) {
