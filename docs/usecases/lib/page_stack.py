@@ -469,7 +469,10 @@ def main() -> None:
                 # Rerank and rewrite call a chat model; the fake answers their prompts from the fixture, so no provider is called.
                 fake = stack.enter_context(fake_openai(RERANK_RULES))
                 models_url = stack.enter_context(models({"OPS_MODELS_FAKE_OPENAI_URL": fake}))
-                env = {"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_kb"}
+                # The waits are long here: the answers are scripted, and a first call on a loaded CI machine must not turn a
+                # check of the order into a check of the clock. The fixture's rules answer on the shared `default` alias; a base that
+                # names no queryModel would otherwise ask `bank-standard`, whose scripted model cannot score passages.
+                env = {"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_kb", "OPS_KB_SEARCH_WAIT_S": "60", "OPS_KB_RERANK_WAIT_S": "60", "OPS_KB_QUERY_ALIAS": "default"}
             store = stack.enter_context(kb(Path(tmp) / "files", env=env))
             services["kb"] = str(store.base_url).rstrip("/")
             services["files"] = store.files_url.rstrip("/")

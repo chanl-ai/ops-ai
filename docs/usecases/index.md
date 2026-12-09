@@ -345,6 +345,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | `agents-service/a-workflow-step-waits-for-its.md` |
 | uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | `workflows/an-agent-step-holds-a-write-for-approval.md` |
+| uc-968 | agents-service | A failed run continues on the fixed workflow version | api, ui | `agents-service/a-failed-run-continues-on-the-fixed-version.md` |
 | uc-980 | tools-service | A builder finds a tool by describing its job | api | `(no doc)` |
 | uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | `(no doc)` |
 | uc-982 | tools-service | Each app shows the state its test call proves | api | `(no doc)` |
@@ -359,3 +360,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |
 | uc-992 | models-service | A rate-limited model call is retried and answered once | none | `models-service/a-rate-limited-model-call-is.md` |
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | `(no doc)` |
+| uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |

@@ -59,8 +59,9 @@ class Judge(ModelCalls):
         parts: Sequence[dict[str, Any]] = (),
         usage: Usage | None = None,
         max_tokens: int | None = None,
+        temperature: float | None = None,
     ) -> Any:
-        del sensitivity, run, parts, usage, max_tokens
+        del sensitivity, run, parts, usage, max_tokens, temperature
         self.calls += 1
         if self.down:
             raise ModelCallError("models-service could not be reached")

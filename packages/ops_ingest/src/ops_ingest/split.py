@@ -55,7 +55,12 @@ PRESETS: dict[str, list[IngestStrategy]] = {
     "email_templates": ["structure", "context_headers"],
 }
 
-_STEP_NAMES = {"topic": "Topic grouping", "faq": "Likely questions", "faq_pairs": "FAQ drafts"}
+_STEP_NAMES = {
+    "topic": "Topic grouping",
+    "faq": "Likely questions",
+    "faq_pairs": "FAQ drafts",
+    "card": "Document cards",
+}
 
 
 class InvalidIngestError(ValueError):
@@ -93,7 +98,7 @@ def validate_settings(settings: IngestSettings) -> None:
 
 def preset_for(strategies: list[IngestStrategy]) -> str:
     """The preset id the API stores: a named preset when the strategies match one, else `custom`."""
-    wanted = set(strategies)
+    wanted = set(strategies) - {"card"}
     return next((pid for pid, steps in PRESETS.items() if set(steps) == wanted), "custom")
 
 
@@ -102,7 +107,10 @@ def ai_step_allowed(settings: IngestSettings, step: IngestStrategy, *, preview: 
     if preview:
         return True
     approval = settings.approval
-    return approval.status == "approved" and step in approval.approved_steps
+    # A step the owner approved keeps running while a step added since waits for the next approval: the settings save
+    # that adds one sets the status to pending, and taking the approved ones away then would rebuild every piece
+    # without them. A revoke empties approved_steps, so nothing runs after one.
+    return approval.status in ("approved", "pending") and step in approval.approved_steps
 
 
 class Pipeline:

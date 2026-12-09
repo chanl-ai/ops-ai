@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "fix",
+  "title": "Word files and decks keep answering while drawn again",
+  "description": "A file whose drawing failed keeps its text reading while the drawing is tried again, a few times at most."
+}

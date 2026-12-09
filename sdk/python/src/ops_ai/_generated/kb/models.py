@@ -23,6 +23,7 @@ class AiApprovalIn(TypedDict, closed=True):
 
 
 class AnswerSettings(TypedDict, closed=True):
+    declineOtherSubjects: NotRequired[bool]
     noAnswerMessage: str
     shape: Literal["answer_with_citations", "chunks"]
     withholdUncited: bool
@@ -46,6 +47,13 @@ class BackgroundProcessOut(TypedDict, closed=True):
     state: Literal["running", "late", "stopped", "not_reported"]
     title: str
     waiting: int | None
+
+
+class CardClaim(TypedDict, closed=True):
+    page: int | None
+    pieceId: str
+    quote: NotRequired[str]
+    text: str
 
 
 class ChangeCitation(TypedDict, closed=True):
@@ -227,6 +235,17 @@ class Item(TypedDict, closed=True):
     warning: NotRequired[str | None]
 
 
+class ItemCard(TypedDict, closed=True):
+    author: str
+    claims: list[CardClaim]
+    date: str
+    itemId: str
+    reason: str | None
+    status: Literal["done", "none"]
+    summary: str
+    type: str
+
+
 class ItemRevision(TypedDict, closed=True):
     author: str
     date: str
@@ -373,6 +392,7 @@ class PlaygroundChunk(TypedDict, closed=True):
     documentTitle: str
     lanes: dict[str, float]
     location: str
+    readBy: NotRequired[str | None]
     rejected: bool
     score: float
     sourceName: str
@@ -385,6 +405,7 @@ class PlaygroundCitation(TypedDict, closed=True):
     n: int
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
+    readBy: NotRequired[str | None]
     section: str
     snippet: str
     title: str
@@ -848,6 +869,11 @@ class EnvelopeAiEstimate(TypedDict, closed=True):
 
 class EnvelopeEventOut(TypedDict, closed=True):
     data: EventOut
+    success: Literal[True]
+
+
+class EnvelopeItemCard(TypedDict, closed=True):
+    data: ItemCard
     success: Literal[True]
 
 

@@ -1,0 +1,82 @@
+import type { ItemWithDetail } from '@/lib/types/knowledge';
+
+import { ERROR_CLASS_LABEL } from './error-class-label.ts';
+
+/** What a document's two views, the sheet and the full page, both say about it before any text: why it was not read,
+ * why it is not searched, and what a refusal says. One model, drawn by `DocumentNotices`, so one document reads the
+ * same in either view. */
+export type CoreNotice = {
+  kind: 'failed' | 'held' | 'excluded' | 'duplicate' | 'superseded';
+  title: string;
+  body: string;
+  /** Whether the notice offers a retry (a read that failed is tried again by syncing its source). */
+  retry: boolean;
+};
+
+type CoreItem = Pick<ItemWithDetail, 'status' | 'versionStatus'> &
+  Partial<Pick<ItemWithDetail, 'error' | 'errorClass' | 'held' | 'excludedBy' | 'duplicateOf' | 'duplicateCopy' | 'supersededBy'>>;
+
+export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
+  const notices: CoreNotice[] = [];
+  if (item.status === 'failed') {
+    const kind = item.errorClass ? `${ERROR_CLASS_LABEL[item.errorClass]} error. ` : '';
+    notices.push({ kind: 'failed', title: item.error || 'This document could not be read.', body: `${kind}Fix the file at the source or upload an unlocked copy, then sync the source.`, retry: true });
+  }
+  if (item.status === 'held' && item.held) {
+    const names = item.held.kbNames.join(', ');
+    notices.push({ kind: 'held', title: `Held: missing ${item.held.missing.join(', ')}`, body: `${names} ${item.held.kbNames.length === 1 ? 'requires' : 'require'} these fields, so this document is stored but not indexed or searched.`, retry: false });
+  }
+  if (item.status === 'excluded') {
+    notices.push({ kind: 'excluded', title: item.excludedBy ?? 'Excluded', body: 'Change the source’s rules to bring it back; the next sync then indexes it.', retry: false });
+  }
+  if (item.duplicateOf) {
+    const copy = item.duplicateCopy;
+    notices.push({
+      kind: 'duplicate',
+      title: `Indexed once, as ${copy?.title ?? 'another document'}`,
+      body: copy ? `The content is identical to the copy in ${copy.sourceName}, so search returns that one.` : "The content is identical to another document's, so search returns that one.",
+      retry: false,
+    });
+  }
+  if (item.versionStatus === 'superseded') {
+    notices.push({ kind: 'superseded', title: `Superseded by ${item.supersededBy}`, body: 'Kept and searchable only for questions asked as of a date when this version was in force.', retry: false });
+  }
+  return { notices };
+}
+
+/** What a document or base that cannot be opened says, one sentence for each case: gone, not yours, or a failed load.
+ * It says what happened and what to do, whatever the server answered. */
+documentCore.refusal = (status: number, what = 'document'): string => {
+  if (status === 404) return `This ${what} was not found. It may have been deleted. Go back and choose another.`;
+  if (status === 403) return `You do not have access to this ${what}. Ask a member of the team that owns it, or switch to that team.`;
+  return `This ${what} could not be opened. Try again in a moment.`;
+};
+
+/** Whether a file is drawn as pages in the original's pane: PDFs and pictures are; Word files and decks are once the
+ * converter has drawn them as a PDF. */
+documentCore.drawn = (mime: string): boolean => mime === 'application/pdf' || mime.startsWith('image/');
+
+const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** What the original's pane says when a file has no page preview: that none is available, and where the text is. Word
+ * files and decks are drawn by the converter; a system without one, or a file it could not draw, shows the text. */
+documentCore.undrawn = (mime: string): string => {
+  if (mime === WORD) return 'A page preview is not available for this Word file yet. Its text is shown instead.';
+  if (mime === DECK) return 'A page preview is not available for this deck yet. Its slide text is shown instead.';
+  if (mime === SHEET) return 'A page preview is not available for spreadsheets yet. Its text and tables are shown instead.';
+  return 'A page preview is not available for this kind of file. Its text is shown instead.';
+};
+
+const squash = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** The paragraph a card's claim opens: the one holding the claim's quoted words. While the page the claim sits on is
+ * still loading (the page before it is shown), it waits, so the paragraph of the wrong page is never chosen; `none`
+ * when the page has no paragraph with those words. */
+documentCore.claimTarget = (blocks: { id: string; text: string }[], quote: string, loading: boolean): { state: 'wait' | 'none' | 'found'; id?: string } => {
+  if (loading) return { state: 'wait' };
+  const needle = squash(quote);
+  const hit = needle ? blocks.find((b) => squash(b.text).includes(needle)) : undefined;
+  return hit ? { state: 'found', id: hit.id } : { state: 'none' };
+};

@@ -66,6 +66,7 @@ make api GET /v1/templates AS=builder SVC=documents
 
 - A migration that makes SQL Server team functions => name the service's system user (`ops_documents_system`), or its background passes read no rows
 - A queue that reads in the background => hold `supervisor()` in the lifespan; without it a queued reading is a 500 outside tests
+- A person route reads a file through Files with this service's token => build `Who` with `person=`, so `Files.readable` asks `readable_by` (a knowledge file needs `knowledge.view`)
 - A cancelled or unreadable extraction => settle it as failed so a retry runs; a stuck count blocks the queue
 - A page a model step skips (a cap, a cut-off reply) => read it another way or name it on the read; a page that silently drops reads as fields not found
 - A list route that accepts `search` => pass the search columns to `list_page`

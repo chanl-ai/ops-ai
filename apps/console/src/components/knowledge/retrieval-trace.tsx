@@ -98,7 +98,7 @@ export function RetrievalTraceView({ trace: t, compact }: { trace: RetrievalTrac
               <EyeOff className="size-3" /> {plural(t.hiddenByPermissions, 'matching document')} hidden by permissions
             </span>
           )}
-          <span>{plural(t.searched, 'chunk')} searched</span>
+          <span>{plural(t.searched, 'passage')} searched</span>
         </div>
       </Block>
 

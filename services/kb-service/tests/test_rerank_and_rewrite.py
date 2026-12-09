@@ -12,12 +12,17 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_contracts.knowledge_answer import BlockPassage
+from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
-from ops_kb.query_steps import QueryStepFailed
+from ops_kb.query_steps import QueryStepFailed, names_absent
+from ops_kb.service import order_by_band
+from ops_kb.store.knowledge import KnowledgeStore, kb_rerank_scores
 from ops_service_kit.settings import Endpoint, Settings
+from ops_store import isolation
 
 from .conftest import kb_client
 from .test_bases_and_sources import data
@@ -28,12 +33,21 @@ PAGES = [
 ]
 
 
+class Piece:
+    """The two fields a tie is ordered by: the fused score and the piece id."""
+
+    def __init__(self, chunk_id: str, score: float) -> None:
+        self.chunk_id, self.score = chunk_id, score
+
+
 class FakeQuery:
     """A reranker and rewriter that answer as told and record what they were asked."""
 
     def __init__(self, scores: dict[str, float] | None = None, rewritten: str = "", fail: bool = False) -> None:
         self.by_word, self.rewritten, self.fail = scores or {}, rewritten, fail
+        self.left_out: set[str] = set()
         self.asked: list[tuple[str, Any]] = []
+        self.pieces: list[str] = []
 
     async def rewrite(self, question: str, instruction: str, *, alias: str, tenant: str) -> str:
         self.asked.append(("rewrite", (question, instruction, alias)))
@@ -41,11 +55,15 @@ class FakeQuery:
             raise QueryStepFailed("model_unavailable: provider_down")
         return self.rewritten
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> list[float]:
+    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
         self.asked.append(("rerank", (question, len(pieces), alias)))
+        self.pieces = pieces
         if self.fail:
             raise QueryStepFailed("model_unavailable: provider_down")
-        return [next((v for w, v in self.by_word.items() if w in p), 0.0) for p in pieces]
+        return [
+            None if any(w in p for w in self.left_out) else next((v for w, v in self.by_word.items() if w in p), 0.0)
+            for p in pieces
+        ]
 
     async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
         self.asked.append(("answer", (question, len(passages), alias)))
@@ -67,29 +85,137 @@ async def search(client: httpx.AsyncClient, kb_id: str, question: str) -> dict[s
     return data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb_id], "question": question}))
 
 
-async def test_both_steps_are_off_by_default_and_call_no_model(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
-) -> None:
+async def query(client: httpx.AsyncClient, kb_id: str, question: str) -> dict[str, Any]:
+    return data(await client.post(f"/v1/knowledge-bases/{kb_id}/query", json={"question": question}))
+
+
+def reranked(fake: FakeQuery) -> list[Any]:
+    return [a[1] for a in fake.asked if a[0] == "rerank"]
+
+
+async def test_a_base_that_turns_rerank_off_calls_no_model(engine: AsyncEngine, tenant: str, tmp_path: Path) -> None:
     fake = FakeQuery({"25 dollars": 9})
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
-        found = await search(client, await base_with_pages(client), "domestic wire")
+        found = await search(client, await base_with_pages(client, {"rerank": False}), "domestic wire")
     assert found["passages"] and "rerank" not in found and "rewrite" not in found, found
     assert fake.asked == []
 
 
-async def test_rerank_scores_decide_the_order_and_the_limit_on_the_agents_route(
+async def test_a_new_base_reranks_its_answers_and_leaves_rewrite_off(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    fake = FakeQuery({"25 dollars": 9, "5 pm": 2})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        found = await query(client, await base_with_pages(client), "domestic wire")
+    assert found["rerank"]["ran"] and [c["documentTitle"] for c in found["chunks"]] == ["Wire fees", "Wire cutoff"], (
+        found
+    )
+    assert "rewrite" not in found and len(reranked(fake)) == 1, fake.asked
+
+
+async def test_a_rerank_past_its_wait_returns_the_unreranked_list_without_an_error(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_KB_SEARCH_WAIT_S", "10")
+    monkeypatch.setenv("OPS_KB_RERANK_WAIT_S", "0.3")
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=SlowQuery()) as client:
+        kb_id = await base_with_pages(client)
+        asked = client.post(f"/v1/knowledge-bases/{kb_id}/query", json={"question": "domestic wire"})
+        found = data(await asyncio.wait_for(asked, 3))
+    assert len(found["chunks"]) == 2 and found["rerank"]["skipped"] == "timeout", found
+
+
+async def test_rerank_scores_decide_the_order_and_the_limit_of_an_answer(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     fake = FakeQuery({"25 dollars": 9, "5 pm": 2})
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
         kb_id = await base_with_pages(client, {"rerank": True})
-        both = await search(client, kb_id, "domestic wire")
+        both = await query(client, kb_id, "domestic wire")
         data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"retrieval": {"chunkLimit": 1}}))
-        one = await search(client, kb_id, "domestic wire")
-    assert [p["reranked"] for p in both["passages"]] == [9, 2], both["passages"]
+        one = await query(client, kb_id, "domestic wire")
+    assert [c["documentTitle"] for c in both["chunks"]] == ["Wire fees", "Wire cutoff"], both["chunks"]
     assert both["rerank"]["ran"] and both["rerank"]["scored"] == 2 and both["rerank"]["model"] == "bank-standard"
-    assert [p["title"] for p in one["passages"]] == ["Wire fees"], one["passages"]
-    assert fake.asked[0] == ("rerank", ("domestic wire", 2, "bank-standard")), fake.asked
+    assert [c["documentTitle"] for c in one["chunks"]] == ["Wire fees"], one["chunks"]
+    assert reranked(fake)[0] == ("domestic wire", 2, "bank-standard"), fake.asked
+
+
+def test_scores_8_9_and_9_1_swapped_give_the_same_order() -> None:
+    """Scores within a point of the best are one fit, however the point falls across a whole number."""
+    near, far = Piece("a", 0.9), Piece("b", 0.8)
+    for scores in ([8.9, 9.1], [9.1, 8.9]):
+        ordered = [p.chunk_id for p, _ in order_by_band(list(zip([near, far], scores, strict=True)))]
+        assert ordered == ["a", "b"], (scores, ordered)
+    below = [p.chunk_id for p, _ in order_by_band([(far, 9.1), (near, 7.0)])]
+    assert below == ["b", "a"], below
+
+
+async def test_a_cached_score_is_not_asked_again(engine: AsyncEngine, tenant: str, tmp_path: Path) -> None:
+    """The same question over the same pieces scores the same on every ask, because the model is asked once."""
+    fake = FakeQuery({"25 dollars": 9.0, "5 pm": 8.0})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        first = await query(client, kb_id, "domestic wire")
+        fake.by_word = {"25 dollars": 8.0, "5 pm": 9.5}
+        second = await query(client, kb_id, "domestic wire")
+    assert len(reranked(fake)) == 1, fake.asked
+    assert [c["documentTitle"] for c in second["chunks"]] == [c["documentTitle"] for c in first["chunks"]]
+
+
+async def test_a_score_made_under_another_scoring_prompt_is_asked_again(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeQuery({"25 dollars": 9.0, "5 pm": 8.0})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        await query(client, kb_id, "domestic wire")
+        monkeypatch.setattr("ops_kb.service.RERANK_SYSTEM", "Score the passages another way.")
+        await query(client, kb_id, "domestic wire")
+    assert len(reranked(fake)) == 2, fake.asked
+
+
+async def test_a_piece_the_reranker_leaves_out_keeps_no_score_and_is_asked_again(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    fake = FakeQuery({"25 dollars": 9.0, "5 pm": 8.0})
+    fake.left_out = {"5 pm"}
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        await query(client, kb_id, "domestic wire")
+        fake.left_out = set()
+        await query(client, kb_id, "domestic wire")
+    assert [n for _, n, _ in reranked(fake)] == [2, 1], fake.asked
+
+
+async def test_a_score_cache_that_fails_ranks_by_the_model_and_the_query_answers(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache read and write the database refuses (here a table it does not have): the query answers, ranked by the
+    model's scores."""
+    fake = FakeQuery({"25 dollars": 8.0, "5 pm": 9.5})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        gone = sa.Table(
+            "kb_rerank_scores_gone", sa.MetaData(), *(sa.Column(c.name, c.type) for c in kb_rerank_scores.c)
+        )
+        monkeypatch.setattr("ops_kb.store.knowledge.kb_rerank_scores", gone)
+        found = await query(client, kb_id, "domestic wire")
+    assert found["rerank"]["ran"] is True and len(reranked(fake)) == 1, found["rerank"]
+    assert [c["documentTitle"] for c in found["chunks"]] == ["Wire cutoff", "Wire fees"], found["chunks"]
+
+
+async def test_a_refused_score_cache_leaves_the_request_transaction_usable(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = sa.Table("kb_rerank_scores_gone", sa.MetaData(), *(sa.Column(c.name, c.type) for c in kb_rerank_scores.c))
+    monkeypatch.setattr("ops_kb.store.knowledge.kb_rerank_scores", gone)
+    store = KnowledgeStore(engine)
+    with isolation.scope(tenant, DEV_TEAM):
+        async with isolation.request_transaction():
+            assert await store.cached_scores(tenant, "q", "m", ["d"]) == {}
+            await store.save_scores(tenant, "q", "m", {"d": 1.0})
+            # A statement after both, in the same transaction, which an aborted PostgreSQL transaction refuses.
+            assert await store.items(tenant) == []
 
 
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
@@ -97,8 +223,8 @@ async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
 ) -> None:
     fake = FakeQuery(fail=True)
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
-        found = await search(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
-    assert len(found["passages"]) == 2 and all("reranked" not in p for p in found["passages"]), found
+        found = await query(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
+    assert len(found["chunks"]) == 2, found
     assert found["rerank"] == {"ran": False, "model": "bank-standard", "scored": 0,
                                "skipped": "model_unavailable: provider_down", "ms": found["rerank"]["ms"]}  # fmt: skip
 
@@ -108,6 +234,7 @@ async def test_the_rewritten_question_is_the_one_searched_and_both_are_shown(
 ) -> None:
     fake = FakeQuery(rewritten="domestic wire cutoff")
     retrieval = {
+        "rerank": False,
         "rewrite": "rewrite",
         "rewriteInstructions": "Use the bank's payment terms.",
         "queryModel": "bank-fast",
@@ -140,7 +267,7 @@ class SlowQuery(FakeQuery):
         await asyncio.sleep(60)
         return question
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> list[float]:
+    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
         await asyncio.sleep(60)
         return []
 
@@ -148,16 +275,18 @@ class SlowQuery(FakeQuery):
 async def test_a_slow_model_is_cut_at_the_search_wait_and_the_search_still_answers(
     engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rewrite and rerank share `kb_search_wait_s`: past it each is skipped as it is when the model fails, and the
-    fused search answers before its caller stops waiting."""
+    """Rewrite shares `kb_search_wait_s` with the question's embedding: past it the rewrite is skipped as it is when
+    the model fails, and the fused search answers before its caller stops waiting."""
     monkeypatch.setenv("OPS_KB_SEARCH_WAIT_S", "0.5")
+    # The query route's own rerank wait must not extend the search route, whose callers wait 5 s.
+    monkeypatch.setenv("OPS_KB_RERANK_WAIT_S", "10")
     retrieval = {"rerank": True, "rewrite": "rewrite"}
     async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=SlowQuery()) as client:
         kb_id = await base_with_pages(client, retrieval)
-        found = await asyncio.wait_for(search(client, kb_id, "domestic wire"), 5)
+        found = await asyncio.wait_for(search(client, kb_id, "domestic wire"), 3)
     assert (found["rewrite"]["rewritten"], found["rewrite"]["skipped"]) == (None, "timeout"), found["rewrite"]
-    assert (found["rerank"]["ran"], found["rerank"]["skipped"]) == (False, "timeout"), found["rerank"]
-    assert len(found["passages"]) == 2, found["passages"]
+    # The search route never reranks: its callers wait 5 s and scoring pieces took 3 to 4 s.
+    assert "rerank" not in found and len(found["passages"]) == 2, found
 
 
 def test_the_search_wait_ends_before_any_caller_of_the_search_stops_waiting() -> None:
@@ -166,3 +295,58 @@ def test_the_search_wait_ends_before_any_caller_of_the_search_stops_waiting() ->
     tools_wait_s = 5.0
     default = Settings.model_fields["kb_search_wait_s"].default
     assert default < min(tools_wait_s, Endpoint.model_fields["timeout_s"].default), default
+
+
+async def test_the_reranker_reads_each_piece_under_its_document_and_heading(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A piece such as "Led by Dana" says nothing about what it belongs to; its document title and heading do."""
+    fake = FakeQuery({"25 dollars": 9})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        await query(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
+    fees = next(p for p in fake.pieces if "25 dollars" in p)
+    assert fees.startswith("Wire fees") and "Fees" in fees.split("25 dollars")[0], fees
+
+
+def test_a_subject_no_cited_passage_mentions_is_named_so_the_answer_is_declined() -> None:
+    claims = "Claims intake service levels Measure Target photo upload success rate 98 percent"
+    question = "What is the photo upload success rate for the clinic scheduling service?"
+    assert names_absent(question, [claims]) == ["clinic scheduling"]
+    assert names_absent("What is the photo upload success rate target for the claims intake redesign?", [claims]) == []
+    assert names_absent("Who owns the reads target of the meter data platform?", ["meter-data-service-levels"]) == []
+
+
+def test_a_subject_is_still_absent_when_its_initials_are_only_ordinary_words_of_the_passage() -> None:
+    wires = "Wire cutoff A wire sent after 5 pm goes out the next day. It is for the bank and to the account."
+    for q in (
+        "What is the ticket handling service?",
+        "Who staffs the fraud operations team?",
+        "Who runs the information technology team?",
+        "Who owns the agent network platform?",
+    ):
+        assert names_absent(q, [wires]) != [], q
+    # A capitalised word that only starts with the initials is not their acronym.
+    shouty = "FOR INTERNAL USE. ATTENTION: the CSV export lists each PRODUCT."
+    for q in ("Who runs the finance operations team?", "Who owns the customer support platform?"):
+        assert names_absent(q, [shouty]) != [], q
+
+
+def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None:
+    cases = [
+        ("Who approves refunds on the new billing portal?", "Billing portal Credit notes are approved by Marta"),
+        ("Who leads the customer support team?", "Support team The Support team is led by Priya"),
+        ("Who runs the Zürich office team?", "Zurich office The Zurich office is run by Renee"),
+        ("Who runs the Paris office team?", "Bureau de Paris Les équipes de Paris sont dirigées par Léa"),
+        ("How does the e-commerce checkout portal load?", "Ecommerce checkout The Ecommerce checkout page loads fast"),
+        ("Who leads the human resources team?", "Escalations HR leads the escalation process"),
+        ("Who owns the customer relationship management platform?", "Tools The CRM is owned by sales operations"),
+        ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
+    ]
+    assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]
+
+
+def test_a_tie_band_of_zero_orders_by_the_rerank_score_alone() -> None:
+    """The band is a setting: at zero, a piece a tenth of a point below the best is not tied with it."""
+    near, far = Piece("a", 0.9), Piece("b", 0.8)
+    ordered = [p.chunk_id for p, _ in order_by_band([(near, 8.9), (far, 9.0)], tie=0.0)]
+    assert ordered == ["b", "a"], ordered
