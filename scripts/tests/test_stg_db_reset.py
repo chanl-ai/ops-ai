@@ -2,17 +2,26 @@
 Failure modes: a reset or restore aimed at an app other than the one staging.env names; a run without CONFIRM=staging; a
 drop that runs before the plan is printed, before the snapshot, or while the machines still hold connections; a reset
 that deploys something other than origin/develop or leaves the roles teams' stale ids; a snapshot directory that grows
-without bound. Nothing here reaches Fly or a database."""
+without bound; and what the reset must leave behind so the next deploy passes: the account's model provider key saved
+again, and the STAGING_ROLES_ENV secret holding the roles file the deploy just wrote. Nothing here reaches Fly,
+GitHub or a database."""
 
 from __future__ import annotations
 
+import importlib.util
+import json
 import os
+import re
 import shutil
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = ("stg_db_reset.sh", "stg_db_restore.sh", "stg_env.sh", "stg_db.sh")
 STUBS = {
     "fly": 'echo "fly $*" >> "$LOG"\n[ "$1 $2" != "machine list" ] || printf "m1\\nm2\\n"\n',
     "docker": 'echo "docker $*" >> "$LOG"\ncase "$*" in *pg_dump*) echo DUMP ;; esac',
@@ -20,18 +29,45 @@ STUBS = {
     'for a in "$@"; do case "$a" in *.sql) tr "\\n" " " < "$a" >> "$LOG"; echo >> "$LOG"; tr "\\n" " " < "$a";; '
     'esac; done\ncase "$*" in *relname*) echo agents_runs ;; esac\n',
     "nc": "exit 0\n",
+    # `gh secret set` reads the value on stdin; GH_FAIL=1 refuses it the way a missing login or repo right does.
+    "gh": 'echo "gh $*" >> "$LOG"\ncase "$*" in *"secret set"*) cat > "$GH_STDIN" ;; esac\n'
+    '[ -z "${GH_FAIL:-}" ] || { echo "gh: HTTP 403: Resource not accessible" >&2; exit 1; }\n',
 }
-DEPLOY_STUB = 'echo "stg_deploy REF=$REF GEN=${STG_SEED_GENERATE:-} ALLOW=${STG_ALLOW_NEW_MIGRATIONS:-}" >> "$LOG"\n'
+# What a staging deploy does that the reset depends on. Opt-in through the environment, so the default run is the
+# plain stub: STUB_SEED writes the roles ids the real seed appends to staging-roles.env; STUB_NEEDS_KEY fails a smoke
+# check that runs before the model key was saved (the chat turn has no model); STUB_DEPLOY_FAILS and STUB_SMOKE_FAILS
+# make the deploy, or the separate smoke check, exit non-zero after the seed.
+KEY_CALL = "install_api.py secret"
+DEPLOY_STUB = (
+    'echo "stg_deploy REF=$REF GEN=${STG_SEED_GENERATE:-} ALLOW=${STG_ALLOW_NEW_MIGRATIONS:-} '
+    'SKIP_SMOKE=${SKIP_SMOKE:-}" >> "$LOG"\n'
+    '[ -z "${STUB_SEED:-}" ] || printf "STG_ROLES_TEAM=team_new\\nSTG_ROLES_TEAM_2=team_new2\\n" '
+    '>> "$OPS_STAGING_CONFIG/staging-roles.env"\n'
+    'if [ -n "${STUB_NEEDS_KEY:-}" ] && [ "${SKIP_WALK:-0}" != 1 ] && [ "${SKIP_SMOKE:-0}" != 1 ] \\\n'
+    f"  && ! grep -q '{KEY_CALL}' \"$LOG\"; then echo 'smoke: the chat turn has no model' >&2; exit 1; fi\n"
+    '[ -z "${STUB_DEPLOY_FAILS:-}" ] || exit 7\n'
+)
+SMOKE_STUB = (
+    'echo "stg_smoke" >> "$LOG"\n'
+    f'if [ -n "${{STUB_NEEDS_KEY:-}}" ] && ! grep -q \'{KEY_CALL}\' "$LOG"; then '
+    "echo 'smoke: the chat turn has no model' >&2; exit 1; fi\n"
+    '[ -z "${STUB_SMOKE_FAILS:-}" ] || exit 9\n'
+)
 SNAP_ID = "20261201T000000Z"
+LOCAL_KEY = "sk-from-the-owners-shell"
+ADMIN_PASSWORD = "first-admin-local-pw"
+ROLE_PASSWORD = "pw-roles-1"
 
 
 def setup(tmp: Path, pin: str = "") -> tuple[Path, Path, dict[str, str]]:
     repo = tmp / "repo"
     (repo / "deploy/fly").mkdir(parents=True)
     (repo / "deploy/images").mkdir(parents=True)
-    for name in FILES:
-        shutil.copy(ROOT / "deploy/fly" / name, repo / "deploy/fly" / name)
+    # Every script beside the reset, so a helper it calls resolves; the deploy and the smoke check are stubs.
+    for src in [*sorted((ROOT / "deploy/fly").glob("*.sh")), *sorted((ROOT / "deploy/fly").glob("*.py"))]:
+        shutil.copy(src, repo / "deploy/fly" / src.name)
     (repo / "deploy/fly/stg_deploy.sh").write_text("#!/bin/sh\n" + DEPLOY_STUB)
+    (repo / "deploy/fly/stg_smoke.sh").write_text("#!/bin/sh\n" + SMOKE_STUB)
     (repo / "deploy/images/chains").write_text("# chains\nagents\nkb\nplatform\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git[:3], "init", "-q"], check=True)
@@ -47,7 +83,11 @@ def setup(tmp: Path, pin: str = "") -> tuple[Path, Path, dict[str, str]]:
     (conf / "staging.env").write_text("STG_APP=stg-app\nSTG_DB_APP=stg-db\nSTG_APP_PREFIX=stg-\n")
     (conf / "staging-db-url.txt").write_text("postgresql://u:p@h:5432/opsdb?sslmode=disable\n")
     (conf / "staging-roles.env").write_text(
-        "STG_ROLES_TEAM=team_old\nSTG_ROLES_TEAM_2=team_old2\nSTG_ROLE_ADMIN_EMAIL=a@x\n"
+        "STG_ROLES_TEAM=team_old\nSTG_ROLES_TEAM_2=team_old2\n"
+        f"STG_ROLE_ADMIN_EMAIL=a@x\nSTG_ROLE_ADMIN_PASSWORD={ROLE_PASSWORD}\n"
+    )
+    (conf / "staging-admin.env").write_text(
+        f"OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD={ADMIN_PASSWORD}\n"
     )
     if pin:
         (conf / "staging-pin").write_text(pin)
@@ -58,6 +98,7 @@ def setup(tmp: Path, pin: str = "") -> tuple[Path, Path, dict[str, str]]:
         "HOME": str(tmp),
         "OPS_STAGING_CONFIG": str(conf),
         "LOG": str(log),
+        "GH_STDIN": str(tmp / "gh-stdin"),
     }
     return repo, conf, env
 
@@ -73,6 +114,7 @@ def run(
         text=True,
         check=False,
         timeout=60,
+        stdin=subprocess.DEVNULL,
     )
     return proc, (tmp / "calls.log").read_text(), conf
 
@@ -177,3 +219,146 @@ def test_a_restore_stops_the_machines_drops_the_schema_then_restores_the_dump(tm
         for s in ("fly machine stop m1", "DROP SCHEMA public CASCADE", "pg_restore", "fly machine start m1")
     ]
     assert order == sorted(order), calls
+
+
+# What the reset leaves behind so that the next deploy passes. The key is saved on the machine by deploy/install/
+# install_api.py secret (the one script that signs in as the first admin and saves the account's provider key), run
+# through `fly ssh console`, so the key and the admin's password are read from the machine's own environment and never
+# reach this computer. The name is the account's provider key the smoke chat turn and the PDF read call through.
+KEY_NAME = "OPENAI_API_KEY"
+
+
+def lines_with(calls: str, *needles: str) -> list[int]:
+    return [i for i, line in enumerate(calls.splitlines()) if all(n in line for n in needles)]
+
+
+def test_the_model_key_is_saved_on_the_machine_before_the_reset_runs_its_smoke_check(tmp_path: Path) -> None:
+    # Dropping the schema drops the account's saved provider key, so a smoke check that runs first has no model for its
+    # chat turn and the PDF read. The deploy's own smoke is held back, the key saved, then the smoke check run alone.
+    proc, calls, _ = run(tmp_path, CONFIRM="staging", STUB_NEEDS_KEY="1", OPENAI_API_KEY=LOCAL_KEY)
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0, out
+    deploy, key, smoke = (
+        lines_with(calls, *n) for n in (("stg_deploy REF=origin/develop",), ("ssh console", KEY_CALL), ("stg_smoke",))
+    )
+    assert len(deploy) == 1 and len(key) == 1 and len(smoke) == 1, calls
+    assert deploy[0] < key[0] < smoke[0], calls
+    line = calls.splitlines()[key[0]]
+    assert "-a stg-app" in line, line
+    assert re.search(rf"OPS_INSTALL_SECRET_NAME=[\"']?{KEY_NAME}\b", line), line
+    # Read by the machine's shell from its own secret, not by this one: the owner's shell holds another key.
+    assert re.search(rf"OPS_INSTALL_SECRET_VALUE=[\"']?\$\{{?{KEY_NAME}\b", line), line
+    assert re.search(r"OPS_INSTALL_ADMIN_PASSWORD=[\"']?\$", line), line
+    assert LOCAL_KEY not in calls + out and ADMIN_PASSWORD not in calls + out
+
+
+def test_the_roles_secret_is_replaced_with_the_file_the_deploy_just_wrote_and_no_value_is_printed(
+    tmp_path: Path,
+) -> None:
+    # The CI deploy reads STAGING_ROLES_ENV; it kept the teams of the dropped database and every role seed answered 403.
+    proc, calls, conf = run(tmp_path, CONFIRM="staging", STUB_SEED="1")
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0, out
+    sets = [ln for ln in calls.splitlines() if ln.startswith("gh ") and "secret set" in ln]
+    assert len(sets) == 1, calls
+    assert "STAGING_ROLES_ENV" in sets[0] and re.search(r"--env[ =]staging\b", sets[0]), sets[0]
+    sent = (tmp_path / "gh-stdin").read_text()
+    assert sent == (conf / "staging-roles.env").read_text(), sent
+    assert "STG_ROLES_TEAM=team_new" in sent and "STG_ROLES_TEAM_2=team_new2" in sent and "team_old" not in sent
+    # Never on a command line or in the log a person reads.
+    assert ROLE_PASSWORD not in calls + out and "a@x" not in calls + out
+
+
+def test_a_refused_secret_update_fails_the_reset_and_prints_the_one_command_that_finishes_it(tmp_path: Path) -> None:
+    proc, _, _ = run(tmp_path, CONFIRM="staging", STUB_SEED="1", GH_FAIL="1")
+    out = proc.stdout + proc.stderr
+    assert proc.returncode != 0, out
+    assert re.search(r"gh secret set STAGING_ROLES_ENV --env staging\b.*staging-roles\.env", out), out
+    assert ROLE_PASSWORD not in out and "a@x" not in out
+
+
+@pytest.mark.parametrize("failing", ["deploy", "smoke"])
+def test_a_red_deploy_or_smoke_check_still_saves_the_key_and_updates_the_secret(tmp_path: Path, failing: str) -> None:
+    # The database is already dropped when either fails, and the next deploy needs the key and the new ids whatever this
+    # run's verdict was. The reset still ends red.
+    proc, calls, _ = run(tmp_path, CONFIRM="staging", STUB_SEED="1", **{f"STUB_{failing.upper()}_FAILS": "1"})
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+    assert lines_with(calls, "ssh console", KEY_CALL), calls
+    assert "STG_ROLES_TEAM=team_new" in (tmp_path / "gh-stdin").read_text(), calls
+
+
+class ModelsInstall:
+    """platform-service and models-service as one stub. The first admin belongs to several teams (the roles teams the
+    seed made), so sign-in names no current team: teamId is null and teamIds lists them, as stg_deploy.sh reads it."""
+
+    TEAMS = ("team_a", "team_b")
+
+    def __init__(self) -> None:
+        self.saved: list[tuple[str, str, str | None]] = []
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def send(self, status: int, body: dict[str, Any]) -> None:
+                raw = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self) -> None:
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                principal = {"teamId": None, "teamIds": list(owner.TEAMS)}
+                self.send(200, {"data": {"token": "tok", "principal": principal}})
+
+            def do_PUT(self) -> None:
+                sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                team = self.headers.get("X-Team-Id")
+                if self.headers.get("Authorization") != "Bearer tok" or team not in owner.TEAMS:
+                    return self.send(403, {"error": {"code": "team_forbidden"}})
+                owner.saved.append((self.path, sent["value"], team))
+                return self.send(200, {"data": {"version": 1}})
+
+            def log_message(self, *_: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+
+
+def test_the_key_is_saved_for_a_first_admin_who_belongs_to_several_teams(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # install_api.py reads /app/deploy/images/chains when it loads, a path only the image has.
+    real = Path.read_text
+
+    def read_text(path: Path, *args: Any, **kwargs: Any) -> str:
+        return "agents\n" if str(path) == "/app/deploy/images/chains" else real(path, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_text", read_text)
+        spec = importlib.util.spec_from_file_location("install_api", ROOT / "deploy/install/install_api.py")
+        assert spec and spec.loader
+        install_api = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(install_api)
+    install = ModelsInstall()
+    for name, value in {
+        "OPS_PLATFORM_URL": install.origin,
+        "OPS_MODELS_URL": install.origin,
+        "OPS_INSTALL_ADMIN_EMAIL": "first@x",
+        "OPS_INSTALL_ADMIN_PASSWORD": ADMIN_PASSWORD,
+        "OPS_INSTALL_SECRET_NAME": KEY_NAME,
+        "OPS_INSTALL_SECRET_VALUE": "sk-on-the-machine",
+    }.items():
+        monkeypatch.setenv(name, value)
+    failure = None
+    try:
+        install_api.secret()
+    except (SystemExit, Exception) as e:
+        failure = repr(e)
+    install.server.shutdown()
+    assert failure is None, failure
+    assert [(path, value) for path, value, _ in install.saved] == [
+        (f"/v1/provider-keys/{KEY_NAME}", "sk-on-the-machine")
+    ]
+    assert "sk-on-the-machine" not in capsys.readouterr().out

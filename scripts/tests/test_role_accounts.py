@@ -272,3 +272,55 @@ def test_a_team_the_seed_makes_is_invited_into_with_a_token_issued_after_it_exis
 
     second = role_accounts.read_env(tmp_path / "staging-roles.env")["STG_ROLES_TEAM_2"]
     assert sorted(m["role"] for m in install.members if m["team"] == second) == sorted(role_accounts.ROLES)
+
+
+class ForgetfulInstall:
+    """A platform-service after a database reset: it signs the first admin in, and answers every call that names a
+    team with the real 403 team_forbidden envelope (`{"error": {"code": ...}}`, ops_identity/resolve.py), because the
+    team ids in the roles file belong to the database that was dropped."""
+
+    def __init__(self) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def reply(self, status: int, body: dict[str, Any]) -> None:
+                raw = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self) -> None:
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.reply(200, {"data": {"token": "t"}})
+
+            def do_GET(self) -> None:
+                self.reply(403, {"error": {"code": "team_forbidden", "message": "not a member of this team"}})
+
+            def log_message(self, *_: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+
+
+def test_a_team_forbidden_refusal_names_the_stale_team_id_not_a_password(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The 12-08 staging reset: STAGING_ROLES_ENV kept the dropped database's team ids, every invitation answered 403
+    # team_forbidden, and the log told the owner to reset a password that was never the problem.
+    install = ForgetfulInstall()
+    (tmp_path / "staging-roles.env").write_text("STG_ROLES_TEAM=team_old_a\nSTG_ROLES_TEAM_2=team_old_b\n")
+    monkeypatch.setenv("OPS_STAGING_CONFIG", str(tmp_path))
+    monkeypatch.delenv("STG_ROLES_TEAM", raising=False)
+    monkeypatch.delenv("STG_ROLES_TEAM_2", raising=False)
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+
+    failed = role_accounts.seed(install.origin, admin_env, generate=True)
+    install.server.shutdown()
+
+    out = capsys.readouterr().out
+    assert failed != 0
+    assert "team_old_a" in out and "team_old_b" in out, out
+    assert "STG_ROLES_TEAM" in out, out
+    assert "another password" not in out, out
