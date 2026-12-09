@@ -25,11 +25,8 @@ walk_gate() {
   fi
   printf '%s\n' "$refs" | while read -r _l lsha rref rsha; do
     [ -n "$lsha" ] && [ "$lsha" != "$zero" ] || continue
-    case "$rref" in
-      refs/heads/main | refs/heads/develop | refs/heads/rc/* | refs/heads/release/* | refs/heads/hotfix/*) continue ;;
-      refs/heads/*) ;;
-      *) continue ;;
-    esac
+    case "$rref" in refs/heads/*) ;; *) continue ;; esac
+    case "${rref#refs/heads/}" in main | develop | rc/* | release/* | hotfix/*) continue ;; esac
     # The exempt diff is the whole branch against develop; a diff against the remote sha would let a docs-only commit
     # on top of pushed, unwalked code through. With no merge base the branch is gated.
     since=$(git merge-base "$lsha" origin/develop 2>/dev/null || true)
@@ -113,7 +110,8 @@ rc=$?
 # Count each push that went through, so a third push without a new walk is refused.
 if [ "$rc" -eq 0 ] && [ -f "$walklog" ]; then
   printf '%s\n' "$refs" | while read -r _l lsha rref _r; do
-    case "$rref" in refs/heads/main | refs/heads/develop | refs/heads/rc/* | refs/heads/release/* | refs/heads/hotfix/*) continue ;; refs/heads/*) ;; *) continue ;; esac
+    case "$rref" in refs/heads/*) ;; *) continue ;; esac
+    case "${rref#refs/heads/}" in main | develop | rc/* | release/* | hotfix/*) continue ;; esac
     [ -n "$lsha" ] && [ "$lsha" != "$zero" ] && python3 "$walklog" record --branch "$rref" --sha "$lsha" --tree "$root"
   done
 fi
