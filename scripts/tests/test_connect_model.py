@@ -148,3 +148,94 @@ def test_install_sh_refuses_one_price_on_a_re_run_before_preflight(tmp_path: Pat
     )
     assert done.returncode != 0 and "set both MODEL_INPUT_PRICE and MODEL_OUTPUT_PRICE" in done.stderr
     assert "Preflight" not in done.stdout and not docker_calls.exists()
+
+
+KEY_NAMES = ("OPS_MODELS_KEY_AGENTS", "OPS_MODELS_KEY_KB", "OPS_MODELS_KEY_DOCUMENTS")
+
+
+def keys_only(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    held: dict[str, str] | None = None,
+    works: bool = False,
+    exists: bool = False,
+) -> tuple[list[tuple[str, dict]], str, str]:
+    """Runs `--keys-only` against a faked models-service. `held` is the machine's OPS_MODELS_KEY_* env and `works`
+    whether models-service accepts those; `exists` makes issue answer 409. Returns the calls, stdout and stderr."""
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    # The module connect_model imports from its own folder, so the probe the test fakes is the one it calls.
+    check_model_keys = importlib.import_module("check_model_keys")
+    cm = load()
+    calls: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        calls.append((request.url.path, body))
+        key = body.get("id") or request.url.path.split("/")[-2]
+        if request.url.path == "/v1/models/keys":
+            if exists:
+                return httpx.Response(409, json={"success": False, "error": {"code": "key_exists"}})
+            return httpx.Response(201, json={"data": {"id": key, "secret": f"mk_issued_{key.split(':')[1]}"}})
+        return httpx.Response(200, json={"data": {"id": key, "secret": f"mk_rotated_{key.split(':')[1]}"}})
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.Client
+    monkeypatch.setattr(cm.httpx, "Client", lambda **kw: real_client(transport=transport, **kw))
+    monkeypatch.setattr(
+        cm.httpx, "post", lambda *a, **kw: pytest.fail(f"keys-only signed in or reached the platform: {a}")
+    )
+    monkeypatch.setattr(cm, "service_signer", lambda settings: None)
+    monkeypatch.setattr(cm, "mint_service_token", lambda *a, **kw: "svc")
+    monkeypatch.setattr(
+        check_model_keys, "probe", lambda base, secret: (400, "tenant_required") if works else (401, "")
+    )
+    for name in KEY_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in (held or {}).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, "argv", ["connect_model.py", "--keys-only", "--budget", "50", "--models-url", "http://m"])
+    cm.main()
+    out = capsys.readouterr()
+    return calls, out.out, out.err
+
+
+def test_keys_only_issues_each_missing_purpose_key_and_prints_values_only_on_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails when it signs in or makes a provider or alias (the account's model stays as it is), when kb-service does
+    not get agents' value, or when a value reaches stderr (the caller shows stderr)."""
+    calls, out, err = keys_only(monkeypatch, capsys)
+    assert [path for path, _ in calls] == ["/v1/models/keys", "/v1/models/keys"]
+    assert {body["id"]: (body["kind"], body["budget"]) for _, body in calls} == {
+        "purpose:agents": ("purpose", "50"),
+        "purpose:documents": ("purpose", "50"),
+    }
+    assert out.splitlines() == [
+        "OPS_MODELS_KEY_AGENTS=mk_issued_agents",
+        "OPS_MODELS_KEY_KB=mk_issued_agents",
+        "OPS_MODELS_KEY_DOCUMENTS=mk_issued_documents",
+    ]
+    assert "mk_" not in err and "purpose:agents" in err
+
+
+def test_keys_only_rotates_a_key_that_exists_but_whose_secret_the_machine_lost(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails when a re-run after a failed import stops at the 409 and leaves the key with a secret nobody holds."""
+    calls, out, _ = keys_only(monkeypatch, capsys, exists=True)
+    rotated = [(path, body) for path, body in calls if path.endswith("/rotate")]
+    assert rotated == [
+        ("/v1/models/keys/purpose:agents/rotate", {"overlapSeconds": 0}),
+        ("/v1/models/keys/purpose:documents/rotate", {"overlapSeconds": 0}),
+    ]
+    assert "OPS_MODELS_KEY_KB=mk_rotated_agents" in out.splitlines()
+
+
+def test_keys_only_leaves_alone_a_purpose_whose_secrets_models_service_accepts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails when a healthy install has its working keys reissued (a rotation would break the running services)."""
+    held = dict.fromkeys(KEY_NAMES, "mk_working")
+    calls, out, _ = keys_only(monkeypatch, capsys, held=held, works=True)
+    assert calls == [] and out == ""

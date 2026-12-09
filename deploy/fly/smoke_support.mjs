@@ -76,3 +76,26 @@ export async function sweepStale({ origin, headers, fetchImpl = globalThis.fetch
   return found.length;
 }
 
+const hasValue = (v) =>
+  v !== null && v !== undefined && !(typeof v === 'string' && v.trim() === '') && !(typeof v === 'object' && Object.keys(v).length === 0);
+
+/**
+ * Whether a document read ended `done` with a value in every field in `keys`. The model behind the alias is the
+ * install's real one, so the wording of a value is its own; only that it read something is checked.
+ */
+export function readIsComplete(read, keys) {
+  const fields = read?.data?.fields ?? {};
+  return read?.data?.status === 'done' && keys.every((k) => hasValue(fields[k]?.value));
+}
+
+/** What a failed read's check line shows: the HTTP status, the extraction's status and error code, and each field's value. */
+export function readDetail(http, read) {
+  const fields = read?.data?.fields ?? {};
+  return {
+    http,
+    status: read?.data?.status,
+    error: read?.data?.error?.code ?? read?.error?.code,
+    fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v?.value])),
+  };
+}
+

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { removals, renewingFetch, sweepStale } from './smoke_support.mjs';
+import { readDetail, readIsComplete, removals, renewingFetch, sweepStale } from './smoke_support.mjs';
 
 const json = (status, body = {}) => new Response(status === 204 ? null : JSON.stringify(body), { status });
 
@@ -55,4 +55,26 @@ test('the sweep removes earlier runs approvers and agents by their names and lea
   const n = await sweepStale({ origin: 'https://x', headers: {}, fetchImpl, log: (l) => lines.push(l) });
   assert.equal(n, 2);
   assert.deepEqual(calls.filter((c) => !c.startsWith('GET')), ['DELETE /api/agents/v1/agents/ag_1', 'POST /api/platform/v1/settings/members/delete']);
+});
+
+test('a PDF read passes on the real model when every required field has a value, whatever its wording', () => {
+  const read = (status, fields) => ({ data: { status, fields } });
+  const keys = ['payer_name', 'amount'];
+  assert.equal(readIsComplete(read('done', { payer_name: { value: 'M. Bell' }, amount: { value: { amount: '2000.00', currency: 'CAD' } } }), keys), true);
+  // Fails on a read that did not finish, a missing field and an empty value (a model that answered but read nothing).
+  assert.equal(readIsComplete(read('failed', { payer_name: { value: 'x' }, amount: { value: 1 } }), keys), false);
+  assert.equal(readIsComplete(read('done', { payer_name: { value: 'x' } }), keys), false);
+  assert.equal(readIsComplete(read('done', { payer_name: { value: ' ' }, amount: { value: null } }), keys), false);
+  assert.equal(readIsComplete({ error: { code: 'invalid_key' } }, keys), false);
+});
+
+test('a failed read says the error code, from the extraction or from the refused request', () => {
+  assert.deepEqual(readDetail(200, { data: { status: 'failed', error: { code: 'model_unavailable', message: 'x' } } }), {
+    http: 200,
+    status: 'failed',
+    error: 'model_unavailable',
+    fields: {},
+  });
+  assert.equal(readDetail(401, { success: false, error: { code: 'invalid_key' } }).error, 'invalid_key');
+  assert.deepEqual(readDetail(200, { data: { status: 'done', fields: { a: { value: 1 }, b: null } } }).fields, { a: 1, b: undefined });
 });

@@ -71,9 +71,11 @@ develop and on every push to a `hotfix/*` branch (`!cancelled()` keeps it from b
 release before. Not yet run on GitHub.
 
 Pattern (`deploy/fly/stg_deploy.sh:1`): build from `git archive`, migrate as the release command, apply grants, check
-processes, OCR, plugins, a signed-in request, then the click walk.
+processes, OCR, plugins, that models-service knows each model key the services present (`deploy/fly/check_model_keys.py`,
+planted failure in `scripts/tests/test_check_model_keys.py`), a signed-in request, then the click walk.
 
-Check: `.github/workflows/deploy-staging.yml` running `make stg-deploy`; `make stg-health`; the use cases' api scripts
+Check: `.github/workflows/deploy-staging.yml` running `make stg-deploy`; `make stg-health`; `deploy/fly/check_model_keys.py`
+(`scripts/tests/test_check_model_keys.py`, `scripts/tests/test_stg_model_keys.py`); the use cases' api scripts
 run against the deployed host with `OPS_USECASE_BASE_URL=https://<host>` (`docs/usecases/README.md`). Needed: the first
 run after merge, which proves the `staging` environment's secrets and the rollback.
 

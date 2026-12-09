@@ -19,6 +19,12 @@ OPENAI_API_BASE, OPENAI_API_VERSION and OPENAI_API_REGION.
 here. A second run rebinds the connection, adds an alias version and leaves an existing key alone. The key's secret is
 printed once: set it as the service's OPS_MODELS_KEY, which models-service refuses once the key's budget is spent.
 An admin changes the model later on Settings > Workspace > Models.
+
+`--keys-only --budget <n>` issues only the keys (purpose:agents, purpose:documents) and leaves the provider and the
+aliases as they are, for an install whose models database was rebuilt and lost its keys while the services still
+present the old ones. It prints OPS_MODELS_KEY_AGENTS, OPS_MODELS_KEY_KB (agents' value) and OPS_MODELS_KEY_DOCUMENTS
+as NAME=value lines on stdout and its status on stderr; a purpose whose current secrets models-service accepts is
+left alone. `make stg-model-keys` runs it on the staging machine and sets the Fly secrets from that output.
 """
 
 from __future__ import annotations
@@ -52,6 +58,57 @@ def _error_code(r: httpx.Response) -> str | None:
         return None
 
 
+# Each purpose key and the secrets the services present for it. kb-service spends on agents' key, so it holds the same
+# value (deploy/fly/processes.toml maps each secret to the OPS_MODELS_KEY of the process that presents it).
+PURPOSE_SECRETS = {
+    "purpose:agents": ("OPS_MODELS_KEY_AGENTS", "OPS_MODELS_KEY_KB"),
+    "purpose:documents": ("OPS_MODELS_KEY_DOCUMENTS",),
+}
+
+
+def keys_only(a: argparse.Namespace, settings: Settings) -> None:
+    """Issues the purpose keys whose secrets models-service does not accept, and prints each secret as NAME=value on
+    stdout, the only place a value goes; everything else is on stderr, which the caller shows. A key that exists but
+    whose secret nobody holds (an import that failed after the first run issued it) is rotated with no overlap, so
+    the old secret stops working. Keys whose current secrets work are left alone: a rotation would break the
+    running services until they restart."""
+    # The probe is the one check_model_keys.py runs on every deploy; both are uploaded to the machine together.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check_model_keys  # noqa: PLC0415 - deploy/fly, on the path above
+
+    wanted = [a.key_id] if a.key_id else list(PURPOSE_SECRETS)
+    unknown = [k for k in wanted if k not in PURPOSE_SECRETS]
+    if unknown:
+        sys.exit(f"--keys-only issues {' and '.join(PURPOSE_SECRETS)}, not {', '.join(unknown)}")
+    token = mint_service_token(
+        service_signer(settings),
+        service="agents",
+        audience="models",
+        tenant_id=os.environ.get("OPS_BOOTSTRAP_TENANT_ID"),
+        ttl_s=300,
+    )
+    with httpx.Client(base_url=a.models_url, headers={"Authorization": f"Bearer {token}"}, timeout=15) as c:
+        for key_id in wanted:
+            names = PURPOSE_SECRETS[key_id]
+            held = [os.environ.get(n, "") for n in names]
+            try:
+                works = all(s and check_model_keys.accepted(*check_model_keys.probe(a.models_url, s)) for s in held)
+            except OSError as e:
+                sys.exit(f"models-service at {a.models_url} did not answer ({type(e).__name__})")
+            if works:
+                print(f"key {key_id}: the secrets this machine holds work; left alone", file=sys.stderr)
+                continue
+            made = c.post("/v1/models/keys", json={"id": key_id, "kind": "purpose", "budget": a.budget})
+            if made.status_code == 409:
+                made = c.post(f"/v1/models/keys/{key_id}/rotate", json={"overlapSeconds": 0})
+                print(f"key {key_id}: existed, rotated; the old secret no longer works", file=sys.stderr)
+            else:
+                print(f"key {key_id}: issued, budget {a.budget}", file=sys.stderr)
+            secret = _check(made, 200, 201)["data"]["secret"]
+            for name in names:
+                print(f"{name}={secret}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--models-url", default=os.environ.get("OPS_MODELS_URL", "http://127.0.0.1:8730"))
@@ -81,7 +138,12 @@ def main() -> None:
     p.add_argument("--api-version", default=install.openai_api_version, help="azure-openai: v1 or a dated version")
     p.add_argument("--region", default=install.openai_api_region, help="azure-openai: the resource's region")
     p.add_argument("--key-ref", default=None, help="name in OPS_MODEL_PROVIDER_KEYS; omit for a keyless endpoint")
-    p.add_argument("--alias", required=True, help="agents-service's OPS_MODEL_ALIAS, or another an agent names")
+    p.add_argument("--alias", default=None, help="agents-service's OPS_MODEL_ALIAS, or another an agent names")
+    p.add_argument(
+        "--keys-only",
+        action="store_true",
+        help="issue the model keys the services present and nothing else: no sign-in, connection or alias",
+    )
     p.add_argument(
         "--model",
         default=os.environ.get("OPS_PROVIDER_MODEL_ID"),
@@ -93,10 +155,17 @@ def main() -> None:
     p.add_argument("--budget", required=True, help="the key's spending cap")
     p.add_argument(
         "--key-id",
-        default=KEY_ID,
-        help="the model key to issue: purpose:agents for agents-service, purpose:documents for documents-service",
+        default=None,
+        help="the model key to issue: purpose:agents (the default) for agents-service, purpose:documents for "
+        "documents-service; with --keys-only both unless one is named",
     )
     a = p.parse_args()
+    if a.keys_only:
+        keys_only(a, settings)
+        return
+    if not a.alias:
+        p.error("--alias is required unless --keys-only")
+    a.key_id = a.key_id or KEY_ID
     if not a.model:
         sys.exit("name the provider's model with --model or the OPS_PROVIDER_MODEL_ID secret; on Azure, the deployment")
     if not a.base_url:
