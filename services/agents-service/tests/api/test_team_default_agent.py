@@ -7,11 +7,11 @@ returns to the wrong agent, or a reload loses who answered. Tokens carry roles a
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
-from typing import Any, cast
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any, NamedTuple, cast
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -664,3 +664,125 @@ async def test_a_chat_user_may_not_choose_or_list_an_agents_knowledge_bases(stac
     assert not fraud.get("kbs") and not fraud.get("defaultKbIds"), fraud
     chosen = await c.post("/v1/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=VIEWER)
     assert chosen.status_code == 201, chosen.text
+
+
+KbCall = Callable[[AsyncClient, dict[str, str], list[str]], Awaitable[list[Response]]]
+WIRE_LIMIT = "What is the daily wire limit for a personal account?"
+
+
+class KbRoute(NamedTuple):
+    """A route that chooses or names an agent's bases. `ok` is the statuses of its calls for someone who holds
+    knowledge.view; `refused` that a chat user is refused it; `shows` that its reply names the agent's bases to that
+    reader; `kept` what must still come back for a chat user, so a blanket refusal or an emptied reply cannot pass."""
+
+    call: KbCall
+    ok: tuple[int, ...]
+    refused: bool = False
+    shows: bool = False
+    kept: Callable[[list[Response]], bool] | None = None
+
+
+async def _fraud_thread(c: AsyncClient, who: dict[str, str]) -> str:
+    made = await c.post("/v1/chat/threads", json={"agentId": "ag_fraud", "kbIds": []}, headers=who)
+    assert made.status_code == 201, made.text
+    return made.json()["data"]["id"]
+
+
+async def _read_settings(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    thread = await _fraud_thread(c, who)
+    return [await c.get(f"/v1/chat/threads/{thread}/settings", headers=who)]
+
+
+async def _choose_in_settings(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    thread = await _fraud_thread(c, who)
+    return [await c.patch(f"/v1/chat/threads/{thread}/settings", json={"knowledgeBaseIds": ids}, headers=who)]
+
+
+async def _switch_a_tool_off(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    thread = await _fraud_thread(c, who)
+    return [await c.patch(f"/v1/chat/threads/{thread}/settings", json={"toolsOff": ["place_wire_hold"]}, headers=who)]
+
+
+async def _start_with_overrides(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    body: dict[str, Any] = {"agentId": "ag_fraud", "kbIds": [], "overrides": {"knowledgeBaseIds": ids}}
+    return [await c.post("/v1/chat/threads", json=body, headers=who)]
+
+
+async def _choose_for_one_turn(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    thread = await _fraud_thread(c, who)
+    body = {"content": WIRE_LIMIT, "overrides": {"knowledgeBaseIds": ids}}
+    return [await c.post(f"/v1/chat/threads/{thread}/messages", json=body, headers=who)]
+
+
+async def _hand_over_to_fraud(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    thread = (await start(c, who))["id"]
+    moved = await c.patch(f"/v1/chat/threads/{thread}", json={"agentId": "ag_fraud"}, headers=who)
+    return [moved, await c.get(f"/v1/chat/threads/{thread}", headers=who)]
+
+
+async def _choose_no_bases(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    thread = await _fraud_thread(c, who)
+    return [await c.patch(f"/v1/chat/threads/{thread}", json={"kbIds": []}, headers=who)]
+
+
+def _offers_the_tools(got: list[Response]) -> bool:
+    return bool(got[0].json()["data"]["limits"]["switchableTools"])
+
+
+def _tool_is_off(got: list[Response]) -> bool:
+    return got[0].json()["data"]["effective"]["toolsOff"] == ["place_wire_hold"]
+
+
+def _is_on_fraud(got: list[Response]) -> bool:
+    return [r.json()["data"]["agentId"] for r in got] == ["ag_fraud", "ag_fraud"]
+
+
+def _has_no_bases(got: list[Response]) -> bool:
+    return got[0].json()["data"]["kbIds"] == []
+
+
+KB_ROUTES = {
+    "read-settings": KbRoute(_read_settings, (200,), shows=True, kept=_offers_the_tools),
+    "choose-in-settings": KbRoute(_choose_in_settings, (200,), refused=True, shows=True),
+    "switch-a-tool-off": KbRoute(_switch_a_tool_off, (200,), shows=True, kept=_tool_is_off),
+    "start-with-overrides": KbRoute(_start_with_overrides, (201,), refused=True),
+    "choose-for-one-turn": KbRoute(_choose_for_one_turn, (200,), refused=True),
+    "hand-over": KbRoute(_hand_over_to_fraud, (200, 200), shows=True, kept=_is_on_fraud),
+    "choose-no-bases": KbRoute(_choose_no_bases, (200,), kept=_has_no_bases),
+}
+KB_READERS = {"lena": person("lena", "team_ops", "chat_user"), "viewer": VIEWER}
+
+
+@pytest.mark.parametrize(
+    ("route", "reader"),
+    [pytest.param(route, reader, id=f"{reader}-{name}") for name, route in KB_ROUTES.items() for reader in KB_READERS],
+)
+async def test_every_route_that_chooses_or_names_an_agents_bases_asks_for_knowledge_view(
+    stack: Stack, route: KbRoute, reader: str
+) -> None:
+    """A chat user (no knowledge.view) is refused each way of choosing an agent's bases, before any base is named, and
+    is shown none of the agent's base ids or names by the replies that list them; their own changes and a handover
+    still work, and choosing no bases is allowed. A viewer is the control: the same call succeeds and names them."""
+    c, rt = stack
+    fraud = rt.catalog.agent("ag_fraud")
+    assert fraud is not None
+    named = {k.id: k.name for k in await rt.kbs().bases()}
+    shown = [*fraud.default_kb_ids, *(named[k] for k in fraud.default_kb_ids)]
+    chat_user = reader == "lena"
+    refused = chat_user and route.refused
+    # An unknown base is refused the same as a known one, so a refusal does not reveal which bases exist.
+    for ids in [["kb_people"], ["kb_nobody"]] if refused else [["kb_people"]]:
+        got = await route.call(c, KB_READERS[reader], ids)
+        text = "".join(r.text for r in got)
+        if refused:
+            [r] = got
+            assert r.status_code == 403, r.text[:300]
+            assert r.json()["error"]["code"] == "role_required", r.text
+            assert "kb_" not in r.text, r.text
+            continue
+        assert tuple(r.status_code for r in got) == route.ok, text[:300]
+        assert route.kept is None or route.kept(got), text[:300]
+        if chat_user:
+            assert [s for s in shown if s in text] == [], text[:600]
+        elif route.shows:
+            assert [s for s in shown if s not in text] == [], text[:600]
