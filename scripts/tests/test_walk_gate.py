@@ -222,7 +222,7 @@ def test_a_hotfix_branch_that_carries_code_is_gated(tmp_path: Path, ref: str) ->
         "refs/heads/main",
         "refs/heads/develop",
         "refs/heads/rc/1.2.3",
-        "refs/heads/release/1.2.3",
+        "release/1.2.3",
         "refs/heads/dependabot/npm/x",
         "refs/tags/v1.2.3",
     ],
