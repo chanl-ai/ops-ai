@@ -105,11 +105,13 @@ assistant answers. If a file is longer than the limit, or could not be read, the
 
 You can attach a file you uploaded or one a teammate shared in the team's files. You cannot attach a file that
 belongs to a knowledge base unless your role holds **knowledge.view**, the permission a knowledge search needs. The
-chat refuses it with 403 `role_required`. A Chat user can always open the files they attached themselves. The same rule
-applies when a file is a batch's CSV or a test email's attachment ([Who opens a file](teams-and-access.md#who-opens-a-file)).
+chat refuses a knowledge file you name on a new message. If one was attached earlier in the thread, the agent is told it
+could not read it. A Chat user can always open the files they attached themselves
+([Who opens a file](teams-and-access.md#who-opens-a-file)).
 
-A person whose role cannot chat can still read their earlier conversations, but the agent does not reply to a new
-message from them.
+### Roles that cannot chat
+
+A person whose role cannot chat can still read their earlier conversations, but a new message from them is refused.
 
 ### No matching source
 
@@ -119,11 +121,13 @@ to you or a plan.
 
 The assistant states facts about your organisation (policies, processes, timelines, fees, products, teams, customers)
 only when your knowledge or a tool result in the chat supports them. When neither does, it tells you it does not have
-that information and suggests what it can do instead. If a reply that draws on knowledge is missing its source numbers,
-a check adds them. That check does not replace a correct answer with "nothing found". A reply that says the knowledge
-does not hold the answer carries no source numbers, and a reply that answers and also names a gap keeps them. When a
-base has its own no-answer message, the chat says that message in full. Any other reply that says the knowledge cannot
-answer is cut back to what is missing.
+that information and suggests what it can do instead.
+
+If a reply that draws on knowledge is missing its source numbers, the chat adds them, and it never replaces a correct
+answer with "nothing found". A reply that answers and also names a gap keeps its source numbers. A reply that says the
+knowledge does not hold the answer shows no source numbers when the base withholds an answer with no cited passage. If
+the base has its own no-answer message, the chat says that message in full. Any other reply that says the knowledge
+cannot answer is shortened to what is missing.
 
 ### Choose apps and accounts
 

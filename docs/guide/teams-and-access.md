@@ -67,20 +67,20 @@ to ask.
 ### Who opens a file
 
 A file has two kinds of access, and a role may hold one without the other. The two cells are **files.view** and
-**knowledge.view** in the roles grid.
+**knowledge.view**, in the roles grid under **Governance › Access › Roles**.
 
 | What a person does | What it needs |
 |---|---|
 | List, search or pick from the team's files, or see its watched folders | **files.view** in the team |
 | Open or download any other file by its link, such as a chat attachment they sent | Being in the file's team. A Chat user opens their own attachment without being able to list files |
-| Open, download or attach a file that belongs to a knowledge base | **knowledge.view**, the same cell a knowledge search needs |
-| Use a knowledge file as a chat attachment, a batch's CSV or a test email's attachment | **knowledge.view**. Without it the start is refused with 403 `role_required` |
+| Open, download or attach a file that belongs to a knowledge base, including as a chat attachment, a batch's CSV or a test email's attachment | **knowledge.view**, the same cell a knowledge search needs. Without it the action is refused |
 
-So a Chat user who is given a knowledge file's address from a citation is refused, as a search of that base would
-refuse them. Every built-in role holds both cells or neither. A person can therefore see a knowledge file's name in the
-file list and be refused when they open it only after an admin unticks **knowledge.view** for their role. A teammate's
-chat attachment can still be opened by its link by any member of the team, because the attachment is not yet limited to
-the person who sent it.
+A [Chat user](#default-roles) who is given a knowledge file's link from a citation is refused, as a search of that base
+would refuse them. Every built-in role holds both cells or neither. A person sees a knowledge file's name in the file
+list, and the file does not open for them, only when an admin gives a custom role **files.view** without
+**knowledge.view**.
+
+Any member of the team can open a teammate's chat attachment from its link.
 
 ## What each person sees
 

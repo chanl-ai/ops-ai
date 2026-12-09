@@ -101,13 +101,18 @@ edit, the page says **Someone else saved this agent** and offers to save your ch
 When a change you saved turns out wrong, you can drop it and return to what is live.
 
 <!-- site: steps -->
-1. **Open the Versions tab** and choose the newest version. It is the draft, marked as not yet published.
-2. **Press Discard draft** under the version list. The button shows only to a person who may change the agent.
+1. **Open the Versions tab** and choose the newest version. Its badge reads **Draft**.
+2. **Press Discard draft** in the footer of the version list. The button shows only to a person who may change the
+   agent, and only when a version is live to return to.
 3. **Confirm.** The dialog names the draft and the live version, and says the live version is not touched. The draft is
    deleted for good.
 
-The agent then shows the live version again. **Discard draft** is off while a publish request for the draft waits for review, and its tooltip says to withdraw the
-request first. Once the draft is gone, you start a new one by editing the agent or restoring a published version.
+The agent then shows the live version again. Once the draft is gone, you start a new one by editing the agent or
+restoring a published version.
+
+If the newest version is the live one, there is no draft and no **Discard draft** button. The button is also off while
+a publish request for the draft waits for review, and its tooltip says to withdraw the request first. The person who
+sent the request presses **Withdraw** on the request's notice, and then the button works ([Publish an agent](#publish-an-agent)).
 
 ## Caller limits
 

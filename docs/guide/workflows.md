@@ -117,12 +117,16 @@ A run keeps the version it started on. Publishing a new version changes only the
 
 ### Start a run in the console
 
-**Start run** on the **Workflows** list, or **Test run** in the editor, opens a dialog with two choices. Under each it
-says which accounts the steps use.
+<!-- site: steps -->
+1. **Open the dialog.** Press **Start run** on the **Workflows** list or in the editor.
+2. **Choose the kind of run.** Under each choice the dialog says which accounts the steps use, or why the choice is
+   unavailable.
+3. **Fill in the input.** Enter a JSON object, or fill the form when the trigger has one.
+4. **Press Start run.** The run page opens. When the trigger has a form, the button carries the form's own action name.
 
 | Choice | What runs | Accounts the steps use |
 |---|---|---|
-| **Test run** | The latest saved version, so a draft runs before anyone reviews it | Each app's test account, or its live account when it has none. A step that needs a person still opens a review |
+| **Test run** | The latest saved version, so a draft runs before anyone reviews it | Each app's sandbox account (the dialog calls it the test account), or its live account when it has none. A step that needs a person still opens a review. See [Tools and apps](apps.md#sign-in-methods) |
 | **Live run** | The live version. It is greyed out until a version is live, and while the workflow is paused | Each app's live account |
 
 The dialog opens on **Test run** for anyone who may edit workflows, so opening it never starts the live version by
@@ -132,7 +136,7 @@ and **Test run** is greyed out with a note that a test run needs permission to e
 ### Cancel a run
 
 A run that has not ended can be cancelled from its page with **Cancel run**, or with `opsai runs cancel <run-id>`. The
-dialog says what follows. No further step runs. A review the run was waiting on is withdrawn from **Reviews**, so
+person who started the run, or an admin or reviewer of its team, can do it. The dialog says what follows. No further step runs. A review the run was waiting on is withdrawn from **Reviews**, so
 nobody is asked to decide a run that has stopped. A step already calling a system finishes that call.
 
 The run page then reads **Cancelled** with the time it stopped, and the step it was waiting on shows as **Withdrawn**
