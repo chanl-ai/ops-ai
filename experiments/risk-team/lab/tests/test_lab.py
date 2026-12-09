@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import html
 import http.client
 import json
 import sys
@@ -184,6 +185,17 @@ def test_addresses_in_one_ipv6_64_share_one_count_and_get_locked(signin):
     assert call("GET", HOME, auth=GOOD, headers=from_address("2001:db8:0:1::1"))[0] == 200  # the next /64 is unaffected
 
 
+def test_an_ipv4_mapped_ipv6_address_counts_as_the_same_caller_as_its_ipv4_address(signin):
+    call, _ = signin
+    # The same client can reach the lab as 203.0.113.5 or as ::ffff:203.0.113.5; failures from both add up.
+    plain, mapped = from_address("203.0.113.5"), from_address("::ffff:203.0.113.5")
+    for i in range(LIMIT):  # alternating, so neither form reaches the limit on its own
+        assert call("GET", HOME, auth=WRONG, headers=(plain, mapped)[i % 2])[0] == 401
+    assert call("GET", HOME, auth=GOOD, headers=plain)[0] == 429
+    assert call("GET", HOME, auth=GOOD, headers=mapped)[0] == 429
+    assert call("GET", HOME, auth=GOOD, headers=from_address("203.0.113.6"))[0] == 200  # another caller is unaffected
+
+
 def test_filling_the_table_with_other_addresses_keeps_a_count_building_toward_a_lock(tries):
     victim = "198.51.100.7"
     for _ in range(LIMIT - 1):
@@ -192,6 +204,16 @@ def test_filling_the_table_with_other_addresses_keeps_a_count_building_toward_a_
         tries.failed(addr)
     tries.failed(victim)
     assert tries.locked_for(victim) > 0
+
+
+def test_count_table_stays_within_its_cap_when_callers_each_fail_once(tries, monkeypatch):
+    # No caller here reaches a lock, so only the cap keeps a caller out of the count table. The table's size is not
+    # visible through locked_for (a count is not a lock), so the test reads it. The all-callers limit goes back to its
+    # default so that count resets every 100 failures instead of growing with every caller this loop adds.
+    monkeypatch.delenv("OPS_RISK_LAB_MAX_FAILS_ALL")
+    for addr in ipv4_addresses(CAP * 2):
+        tries.failed(addr)
+    assert len(tries._fails) <= CAP
 
 
 def test_lock_table_stays_bounded_when_many_addresses_are_locked(tries, monkeypatch):
@@ -217,6 +239,19 @@ def test_failures_over_many_addresses_refuse_every_sign_in_at_the_overall_limit(
     fail(ALL_LIMIT - 1)
     status, headers, _ = call("GET", HOME, auth=GOOD, headers=newcomer)
     assert status == 429 and 0 < int(headers["Retry-After"]) <= LOCK_S + 1
+
+
+def test_failures_older_than_the_window_stop_counting_toward_the_overall_limit(signin, monkeypatch):
+    call, clock = signin
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", str(ALL_LIMIT))
+    monkeypatch.setenv("OPS_RISK_LAB_FAIL_WINDOW_S", str(WINDOW_S))
+    newcomer = from_address("203.0.113.200")  # has never failed, so only the count over all addresses can refuse it
+    for n in range(ALL_LIMIT - 1):  # LIMIT - 1 per address: no address reaches its own limit
+        call("GET", HOME, auth=WRONG, headers=from_address(f"203.0.113.{n // (LIMIT - 1)}"))
+    clock.now += WINDOW_S + 1
+    # With the window working this is the first failure the overall count holds; without it, the ALL_LIMIT-th.
+    call("GET", HOME, auth=WRONG, headers=from_address("203.0.113.100"))
+    assert call("GET", HOME, auth=GOOD, headers=newcomer)[0] == 200
 
 
 def test_failures_older_than_the_window_stop_counting(signin, monkeypatch):
@@ -337,6 +372,25 @@ def test_input_over_64_kb_is_refused(lab, monkeypatch):
     monkeypatch.setenv("OPS_RISK_LAB_KEY", "k")
     status, _, _ = lab("POST", "/risk-lab/generate", body="kind=loan&input=" + "a" * (64 * 1024 + 1), auth="u:k")
     assert status == 413
+
+
+def test_a_request_http_server_itself_refuses_gets_one_fixed_sentence(lab):
+    # There is no do_BREW, so http.server itself answers 501 and, unless overridden, names the method in its page.
+    status, _, body = lab("BREW", "/risk-lab/")
+    assert (status, body) == (501, "The risk lab could not handle that request.")
+
+
+def test_a_refused_input_shows_a_fixed_sentence_not_the_reason_it_was_refused(lab, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "u")
+    monkeypatch.setenv("OPS_RISK_LAB_KEY", "k")
+    # The reason lists the sample files on the server. The page hands the input back in its text box, so a file name
+    # alone proves nothing; the whole reason is what must be missing.
+    spec = jobs.SAMPLES["proposal"].read_text().replace("customer: data/customer.json", "customer: data/zz-gone")
+    with pytest.raises(jobs.Refused) as reason:  # what the log gets
+        jobs.run("proposal", spec)
+    status, _, body = lab("POST", "/risk-lab/generate", body=urlencode({"kind": "proposal", "input": spec}), auth="u:k")
+    assert status == 400 and "Not run" in body
+    assert html.escape(str(reason.value)) not in body
 
 
 def test_second_job_waits_for_the_first(tmp_path, monkeypatch):
