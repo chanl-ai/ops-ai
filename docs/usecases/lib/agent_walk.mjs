@@ -1,17 +1,28 @@
 // Shared steps for walks of an agent's page. A walk fails on what a person sees go wrong, not only on a missing
 // element: a reply that stops part-way or is refused, a reply that never finishes, a Gone tool, a 4xx or 5xx from the
-// console's own origin, a page error, or a sideways scroll at phone width.
+// console's host (any port), a page error, or a sideways scroll at phone width.
 // WALK_HEADED=1 opens a visible browser and WALK_SLOW_MS slows each action, so a person can watch the walk.
 import { chromium } from '@ops-ai/usecase-runner/harness';
 
 export const launch = () => chromium.launch({ headless: process.env.WALK_HEADED !== '1', slowMo: Number(process.env.WALK_SLOW_MS ?? 0) });
 
-/** Records failed responses from `origin` and page errors; `take()` returns and clears them. */
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * Records failed responses from the console's host and page errors; `take()` returns and clears them. The host is
+ * matched on any port: on a local stack each service answers on its own port, so matching the console's origin
+ * alone misses every API failure. On a loopback console every loopback name counts.
+ */
 export function watch(page, origin) {
+  const home = new URL(origin).hostname;
+  const ours = (url) => {
+    const { hostname } = new URL(url);
+    return hostname === home || (LOOPBACK.has(home) && LOOPBACK.has(hostname));
+  };
   let bad = [];
   let errors = [];
   page.on('response', (r) => {
-    if (r.status() >= 400 && r.url().startsWith(origin)) bad.push(`${r.status()} ${r.request().method()} ${r.url().replace(origin, '').slice(0, 100)}`);
+    if (r.status() >= 400 && ours(r.url())) bad.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).host}${new URL(r.url()).pathname.slice(0, 100)}`);
   });
   page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
   return {
