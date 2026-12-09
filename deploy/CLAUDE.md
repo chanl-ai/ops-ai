@@ -116,6 +116,8 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - A machine stop that ended in `|| true`, and an empty `staging-db-url.txt` that psql read as the local default database, both let the schema drop run => a step that guards a destructive one never ends in `|| true`; `stop_machines` fails the run, and `stg_require_staging_db` refuses a URL file that is not one postgres line with a database name.
 
+- `PGHOSTADDR` or `PGSERVICE` in the caller's shell sent psql to a server the URL file does not name, and a machine list that succeeded with no ids let the drop run with nothing stopped => `stg_refuse_pg_env` (`fly/stg_db.sh`) refuses every libpq connection variable, and `stop_machines` refuses an empty list. An unreadable `staging-pin` read as no pin (`cat ... || true`) and let a deploy past an open release PR => `stg_read_pin` is the one reader and stops the run on a pin that exists but cannot be read.
+
 ## Generated files
 
 | File | Written by | Check |

@@ -32,10 +32,13 @@ conf=$stg_conf
 sha=$(git -C "$root" rev-parse --short=8 "$ref")
 # An open release PR pins staging to its build so it can be tested and rolled back to before merge.
 # repo.sh snapshot writes the pin and repo.sh merge clears it; STG_UNPIN=1 deploys another build anyway.
-pin=$(cat "$conf/staging-pin" 2>/dev/null || true)
+stg_read_pin
 if [ -n "$pin" ] && [ "$pin" != "$sha" ] && [ "${STG_UNPIN:-0}" != 1 ]; then
   echo "stg-deploy: staging is pinned to $pin for an open release PR; merge it first or set STG_UNPIN=1"; exit 2
 fi
+# The grants step reaches the database with psql after the machine was replaced, and refuses a PG* variable then; refuse
+# it before the build instead. A rollback runs no psql.
+[ "$rollback" = 1 ] || stg_refuse_pg_env
 origin="https://$app.fly.dev"
 image="registry.fly.io/$app:$sha"
 work=$(mktemp -d)

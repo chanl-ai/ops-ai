@@ -28,11 +28,37 @@ stg_require_confirm() {
   [ "${CONFIRM:-}" = staging ] || { echo "staging: this changes the staging database; rerun with CONFIRM=staging" >&2; exit 2; }
 }
 
+# psql reads these when the URL leaves a field out, and PGHOSTADDR and PGSERVICE can send the connection to an address the
+# URL does not name. Refused like STG_DB_DIRECT_URL, not unset: a caller who set one expects that server, and unsetting
+# it would send the statements to a different one than they asked for. Set but empty counts: the check is `set`, not
+# `non-empty`. Takes no config, so stg_deploy.sh also runs it before the build. pg_dump and pg_restore run in docker,
+# which passes none of these through.
+stg_refuse_pg_env() {
+  for stg_pg_var in PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE PGOPTIONS; do
+    if eval "[ -n \"\${$stg_pg_var+set}\" ]"; then
+      echo "staging: $stg_pg_var is set in the environment, and psql would read it and could reach a server the database URL file does not name; unset it and rerun" >&2
+      exit 2
+    fi
+  done
+}
+
+# Sets `pin`: the commit an open release PR pins staging to, empty when there is no pin file. A pin file that exists but
+# cannot be read (a dangling link counts) may hold one, so the run stops rather than reading it as no pin.
+stg_read_pin() {
+  pin=""
+  stg_pin_file=$stg_conf/staging-pin
+  if [ -e "$stg_pin_file" ] || [ -L "$stg_pin_file" ]; then
+    pin=$(cat "$stg_pin_file") || {
+      echo "staging: $stg_pin_file exists but cannot be read; fix its permissions before a run" >&2; exit 2; }
+  fi
+}
+
 # Every path to the database goes through here, so this is the one check of which database it is: the app names from
 # staging.env and the attach URL from the same folder. A database URL from the environment is refused, not ignored: a
 # caller who set one expects that database, and would otherwise drop staging's.
 stg_require_staging_db() {
   stg_require_staging_app
+  stg_refuse_pg_env
   if [ -n "${STG_DB_DIRECT_URL:-}" ]; then
     echo "staging: STG_DB_DIRECT_URL is not read; the database is the attach of $STG_DB_APP named in $stg_file. Unset it" >&2
     exit 2
@@ -116,10 +142,16 @@ SQL
 }
 
 # Guards the drop: a machine still running keeps connections and writes into a schema being dropped, so a failed list
-# or stop ends the run before anything is dropped.
+# or stop ends the run before anything is dropped. A list that succeeds with no machine ids also ends it: an app with
+# none looks the same as a list that came back empty by mistake, and nothing would have been stopped.
 stop_machines() {
   machines=$(fly machine list -a "$STG_APP" -q) || {
     echo "staging: could not list $STG_APP's machines; nothing was dropped" >&2; return 1; }
+  case $machines in
+    *[![:space:]]*) ;;
+    *) echo "staging: $STG_APP lists no machines, so nothing would be stopped before the drop; nothing was dropped. Check the app name, or deploy it first with make stg-deploy" >&2
+       return 1 ;;
+  esac
   for m in $machines; do
     fly machine stop "$m" -a "$STG_APP" >/dev/null || {
       echo "staging: machine $m of $STG_APP did not stop; nothing was dropped. Start any that did stop with: fly machine start <id> -a $STG_APP" >&2

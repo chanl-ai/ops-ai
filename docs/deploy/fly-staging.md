@@ -345,9 +345,15 @@ image differs.
 
 Every script reaches the database only through `open_db_proxy` (`deploy/fly/stg_db.sh`), which first calls
 `stg_require_staging_db`: the app names must be exactly those in `staging.env`, and a database URL from the environment
-(`STG_DB_DIRECT_URL`) is refused with exit 2. The proxy step fails before anything changes when its port already answers
+(`STG_DB_DIRECT_URL`) is refused with exit 2, and so is any libpq variable that can point `psql` at another server or
+account (`PGHOST`, `PGHOSTADDR`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGPASSFILE`, `PGSERVICE`,
+`PGSERVICEFILE`, `PGSSLMODE`, `PGOPTIONS`), set or empty; unset it and rerun. `stg_deploy.sh` makes the same refusal
+before its build. The proxy step fails before anything changes when its port already answers
 (another process holds it; set `STG_PROXY_PORT`), when `fly proxy` exits, or when the port never answers in 30 seconds. A
 restore refuses a 0-byte snapshot, and a failed drop or `pg_restore` says the machines are stopped and how to start them.
+Before a drop, the machines are listed and stopped; a failed list or stop, or a list with no machine ids, ends the run
+with exit 1 and nothing dropped. A `staging-pin` file that exists but cannot be read stops `stg-deploy` and `stg-db-reset`
+with exit 2, because it may hold an open release PR's commit.
 
 The scripts reach only staging's attach, so `scripts/tests/test_stg_db_reset.py` runs them with `fly`, `psql`, `docker`
 and `gh` replaced by stubs: it checks the order of plan, snapshot, stop, drop and deploy, the refusals above, and what the
