@@ -128,6 +128,9 @@ await withUiStack(
       // 6. A live run reaches the End step, and its output is the run's result.
       const worker = await stack.startWorker();
       await page.getByTestId('definition-start-run').click();
+      // The dialog opens on Test run; a live run is a choice.
+      const openedOn = await page.locator('#definition-run-live').getAttribute('data-state');
+      await page.locator('#definition-run-live').click();
       const liveChosen = await page.locator('#definition-run-live').getAttribute('data-state');
       // The trigger declares no inputs, so its start form sends JSON from the JSON tab.
       await page.getByTestId('run-input-json-tab').click();
@@ -139,7 +142,7 @@ await withUiStack(
       const resultText = shown ? await result.innerText() : '';
       const outcome = shown ? await result.getAttribute('data-outcome') : null;
       const ended = await page.getByText(/Finished at the Done end/i).count();
-      check('8 the live run ends at Done and the page shows its output, 42, as the result', liveChosen === 'checked' && shown && outcome === 'refunded' && /\b42\b/.test(resultText) && ended >= 1, { liveChosen, shown, outcome, resultText, ended });
+      check('8 the live run ends at Done and the page shows its output, 42, as the result', openedOn === 'unchecked' && liveChosen === 'checked' && shown && outcome === 'refunded' && /\b42\b/.test(resultText) && ended >= 1, { liveChosen, shown, outcome, resultText, ended });
 
       // 7. Pause stops live starts; resume lets them through again.
       await page.goto(`${consoleUrl}/workflows/definitions/${id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -155,8 +158,14 @@ await withUiStack(
       const paused = await api('/v1/runs', { method: 'POST', body: JSON.stringify({ workflowId: id, input: { amount: 42 } }) });
       const pausedCode = (await paused.json()).error?.code;
       const stagePaused = await stage();
-      await page.getByTestId('definition-resume').click();
-      await page.getByTestId('definition-pause-confirm').click();
+      // The Pause dialog shares its confirm button's id and closes with an animation; Resume opens a new one once it has.
+      await pauseConfirm.waitFor({ state: 'hidden', timeout: 30_000 });
+      for (let tries = 0; tries < 5 && !(await pauseConfirm.isVisible()); tries++) {
+        await page.getByTestId('definition-resume').click();
+        await pauseConfirm.waitFor({ timeout: 4_000 }).catch(() => undefined);
+      }
+      await page.waitForFunction(() => document.querySelector('[data-testid="definition-pause-confirm"]')?.disabled === false, null, { timeout: 30_000 });
+      await pauseConfirm.click();
       await page.waitForFunction(() => document.querySelector('[data-testid="definition-stage"]')?.getAttribute('data-stage') === 'live', null, { timeout: 30_000 }).catch(() => undefined);
       check('9 paused, a live start is refused (409 workflow_paused); resumed, the version is live again', stagePaused === 'paused' && paused.status === 409 && pausedCode === 'workflow_paused' && (await stage()) === 'live', { stagePaused, status: paused.status, pausedCode, after: await stage() });
 

@@ -15,6 +15,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -32,6 +33,18 @@ DECK_FILTER = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","v
 WORD_FILTER = "pdf:writer_pdf_Export"
 
 _lock = threading.Lock()
+
+
+def reap_orphans() -> None:
+    """Collects the helper processes soffice leaves behind when its group is killed. This server is the container's
+    PID 1, so they are re-parented to it and stay zombies until waited for; at the container's process limit every
+    later conversion fails to start and answers 422. Called while the lock is held, when no other child exists."""
+    for _ in range(20):
+        try:
+            if os.waitpid(-1, os.WNOHANG)[0] == 0:
+                time.sleep(0.05)
+        except ChildProcessError:
+            return
 
 
 def convert(data: bytes, suffix: str) -> tuple[int, bytes | str]:
@@ -60,6 +73,7 @@ def convert(data: bytes, suffix: str) -> tuple[int, bytes | str]:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
+            reap_orphans()
         pdf = out / "input.pdf"
         if not pdf.is_file() or pdf.stat().st_size == 0:
             return 422, "the file could not be converted"

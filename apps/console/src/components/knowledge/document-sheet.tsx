@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, BadgeCheck, BookOpen, Copy, ExternalLink, History, MinusCircle, PauseCircle, Search, Trash2, UserRound } from 'lucide-react';
+import { BadgeCheck, BookOpen, ExternalLink, Search, Trash2, UserRound } from 'lucide-react';
 
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
@@ -13,7 +13,7 @@ import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { QueryError } from '@/components/shared/query-states';
 import { useItemPieces } from '@/hooks/knowledge-queries';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { useCan } from '@/hooks/me-queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,9 +27,10 @@ import { cn } from '@/lib/utils';
 
 import { PRESET_LABEL, STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 
-import { ERROR_CLASS_LABEL, FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
+import { DocumentNotices } from './document-notices';
+import { FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
 
-export const READ_BY: Record<string, string> = { text: 'Text', ocr: 'OCR', mixed: 'Mixed: text and OCR', model: 'Read by a model' };
+export const READ_BY: Record<string, string> = { text: 'Text', ocr: 'Text read from the page', mixed: 'Text and text read from the page', model: 'Read by a model' };
 /** The document view of an item, opened at `page` when a citation names one. */
 export const documentHref = (id: string, page?: number) => `/data/knowledge/documents/${id}${page ? `?page=${page}` : ''}`;
 const BLOCK_WORD: Record<string, [string, string]> = { title: ['title', 'titles'], heading: ['heading', 'headings'], paragraph: ['paragraph', 'paragraphs'], table: ['table', 'tables'], list: ['list', 'lists'], image: ['image', 'images'] };
@@ -88,6 +89,8 @@ export function DocumentSheet({
 }) {
   const [chunkQuery, setChunkQuery] = React.useState('');
   const [ownerOpen, setOwnerOpen] = React.useState(false);
+  // Verify, owner and delete are edits: a view-only member sees none of them, as on the document page.
+  const canEdit = useCan('knowledge', 'edit') === true;
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [owner, setOwner] = React.useState('');
@@ -130,9 +133,11 @@ export function DocumentSheet({
                   <BadgeCheck className="size-3 text-success-text" /> Verified
                 </Badge>
               )}
-              <Badge variant="outline" className="font-mono text-[11px] font-normal">
-                {item.version}
-              </Badge>
+              {item.version && item.version !== 'v0' && (
+                <Badge variant="outline" className="font-mono text-[11px] font-normal">
+                  {item.version}
+                </Badge>
+              )}
             </>
           )
         }
@@ -148,29 +153,33 @@ export function DocumentSheet({
                 </Link>
               </Button>
               {item.fileId && <FileDownloadButton fileId={item.fileId} name={item.path.split('/').pop() ?? item.title} label="Download original" />}
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => onVerify(!item.verified)}>
-                <BadgeCheck className="size-3.5" /> {item.verified ? 'Remove verification' : 'Mark verified'}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setOwner(item.owner);
-                  setOwnerOpen(true);
-                }}
-              >
-                <UserRound className="size-3.5" /> Set owner
-              </Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => setDeleteOpen(true)} data-testid="document-delete">
-                <Trash2 className="size-3.5" /> Delete
-              </Button>
+              {canEdit && (
+                <>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onVerify(!item.verified)}>
+                    <BadgeCheck className="size-3.5" /> {item.verified ? 'Remove verification' : 'Mark verified'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      setOwner(item.owner);
+                      setOwnerOpen(true);
+                    }}
+                  >
+                    <UserRound className="size-3.5" /> Set owner
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setDeleteOpen(true)} data-testid="document-delete">
+                    <Trash2 className="size-3.5" /> Delete
+                  </Button>
+                </>
+              )}
             </>
           )
         }
       >
         {error ? (
-          <p className="text-sm text-destructive-text">{error}</p>
+          <p className="text-sm" data-testid="document-sheet-error" role="alert">{error}</p>
         ) : !item || !d ? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-6 w-48" />
@@ -179,56 +188,7 @@ export function DocumentSheet({
           </div>
         ) : (
           <div className="flex flex-col gap-4">
-            {item.status === 'failed' && (
-              <Alert variant="destructive">
-                <AlertTriangle className="size-4" />
-                <AlertTitle>{item.error}</AlertTitle>
-                <AlertDescription>
-                  {item.errorClass ? `${ERROR_CLASS_LABEL[item.errorClass]} error. ` : ''}Fix the file at the source or upload an unlocked copy, then sync the source.
-                </AlertDescription>
-              </Alert>
-            )}
-            {item.status === 'held' && item.held && (
-              <Alert>
-                <PauseCircle className="size-4" />
-                <AlertTitle>Held: missing {item.held.missing.join(', ')}</AlertTitle>
-                <AlertDescription>
-                  {item.held.kbNames.join(', ')} {item.held.kbNames.length === 1 ? 'requires' : 'require'} these fields, so this document is stored but not indexed or searched.
-                </AlertDescription>
-              </Alert>
-            )}
-            {item.status === 'excluded' && (
-              <Alert>
-                <MinusCircle className="size-4" />
-                <AlertTitle>{item.excludedBy ?? 'Excluded'}</AlertTitle>
-                <AlertDescription>Change the source’s rules to bring it back; the next sync then indexes it.</AlertDescription>
-              </Alert>
-            )}
-            {item.duplicateOf && (
-              <Alert>
-                <Copy className="size-4" />
-                <AlertTitle>Indexed once, as {item.duplicateCopy?.title ?? 'another document'}</AlertTitle>
-                <AlertDescription className="flex flex-col items-start gap-2">
-                  <p>
-                    {item.duplicateCopy
-                      ? `The content is identical to the copy in ${item.duplicateCopy.sourceName}, so search returns that one.`
-                      : "The content is identical to another document's, so search returns that one."}
-                  </p>
-                  {onOpenItem && (
-                    <Button size="sm" variant="outline" onClick={() => onOpenItem(item.duplicateOf!)}>
-                      Open the indexed copy
-                    </Button>
-                  )}
-                </AlertDescription>
-              </Alert>
-            )}
-            {item.versionStatus === 'superseded' && (
-              <Alert>
-                <History className="size-4" />
-                <AlertTitle>Superseded by {item.supersededBy}</AlertTitle>
-                <AlertDescription>Kept and searchable only for questions asked as of a date when this version was in force.</AlertDescription>
-              </Alert>
-            )}
+            <DocumentNotices item={item} onOpenItem={onOpenItem} />
             {item.url && (
               <Button asChild size="sm" variant="outline" className="w-fit">
                 <a href={item.url} target="_blank" rel="noreferrer">
@@ -268,10 +228,12 @@ export function DocumentSheet({
                 )}
                 {item.reading ? (
                   <div className="flex flex-col gap-1.5" data-testid="item-reading">
-                    <p className="text-sm font-medium">
-                      The reading · OCR {item.reading.ocr}
-                      {item.reading.readerVersion ? <span className="font-normal text-muted-foreground"> · {item.reading.readerVersion}</span> : null}
-                    </p>
+                    <p className="text-sm font-medium">How it was read</p>
+                    <details className="text-xs text-muted-foreground" data-testid="item-reader-details">
+                      <summary className="cursor-pointer">Reader details</summary>
+                      Picture text: {item.reading.ocr}
+                      {item.reading.readerVersion ? ` · reader ${item.reading.readerVersion}` : ''}
+                    </details>
                     <div className="rounded-md border">
                       <Table>
                         <TableHeader>
@@ -349,7 +311,6 @@ export function DocumentSheet({
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                         <span className="font-mono">#{c.pieceNumber}</span>
                         <span>{c.location}</span>
-                        <span className="tabular-nums">{c.tokens} tokens</span>
                         {isCited(c) && <Badge className="h-4 px-1 text-[10px]">{citedPiece ? 'Cited passage' : 'Cited page'}</Badge>}
                       </div>
                       <p className="text-xs leading-relaxed whitespace-pre-wrap">{c.text}</p>
@@ -410,8 +371,11 @@ export function DocumentSheet({
                 {Object.entries(item.metadata).map(([k, val]) => (
                   <FieldRow key={k} label={k} value={val} mono />
                 ))}
-                <FieldRow label="External id" value={item.externalId} mono />
-                <FieldRow label="Content digest" value={item.digest} mono />
+                <details className="px-1 text-xs" data-testid="item-technical">
+                  <summary className="cursor-pointer text-muted-foreground">Technical details</summary>
+                  <FieldRow label="External id" value={item.externalId} mono />
+                  <FieldRow label="Content digest" value={item.digest} mono />
+                </details>
                 {item.alsoIn?.length ? <FieldRow label="Also in" value={item.alsoIn.map((a) => `${a.title} (${a.sourceName})`).join(', ')} /> : null}
                 <FieldSectionLabel>Tags</FieldSectionLabel>
                 <div className="flex flex-col gap-1 px-1">
@@ -465,13 +429,15 @@ export function DocumentSheet({
                           <TableCell className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{ver.digest}</TableCell>
                           <TableCell className="text-right">
                             {ver.itemId === item.id ? (
-                              <span className="text-xs text-muted-foreground">Open</span>
+                              <span className="text-xs text-muted-foreground">Shown</span>
+                            ) : onOpenItem ? (
+                              <Button variant="ghost" size="sm" className="h-7" onClick={() => onOpenItem(ver.itemId)}>
+                                Open
+                              </Button>
                             ) : (
-                              onOpenItem && (
-                                <Button variant="ghost" size="sm" className="h-7" onClick={() => onOpenItem(ver.itemId)}>
-                                  Open
-                                </Button>
-                              )
+                              <Button asChild variant="ghost" size="sm">
+                                <Link href={`/data/knowledge/documents/${ver.itemId}`}>Open</Link>
+                              </Button>
                             )}
                           </TableCell>
                         </TableRow>
@@ -489,6 +455,8 @@ export function DocumentSheet({
         onOpenChange={setDeleteOpen}
         entityType="document"
         entityName={item?.title}
+        cancelText="Keep document"
+        confirmText="Delete document"
         isLoading={deleting}
         testIdPrefix="document"
         description={

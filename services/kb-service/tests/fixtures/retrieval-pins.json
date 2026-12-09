@@ -671,7 +671,7 @@
     ]
   ],
   "query": {
-    "answer": "A borrower who lost their job may defer up to three mortgage payments in a year.",
+    "answer": "An answer could not be written just now. The passages that matched are listed below.",
     "answerSkipped": "no_query_model",
     "chunks": [
       {
@@ -683,6 +683,7 @@
           "meaning": 0.995
         },
         "location": "p. 1, 1 Eligibility",
+        "readBy": "text",
         "rejected": false,
         "score": 0.01639,
         "sourceName": "Lending PDFs",
@@ -697,6 +698,7 @@
           "meaning": 0.993
         },
         "location": "p. 2, 2 Interest",
+        "readBy": "text",
         "rejected": false,
         "score": 0.00968,
         "sourceName": "Lending PDFs",
@@ -711,6 +713,7 @@
           "meaning": 0.992
         },
         "location": "p. 1, 1 Fixed rates",
+        "readBy": "text",
         "rejected": false,
         "score": 0.00952,
         "sourceName": "Lending PDFs",
@@ -724,6 +727,7 @@
         "n": 1,
         "page": 1,
         "pieceNumber": 1,
+        "readBy": "text",
         "section": "1 Eligibility",
         "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
         "title": "Mortgage Hardship Policy",
@@ -734,6 +738,7 @@
         "n": 2,
         "page": 2,
         "pieceNumber": 2,
+        "readBy": "text",
         "section": "2 Interest",
         "snippet": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
         "title": "Mortgage Hardship Policy",
@@ -744,6 +749,7 @@
         "n": 3,
         "page": 1,
         "pieceNumber": 1,
+        "readBy": "text",
         "section": "1 Fixed rates",
         "snippet": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
         "title": "Rate Sheet",
@@ -830,6 +836,13 @@
       }
     ],
     "question": "How many mortgage payments can a borrower who lost their job defer?",
+    "rerank": {
+      "model": "bank-standard",
+      "ms": 0,
+      "ran": false,
+      "scored": 0,
+      "skipped": "no_query_model"
+    },
     "retrievalMs": "<retrievalMs>",
     "shape": "chunks",
     "synthesisMs": "<synthesisMs>"

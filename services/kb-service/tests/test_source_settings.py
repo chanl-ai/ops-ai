@@ -13,6 +13,7 @@ import httpx
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_ingest.models import IngestApproval
 from ops_kb import source_settings
 from ops_kb.files import KnowledgeFiles
 from ops_kb.source_settings import EFFECTS, SourceSettings, defaults, index_key, merged, rebuild_for, wire
@@ -39,7 +40,7 @@ async def chunks_of(client: httpx.AsyncClient, source_id: str) -> list[dict[str,
 async def test_a_new_file_source_answers_the_settings_a_sync_applies(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     assert src["parsing"] == {"ocr": "auto", "tables": True, "vision": False}
-    assert src["ingest"]["strategies"] == ["structure", "context_headers"] and src["ingest"]["size"] == 400
+    assert src["ingest"]["strategies"] == ["structure", "context_headers", "card"] and src["ingest"]["size"] == 400
     assert src["cleaning"] == {"furniture": False, "mainContent": False, "siteRepeats": False, "duplicates": "flag"}
     assert src["rules"] == [] and src["metadataMapping"] == []
 
@@ -135,6 +136,15 @@ async def test_a_settings_save_never_approves_an_ai_step(client: httpx.AsyncClie
     }
     saved = data(await client.patch(f"/v1/sources/{src['id']}", json=patch))
     assert saved["ingest"]["approval"]["status"] == "pending" and saved["ingest"]["approval"]["approvedSteps"] == []
+
+
+def test_the_card_step_changes_no_piece_and_no_preset() -> None:
+    before = defaults("file")
+    after = merged(before, {"ingest": {"strategies": [*before.ingest.strategies, "card"]}})
+    assert after.ingest.preset == before.ingest.preset, after.ingest.preset
+    assert index_key(after) == index_key(before)
+    approved = after.ingest.model_copy(update={"approval": IngestApproval(status="approved", approved_steps=["card"])})
+    assert index_key(after.model_copy(update={"ingest": approved})) == index_key(before)
 
 
 # One saved change per setting, as the console's Settings tab sends it; None: it cannot be changed by a save.

@@ -41,8 +41,10 @@ files"), and a file with no owner is a design gap.
    (`bash scripts/lane.sh <lane> <branch>`: it makes the lane's tree from `origin/develop`, or switches the existing
    tree once the previous slice is pushed and the tree is clean); never a raw worktree add, never in the main
    checkout, which is the shared local develop that only the release keeper updates. Every specialist works in that one
-   tree. Each specialist commits its own slice by path (`make commit FILES=...`) so another's uncommitted files
-   never ride along.
+   tree. Each specialist commits its own slice by path (`make commit FILES='a b' MSG='type(scope): subject'`) so
+   another's uncommitted files never ride along. Git and GitHub writes go only through make (decided 2026-12-08): `make commit`,
+   `make push`, `make pr-open TITLE=... BODY_FILE=...`, `make pr-ship PR=<n>`. A raw `git push`, `git commit` or `gh pr ...`
+   is denied by the hook, as is a wrapper, `bash -c` or alias around it; editing make files, scripts/gateway, hooks or settings asks the owner.
 3. Pass each specialist: the plan, the acceptance criteria for its files, the commits of the lanes before it, and the
    test files the test designer committed for its files. It changes no test file after that commit
    (`python scripts/agents/tests_untouched.py <tests-commit>`).
@@ -50,10 +52,10 @@ files"), and a file with no owner is a design gap.
    specialist in the same build; a hand-off nobody takes is reported, never dropped.
 5. After the last lane: `make test` (what changed since the trunk), `make uc-impacted BASE=origin/develop` and the use
    cases it names per layer, `make agent-test-audit BASE=origin/develop`, `make docs-verify`. Walk the head commit, log it
-   (`make walk-log SHA=$(git rev-parse HEAD) RESULT=pass JOURNEY=<journey>`), then push once: the pre-push hook refuses a
+   (`make walk-log SHA=$(git rev-parse HEAD) RESULT=pass JOURNEY=<journey>`), then `make push` once: the pre-push hook refuses a
    head with no clean passing walk line and a third push without a new walk (`WALK_SKIP="<reason>"` is the logged override). Open a pull
-   request only when the brief says so. Record evidence and hand back the way the workspace's tracker row says.
-6. Finish (ops-handback skill): `make wt-stop BRANCH=<branch>` if a preview runs, `git push`, `git status --porcelain`
+   request (`make pr-open`) only when the brief says so. Record evidence and hand back the way the workspace's tracker row says.
+6. Finish (ops-handback skill): `make wt-stop BRANCH=<branch>` if a preview runs, `make push`, `git status --porcelain`
    prints nothing, delete `apps/*/.next`, then `make agent-handback-check BRANCH=<branch>`, whose `ok:` line goes in the
    report. Leave the tree: the release tick removes it when the branch merges. Changes asked for in review go in the
    same tree (`scripts/lane.sh <lane> <branch>`).

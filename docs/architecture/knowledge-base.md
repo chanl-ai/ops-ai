@@ -83,7 +83,7 @@ Because every item has a snapshot, a re-index never fetches from the web or the 
 | `kb_bases` | A knowledge base, its owner, team and retrieval settings | Yes |
 | `kb_sources` | A source, its kind, `settings` (every stage's settings) and health | Yes |
 | `kb_base_sources` | Which bases read which sources | Yes |
-| `kb_items`, `kb_item_versions` | Items and their versions; `indexed_with` is the digest of the settings an item was built under | Yes |
+| `kb_items`, `kb_item_versions` | Items and their versions; `indexed_with` is the digest of the settings an item was built under, and `page_readers` how each page of a read file was read, which a citation shows without asking documents-service (null for items indexed before 2026-12-07, which ask it until their next index) | Yes |
 | `kb_chunks` | Passages, the unit a search returns and an answer cites | Yes |
 | `kb_units` | Index units of a passage: its own text with context header, its children, its likely questions, its approved FAQ pairs; full-text vector | Yes |
 | `kb_unit_vectors` | Each unit's embedding, with the model and width it was made with (PostgreSQL with pgvector) | Yes |
@@ -102,7 +102,7 @@ other four in its `settings` column (kb_0024); null reads as the defaults.
 | Section | Holds | Default | Who reads it |
 |---|---|---|---|
 | `retrieval` | Mode, weight, rerank, rewrite and its instruction and model, passages returned, keyword and meaning floors; the scope (`scopeCollections`, `scopeSourceIds`), `tagsInclude`, `tagsExclude`, `includeUntagged`, metadata `filters` | Hybrid, 0.6, 8 passages, floors 0.5 and 0.38, no scope | The search: both lanes keep each base's passages within its scope (`store/fulltext.py` `scope_sql`) |
-| `answer` | `shape` (`answer_with_citations` or `chunks`), `withholdUncited`, `noAnswerMessage` | An answer with citations, withheld when uncited | The query route: with `answer_with_citations` a chat model (the base's `queryModel`, else the environment's `kb_query_alias`) writes the answer from the passages, held to the kernel's rule (`BaseAnswer.withheld`); when no model can, the passages come back as `chunks` with `answerSkipped` (`no_query_model`, `timeout`, `model_unavailable: <code>`, `unreadable_answer`). The agents kernel, from `answers` in each search answer |
+| `answer` | `shape` (`answer_with_citations` or `chunks`), `withholdUncited`, `declineOtherSubjects`, `noAnswerMessage` | An answer with citations, withheld when uncited; a question naming a subject no cited passage mentions declined (`declineOtherSubjects`, `query_steps.py` `names_absent`; it reads English nouns, so a base in another language turns it off) | The query route: with `answer_with_citations` a chat model (the base's `queryModel`, else the environment's `kb_query_alias`) writes the answer from the passages, held to the kernel's rule (`BaseAnswer.withheld`); when no model can, the passages come back as `chunks` with `answerSkipped` (`no_query_model`, `timeout`, `model_unavailable: <code>`, `unreadable_answer`). The agents kernel, from `answers` in each search answer |
 | `sync` | `changes` (`apply` or `review`), `removedAtSource` (`remove` or `keep`), `staleAfterDays`, `notifyOnFailure` | Apply, remove, 365 days, notify | Syncs of every source the base reads; served as `automation` (`act` or `suggest`). `staleAfterDays` is served, not yet read by freshness, so Settings does not show it |
 | `access` | `mcp.enabled`, `mcp.toolName` | Off, `search_<slug>` | Nothing yet; the MCP search tool is not built, so Settings does not show either field |
 | `sourceDefaults` | How a new source splits: `strategies`, `size`, `overlap`, `childSize`; AI steps are refused here and set per source with their estimate | At headings with context headers, 400 tokens, overlap 40 | A new source created into the base copies the values that differ from the defaults; each source keeps its own copy |
@@ -260,7 +260,7 @@ caller's `limit` only caps it (`service.py:2850-2866`).
 | Limit | Passages per answer; at most 2 from one item | 8 | Yes |
 | Lanes reported | Lanes asked, run and skipped with the reason (`no_embedding_model`, `no_vector_store`, `no_vectors`, `no_candidates`, `embedding_unavailable`, `no_full_text`); `/health` counts units not embedded | Always | Yes |
 | Rewrite | A model rewrites the question with the base's instruction; before and after returned | Off | Yes, with an instruction; templates with variables not built |
-| Rerank | A model scores the top 20 fused passages from 0 to 10 | Off | Yes |
+| Rerank | A model scores the top 20 fused passages from 0 to 10, on the query route only (the search route's callers wait 5 s and scoring took 3 to 4 s); past 6 s the fused order stands | On | Yes |
 | Filters | Collection, source, tags in and out, untagged, metadata conditions (`is`, `is_not`, `one_of`, `before`, `after`, `exists`, compared as text), in both lanes, per base; a request may add one collection; later from conversation variables | None | Yes |
 | Freshness and trust | A verified item raised a little; an item from a source failing 7 days or more lowered a little; nothing excluded | On | No |
 
@@ -277,6 +277,14 @@ Embedding settings, one model per environment:
 | `OPS_EMBEDDING_WIDTH` | 1536 | Refused at start above 1,998 (`settings.py:39`, `:483-488`), the pgvector HNSW limit |
 
 models-service creates the alias at start-up when it is missing (`write_embedding_alias` in `shared_default.py`), on the shared connection with `OPS_PROVIDER_EMBEDDING_MODEL_ID`'s model, priced from the catalogue's `embeddings` section. Each refusal of the alias is kept per team on the embedder (`refused` in `embedding.py`) until a call answers; while nothing is embedded, search skips the meaning lane with `embedding_unavailable: <code>` rather than `no_vectors`, and the base's `embedding.refusal` carries the code for its Settings tab. A source's AI step and the query steps name `bank-standard`, which only development defines; both fall back to `default` on `alias_not_found` (`model_calls.py`).
+
+Search and card settings, also per environment:
+
+| Setting | Default | Rule |
+|---|---|---|
+| `OPS_KB_RERANK_TIE` | 0.5 | Rerank scores less than this below the best are one fit, ordered by fused score (`order_by_band`) |
+| `OPS_KB_SCORES_KEPT_DAYS` | 30 | Cached rerank scores older than this are deleted by the knowledge schedule |
+| `OPS_KB_CARD__PIECES`, `__CHARS`, `__CLAIMS`, `__MAX_TOKENS` | 12, 6000, 8, 4000 | What the card's model reads and how many claims a card keeps (`cards.py`) |
 
 A model or width change embeds every unit again and reads no file again, in the background. Vectors record the model that served them (models-service names it in each embeddings reply), so a new version of the alias on another model (Settings, Model aliases) counts as a change too; the first search or embedding pass after the move gets a reply naming the new model, and the next `kb_embed` beat embeds every unit again. Vectors stored before replies named the model are keyed by the alias name and are embedded again at the first beat (or reseed). Units a sync could not embed are picked up
 by the `kb_embed` background process (`embed_all` in `embedding.py`).
@@ -348,12 +356,12 @@ budgeting.
 | Embeddings | Model tokens | $0.04 | $0.60 |
 | Likely questions, on for every source | Model tokens | $0.53 | $11.50 |
 | FAQ drafts, on for every source | Model tokens | $0.35 | $10.80 |
-| Rerank | Model tokens per question | $0.50 | $35 |
+| Rerank | Model tokens per answered question; an estimate of $0.04 to $0.25 per 100 questions, not yet measured | $0.50 | $35 |
 | Query embedding and rewrite | Model tokens per question | under $0.01 | $0.40 |
 | Crawl, plain pages | Service CPU; a 2,000-page site checked daily at 1 request a second takes about 33 minutes | $0 | $0 |
 | Crawl, rendered pages | 2 to 6 seconds and 200 to 300 MB per page; shows as machine size | $0 | $0 |
 | Snapshots | Storage: 20 to 200 KB a page, 0.5 to 5 MB an attached document | 6 MB | 600 MB |
 | Vectors | 1,536 dimensions at 4 bytes, before the HNSW index (1.5 to 2 times more) | 30 MB | 240 MB |
 
-With every switch on, model spend is about $1.40 to $58 a day; with the defaults (questions, drafts and rerank off),
+With every switch on, model spend is about $1.40 to $58 a day; with the defaults (questions and drafts off, rerank on),
 about $0.05 to $1 a day. Each run records its real spend.

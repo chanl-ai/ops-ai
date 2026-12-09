@@ -67,4 +67,4 @@ box-lock-status: ## Each box's lock: who holds it, its age, STALE past BOX_LOCK_
 	@bash $(ROOT)/scripts/sprite-lane.sh lock-status $${NAME:+"$$NAME"}
 
 qa-batch: ## One evidence run for every ready pull request (open, not draft, into develop, ci-ok green): merge them on a throwaway box branch, run the api use cases and the touched ui ones once, attribute reds, comment each PASS; make qa-batch [BOX=ops-ai-box-1] [PRS="12 14"] [DRY=1 prints the comments, posts none]; a run cut off from this session keeps going on the box: make box-usecases NAME=<box> ATTACH=<id>
-	@python3 $(ROOT)/scripts/qa_batch.py --box $(or $(BOX),ops-ai-box-1) $(if $(PRS),--prs "$(PRS)") $(if $(filter 1,$(DRY)),--dry)
+	@python3 $(ROOT)/scripts/qa_batch.py --box $(or $(BOX),ops-ai-box-1) $(if $(PRS),--prs "$(PRS)") $$(test "$${DRY:-}" = 1 && echo --dry)
