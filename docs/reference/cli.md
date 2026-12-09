@@ -79,7 +79,7 @@ Exit 1 means the command rejected a value before calling the API. Exit 2 means t
 | `secrets` | `list`, `create`, `rotate`, `rename`, `delete` | The team's secrets; a value is read from `--value` or standard input and never printed |
 | `egress` | `list`, `allow-host`, `allow-range`, `remove-host`, `remove-range` | The hosts and ranges tools may reach (Security admins) |
 | `policies` | `get`, `set` | The team's policies |
-| `kb` | `bases`, `show`, `documents`, `sources`, `source`, `items`, `create`, `add-source`, `scopes`, `delete`, `set`, `push`, `add-file`, `add-text`, `sync`, `search`, `changes`, `change` | Knowledge bases and what is in them |
+| `kb` | `bases`, `show`, `documents`, `sources`, `source`, `items`, `text`, `card`, `create`, `add-source`, `scopes`, `delete`, `set`, `push`, `add-file`, `add-text`, `sync`, `search`, `changes`, `change` | Knowledge bases and what is in them. `items <source-id>` lists a source's items and ids, `text <item-id>` prints a document section by section (`--page N` for one page), and `card <item-id>` prints what it is and the claims it makes ([Read the text from code](../guide/knowledge.md#read-the-text-from-code)) |
 | `files`, `documents` | `list`, `show`, `upload`, `limits`, `watch`; `types`, `type`, `extractions`, `extraction` | Files, watched folders and what is read from files |
 | `resources`, `templates` | `list`, `plan`, `add`, `update`, `remove`; `list`, `install` | Copy an app's agents, skills and workflows, or a template, into the team |
 | `skills` | `list`, `show`, `versions`, `apply`, `export`, `publish`, `references` | Keep a skill as a file, publish it and read its versions; see [Skill examples](../guide/examples/skills.md#manage-skills) |

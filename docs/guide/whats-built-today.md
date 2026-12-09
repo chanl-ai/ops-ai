@@ -16,6 +16,11 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Tool calls from chat, with a person approving each write and a fresh sign-in for payments | Built |
 | Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server. A citation in chat opens the document at the cited passage, and an uploaded file with no title of its own is cited by its file name |
 | A base's own written answer in the Test sheet and on the query route | Built for bases started from Answers with sources or Fewer, safer answers. When no model can write the answer, the passages come back with the reason |
+| Passages reordered by a model, and declined questions | Built: rerank is on in a new base and scores the best 20 passages, with a 6 second wait before the search order is kept. It runs in the Test sheet, `opsai kb search` and the query route, and not in an agent's or a workflow's search. A question about a subject no passage names gets the no-answer message, and a base can turn that check off. A reply that cannot answer cites nothing ([Read an answer and its passages](knowledge.md#read-an-answer-and-its-passages)) |
+| A document opened beside its original | Built: split view with a page stepper, highlights both ways, the page in the address and, at phone width, tabs. A page with no text layer is described by a model when the team's policy allows page images, up to 20 pages a file ([Open a document beside its text](knowledge.md#open-a-document-beside-its-text)) |
+| A document card, likely questions and FAQ drafts written by a model at sync | Built: a source chooses the steps, the knowledge owner approves them once with a cost estimate, and cards are billed under their own step. A card shows an author or date only when the document's text states one ([Add AI steps to a source](knowledge.md#add-ai-steps-to-a-source)). The subject check reads English words only |
+| Reading a document's text and card from code | Built: `opsai kb text` and `kb card`, with `text` and `card` in both SDKs |
+| Who may open a knowledge file | Built: opening, downloading or attaching a knowledge base's file needs `knowledge.view`, and listing files needs `files.view`. A person always opens their own chat attachment ([Who opens a file](teams-and-access.md#who-opens-a-file)). A teammate's chat attachment is not yet limited to the person who sent it |
 | Deleting one document from a knowledge source | Built. A builder or admin of the team can do it, and the document leaves search in every base the source feeds |
 | Skills: versioned instructions an agent loads when they match, published through review | Built |
 | Editing a skill's steps in a rich editor with a button bar, indented paths and pasted tables kept | Built ([Step-by-step skills](examples/step-by-step-skills.md)) |
@@ -27,6 +32,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Helper agents: called as tools, or given the conversation with shared notes | Built. An agent names up to 12 helpers, and hand-overs stop at the limit set for each message |
 | An agent as one file: check, preview, save a draft, apply, export | Built |
 | Eval cases saved on an agent, run before it publishes | Built |
+| Discarding an agent's draft | Built: **Discard draft** on the Versions tab returns to the live version, and is off while a publish request waits for review ([Agents](agents.md#discard-a-draft)) |
 | Stopping a reply while it runs | Built: SDKs and command line |
 | Retrying a failed chat reply from the step that failed | Built in the console. Model calls that already returned an answer are reused, and a change already sent to an app is not sent again. If the agent read the same thing from an app twice within five minutes, the model call after that read is made again. No command line retry, and the SDKs reach it only through the raw route. A reply that followed an approval or a budget answer is asked again from the start instead |
 | Caller limits on an agent: the models, temperature range and budget a caller may use | Built: Settings tab of the agent ([Agents](agents.md#caller-limits)) |
@@ -47,6 +53,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | A child workflow per item, with the parent waiting for all of them | Built |
 | Crash safety: every step journaled, a write made once, a dead worker's run taken over | Built |
 | Versions pinned per run; publishing through a second person's review | Built |
+| Starting a run in the console as a test or a live run, and cancelling it | Built: the start dialog opens on a test run for anyone who may edit workflows. A cancelled run withdraws the review it waits on, and its waiting step shows as Withdrawn ([Workflows](workflows.md#start-a-run-in-the-console)) |
 | Triggers: an API request, a team mailbox, an event from another service | Built |
 | Triggers: a due time on the platform clock, one run per key | Built |
 | Triggers: a recurring schedule | Built: set on the Schedule trigger in the console, the CLI or the SDKs |

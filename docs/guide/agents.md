@@ -96,6 +96,19 @@ edit, the page says **Someone else saved this agent** and offers to save your ch
 | Versions | Compare drafts and published versions |
 | Settings | Name, model, limits and memory |
 
+### Discard a draft
+
+When a change you saved turns out wrong, you can drop it and return to what is live.
+
+<!-- site: steps -->
+1. **Open the Versions tab** and choose the newest version. It is the draft, marked as not yet published.
+2. **Press Discard draft** under the version list. The button shows only to a person who may change the agent.
+3. **Confirm.** The dialog names the draft and the live version, and says the live version is not touched. The draft is
+   deleted for good.
+
+The agent then shows the live version again. **Discard draft** is off while a publish request for the draft waits for review, and its tooltip says to withdraw the
+request first. Once the draft is gone, you start a new one by editing the agent or restoring a published version.
+
 ## Caller limits
 
 On the **Settings** tab, **Caller limits** set what someone using the agent may change: a person in chat or a service
