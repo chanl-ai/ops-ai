@@ -150,10 +150,14 @@ body{font-family:var(--mk-font,system-ui,sans-serif);background:var(--mk-bg);col
     d.querySelectorAll('[data-mk-state]').forEach(function (el) { el.hidden = el.getAttribute('data-mk-state') !== st; });
     d.querySelectorAll('[data-mk-pick]').forEach(function (a) {
       var id = a.getAttribute('data-mk-pick');
-      a.setAttribute('href', withQ('?state=' + id, search));
+      a.setAttribute('href', g.location.pathname + withQ('?state=' + id, search));
       a.className = id === st ? 'on' : '';
     });
-    d.querySelectorAll('a[data-mk-to]').forEach(function (a) { a.setAttribute('href', withQ(a.getAttribute('data-mk-to'), search)); });
+    d.querySelectorAll('a[data-mk-to]').forEach(function (a) {
+      // Only a page in this folder: a link can never carry a scheme or leave for another origin.
+      var to = a.getAttribute('data-mk-to');
+      if (/^[\w-]+\.html(\?|$)/.test(to)) a.setAttribute('href', './' + withQ(to, search));
+    });
     var asked = new URLSearchParams(search).get('theme');
     var dark = (asked || (g.matchMedia && g.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
     d.documentElement.classList.toggle('dark', dark);

@@ -483,7 +483,10 @@ async function type(sel, text) {
   for (let i = 1; i <= text.length; i++) { el.innerHTML = `${text.slice(0, i)}<span class="caret"></span>`; await wait(45); }
 }
 const toast = async (t) => { const el = $('#toast'); el.innerHTML = `${ic('check')} ${t}`; el.classList.add('show'); await wait(1600); };
-function render(id) { if (SCREEN_SCOPE[id]) SCOPE = SCREEN_SCOPE[id]; document.body.innerHTML = S[id](); cursor().style.transform = `translate(${cx}px, ${cy}px)`; }
+// A screen id comes from the address or a data attribute: only S's own screens are called, never an inherited
+// property such as constructor.
+const screen = (id) => (Object.prototype.hasOwnProperty.call(S, id) && typeof S[id] === 'function' ? S[id] : null);
+function render(id) { const f = screen(id) || S.overview; if (SCREEN_SCOPE[id]) SCOPE = SCREEN_SCOPE[id]; document.body.innerHTML = f(); cursor().style.transform = `translate(${cx}px, ${cy}px)`; }
 const tab = (wrap, i) => { $$(`${wrap} span`).forEach((s, j) => s.classList.toggle('on', i === j)); };
 
 const FLOWS = {
@@ -620,9 +623,9 @@ const FLOWS = {
   async 't-policy'() { render('templates'); $('#learn').remove(); tab('#ttabs', 2); $('#tbody').innerHTML = T.policy(); cursor().style.display = 'none'; },
 };
 
-window.demo = { play: (id) => FLOWS[id](), flows: Object.keys(FLOWS), render };
+window.demo = { play: (id) => (Object.prototype.hasOwnProperty.call(FLOWS, id) ? FLOWS[id]() : undefined), flows: Object.keys(FLOWS), render };
 const start = location.hash.slice(1);
-render(S[start] ? start : 'overview'); cursor().style.display = 'none';
+render(screen(start) ? start : 'overview'); cursor().style.display = 'none';
 document.body.classList.add('showver');
 document.addEventListener('click', (e) => {
   const t = e.target;
@@ -633,8 +636,8 @@ document.addEventListener('click', (e) => {
   const chip = t.closest('#rtable') ? null : t.closest('.chip[data-k]');
   if (chip) { $$('.chip[data-k]').forEach((c) => c.classList.toggle('on', c === chip)); $$('#rtable tr[data-kind]').forEach((r) => r.classList.toggle('hidden', chip.dataset.k !== 'all' && r.dataset.kind !== chip.dataset.k)); return; }
   const th = t.closest('[data-t]'); if (th) { $$('[data-t]').forEach((x) => x.classList.toggle('sel', x === th)); return; }
-  const g = t.closest('[data-go]'); if (g && S[g.dataset.go]) { go(g.dataset.go); return; }
+  const g = t.closest('[data-go]'); if (g && screen(g.dataset.go)) { go(g.dataset.go); return; }
   const pr = t.closest('#ptable tr[data-ai]'); if (pr && pr.textContent.includes('Helix')) { go('overview'); return; }
-  const n = t.closest('[data-nav]'); if (n && S[n.dataset.nav]) go(n.dataset.nav);
+  const n = t.closest('[data-nav]'); if (n && screen(n.dataset.nav)) go(n.dataset.nav);
 });
-function go(id) { if (SCREEN_SCOPE[id]) SCOPE = SCREEN_SCOPE[id]; history.replaceState(null, '', `#${id}`); document.body.innerHTML = S[id](); cursor().style.display = 'none'; }
+function go(id) { const f = screen(id); if (!f) return; if (SCREEN_SCOPE[id]) SCOPE = SCREEN_SCOPE[id]; history.replaceState(null, '', `#${id}`); document.body.innerHTML = f(); cursor().style.display = 'none'; }
