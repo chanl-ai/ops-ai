@@ -28,17 +28,44 @@ stg_require_confirm() {
   [ "${CONFIRM:-}" = staging ] || { echo "staging: this changes the staging database; rerun with CONFIRM=staging" >&2; exit 2; }
 }
 
-# Sets `proxy` (pid, empty when none) and `superuser` (the attach's URL pointed at the proxy). STG_DB_DIRECT_URL names a
-# database to use as is, so the snapshot and restore can be proved on a local throwaway Postgres.
-open_db_proxy() {
+# Every path to the database goes through here, so this is the one check of which database it is: the app names from
+# staging.env and the attach URL from the same folder. A database URL from the environment is refused, not ignored: a
+# caller who set one expects that database, and would otherwise drop staging's.
+stg_require_staging_db() {
+  stg_require_staging_app
   if [ -n "${STG_DB_DIRECT_URL:-}" ]; then
-    superuser=$STG_DB_DIRECT_URL
-    return 0
+    echo "staging: STG_DB_DIRECT_URL is not read; the database is the attach of $STG_DB_APP named in $stg_file. Unset it" >&2
+    exit 2
   fi
+}
+
+# Sets `proxy` (pid, empty when none) and `superuser` (the attach's URL pointed at the proxy). Fails, and the caller's
+# cleanup runs, when the port already answers before the proxy starts (another process would take every statement),
+# when `fly proxy` exits before the port answers, or when the port never answers.
+open_db_proxy() {
+  stg_require_staging_db
   proxy_port=${STG_PROXY_PORT:-15433}
+  if python3 -c 'import socket,sys; socket.create_connection(("127.0.0.1", int(sys.argv[1])), 1)' "$proxy_port" 2>/dev/null; then
+    echo "staging: port $proxy_port already answers, so it is not fly proxy's; stop what holds it or set STG_PROXY_PORT" >&2
+    return 1
+  fi
   fly proxy "$proxy_port:5432" -a "$STG_DB_APP" >/dev/null 2>&1 &
   proxy=$!
-  for _ in $(seq 30); do nc -z 127.0.0.1 "$proxy_port" 2>/dev/null && break; sleep 1; done
+  up=0
+  for _ in $(seq 30); do
+    if nc -z 127.0.0.1 "$proxy_port" 2>/dev/null; then up=1; break; fi
+    if ! kill -0 "$proxy" 2>/dev/null; then
+      rc=0; wait "$proxy" || rc=$?
+      proxy=""
+      echo "staging: fly proxy to $STG_DB_APP exited ($rc) before port $proxy_port answered" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  if [ "$up" != 1 ]; then
+    echo "staging: fly proxy to $STG_DB_APP never answered on port $proxy_port in 30 seconds" >&2
+    return 1
+  fi
   # The attach's URL with the proxy's address; read from the file, never echoed.
   superuser=$(sed -E "s#@[^/]+/#@127.0.0.1:$proxy_port/#; s#\?.*##" "$stg_conf/staging-db-url.txt")
 }

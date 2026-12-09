@@ -315,10 +315,25 @@ Staging's database is throwaway (decided 2026-12-08). A pull request head with n
 but not in the file, or one named prod, is refused) and `CONFIRM=staging` is set. It prints the tables it will drop, takes a
 snapshot, stops the machines, drops and recreates the `public` schema (every service's tables and version tables, and the
 vector extension; staging has one database), then runs `stg_deploy.sh` at `origin/develop`, so the release command migrates
-every chain and makes the first admin, `grants.sql` is applied, and the role accounts, walk and smoke check run. The roles
+every chain and makes the first admin, `grants.sql` is applied, and the role accounts and click walk run. The roles
 teams' ids in `staging-roles.env` belong to the dropped database, so the reset sets them aside
-(`staging-roles.env.before-reset`) and the seed makes "Roles team 1" and "Roles team 2" again with the same accounts.
-Afterwards copy the new `STG_ROLES_TEAM*` lines into the `STAGING_ROLES_ENV` secret. The demo team is not re-seeded.
+(`staging-roles.env.before-reset`) and the seed makes "Roles team 1" and "Roles team 2" again with the same accounts. The
+demo team is not re-seeded.
+
+The reset then leaves what the next deploy needs, and does so when the deploy or a later step is red, because the schema is
+already dropped by then. The exit status is the first failing step's.
+
+| Step | What it does | Why |
+|---|---|---|
+| Deploy | `stg_deploy.sh` with `SKIP_SMOKE=1` | The smoke check's chat turn and PDF read call the account's model, and the drop took the saved key |
+| Save the model key | One `fly ssh console` call runs `deploy/install/install_api.py secret` as the first admin, saving `OPENAI_API_KEY` as the account's provider key | The machine's shell expands the key and the admin password from its own Fly secrets, so neither reaches this computer or a log |
+| Smoke check | `stg_smoke.sh`, on its own; skipped when the deploy or the key save already failed | It runs after the key exists |
+| Replace the secret | `gh secret set STAGING_ROLES_ENV --env staging`, the new `staging-roles.env` on stdin | The CI deploy reads this secret, and it kept the dropped database's team ids, so every role seed answered 403 `team_forbidden` |
+
+If `gh` refuses (no login, or no right on the repository's `staging` environment), the reset prints
+`gh secret set STAGING_ROLES_ENV --env staging < <your-config>/staging-roles.env`, exits non-zero, and that one command
+finishes it. A `team_forbidden` answer while seeding names the team id and the `STG_ROLES_TEAM` key in the file: that id
+belongs to another database, so remove its line and run the seed again.
 
 A snapshot is a `pg_dump -Fc` file in `~/.config/ops-ai/staging-snapshots` (mode 600), taken before every reset and before
 every deploy with `STG_ALLOW_NEW_MIGRATIONS=1`; the newest 3 are kept (`STG_SNAP_KEEP`). Dumps were chosen over Fly volume
@@ -328,9 +343,15 @@ in the cluster's major version through docker (`STG_PG_IMAGE`). A restore stops 
 dump and starts the machines; it does not deploy, so redeploy the commit whose migrations the snapshot holds if the running
 image differs.
 
-Proof on a local throwaway Postgres (`STG_DB_DIRECT_URL` points the scripts at it): a table held `original`, a snapshot was
-taken, the row was changed to `CHANGED`, `stg_db_restore.sh` ran, and the row read `original` again; the same restore with
-`STG_APP=stg-prod` was refused. Tests: `scripts/tests/test_stg_db_reset.py`.
+Every script reaches the database only through `open_db_proxy` (`deploy/fly/stg_db.sh`), which first calls
+`stg_require_staging_db`: the app names must be exactly those in `staging.env`, and a database URL from the environment
+(`STG_DB_DIRECT_URL`) is refused with exit 2. The proxy step fails before anything changes when its port already answers
+(another process holds it; set `STG_PROXY_PORT`), when `fly proxy` exits, or when the port never answers in 30 seconds. A
+restore refuses a 0-byte snapshot, and a failed drop or `pg_restore` says the machines are stopped and how to start them.
+
+Proof on a local throwaway Postgres, run while the scripts still read `STG_DB_DIRECT_URL`: a table held `original`, a
+snapshot was taken, the row was changed to `CHANGED`, `stg_db_restore.sh` ran, and the row read `original` again; the same
+restore with `STG_APP=stg-prod` was refused. Tests: `scripts/tests/test_stg_db_reset.py`.
 
 ## Not covered
 

@@ -8,8 +8,12 @@
 #   4 drop     the machines stop, then the public schema (every service's tables, version tables and the vector
 #              extension) is dropped and recreated in one transaction
 #   5 rebuild  stg_deploy.sh at origin/develop: the release command migrates every chain and makes the first admin, then
-#              grants.sql, health, role accounts, walk and smoke run as in any deploy. The roles teams' ids in
-#              staging-roles.env belong to the dropped database, so they are set aside and the seed makes the teams again.
+#              grants.sql, health, role accounts and walk run as in any deploy, with its smoke check held back
+#              (SKIP_SMOKE=1). The roles teams' ids in staging-roles.env belong to the dropped database, so they are set
+#              aside and the seed makes the teams again.
+#   6 leave    what the next deploy needs, whether step 5 ended red or not: the account's model provider key saved again
+#              (the drop took it, and the smoke check's chat turn needs it), then the smoke check on its own, then the
+#              STAGING_ROLES_ENV secret replaced with the new staging-roles.env. The exit status is the first failure.
 # Runbook: docs/deploy/fly-staging.md, "Reset the database".
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -52,7 +56,25 @@ if [ -f "$roles" ]; then
   cp -p "$roles" "$roles.before-reset"
   grep -v '^STG_ROLES_TEAM' "$roles.before-reset" > "$roles" || true
   chmod 600 "$roles"
-  echo "stg-db-reset: roles team ids cleared from $roles (copy kept as staging-roles.env.before-reset); update the STAGING_ROLES_ENV secret after the deploy"
+  echo "stg-db-reset: roles team ids cleared from $roles (copy kept as staging-roles.env.before-reset); the STAGING_ROLES_ENV secret is replaced after the deploy"
 fi
 echo "stg-db-reset: deploying origin/develop ($sha)"
-REF=origin/develop STG_SEED_GENERATE=1 STG_ALLOW_NEW_MIGRATIONS= sh "$root/deploy/fly/stg_deploy.sh"
+# The first failure ends the run, but every step after it still runs: the schema is already dropped, and the next deploy
+# needs the key and the new team ids whatever this run's verdict was.
+status=0
+first_failure() { [ "$status" != 0 ] || status=$1; }
+REF=origin/develop STG_SEED_GENERATE=1 STG_ALLOW_NEW_MIGRATIONS= SKIP_SMOKE=1 sh "$root/deploy/fly/stg_deploy.sh" || first_failure $?
+# install_api.py saves the key as the first admin. The machine's own shell reads the key and the password from its Fly
+# secrets (they are withheld from the processes, not from this shell), so neither reaches this computer or a log.
+echo "stg-db-reset: saving the model provider key OPENAI_API_KEY on $STG_APP"
+fly ssh console -a "$STG_APP" -C "sh -c 'OPS_INSTALL_ADMIN_EMAIL=\$OPS_BOOTSTRAP_ADMIN_EMAIL OPS_INSTALL_ADMIN_PASSWORD=\$OPS_BOOTSTRAP_ADMIN_PASSWORD OPS_INSTALL_SECRET_NAME=OPENAI_API_KEY OPS_INSTALL_SECRET_VALUE=\$OPENAI_API_KEY /app/.venv/bin/python /app/deploy/install/install_api.py secret'" || first_failure $?
+# A red deploy or a failed key save leaves nothing for the smoke check to prove.
+[ "$status" != 0 ] || sh "$root/deploy/fly/stg_smoke.sh" || first_failure $?
+if [ -f "$roles" ]; then
+  # The value goes in on stdin, never on a command line, and gh prints none of it.
+  gh secret set STAGING_ROLES_ENV --env staging < "$roles" || {
+    first_failure $?
+    echo "stg-db-reset: the STAGING_ROLES_ENV secret was not updated; run: gh secret set STAGING_ROLES_ENV --env staging < $roles" >&2
+  }
+fi
+exit "$status"

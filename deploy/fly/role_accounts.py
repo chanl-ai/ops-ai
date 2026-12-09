@@ -257,6 +257,13 @@ def _seed_team(
                 sample_team.ensure_members(admin, team, [(who.email, role)], who.password)
         except sample_team.Refused as refused:
             failed += 1
+            if refused.code == "team_forbidden":
+                # The id in the file belongs to another database (a reset drops every team); no password is wrong.
+                print(
+                    f"FAIL role {role}{named}: team {team} ({keys.key} in {path}) is not a team of this install; "
+                    f"remove its line and {SEED_FIX} again, then update the STAGING_ROLES_ENV secret"
+                )
+                continue
             print(
                 f"FAIL role {role}{named}: the invitation was refused ({refused.code}); the address may have an "
                 f"account with another password: reset it in the console and put it in {path}"

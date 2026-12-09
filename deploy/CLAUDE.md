@@ -112,6 +112,8 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - A destructive staging script that trusted `stg_env.sh` accepted any app named with the prefix, and a `STG_APP` in the environment beats the file => destructive scripts call `stg_require_staging_app` (`fly/stg_db.sh`), which accepts only the names in staging.env.
 
+- A database URL from the environment (`STG_DB_DIRECT_URL`) let a reset or restore drop any database, past the app-name guard => `fly/stg_db.sh` `open_db_proxy` is the only way to the database and calls `stg_require_staging_db`, which refuses that variable; never add a second path that sets `superuser`.
+
 ## Generated files
 
 | File | Written by | Check |
