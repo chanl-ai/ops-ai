@@ -43,7 +43,9 @@ def _deploy(tmp_path: Path, names: list[str], error: str = "") -> subprocess.Com
     (conf / "staging.env").write_text("STG_APP_PREFIX=stgtest\nSTG_APP=stgtest-app\nSTG_DB_APP=stgtest-db\n")
     table = TABLE if "OPENAI_API_KEY" in names else TABLE.replace("OPENAI_API_KEY  ", "OTHER_KEY       ")
     env = {
-        **os.environ,
+        # stg_deploy.sh refuses a PG* variable before it calls fly, so one in the caller's shell would end every run
+        # here at the refusal.
+        **{k: v for k, v in os.environ.items() if not k.startswith("PG")},
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "OPS_STAGING_CONFIG": str(conf),
         # The migration check before the secret check compares REF with develop; develop against itself passes on any

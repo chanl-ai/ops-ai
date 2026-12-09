@@ -4,10 +4,11 @@ drop that runs before the plan is printed, before the snapshot, or while the mac
 that deploys something other than origin/develop or leaves the roles teams' stale ids; a snapshot directory that grows
 without bound; and what the reset must leave behind so the next deploy passes: the account's model provider key saved
 again, and the STAGING_ROLES_ENV secret holding the roles file the deploy just wrote; and a run that goes on after a
-guard should have stopped it: a database URL from the environment, or a URL file that names none, taking the drop to
-another database; a machine that will not stop or be listed before the drop; an unreadable pin file read as no pin; an
-empty snapshot restored after the drop; a failed restore that leaves the machines stopped without saying so; a proxy
-that exits, never answers or is another process's port; and a deploy with no team ids replacing the roles secret.
+guard should have stopped it: a database URL from the environment, a PG variable that sends psql to another server, or
+a URL file that names none, taking the drop to another database; a machine that will not stop, cannot be listed or is
+not there before the drop; an unreadable pin file, or a dangling link, read as no pin; an empty snapshot restored after
+the drop; a failed restore that leaves the machines stopped without saying so; a proxy that exits, never answers or is
+another process's port; and a deploy with no team ids replacing the roles secret.
 Nothing here reaches Fly, GitHub or a database."""
 
 from __future__ import annotations
@@ -250,11 +251,12 @@ def test_a_restore_stops_the_machines_drops_the_schema_then_restores_the_dump(tm
 
 
 # Guards that end a run with an exit code and a message. Each row is a place the run must stop: at a database the
-# environment named or the URL file does not name, at an empty dump, at a machine that will not stop or be listed, at a
-# failed restore that leaves the machines stopped, at a pin file that cannot be read, at a proxy that is missing or not
-# fly's, and at a roles secret a deploy with no team ids would overwrite. `never` is what the stubs must not have been
-# asked: the dump, the stop, the drop (the psql stub logs the file it was given) and the restore; a row names its own
-# list where the run legitimately goes further. A row runs once for each script and each config edit it lists.
+# environment named or the URL file does not name, at an empty dump, at a machine that will not stop, be listed or be
+# found, at a failed restore that leaves the machines stopped, at a pin file that cannot be read, at a proxy that is
+# missing or not fly's, and at a roles secret a deploy with no team ids would overwrite. `never` is what the stubs must
+# not have been asked: the dump, the stop, the drop (the psql stub logs the file it was given) and the restore; a row
+# names its own list where the run legitimately goes further. A row runs once for each script and each config edit it
+# lists.
 RESET, RESTORE = "stg_db_reset.sh", "stg_db_restore.sh"
 BOTH = (RESET, RESTORE)
 AT_SNAP = {"CONFIRM": "staging", "SNAP": SNAP_ID}  # the reset reads CONFIRM and ignores SNAP
@@ -286,6 +288,11 @@ def unreadable_pin(conf: Path) -> None:
     (conf / "staging-pin").mkdir()
 
 
+def dangling_pin(conf: Path) -> None:
+    # `[ -e ]` follows the link and says no, which reads as no pin; the link is the only sign a pin may be there.
+    (conf / "staging-pin").symlink_to(conf / "no-such-pin")
+
+
 @dataclass(frozen=True)
 class Guard:
     scripts: tuple[str, ...]
@@ -299,6 +306,14 @@ class Guard:
     conf_edits: dict[str, Callable[[Path], None]] = field(default_factory=lambda: {"": unchanged})
 
 
+def pg_variable(name: str, value: str) -> Any:
+    """A run with one PG variable set, which psql would read: refused before the proxy, the dump or any statement."""
+    return pytest.param(
+        Guard(BOTH, {**AT_SNAP, name: value}, 2, (f"{name} is set",), (*UNTOUCHED, "fly proxy"), snapshot="DUMP"),
+        id=f"pg-variable-{name}",
+    )
+
+
 GUARDS = [
     pytest.param(
         Guard(
@@ -309,6 +324,12 @@ GUARDS = [
         ),
         id="database-url-from-the-environment",
     ),
+    # One row per way of reaching a server the URL file does not name: another address for the host the URL names, a
+    # whole connection read from a service file, and a variable that is set but empty (the check is "set", not
+    # "non-empty").
+    pg_variable("PGHOSTADDR", "127.0.0.2"),
+    pg_variable("PGSERVICE", "x"),
+    pg_variable("PGHOST", ""),
     pytest.param(
         Guard(
             BOTH,
@@ -353,6 +374,18 @@ GUARDS = [
     ),
     pytest.param(
         Guard(
+            BOTH,
+            AT_SNAP,
+            1,
+            ("lists no machines",),
+            never=("DROP SCHEMA", "pg_restore", "machine stop"),
+            stubs={"fly": FLY_LOGS},  # `machine list` succeeds and prints no id, so no machine would be stopped
+            snapshot="DUMP",
+        ),
+        id="machine-list-empty",
+    ),
+    pytest.param(
+        Guard(
             (RESTORE,),
             AT_SNAP,
             1,
@@ -369,7 +402,7 @@ GUARDS = [
             {"CONFIRM": "staging"},
             2,
             ("cannot be read",),
-            conf_edits={"pin is not a readable file": unreadable_pin},
+            conf_edits={"pin is not a readable file": unreadable_pin, "pin is a dangling link": dangling_pin},
         ),
         id="pin-file-unreadable",
     ),
