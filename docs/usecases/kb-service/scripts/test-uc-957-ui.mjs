@@ -2,6 +2,7 @@
 // A pushed three-slide deck opens as its drawn slides beside its text; slide 2, only a picture, is described by a model, and choosing that description lights the whole slide. As an admin and as a viewer, at 1440 and 390.
 // Needs the converter worker (make converter-up); documents-service is pointed at it through OPS_DOCUMENTS_CONVERTER_URL.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
@@ -57,6 +58,27 @@ await withUiStack(
       const src = await post('/v1/sources', { type: 'push', name: `Project files ${TAG}`, kbIds: [base.id] });
       const mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
       const { item } = await post(`/v1/sources/${src.id}/items`, { name: 'project-update.pptx', content: deck, mime });
+      const scan = readFileSync(join(here, '../../../../packages/ops_ingest/tests/fixtures/scanned.pdf')).toString('base64');
+      const { item: scanned } = await post(`/v1/sources/${src.id}/items`, { name: 'site-scan.pdf', content: scan, mime: 'application/pdf' });
+      const { item: plain } = await post(`/v1/sources/${src.id}/items`, { name: 'change-log.md', content: Buffer.from('# Change log\n\nThe queue moved to three regions.\n\nReplay is tested every quarter.\n').toString('base64'), mime: 'text/markdown' });
+
+      // The owner approves the source's AI steps once every file is read, so the rebuild that writes the cards runs.
+      for (const doc of [item, scanned, plain]) {
+        for (let n = 0; n < 90; n++) {
+          const status = (await (await fetch(`${kb}/v1/items/${doc.id}`, { headers: H })).json()).data?.status;
+          if (status === 'indexed' || status === 'failed') break;
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+      // The owner approves the source's AI steps, so the deck's card is written before the people open it.
+      await fetch(`${kb}/v1/sources/${src.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ ingest: { strategies: ['structure', 'faq', 'card'], model: 'extract' } }) });
+      await fetch(`${kb}/v1/sources/${src.id}/ai-approval`, { method: 'POST', headers: H, body: JSON.stringify({ decision: 'approve' }) });
+      let written = 'none';
+      for (let n = 0; n < 90 && written !== 'done'; n++) {
+        written = (await (await fetch(`${kb}/v1/items/${item.id}/card`, { headers: H })).json()).data?.status;
+        if (written !== 'done') await new Promise((r) => setTimeout(r, 2000));
+      }
+      check('12 the deck has a written card before it is opened', written === 'done', { written });
 
       for (const [role, email] of Object.entries(PEOPLE)) {
         const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -66,7 +88,11 @@ await withUiStack(
         const open = async () => {
           await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });
+          const narrow = (page.viewportSize()?.width ?? 1440) < 768;
+          const tab = (name) => page.getByTestId('document-switch').getByRole('tab', { name });
+          if (narrow) await tab('Original').click();
           await page.getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 120_000 });
+          if (narrow) await tab('Text').click();
         };
         await open();
         check(`6 as ${role}, the deck opens as its drawn slides`, (await page.getByText('Page 1 of 3').count()) === 1, { url: page.url() });
@@ -82,11 +108,117 @@ await withUiStack(
         check(`7 as ${role}, slide 2 is described by a model, and choosing the description lights the whole slide`, byModel === 1 && (await described.first().getAttribute('aria-pressed')) === 'true' && (await lit.count()) === 1 && box?.w === '100%' && box?.h === '100%', { key, box, byModel });
         await shootBothWidths(page, 'knowledge', `uc-957-deck-${role}`, async () => {
           await open();
+          // At phone width the original and its page stepper are behind the Text and Original switch.
+          const narrow = (page.viewportSize()?.width ?? 1440) < 768;
+          const tab = (name) => page.getByTestId('document-switch').getByRole('tab', { name });
+          if (narrow) await tab('Original').click();
           await page.getByTestId('document-page-next').click();
+          if (narrow) await tab('Text').click();
           await described.first().waitFor({ timeout: 60_000 });
           await described.first().click();
+          if (narrow) await tab('Original').click();
           await page.getByTestId('viewer-page-2').scrollIntoViewIfNeeded();
         });
+        // 8 the keyboard and the address, at desktop width
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await open();
+        await page.getByText('Page 1 of 3').waitFor({ timeout: 60_000 });
+        await page.locator('body').click({ position: { x: 5, y: 5 } });
+        await page.keyboard.press('ArrowRight');
+        await page.getByText('Page 2 of 3').waitFor({ timeout: 30_000 });
+        await page.waitForURL(/page=2/, { timeout: 15_000 }).catch(() => {});
+        const afterArrow = page.url();
+        await page.keyboard.press('PageDown');
+        await page.getByText('Page 3 of 3').waitFor({ timeout: 30_000 });
+        await page.keyboard.press('ArrowLeft');
+        await page.getByText('Page 2 of 3').waitFor({ timeout: 30_000 });
+        await page.waitForURL(/page=2/, { timeout: 15_000 }).catch(() => {});
+        check(`8 as ${role}, the arrow keys and Page Down turn the pages and the address names the page`, afterArrow.includes('page=2') && page.url().includes('page=2'), { afterArrow, url: page.url() });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.getByText('Page 2 of 3').waitFor({ timeout: 60_000 });
+        check(`9 as ${role}, a reload of a stepped page opens the same page`, (await page.getByText('Page 2 of 3').count()) === 1, { url: page.url() });
+        // 10 the phone: both buttons are 44 px square, 8 px apart, in the lower third, 34 px above the bottom edge
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByTestId('document-stepper-floating').getByTestId('document-page-previous').waitFor({ timeout: 30_000 });
+        await page.getByTestId('document-stepper-floating').getByTestId('document-page-next').waitFor({ timeout: 30_000 });
+        const previous = await page.getByTestId('document-page-previous').boundingBox();
+        const next = await page.getByTestId('document-page-next').boundingBox();
+        const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        const gap = next && previous ? next.x - (previous.x + previous.width) : -1;
+        check(`10 as ${role}, the phone stepper buttons are 44 px square, 8 px apart, in the lower third, 34 px clear of the bottom`, !!previous && !!next && previous.width >= 44 && previous.height >= 44 && next.width >= 44 && next.height >= 44 && gap >= 8 && next.y >= 563 && 844 - (next.y + next.height) >= 34 && !sideways, { previous, next, gap, sideways });
+        // 11 the Text tab has the stepper too,
+        await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click();
+        check(`11 as ${role}, the Text tab at phone width has Next page`, (await page.getByTestId('document-page-next').count()) === 1, {});
+        // 13 a scanned page has text a model read from its picture, and the page says a model read it,
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${scanned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const scanBlocks = page.getByTestId('document-text').locator('[data-block]');
+        await scanBlocks.first().waitFor({ timeout: 180_000 });
+        const readBy = ((await page.getByTestId('document-read-by').textContent().catch(() => '')) ?? '').trim();
+        check(`13 as ${role}, a scanned page is read from its picture and marked as read by a model`, (await scanBlocks.count()) > 0 && /model/i.test(readBy), { readBy, blocks: await scanBlocks.count() });
+        // 14 choosing a paragraph lights its lines on the page, and choosing the lines selects the paragraph,
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const first = scanBlocks.first();
+        const blockKey = await first.getAttribute('data-block');
+        await first.click();
+        const lines = page.locator(`[data-box-key="${blockKey}"][data-selected="true"]`);
+        await lines.first().waitFor({ timeout: 30_000 }).catch(() => {});
+        const litLines = await lines.count();
+        await first.click();
+        await page.locator(`[data-box-key="${blockKey}"]`).first().click({ force: true }).catch(() => {});
+        const back = (await first.getAttribute('aria-pressed')) === 'true';
+        check(`14 as ${role}, choosing a paragraph lights its lines, and choosing the lines selects the paragraph`, litLines > 0 && back, { blockKey, litLines, back });
+        // 15 a document with no places on a page has no paragraph that acts as a button,
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });
+        const idle = await page.getByTestId('document-text').locator('button[data-block]').count();
+        check(`15 as ${role}, a document with no layout boxes has no paragraph that is a button`, idle === 0, { idle });
+        // 16 choosing a chosen paragraph again clears it (Enter, then Space),
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${scanned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const one = page.getByTestId('document-text').locator('button[data-block]').first();
+        await one.waitFor({ timeout: 180_000 });
+        await one.focus();
+        await page.keyboard.press('Enter');
+        const on = (await one.getAttribute('aria-pressed')) === 'true';
+        await page.keyboard.press('Space');
+        const off = (await one.getAttribute('aria-pressed')) === 'false';
+        check(`16 as ${role}, Space after Enter clears the selection`, on && off, { on, off });
+        // 17 following a citation and coming Back returns to the Test sheet with the question kept; a visit by address, after
+        // the sheet was open or after a citation was followed, starts with the sheet closed.
+        const cite = page.locator('[data-testid="pg-citation-link"], [data-testid="pg-piece-link"]').first();
+        const sheetCount = () => page.getByTestId('kb-test-sheet').count();
+        const openWithQuestion = async () => {
+          await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await page.getByTestId('kb-test').click();
+          await page.getByLabel('Question').fill('What was decided about the event queue?');
+          await page.getByTestId('pg-ask').click();
+          await page.getByTestId('pg-turn').first().waitFor({ timeout: 60_000 });
+        };
+        await openWithQuestion();
+        await cite.click({ timeout: 60_000 });
+        await page.waitForURL(/\/data\/knowledge\/documents\//, { timeout: 60_000 });
+        await page.goBack({ waitUntil: 'domcontentloaded' });
+        await page.getByTestId('kb-test-sheet').waitFor({ timeout: 30_000 }).catch(() => {});
+        const returned = { sheet: await sheetCount(), turns: await page.getByTestId('pg-turn').count() };
+        check(`17 as ${role}, Back from a followed citation returns to the Test sheet with the question kept`, returned.sheet === 1 && returned.turns >= 1, returned);
+        // 17b the sheet was open and the person leaves by address: coming to the base by address finds it closed,
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('kb-test').waitFor({ timeout: 60_000 });
+        const byAddress = await sheetCount();
+        check(`17b as ${role}, a visit by address after the sheet was open starts with the sheet closed`, byAddress === 0, { sheet: byAddress });
+        // 17c a citation followed and not returned from: the next visit by address finds it closed too.
+        await openWithQuestion();
+        await cite.click({ timeout: 60_000 });
+        await page.waitForURL(/\/data\/knowledge\/documents\//, { timeout: 60_000 });
+        await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('kb-test').waitFor({ timeout: 60_000 });
+        const afterCitation = await sheetCount();
+        check(`17c as ${role}, a visit by address after a followed citation starts with the sheet closed`, afterCitation === 0, { sheet: afterCitation });
+        // 12 the document card says what it is, or why the document has none,
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const cardShown = await page.getByTestId('document-card').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const none = await page.getByTestId('document-card-none').count();
+        check(`12 as ${role}, the document page shows its written card and not the no-card line`, cardShown && none === 0, { cardShown, none });
         await context.close();
       }
       check('no page errors', errors.length === 0, errors);
@@ -94,7 +226,7 @@ await withUiStack(
       await browser.close();
     }
   },
-  { platform: true, demo: true, fakeModelRules: 'services/kb-service/tests/fixtures/picture-reading-fake-openai' },
+  { platform: true, demo: true, kbModels: true, fakeModelRules: 'services/kb-service/tests/fixtures/picture-reading-fake-openai' },
 );
 
 finish();

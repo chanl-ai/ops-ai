@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "improved",
+  "title": "Document cards open faster on long documents",
+  "description": "A card checks its claims against the document's text in one pass instead of once per page."
+}

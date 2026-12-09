@@ -49,6 +49,87 @@ def cited_numbers(text: str) -> list[int]:
     return seen
 
 
+# A written refusal: the answer says the knowledge does not hold the answer. It takes no [n] markers, so a marker a
+# model leaves on it ("... does not specify who runs it [1]") does not turn it into a cited answer. Only the source
+# itself or the first person can be the subject; a negative fact about the world ("The policy does not cover flood
+# damage") and a bare "documents" or "sources" ("Accepted identity documents do not include ...") are answers.
+# A source noun counts as the source itself only where the answer cannot be about the world: "context", "passages",
+# "excerpts" and "the knowledge base" always; "documents", "sources" and "text" only after "provided" or "given",
+# because "These documents do not have to be originals" and "the documents do not include a utility bill" state a rule.
+_STRONG = r"(?:context|passages?|excerpts?|knowledge(?:\s+base)?(?:\s+(?:provided|given))?)"
+_WEAK = r"(?:documents?|sources?|text)"
+_SOURCE = (
+    rf"(?:(?:the|these|those|this|our)\s+(?:(?:provided|given)\s+)?{_STRONG}"
+    rf"|(?:(?:the|these|those|this|our)\s+)?(?:provided|given)\s+(?:{_STRONG}|{_WEAK}))"
+)
+# A refusing clause starts a sentence, follows a semicolon or colon, or follows a connective ("but", "however",
+# "unfortunately"); "If we cannot find your order ..." starts with a condition and is not one.
+_SENTENCE = r"(?:^|[.!?;:]\s+|\b(?:but|however|and|unfortunately|sorry),?\s+)"
+_NEGATED = r"(?:(?:does|do|did)\s+not|doesn't|don't|didn't)"
+_SAYS = r"(?:say|state|mention|specify|cover|include|contain|provide|have|list|address|describe)"
+_NO_ANSWER = re.compile(
+    rf"{_SENTENCE}{_SOURCE}\s+(?:also\s+)?(?:{_NEGATED}\s+{_SAYS}\b|(?:has|have)\s+no\s+information\b)"
+    rf"|\bthere\s+is\s+no\s+information\s+in\s+{_SOURCE}"
+    rf"|\bnone\s+of\s+{_SOURCE}\s+(?:says?|states?|mentions?|specif(?:y|ies)|covers?|includes?|contains?)\b"
+    rf"|\b(?:isn't|is\s+not|aren't|are\s+not)\s+covered\s+in\s+{_SOURCE}"
+    rf"|{_SENTENCE}(?:I|we)\s+(?:could\s+not|couldn't|cannot|can't|am\s+unable\s+to|was\s+unable\s+to)\s+find\b",
+    re.I,
+)
+
+
+def _sentences(text: str) -> list[str]:
+    # A marker after the full stop ("... service. [1]") stays with the sentence it follows.
+    return [s for s in re.split(r"(?<=[.!?])\s+(?!\[\d)", text.replace("\u2019", "'").strip()) if s]
+
+
+def _refuses(sentence: str) -> bool:
+    return bool(_NO_ANSWER.search(sentence))
+
+
+# The end of a refusing clause: its semicolon or full stop and any markers left on it.
+_CLAUSE_END = re.compile(r"[.!?;](?:\s*\[\d{1,2}\])*(?=\s|$)|$")
+
+
+def states_no_answer(text: str) -> bool:
+    """Whether `text` says the knowledge does not hold the answer: some clause refuses, and once every refusing
+    clause is taken out no cited text is left. A cited answer that also names a gap ("... [1]. I could not find X."
+    or "... [1], but the provided documents do not state X") answers."""
+    plain = text.replace("\u2019", "'")
+    rest: list[str] = []
+    at, found = 0, False
+    for m in _NO_ANSWER.finditer(plain):
+        if m.start() < at:
+            continue
+        end = _CLAUSE_END.search(plain, m.end())
+        rest.append(plain[at : m.start()])
+        at, found = end.end() if end else len(plain), True
+    rest.append(plain[at:])
+    return found and not _MARKER.search("".join(rest))
+
+
+def with_markers(text: str, markers: str) -> str:
+    """`text` with the markers a model listed apart from it put after the part that answers: at the end when nothing in
+    it refuses, before the first refusing clause when an answer comes first, and nowhere when it opens by refusing."""
+    first = _NO_ANSWER.search(text.replace("\u2019", "'"))
+    if first is None:
+        return f"{text} {markers}"
+    if not text[: first.start()].strip():
+        return text
+    return f"{text[: first.start()]} {markers}{text[first.start() :]}"
+
+
+def refusal_only(text: str) -> str:
+    """The sentences of a refusal that say what was not found, without markers. The rest of a refusal restates passages
+    that did not answer the question, uncited, so it is left out."""
+    kept = [s for s in _sentences(without_markers(text)) if _refuses(s)]
+    return " ".join(kept) if kept else without_markers(text)
+
+
+def without_markers(text: str) -> str:
+    """`text` with its [n] citation markers taken out."""
+    return re.sub(r"\s*\[\d+\]", "", text)
+
+
 def withholds(shape: str, withhold_uncited: bool) -> bool:
     """Whether a base's answer settings withhold an uncited answer; a base giving back pieces only never does."""
     return withhold_uncited and shape != "chunks"

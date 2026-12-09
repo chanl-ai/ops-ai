@@ -17,8 +17,8 @@ Status: current. Id: `uc-075`. Service: `console`. Layers: ui.
 | 1 | James creates a knowledge base | kb-service answers 201; the `owner` sent is his email, filled in by default |
 | 2 | Add source > Files: he uploads the branch operations manual, then Create and sync, and opens the source from the toast | the upload goes to files-service (201); the source is created with the file by id (201); the item reads Indexed |
 | 3 | He searches the knowledge bases list for it | one row |
-| 4 | An agent granted only this base is asked the daily ATM limit; he opens the citation | the popover shows the Branch Operations Manual with page, piece, section and version; Open at piece shows the PDF's pieces with the cited one marked and in view |
-| 5 | A second version of the file is uploaded under the same name and synced | the Changes page lists it, and the v1 citation then opens the v2 document with no piece marked |
+| 4 | An agent granted only this base is asked the daily ATM limit; he opens the citation | the popover shows the Branch Operations Manual with page, passage, section and version; Open at passage shows the PDF's passages with the cited one marked and in view |
+| 5 | A second version of the file is uploaded under the same name and synced | the Changes page lists it, and the v1 citation then opens the v2 document with no passage marked |
 | 6 | Throughout | no knowledge call answers 404 and no page error |
 
 Step 5 uploads through kb-service directly: the source page has no "add files" control.

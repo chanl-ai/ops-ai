@@ -41,6 +41,7 @@ from typing import Any
 
 import atomic_json
 import ci_steps
+import impacted_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 # Jobs that are not checks of the change: the plan itself, the joins (ready reads GitHub), the bot's commit of the
@@ -166,6 +167,28 @@ def build_jobs(
     if only:
         jobs = [j for j in jobs if j.name in only or j.label in only]
     return sorted(jobs, key=lambda j: (not any(h in j.label for h in HEAVY), j.skipped != ""))
+
+
+def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list[Job], str]:
+    """Swap the whole-service and whole-package test jobs for the tests the change touches (`make test-impacted`).
+
+    The merge queue and the nightly run the full set; `--full` does here. A shared build file can affect everything,
+    so the planned jobs stay. When nothing is picked the test jobs go and the policy checks, console and docs remain.
+    """
+    if any(f in impacted_tests.BUILD_FILES or f.startswith("make/") or impacted_tests.needs_full(f) for f in changed):
+        return (
+            jobs,
+            "ci-local: a shared build, contract, SDK or workflow file changed, so every planned job runs",
+        )
+    py, node, notes = impacted_tests.pick(changed)
+    kept = [j for j in jobs if j.name not in ("service", "package")]
+    # The pick's notes carry its reasons, the unsure ones above all; they are printed, never swallowed.
+    tail = "".join(f"\nci-local: {n}" for n in notes)
+    if not (py or node):
+        return kept, "ci-local: no test is affected by this change; policy checks only" + tail
+    members = sorted({impacted_tests.member_of(t) or "scripts/tests" for t in py} | {cwd for cwd, _ in node})
+    kept.append(Job("impacted", "impacted tests", commands=[f"make -s test-impacted BASE={base}"]))
+    return kept, f"ci-local: impacted tests only, in {', '.join(members)}" + tail
 
 
 def mssql_files() -> dict[str, list[str]]:
@@ -396,6 +419,9 @@ def main(argv: list[str]) -> int:
     changed = subprocess.run(
         ["git", "diff", "--name-only", base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
     ).stdout.split()
+    if not (args.full or args.rerun or only):
+        jobs, note = apply_impacted(jobs, changed, args.base)
+        print(note)
     store = mssql_job(changed)
     if store and not args.rerun and (not only or store.name in only or store.label in only):
         jobs.append(store)
@@ -433,6 +459,7 @@ def self_test() -> int:
         "console": "false",
         "docs": "false",
         "mssql": "false",
+        "store": "false",
         "heavy": "true",
         "repo_jobs": "[]",
         "repo_pool": "",

@@ -1,4 +1,101 @@
 {
+  "approveDefaultCard": {
+    "body": {
+      "data": {
+        "aiCeiling": 5.0,
+        "aiStepsWaiting": [],
+        "cleaning": {
+          "duplicates": "flag",
+          "furniture": false,
+          "mainContent": false,
+          "siteRepeats": false
+        },
+        "collection": "",
+        "config": {
+          "fileIds": []
+        },
+        "createdAt": "<time+00:00>",
+        "deletedAtSource": "remove",
+        "health": {
+          "daysFailing": 0,
+          "failedRuns": 0,
+          "state": "never",
+          "tombstoned": 0
+        },
+        "id": "<src>",
+        "ingest": {
+          "approval": {
+            "approvedSteps": [
+              "card"
+            ],
+            "decidedAt": "<time+00:00>",
+            "decidedBy": "james@harborpine.example",
+            "requestedBy": null,
+            "status": "approved"
+          },
+          "childSize": 120,
+          "columns": [],
+          "model": "bank-standard",
+          "overlap": 40,
+          "preset": "documents",
+          "questionsPerSection": 3,
+          "size": 400,
+          "strategies": [
+            "structure",
+            "context_headers",
+            "card"
+          ]
+        },
+        "itemsFailed": 0,
+        "itemsIndexed": 0,
+        "itemsPending": 0,
+        "kind": "file",
+        "kindLabel": "Files",
+        "metadataMapping": [],
+        "name": "Cards on",
+        "notifyOnFailure": true,
+        "owner": "james@harborpine.example",
+        "parsing": {
+          "ocr": "auto",
+          "tables": true,
+          "vision": false
+        },
+        "permissions": {
+          "mode": "workspace"
+        },
+        "rebuild": null,
+        "rules": [],
+        "schedule": {
+          "kind": "manual"
+        },
+        "scopeSummary": "0 uploaded files",
+        "sensitivity": "internal",
+        "staleAfterDays": 365,
+        "status": "active",
+        "tags": [],
+        "titleFrom": "heading",
+        "type": "file",
+        "usedByKbIds": [],
+        "waitingHosts": []
+      },
+      "success": true
+    },
+    "status": 200
+  },
+  "approveNoStep": {
+    "body": {
+      "error": {
+        "code": "validation_failed",
+        "kind": "input",
+        "message": "Choose an AI step (likely questions) before approving it.",
+        "requestId": "<req>",
+        "retryable": false,
+        "status": 400
+      },
+      "success": false
+    },
+    "status": 400
+  },
   "changes": {
     "body": {
       "data": {
@@ -88,6 +185,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -128,7 +226,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -200,6 +298,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -240,7 +339,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -293,7 +392,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -319,7 +420,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -330,7 +431,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -413,6 +515,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -452,7 +555,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -638,6 +741,7 @@
         "agentsElsewhere": 0,
         "agentsKnown": true,
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -649,7 +753,9 @@
             "running": false,
             "source": {
               "aiCeiling": 5.0,
-              "aiStepsWaiting": [],
+              "aiStepsWaiting": [
+                "card"
+              ],
               "cleaning": {
                 "duplicates": "flag",
                 "furniture": false,
@@ -679,7 +785,7 @@
                   "decidedAt": null,
                   "decidedBy": null,
                   "requestedBy": null,
-                  "status": "not_needed"
+                  "status": "pending"
                 },
                 "childSize": 120,
                 "columns": [],
@@ -690,7 +796,8 @@
                 "size": 400,
                 "strategies": [
                   "structure",
-                  "context_headers"
+                  "context_headers",
+                  "card"
                 ]
               },
               "itemsFailed": 0,
@@ -792,7 +899,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -998,7 +1105,8 @@
           "preset": "documents",
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "sizeBytes": 2284,
@@ -1049,7 +1157,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "canDelete": true,
         "canEdit": true,
         "canPublish": false,
@@ -1089,7 +1199,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -1100,7 +1210,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemCount": 2,
@@ -1323,6 +1434,7 @@
             "agentsElsewhere": 0,
             "agentsKnown": true,
             "answer": {
+              "declineOtherSubjects": true,
               "noAnswerMessage": "I could not find that in the knowledge base.",
               "shape": "answer_with_citations",
               "withholdUncited": true
@@ -1363,7 +1475,7 @@
               "includeUntagged": true,
               "meaningThreshold": 0.38,
               "queryModel": "",
-              "rerank": false,
+              "rerank": true,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -1435,6 +1547,7 @@
             "agentsElsewhere": 0,
             "agentsKnown": true,
             "answer": {
+              "declineOtherSubjects": true,
               "noAnswerMessage": "I could not find that in the knowledge base.",
               "shape": "answer_with_citations",
               "withholdUncited": true
@@ -1475,7 +1588,7 @@
               "includeUntagged": true,
               "meaningThreshold": 0.38,
               "queryModel": "",
-              "rerank": false,
+              "rerank": true,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -1570,6 +1683,7 @@
             "agentsElsewhere": 0,
             "agentsKnown": true,
             "answer": {
+              "declineOtherSubjects": true,
               "noAnswerMessage": "I could not find that in the knowledge base.",
               "shape": "answer_with_citations",
               "withholdUncited": true
@@ -1610,7 +1724,7 @@
               "includeUntagged": true,
               "meaningThreshold": 0.38,
               "queryModel": "",
-              "rerank": false,
+              "rerank": true,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -1683,7 +1797,9 @@
         "data": [
           {
             "aiCeiling": 5.0,
-            "aiStepsWaiting": [],
+            "aiStepsWaiting": [
+              "card"
+            ],
             "cleaning": {
               "duplicates": "flag",
               "furniture": false,
@@ -1709,7 +1825,7 @@
                 "decidedAt": null,
                 "decidedBy": null,
                 "requestedBy": null,
-                "status": "not_needed"
+                "status": "pending"
               },
               "childSize": 120,
               "columns": [],
@@ -1720,7 +1836,8 @@
               "size": 400,
               "strategies": [
                 "structure",
-                "context_headers"
+                "context_headers",
+                "card"
               ]
             },
             "itemsFailed": 0,
@@ -1758,7 +1875,9 @@
           },
           {
             "aiCeiling": 5.0,
-            "aiStepsWaiting": [],
+            "aiStepsWaiting": [
+              "card"
+            ],
             "cleaning": {
               "duplicates": "flag",
               "furniture": false,
@@ -1788,7 +1907,7 @@
                 "decidedAt": null,
                 "decidedBy": null,
                 "requestedBy": null,
-                "status": "not_needed"
+                "status": "pending"
               },
               "childSize": 120,
               "columns": [],
@@ -1799,7 +1918,8 @@
               "size": 400,
               "strategies": [
                 "structure",
-                "context_headers"
+                "context_headers",
+                "card"
               ]
             },
             "itemsFailed": 0,
@@ -1996,6 +2116,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -2036,7 +2157,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -2103,7 +2224,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -2133,7 +2256,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -2144,7 +2267,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -2193,7 +2317,7 @@
   "query": {
     "body": {
       "data": {
-        "answer": "A borrower who lost their job may defer up to three mortgage payments in a year.",
+        "answer": "An answer could not be written just now. The passages that matched are listed below.",
         "answerSkipped": "no_query_model",
         "chunks": [
           {
@@ -2204,6 +2328,7 @@
               "keyword": 1.0
             },
             "location": "p. 1, 1 Eligibility",
+            "readBy": "text",
             "rejected": false,
             "score": 0.01639,
             "sourceName": "Lending PDFs",
@@ -2217,6 +2342,7 @@
             "n": 1,
             "page": 1,
             "pieceNumber": 1,
+            "readBy": "text",
             "section": "1 Eligibility",
             "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
             "title": "Mortgage Hardship Policy",
@@ -2266,6 +2392,13 @@
           }
         ],
         "question": "How many mortgage payments can a borrower who lost their job defer?",
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0,
+          "skipped": "no_query_model"
+        },
         "retrievalMs": "<retrievalMs>",
         "shape": "chunks",
         "synthesisMs": "<synthesisMs>"
@@ -2317,6 +2450,12 @@
         "noAnswer": true,
         "passages": [],
         "question": "Weather in Lisbon tomorrow?",
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0
+        },
         "retrievalMs": "<retrievalMs>",
         "shape": "chunks",
         "synthesisMs": "<synthesisMs>"
@@ -2411,6 +2550,7 @@
       "data": {
         "answers": {
           "<kb>": {
+            "declineOtherSubjects": true,
             "noAnswerMessage": "I could not find that in the knowledge base.",
             "shape": "answer_with_citations",
             "withholdUncited": true
@@ -2466,6 +2606,7 @@
       "data": {
         "answers": {
           "<kb>": {
+            "declineOtherSubjects": true,
             "noAnswerMessage": "I could not find that in the knowledge base.",
             "shape": "answer_with_citations",
             "withholdUncited": true

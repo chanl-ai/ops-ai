@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Knowledge ranking follows its scoring prompt",
+  "description": "Saved ranking scores are no longer reused after the scoring prompt changes, and citation reading marks load together."
+}

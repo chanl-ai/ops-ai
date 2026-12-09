@@ -76,6 +76,13 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 terminal.write_line(f"postgresql only: {nodeid}: {why}")
 
 
+@pytest.fixture(autouse=True)
+def query_alias(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The query alias the tests and their pins assert on, whatever a developer's stack exports for its own: make
+    passes a worktree's .env into tests."""
+    monkeypatch.setenv("OPS_KB_QUERY_ALIAS", "bank-standard")
+
+
 @pytest.fixture(scope="session", params=DATABASES)
 def database_url(request: pytest.FixtureRequest) -> Iterator[str]:
     if request.param == "postgresql":

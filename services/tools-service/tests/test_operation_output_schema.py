@@ -55,5 +55,6 @@ def test_an_example_gives_an_open_shape_with_its_keys() -> None:
 
 
 async def test_a_tools_route_says_what_it_answers(api: Api) -> None:
-    r = await api.client.get("/v1/tools/update_address", headers=service_headers(api.tenant))
+    headers = service_headers(api.tenant, team=await api.team_of("mod_core_banking"))
+    r = await api.client.get("/v1/tools/update_address", headers=headers)
     assert r.status_code == 200 and "outputSchema" in r.json()["data"], r.text
