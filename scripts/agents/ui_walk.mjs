@@ -445,13 +445,13 @@ async function selfTest() {
   const clean = '<!doctype html><title>clean</title><nav data-sidebar="sidebar"><a href="/clean" data-active="true">Clean</a></nav><main><div data-testid="page-header"><h1>Clean</h1></div><button>Details</button></main>';
   // A dialog portals outside main: its loose text field is the only breach on this page.
   const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
+  // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
+  const gone = (extra) => `<!doctype html><title>gone</title><nav data-sidebar="sidebar"><a href="/gone" data-active="true">Gone</a></nav><main><div data-testid="page-header"><h1>Document</h1></div><p role="alert" data-not-found="/v1/items/x">This document was not found.</p><script>fetch('/v1/items/x');${extra ? "fetch('/v1/items/x/text');" : ''}</script></main>`;
   const server = createServer((req, res) => {
     if (req.url === '/dialog') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(dialog);
       return;
-  // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
-  const gone = (extra) => `<!doctype html><title>gone</title><nav data-sidebar="sidebar"><a href="/gone" data-active="true">Gone</a></nav><main><div data-testid="page-header"><h1>Document</h1></div><p role="alert" data-not-found="/v1/items/x">This document was not found.</p><script>fetch('/v1/items/x');${extra ? "fetch('/v1/items/x/text');" : ''}</script></main>`;
     }
     if (req.url === '/gone' || req.url === '/gone-extra') {
       res.writeHead(200, { 'content-type': 'text/html' });
@@ -490,13 +490,13 @@ async function selfTest() {
   const ruled = await inspect(page, `${origin}/broken`, { settleMs: 100, member: true, narrow: true });
   const tidy = await inspect(page, `${origin}/clean`, { settleMs: 100, member: true, narrow: true });
   const dialogRuled = await inspect(page, `${origin}/dialog`, { settleMs: 100, member: true, narrow: true });
+  const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
+  const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
   await browser.close();
   // The walk itself, as a subprocess (the server above lives in this process), against the page set above.
   const dir = mkdtempSync(join(tmpdir(), 'ui-walk-test-'));
   const roles = join(dir, 'roles.env');
   writeFileSync(roles, 'STG_ROLE_ADMIN_EMAIL=admin@example.test\nSTG_ROLE_ADMIN_PASSWORD=probe\n');
-  const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
-  const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
   const walkArgs = (...more) => ['--as', 'admin', '--widths', '390', '--origin', origin, '--roles-env', roles, '--out', join(dir, 'out'), ...more];
   const quiet = await runWalk(['--routes', '/clean', '/', ...walkArgs()]);
   const verbose = await runWalk(['--routes', '/clean', ...walkArgs('--verbose')]);
