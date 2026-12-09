@@ -149,7 +149,9 @@ def test_the_deploy_check_stops_naming_the_secret_and_the_command(tmp_path: Path
     assert not any("connect_model.py" in c or c.startswith("secrets import") for c in calls(fake)), (
         "check must not issue"
     )
-    assert any("python3 /app/deploy/fly/check_model_keys.py" in c for c in calls(fake)), "check uses the image's copy"
+    # The deployed image may predate the script (a rollback), so the check runs this checkout's copy.
+    assert any(c.startswith("ssh sftp put") and "check_model_keys.py" in c for c in calls(fake)), calls(fake)
+    assert any("python3 /tmp/stg-model-keys/check_model_keys.py" in c for c in calls(fake)), calls(fake)
 
 
 def test_the_deploy_check_passes_when_every_key_is_known(tmp_path: Path) -> None:

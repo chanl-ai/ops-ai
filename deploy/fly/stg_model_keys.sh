@@ -9,7 +9,8 @@
 #     $stg_conf/staging-models.env (mode 600) so a later `one-secrets` does not restore the dead ones
 #   3 waits for every process, then checks each key against models-service on the machine
 # No value is printed, logged or put on a command line. BUDGET (default 25) is each new key's spending cap.
-# `sh stg_model_keys.sh check` runs only step 3 from the image's own copy: stg_deploy.sh runs it before its smoke check.
+# `sh stg_model_keys.sh check` runs only step 3, uploading check_model_keys.py first: stg_deploy.sh runs it before its
+# smoke check, and the image it just deployed may be one that has no such script.
 # It changes the live staging app. Runbook: docs/deploy/fly-staging.md.
 set -eu
 umask 077
@@ -32,20 +33,25 @@ check() {
   [ "$rc" = 0 ] && [ "$(tr -d '\r' <"$work/check.raw" | grep -c '^ok model key')" = "$(echo "$names" | wc -w | tr -d ' ')" ]
 }
 
-if [ "$mode" = check ]; then
-  check /app/deploy/fly || {
-    echo "stg-deploy: model keys failed: models-service does not accept a key $app presents (the FAIL lines name the secrets); the owner runs: make stg-model-keys" >&2
-    exit 1
-  }
-  exit 0
-fi
-
 # The machine auto-stops when idle and ssh never wakes it.
 wake() { for m in $(fly machine list -a "$app" -q); do fly machine start "$m" -a "$app" >/dev/null 2>&1 || true; done; }
 upload() {
   fly ssh console -a "$app" -C "sh -c 'rm -rf $remote && mkdir -p $remote'" >/dev/null
   for f in "$@"; do fly ssh sftp put "$root/deploy/fly/$f" "$remote/$f" -a "$app" -q >/dev/null; done
 }
+
+if [ "$mode" = check ]; then
+  # This checkout's copy, not the image's: a deploy can run an older image (a rollback) that has no such script.
+  upload check_model_keys.py
+  ok=0
+  check "$remote" || ok=1
+  fly ssh console -a "$app" -C "rm -rf $remote" >/dev/null 2>&1 || true
+  [ "$ok" = 0 ] || {
+    echo "stg-deploy: model keys failed: models-service does not accept a key $app presents (the FAIL lines name the secrets); the owner runs: make stg-model-keys" >&2
+    exit 1
+  }
+  exit 0
+fi
 
 echo "stg-model-keys: $app"
 wake

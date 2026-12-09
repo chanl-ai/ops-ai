@@ -110,6 +110,8 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - A lab or feature branch deployed to the shared staging app ran its new migration there, and every later develop deploy failed with "Can't locate revision" => `fly/stg_deploy.sh` refuses a commit whose migrations are not on origin/develop, main or release/*; test a new migration on its own database, and repair by merging the branch, never by stamping or downgrading.
 
+- A failed staging deploy re-run (`gh run rerun`) failed its migrate step with "Can't locate revision" after a later develop deploy had already migrated the shared databases => a re-run deploys the old commit, which cannot downgrade them; start a new deploy of the current develop head (`make stg-deploy-ci REF=develop`) and never re-run an old run.
+
 - Chat, KB embedding and PDF reads answered 401 `invalid_key` after models-service's database was rebuilt, with every process up and the Fly secrets still set => models-service keeps only a hash of each `OPS_MODELS_KEY_*` and nothing re-issues them at start-up; the deploy's Model keys step (`fly/check_model_keys.py`) names the secret, and `make stg-model-keys` repairs it. Never run `connect_model.py` without `--keys-only` for this: it rebinds the provider and adds an alias version.
 
 ## Generated files
