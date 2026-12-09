@@ -84,6 +84,9 @@ GOOD = "analyst:correct-horse"
 WRONG = "analyst:wrong-key-123"
 HOME = "/risk-lab/"
 LIMIT, LOCK_S = 3, 900
+WINDOW_S = 60
+ALL_LIMIT = 12  # OPS_RISK_LAB_MAX_FAILS_ALL: failures from all addresses together that refuse every sign-in
+CAP = 10_000  # addresses each table may hold at most (docs/background/risk-team-lab.md)
 
 
 class Clock:
@@ -112,6 +115,25 @@ def signin(lab, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(server, "time", clock)
     return lab, clock
+
+
+@pytest.fixture
+def tries(monkeypatch):
+    """A FailedTries on the injected clock, called directly: the table caps are only reached with more addresses than
+    a test can send over HTTP before it runs out of local ports. The all-addresses limit is out of the way here."""
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS", str(LIMIT))
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", "1000000000")
+    clock = Clock()
+    monkeypatch.setattr(server, "time", clock)
+    return server.FailedTries()
+
+
+def ipv4_addresses(n: int) -> list[str]:
+    return [f"10.{i >> 16 & 255}.{i >> 8 & 255}.{i & 255}" for i in range(n)]
+
+
+def from_address(addr: str) -> dict[str, str]:
+    return {"Fly-Client-IP": addr}  # what Fly's edge sends, and the only way a test names its caller
 
 
 def test_wrong_key_is_refused_and_the_right_key_works_before_the_limit(signin):
@@ -149,6 +171,78 @@ def test_failed_sign_in_log_line_has_the_user_name_and_never_the_key(signin, cap
     line = next((ln for ln in err.splitlines() if "analyst" in ln), "")
     assert "127.0.0.1" in line
     assert "wrong-key-123" not in err and "correct-horse" not in err
+
+
+def test_addresses_in_one_ipv6_64_share_one_count_and_get_locked(signin):
+    call, _ = signin
+    # A /64 is an ordinary single allocation and its holder picks the low 64 bits freely; here written three ways.
+    same_64 = ["2001:db8::1", "2001:db8:0:0::2", "2001:db8:0:0:0:0:0:3"]
+    assert len(same_64) == LIMIT
+    for addr in same_64:
+        assert call("GET", HOME, auth=WRONG, headers=from_address(addr))[0] == 401
+    assert call("GET", HOME, auth=GOOD, headers=from_address("2001:db8::beef"))[0] == 429
+    assert call("GET", HOME, auth=GOOD, headers=from_address("2001:db8:0:1::1"))[0] == 200  # the next /64 is unaffected
+
+
+def test_filling_the_table_with_other_addresses_keeps_a_count_building_toward_a_lock(tries):
+    victim = "198.51.100.7"
+    for _ in range(LIMIT - 1):
+        tries.failed(victim)
+    for addr in ipv4_addresses(CAP + 2):  # one try each: more live addresses than the table holds
+        tries.failed(addr)
+    tries.failed(victim)
+    assert tries.locked_for(victim) > 0
+
+
+def test_lock_table_stays_bounded_when_many_addresses_are_locked(tries, monkeypatch):
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS", "1")  # one failure locks, so every address below holds a lock
+    offenders = ipv4_addresses(CAP + 500)
+    for addr in offenders:
+        tries.failed(addr)
+    still_locked = sum(tries.locked_for(addr) > 0 for addr in offenders)
+    assert 0 < still_locked <= CAP
+
+
+def test_failures_over_many_addresses_refuse_every_sign_in_at_the_overall_limit(signin, monkeypatch):
+    call, _ = signin
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", str(ALL_LIMIT))
+    newcomer = from_address("203.0.113.200")  # has never failed, so only the count over all addresses can refuse it
+
+    def fail(n: int) -> None:  # LIMIT - 1 per address: no address reaches its own limit
+        assert call("GET", HOME, auth=WRONG, headers=from_address(f"203.0.113.{n // (LIMIT - 1)}"))[0] == 401
+
+    for n in range(ALL_LIMIT - 1):
+        fail(n)
+    assert call("GET", HOME, auth=GOOD, headers=newcomer)[0] == 200
+    fail(ALL_LIMIT - 1)
+    status, headers, _ = call("GET", HOME, auth=GOOD, headers=newcomer)
+    assert status == 429 and 0 < int(headers["Retry-After"]) <= LOCK_S + 1
+
+
+def test_failures_older_than_the_window_stop_counting(signin, monkeypatch):
+    call, clock = signin
+    monkeypatch.setenv("OPS_RISK_LAB_FAIL_WINDOW_S", str(WINDOW_S))
+    within, past = from_address("203.0.113.10"), from_address("203.0.113.11")
+    for _ in range(LIMIT - 1):
+        call("GET", HOME, auth=WRONG, headers=within)
+    clock.now += WINDOW_S - 1
+    call("GET", HOME, auth=WRONG, headers=within)
+    assert call("GET", HOME, auth=GOOD, headers=within)[0] == 429  # the earlier failures still counted
+    for _ in range(LIMIT - 1):
+        call("GET", HOME, auth=WRONG, headers=past)
+    clock.now += WINDOW_S + 1
+    assert call("GET", HOME, auth=WRONG, headers=past)[0] == 401
+    assert call("GET", HOME, auth=GOOD, headers=past)[0] == 200  # they have aged out, so this is the first
+
+
+def test_failed_sign_in_waits_the_configured_delay_and_a_good_one_does_not(signin, monkeypatch):
+    call, clock = signin
+    slept: list[float] = []
+    monkeypatch.setattr(clock, "sleep", slept.append)
+    monkeypatch.setenv("OPS_RISK_LAB_FAIL_DELAY_S", "0.7")
+    assert call("GET", HOME, auth=WRONG)[0] == 401
+    assert call("GET", HOME, auth=GOOD)[0] == 200
+    assert slept == [0.7]
 
 
 @pytest.mark.parametrize("ref", ["../../../etc/passwd", "data/../../../etc/passwd", "/etc/passwd", "data/../spec.yaml"])
