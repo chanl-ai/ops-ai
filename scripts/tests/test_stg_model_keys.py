@@ -158,3 +158,35 @@ def test_the_deploy_check_passes_when_every_key_is_known(tmp_path: Path) -> None
     done, _, _ = run(tmp_path, "check")
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.count("ok model key") == 3
+
+
+def test_a_secret_that_follows_other_text_never_reaches_the_terminal(tmp_path: Path) -> None:
+    """Fails when the filter knows only lines that start with the secret's name. The script deletes carriage returns
+    from the machine's output, so a progress line that ends in a bare one joins the next line; a secret that follows
+    any other text is then shown."""
+    glued = (
+        "Connecting... complete OPS_MODELS_KEY_AGENTS=mk_glued_value\n"
+        "Progress 50%\rOPS_MODELS_KEY_KB=mk_joined_by_return\n"
+        "POST /v1/models/keys: 500 boom\n"
+    )
+    done, _, _ = run(tmp_path, connect_out=glued, connect_exit=1)
+    shown = done.stdout + done.stderr
+    # The error line must still show, which also proves the run got as far as printing the machine's output.
+    assert "boom" in shown, shown
+    leaked = [v for v in ("mk_glued_value", "mk_joined_by_return") if v in shown]
+    assert not leaked, f"secret values reached the terminal: {leaked}"
+
+
+def test_keys_issued_but_not_readable_fail_the_run_and_are_not_called_working(tmp_path: Path) -> None:
+    """Fails when the machine reports a key issued (its status line) yet no line matches the strict secret pattern,
+    and the run ends green saying every key already works: the old secret is dead, nothing holds the new one, and the
+    owner is told nothing was needed."""
+    unreadable = (
+        "OPS_MODELS_KEY_AGENTS=mk_new_agents_value (new)\nOPS_MODELS_KEY_DOCUMENTS=mk_new_documents_value (new)\n"
+    )
+    done, _, _ = run(tmp_path, connect_out=unreadable)
+    out = done.stdout + done.stderr
+    assert done.returncode != 0, out
+    assert "already works" not in out, out
+    assert "failed" in out.lower() or "could not be read" in out.lower(), out
+    assert "mk_" not in out, "an unreadable secret line was shown to find out why"
