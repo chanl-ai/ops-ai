@@ -78,7 +78,7 @@ export function FaqCheck({ change, className }: { change: Pick<KnowledgeChange, 
   if (adds.length)
     return (
       <Badge variant="outline" className={cn('max-w-56 border-warning/40 bg-warning/10 whitespace-normal text-warning-text', className)}>
-        Answer adds {adds.map((w) => `“${w}”`).join(', ')}; the passage does not say{adds.length === 1 ? 'it' : 'them'}
+        Answer adds {adds.map((w) => `“${w}”`).join(', ')}; the passage does not say {adds.length === 1 ? 'it' : 'them'}
       </Badge>
     );
   return <span className={cn('text-xs text-muted-foreground', className)}>No issues found</span>;
