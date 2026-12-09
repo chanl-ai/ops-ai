@@ -22,9 +22,10 @@ An admin changes the model later on Settings > Workspace > Models.
 
 `--keys-only --budget <n>` issues only the keys (purpose:agents, purpose:documents) and leaves the provider and the
 aliases as they are, for an install whose models database was rebuilt and lost its keys while the services still
-present the old ones. It prints OPS_MODELS_KEY_AGENTS, OPS_MODELS_KEY_KB (agents' value) and OPS_MODELS_KEY_DOCUMENTS
-as NAME=value lines on stdout and its status on stderr; a purpose whose current secrets models-service accepts is
-left alone. `make stg-model-keys` runs it on the staging machine and sets the Fly secrets from that output.
+present the old ones. With `--secrets-file <path>` it writes OPS_MODELS_KEY_AGENTS, OPS_MODELS_KEY_KB (agents' value)
+and OPS_MODELS_KEY_DOCUMENTS to that file (mode 600) as NAME=value lines and prints only its status on stderr; a
+purpose whose current secrets models-service accepts is left alone. Without the flag the lines go to stdout.
+`make stg-model-keys` runs it on the staging machine and sets the Fly secrets from that file.
 """
 
 from __future__ import annotations
@@ -58,28 +59,38 @@ def _error_code(r: httpx.Response) -> str | None:
         return None
 
 
-# Each purpose key and the secrets the services present for it. kb-service spends on agents' key, so it holds the same
-# value (deploy/fly/processes.toml maps each secret to the OPS_MODELS_KEY of the process that presents it).
-PURPOSE_SECRETS = {
+# Each purpose key and the environment names the services present its value under. kb-service spends on agents' key,
+# so it holds the same value (deploy/fly/processes.toml maps each name to the OPS_MODELS_KEY of the process that
+# presents it). Named for the names, not the values: a static scan takes a name with "secret" in it for a value.
+PURPOSE_ENV_NAMES = {
     "purpose:agents": ("OPS_MODELS_KEY_AGENTS", "OPS_MODELS_KEY_KB"),
     "purpose:documents": ("OPS_MODELS_KEY_DOCUMENTS",),
 }
 
 
+def _write_private(path: str, lines: list[str]) -> None:
+    """Writes `lines` to `path` with mode 600 from the first byte, so no other user on the machine can read them."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write("".join(f"{line}\n" for line in lines))
+    os.chmod(path, 0o600)
+
+
 def keys_only(a: argparse.Namespace, settings: Settings) -> None:
-    """Issues the purpose keys whose secrets models-service does not accept, and prints each secret as NAME=value on
-    stdout, the only place a value goes; everything else is on stderr, which the caller shows. A key that exists but
-    whose secret nobody holds (an import that failed after the first run issued it) is rotated with no overlap, so
-    the old secret stops working. Keys whose current secrets work are left alone: a rotation would break the
-    running services until they restart."""
+    """Issues the purpose keys whose secrets models-service does not accept and hands each value over as a NAME=value
+    line: in the `--secrets-file` (the caller reads it, so no value reaches a log or a terminal), or on stdout when no
+    file is named. Status is on stderr, which the caller shows. A key that exists but whose secret nobody holds (an
+    import that failed after the first run issued it) is rotated with no overlap, so the old secret stops working;
+    a rotation keeps the key's budget and spend, so `--budget` does not apply to it. Keys whose current secrets work
+    are left alone: a rotation would break the running services until they restart."""
     # The probe is the one check_model_keys.py runs on every deploy; both are uploaded to the machine together.
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import check_model_keys  # noqa: PLC0415 - deploy/fly, on the path above
 
-    wanted = [a.key_id] if a.key_id else list(PURPOSE_SECRETS)
-    unknown = [k for k in wanted if k not in PURPOSE_SECRETS]
+    wanted = [a.key_id] if a.key_id else list(PURPOSE_ENV_NAMES)
+    unknown = [k for k in wanted if k not in PURPOSE_ENV_NAMES]
     if unknown:
-        sys.exit(f"--keys-only issues {' and '.join(PURPOSE_SECRETS)}, not {', '.join(unknown)}")
+        sys.exit(f"--keys-only issues {' and '.join(PURPOSE_ENV_NAMES)}, not {', '.join(unknown)}")
     token = mint_service_token(
         service_signer(settings),
         service="agents",
@@ -87,26 +98,38 @@ def keys_only(a: argparse.Namespace, settings: Settings) -> None:
         tenant_id=os.environ.get("OPS_BOOTSTRAP_TENANT_ID"),
         ttl_s=300,
     )
+    lines: list[str] = []
     with httpx.Client(base_url=a.models_url, headers={"Authorization": f"Bearer {token}"}, timeout=15) as c:
-        for key_id in wanted:
-            names = PURPOSE_SECRETS[key_id]
+        for purpose in wanted:
+            names = PURPOSE_ENV_NAMES[purpose]
             held = [os.environ.get(n, "") for n in names]
             try:
-                works = all(s and check_model_keys.accepted(*check_model_keys.probe(a.models_url, s)) for s in held)
+                works = all(h and check_model_keys.accepted(*check_model_keys.probe(a.models_url, h)) for h in held)
             except OSError as e:
                 sys.exit(f"models-service at {a.models_url} did not answer ({type(e).__name__})")
             if works:
-                print(f"key {key_id}: the secrets this machine holds work; left alone", file=sys.stderr)
+                print(f"key {purpose}: left alone; the secrets this machine holds work", file=sys.stderr)
                 continue
-            made = c.post("/v1/models/keys", json={"id": key_id, "kind": "purpose", "budget": a.budget})
-            if made.status_code == 409:
-                made = c.post(f"/v1/models/keys/{key_id}/rotate", json={"overlapSeconds": 0})
-                print(f"key {key_id}: existed, rotated; the old secret no longer works", file=sys.stderr)
+            made = c.post("/v1/models/keys", json={"id": purpose, "kind": "purpose", "budget": a.budget})
+            existed = made.status_code == 409
+            if existed:
+                made = c.post(f"/v1/models/keys/{purpose}/rotate", json={"overlapSeconds": 0})
+            issued = _check(made, 200, 201)["data"]["secret"]
+            # After the answer is checked, so a refused rotation never reads as done.
+            if existed:
+                print(
+                    f"key {purpose}: rotated; the old secret no longer works, and the key keeps its budget and "
+                    "spend, so BUDGET does not apply to it",
+                    file=sys.stderr,
+                )
             else:
-                print(f"key {key_id}: issued, budget {a.budget}", file=sys.stderr)
-            secret = _check(made, 200, 201)["data"]["secret"]
-            for name in names:
-                print(f"{name}={secret}")
+                print(f"key {purpose}: issued", file=sys.stderr)
+            lines += [f"{name}={issued}" for name in names]
+    if a.secrets_file:
+        _write_private(a.secrets_file, lines)
+    else:
+        for line in lines:
+            print(line)
 
 
 def main() -> None:
@@ -143,6 +166,11 @@ def main() -> None:
         "--keys-only",
         action="store_true",
         help="issue the model keys the services present and nothing else: no sign-in, connection or alias",
+    )
+    p.add_argument(
+        "--secrets-file",
+        default=None,
+        help="with --keys-only: write the NAME=value lines to this file (mode 600) instead of stdout",
     )
     p.add_argument(
         "--model",

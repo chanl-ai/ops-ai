@@ -88,6 +88,31 @@ export function readIsComplete(read, keys) {
   return read?.data?.status === 'done' && keys.every((k) => hasValue(fields[k]?.value));
 }
 
+/**
+ * What a failed chat check's line shows: the HTTP status, the error code the stream ended with (an `error` frame's
+ * `code`, or the body's `error.code` when the request was refused before any frame) and the last of the stream.
+ */
+export function chatDetail(http, stream) {
+  const frames = stream
+    .split('\n')
+    .filter((l) => l.startsWith('data:'))
+    .map((l) => {
+      try {
+        return JSON.parse(l.slice(5));
+      } catch {
+        return undefined;
+      }
+    });
+  const end = frames.filter((f) => f?.type === 'error').pop();
+  let body;
+  try {
+    body = JSON.parse(stream);
+  } catch {
+    body = undefined;
+  }
+  return { http, error: end?.code ?? body?.error?.code, kind: end?.kind, tail: stream.slice(-400) };
+}
+
 /** What a failed read's check line shows: the HTTP status, the extraction's status and error code, and each field's value. */
 export function readDetail(http, read) {
   const fields = read?.data?.fields ?? {};

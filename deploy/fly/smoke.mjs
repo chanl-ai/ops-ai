@@ -18,7 +18,7 @@ import { createRequire } from 'node:module';
 // The SDK's own renewal (sdk/typescript/src/transport.ts): a 401 renews the session once from its refresh token. Needs
 // `pnpm --dir sdk/typescript build`, which `make stg-deploy` runs before this walk.
 import { Transport } from '../../sdk/typescript/dist/transport.js';
-import { readDetail, readIsComplete, removals, renewingFetch, sweepStale } from './smoke_support.mjs';
+import { chatDetail, readDetail, readIsComplete, removals, renewingFetch, sweepStale } from './smoke_support.mjs';
 
 const { chromium } = createRequire(new URL('../../packages/usecase-runner/package.json', import.meta.url))('playwright');
 
@@ -162,16 +162,15 @@ async function walk() {
   ).id;
   made.add('chat', 'POST', '/api/agents/chat/threads/bulk-delete', { ids: [thread] });
   stage = 'chatting with the agent';
-  const stream = await (
-    await fetch(`${origin}/api/agents/chat/threads/${thread}/messages`, {
-      method: 'POST',
-      headers: { ...as, Accept: 'text/event-stream' },
-      body: JSON.stringify({ content: `Hello from the smoke run ${TAG}` }),
-    })
-  ).text();
+  const sent = await fetch(`${origin}/api/agents/chat/threads/${thread}/messages`, {
+    method: 'POST',
+    headers: { ...as, Accept: 'text/event-stream' },
+    body: JSON.stringify({ content: `Hello from the smoke run ${TAG}` }),
+  });
+  const stream = await sent.text();
   const messages = await data(await fetch(`${origin}/api/agents/chat/threads/${thread}`, { headers: as }));
   const reply = JSON.stringify(messages).match(/"role":"assistant"[^}]*"content":"([^"]+)"/)?.[1] ?? '';
-  check('the agent answers a chat message on the model behind its alias', reply.length > 0, stream.slice(-400));
+  check('the agent answers a chat message on the model behind its alias', reply.length > 0, chatDetail(sent.status, stream));
 
   stage = 'uploading a file';
   const bytes = new TextEncoder().encode(`smoke file ${TAG}\n`);
