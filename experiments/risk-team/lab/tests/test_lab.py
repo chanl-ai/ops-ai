@@ -86,7 +86,7 @@ WRONG = "analyst:wrong-key-123"
 HOME = "/risk-lab/"
 LIMIT, LOCK_S = 3, 900
 WINDOW_S = 60
-ALL_LIMIT = 12  # OPS_RISK_LAB_MAX_FAILS_ALL: failures from all addresses together that refuse every sign-in
+ALL_LIMIT = 12  # OPS_RISK_LAB_MAX_FAILS_ALL: failures from all addresses together that lock out new callers
 CAP = 10_000  # addresses each table may hold at most (docs/background/risk-team-lab.md)
 
 
@@ -225,20 +225,61 @@ def test_lock_table_stays_bounded_when_many_addresses_are_locked(tries, monkeypa
     assert CAP // 2 <= still_locked <= CAP  # bounded, and not by emptying the table when it fills
 
 
-def test_failures_over_many_addresses_refuse_every_sign_in_at_the_overall_limit(signin, monkeypatch):
-    call, _ = signin
-    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", str(ALL_LIMIT))
-    newcomer = from_address("203.0.113.200")  # has never failed, so only the count over all addresses can refuse it
-
-    def fail(n: int) -> None:  # LIMIT - 1 per address: no address reaches its own limit
+def fail_across_addresses(call, stop: int, start: int = 0) -> None:
+    """Wrong keys numbered start..stop-1, LIMIT - 1 per address: no address reaches its own limit, so only the count
+    over all addresses grows."""
+    for n in range(start, stop):
         assert call("GET", HOME, auth=WRONG, headers=from_address(f"203.0.113.{n // (LIMIT - 1)}"))[0] == 401
 
-    for n in range(ALL_LIMIT - 1):
-        fail(n)
-    assert call("GET", HOME, auth=GOOD, headers=newcomer)[0] == 200
-    fail(ALL_LIMIT - 1)
-    status, headers, _ = call("GET", HOME, auth=GOOD, headers=newcomer)
+
+def test_at_the_overall_limit_a_new_caller_is_refused_and_one_that_signed_in_is_not(signin, monkeypatch, capsys):
+    call, _ = signin
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", str(ALL_LIMIT))
+    holder, stranger = from_address("203.0.113.200"), from_address("203.0.113.201")  # neither has ever failed
+    fail_across_addresses(call, ALL_LIMIT - 1)
+    assert call("GET", HOME, auth=GOOD, headers=holder)[0] == 200  # one failure short of the limit: nothing is refused
+    fail_across_addresses(call, ALL_LIMIT, ALL_LIMIT - 1)
+    status, headers, _ = call("GET", HOME, auth=GOOD, headers=stranger)
     assert status == 429 and 0 < int(headers["Retry-After"]) <= LOCK_S + 1
+    assert call("GET", HOME, auth=GOOD, headers=holder)[0] == 200  # wrong tries from elsewhere cannot lock it out
+    warnings = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("risk-lab warning")]
+    assert len(warnings) == 1  # one line when the lock starts, not one per refused request
+
+
+def test_a_signed_in_caller_past_the_overall_lock_is_still_locked_by_its_own_wrong_tries(signin, monkeypatch):
+    call, _ = signin
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", str(ALL_LIMIT))
+    holder = from_address("203.0.113.200")
+    assert call("GET", HOME, auth=GOOD, headers=holder)[0] == 200
+    fail_across_addresses(call, ALL_LIMIT)  # the overall lock is on
+    for _ in range(LIMIT):  # the holder is let past it, so these are answered and counted against its own limit
+        assert call("GET", HOME, auth=WRONG, headers=holder)[0] == 401
+    status, headers, _ = call("GET", HOME, auth=GOOD, headers=holder)
+    assert status == 429 and 0 < int(headers["Retry-After"]) <= LOCK_S + 1
+
+
+def test_a_signed_in_caller_is_let_past_the_overall_lock_for_one_window_after_its_last_sign_in(signin, monkeypatch):
+    call, clock = signin
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", str(ALL_LIMIT))
+    monkeypatch.setenv("OPS_RISK_LAB_FAIL_WINDOW_S", str(WINDOW_S))
+    holder = from_address("203.0.113.200")
+    assert call("GET", HOME, auth=GOOD, headers=holder)[0] == 200
+    fail_across_addresses(call, ALL_LIMIT)
+    for _ in range(2):  # each sign-in starts the window again: two steps outlast one window counted from the first
+        clock.now += WINDOW_S - 1
+        assert call("GET", HOME, auth=GOOD, headers=holder)[0] == 200
+    clock.now += WINDOW_S + 1
+    status, headers, _ = call("GET", HOME, auth=GOOD, headers=holder)
+    assert status == 429 and 0 < int(headers["Retry-After"]) <= LOCK_S + 1
+
+
+def test_the_list_of_failures_from_all_callers_stays_within_its_cap(tries, monkeypatch):
+    # The `tries` fixture puts the limit out of reach, so only the cap keeps the list from growing with every failure.
+    # Its size shows in no response, so the test reads it.
+    monkeypatch.setattr(server, "TABLE_CAP", 50)
+    for addr in ipv4_addresses(200):
+        tries.failed(addr)
+    assert len(tries._all) <= 50
 
 
 def test_failures_older_than_the_window_stop_counting_toward_the_overall_limit(signin, monkeypatch):
