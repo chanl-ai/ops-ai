@@ -69,8 +69,8 @@ absent while `OPS_PROXY_LAB_ROUTES` is unset and present when it is set. The con
 | `OPS_RISK_LAB_LOCK_S` | 900 | Seconds the address is refused once locked out |
 
 Parser and library error text (YAML, JSON, LibreOffice, Chromium) goes to the lab's log. The page gets a fixed sentence,
-with the line and column for a JSON or YAML error. A failed job's message shows only the generator's own check message,
-without server paths.
+with the line and column for a JSON or YAML error. A failed job shows a fixed sentence
+(a missing tool, the time limit, or check the input); its output goes to the log.
 
 ## What keeps the Generate form safe
 
