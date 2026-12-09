@@ -2,9 +2,10 @@
 
 import { memo } from 'react';
 import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
-import { AlertTriangle, Braces, CheckCircle2, CircleDashed, CircleSlash, Clock, Flag, GitBranch, HelpCircle, Loader2, Repeat, Sparkles, UserCheck, Wrench, XCircle, Zap, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Braces, CheckCircle2, CircleDashed, CircleSlash, Clock, Flag, GitBranch, HelpCircle, Loader2, Repeat, Sparkles, Undo2, UserCheck, Wrench, XCircle, Zap, type LucideIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { RUN_MARK_LABEL, type RunMark } from '@/lib/run-mark';
 import { cn } from '@/lib/utils';
 
 import type { DrawnPort } from './graph';
@@ -34,17 +35,15 @@ export type DefinitionNodeData = {
   run?: RunMark;
 };
 
-/** A node's step in one run: passed, failed, skipped (the run ended without reaching it), or still in flight. */
-export type RunMark = 'passed' | 'failed' | 'skipped' | 'stopped' | 'running' | 'waiting' | 'not_reached';
-
-const RUN_MARK: Record<RunMark, { label: string; icon: typeof CheckCircle2; className: string; badge: string }> = {
-  passed: { label: 'Passed', icon: CheckCircle2, className: 'border-success', badge: 'border-success/40 bg-success/10 text-success-text' },
-  failed: { label: 'Failed', icon: XCircle, className: 'border-destructive border-2', badge: 'border-destructive/40 bg-destructive/10 text-destructive-text' },
-  skipped: { label: 'Skipped', icon: CircleSlash, className: 'border-dashed opacity-60', badge: 'text-muted-foreground' },
-  stopped: { label: 'Stopped', icon: CircleSlash, className: 'border-warning', badge: 'border-warning/40 bg-warning/10 text-warning-text' },
-  running: { label: 'Running', icon: Loader2, className: 'border-primary', badge: 'text-primary' },
-  waiting: { label: 'Waiting', icon: Clock, className: 'border-warning', badge: 'border-warning/40 bg-warning/10 text-warning-text' },
-  not_reached: { label: 'Not reached yet', icon: CircleDashed, className: 'border-dashed', badge: 'text-muted-foreground' },
+const RUN_MARK: Record<RunMark, { icon: typeof CheckCircle2; className: string; badge: string }> = {
+  passed: { icon: CheckCircle2, className: 'border-success', badge: 'border-success/40 bg-success/10 text-success-text' },
+  failed: { icon: XCircle, className: 'border-destructive border-2', badge: 'border-destructive/40 bg-destructive/10 text-destructive-text' },
+  skipped: { icon: CircleSlash, className: 'border-dashed opacity-60', badge: 'text-muted-foreground' },
+  stopped: { icon: CircleSlash, className: 'border-warning', badge: 'border-warning/40 bg-warning/10 text-warning-text' },
+  withdrawn: { icon: Undo2, className: 'border-dashed border-warning', badge: 'border-warning/40 bg-warning/10 text-warning-text' },
+  running: { icon: Loader2, className: 'border-primary', badge: 'text-primary' },
+  waiting: { icon: Clock, className: 'border-warning', badge: 'border-warning/40 bg-warning/10 text-warning-text' },
+  not_reached: { icon: CircleDashed, className: 'border-dashed', badge: 'text-muted-foreground' },
 };
 
 export type DefinitionFlowNode = Node<DefinitionNodeData, 'definition'>;
@@ -159,7 +158,7 @@ function RunBadge({ mark }: { mark: RunMark }) {
     // On the card's top edge rather than a row of its own: the step keeps the height the layout gave it, so a run's
     // marks never close the gap between two steps of a column that lines are routed through.
     <Badge variant="outline" className={cn('absolute -top-2.5 left-3 z-10 gap-1 bg-card font-normal', m.badge)} data-testid="run-mark">
-      <Icon className={cn('size-3', mark === 'running' && 'animate-spin')} /> {m.label}
+      <Icon className={cn('size-3', mark === 'running' && 'animate-spin')} /> {RUN_MARK_LABEL[mark]}
     </Badge>
   );
 }

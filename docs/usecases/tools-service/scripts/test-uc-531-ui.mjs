@@ -118,6 +118,8 @@ await withUiStack(
         const form = page.getByRole('dialog', { name: /^Start a run(:| of)/ });
         if (!(await form.isVisible().catch(() => false)) && (await picker.getByTestId('start-run-next').count())) await picker.getByTestId('start-run-next').click();
         await form.locator('#run-amount').fill('950');
+        // The dialog opens on Test; this run is the live version calling the published function.
+        await form.locator('#definition-run-live').click();
         await form.getByTestId('definition-start-run-submit').click();
         await page.waitForURL(/\/runs\/wfrun_/, { timeout: 60_000 });
         runId = page.url().match(/wfrun_[a-z0-9]+/)?.[0] ?? null;
