@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -151,6 +152,7 @@ def test_install_sh_refuses_one_price_on_a_re_run_before_preflight(tmp_path: Pat
 
 
 KEY_NAMES = ("OPS_MODELS_KEY_AGENTS", "OPS_MODELS_KEY_KB", "OPS_MODELS_KEY_DOCUMENTS")
+REAL_CLIENT = httpx.Client
 
 
 def keys_only(
@@ -160,9 +162,12 @@ def keys_only(
     held: dict[str, str] | None = None,
     works: bool = False,
     exists: bool = False,
+    refused: str | None = None,
+    secrets: Path | None = None,
 ) -> tuple[list[tuple[str, dict]], str, str]:
     """Runs `--keys-only` against a faked models-service. `held` is the machine's OPS_MODELS_KEY_* env and `works`
-    whether models-service accepts those; `exists` makes issue answer 409. Returns the calls, stdout and stderr."""
+    whether models-service accepts those; `exists` makes issue answer 409; `refused` names a purpose whose rotation
+    answers 500; `secrets` is passed as --secrets-file. Returns the calls, stdout and stderr."""
     monkeypatch.syspath_prepend(str(SCRIPT.parent))
     # The module connect_model imports from its own folder, so the probe the test fakes is the one it calls.
     check_model_keys = importlib.import_module("check_model_keys")
@@ -173,6 +178,8 @@ def keys_only(
         body = json.loads(request.content) if request.content else {}
         calls.append((request.url.path, body))
         key = body.get("id") or request.url.path.split("/")[-2]
+        if key == refused and request.url.path.endswith("/rotate"):
+            return httpx.Response(500, json={"success": False, "error": {"code": "internal"}})
         if request.url.path == "/v1/models/keys":
             if exists:
                 return httpx.Response(409, json={"success": False, "error": {"code": "key_exists"}})
@@ -180,8 +187,8 @@ def keys_only(
         return httpx.Response(200, json={"data": {"id": key, "secret": f"mk_rotated_{key.split(':')[1]}"}})
 
     transport = httpx.MockTransport(handler)
-    real_client = httpx.Client
-    monkeypatch.setattr(cm.httpx, "Client", lambda **kw: real_client(transport=transport, **kw))
+    # The class as imported, not httpx.Client: a test that runs this twice would otherwise wrap its own earlier fake.
+    monkeypatch.setattr(cm.httpx, "Client", lambda **kw: REAL_CLIENT(transport=transport, **kw))
     monkeypatch.setattr(
         cm.httpx, "post", lambda *a, **kw: pytest.fail(f"keys-only signed in or reached the platform: {a}")
     )
@@ -194,48 +201,95 @@ def keys_only(
         monkeypatch.delenv(name, raising=False)
     for name, value in (held or {}).items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(sys, "argv", ["connect_model.py", "--keys-only", "--budget", "50", "--models-url", "http://m"])
+    argv = ["connect_model.py", "--keys-only", "--budget", "50", "--models-url", "http://m"]
+    monkeypatch.setattr(sys, "argv", [*argv, *(["--secrets-file", str(secrets)] if secrets else [])])
     cm.main()
     out = capsys.readouterr()
     return calls, out.out, out.err
 
 
-def test_keys_only_issues_each_missing_purpose_key_and_prints_values_only_on_stdout(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_keys_only_issues_each_missing_purpose_key_into_a_private_secrets_file(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """Fails when it signs in or makes a provider or alias (the account's model stays as it is), when kb-service does
-    not get agents' value, or when a value reaches stderr (the caller shows stderr)."""
-    calls, out, err = keys_only(monkeypatch, capsys)
+    not get agents' value, when another user on the machine can read the file, or when a value reaches stdout or stderr
+    (the caller shows both)."""
+    secrets = tmp_path / "secrets.env"
+    calls, out, err = keys_only(monkeypatch, capsys, secrets=secrets)
     assert [path for path, _ in calls] == ["/v1/models/keys", "/v1/models/keys"]
     assert {body["id"]: (body["kind"], body["budget"]) for _, body in calls} == {
         "purpose:agents": ("purpose", "50"),
         "purpose:documents": ("purpose", "50"),
     }
-    assert out.splitlines() == [
+    assert secrets.read_text().splitlines() == [
         "OPS_MODELS_KEY_AGENTS=mk_issued_agents",
         "OPS_MODELS_KEY_KB=mk_issued_agents",
         "OPS_MODELS_KEY_DOCUMENTS=mk_issued_documents",
     ]
-    assert "mk_" not in err and "purpose:agents" in err
+    assert stat.S_IMODE(secrets.stat().st_mode) == 0o600
+    assert out == "" and "mk_" not in err and "purpose:agents" in err
 
 
 def test_keys_only_rotates_a_key_that_exists_but_whose_secret_the_machine_lost(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    """Fails when a re-run after a failed import stops at the 409 and leaves the key with a secret nobody holds."""
-    calls, out, _ = keys_only(monkeypatch, capsys, exists=True)
+    """Fails when a re-run after a failed import stops at the 409 and leaves the key with a secret nobody holds, or
+    when an accepted rotation is not reported as rotated (the check that a refused one is not)."""
+    secrets = tmp_path / "secrets.env"
+    calls, _, err = keys_only(monkeypatch, capsys, exists=True, secrets=secrets)
     rotated = [(path, body) for path, body in calls if path.endswith("/rotate")]
     assert rotated == [
         ("/v1/models/keys/purpose:agents/rotate", {"overlapSeconds": 0}),
         ("/v1/models/keys/purpose:documents/rotate", {"overlapSeconds": 0}),
     ]
-    assert "OPS_MODELS_KEY_KB=mk_rotated_agents" in out.splitlines()
+    assert "OPS_MODELS_KEY_KB=mk_rotated_agents" in secrets.read_text().splitlines()
+    assert "rotated" in err
+
+
+def test_keys_only_does_not_say_rotated_for_a_rotation_that_models_service_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails when "rotated" is printed before the answer is checked: the person reads a refused rotation as done and
+    the old secret as dead. Run without --secrets-file, so nothing else stops it first."""
+    with pytest.raises(SystemExit) as stopped:
+        keys_only(monkeypatch, capsys, exists=True, refused="purpose:agents")
+    # The exit names the refused request; argparse's exit is the int 2.
+    assert isinstance(stopped.value.code, str) and "/v1/models/keys/purpose:agents/rotate: 500" in stopped.value.code
+    assert "rotated" not in capsys.readouterr().err
 
 
 def test_keys_only_leaves_alone_a_purpose_whose_secrets_models_service_accepts(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """Fails when a healthy install has its working keys reissued (a rotation would break the running services)."""
+    secrets = tmp_path / "secrets.env"
     held = dict.fromkeys(KEY_NAMES, "mk_working")
-    calls, out, _ = keys_only(monkeypatch, capsys, held=held, works=True)
-    assert calls == [] and out == ""
+    calls, out, _ = keys_only(monkeypatch, capsys, held=held, works=True, secrets=secrets)
+    assert calls == [] and out == "" and secrets.read_text() == ""
+
+
+def test_keys_only_with_a_secrets_file_never_puts_a_value_on_stdout_or_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Fails when any outcome of a run writes a key value anywhere but the file: issued, rotated, left alone (the held
+    values are not echoed) and refused partway, after the first key's value was already in hand. Every outcome but the
+    refused one must also have put the values in the file, so an empty file cannot pass."""
+    outcomes: dict[str, dict[str, Any]] = {
+        "issued": {},
+        "rotated": {"exists": True},
+        "left alone": {"held": dict.fromkeys(KEY_NAMES, "mk_working"), "works": True},
+        "refused partway": {"exists": True, "refused": "purpose:documents"},
+    }
+    for name, given in outcomes.items():
+        secrets = tmp_path / f"{name}.env"
+        if "refused" in given:
+            with pytest.raises(SystemExit) as stopped:
+                keys_only(monkeypatch, capsys, secrets=secrets, **given)
+            # The exit names the refused request; argparse's exit is the int 2.
+            assert isinstance(stopped.value.code, str) and "purpose:documents/rotate: 500" in stopped.value.code
+            shown = capsys.readouterr()
+            out, err = shown.out, shown.err
+        else:
+            _, out, err = keys_only(monkeypatch, capsys, secrets=secrets, **given)
+            assert ("mk_" in secrets.read_text()) == (name != "left alone"), name
+        assert "mk_" not in out + err, name

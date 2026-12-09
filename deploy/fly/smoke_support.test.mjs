@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readDetail, readIsComplete, removals, renewingFetch, sweepStale } from './smoke_support.mjs';
+import { chatDetail, readDetail, readIsComplete, removals, renewingFetch, sweepStale } from './smoke_support.mjs';
 
 const json = (status, body = {}) => new Response(status === 204 ? null : JSON.stringify(body), { status });
 
@@ -77,4 +77,19 @@ test('a failed read says the error code, from the extraction or from the refused
   });
   assert.equal(readDetail(401, { success: false, error: { code: 'invalid_key' } }).error, 'invalid_key');
   assert.deepEqual(readDetail(200, { data: { status: 'done', fields: { a: { value: 1 }, b: null } } }).fields, { a: 1, b: undefined });
+});
+
+test('a failed chat check says the HTTP status, the error code the stream ended with and the last of the stream', () => {
+  const frame = (o) => `data: ${JSON.stringify(o)}\n\n`;
+  // The error frame carries the whole partial message, so it is the end of a long stream, not all of it.
+  const ended = frame({ type: 'error', message: 'The model refused.', code: 'key_budget_exhausted', kind: 'refused' });
+  const stream = frame({ type: 'delta', text: 'x'.repeat(600) }) + ended;
+  const ran = chatDetail(200, stream);
+  assert.equal(ran.http, 200);
+  assert.equal(ran.error, 'key_budget_exhausted');
+  assert.ok(ran.tail.endsWith(ended) && ran.tail.length <= 400);
+  // A request refused before any frame answers a JSON body whose error code is the reason.
+  const refused = chatDetail(401, JSON.stringify({ success: false, error: { code: 'invalid_key' } }));
+  assert.equal(refused.http, 401);
+  assert.equal(refused.error, 'invalid_key');
 });
