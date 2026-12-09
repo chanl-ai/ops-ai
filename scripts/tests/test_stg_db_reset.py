@@ -4,14 +4,17 @@ drop that runs before the plan is printed, before the snapshot, or while the mac
 that deploys something other than origin/develop or leaves the roles teams' stale ids; a snapshot directory that grows
 without bound; and what the reset must leave behind so the next deploy passes: the account's model provider key saved
 again, and the STAGING_ROLES_ENV secret holding the roles file the deploy just wrote; and a run that goes on after a
-guard should have stopped it: a database URL from the environment taking the drop to another database, an empty
-snapshot restored after the drop, a failed restore that leaves the machines stopped without saying so, a proxy that
-exits, never answers or is another process's port. Nothing here reaches Fly, GitHub or a database."""
+guard should have stopped it: a database URL from the environment, or a URL file that names none, taking the drop to
+another database; a machine that will not stop or be listed before the drop; an unreadable pin file read as no pin; an
+empty snapshot restored after the drop; a failed restore that leaves the machines stopped without saying so; a proxy
+that exits, never answers or is another process's port; and a deploy with no team ids replacing the roles secret.
+Nothing here reaches Fly, GitHub or a database."""
 
 from __future__ import annotations
 
 import contextlib
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -19,6 +22,7 @@ import shutil
 import socket
 import subprocess
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -118,9 +122,16 @@ def free_port() -> str:
 
 
 def run(
-    tmp: Path, script: str = "stg_db_reset.sh", pin: str = "", snapshot: str | None = None, **env: str
+    tmp: Path,
+    script: str = "stg_db_reset.sh",
+    pin: str = "",
+    snapshot: str | None = None,
+    edit_conf: Callable[[Path], None] | None = None,
+    **env: str,
 ) -> tuple[subprocess.CompletedProcess[str], str, Path]:
     repo, conf, base = setup(tmp, pin)
+    if edit_conf:
+        edit_conf(conf)
     if snapshot is not None:
         (conf / "staging-snapshots").mkdir()
         (conf / "staging-snapshots" / f"{SNAP_ID}.dump").write_text(snapshot)
@@ -239,18 +250,45 @@ def test_a_restore_stops_the_machines_drops_the_schema_then_restores_the_dump(tm
 
 
 # Guards that end a run with an exit code and a message. Each row is a place the run must stop: at a database the
-# environment named, at an empty dump, at a failed restore that leaves the machines stopped, at a proxy that is missing
-# or not fly's. `never` is what the stubs must not have been asked: the dump, the stop, the drop (the psql stub logs the
-# file it was given) and the restore; a row names its own list where the run legitimately goes further.
+# environment named or the URL file does not name, at an empty dump, at a machine that will not stop or be listed, at a
+# failed restore that leaves the machines stopped, at a pin file that cannot be read, at a proxy that is missing or not
+# fly's, and at a roles secret a deploy with no team ids would overwrite. `never` is what the stubs must not have been
+# asked: the dump, the stop, the drop (the psql stub logs the file it was given) and the restore; a row names its own
+# list where the run legitimately goes further. A row runs once for each script and each config edit it lists.
+RESET, RESTORE = "stg_db_reset.sh", "stg_db_restore.sh"
+BOTH = (RESET, RESTORE)
+AT_SNAP = {"CONFIRM": "staging", "SNAP": SNAP_ID}  # the reset reads CONFIRM and ignores SNAP
 UNTOUCHED = ("pg_dump", "machine stop", "psql", "DROP SCHEMA", "pg_restore")
 REAL_SLEEP = shutil.which("sleep") or "/bin/sleep"
 FLY_LOGS = 'echo "fly $*" >> "$LOG"\n'
 FLY_LISTS = '[ "$1 $2" != "machine list" ] || printf "m1\\nm2\\n"\n'
 
 
+def unchanged(conf: Path) -> None:
+    pass
+
+
+def db_url_file(text: str | None) -> Callable[[Path], None]:
+    """The staging-db-url.txt the script reads: `text` as its contents, or no file for None."""
+
+    def edit(conf: Path) -> None:
+        target = conf / "staging-db-url.txt"
+        if text is None:
+            target.unlink()
+        else:
+            target.write_text(text)
+
+    return edit
+
+
+def unreadable_pin(conf: Path) -> None:
+    # A directory fails `cat` for every user; a file with mode 0 still reads as root.
+    (conf / "staging-pin").mkdir()
+
+
 @dataclass(frozen=True)
 class Guard:
-    script: str
+    scripts: tuple[str, ...]
     env: dict[str, str]
     code: int
     says: tuple[str, ...]  # in stderr
@@ -258,24 +296,65 @@ class Guard:
     stubs: dict[str, str] = field(default_factory=dict)
     snapshot: str | None = None  # the contents of the snapshot SNAP names, when the script reads one
     holds_port: bool = False  # another process listens on the proxy's port
+    conf_edits: dict[str, Callable[[Path], None]] = field(default_factory=lambda: {"": unchanged})
 
 
-RESTORE = {"CONFIRM": "staging", "SNAP": SNAP_ID}
 GUARDS = [
     pytest.param(
         Guard(
-            "stg_db_reset.sh",
+            (RESET,),
             {"CONFIRM": "staging", "STG_DB_DIRECT_URL": "postgresql://x@prod-db:5432/prod"},
             2,
             ("STG_DB_DIRECT_URL",),
         ),
         id="database-url-from-the-environment",
     ),
-    pytest.param(Guard("stg_db_restore.sh", RESTORE, 2, ("empty",), snapshot=""), id="empty-snapshot"),
     pytest.param(
         Guard(
-            "stg_db_restore.sh",
-            RESTORE,
+            BOTH,
+            AT_SNAP,
+            2,
+            ("staging-db-url.txt",),
+            (*UNTOUCHED, "fly proxy"),
+            snapshot="DUMP",
+            conf_edits={
+                "missing": db_url_file(None),
+                "empty": db_url_file(""),
+                "not a url": db_url_file("not a url\n"),
+                "no database name": db_url_file("postgresql://u:p@h:5432/\n"),
+            },
+        ),
+        id="database-url-file-unusable",
+    ),
+    pytest.param(Guard((RESTORE,), AT_SNAP, 2, ("empty",), snapshot=""), id="empty-snapshot"),
+    pytest.param(
+        Guard(
+            BOTH,
+            AT_SNAP,
+            1,
+            ("did not stop",),
+            never=("DROP SCHEMA", "pg_restore"),  # the stop was asked and refused; the drop must not follow
+            stubs={"fly": FLY_LOGS + FLY_LISTS + '[ "$1 $2 $3" != "machine stop m2" ] || exit 1\n'},
+            snapshot="DUMP",
+        ),
+        id="machine-will-not-stop",
+    ),
+    pytest.param(
+        Guard(
+            BOTH,
+            AT_SNAP,
+            1,
+            ("could not list",),
+            never=("DROP SCHEMA", "pg_restore", "machine stop"),
+            stubs={"fly": FLY_LOGS + '[ "$1 $2" != "machine list" ] || exit 1\n'},
+            snapshot="DUMP",
+        ),
+        id="machine-list-fails",
+    ),
+    pytest.param(
+        Guard(
+            (RESTORE,),
+            AT_SNAP,
             1,
             ("pg_restore of snapshot", "machines are stopped", "fly machine start"),
             never=("fly machine start",),  # the log: nothing starts them onto a half-restored schema
@@ -286,7 +365,17 @@ GUARDS = [
     ),
     pytest.param(
         Guard(
-            "stg_db_reset.sh",
+            (RESET,),
+            {"CONFIRM": "staging"},
+            2,
+            ("cannot be read",),
+            conf_edits={"pin is not a readable file": unreadable_pin},
+        ),
+        id="pin-file-unreadable",
+    ),
+    pytest.param(
+        Guard(
+            (RESET,),
             {"CONFIRM": "staging"},
             1,
             ("exited (3)",),
@@ -296,7 +385,7 @@ GUARDS = [
     ),
     pytest.param(
         Guard(
-            "stg_db_reset.sh",
+            (RESET,),
             {"CONFIRM": "staging"},
             1,
             ("never answered",),
@@ -311,7 +400,7 @@ GUARDS = [
     ),
     pytest.param(
         Guard(
-            "stg_db_reset.sh",
+            (RESET,),
             {"CONFIRM": "staging"},
             1,
             ("already answers",),
@@ -319,6 +408,18 @@ GUARDS = [
             holds_port=True,
         ),
         id="port-held-by-another-process",
+    ),
+    pytest.param(
+        Guard(
+            (RESET,),
+            # The deploy stops before the role seed, so staging-roles.env has no team ids; the exit status is the
+            # deploy stub's own (7), and the secret keeps the ids it had.
+            {"CONFIRM": "staging", "STUB_DEPLOY_FAILS": "1"},
+            7,
+            ("no STG_ROLES_TEAM lines",),
+            never=("gh secret",),
+        ),
+        id="roles-secret-kept-when-the-deploy-made-no-teams",
     ),
 ]
 
@@ -337,12 +438,14 @@ def test_a_refused_or_failed_run_exits_with_its_code_and_message_and_reaches_no_
             held.bind(("127.0.0.1", 0))
             held.listen()
             env["STG_PROXY_PORT"] = str(held.getsockname()[1])
-        proc, calls, _ = run(tmp_path, guard.script, snapshot=guard.snapshot, **env)
-    assert proc.returncode == guard.code, proc.stdout + proc.stderr
-    for said in guard.says:
-        assert said in proc.stderr, proc.stderr
-    for command in guard.never:
-        assert command not in calls, calls
+        for n, (script, (label, edit)) in enumerate(itertools.product(guard.scripts, guard.conf_edits.items())):
+            where = f"{script} {label}".strip()
+            proc, calls, _ = run(tmp_path / f"run-{n}", script, snapshot=guard.snapshot, edit_conf=edit, **env)
+            assert proc.returncode == guard.code, f"{where}: {proc.stdout + proc.stderr}"
+            for said in guard.says:
+                assert said in proc.stderr, f"{where}: {proc.stderr}"
+            for command in guard.never:
+                assert command not in calls, f"{where}: {calls}"
 
 
 # What the reset leaves behind so that the next deploy passes. The key is saved on the machine by deploy/install/
