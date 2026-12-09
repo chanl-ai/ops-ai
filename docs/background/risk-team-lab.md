@@ -50,7 +50,7 @@ absent while `OPS_PROXY_LAB_ROUTES` is unset and present when it is set. The con
 
 ## The password gate
 
-- With no user or no password set, every page answers 503. A missing secret never opens the site.
+- With no user or no password set, the lab answers 503 to every page on its own port (Caddy has no route to it then). A missing secret never opens the site.
 - Every request needs HTTP basic auth with that user and password. Without it, or with a wrong one, the lab answers 401
   with `WWW-Authenticate: Basic realm="Harborline risk lab"`, so the browser asks once and resends it after that.
 - The user and password are compared in constant time. The password is never logged.

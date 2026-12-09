@@ -483,9 +483,10 @@ async function type(sel, text) {
   for (let i = 1; i <= text.length; i++) { el.innerHTML = `${text.slice(0, i)}<span class="caret"></span>`; await wait(45); }
 }
 const toast = async (t) => { const el = $('#toast'); el.innerHTML = `${ic('check')} ${t}`; el.classList.add('show'); await wait(1600); };
-// A screen id comes from the address or a data attribute: only S's own screens are called, never an inherited
-// property such as constructor.
-const screen = (id) => (Object.prototype.hasOwnProperty.call(S, id) && typeof S[id] === 'function' ? S[id] : null);
+// A screen id comes from the address or a data attribute: only S's own screens are called, looked up in a Map so an
+// inherited property such as constructor is never reached.
+const SCREENS = new Map(Object.entries(S).filter(([, f]) => typeof f === 'function'));
+const screen = (id) => SCREENS.get(id) || null;
 function render(id) { const f = screen(id) || S.overview; if (SCREEN_SCOPE[id]) SCOPE = SCREEN_SCOPE[id]; document.body.innerHTML = f(); cursor().style.transform = `translate(${cx}px, ${cy}px)`; }
 const tab = (wrap, i) => { $$(`${wrap} span`).forEach((s, j) => s.classList.toggle('on', i === j)); };
 
