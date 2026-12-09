@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Refusals are matched by subject",
+  "description": "A reply refuses only when the provided sources or the writer are the subject; facts about documents, sources or tellers keep their citation."
+}

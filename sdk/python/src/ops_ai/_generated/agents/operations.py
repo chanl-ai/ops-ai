@@ -118,6 +118,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "agents_discard_draft": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/agents/{agent_id}/draft",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
     "agents_draft_spec": {
         "body": "json",
         "headers": [],
@@ -2617,6 +2626,10 @@ class Operations:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def agents_discard_draft(self, agent_id: str) -> Agent:
+        "Discard Draft"
+        return self._t.call(SERVICE, OPERATIONS["agents_discard_draft"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def agents_evals_cases(self, agent_id: str) -> SavedCases:
         "Cases"
         return self._t.call(SERVICE, OPERATIONS["agents_evals_cases"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -4575,6 +4588,10 @@ class AsyncOperations:
     async def agents_delete(self, agent_id: str) -> Any:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def agents_discard_draft(self, agent_id: str) -> Agent:
+        "Discard Draft"
+        return await self._t.call(SERVICE, OPERATIONS["agents_discard_draft"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def agents_evals_cases(self, agent_id: str) -> SavedCases:
         "Cases"

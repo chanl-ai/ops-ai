@@ -134,7 +134,8 @@ class WorkQueue:
     async def open_key(self, dedupe_key: str) -> bool:
         """Whether the acting tenant's row under `dedupe_key` is claimed under a lease that has not lapsed: a chat
         reply's process still closing, or a worker that took it over. A queued or lapsed row counts as closed, so an
-        install with no worker to take it does not hold the row open for ever."""
+        install with no worker to take it does not hold the row open for ever. `open_of` does not fit: it reads every
+        tenant by run id and counts a queued row, for the sweeper; a retry asks about one key in its own tenant."""
         w = engine_work
         async with self.tx.tenant_tx() as c:
             q = sa.select(w.c.id).where(

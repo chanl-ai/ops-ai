@@ -46,7 +46,7 @@ export OPS_PROFILE=builder
 
 ### 1. Search a base with both steps off
 
-The owner writes two pages. A search for "domestic wire" returns passages and names neither step.
+The owner writes two pages. The agents' search never reranks and a new base does not rewrite, so a search for "domestic wire" returns passages and names neither step. The command line asks the Playground's query, which reranks by default, so there it names only the step that ran: rerank.
 
 ```python tab="Python" tab-group="language"
 payments = ops.knowledge.add_base("Payments", owner="maya@harborpine.example")
@@ -72,19 +72,19 @@ assert.ok(!('rerank' in plain) && !('rewrite' in plain));
 PAYMENTS=$(opsai kb create Payments --owner maya@harborpine.example --json | jq -r .id)
 opsai kb add-text "$PAYMENTS" --title "Wire cutoff" --text $'## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day.' --json > /dev/null
 opsai kb add-text "$PAYMENTS" --title "Wire fees" --text $'## Fees\n\nAn outgoing domestic wire costs 25 dollars.' --json > /dev/null
-opsai kb search "$PAYMENTS" "domestic wire" --json | jq -e '(.passages | length) > 0 and (has("rerank") | not) and (has("rewrite") | not)'
+opsai kb search "$PAYMENTS" "domestic wire" --json | jq -e '(.passages | length) > 0 and .rerank.ran == true and (has("rewrite") | not)'
 ```
 
-Expected: passages, and no `rerank` or `rewrite` in the answer.
+Expected: passages and no `rewrite`; the search names no `rerank`, the Playground's query names it ran.
 
 ### 2. Turn rerank on
 
-The owner turns rerank on with the model alias `default`. The same search now follows the model's 0 to 10 scores and says it reranked.
+The owner turns rerank on with the model alias `default`. The Playground's query now follows the model's 0 to 10 scores and says it reranked.
 
 ```python tab="Python" tab-group="language"
 ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": True, "queryModel": "default"}})
 
-ranked = ops.knowledge.search({"kbIds": [payments["id"]], "question": "domestic wire"})
+ranked = ops.raw.kb.knowledge_bases_query(payments["id"], {"question": "domestic wire"})
 assert ranked["rerank"]["ran"] is True
 assert ranked["passages"][0]["title"] == "Wire fees" and ranked["passages"][0]["reranked"] == 9
 assert ranked["passages"][-1]["reranked"] == 0
@@ -96,7 +96,10 @@ await ops.raw.kb.knowledge_bases_update({
   body: { retrieval: { rerank: true, queryModel: 'default' } } as never,
 });
 
-const ranked = (await ops.knowledge.search({ kbIds: [payments.id], question: 'domestic wire' })) as Record<string, any>;
+const ranked = (await ops.raw.kb.knowledge_bases_query({
+  path: { kb_id: payments.id },
+  body: { question: 'domestic wire' } as never,
+})) as Record<string, any>;
 assert.equal(ranked.rerank.ran, true);
 assert.deepEqual([ranked.passages[0].title, ranked.passages[0].reranked], ['Wire fees', 9]);
 assert.equal(ranked.passages.at(-1).reranked, 0);
@@ -110,7 +113,42 @@ opsai kb search "$PAYMENTS" "domestic wire" --json \
 
 Expected: `rerank.ran`; Wire fees first, scored 9; the other page scored 0.
 
-### 3. Turn rewrite on
+### 3. Turn rerank off
+
+The owner turns rerank off again. The Playground's query then keeps the fused order and names no `rerank` step.
+
+```python tab="Python" tab-group="language"
+ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": False}})
+
+unranked = ops.raw.kb.knowledge_bases_query(payments["id"], {"question": "domestic wire"})
+assert unranked["passages"] and "rerank" not in unranked
+assert all("reranked" not in p for p in unranked["passages"])
+```
+
+```ts tab="TypeScript"
+await ops.raw.kb.knowledge_bases_update({
+  path: { kb_id: payments.id },
+  body: { retrieval: { rerank: false } } as never,
+});
+
+const unranked = (await ops.raw.kb.knowledge_bases_query({
+  path: { kb_id: payments.id },
+  body: { question: 'domestic wire' } as never,
+})) as Record<string, any>;
+assert.ok(unranked.passages.length);
+assert.ok(!('rerank' in unranked));
+assert.ok(unranked.passages.every((p: Record<string, any>) => !('reranked' in p)));
+```
+
+```bash tab="CLI"
+opsai kb set "$PAYMENTS" --rerank off --json > /dev/null
+opsai kb search "$PAYMENTS" "domestic wire" --json \
+  | jq -e '(.passages | length) > 0 and (has("rerank") | not) and all(.passages[]; has("reranked") | not)'
+```
+
+Expected: passages, no `rerank` in the answer and no `reranked` score on any passage.
+
+### 4. Turn rewrite on
 
 The owner turns rerank off and rewrite on, with an instruction. A loosely worded question is rewritten before it searches, and the answer shows both forms.
 
@@ -149,7 +187,7 @@ opsai kb search "$PAYMENTS" "how late can money leave" --json \
 
 Expected: the question as asked and as searched, and the cutoff page first.
 
-### 4. A rewrite mode that is not built is refused
+### 5. A rewrite mode that is not built is refused
 
 ```python tab="Python" tab-group="language"
 with pytest.raises(BadRequest) as refused:
@@ -174,7 +212,7 @@ Expected: refused with `invalid_retrieval`.
 ## What proves it
 
 > [!IMPORTANT]
-> Step 2 fails if the agents' search ignores the model's scores: the first passage stays the fused order and
+> Step 2 fails if the Playground's query ignores the model's scores: the first passage stays the fused order and
 > `reranked` is missing. It was seen failing that way (`assert [2, 9] == [9, 2]`) with the reranked sort replaced by
 > the fused order.
 

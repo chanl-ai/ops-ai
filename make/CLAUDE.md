@@ -94,6 +94,7 @@ run records and knowledge pages have no delete route, so they stay. Code: `sdk/p
 - `make -n` on a recipe line holding `$(MAKE)` => Make runs the whole line even on a dry run, so its other commands run too; so a marker written after a sub-make goes on a recipe line of its own with no `$(MAKE)`, which `-n` skips (`sample-install` in `make/dev.mk`)
 - A use case's fake bank is unreachable on a box ("api.bank.test could not be reached") => a sprite's own private address does not loop back; `scripts/box-standin-address.sh` adds `10.254.0.1` on `lo` as the source of the route `private_address()` reads, on every `box-up` and every `box-usecases` run (a checkpoint restore can drop it)
 - `make up` on a box stopped at "has no provider connection openai-local" => the box's models database had lost the connection its aliases were bound to; `demo_model.py MODEL=fake` now makes it again on the fake and moves an alias left on a deleted connection (`scripts/tests/test_demo_model.py`)
+- A name kept literal by `override X := $(value X)` (MSG, FILES, FILE, PR, TITLE, BODY_FILE, BASE, DRY, HOURS in `make/git.mk` and `make/gateway.mk`) pasted as `$(X)` into any recipe => the caller's `$(cmd)` or backtick reaches sh and runs; read it from the shell as `"$$X"` (defaults as `"$${X:-default}"`), never pasted (`scripts/tests/test_make_stack.py`)
 - A fresh worktree's console => `pnpm install` (with scripts) must run once, or `@chanl-ai/ops-ai` is unbuilt and the console answers 500
 
 ## Engineering standards

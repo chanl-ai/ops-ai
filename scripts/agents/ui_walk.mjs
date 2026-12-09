@@ -246,15 +246,19 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
         })
         .slice(0, 5)
         .map((el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(/\s+/).slice(0, 2).join('.') : ''}`);
-      const text = (document.querySelector('main') ?? document.body).innerText.replace(/\s+/g, ' ');
+      // A not-found state (data-not-found names the API path it expects to answer 404) says "not found" on purpose.
+      const notFound = [...document.querySelectorAll('[data-not-found]')].filter((el) => el.getClientRects().length);
+      let text = (document.querySelector('main') ?? document.body).innerText;
+      for (const el of notFound) text = text.replace(el.innerText, ' ');
+      text = text.replace(/\s+/g, ' ');
       const errorText = text.match(/(something went wrong|failed to load|could not load|try again|unexpected error|not found)/i)?.[0] ?? '';
       const unnamed = [...document.querySelectorAll('button, a[href], input, select, textarea, [role=button]')].filter((el) => {
         const name = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title') || (el.labels && el.labels.length) || el.textContent.trim() || el.getAttribute('placeholder');
         return !name && el.getClientRects().length;
       }).length;
-      return { scrollsSideways: root.scrollWidth > innerWidth + 1, overflowing, errorText, headings: document.querySelectorAll('h1').length, unnamedControls: unnamed, title: document.title };
+      return { scrollsSideways: root.scrollWidth > innerWidth + 1, overflowing, errorText, headings: document.querySelectorAll('h1').length, unnamedControls: unnamed, title: document.title, notFound: notFound.map((el) => el.getAttribute('data-not-found')) };
     })
-    .catch((e) => ({ scrollsSideways: false, overflowing: [], errorText: `evaluate: ${e.message}`, headings: 0, unnamedControls: 0, title: '' }));
+    .catch((e) => ({ scrollsSideways: false, overflowing: [], errorText: `evaluate: ${e.message}`, headings: 0, unnamedControls: 0, title: '', notFound: [] }));
   const shared = await page.evaluate(sharedChecks, { member, narrow, loading }).catch((e) => [{ check: 'shared', uc: '', detail: `evaluate: ${e.message}` }]);
   page.off('pageerror', onErr);
   page.off('console', onConsole);
@@ -264,8 +268,13 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
     const m = /^401 (.+)$/.exec(entry);
     return m && seen.some((s) => s.path === m[1] && s.status < 400);
   };
-  const real = [...new Set(failed)].filter((f) => !renewed(f));
-  const consoleReal = consoleErrors.filter((e) => !(/status of 401/.test(e) && real.every((f) => !f.startsWith('401'))));
+  // A 404 on the path a shown not-found state names is that state's answer, and the browser's console line for it is too.
+  const expected = (entry) => {
+    const m = /^404 (.+)$/.exec(entry);
+    return m && facts.notFound.some((p) => p && m[1].endsWith(p));
+  };
+  const real = [...new Set(failed)].filter((f) => !renewed(f) && !expected(f));
+  const consoleReal = consoleErrors.filter((e) => !(/status of 401/.test(e) && real.every((f) => !f.startsWith('401'))) && !(/status of 404/.test(e) && failed.some(expected) && real.every((f) => !f.startsWith('404'))));
   const ok = status < 400 && !errors.length && !consoleReal.length && !real.length && !facts.scrollsSideways && !facts.errorText && !shared.length;
   return { url, status, ok, shared, errors, consoleErrors: consoleReal, failed: real, ...facts };
 }
@@ -441,6 +450,18 @@ async function selfTest() {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(dialog);
       return;
+  // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
+  const gone = (extra) => `<!doctype html><title>gone</title><nav data-sidebar="sidebar"><a href="/gone" data-active="true">Gone</a></nav><main><div data-testid="page-header"><h1>Document</h1></div><p role="alert" data-not-found="/v1/items/x">This document was not found.</p><script>fetch('/v1/items/x');${extra ? "fetch('/v1/items/x/text');" : ''}</script></main>`;
+    }
+    if (req.url === '/gone' || req.url === '/gone-extra') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(gone(req.url === '/gone-extra'));
+      return;
+    }
+    if (req.url.startsWith('/v1/items/x')) {
+      res.writeHead(404);
+      res.end('no');
+      return;
     }
     if (req.url === '/broken') {
       res.writeHead(200, { 'content-type': 'text/html' });
@@ -474,6 +495,8 @@ async function selfTest() {
   const dir = mkdtempSync(join(tmpdir(), 'ui-walk-test-'));
   const roles = join(dir, 'roles.env');
   writeFileSync(roles, 'STG_ROLE_ADMIN_EMAIL=admin@example.test\nSTG_ROLE_ADMIN_PASSWORD=probe\n');
+  const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
+  const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
   const walkArgs = (...more) => ['--as', 'admin', '--widths', '390', '--origin', origin, '--roles-env', roles, '--out', join(dir, 'out'), ...more];
   const quiet = await runWalk(['--routes', '/clean', '/', ...walkArgs()]);
   const verbose = await runWalk(['--routes', '/clean', ...walkArgs('--verbose')]);
@@ -496,6 +519,8 @@ async function selfTest() {
     ['a local 127.0.0.1 origin is walked as localhost', originOf('http://127.0.0.1:3216', {}, 'x') === 'http://localhost:3216'],
     ['a walk prints only the failing page and one summary line, exits 1, and still writes the full report', quiet.code === 1 && quietLines.length === 2 && quietLines[0].startsWith('FAIL / admin 390 | ') && quietLines[1] === 'walk: 2 pages, 1 failed' && report.includes('/clean')],
     ['--verbose prints every page and the report path', verbose.code === 0 && /^OK {3}\/clean admin 390$/m.test(verbose.stdout) && verbose.stdout.includes('report: ') && verbose.stdout.includes('walk: 1 pages, 0 failed')],
+    ['a 404 on the fetch a shown not-found state names is no finding', notFound.ok],
+    ['a 404 on any other fetch beside a not-found state is still a finding', !notFoundExtra.ok && notFoundExtra.failed.includes('404 /v1/items/x/text')],
     ['a walk that cannot start says why in one line and exits 2', unready.code === 2 && unready.stdout === '' && unready.stderr.trim().split('\n').length === 1 && unready.stderr.startsWith('ui_walk: ')],
   ];
   for (const [name, ok] of cases) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);

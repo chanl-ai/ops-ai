@@ -87,6 +87,17 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "items_get_card": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/items/{item_id}/card",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "items_get_text": {
     "body": null,
     "headers": [],

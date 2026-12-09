@@ -107,7 +107,9 @@ async def test_the_seed_indexes_both_bases_for_their_owners_and_clears_the_floor
                 f"/v1/knowledge-bases/{seeded.branch_kb}/query", json={"question": "fee for an outgoing wire transfer"}
             )
         ).json()["data"]
-        assert "35.00" in after["answer"] and "30.00" not in after["answer"], after["answer"]
+        # No answer model runs here, so the passages are the evidence: version 2's fee is cited, version 1's is not.
+        cited = " ".join(c["snippet"] for c in after["citations"])
+        assert "35.00" in cited and "30.00" not in cited, cited
         changes = (await priya.get("/v1/knowledge-changes")).json()["data"]["data"]
         assert any("Fee Schedule changed from v1 to v2" in c["summary"] for c in changes), changes
 

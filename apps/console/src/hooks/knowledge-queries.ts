@@ -39,6 +39,7 @@ export const kk = {
   tombstones: (id: string) => ['knowledge', 'source', id, 'tombstones'] as const,
   aiEstimate: (id: string) => ['knowledge', 'source', id, 'ai-estimate'] as const,
   item: (id: string) => ['knowledge', 'item', id] as const,
+  itemCard: (id: string) => ['knowledge', 'item', id, 'card'] as const,
   itemText: (id: string, page?: number) => ['knowledge', 'item', id, 'text', page ?? 1] as const,
   lookups: ['knowledge', 'lookups'] as const,
   sourceKinds: ['knowledge', 'source-kinds'] as const,
@@ -84,14 +85,17 @@ export const useItemPieces = (id: string | undefined, search: string, enabled: b
   );
 export const useItem = (id: string | null) =>
   useTeamQuery({ queryKey: kk.item(id ?? ''), queryFn: () => api.knowledge.items.get(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'processing') });
+/** The document's card: what it is, its author and date, a summary and the claims it makes. */
+export const useItemCard = (id: string) =>
+  useTeamQuery({ queryKey: kk.itemCard(id), queryFn: () => sdk((ops) => ops.raw.kb.items_get_card({ path: { item_id: id } })), enabled: !!id });
 /** What was read from an item's file, by section with page places, for the document view; asked again while the file is still being read. */
 /** One page of what was read from the item's file; the page before stays shown while the next loads. */
-export const useItemText = (id: string, page = 1) =>
+export const useItemText = (id: string, page = 1, enabled = true) =>
   useTeamQuery({
     queryKey: kk.itemText(id, page),
     queryFn: () => sdk((ops) => ops.raw.kb.items_get_text({ path: { item_id: id }, query: { page } })),
     placeholderData: keepPreviousData,
-    enabled: !!id,
+    enabled: !!id && enabled,
     refetchInterval: (q) => pollWhile(q.state.data?.status === 'reading'),
   });
 export const useSourceKinds = (enabled = true) => useTeamQuery({ queryKey: kk.sourceKinds, queryFn: api.knowledge.sourceKinds, enabled, staleTime: 60_000 });

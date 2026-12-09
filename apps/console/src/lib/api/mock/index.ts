@@ -919,6 +919,22 @@ export function createMockApi(): OpsApi {
           snapAgent(a);
           return agentRow(a);
         }),
+      discardDraft: (aid) =>
+        respond(() => {
+          const a = agentOr404(aid);
+          const live = agentStore.publishedOf(aid);
+          if (live === null) throw new ApiError(`${a.name} was never published, so there is no live version to go back to.`, 409);
+          if (a.version <= live) throw new ApiError(`${a.name} has no draft to discard.`, 409);
+          const kept = versionsOf(aid, a.version, 'agent').filter((v) => v.version <= live);
+          kept.forEach((v) => (v.current = v.version === live));
+          versions[aid] = kept;
+          const snaps = agentSnapshots[aid] ?? {};
+          if (snaps[live]) Object.assign(a, structuredClone(snaps[live]));
+          Object.keys(snaps).filter((n) => Number(n) > live).forEach((n) => delete snaps[Number(n)]);
+          a.version = live;
+          a.updatedAt = new Date().toISOString();
+          return agentRow(a);
+        }),
       setPaused: (aid, paused) =>
         respond(() => {
           const a = agentOr404(aid);

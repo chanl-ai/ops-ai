@@ -410,10 +410,11 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         }
         save={readOnly ? undefined : save && { ...save, testId: 'definition-save' }}
         // Starting any run is a builder's or admin's step (runs/start); the server refuses the rest, so the button shows only to them.
+        // It names no mode: the dialog chooses it, on Test for a person who may test.
         test={
           !readOnly && (
             <Button type="button" variant="outline" onClick={() => setRunOpen(true)} data-testid="definition-start-run">
-              <Play /> {lifecycle.liveVersion !== null && !lifecycle.paused ? 'Start run' : 'Test run'}
+              <Play /> Start run
             </Button>
           )
         }
