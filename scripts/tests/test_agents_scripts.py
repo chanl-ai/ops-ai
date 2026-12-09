@@ -6,6 +6,7 @@ pytest process per fault and run under `make agent-scripts-test`, not here."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -85,6 +86,8 @@ def test_the_walk_s_own_cases_pass() -> None:
         ["node", str(AGENTS / "ui_walk.mjs"), "--self-test"], cwd=ROOT, capture_output=True, text=True, check=False
     )
     if "Executable doesn't exist" in done.stderr or "browserType.launch" in done.stderr:
+        # CI installs Chromium for every job that runs this file; a skip there would let a broken walk merge unseen.
+        assert not os.environ.get("GITHUB_ACTIONS"), "no Chromium in CI: the job must install it\n" + done.stderr
         pytest.skip("no Chromium for Playwright here: run npx playwright install chromium")
     assert done.returncode == 0 and "FAIL" not in done.stdout, done.stdout + done.stderr
 

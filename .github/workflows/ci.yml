@@ -338,8 +338,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.part == 'checks' || matrix.part == 'sdk' || matrix.part == 'scripts' }}
-          # The check list's usecase-runner check drives Chromium (as in the checks job).
-          browser: ${{ matrix.part == 'checks' }}
+          # The check list's usecase-runner check and the script tests' walk self-test (test_agents_scripts.py) drive
+          # Chromium, as in the checks job; the setup action caches the browser by the lockfile.
+          browser: ${{ matrix.part == 'checks' || matrix.part == 'scripts' }}
           infra: "true"
       - env:
           PART: ${{ matrix.part }}
