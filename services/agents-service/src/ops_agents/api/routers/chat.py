@@ -105,6 +105,7 @@ from ..chat_threads import (
     may_open_helper,
     may_read,
     messages_of,
+    require_choosing_kbs,
     retry_refusal,
     store_summary,
     thread_row_view,
@@ -166,12 +167,6 @@ def _allowed_kbs(rt: Runtime, agent: AgentDefinition) -> list[str]:
     """The bases a thread may choose from: the agent's limits, the same list the override resolver checks, so the
     chips and the settings panel never disagree (limits_for falls back to the agent's default bases)."""
     return limits_for(agent, rt.settings.model_alias).allowed_knowledge_base_ids
-
-
-def _require_choosing_kbs(me: Principal) -> None:
-    """Choosing a thread's bases is a knowledge reader's (knowledge.view, what kb-service's search asks): a chat user
-    chats on the agent's own bases, and is refused before any base is looked up, so the refusal names none."""
-    can(caller_of(me), "knowledge", "view", team=me.team_id, what="to choose the knowledge bases a chat searches")
 
 
 async def _check_kbs(rt: Runtime, agent: AgentDefinition, kb_ids: list[str]) -> list[str]:
@@ -326,6 +321,8 @@ async def list_threads(
     # Reads a person's own chats only: an API key holds no chat.view, so it lists none.
     readable = may_read({"ownerEmail": me.email}, me)
     facets: dict[str, dict[str, int]] = await chat_facets(engine, q) if readable else {k: {} for k in facet_keys}
+    if not may_open_document(me):
+        facets["kbIds"] = {}  # the bases are named to a knowledge reader only, as each row's are
     order = f"{sort_by or 'default'}:{'desc' if q.descending else 'asc'}"
 
     if recent is not None:
@@ -371,7 +368,7 @@ async def list_threads(
     page_rows = [r for r in chosen_rows if may_read(_meta(r), me)]
     msgs = await messages_of(rt, [r.id for r in page_rows], reader=person_of(me), me=me)
     result = ThreadList(
-        data=[thread_row_view(rt, r, msgs[r.id]) for r in page_rows],
+        data=[thread_row_view(rt, r, msgs[r.id], me) for r in page_rows],
         pagination=PaginationMeta(
             page=page if cursor is None else start // page_size + 1,
             page_size=page_size,
@@ -478,8 +475,8 @@ async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     assert agent is not None
     if not body.test:
         require_chat_use(me, team_id=await agent_team(rt, agent.id))
-    if body.kb_ids:
-        _require_choosing_kbs(me)
+    overrides = parse(body.overrides, "thread")
+    require_choosing_kbs(me, body.kb_ids, overrides.knowledge_base_ids if overrides else None)
     # Started on the default without choosing bases, the chat searches the default agent's own.
     kb_ids = body.kb_ids if body.kb_ids or body.agent_id is not None else list(agent.default_kb_ids)
     kb_names = await _check_kbs(rt, agent, kb_ids)
@@ -503,7 +500,6 @@ async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     }
     if body.attachments:
         meta["attachments"] = [a.model_dump(mode="json", by_alias=True) for a in body.attachments]
-    overrides = parse(body.overrides, "thread")
     if overrides is not None:
         # Refused with 422 naming the field before the thread exists, like a settings PATCH.
         resolve_settings(
@@ -518,7 +514,7 @@ async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     if overrides is not None and (stored := overrides.model_dump(mode="json", by_alias=True, exclude_none=True)):
         await graph_store(rt).set_overrides(thread_id, stored, updated_at=now)
     await store_summary(rt, thread_id)
-    return ok(thread_view(rt, await _thread_row(rt, me, thread_id), []).wire(), status=201)
+    return ok(thread_view(rt, await _thread_row(rt, me, thread_id), [], me).wire(), status=201)
 
 
 @router.get("/threads/{thread_id}")
@@ -551,7 +547,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
         raise NotFound("Conversation")
     if not readable:
         return ok({"id": thread_id, "readable": False})
-    return ok(thread_view(rt, row, await as_read(rt, me, row, messages)).wire())
+    return ok(thread_view(rt, row, await as_read(rt, me, row, messages), me).wire())
 
 
 @router.patch("/threads/{thread_id}")
@@ -569,7 +565,7 @@ async def update_thread(rt: Rt, me: Me, thread_id: str, body: ChatThreadPatch) -
     if body.archived is not None:
         patch["archived"] = body.archived
     if body.kb_ids is not None:
-        _require_choosing_kbs(me)
+        require_choosing_kbs(me, body.kb_ids)
         agent = await thread_agent(rt, me, meta)
         if agent is None:
             raise Unprocessable("This conversation's agent is no longer live.")
@@ -775,6 +771,8 @@ async def chat_turn(
     row = await _thread_row(rt, me, thread_id)
     if not body.content.strip() and not body.regenerate:
         raise ValidationFailed("Type a message first.")
+    turn = parse(body.overrides, "turn")
+    require_choosing_kbs(me, turn.knowledge_base_ids if turn else None)
     agent = await _turn_agent(rt, me, row)
     prepared = await _prepare_message(rt, me, row, agent, body)
     return await _reply(rt, me, row, agent, prepared, run_id=run_id, logged=logged)

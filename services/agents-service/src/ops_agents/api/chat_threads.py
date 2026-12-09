@@ -631,7 +631,8 @@ async def _thread_messages(
             )
         reply = MessageDraft(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
         if run.kind in ASKED_KINDS and given.get("settings"):
-            reply.settings = EffectiveSettings.model_validate(given["settings"])
+            settings = EffectiveSettings.model_validate(given["settings"])
+            reply.settings = shown_settings(settings, may_open_document(me)) if me is not None else settings
         if given.get("agent_id"):
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
             answered = rt.catalog.agent_in_flight(str(given["agent_id"]))
@@ -744,15 +745,20 @@ def thread_base(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage])
     }
 
 
-def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> ChatThread:
-    return ChatThread.model_validate({**thread_base(rt, row, messages), "messages": messages})
+def _as_seen(row: StoredThread, me: Principal) -> StoredThread:
+    """The thread as `me` reads it: every chat reply that names a thread's bases is built from this."""
+    return row.model_copy(update={"meta": shown_meta(json_object(row.meta), may_open_document(me))})
 
 
-def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> ChatThreadRow:
+def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThread:
+    return ChatThread.model_validate({**thread_base(rt, _as_seen(row, me), messages), "messages": messages})
+
+
+def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThreadRow:
     last = next((m for m in reversed(messages) if m.content), None)
     return ChatThreadRow.model_validate(
         {
-            **thread_base(rt, row, messages),
+            **thread_base(rt, _as_seen(row, me), messages),
             "preview": (last.content if last else "").replace("**", "")[:140],
             "widgets": sum(len(m.widgets or []) for m in messages),
             "citations": sum(len(m.citations or []) for m in messages),
@@ -815,13 +821,39 @@ def may_open_helper(me: Principal, team: str | None) -> bool:
 
 
 def may_open_document(me: Principal) -> bool:
-    """A cited knowledge document: kb-service's item route asks what its search asks, knowledge.view in the reader's
-    team, so the citation offers Open document only when that answers yes."""
+    """knowledge.view in the reader's team, what kb-service's search and item routes ask: a citation offers Open
+    document, and a chat reply names the bases a conversation searches, only when this answers yes. A chat user chats
+    on the agent's own bases without being told which they are."""
     try:
         can(caller_of(me), "knowledge", "view", team=me.team_id, what="this document")
     except Forbidden:
         return False
     return True
+
+
+def require_choosing_kbs(me: Principal, *chosen: Sequence[str] | None) -> None:
+    """Every way of choosing a chat's bases (a thread's `kbIds`, its settings' or one turn's `knowledgeBaseIds`) asks
+    knowledge.view, before any base is looked up, so a refusal names none and an unknown base is refused like a known
+    one. Choosing none names no base and is allowed."""
+    if any(chosen):
+        can(caller_of(me), "knowledge", "view", team=me.team_id, what="to choose the knowledge bases a chat searches")
+
+
+# The meta keys that name a chat's bases. The thread keeps them, since its turns search those bases.
+KB_META = frozenset({"kbIds", "kbNames", "startKbIds", "startKbNames"})
+
+
+def shown_meta(meta: Json, reads_knowledge: bool) -> Json:
+    """A chat thread's meta as one reader sees it: the bases it searches only to a knowledge reader."""
+    return meta if reads_knowledge else {k: v for k, v in meta.items() if k not in KB_META}
+
+
+def shown_settings(settings: EffectiveSettings, reads_knowledge: bool) -> EffectiveSettings:
+    """A turn's settings as one reader sees them: the bases searched only to a knowledge reader."""
+    if reads_knowledge:
+        return settings
+    sources = {k: v for k, v in settings.sources.items() if k != "knowledgeBaseIds"}
+    return settings.model_copy(update={"knowledge_base_ids": [], "sources": sources})
 
 
 def stamped_for(citations: list[Citation], opens: bool) -> list[Citation]:
