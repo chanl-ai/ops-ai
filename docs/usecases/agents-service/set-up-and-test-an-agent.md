@@ -14,8 +14,8 @@ reply is stopped, refused or left spinning, no tool is marked Gone, every tab fi
 |---|---|---|---|---|
 | S1 | A blank agent is made from the New agent page and opens on Instructions | ui | 1 | 1 |
 | S2 | The test chat answers about the agent's role and the reply settles with no stopped or refused notice | ui | 2 | 2 |
-| S3 | Each tab opens, shows its main part, has no Gone tool and fits at 390 | ui | 3-10 | 3-10 |
-| S4 | The Single loop saves and the chat still answers after it | ui | 11-12 | 11, 12 |
+| S3 | Each tab opens, shows its main part, has no Gone tool and fits at 390 | ui | 3-10 | 10 |
+| S4 | The Single loop saves and the chat still answers after it | ui | 11-12 | 12 |
 
 ## Preconditions
 
