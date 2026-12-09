@@ -167,28 +167,33 @@ def parents_of(tree: str, sha: str) -> list[str]:
     return git(tree, "rev-list", "--parents", "-n", "1", sha).split()[1:]
 
 
-def on_remote(tree: str, sha: str) -> bool:
-    """True when a remote-tracking ref holds sha: it was pushed, or it is part of develop. A git error is False."""
-    cmd = ["git", "-C", tree, "rev-list", "-n", "1", sha, "--not", "--remotes"]
-    done = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    return done.returncode == 0 and not done.stdout.strip()
+def holds(tree: str, ref: str, sha: str) -> bool:
+    """True when ref holds sha. A missing ref or any git error is False."""
+    cmd = ["git", "-C", tree, "merge-base", "--is-ancestor", sha, ref]
+    return subprocess.run(cmd, capture_output=True, text=True, check=False).returncode == 0
 
 
-def covered(tree: str, sha: str, rows: list[str]) -> bool:
+def on_remote(tree: str, sha: str, branch: str) -> bool:
+    """True when origin/develop or this branch's own remote ref holds sha. Every other remote-tracking ref can hold
+    unwalked code: rc/*, release/* and dependabot/* pushes are not gated, and a ref can be made by hand."""
+    return holds(tree, "refs/remotes/origin/develop", sha) or holds(tree, f"refs/remotes/origin/{branch}", sha)
+
+
+def covered(tree: str, sha: str, rows: list[str], branch: str) -> bool:
     """A commit the gate already judged: walked, skipped or pushed, or a merge of such commits that adds nothing."""
     sha9 = sha[:9]
-    if walked(rows, sha9) >= 0 or skipped(rows, sha9) or on_remote(tree, sha):
+    if walked(rows, sha9) >= 0 or skipped(rows, sha9) or on_remote(tree, sha, branch):
         return True
-    return only_brings_in_parents(tree, sha) and all(covered(tree, p, rows) for p in parents_of(tree, sha))
+    return only_brings_in_parents(tree, sha) and all(covered(tree, p, rows, branch) for p in parents_of(tree, sha))
 
 
-def merge_needs_no_walk(tree: str, sha: str) -> bool:
+def merge_needs_no_walk(tree: str, sha: str, branch: str) -> bool:
     """A develop merge needs no walk of its own only when every commit it merges is covered. The branch-side parent of
     a merge made on top of unpushed, unwalked commits is still unwalked code, so the head alone is not enough."""
     if not only_brings_in_parents(tree, sha):
         return False
     rows = lines(tree)
-    return all(covered(tree, p, rows) for p in parents_of(tree, sha))
+    return all(covered(tree, p, rows, branch) for p in parents_of(tree, sha))
 
 
 def cmd_gate(a: argparse.Namespace) -> int:
@@ -197,7 +202,7 @@ def cmd_gate(a: argparse.Namespace) -> int:
     branch = a.ref.removeprefix("refs/heads/")
     sha = a.sha
     sha9 = sha[:9]
-    if merge_needs_no_walk(a.tree, sha):
+    if merge_needs_no_walk(a.tree, sha, branch):
         print(f"pre-push: {sha9} is a merge that only brings in its parents' changes; no walk needed")
         return 0
     files: list[str] = []
@@ -246,7 +251,7 @@ def cmd_ship(a: argparse.Namespace) -> int:
     """
     sha9 = a.sha[:9]
     full = git(a.tree, "rev-parse", "--verify", "-q", f"{a.sha}^{{commit}}")
-    if merge_needs_no_walk(a.tree, full):
+    if merge_needs_no_walk(a.tree, full, a.branch):
         return 0
     base = base_of(a.tree, full, "") if full else ""
     files = changed_files(a.tree, base, full) if base else [f for f in sys.stdin.read().splitlines() if f]

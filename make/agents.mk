@@ -21,8 +21,8 @@ agent-ui-walk: ## Screenshots and findings per route, role and width on any cons
 	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) --as $(WALK_AS) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
 
 walk-log: ## Log one walk line (walk <sha9> clean|dirty pass|fail <journey>) in the shared store the pre-push hook and pr-ship read: make walk-log SHA=<commit> RESULT=pass|fail JOURNEY=<id> [TREE=<dir at that commit>]
-	@[ -n "$(SHA)" ] && [ -n "$(RESULT)" ] && [ -n "$(JOURNEY)" ] || { echo "make walk-log: name SHA, RESULT (pass|fail) and JOURNEY, e.g. make walk-log SHA=<commit> RESULT=pass JOURNEY=agents-build" >&2; exit 2; }
-	@python3 scripts/walk_log.py log --sha $(SHA) --result $(RESULT) --journey "$(JOURNEY)" $(if $(TREE),--tree $(TREE))
+	@[ -n "$${SHA:-}" ] && [ -n "$${RESULT:-}" ] && [ -n "$${JOURNEY:-}" ] || { echo "make walk-log: name SHA, RESULT (pass|fail) and JOURNEY, e.g. make walk-log SHA=<commit> RESULT=pass JOURNEY=agents-build" >&2; exit 2; }
+	@python3 scripts/walk_log.py log --sha "$$SHA" --result "$$RESULT" --journey "$$JOURNEY" $${TREE:+--tree "$$TREE"}
 
 agent-affected-usecases: ## The use cases to run for a change, with layers, and the changed files none covers: make agent-affected-usecases [BASE=origin/develop] [HEAD=HEAD]
 	@python3 scripts/agents/affected_usecases.py "$${BASE:-origin/develop}" $(or $(HEAD),HEAD)
