@@ -234,6 +234,8 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
         pr = plan(tmp_path, changed, event="pull_request")
         queue = plan(tmp_path, changed, event="merge_group")
         assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, True), changed
+        # The golden SQL Server DDL needs no server, so a pull request and the queue both run it on a store change.
+        assert (_runs("golden-ddl", pr), _runs("golden-ddl", queue)) == (True, True), changed
     assert _runs("store-mssql", plan(tmp_path, "services/kb-service/src/ops_kb/app.py", event="merge_group"))
     assert not _runs("store-mssql", plan(tmp_path, "docs/x.md", event="merge_group"))
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="push"))
