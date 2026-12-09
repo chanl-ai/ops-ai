@@ -6,7 +6,8 @@ set, every /risk-lab page answers 503 (only /health and the favicon answer), so 
 A failed sign-in waits OPS_RISK_LAB_FAIL_DELAY_S and is logged with the user name and client address; after
 OPS_RISK_LAB_MAX_FAILS failures from one caller (an IPv4 address or an IPv6 /64) within OPS_RISK_LAB_FAIL_WINDOW_S, that
 caller is refused for OPS_RISK_LAB_LOCK_S, and after OPS_RISK_LAB_MAX_FAILS_ALL from all callers every sign-in is
-refused for that long (docs/background/risk-team-lab.md).
+refused for that long, except from a caller that signed in with the right key within that window
+(docs/background/risk-team-lab.md).
 
     OPS_RISK_LAB_USER=... OPS_RISK_LAB_KEY=... python3 -B experiments/risk-team/lab/server.py
     (port OPS_RISK_LAB_PORT, default 8790)
@@ -150,12 +151,16 @@ def caller_key(addr: str) -> str:
 
 class FailedTries:
     """Failed sign-ins: a count per caller (caller_key) within a window, then a lock-out for that caller, plus a count
-    over all callers that locks every sign-in when address rotation would dodge the first. Shared by the threads."""
+    over all callers that locks every sign-in when address rotation would dodge the first. A caller that signed in with
+    the right key within the window is held only by its own count, never by the one over all callers, so wrong tries
+    from elsewhere cannot lock the key holder out. Nobody else is told whether a key is right while the lock holds
+    (that would let a rotating caller keep guessing), so the lock still stops the guessing. Shared by the threads."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._fails: dict[str, list[float]] = {}
         self._until: dict[str, float] = {}
+        self._signed_in: dict[str, float] = {}  # caller -> when it last signed in with the right key
         self._all: list[float] = []
         self._all_until = 0.0
 
@@ -166,17 +171,36 @@ class FailedTries:
             left = self._until.get(key, 0.0) - now
             if left <= 0:
                 self._until.pop(key, None)
-            return max(left, self._all_until - now, 0.0)
+            overall = self._all_until - now
+            last = self._signed_in.get(key)
+            if last is not None and now - last < _setting("OPS_RISK_LAB_FAIL_WINDOW_S", 600):
+                overall = 0.0
+            return max(left, overall, 0.0)
+
+    def succeeded(self, addr: str) -> None:
+        key = caller_key(addr)
+        with self._lock:
+            now = time.monotonic()
+            if key not in self._signed_in:
+                self._make_room(self._signed_in, now, lambda k: self._signed_in[k])
+            self._signed_in[key] = now
 
     def failed(self, addr: str) -> None:
         key = caller_key(addr)
         window = _setting("OPS_RISK_LAB_FAIL_WINDOW_S", 600)
         lock_s = _setting("OPS_RISK_LAB_LOCK_S", 900)
+        limit_all = _setting("OPS_RISK_LAB_MAX_FAILS_ALL", 100)
+        tripped = False
         with self._lock:
             now = time.monotonic()
-            self._all = [t for t in self._all if now - t < window] + [now]
-            if len(self._all) >= _setting("OPS_RISK_LAB_MAX_FAILS_ALL", 100):
-                self._all_until, self._all = now + lock_s, []
+            self._all = [t for t in self._all if now - t < window]
+            if len(self._all) >= TABLE_CAP:
+                # Oldest first, so the oldest tenth is the front slice: the same drop _make_room makes. The list never
+                # holds more than TABLE_CAP failures, so an OPS_RISK_LAB_MAX_FAILS_ALL above that never trips.
+                del self._all[: max(len(self._all) // 10, 1)]
+            self._all.append(now)
+            if len(self._all) >= limit_all:
+                self._all_until, self._all, tripped = now + lock_s, [], True
             recent = [t for t in self._fails.get(key, []) if now - t < window] + [now]
             if len(recent) >= _setting("OPS_RISK_LAB_MAX_FAILS", 10):
                 self._fails.pop(key, None)
@@ -187,11 +211,17 @@ class FailedTries:
                 if key not in self._fails:
                     self._make_room(self._fails, now, lambda k: len(self._fails[k]))
                 self._fails[key] = recent
+        if tripped:
+            sys.stderr.write(
+                f"risk-lab warning: {limit_all:g} failed sign-ins from all callers within {window:g}s; refusing every "
+                f"sign-in for {lock_s:g}s except from callers that signed in within that window\n"
+            )
 
     @staticmethod
     def _make_room(table: dict, now: float, rank) -> None:
         """Keeps a full table at TABLE_CAP by dropping the tenth that matters least (the lowest counts, the soonest
-        expiring locks), so a flood of new callers never wipes a count that is building toward a lock."""
+        expiring locks, the oldest sign-ins), so a flood of new callers never wipes a count that is building toward a
+        lock."""
         if len(table) < TABLE_CAP:
             return
         for k in heapq.nsmallest(max(len(table) // 10, 1), table, key=rank):
@@ -402,6 +432,7 @@ class Handler(BaseHTTPRequestHandler):
         ok_user = hmac.compare_digest(u, user.encode())
         ok_key = hmac.compare_digest(pw, k.encode())
         if ok_user and ok_key and b":" in pair:
+            self.server.tries.succeeded(addr)
             return True
         if given:
             # A browser's first request carries no Authorization header; only a try that sent one counts.

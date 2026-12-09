@@ -63,18 +63,24 @@ absent while `OPS_PROXY_LAB_ROUTES` is unset and present when it is set. The con
 - Failures are counted per caller: an IPv4 address, or an IPv6 /64 (one ordinary allocation, whose holder picks the
   low 64 bits freely). After too many from one caller within the window, that caller gets 429 with `Retry-After` for
   the lock-out time, even with the right password.
-- After too many failures from all callers together within the window, every sign-in gets 429 for the lock-out time.
-  This holds when the caller rotates addresses; it also locks out the right people for that time.
-- Each table (counts and locks) holds at most 10,000 callers. When one fills, the tenth that matters least is dropped:
-  the lowest counts, or the locks that expire soonest. A count building toward a lock is never cleared by a flood of
-  new callers. The tables live in the lab process and start empty on restart.
+- After too many failures from all callers together within the window, every sign-in gets 429 for the lock-out time,
+  and the lab logs one warning line when that happens. This holds when the caller rotates addresses. A caller that
+  signed in with the right key within the window is the exception: only its own count can refuse it, so wrong tries
+  from other callers cannot lock the key holder out. A holder who has been idle for longer than the window loses that
+  until the lock-out ends. While the lock holds, the key is not checked for anyone else, so rotating addresses still
+  gives no way to keep guessing.
+- Each table (counts, locks and sign-ins) holds at most 10,000 callers, and the list of failures over all callers holds
+  at most 10,000 failures. When one fills, the part that matters least is dropped: the lowest counts, the locks that
+  expire soonest, the oldest sign-ins, the oldest failures. A count building toward a lock is never cleared by a flood
+  of new callers. The tables live in the lab process and start empty on restart. Because the failure list stops at
+  10,000, an `OPS_RISK_LAB_MAX_FAILS_ALL` above that never trips.
 
 | Setting | Default | What it sets |
 |---|---|---|
 | `OPS_RISK_LAB_FAIL_DELAY_S` | 0.5 | Seconds each failed try waits before its 401 |
 | `OPS_RISK_LAB_MAX_FAILS` | 10 | Failures from one caller that lock that caller out |
-| `OPS_RISK_LAB_MAX_FAILS_ALL` | 100 | Failures from all callers together that lock every sign-in out |
-| `OPS_RISK_LAB_FAIL_WINDOW_S` | 600 | Seconds over which those failures are counted |
+| `OPS_RISK_LAB_MAX_FAILS_ALL` | 100 | Failures from all callers together that lock every sign-in out (up to 10,000; above that it never trips) |
+| `OPS_RISK_LAB_FAIL_WINDOW_S` | 600 | Seconds over which those failures are counted, and how recently a caller must have signed in to be let past the lock over all callers |
 | `OPS_RISK_LAB_LOCK_S` | 900 | Seconds a caller, or every sign-in, is refused once locked out |
 
 Parser and library error text (YAML, JSON, LibreOffice, Chromium) and the reason an input was refused go to the
