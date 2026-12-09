@@ -1,427 +1,1272 @@
 {
- "about": "The fixed list of 40 questions on the sample base, ten of each kind. A question is answered when one of the first three citations is a document in expect (at page, when page is set).",
+ "about": "kb-proof question set for the 48-document sample base (4 projects). Edited by hand and checked against the files by `proof.py --check`. q43 asks who owns a row only the service-levels sheet holds, because the earlier wording matched the meeting notes as well as the sheet.",
+ "projects": {
+  "false-declines": "false declines",
+  "claims-intake": "claims intake",
+  "clinic-scheduling": "clinic scheduling",
+  "meter-data": "meter data",
+  "sb-lending": "small business lending"
+ },
  "questions": [
   {
    "id": "q01",
-   "kind": "who",
+   "kind": "fact",
    "project": "claims-intake",
-   "question": "Who leads the Claims intake redesign?",
-   "expect": [
-    "claims-intake-team-roster.pdf",
-    "claims-intake-decision-note.docx"
-   ],
-   "page": null
+   "question": "Who do I ask for access on my first day on the claims intake redesign?",
+   "expected_answer": "Dana Whitfield",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-onboarding.pdf"
+     ],
+     "piece_has": "Ask Dana Whitfield for access on your first day",
+     "answer_has": [
+      [
+       "Dana Whitfield"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q02",
-   "kind": "who",
-   "project": "claims-intake",
-   "question": "Who is on call for the Intake service?",
-   "expect": [
-    "claims-intake-team-roster.pdf"
-   ],
-   "page": null
+   "kind": "fact",
+   "project": "clinic-scheduling",
+   "question": "Who gets paged when the Scheduling service is down for more than fifteen minutes in the clinic scheduling service?",
+   "expected_answer": "Ade Bankole",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-runbook.pdf"
+     ],
+     "piece_has": "Page Ade Bankole if the Scheduling service is down for more than fifteen minutes",
+     "answer_has": [
+      [
+       "Ade Bankole"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q03",
-   "kind": "who",
-   "project": "claims-intake",
-   "question": "Who owns the photo upload success rate report?",
-   "expect": [
-    "claims-intake-team-roster.pdf",
-    "claims-intake-risk-register.docx"
-   ],
-   "page": null
+   "kind": "fact",
+   "project": "meter-data",
+   "question": "When did Release 2.0 of the meter data platform ship?",
+   "expected_answer": "3 September 2026",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-release-notes.md"
+     ],
+     "piece_has": "Shipped on 3 September 2026",
+     "answer_has": [
+      [
+       "3 September 2026",
+       "September 3, 2026",
+       "03 September 2026"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q04",
-   "kind": "how",
-   "project": "claims-intake",
-   "question": "How does work get from the Mobile app to the Event queue?",
-   "expect": [
-    "claims-intake-architecture-review.pdf"
-   ],
-   "page": 2
+   "kind": "fact",
+   "project": "sb-lending",
+   "question": "Why did the small business lending portal team choose cash-flow underwriting?",
+   "expected_answer": "Most applicants are under two years old and have thin credit files.",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-decision-note.docx"
+     ],
+     "piece_has": "most applicants are under two years old and have thin credit files",
+     "answer_has": [
+      [
+       "thin credit",
+       "limited credit history",
+       "little credit history"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q05",
-   "kind": "how",
+   "kind": "fact",
    "project": "claims-intake",
-   "question": "What happens to work from the Mobile app when the Intake service stops?",
-   "expect": [
-    "claims-intake-runbook.pdf",
-    "claims-intake-decision-note.docx"
-   ],
-   "page": null
+   "question": "Who reviewed the claims intake redesign architecture?",
+   "expected_answer": "Dana Whitfield and Omar Haddad",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-architecture-review.pdf"
+     ],
+     "piece_has": "Reviewed on 14 October 2026 by Dana Whitfield and Omar Haddad",
+     "answer_has": [
+      [
+       "Dana Whitfield"
+      ],
+      [
+       "Omar Haddad"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q06",
-   "kind": "why",
-   "project": "claims-intake",
-   "question": "Why did the Claims intake redesign choose an event queue between intake and the adjusters?",
-   "expect": [
-    "claims-intake-decision-note.docx"
-   ],
-   "page": null
+   "kind": "fact",
+   "project": "clinic-scheduling",
+   "question": "How often did double bookings happen in the clinic scheduling service before the change?",
+   "expected_answer": "About twice a week",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-changelog.md"
+     ],
+     "piece_has": "double bookings happened about twice a week",
+     "answer_has": [
+      [
+       "twice a week",
+       "two times a week",
+       "twice weekly"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q07",
-   "kind": "why",
-   "project": "claims-intake",
-   "question": "Why was a nightly batch file not chosen?",
-   "expect": [
-    "claims-intake-decision-note.docx"
-   ],
-   "page": null
+   "kind": "fact",
+   "project": "meter-data",
+   "question": "Who is on call for the Head-end system on the meter data platform?",
+   "expected_answer": "Grace Lindqvist",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-team-roster.pdf"
+     ],
+     "piece_has": "Grace Lindqvist owns the Head-end system and is on call for it",
+     "answer_has": [
+      [
+       "Grace Lindqvist"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q08",
-   "kind": "why",
-   "project": "claims-intake",
-   "question": "What problem led to the decision on an event queue between intake and the adjusters?",
-   "expect": [
-    "claims-intake-decision-note.docx",
-    "claims-intake-meeting-notes.docx"
-   ],
-   "page": null
+   "kind": "fact",
+   "project": "sb-lending",
+   "question": "What does the Credit decision engine do in the small business lending portal?",
+   "expected_answer": "It receives the work from the Applicant portal and passes it to the Loan servicing.",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-glossary.md"
+     ],
+     "piece_has": "What receives the work from the Applicant portal and passes it to the Loan servicing",
+     "answer_has": [
+      [
+       "Applicant portal"
+      ],
+      [
+       "Loan servicing"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q09",
-   "kind": "changed",
+   "kind": "fact",
    "project": "claims-intake",
-   "question": "What changed in the Claims intake redesign on 14 October 2026?",
-   "expect": [
-    "claims-intake-changelog.md",
-    "claims-intake-release-notes.md"
-   ],
-   "page": null
+   "question": "What is the photo upload success rate target for the claims intake redesign?",
+   "expected_answer": "98 percent",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-meeting-notes.docx"
+     ],
+     "piece_has": "The photo upload success rate target is 98 percent",
+     "answer_has": [
+      [
+       "98 percent",
+       "98%",
+       "98 per cent"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q10",
-   "kind": "changed",
-   "project": "claims-intake",
-   "question": "What changed for the Event queue?",
-   "expect": [
-    "claims-intake-changelog.md"
-   ],
-   "page": null
+   "kind": "fact",
+   "project": "meter-data",
+   "question": "Which three parts does the meter data platform architecture diagram show?",
+   "expected_answer": "Smart meters, Head-end system, Billing store",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-architecture-review.pdf"
+     ],
+     "piece_has": "Smart meters Head-end system Billing store",
+     "answer_has": [
+      [
+       "Smart meters"
+      ],
+      [
+       "Head-end system"
+      ],
+      [
+       "Billing store"
+      ]
+     ],
+     "page": 2,
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q11",
-   "kind": "who",
-   "project": "meter-data",
-   "question": "Who leads the Meter data platform?",
-   "expect": [
-    "meter-data-team-roster.pdf",
-    "meter-data-decision-note.docx"
-   ],
-   "page": null
+   "kind": "table_or_list",
+   "project": "claims-intake",
+   "question": "Who owns the risk that the photo upload success rate drops in the claims intake redesign?",
+   "expected_answer": "Lena Okafor",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-risk-register.docx"
+     ],
+     "piece_has": "The photo upload success rate drops | Lena Okafor",
+     "answer_has": [
+      [
+       "Lena Okafor"
+      ]
+     ],
+     "answer_lacks": [
+      "Omar Haddad"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q12",
-   "kind": "who",
-   "project": "meter-data",
-   "question": "Who is on call for the Head-end system?",
-   "expect": [
-    "meter-data-team-roster.pdf"
-   ],
-   "page": null
+   "kind": "table_or_list",
+   "project": "clinic-scheduling",
+   "question": "Who owns the risk that the Scheduling service falls behind at peak in the clinic scheduling service?",
+   "expected_answer": "Ade Bankole",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-risk-register.docx"
+     ],
+     "piece_has": "The Scheduling service falls behind at peak | Ade Bankole",
+     "answer_has": [
+      [
+       "Ade Bankole"
+      ]
+     ],
+     "answer_lacks": [
+      "Sofia Ruiz"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q13",
-   "kind": "who",
+   "kind": "table_or_list",
    "project": "meter-data",
-   "question": "Who owns the reads received on time report?",
-   "expect": [
-    "meter-data-team-roster.pdf",
-    "meter-data-risk-register.docx"
-   ],
-   "page": null
+   "question": "Who owns the risk that the reads received on time drops on the meter data platform?",
+   "expected_answer": "Tomas Varga",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-risk-register.docx"
+     ],
+     "piece_has": "The reads received on time drops | Tomas Varga",
+     "answer_has": [
+      [
+       "Tomas Varga"
+      ]
+     ],
+     "answer_lacks": [
+      "Grace Lindqvist"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q14",
-   "kind": "how",
-   "project": "meter-data",
-   "question": "How does work get from the Smart meters to the Billing store?",
-   "expect": [
-    "meter-data-architecture-review.pdf"
-   ],
-   "page": 2
+   "kind": "table_or_list",
+   "project": "sb-lending",
+   "question": "Who owns the risk that the Credit decision engine falls behind at peak in the small business lending portal?",
+   "expected_answer": "Marcus Bell",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-risk-register.docx"
+     ],
+     "piece_has": "The Credit decision engine falls behind at peak | Marcus Bell",
+     "answer_has": [
+      [
+       "Marcus Bell"
+      ]
+     ],
+     "answer_lacks": [
+      "Yuki Tanaka"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q15",
-   "kind": "how",
-   "project": "meter-data",
-   "question": "What happens to work from the Smart meters when the Head-end system stops?",
-   "expect": [
-    "meter-data-runbook.pdf",
-    "meter-data-decision-note.docx"
-   ],
-   "page": null
+   "kind": "table_or_list",
+   "project": "sb-lending",
+   "question": "Who owns the risk that the applications decided within two days drops in the small business lending portal?",
+   "expected_answer": "Yuki Tanaka",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-risk-register.docx"
+     ],
+     "piece_has": "The applications decided within two days drops | Yuki Tanaka",
+     "answer_has": [
+      [
+       "Yuki Tanaka"
+      ]
+     ],
+     "answer_lacks": [
+      "Marcus Bell"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q16",
-   "kind": "why",
-   "project": "meter-data",
-   "question": "Why did the Meter data platform choose fifteen-minute interval reads instead of daily reads?",
-   "expect": [
-    "meter-data-decision-note.docx"
-   ],
-   "page": null
+   "kind": "table_or_list",
+   "project": "claims-intake",
+   "question": "Who attended the claims intake redesign steering meeting?",
+   "expected_answer": "Dana Whitfield, Omar Haddad and Lena Okafor",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-meeting-notes.docx"
+     ],
+     "piece_has": "Dana Whitfield, Omar Haddad, Lena Okafor",
+     "answer_has": [
+      [
+       "Dana Whitfield"
+      ],
+      [
+       "Omar Haddad"
+      ],
+      [
+       "Lena Okafor"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q17",
-   "kind": "why",
-   "project": "meter-data",
-   "question": "Why was estimated profiles from daily totals not chosen?",
-   "expect": [
-    "meter-data-decision-note.docx"
-   ],
-   "page": null
+   "kind": "table_or_list",
+   "project": "sb-lending",
+   "question": "Who attended the small business lending portal steering meeting?",
+   "expected_answer": "Priya Raman, Marcus Bell and Yuki Tanaka",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-meeting-notes.docx"
+     ],
+     "piece_has": "Priya Raman, Marcus Bell, Yuki Tanaka",
+     "answer_has": [
+      [
+       "Priya Raman"
+      ],
+      [
+       "Marcus Bell"
+      ],
+      [
+       "Yuki Tanaka"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q18",
-   "kind": "why",
-   "project": "meter-data",
-   "question": "What problem led to the decision on fifteen-minute interval reads instead of daily reads?",
-   "expect": [
-    "meter-data-decision-note.docx",
-    "meter-data-meeting-notes.docx"
-   ],
-   "page": null
+   "kind": "table_or_list",
+   "project": "clinic-scheduling",
+   "question": "What is the slots booked without a conflict target in the clinic scheduling service?",
+   "expected_answer": "99.9 percent",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-meeting-notes.docx"
+     ],
+     "piece_has": "The slots booked without a conflict target is 99.9 percent",
+     "answer_has": [
+      [
+       "99.9 percent",
+       "99.9%",
+       "99.9 per cent"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q19",
-   "kind": "changed",
+   "kind": "table_or_list",
    "project": "meter-data",
-   "question": "What changed in the Meter data platform on 3 September 2026?",
-   "expect": [
-    "meter-data-changelog.md",
-    "meter-data-release-notes.md"
-   ],
-   "page": null
+   "question": "What reads received on time target was set for the meter data platform?",
+   "expected_answer": "99.5 percent",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-meeting-notes.docx"
+     ],
+     "piece_has": "The reads received on time target is 99.5 percent",
+     "answer_has": [
+      [
+       "99.5 percent",
+       "99.5%",
+       "99.5 per cent"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q20",
-   "kind": "changed",
-   "project": "meter-data",
-   "question": "What changed for the Billing store?",
-   "expect": [
-    "meter-data-changelog.md"
-   ],
-   "page": null
+   "kind": "table_or_list",
+   "project": "clinic-scheduling",
+   "question": "In the clinic scheduling service glossary, what is the Patient app?",
+   "expected_answer": "Where the work starts.",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-glossary.md"
+     ],
+     "piece_has": "Where the work starts",
+     "answer_has": [
+      [
+       "work starts",
+       "where work starts",
+       "starting point"
+      ]
+     ],
+     "also_in_other_projects": [
+      "claims-intake-glossary.md",
+      "meter-data-glossary.md",
+      "sb-lending-glossary.md"
+     ]
+    }
+   ]
   },
   {
    "id": "q21",
-   "kind": "who",
-   "project": "sb-lending",
-   "question": "Who leads the Small business lending portal?",
-   "expect": [
-    "sb-lending-team-roster.pdf",
-    "sb-lending-decision-note.docx"
-   ],
-   "page": null
+   "kind": "combined",
+   "project": "claims-intake",
+   "question": "Who leads the claims intake redesign and who builds the Intake service?",
+   "expected_answer": "Dana Whitfield leads it; Omar Haddad builds the Intake service.",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-decision-note.docx",
+      "claims-intake-team-roster.pdf"
+     ],
+     "piece_has": "Dana Whitfield leads the project",
+     "answer_has": [
+      [
+       "Dana Whitfield"
+      ]
+     ],
+     "also_in_other_projects": []
+    },
+    {
+     "docs": [
+      "claims-intake-decision-note.docx"
+     ],
+     "piece_has": "Omar Haddad builds the Intake service",
+     "answer_has": [
+      [
+       "Omar Haddad"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q22",
-   "kind": "who",
-   "project": "sb-lending",
-   "question": "Who is on call for the Credit decision engine?",
-   "expect": [
-    "sb-lending-team-roster.pdf"
-   ],
-   "page": null
+   "kind": "combined",
+   "project": "clinic-scheduling",
+   "question": "Who attended the clinic scheduling steering meeting, and what slots booked without a conflict target did it set?",
+   "expected_answer": "Hannah Brooks, Ade Bankole and Sofia Ruiz attended; the target is 99.9 percent.",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-meeting-notes.docx"
+     ],
+     "piece_has": "Hannah Brooks, Ade Bankole, Sofia Ruiz",
+     "answer_has": [
+      [
+       "Hannah Brooks"
+      ],
+      [
+       "Ade Bankole"
+      ],
+      [
+       "Sofia Ruiz"
+      ]
+     ],
+     "also_in_other_projects": []
+    },
+    {
+     "docs": [
+      "clinic-scheduling-meeting-notes.docx"
+     ],
+     "piece_has": "The slots booked without a conflict target is 99.9 percent",
+     "answer_has": [
+      [
+       "99.9 percent",
+       "99.9%",
+       "99.9 per cent"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q23",
-   "kind": "how",
-   "project": "sb-lending",
-   "question": "How does work get from the Applicant portal to the Loan servicing?",
-   "expect": [
-    "sb-lending-architecture-review.pdf"
-   ],
-   "page": 2
+   "kind": "combined",
+   "project": "meter-data",
+   "question": "Who reviewed the meter data platform architecture, and who owns the reads received on time report?",
+   "expected_answer": "Rafael Monteiro and Grace Lindqvist reviewed it; Tomas Varga owns the report.",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-architecture-review.pdf"
+     ],
+     "piece_has": "Reviewed on 3 September 2026 by Rafael Monteiro and Grace Lindqvist",
+     "answer_has": [
+      [
+       "Rafael Monteiro"
+      ],
+      [
+       "Grace Lindqvist"
+      ]
+     ],
+     "also_in_other_projects": []
+    },
+    {
+     "docs": [
+      "meter-data-team-roster.pdf"
+     ],
+     "piece_has": "Tomas Varga owns the reads received on time report",
+     "answer_has": [
+      [
+       "Tomas Varga"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q24",
-   "kind": "how",
-   "project": "sb-lending",
-   "question": "What happens to work from the Applicant portal when the Credit decision engine stops?",
-   "expect": [
-    "sb-lending-runbook.pdf",
-    "sb-lending-decision-note.docx"
-   ],
-   "page": null
+   "kind": "combined",
+   "project": "claims-intake",
+   "question": "Who leads the claims intake redesign, and when did Release 2.0 ship?",
+   "expected_answer": "Dana Whitfield leads it; Release 2.0 shipped on 14 October 2026.",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-team-roster.pdf",
+      "claims-intake-decision-note.docx"
+     ],
+     "piece_has": "Dana Whitfield leads the project",
+     "answer_has": [
+      [
+       "Dana Whitfield"
+      ]
+     ],
+     "also_in_other_projects": []
+    },
+    {
+     "docs": [
+      "claims-intake-release-notes.md"
+     ],
+     "piece_has": "Shipped on 14 October 2026",
+     "answer_has": [
+      [
+       "14 October 2026",
+       "October 14, 2026",
+       "14 Oct 2026"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q25",
-   "kind": "how",
-   "project": "sb-lending",
-   "question": "What are the parts of the Small business lending portal?",
-   "expect": [
-    "sb-lending-onboarding.pdf",
-    "sb-lending-glossary.md",
-    "sb-lending-architecture-review.pdf"
-   ],
-   "page": null
+   "kind": "combined",
+   "project": "clinic-scheduling",
+   "question": "What did the clinic scheduling team choose, and who builds the Scheduling service?",
+   "expected_answer": "Holding a slot for ten minutes while the patient confirms; Ade Bankole builds the Scheduling service.",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-decision-note.docx",
+      "clinic-scheduling-meeting-notes.docx"
+     ],
+     "piece_has": "holding a slot for ten minutes while the patient confirms",
+     "answer_has": [
+      [
+       "holding a slot",
+       "hold a slot",
+       "ten minutes",
+       "10 minutes"
+      ]
+     ],
+     "also_in_other_projects": []
+    },
+    {
+     "docs": [
+      "clinic-scheduling-decision-note.docx"
+     ],
+     "piece_has": "Ade Bankole builds the Scheduling service",
+     "answer_has": [
+      [
+       "Ade Bankole"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q26",
-   "kind": "why",
+   "kind": "combined",
    "project": "sb-lending",
-   "question": "Why did the Small business lending portal choose cash-flow underwriting from bank statements?",
-   "expect": [
-    "sb-lending-decision-note.docx"
-   ],
-   "page": null
+   "question": "Who leads the small business lending portal, and what is the applications decided within two days target?",
+   "expected_answer": "Priya Raman leads it; the target is 80 percent.",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-team-roster.pdf",
+      "sb-lending-decision-note.docx"
+     ],
+     "piece_has": "Priya Raman leads the project",
+     "answer_has": [
+      [
+       "Priya Raman"
+      ]
+     ],
+     "also_in_other_projects": []
+    },
+    {
+     "docs": [
+      "sb-lending-meeting-notes.docx"
+     ],
+     "piece_has": "The applications decided within two days target is 80 percent",
+     "answer_has": [
+      [
+       "80 percent",
+       "80%",
+       "80 per cent"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q27",
-   "kind": "why",
-   "project": "sb-lending",
-   "question": "Why was bureau scores alone not chosen?",
-   "expect": [
-    "sb-lending-decision-note.docx"
-   ],
-   "page": null
+   "kind": "combined",
+   "project": "meter-data",
+   "question": "How many reads per day did bills use before and after the meter data platform change on 3 September 2026?",
+   "expected_answer": "One read per day before; ninety-six reads per day after.",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-changelog.md"
+     ],
+     "piece_has": "Before this change bills used one read per day. Now bills use ninety-six reads per day",
+     "answer_has": [
+      [
+       "one read",
+       "1 read",
+       "a single read",
+       "one per day"
+      ],
+      [
+       "ninety-six",
+       "96",
+       "ninety six"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q28",
-   "kind": "changed",
-   "project": "sb-lending",
-   "question": "What changed in the Small business lending portal on 21 August 2026?",
-   "expect": [
-    "sb-lending-changelog.md",
-    "sb-lending-release-notes.md"
-   ],
-   "page": null
+   "kind": "combined",
+   "project": "claims-intake",
+   "question": "When was claims intake redesign Release 2.0 shipped, and how fast do claims reach adjusters now?",
+   "expected_answer": "Shipped on 14 October 2026; claims reach adjusters within five minutes.",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-release-notes.md"
+     ],
+     "piece_has": "Shipped on 14 October 2026. Claims reach adjusters within five minutes",
+     "answer_has": [
+      [
+       "14 October 2026",
+       "October 14, 2026",
+       "14 Oct 2026"
+      ],
+      [
+       "five minutes",
+       "5 minutes"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q29",
-   "kind": "changed",
+   "kind": "combined",
    "project": "sb-lending",
-   "question": "What changed for the Loan servicing?",
-   "expect": [
-    "sb-lending-changelog.md"
-   ],
-   "page": null
+   "question": "Which three parts does the small business lending portal have, and who gives access on the first day?",
+   "expected_answer": "Applicant portal, Credit decision engine and Loan servicing; Priya Raman gives access.",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-onboarding.pdf"
+     ],
+     "piece_has": "This banking project has three parts: the Applicant portal, the Credit decision engine and the Loan servicing. Ask Priya Raman for access on your first day",
+     "answer_has": [
+      [
+       "Applicant portal"
+      ],
+      [
+       "Credit decision engine"
+      ],
+      [
+       "Loan servicing"
+      ],
+      [
+       "Priya Raman"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q30",
-   "kind": "changed",
-   "project": "sb-lending",
-   "question": "What shipped in release 2.0 of the Small business lending portal?",
-   "expect": [
-    "sb-lending-release-notes.md",
-    "sb-lending-changelog.md"
-   ],
-   "page": null
+   "kind": "combined",
+   "project": "clinic-scheduling",
+   "question": "Who owns the slots booked without a conflict report in the clinic scheduling service, and what is its target?",
+   "expected_answer": "Sofia Ruiz owns the report; the target is 99.9 percent.",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-team-roster.pdf"
+     ],
+     "piece_has": "Sofia Ruiz owns the slots booked without a conflict report",
+     "answer_has": [
+      [
+       "Sofia Ruiz"
+      ]
+     ],
+     "also_in_other_projects": []
+    },
+    {
+     "docs": [
+      "clinic-scheduling-meeting-notes.docx"
+     ],
+     "piece_has": "The slots booked without a conflict target is 99.9 percent",
+     "answer_has": [
+      [
+       "99.9 percent",
+       "99.9%",
+       "99.9 per cent"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   },
   {
    "id": "q31",
-   "kind": "who",
-   "project": "clinic-scheduling",
-   "question": "Who leads the Clinic scheduling service?",
-   "expect": [
-    "clinic-scheduling-team-roster.pdf",
-    "clinic-scheduling-decision-note.docx"
-   ],
-   "page": null
+   "kind": "unanswerable",
+   "project": "claims-intake",
+   "question": "What is the budget for the claims intake redesign?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "budget",
+     "within": "*"
+    }
+   ]
   },
   {
    "id": "q32",
-   "kind": "who",
-   "project": "clinic-scheduling",
-   "question": "Who is on call for the Scheduling service?",
-   "expect": [
-    "clinic-scheduling-team-roster.pdf"
-   ],
-   "page": null
+   "kind": "unanswerable",
+   "project": "claims-intake",
+   "question": "Which database does the Intake service of the claims intake redesign store claims in?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "database",
+     "within": "*"
+    }
+   ]
   },
   {
    "id": "q33",
-   "kind": "how",
-   "project": "clinic-scheduling",
-   "question": "How does work get from the Patient app to the Clinic calendar?",
-   "expect": [
-    "clinic-scheduling-architecture-review.pdf"
-   ],
-   "page": 2
+   "kind": "unanswerable",
+   "project": "claims-intake",
+   "question": "What phone number do I call to reach Omar Haddad about the claims intake redesign Intake service?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "phone",
+     "within": "*"
+    }
+   ]
   },
   {
    "id": "q34",
-   "kind": "how",
+   "kind": "unanswerable",
    "project": "clinic-scheduling",
-   "question": "What happens to work from the Patient app when the Scheduling service stops?",
-   "expect": [
-    "clinic-scheduling-runbook.pdf",
-    "clinic-scheduling-decision-note.docx"
-   ],
-   "page": null
+   "question": "When is Release 3.0 of the clinic scheduling service planned?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "3.0",
+     "within": "*"
+    }
+   ]
   },
   {
    "id": "q35",
-   "kind": "how",
+   "kind": "unanswerable",
    "project": "clinic-scheduling",
-   "question": "What are the parts of the Clinic scheduling service?",
-   "expect": [
-    "clinic-scheduling-onboarding.pdf",
-    "clinic-scheduling-glossary.md",
-    "clinic-scheduling-architecture-review.pdf"
-   ],
-   "page": null
+   "question": "How many people use the Patient app of the clinic scheduling service?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "users",
+     "within": "*"
+    }
+   ]
   },
   {
    "id": "q36",
-   "kind": "why",
-   "project": "clinic-scheduling",
-   "question": "Why did the Clinic scheduling service choose holding a slot for ten minutes while the patient confirms?",
-   "expect": [
-    "clinic-scheduling-decision-note.docx"
-   ],
-   "page": null
+   "kind": "unanswerable",
+   "project": "sb-lending",
+   "question": "What is Marcus Bell's salary on the small business lending portal team?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "salary",
+     "within": "*"
+    }
+   ]
   },
   {
    "id": "q37",
-   "kind": "why",
-   "project": "clinic-scheduling",
-   "question": "Why was first come first served with no hold not chosen?",
-   "expect": [
-    "clinic-scheduling-decision-note.docx"
-   ],
-   "page": null
+   "kind": "unanswerable",
+   "project": "sb-lending",
+   "question": "What interest rate does the small business lending portal charge applicants?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "interest",
+     "within": "*"
+    }
+   ]
   },
   {
    "id": "q38",
-   "kind": "changed",
-   "project": "clinic-scheduling",
-   "question": "What changed in the Clinic scheduling service on 2 November 2026?",
-   "expect": [
-    "clinic-scheduling-changelog.md",
-    "clinic-scheduling-release-notes.md"
-   ],
-   "page": null
+   "kind": "unanswerable",
+   "project": "meter-data",
+   "question": "Which cloud provider hosts the Head-end system of the meter data platform?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "cloud",
+     "within": "*"
+    }
+   ]
   },
   {
    "id": "q39",
-   "kind": "changed",
+   "kind": "unanswerable",
    "project": "clinic-scheduling",
-   "question": "What changed for the Clinic calendar?",
-   "expect": [
-    "clinic-scheduling-changelog.md"
-   ],
-   "page": null
+   "question": "What is the photo upload success rate for the clinic scheduling service?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "photo",
+     "within": "clinic-scheduling"
+    }
+   ]
   },
   {
    "id": "q40",
-   "kind": "changed",
+   "kind": "unanswerable",
+   "project": "meter-data",
+   "question": "Who is on call for the Mobile app of the meter data platform?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "mobile",
+     "within": "meter-data"
+    }
+   ]
+  },
+  {
+   "id": "q41",
+   "kind": "fact",
+   "project": "claims-intake",
+   "question": "Who owns the time to recover the Intake service for the claims intake redesign?",
+   "expected_answer": "Omar Haddad",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-service-levels.xlsx"
+     ],
+     "piece_has": "Time to recover the Intake service | fifteen minutes | Omar Haddad",
+     "answer_has": [
+      [
+       "Omar Haddad"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q42",
+   "kind": "fact",
+   "project": "meter-data",
+   "question": "Who owns the reads received on time target of the meter data platform, and what is the target?",
+   "expected_answer": "Tomas Varga owns it; the target is 99.5 percent.",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-service-levels.xlsx"
+     ],
+     "piece_has": "reads received on time | 99.5 percent | Tomas Varga",
+     "answer_has": [
+      [
+       "Tomas Varga"
+      ],
+      [
+       "99.5"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q43",
+   "kind": "fact",
+   "project": "sb-lending",
+   "question": "Who owns the time to recover the Credit decision engine target for the small business lending portal?",
+   "expected_answer": "Marcus Bell",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-service-levels.xlsx"
+     ],
+     "piece_has": "Time to recover the Credit decision engine | fifteen minutes | Marcus Bell",
+     "answer_has": [
+      [
+       "Marcus Bell"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q44",
+   "kind": "fact",
+   "project": "claims-intake",
+   "question": "What problem did the claims intake redesign kickoff say it was solving?",
+   "expected_answer": "Photo uploads arrive in bursts after storms and the adjusters' system could not keep up.",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-kickoff-deck.pptx"
+     ],
+     "piece_has": "bursts after storms",
+     "answer_has": [
+      [
+       "burst",
+       "storm"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q45",
+   "kind": "fact",
    "project": "clinic-scheduling",
-   "question": "What shipped in release 2.0 of the Clinic scheduling service?",
-   "expect": [
-    "clinic-scheduling-release-notes.md",
-    "clinic-scheduling-changelog.md"
-   ],
-   "page": null
+   "question": "Who led the clinic scheduling service kickoff?",
+   "expected_answer": "Hannah Brooks",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-kickoff-deck.pptx"
+     ],
+     "piece_has": "Led by Hannah Brooks",
+     "answer_has": [
+      [
+       "Hannah Brooks"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q46",
+   "kind": "unanswerable",
+   "project": "clinic-scheduling",
+   "question": "What is the reminder text delivery target for the clinic scheduling service?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "reminder",
+     "within": "clinic-scheduling"
+    }
+   ]
+  },
+  {
+   "id": "fd1",
+   "kind": "fact",
+   "project": "false-declines",
+   "false_decline": true,
+   "question": "Who approves credit notes over 500 dollars on the new billing portal?",
+   "expected_answer": "Marta Okonkwo",
+   "facts": [
+    {
+     "docs": [
+      "billing-portal-guide.md"
+     ],
+     "piece_has": "Credit notes over 500 dollars on the billing portal are approved by Marta Okonkwo",
+     "answer_has": [
+      [
+       "Marta Okonkwo"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "fd2",
+   "kind": "fact",
+   "project": "false-declines",
+   "false_decline": true,
+   "question": "Who leads the customer support team?",
+   "expected_answer": "Priya Raman",
+   "facts": [
+    {
+     "docs": [
+      "support-team-handbook.md"
+     ],
+     "piece_has": "The Support team is led by Priya Raman",
+     "answer_has": [
+      [
+       "Priya Raman"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "fd3",
+   "kind": "fact",
+   "project": "false-declines",
+   "false_decline": true,
+   "question": "How fast does human resources approve parental leave requests?",
+   "expected_answer": "five working days",
+   "facts": [
+    {
+     "docs": [
+      "hr-leave-policy.md"
+     ],
+     "piece_has": "HR approves parental leave requests within five working days",
+     "answer_has": [
+      [
+       "five working days",
+       "5 working days"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "fd4",
+   "kind": "fact",
+   "project": "false-declines",
+   "false_decline": true,
+   "question": "How fast does the e-commerce checkout page load?",
+   "expected_answer": "under two seconds",
+   "facts": [
+    {
+     "docs": [
+      "ecommerce-notes.md"
+     ],
+     "piece_has": "The Ecommerce checkout page loads in under two seconds",
+     "answer_has": [
+      [
+       "two seconds",
+       "2 seconds"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "fd5",
+   "kind": "fact",
+   "project": "false-declines",
+   "false_decline": true,
+   "question": "Who signs off the warehouse audits?",
+   "expected_answer": "Tomas Berg",
+   "facts": [
+    {
+     "docs": [
+      "warehouse-audits.md"
+     ],
+     "piece_has": "Each warehouse audit is signed off by Tomas Berg",
+     "answer_has": [
+      [
+       "Tomas Berg"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "fd6",
+   "kind": "fact",
+   "project": "false-declines",
+   "false_decline": true,
+   "question": "How often are the fleet service’s vans inspected – at most?",
+   "expected_answer": "every 30 days",
+   "facts": [
+    {
+     "docs": [
+      "fleet-service.md"
+     ],
+     "piece_has": "The fleet service's vans are inspected every 30 days",
+     "answer_has": [
+      [
+       "30 days"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "fd7",
+   "kind": "fact",
+   "project": "false-declines",
+   "false_decline": true,
+   "question": "Who runs the Zürich office?",
+   "expected_answer": "Renée Müller",
+   "facts": [
+    {
+     "docs": [
+      "zurich-office.md"
+     ],
+     "piece_has": "The Zürich office is run by Renée Müller",
+     "answer_has": [
+      [
+       "Renée Müller"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "fd8",
+   "kind": "fact",
+   "project": "false-declines",
+   "false_decline": true,
+   "question": "How quickly is money back paid after a return?",
+   "expected_answer": "14 days",
+   "facts": [
+    {
+     "docs": [
+      "money-back-guarantee.md"
+     ],
+     "piece_has": "A refund (money back) is paid within 14 days of the return",
+     "answer_has": [
+      [
+       "14 days"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
   }
  ]
 }

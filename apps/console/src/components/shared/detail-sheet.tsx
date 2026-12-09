@@ -126,7 +126,11 @@ export function DetailSheet({
       <SheetContent
         // The close button's top matches the title line (header py-4, 24px title).
         className={`w-full ${widthClass} p-0 flex flex-col h-full bg-background [&>button]:top-5`}
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        // Focus moves to the sheet itself, not its first control, so Tab continues inside it instead of through the page behind.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement | null)?.focus({ preventScroll: true });
+        }}
         onCloseAutoFocus={
           onClosedFocus
             ? (e) => {

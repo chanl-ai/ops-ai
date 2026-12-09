@@ -46,7 +46,7 @@ The service is in the `converter` profile, so an install that does not turn it o
 
 1. Build or load the `converter` image (`docker compose -f app.yaml -f build.yaml --profile converter build converter`
    from a checkout).
-2. Set `OPS_DOCUMENTS_CONVERTER_URL=http://converter:8770` in the env file. Empty means off. One conversion may take `OPS_DOCUMENTS_CONVERTER__TIMEOUT_S` (default 120 seconds, above the worker's own 90).
+2. Set `OPS_DOCUMENTS_CONVERTER_URL=http://converter:8770` in the env file. Empty means off. One conversion may take `OPS_DOCUMENTS_CONVERTER__TIMEOUT_S` (default 120 seconds, above the worker's own 90). A file whose drawing failed is drawn again on an ask once its last try is `OPS_DOCUMENTS_CONVERTER__REDRAW_AFTER_S` old (default 86400, a day), at most `OPS_DOCUMENTS_CONVERTER__REDRAW_TRIES` times (default 3); a file the worker refuses (413, 415, 422) is not sent again.
 3. Start with `--profile converter`.
 
 ## Turn it on in the dev stack

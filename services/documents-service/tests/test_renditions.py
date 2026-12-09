@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -79,13 +80,13 @@ def drawn(*pages: str | None) -> bytes:
 class Converter:
     """The worker's HTTP edge: answers each file with the PDF of its pages, or fails."""
 
-    def __init__(self, fails: bool = False) -> None:
-        self.fails, self.calls = fails, 0
+    def __init__(self, fails: bool = False, status: int = 504) -> None:
+        self.fails, self.calls, self.status = fails, 0, status
 
     async def to_pdf(self, data: bytes, *, name: str) -> bytes:
         self.calls += 1
         if self.fails:
-            raise ConverterError("the converter answered 504")
+            raise ConverterError(f"the converter answered {self.status}", status=self.status)
         return drawn(*DECK_SLIDES) if name.endswith(".pptx") else drawn(*NOTE_PAGES)
 
 
@@ -135,6 +136,22 @@ async def test_a_drawing_over_the_page_limit_is_read_as_text_only(make: Make, mo
     assert [b["text"] for p in got["pages"] for b in p["blocks"]] == list(NOTE_PAGES)
 
 
+async def test_a_drawing_that_cannot_be_opened_is_read_as_text_only(make: Make) -> None:
+    """An encrypted or damaged PDF from the converter leaves the file's text readable, not a failed reading."""
+
+    class Damaged(Converter):
+        async def to_pdf(self, data: bytes, *, name: str) -> bytes:
+            self.calls += 1
+            return b"%PDF-1.7 not a document"
+
+    s = make(converter=Damaged())
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    assert got["status"] == "done" and got["renditionId"] is None, got
+    assert [b["text"] for p in got["pages"] for b in p["blocks"]] == list(NOTE_PAGES)
+
+
 @pytest.mark.parametrize("converter", [None, Converter(fails=True)], ids=["off", "failing"])
 async def test_without_a_drawing_the_file_still_shows_its_text(make: Make, converter: Any) -> None:
     s = make(converter=converter)
@@ -159,6 +176,63 @@ async def test_turning_the_converter_on_draws_a_file_read_without_it(make: Make)
         readings.renditions = Renditions(Converter(), writer, scan_wait_s=0.2, scan_poll_s=0.02)
         after = await read_all(s, c, fid)
     assert before["renditionId"] is None and after["renditionId"], after
+
+
+async def ask(s: Any, c: httpx.AsyncClient, fid: str, *, after_h: float, start: datetime) -> dict[str, Any]:
+    """A knowledge read asked `after_h` hours after the first: the answer at once, before any drawing it starts."""
+    s.extractor.readings.clock = lambda: start + timedelta(hours=after_h)
+    asked = {"fileId": fid, "ocr": "off", "pictureSensitivity": "internal"}
+    got = await c.post("/v1/documents/readings", json=asked, headers=OPS)
+    assert got.status_code == 200, got.text
+    return got.json()["data"]
+
+
+async def test_a_failed_drawing_is_drawn_again_after_its_wait_while_the_text_reading_keeps_answering(
+    make: Make,
+) -> None:
+    """A converter that was down leaves the file read as text. An ask after the wait keeps answering that reading
+    while the file is drawn in the background; a drawing that fails again changes nothing, and one that works gives
+    the pages a first drawn reading has. Two asks at once draw once."""
+    converter = Converter(fails=True)
+    s = make(converter=converter)
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    readings = s.extractor.readings
+    assert readings is not None
+    start = readings.clock()
+    async with s.client as c:
+        text = await read_all(s, c, fid)
+        same_day = await ask(s, c, fid, after_h=2, start=start)
+        down = await asyncio.gather(*(ask(s, c, fid, after_h=25, start=start) for _ in range(2)))
+        await readings.drain()
+        still = await ask(s, c, fid, after_h=26, start=start)
+        converter.fails = False
+        drawing = await ask(s, c, fid, after_h=50, start=start)
+        await readings.drain()
+        drawn_now = await read_all(s, c, fid)
+    assert text["renditionId"] is None and converter.calls == 3, (text, converter.calls)
+    for answer in (same_day, *down, still, drawing):
+        assert answer["status"] == "done" and answer["pages"] == text["pages"] and answer["renditionId"] is None
+    on = [[b["text"] for b in p["blocks"]] for p in drawn_now["pages"]]
+    assert drawn_now["renditionId"] and on == [[NOTE_PAGES[0]], [NOTE_PAGES[1]]], drawn_now
+
+
+@pytest.mark.parametrize(("status", "calls"), [(504, 3), (422, 1)])
+async def test_a_drawing_is_tried_again_at_most_its_tries_and_never_after_the_converter_refuses_the_file(
+    make: Make, status: int, calls: int
+) -> None:
+    converter = Converter(fails=True, status=status)
+    s = make(converter=converter)
+    readings = s.extractor.readings
+    assert readings is not None and readings.renditions is not None
+    readings.renditions.redraw_tries = 2
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    start = readings.clock()
+    async with s.client as c:
+        await read_all(s, c, fid)
+        for day in range(1, 5):
+            await ask(s, c, fid, after_h=25 * day, start=start)
+            await readings.drain()
+    assert converter.calls == calls, converter.calls
 
 
 async def test_a_drawing_waiting_on_its_scan_keeps_the_reading_waiting_and_is_not_drawn_again(make: Make) -> None:

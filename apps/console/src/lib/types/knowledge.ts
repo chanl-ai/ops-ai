@@ -204,6 +204,7 @@ export interface ItemDetail {
 }
 
 /** What was read from an item's file, by section, each block with its places on the page (GET /v1/items/{id}/text). */
+export type ItemCard = Reply<'items_get_card'>;
 export type ItemText = Reply<'items_get_text'>;
 export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
 
@@ -292,6 +293,7 @@ export interface AnswerSettings {
   shape: 'answer_with_citations' | 'chunks';
   /** An answer citing none of the base's pieces is replaced by `noAnswerMessage`. */
   withholdUncited: boolean;
+  declineOtherSubjects: boolean;
   noAnswerMessage: string;
 }
 
@@ -402,6 +404,8 @@ export interface Citation {
   page?: number;
   /** The cited piece counted from 1, as the document's pieces tab numbers it; absent for attached files and older answers. */
   pieceNumber?: number | null;
+  /** How the cited page was read: text, ocr (text read from the page) or model; absent when the reading is not at hand. */
+  readBy?: string | null;
   version: string;
   snippet: string;
   /** Set when the passage is from a file attached in the conversation: the citation opens it in Files. */
@@ -426,6 +430,7 @@ export interface ScoredChunk {
   location: string;
   text: string;
   rejected: boolean;
+  readBy?: string | null;
   version: string;
 }
 

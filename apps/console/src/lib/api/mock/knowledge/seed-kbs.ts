@@ -9,7 +9,7 @@ export const retrievalPresets: Record<"balanced" | "precise" | "raw", Partial<Re
   raw: { searchMode: "hybrid", rerank: false, chunkLimit: 10, threshold: 0.4, answerShape: "chunks" },
 }
 
-export const defaultAnswer: AnswerSettings = { shape: "answer_with_citations", withholdUncited: true, noAnswerMessage: NO_ANSWER }
+export const defaultAnswer: AnswerSettings = { shape: "answer_with_citations", withholdUncited: true, declineOtherSubjects: true, noAnswerMessage: NO_ANSWER }
 export const defaultSync: SyncSettings = { changes: "apply", removedAtSource: "remove", staleAfterDays: 90, notifyOnFailure: true }
 export const defaultSourceDefaults: BaseSourceDefaults = { strategies: ["structure", "context_headers"], size: 400, overlap: 40, childSize: 120 }
 

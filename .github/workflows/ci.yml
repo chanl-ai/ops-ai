@@ -554,6 +554,11 @@ jobs:
           browser: "true"
           infra: "true"
           usecase_tools: "true"
+      - if: contains(steps.pick.outputs.ids, 'uc-957')
+        # uc-957 opens decks through the converter worker (LibreOffice in a container with no network out); the image is
+        # built only when that use case is in the pick.
+        name: Start the converter worker
+        run: make converter-up
       - if: steps.pick.outputs.ids != ''
         name: Run them on the scripted model
         env:
