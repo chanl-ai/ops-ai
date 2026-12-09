@@ -21,7 +21,7 @@ from ops_identity import Auth, ServiceClient, dev_service_signer
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
-from ops_kb.schedule import SCORES_KEPT, purge_scores, run_due
+from ops_kb.schedule import purge_scores, run_due
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore
@@ -100,10 +100,15 @@ async def test_the_sweep_deletes_cached_scores_older_than_thirty_days(engine: As
         store = KnowledgeStore(engine)
         service = KnowledgeService(store, intake, HybridRetriever(engine), StaticAgents())
         with isolation.tenant_wide("test: cached rerank scores", tenant_id=tenant):
-            await store.save_scores(tenant, "q", "m", {"old": 5.0}, at=now - SCORES_KEPT - timedelta(days=1))
+            await store.save_scores(tenant, "q", "m", {"old": 5.0}, at=now - timedelta(days=31))
             await store.save_scores(tenant, "q", "m", {"new": 6.0}, at=now - timedelta(days=1))
             assert await purge_scores(service, now) >= 1
             assert await store.cached_scores(tenant, "q", "m", ["old", "new"]) == {"new": 6.0}
+            # The age is a setting: kept for one day, the two-day-old score goes too.
+            await store.save_scores(tenant, "q", "m", {"two": 6.0}, at=now - timedelta(days=2))
+            service.scores_kept = timedelta(days=1)
+            assert await purge_scores(service, now) >= 1
+            assert await store.cached_scores(tenant, "q", "m", ["two"]) == {}
 
 
 class Agents:

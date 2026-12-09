@@ -12,13 +12,17 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_contracts.knowledge_answer import BlockPassage
+from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import QueryStepFailed, names_absent
 from ops_kb.service import order_by_band
+from ops_kb.store.knowledge import KnowledgeStore, kb_rerank_scores
 from ops_service_kit.settings import Endpoint, Settings
+from ops_store import isolation
 
 from .conftest import kb_client
 from .test_bases_and_sources import data
@@ -183,6 +187,37 @@ async def test_a_piece_the_reranker_leaves_out_keeps_no_score_and_is_asked_again
     assert [n for _, n, _ in reranked(fake)] == [2, 1], fake.asked
 
 
+async def test_a_score_cache_that_fails_ranks_by_the_model_and_the_query_answers(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache read and write the database refuses (here a table it does not have): the query answers, ranked by the
+    model's scores."""
+    fake = FakeQuery({"25 dollars": 8.0, "5 pm": 9.5})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        gone = sa.Table(
+            "kb_rerank_scores_gone", sa.MetaData(), *(sa.Column(c.name, c.type) for c in kb_rerank_scores.c)
+        )
+        monkeypatch.setattr("ops_kb.store.knowledge.kb_rerank_scores", gone)
+        found = await query(client, kb_id, "domestic wire")
+    assert found["rerank"]["ran"] is True and len(reranked(fake)) == 1, found["rerank"]
+    assert [c["documentTitle"] for c in found["chunks"]] == ["Wire cutoff", "Wire fees"], found["chunks"]
+
+
+async def test_a_refused_score_cache_leaves_the_request_transaction_usable(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = sa.Table("kb_rerank_scores_gone", sa.MetaData(), *(sa.Column(c.name, c.type) for c in kb_rerank_scores.c))
+    monkeypatch.setattr("ops_kb.store.knowledge.kb_rerank_scores", gone)
+    store = KnowledgeStore(engine)
+    with isolation.scope(tenant, DEV_TEAM):
+        async with isolation.request_transaction():
+            assert await store.cached_scores(tenant, "q", "m", ["d"]) == {}
+            await store.save_scores(tenant, "q", "m", {"d": 1.0})
+            # A statement after both, in the same transaction, which an aborted PostgreSQL transaction refuses.
+            assert await store.items(tenant) == []
+
+
 async def test_a_failing_reranker_leaves_the_fused_search_and_says_why(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
@@ -308,3 +343,10 @@ def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None
         ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
     ]
     assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]
+
+
+def test_a_tie_band_of_zero_orders_by_the_rerank_score_alone() -> None:
+    """The band is a setting: at zero, a piece a tenth of a point below the best is not tied with it."""
+    near, far = Piece("a", 0.9), Piece("b", 0.8)
+    ordered = [p.chunk_id for p, _ in order_by_band([(near, 8.9), (far, 9.0)], tie=0.0)]
+    assert ordered == ["b", "a"], ordered

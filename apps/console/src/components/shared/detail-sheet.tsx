@@ -135,6 +135,10 @@ export function DetailSheet({
           onClosedFocus
             ? (e) => {
                 e.preventDefault();
+                // Runs once the close animation ends. Focus the person already moved into another layer (the step
+                // palette opened just after a step was deleted) stays there: taking it closes that layer under them.
+                const held = document.activeElement;
+                if (held && held !== document.body) return;
                 onClosedFocus();
               }
             : undefined

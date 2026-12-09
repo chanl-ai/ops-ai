@@ -71,7 +71,7 @@ await withUiStack(
         }
       }
       // The owner approves the source's AI steps, so the deck's card is written before the people open it.
-      await fetch(`${kb}/v1/sources/${src.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ ingest: { strategies: ['structure', 'faq'], model: 'extract' } }) });
+      await fetch(`${kb}/v1/sources/${src.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ ingest: { strategies: ['structure', 'faq', 'card'], model: 'extract' } }) });
       await fetch(`${kb}/v1/sources/${src.id}/ai-approval`, { method: 'POST', headers: H, body: JSON.stringify({ decision: 'approve' }) });
       let written = 'none';
       for (let n = 0; n < 90 && written !== 'done'; n++) {

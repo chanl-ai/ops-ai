@@ -681,32 +681,11 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-956",
-      "owner": "ops-release",
-      "expires": "2026-12-17",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-957",
-      "owner": "ops-release",
-      "expires": "2026-12-17",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-958",
       "owner": "ops-release",
       "expires": "2026-12-17",
       "reason": "nightly red on develop, 2026-12-03",
       "added": "2026-12-03"
-    },
-    {
-      "id": "uc-567:api",
-      "owner": "ops-release",
-      "expires": "2026-12-19",
-      "reason": "step 12 fails on a slow runner when tools-service restarts after the run's four passes are spent; failed on two unrelated runs 2026-12-05, passed on rerun",
-      "added": "2026-12-05"
     },
     {
       "id": "uc-957:ui",
@@ -723,11 +702,11 @@
       "added": "2026-12-06"
     },
     {
-      "id": "uc-agents-4:ui",
-      "owner": "ops-builder",
-      "expires": "2026-12-14",
-      "reason": "models-service now retries the fake model's one 429 itself, so the chat never shows the busy reply and its Retry button; the case needs a new busy signal",
-      "added": "2026-12-08"
+      "id": "uc-567:api",
+      "owner": "ops-release",
+      "expires": "2026-12-19",
+      "reason": "step 12 fails on a slow runner when tools-service restarts after the run's four passes are spent; failed on two unrelated runs 2026-12-05, passed on rerun",
+      "added": "2026-12-05"
     }
   ]
 }

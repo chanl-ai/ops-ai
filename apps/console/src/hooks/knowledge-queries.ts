@@ -21,6 +21,7 @@ import type {
   WrittenItemInput,
 } from '@/lib/types/knowledge';
 import type { ListParams } from '@/lib/types/query';
+import { useCan } from './me-queries';
 import { useServerList } from './server-list';
 import { useTeamQuery } from './team-query';
 import { useDebounced } from './use-debounced';
@@ -89,12 +90,12 @@ export const useItemCard = (id: string) =>
   useTeamQuery({ queryKey: kk.itemCard(id), queryFn: () => sdk((ops) => ops.raw.kb.items_get_card({ path: { item_id: id } })), enabled: !!id });
 /** What was read from an item's file, by section with page places, for the document view; asked again while the file is still being read. */
 /** One page of what was read from the item's file; the page before stays shown while the next loads. */
-export const useItemText = (id: string, page = 1) =>
+export const useItemText = (id: string, page = 1, enabled = true) =>
   useTeamQuery({
     queryKey: kk.itemText(id, page),
     queryFn: () => sdk((ops) => ops.raw.kb.items_get_text({ path: { item_id: id }, query: { page } })),
     placeholderData: keepPreviousData,
-    enabled: !!id,
+    enabled: !!id && enabled,
     refetchInterval: (q) => pollWhile(q.state.data?.status === 'reading'),
   });
 export const useSourceKinds = (enabled = true) => useTeamQuery({ queryKey: kk.sourceKinds, queryFn: api.knowledge.sourceKinds, enabled, staleTime: 60_000 });
@@ -116,7 +117,7 @@ export const useAgentsCiting = (kbId: string, enabled = true) =>
   });
 /** One kernel turn of an agent, as the Playground's answer: what the agent would say, nothing kept. */
 export const useAgentTurn = () => useMutation({ mutationFn: ({ agentId, message }: { agentId: string; message: string }) => api.agents.test(agentId, message) });
-export const useKnowledgeLookups = () => useTeamQuery({ queryKey: kk.lookups, queryFn: api.knowledge.lookups, staleTime: 60_000 });
+export const useKnowledgeLookups = (enabled = true) => useTeamQuery({ queryKey: kk.lookups, queryFn: api.knowledge.lookups, staleTime: 60_000, enabled });
 
 /** Knowledge base names are agent collections, so writes also refresh the shared lookups and agent pages. */
 function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
@@ -175,13 +176,15 @@ export interface KbName {
 
 /**
  * Names and colours for the knowledge bases a screen holds ids of, asked of GET /v1/knowledge-bases by `ids` (pages of
- * 50, following `hasNext`). With no ids nothing is asked: without `ids` the route returns its default page.
+ * 50, following `hasNext`). With no ids nothing is asked: without `ids` the route returns its default page. A reader without
+ * knowledge.view in the team (a chat user) is refused the route, so nothing is asked for them either.
  */
 export const useKnowledgeBaseNames = (ids: string[]) => {
   const wanted = [...new Set(ids)].sort();
+  const reads = useCan('knowledge', 'view') === true;
   return useTeamQuery({
     queryKey: ['knowledge', 'kb-names', wanted],
-    enabled: wanted.length > 0,
+    enabled: wanted.length > 0 && reads,
     staleTime: 30_000,
     queryFn: async () => {
       const found: KbName[] = [];

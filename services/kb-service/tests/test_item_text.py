@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import sqlalchemy as sa
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -20,6 +21,7 @@ from ops_ingest.reading import READER_VERSION
 from ops_kb.files import KnowledgeFiles
 from ops_kb.item_text import item_text
 from ops_kb.source_settings import Cleaning
+from ops_kb.store.knowledge import kb_items
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
 
@@ -71,7 +73,14 @@ async def test_item_text_has_sections_line_boxes_and_the_model_page_marked(
         text: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text"))
         second: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text", params={"page": 2}))
         past: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text", params={"page": 99}))
+        asked = len(readings.asks)
         answer = await ask(client, kb["id"], "How do the mobile app and the event queue connect?")
+        # How each page was read is kept at index time, so a query asks documents-service nothing.
+        assert readings.asks[asked:] == [], readings.asks[asked:]
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(kb_items).where(kb_items.c.id == item["id"]).values(page_readers=None))
+        older = await ask(client, kb["id"], "How do the mobile app and the event queue connect?")
+    assert [c["readBy"] for c in older["citations"] if c["page"] == 2] == ["model"], "an item indexed before still says"
     assert text["status"] == "done" and text["paged"] is True, text
     paths = [s["headingPath"] for s in text["sections"]]
     assert paths[0] == ["Claims intake review"], paths

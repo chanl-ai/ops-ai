@@ -44,7 +44,7 @@ usecase-coverage: ## Scripts per layer for a service: make usecase-coverage SERV
 	@$(USECASE) coverage $(SERVICE)
 
 usecase-new: ## Register a use case: make usecase-new SERVICE=<service> TITLE="<title>"
-	@$(USECASE) new $(SERVICE) "$(TITLE)"
+	@$(USECASE) new $(SERVICE) "$$TITLE"
 
 usecase-lint: ## Lint every use case: layout, doc-grade tabs, a check that can fail, red evidence (LEDGER=<ledger.json> adds it); DEPLOYED=1 lists which api scripts may run on staging
 	@python3 scripts/check_usecases.py $(if $(LEDGER),--ledger $(LEDGER)) $(if $(DEPLOYED),--deployed)
@@ -57,7 +57,7 @@ usecase-runner-test: ## Type-check and test packages/usecase-runner
 	pnpm --filter @ops-ai/usecase-runner verify
 
 usecase-pick: ## The use cases CI runs for a change, from the file-to-use-case map: make usecase-pick [BASE=origin/develop] [HEAD=HEAD]
-	@python3 scripts/ci_usecases.py pick --base $(or $(BASE),origin/develop) --head $(or $(HEAD),HEAD)
+	@python3 scripts/ci_usecases.py pick --base "$${BASE:-origin/develop}" --head $(or $(HEAD),HEAD)
 
 quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | quarantine ADD=uc-12[:layer] OWNER=<name> UNTIL=YYYY-MM-DD WHY=<reason> | quarantine REMOVE=uc-12 | quarantine CHECK=1
 	@if [ -n "$(ADD)" ]; then python3 scripts/quarantine.py add "$(ADD)" --owner "$(OWNER)" --until "$(UNTIL)" --why "$(WHY)"; \
@@ -66,8 +66,8 @@ quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | q
 	else python3 scripts/quarantine.py list; fi
 
 uc-impacted: ## The core UI use cases plus the ones the change since BASE touches, run by WORKERS exports that share the list, one summary line each: make uc-impacted [BASE=origin/develop] [MAX=8] [WORKERS=4 when free memory is above 30%, else 2] [UC_IDS="uc-1 uc-2"] [VERBOSE=1]
-	@python3 scripts/uc_impacted.py --base $(or $(BASE),origin/develop) $(if $(MAX),--max $(MAX))
-	@ids="$(UC_IDS)"; [ -n "$$ids" ] || ids="$$(python3 scripts/uc_impacted.py --base $(or $(BASE),origin/develop) $(if $(MAX),--max $(MAX)) --ids)"; \
+	@python3 scripts/uc_impacted.py --base "$${BASE:-origin/develop}" $(if $(MAX),--max $(MAX))
+	@ids="$(UC_IDS)"; [ -n "$$ids" ] || ids="$$(python3 scripts/uc_impacted.py --base "$${BASE:-origin/develop}" $(if $(MAX),--max $(MAX)) --ids)"; \
 	  free=$$(memory_pressure -Q 2>/dev/null | grep -o '[0-9]*%' | tr -d %); n=$(WORKERS); \
 	  [ -n "$$n" ] || { if [ "$${free:-0}" -gt 30 ]; then n=4; else n=2; fi; }; echo "workers: $$n (free memory $${free:-unknown}%)"; \
 	  out=$${UC_OUT:-/tmp/uc-impacted}; rm -rf "$$out"; mkdir -p "$$out"; \
@@ -77,7 +77,7 @@ uc-impacted: ## The core UI use cases plus the ones the change since BASE touche
 	  python3 scripts/uc_impacted.py --summary "$$out" $(if $(VERBOSE),--verbose); r=$$?; [ $$rc -eq 0 ] && [ $$r -eq 0 ]
 
 usecase-add: ## Add a use case: make usecase-add AREA=agents TITLE="Chat with an agent" [LAYERS=api,sdk,cli]
-	@$(USECASE) add "$(AREA)" "$(TITLE)" $(if $(LAYERS),--layers $(LAYERS))
+	@$(USECASE) add "$(AREA)" "$$TITLE" $(if $(LAYERS),--layers $(LAYERS))
 
 usecase-update: ## Where a use case's doc and scripts are, and the steps changed since its last green run: make usecase-update UC=<id>
 	@$(USECASE) update $(UC)

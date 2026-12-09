@@ -111,6 +111,8 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - A lab or feature branch deployed to the shared staging app ran its new migration there, and every later develop deploy failed with "Can't locate revision" => `fly/stg_deploy.sh` refuses a commit whose migrations are not on origin/develop, main or release/*; test a new migration on its own database, and repair by merging the branch, never by stamping or downgrading.
 
+- A model change merged green and the next merge queue group was dropped by `test_mssql_ddl.py` => `ci.yml` job `golden-ddl` runs it on every plan whose `store` key is true, a pull request included; run `make db-ddl-golden`, review the diff and commit it with the model change
+
 ## Generated files
 
 | File | Written by | Check |

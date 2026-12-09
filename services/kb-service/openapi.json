@@ -139,8 +139,13 @@
       },
       "AnswerSettings": {
         "additionalProperties": false,
-        "description": "What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer\nciting none of its pieces is withheld, and what is said when nothing is found. The model, temperature, length and\ninstructions are the agent's.",
+        "description": "What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer\nciting none of its pieces is withheld, whether a question naming a subject no cited piece mentions is declined\n(the check reads English nouns, so a base in another language turns it off), and what is said when nothing is\nfound. The model, temperature, length and instructions are the agent's.",
         "properties": {
+          "declineOtherSubjects": {
+            "default": true,
+            "title": "Declineothersubjects",
+            "type": "boolean"
+          },
           "noAnswerMessage": {
             "maxLength": 500,
             "minLength": 1,

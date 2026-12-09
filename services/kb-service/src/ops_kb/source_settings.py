@@ -20,7 +20,7 @@ from ops_ingest import IngestSettings, InvalidIngestError, validate_settings
 from ops_ingest.metadata import MappingError, MetadataMapping, validate_mapping
 from ops_ingest.models import AI_STEPS, IngestStrategy
 from ops_ingest.rules import Rule
-from ops_ingest.split import preset_for
+from ops_ingest.split import ai_step_allowed, preset_for
 from ops_service_kit.http import JsonValue
 from ops_store.schedule import InvalidSchedule, checked
 
@@ -92,6 +92,15 @@ def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard") -> S
     )
     cleaning = Cleaning(furniture=web or connector, main_content=web, site_repeats=web)
     return SourceSettings(parsing=Parsing(ocr=cast(OcrMode, ocr)), cleaning=cleaning, ingest=ingest)
+
+
+def offered(kind: str, *, ocr: str = "auto") -> SourceSettings:
+    """What Add source starts a new source of `kind` with: its defaults with the document card chosen. A source saved
+    without settings reads `defaults`, so its steps do not change under it."""
+    base = defaults(kind, ocr=ocr)
+    return base.model_copy(
+        update={"ingest": base.ingest.model_copy(update={"strategies": [*base.ingest.strategies, "card"]})}
+    )
 
 
 def stored(kind: str, raw: dict[str, JsonValue] | None, *, ocr: str = "auto") -> SourceSettings:
@@ -166,11 +175,13 @@ def _digest(value: object) -> str:
 
 
 def index_key(s: SourceSettings, repeats: list[str] | None = None) -> str:
-    """What an item's pieces depend on beyond its reading: cleaning, splitting, the AI steps approved, metadata, and
-    (with lines repeated across the site dropped) which lines those are. Rules decide which items are in, not how one
-    is split, so they are not part of it."""
+    """What an item's pieces depend on beyond its reading: cleaning, splitting, the AI steps approved (not the card,
+    which changes no piece), metadata, and (with lines repeated across the site dropped) which lines those are. Rules
+    decide which items are in, not how one is split, so they are not part of it."""
     ingest = s.ingest.model_dump(mode="json", exclude={"approval"})
-    approved = sorted(s.ingest.approval.approved_steps) if s.ingest.approval.status == "approved" else []
+    ingest["strategies"] = [x for x in s.ingest.strategies if x != "card"]
+    on = [x for x in AI_STEPS if x in s.ingest.approval.approved_steps and ai_step_allowed(s.ingest, x, preview=False)]
+    approved = sorted(x for x in on if x != "card")
     return _digest(
         {
             "cleaning": s.cleaning.model_dump(mode="json"),

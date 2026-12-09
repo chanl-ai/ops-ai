@@ -12,10 +12,12 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import ModelsQuery
+from ops_kb.store.knowledge import kb_bases
 from ops_service_kit.model_calls import ModelCalls
 
 from .conftest import kb_client
@@ -129,6 +131,16 @@ async def test_a_base_that_lets_uncited_answers_through_still_declines_a_subject
     assert got["noAnswer"] and got["citations"] == [] and FACT not in got["answer"], got
 
 
+async def test_a_base_with_the_subject_check_off_answers_a_question_naming_a_subject_its_passages_do_not(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """The subject check reads English nouns; a base in another language, or whose passages name subjects another
+    way, turns it off and keeps the withhold rule alone."""
+    question = "What is the international wire fee on the clinic scheduling service?"
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(), question=question, answer={"declineOtherSubjects": False})
+    assert not got.get("noAnswer") and FACT in got["answer"] and got["citations"], got
+
+
 async def test_a_model_that_cannot_answer_gives_the_passages_back_and_says_why(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
@@ -201,6 +213,14 @@ async def test_a_not_found_verdict_declines_even_when_the_base_lets_uncited_answ
     assert got["noAnswer"] is True and got["citations"] == [], got
 
 
+async def test_an_answer_that_names_a_gap_beside_a_listed_citation_keeps_the_fact(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    said = f"{FACT} I could not find a fee for wires sent in euros."
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(names_passages=True, says=said))
+    assert got["answer"].startswith(f"{FACT[:-1]} [1].") and "noAnswer" not in got, got
+
+
 async def test_an_answer_saying_the_knowledge_does_not_specify_is_declined_though_the_model_found_it(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
@@ -215,3 +235,22 @@ async def test_a_refusal_that_lists_passages_in_cited_is_declined_not_marked_wit
     chat = ScriptedChat(names_passages=True, says="I could not find that in the documents.")
     got = await ask(engine, tenant, tmp_path, chat)
     assert got["answer"] == NO_ANSWER and got["noAnswer"] is True and got["citations"] == [], got
+
+
+async def test_a_base_saved_before_the_subject_check_reads_it_on_and_keeps_it_on_after_another_answer_change(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path)) as client:
+        kb = data(
+            await client.post("/v1/knowledge-bases", json={"name": "Branch", "owner": "james@harborpine.example"}), 201
+        )
+        # The answer section as a base stored it before the subject check existed.
+        old = {"shape": "answer_with_citations", "withholdUncited": True, "noAnswerMessage": NO_ANSWER}
+        async with engine.begin() as c:
+            row = (await c.execute(sa.select(kb_bases.c.settings).where(kb_bases.c.id == kb["id"]))).scalar_one()
+            await c.execute(
+                sa.update(kb_bases).where(kb_bases.c.id == kb["id"]).values(settings={**row, "answer": old})
+            )
+        assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["answer"]["declineOtherSubjects"] is True
+        data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"answer": {"withholdUncited": False}}))
+        assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["answer"]["declineOtherSubjects"] is True

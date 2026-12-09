@@ -64,8 +64,6 @@ _FILE_NAME = re.compile(r"[\w.()-]+\.[A-Za-z][A-Za-z0-9]{1,4}\b")
 # A file up to this size and page count, with no page to OCR, is read inside the request that asks for it.
 SYNC_PAGES = 5
 SYNC_BYTES = 5 * 1024 * 1024
-# A Word file or deck whose drawing failed is drawn again on an ask once its last try is this old.
-REDRAW_AFTER = timedelta(days=1)
 # Files read at once in one process.
 SLOTS = 2
 # The process every background reading, extraction and type test reports under on /health/background.
@@ -251,6 +249,8 @@ class Readings:
     _queued: list[ReadingRow] = field(default_factory=list[ReadingRow])
     _running: dict[tuple[str, ...], str] = field(default_factory=dict[tuple[str, ...], str])
     _pending: Pending = field(default_factory=Pending)
+    # Rows queued to be drawn again (`_redraw`) rather than read or have pictures retried.
+    _redraws: set[tuple[str, ...]] = field(default_factory=set[tuple[str, ...]])
 
     # ── Asking ────────────────────────────────────────────────────────────
 
@@ -276,9 +276,9 @@ class Readings:
                 done = row is not None and row.status == "done"
                 pages = await self.store.pages(who.team, digest, READER_VERSION, key) if done else None
             if row is not None and pages is not None:
-                if queued := await self._redraw_if_due(who, file, row):
-                    return 202, answer_of(queued, file_id)
-                await self._retry_if_due(who, file, row)
+                # A drawing tried again reads the whole file again when it works, so no picture retry is wanted too.
+                if not await self._redraw_if_due(who, file, row):
+                    await self._retry_if_due(who, file, row)
                 return 200, answer_of(row, file_id, pages)
             if row is not None and row.status in PENDING:
                 return 202, answer_of(row, file_id)
@@ -559,21 +559,47 @@ class Readings:
                     return answer_of(row, file.id, pages)
         raise PolicyUnreadError(POLICY_UNREAD)
 
-    async def _redraw_if_due(self, who: Who, file: FileInfo, row: ReadingRow) -> ReadingRow | None:
-        """A file read as text because its drawing failed, asked for a day after its last try: queued to be read and
-        drawn again, through the same reading. The queued row, or None when there is nothing to do."""
-        if self.renditions is None or row.rendition_id is not None or not drawn_key(row.key):
-            return None
+    async def _redraw_if_due(self, who: Who, file: FileInfo, row: ReadingRow) -> bool:
+        """A file read as text because its drawing failed, asked for once its last try is `redraw_after` old: drawn
+        again in the background while the text reading keeps answering, at most `redraw_tries` times and never after
+        the converter refused it. True when a drawing was started."""
+        r = self.renditions
+        if r is None or row.rendition_id is not None or not drawn_key(row.key):
+            return False
+        key = _identity(row)
+        if key in self._running or any(_identity(q) == key for q in self._queued):
+            return False  # this process is on it; the claim is kept for when it can be queued
         now = self.clock()
         async with isolation.request_transaction():
-            claimed = await self.store.claim_redraw(row, at=now, due_before=now - REDRAW_AFTER)
-        if not claimed:
+            claimed = await self.store.claim_redraw(row, at=now, due_before=now - r.redraw_after, tries=r.redraw_tries)
+        if claimed:
+            self._redraws.add(key)
+            await self._later(row.model_copy(update={"file_id": file.id, "actor": who.actor}))
+        return claimed
+
+    async def _redraw(self, row: ReadingRow) -> ReadingRow | None:
+        """Draws a finished reading's file and, once the drawing is stored, scanned clean and opens, queues the
+        reading to be read again from it; the reading is not changed before that. The queued row, or None."""
+        assert self.renditions is not None
+        who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.actor)
+        try:
+            file = await self.files.readable(who, row.file_id)
+            data = await self.files.read(who, file)
+        except (FileMissingError, FileNotReadyError):
+            return None  # kept as it is; an ask after the next wait tries again
+        made = await self.renditions.make(who, file, data, row.digest)
+        if not isinstance(made, str):
+            if made.final:
+                await self.store.stop_redraw(row)
             return None
-        queued = row.model_copy(
-            update={"file_id": file.id, "actor": who.actor, "status": "queued", "pages_done": 0, "attempts": 0}
-        )
-        await self._later(queued)
-        return queued
+        try:
+            pdf = await self.renditions.scanned(who, made)
+        except RenditionWaiting:
+            return None  # the next try finds the same drawing by its key, and waits for its scan again
+        if pdf is None or await asyncio.to_thread(page_texts, pdf) is None:
+            await self.store.stop_redraw(row)  # refused by the scan, too long or unopenable: the same every day
+            return None
+        return await self.store.read_drawn(row, made)
 
     async def _retry_if_due(self, who: Who, file: FileInfo, row: ReadingRow) -> None:
         """Describes the reading's refused pages again in the background once its wait is over; one process takes it.
@@ -646,9 +672,14 @@ class Readings:
         """One reading on the supervisor: a failure is raised to it (logged, shown on /health/background) after the
         next queued reading is started from here. A cancelled one (the process stopping) starts nothing, and what is
         still queued is left to `resume` after the restart."""
+        queued: ReadingRow | None = None
         try:
             with isolation.scope(row.tenant_id, row.team):
-                await (self._retry(row) if row.status == "done" else self._run(row))
+                if _identity(row) in self._redraws:
+                    self._redraws.discard(_identity(row))
+                    queued = await self._redraw(row)
+                else:
+                    await (self._retry(row) if row.status == "done" else self._run(row))
         except asyncio.CancelledError:
             self._running.pop(_identity(row), None)
             self._pending.done(1 + len(self._queued))
@@ -657,10 +688,12 @@ class Readings:
         except Exception:
             await self._finished(row)
             raise
-        await self._finished(row)
+        await self._finished(row, then=queued)
 
-    async def _finished(self, row: ReadingRow) -> None:
+    async def _finished(self, row: ReadingRow, then: ReadingRow | None = None) -> None:
         self._running.pop(_identity(row), None)
+        if then is not None:
+            await self._later(then)  # queued before this one counts as done, so a drain waits for it too
         self._pending.done()
         await self._pump()
 
@@ -783,7 +816,9 @@ class Readings:
         kept = await self.store.rendition(row.team, row.digest)
         if kept is None or await self.renditions.gone(who, kept):
             made = await self.renditions.make(who, file, data, row.digest, replacing=kept)
-            if made is None:
+            if not isinstance(made, str):
+                if made.final:
+                    await self.store.stop_redraw(row)
                 return None
             # Named before the scan is waited on, so a reading tried again waits for this file and draws nothing.
             await self.store.set_rendition(row, made, replacing=kept)

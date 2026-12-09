@@ -255,7 +255,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/security-and-governance.md` | Sign-in and SSO, roles, approvals, the tool gateway and allow-list, secrets, masking, hardening |
 | `guide/tool-security-and-review.md` | Which tool changes go to Security review, when a call asks first, who decides, and every setting that changes it |
 | `guide/models.md` | The AI gateway: aliases, keys, budgets, data sensitivity and the test model |
-| `guide/reading-settings.md` | Reading settings for documents: the fast and accurate tiers, page images, OCR, page limits, cost per page and the fallback reasons |
+| `guide/reading-settings.md` | Read documents into fields: groups, lists and JSON Schema import, checks, the fast and accurate tiers, page images, cost per page, corrections and the fallback reasons |
 | `guide/deployment-options.md` | Compose, Kubernetes, single- and multi-tenant, the network and sizing |
 | `guide/install.md` | What to arrange before an install, then the install script's steps, included from `deploy/install.md` |
 | `guide/install-cli.md` | The `opsai` command on its own: install from a clone, behind a company package mirror, or offline from a wheelhouse |

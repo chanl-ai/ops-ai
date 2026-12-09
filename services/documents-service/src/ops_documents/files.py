@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 chanl-ai
 """The bytes documents-service reads, through files-service as the caller's team: a file that team cannot see
-is not found, one not scanned clean is refused, and a sample's file is kept by a `test_set` reference."""
+is not found, a knowledge base's file is refused to a person who may not read knowledge, one not scanned clean is
+refused, and a sample's file is kept by a `test_set` reference."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from ops_documents.errors import FileMissingError, FileNotReadyError
-from ops_files_client import FileInfo, FileNotFound, FileNotReady, FilesClient
+from ops_files_client import FileInfo, FileNotFound, FileNotReady, FilesClient, readable_by
+from ops_identity import Principal
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,8 @@ class Who:
     edits: bool = True
     manages: bool = False
     admin_teams: frozenset[str] = field(default_factory=frozenset[str])
+    # The person behind a person route; None for a service and for background work, which act as the team.
+    person: Principal | None = None
 
 
 @dataclass
@@ -35,6 +39,8 @@ class Files:
             info = await self.client.get(who.tenant_id, who.team, file_id)
         except FileNotFound as e:
             raise FileMissingError(file_id) from e
+        if who.person is not None:
+            readable_by(who.person, info, team=who.team)
         if info.scan.status != "clean":
             raise FileNotReadyError(f"{file_id} scan is {info.scan.status}")
         return info

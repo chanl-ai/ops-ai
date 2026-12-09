@@ -27,7 +27,7 @@ from ops_access.check import DEFAULT as ACCESS
 from ops_agent_kernel import structured
 from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agents.activities.catalog import AgentDefinition
-from ops_agents.activities.overrides import limits_for, parse
+from ops_agents.activities.overrides import CallerClass, limits_for, parse
 from ops_agents.activities.overrides import resolve as resolve_settings
 from ops_contracts.chat import (
     ApprovalWidget,
@@ -104,7 +104,9 @@ from ..chat_threads import (
     may_open_helper,
     may_read,
     messages_of,
+    require_choosing_kbs,
     retry_refusal,
+    seen_by,
     store_summary,
     thread_row_view,
     thread_view,
@@ -201,22 +203,22 @@ async def agents(rt: Rt, me: Me) -> JSONResponse:
     except ApiError:
         # The agent picker still opens when kb-service is down; knowledge bases show by id.
         names = {}
-    return ok(
-        [
-            ChatAgent(
-                id=a.id,
-                name=a.name,
-                role=a.role,
-                version=a.version,
-                model=rt.settings.model_alias,
-                default_kb_ids=a.default_kb_ids,
-                suggestions=a.suggestions,
-                kbs=[KbRef(id=k, name=names.get(k, k)) for k in _allowed_kbs(rt, a)],
-            ).wire()
-            for a in rt.catalog.agents
-            if a.id in ours
-        ]
-    )
+    # A chat user chooses no bases, so their list names none (seen_by).
+    listed = [
+        ChatAgent(
+            id=a.id,
+            name=a.name,
+            role=a.role,
+            version=a.version,
+            model=rt.settings.model_alias,
+            default_kb_ids=a.default_kb_ids,
+            suggestions=a.suggestions,
+            kbs=[KbRef(id=k, name=names.get(k, k)) for k in _allowed_kbs(rt, a)],
+        ).wire()
+        for a in rt.catalog.agents
+        if a.id in ours
+    ]
+    return ok(seen_by(me, listed))
 
 
 @router.get("/agents/options", response_model=Envelope[OptionsPage])
@@ -302,21 +304,26 @@ async def list_threads(
     await with_stored_summaries(rt, me.email, me.name)
     engine = graph_store(rt).engine
     facet_keys = ("agentId", "kbIds", "state")
-    q = ChatListQuery(
-        graph=CHAT_GRAPH,
-        owner_email=me.email,
-        owner_name=me.name,
-        test=test,
-        states=request.query_params.getlist("state"),
-        agents=request.query_params.getlist("agentId"),
-        kbs=request.query_params.getlist("kbIds"),
-        search=search,
-        sort_by=sort_by if sort_by in ("title", "createdAt", "messageCount", "lastMessageAt") else "default",
-        descending=(sort_order or ("asc" if sort_by == "title" else "desc")) == "desc",
+    # The bases are filtered on and counted for a knowledge reader only, as each row names them (seen_by).
+    q = seen_by(
+        me,
+        ChatListQuery(
+            graph=CHAT_GRAPH,
+            owner_email=me.email,
+            owner_name=me.name,
+            test=test,
+            states=request.query_params.getlist("state"),
+            agents=request.query_params.getlist("agentId"),
+            kbs=request.query_params.getlist("kbIds"),
+            search=search,
+            sort_by=sort_by if sort_by in ("title", "createdAt", "messageCount", "lastMessageAt") else "default",
+            descending=(sort_order or ("asc" if sort_by == "title" else "desc")) == "desc",
+        ),
     )
     # Reads a person's own chats only: an API key holds no chat.view, so it lists none.
     readable = may_read({"ownerEmail": me.email}, me)
-    facets: dict[str, dict[str, int]] = await chat_facets(engine, q) if readable else {k: {} for k in facet_keys}
+    counted: dict[str, dict[str, int]] = await chat_facets(engine, q) if readable else {k: {} for k in facet_keys}
+    facets = seen_by(me, counted)
     order = f"{sort_by or 'default'}:{'desc' if q.descending else 'asc'}"
 
     if recent is not None:
@@ -362,7 +369,7 @@ async def list_threads(
     page_rows = [r for r in chosen_rows if may_read(_meta(r), me)]
     msgs = await messages_of(rt, [r.id for r in page_rows], reader=person_of(me), me=me)
     result = ThreadList(
-        data=[thread_row_view(rt, r, msgs[r.id]) for r in page_rows],
+        data=[thread_row_view(rt, r, msgs[r.id], me) for r in page_rows],
         pagination=PaginationMeta(
             page=page if cursor is None else start // page_size + 1,
             page_size=page_size,
@@ -469,6 +476,8 @@ async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     assert agent is not None
     if not body.test:
         require_chat_use(me, team_id=await agent_team(rt, agent.id))
+    overrides = parse(body.overrides, "thread")
+    require_choosing_kbs(me, body.kb_ids, overrides.knowledge_base_ids if overrides else None)
     # Started on the default without choosing bases, the chat searches the default agent's own.
     kb_ids = body.kb_ids if body.kb_ids or body.agent_id is not None else list(agent.default_kb_ids)
     kb_names = await _check_kbs(rt, agent, kb_ids)
@@ -492,7 +501,6 @@ async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     }
     if body.attachments:
         meta["attachments"] = [a.model_dump(mode="json", by_alias=True) for a in body.attachments]
-    overrides = parse(body.overrides, "thread")
     if overrides is not None:
         # Refused with 422 naming the field before the thread exists, like a settings PATCH.
         resolve_settings(
@@ -507,7 +515,7 @@ async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     if overrides is not None and (stored := overrides.model_dump(mode="json", by_alias=True, exclude_none=True)):
         await graph_store(rt).set_overrides(thread_id, stored, updated_at=now)
     await store_summary(rt, thread_id)
-    return ok(thread_view(rt, await _thread_row(rt, me, thread_id), []).wire(), status=201)
+    return ok(thread_view(rt, await _thread_row(rt, me, thread_id), [], me).wire(), status=201)
 
 
 @router.get("/threads/{thread_id}")
@@ -540,7 +548,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
         raise NotFound("Conversation")
     if not readable:
         return ok({"id": thread_id, "readable": False})
-    return ok(thread_view(rt, row, await as_read(rt, me, row, messages)).wire())
+    return ok(thread_view(rt, row, await as_read(rt, me, row, messages), me).wire())
 
 
 @router.patch("/threads/{thread_id}")
@@ -558,6 +566,7 @@ async def update_thread(rt: Rt, me: Me, thread_id: str, body: ChatThreadPatch) -
     if body.archived is not None:
         patch["archived"] = body.archived
     if body.kb_ids is not None:
+        require_choosing_kbs(me, body.kb_ids)
         agent = await thread_agent(rt, me, meta)
         if agent is None:
             raise Unprocessable("This conversation's agent is no longer live.")
@@ -756,22 +765,45 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
 
 
 async def chat_turn(
-    rt: Runtime, me: Principal, thread_id: str, body: SendInput, *, run_id: str | None = None, logged: bool = False
+    rt: Runtime,
+    me: Principal,
+    thread_id: str,
+    body: SendInput,
+    *,
+    run_id: str | None = None,
+    logged: bool = False,
+    caller: CallerClass = "trusted",
 ) -> AsyncIterator[dict[str, str]]:
     """One turn of a conversation, checked and started before the first frame: its frames bare (the private route
-    and the widget) or, `logged`, as thread-stream envelopes whose every frame is a log row first (chat_frames)."""
+    and the widget) or, `logged`, as thread-stream envelopes whose every frame is a log row first (chat_frames).
+    A `public_key` caller (the widget) chooses bases as the agent's publicKeyMay lets it, which its route checks."""
     row = await _thread_row(rt, me, thread_id)
     if not body.content.strip() and not body.regenerate:
         raise ValidationFailed("Type a message first.")
+    if caller == "trusted":
+        turn = parse(body.overrides, "turn")
+        require_choosing_kbs(me, turn.knowledge_base_ids if turn else None)
     agent = await _turn_agent(rt, me, row)
     prepared = await _prepare_message(rt, me, row, agent, body)
     return await _reply(rt, me, row, agent, prepared, run_id=run_id, logged=logged)
+
+
+async def require_reply_use(rt: Runtime, me: Principal, meta: Json, team_id: str | None) -> None:
+    """chat.run in the conversation's agent's team (`meta`, else the thread's `team_id`), checked wherever a reply
+    starts (a message, a regenerate, a retry) or is stopped, as starting the conversation checks it: reading it is
+    chat.view alone. A test conversation is the builder's own check of an agent and skips it, as at its start. A budget
+    continue and an approval keep their own rules (owner or chat.manage; the review policy)."""
+    if meta.get("test"):
+        return
+    agent_id = str(meta.get("agentId") or "")
+    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or team_id or None)
 
 
 async def _turn_agent(rt: Runtime, me: Principal, row: StoredThread) -> AgentDefinition:
     """The agent a new reply in the conversation runs on, refused when no model is configured or the agent is no
     longer live."""
     meta = _meta(row)
+    await require_reply_use(rt, me, meta, row.team_id)
     if rt.ports is None:
         raise ServiceUnavailable(rt.model_error or "No model is configured.")
     # A widget conversation serves the version its deployment pins; every other one the live version.
@@ -936,7 +968,7 @@ async def _prepare_message(
         reader = cast(ChatAttachmentReader | None, rt.chat_attachments)
         if reader is None:
             raise Unavailable("Attached files are read through Files, which this installation does not run.")
-        read = await reader.read(current_tenant(), str(row.team_id), asked=asked, earlier=earlier)
+        read = await reader.read(current_tenant(), str(row.team_id), asked=asked, earlier=earlier, person=caller_of(me))
         notes = read.notes
         graph_input["attached_files"] = [
             {"fileId": f.file_id, "name": f.name, **({"unread": f.unread} if f.unread else {})} for f in read.files
@@ -998,9 +1030,6 @@ async def chat_retry(
     """A failed reply run again from the call that failed, checked and started before the first frame, its frames
     as thread-stream envelopes. A run id used before replays that run's frames, as a message's does."""
     row = await _thread_row(rt, me, thread_id)
-    # A retry runs the reply again, so it takes chat.run in the agent's team, as sending does; chat.view alone reads.
-    agent_id = str(_meta(row).get("agentId") or "")
-    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or row.team_id or None)
     store = graph_store(rt)
     if run_id is not None and (existing := await store.run(run_id)) is not None:
         if existing.thread_id != row.id or existing.status == "running":

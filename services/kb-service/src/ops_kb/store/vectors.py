@@ -8,10 +8,9 @@ from datetime import UTC, datetime
 from typing import TypedDict
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_store.dialect import vector_distance_sql, vector_search_setup, vector_text
+from ops_store.dialect import upsert, vector_distance_sql, vector_search_setup, vector_text
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
@@ -156,35 +155,21 @@ class PgVectorStore(Store):
             # An upsert: two runs embedding the same pending units at once would both delete, then both insert, and
             # the second insert hit the primary key. The last writer's vector stands. Both runs still pay to embed the
             # same units; a claim on pending units, so one run takes them, is a separate change.
-            insert = pg_insert(v)
-            await conn.execute(
-                insert.on_conflict_do_update(
-                    index_elements=[v.c.tenant_id, v.c.unit_id],
-                    set_={
-                        "chunk_id": insert.excluded.chunk_id,
-                        "item_id": insert.excluded.item_id,
-                        "model": insert.excluded.model,
-                        "width": insert.excluded.width,
-                        "embedding": insert.excluded.embedding,
-                        "embedded_at": insert.excluded.embedded_at,
-                    },
-                ),
-                [
-                    {
-                        "tenant_id": tenant,
-                        "team_id": teams[str(r["unit_id"])],
-                        "unit_id": r["unit_id"],
-                        "chunk_id": r["chunk_id"],
-                        "item_id": r["item_id"],
-                        "model": model,
-                        "width": width,
-                        "embedding": vector_text(r["vector"]),
-                        "embedded_at": now,
-                    }
-                    for r in rows
-                    if str(r["unit_id"]) in teams
-                ],
-            )
+            for r in rows:
+                if str(r["unit_id"]) not in teams:
+                    continue
+                row = {
+                    "tenant_id": tenant,
+                    "team_id": teams[str(r["unit_id"])],
+                    "unit_id": r["unit_id"],
+                    "chunk_id": r["chunk_id"],
+                    "item_id": r["item_id"],
+                    "model": model,
+                    "width": width,
+                    "embedding": vector_text(r["vector"]),
+                    "embedded_at": now,
+                }
+                await conn.execute(upsert(conn, v, row, keys=("tenant_id", "unit_id")))
 
     async def stored_model(self, tenant: str, *, width: int) -> str:
         """The model of one of the tenant's vectors at `width`, "" with none: what a process that has not heard from

@@ -18,7 +18,12 @@ from typing import NotRequired, Protocol, TypedDict
 
 from pydantic import BaseModel, ValidationError
 
-from ops_contracts.knowledge_answer import BlockPassage, cited_numbers, knowledge_block, states_no_answer
+from ops_contracts.knowledge_answer import (
+    BlockPassage,
+    cited_numbers,
+    knowledge_block,
+    with_markers,
+)
 from ops_service_kit.http import JsonValue
 from ops_service_kit.model_calls import ModelCallError, ModelCalls
 
@@ -213,8 +218,8 @@ class ModelsQuery:
             # With found false the model may write nothing: that is the same refusal, not an unreadable answer.
             return NotFoundAnswer(re.sub(r"\s*\[\d+\]", "", text) or "I could not find that in the knowledge base.")
         listed = [n for n in dict.fromkeys(parsed_cited) if 1 <= n <= len(passages)]
-        if listed and not cited_numbers(text) and not states_no_answer(text):
-            text = f"{text} " + "".join(f"[{n}]" for n in listed)
+        if listed and not cited_numbers(text):
+            text = with_markers(text, "".join(f"[{n}]" for n in listed))
         return text
 
 

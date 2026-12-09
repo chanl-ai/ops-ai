@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -171,6 +172,22 @@ def test_the_plan_of_a_develop_push_starts_from_the_last_green_commit_not_the_ev
     assert "ci-last-green.sh" in run and "CI_FULL=true" in run, run
 
 
+def test_every_output_key_the_plan_writes_or_a_job_reads_is_declared_on_the_plan_job(tmp_path: Path) -> None:
+    """`_runs` judges a job's `if:` against ci-plan.sh's printout, so an output the plan job leaves undeclared still
+    passes there; on GitHub the jobs reading it skip on every event, and ci-ok counts a skip as passed."""
+    text = (ROOT / ".github/workflows/ci.yml").read_text()
+    declared: dict[str, str] = yaml.safe_load(text)["jobs"]["plan"]["outputs"]
+    # The ci-plan.sh keys come from its full plan and from its trivial early exit, which prints its own list.
+    keys = {
+        *plan(tmp_path, "make/env.mk"),
+        *plan(tmp_path, "make/env.mk", event="pull_request", trivial="true"),
+        *re.findall(r'echo "(\w+)=[^"]*" >> "\$GITHUB_OUTPUT"', _plan_step()["run"]),
+        *re.findall(r"needs\.plan\.outputs\.(\w+)", text),
+    }
+    assert keys - set(declared) == set(), keys - set(declared)
+    assert {k: v for k, v in declared.items() if v != f"${{{{ steps.plan.outputs.{k} }}}}"} == {}, declared
+
+
 def _repo_with_commits(tmp_path: Path, n: int) -> list[str]:
     def git(*a: str) -> str:
         return subprocess.run(["git", *a], cwd=tmp_path, capture_output=True, text=True, check=True).stdout.strip()
@@ -230,10 +247,15 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
         "services/kb-service/src/ops_kb/store/rows.py",
         "packages/ops_store/src/ops_store/base.py",
         "deploy/database/tests/test_x.py",
+        # deploy/database/models.py HOSTED compiles these two packages into the agents golden.
+        "packages/ops_engine/src/ops_engine/store/tables.py",
+        "packages/ops_checkpointer/src/ops_checkpointer/tables.py",
     ):
         pr = plan(tmp_path, changed, event="pull_request")
         queue = plan(tmp_path, changed, event="merge_group")
         assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, True), changed
+        # The golden SQL Server DDL needs no server, so a pull request and the queue both run it on a store change.
+        assert (_runs("golden-ddl", pr), _runs("golden-ddl", queue)) == (True, True), changed
     assert _runs("store-mssql", plan(tmp_path, "services/kb-service/src/ops_kb/app.py", event="merge_group"))
     assert not _runs("store-mssql", plan(tmp_path, "docs/x.md", event="merge_group"))
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="push"))
@@ -512,7 +534,6 @@ def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path:
     assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
     wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
-    assert wf["plan"]["outputs"]["usecases"] == "${{ steps.plan.outputs.usecases }}"
 
 
 def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:

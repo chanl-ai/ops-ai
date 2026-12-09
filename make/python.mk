@@ -33,7 +33,7 @@ endif
 # What a builder runs while working: only the tests the change can affect, with the pick and the reason printed.
 # PLAN=1 prints the pick and stops. CI and nightly keep the whole suites (`make verify`).
 test-impacted: ## Run only the tests a change since BASE (default origin/develop) can affect; PLAN=1 prints the pick only
-	@uv run python scripts/impacted_tests.py --base "$(or $(BASE),origin/develop)" $(if $(PLAN),--list)
+	@uv run python scripts/impacted_tests.py --base "$${BASE:-origin/develop}" $(if $(PLAN),--list)
 
 # Registered like git-rules.py: one PreToolUse hook on Bash in the checkout's own Claude Code project settings (not tracked).
 agent-guard: ## Check the agent wait guard and print the hook entry that registers it

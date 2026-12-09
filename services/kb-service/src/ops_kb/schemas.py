@@ -55,11 +55,13 @@ class RetrievalSettings(_Section):
 
 class AnswerSettings(_Section):
     """What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer
-    citing none of its pieces is withheld, and what is said when nothing is found. The model, temperature, length and
-    instructions are the agent's."""
+    citing none of its pieces is withheld, whether a question naming a subject no cited piece mentions is declined
+    (the check reads English nouns, so a base in another language turns it off), and what is said when nothing is
+    found. The model, temperature, length and instructions are the agent's."""
 
     shape: Literal["answer_with_citations", "chunks"]
     withhold_uncited: bool
+    decline_other_subjects: bool = True
     no_answer_message: str = Field(min_length=1, max_length=500)
 
 

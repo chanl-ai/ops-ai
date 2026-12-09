@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "fix",
+  "title": "Cited answers that name a gap are kept",
+  "description": "An answer that cites the knowledge and also says what it could not find is no longer declined as a refusal."
+}

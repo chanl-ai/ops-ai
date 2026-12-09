@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Bot, Copy, FileText, FlaskConical, Send } from 'lucide-react';
+import { Bot, Copy, FileText, FlaskConical, Loader2, Send } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { SearchTrace, stepReason } from '@/components/knowledge/search-trace';
+import { LoadingButton } from '@/components/shared/loading-button';
 import { Row, Rows, Section } from '@/components/shared/surface';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -16,9 +17,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { documentHref } from '@/components/knowledge/document-sheet';
 import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
+import { sameAnswer } from '@/components/knowledge/same-answer';
 import { useAgentsCiting, useAgentTurn, useKbQuery } from '@/hooks/knowledge-queries';
 import { useCanBuild } from '@/hooks/me-queries';
 import { ms, plural } from '@/lib/format';
+import { TRACE_WORDS } from '@/lib/knowledge-words';
 import type { AgentTestTurn } from '@/lib/types/domain';
 import type { KnowledgeBaseDetail, PlaygroundAnswer } from '@/lib/types/knowledge';
 
@@ -179,9 +182,9 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
             </SelectContent>
           </Select>
         </div>
-        <Button type="submit" disabled={!input.trim() || busy} data-testid="pg-ask">
+        <LoadingButton type="submit" disabled={!input.trim()} isLoading={busy} loadingText="Asking…" data-testid="pg-ask">
           <Send className="size-4" /> Ask
-        </Button>
+        </LoadingButton>
       </form>
       {agents.isError && <p className="text-xs text-destructive-text">Couldn’t list the agents citing this base: {agents.error.message}</p>}
       {!canTest && <p className="text-xs text-muted-foreground">An agent’s answer needs a Builder or Admin of this team to run its test turn, so only the search is shown.</p>}
@@ -216,7 +219,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
               {t.answerError ? (
                 <p className="text-sm text-destructive-text">{t.answerError}</p>
               ) : !t.answer ? (
-                <p className="animate-pulse text-sm text-muted-foreground">{t.agent.name} is answering…</p>
+                <Working>{t.agent.name} is answering…</Working>
               ) : (
                 <AgentAnswer answer={t.answer} />
               )}
@@ -232,7 +235,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
               </AlertDescription>
             </Alert>
           ) : !t.search ? (
-            <p className="animate-pulse text-sm text-muted-foreground">Searching {kb.name}…</p>
+            <Working>Searching {kb.name}…</Working>
           ) : (
             <>
               {t.search.noAnswer && (
@@ -242,10 +245,11 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
                   </p>
                 </Section>
               )}
-              {!t.search.noAnswer && t.search.shape === 'answer_with_citations' && <WrittenAnswer result={t.search} />}
+              {/* When the agent said the same as the base, the base's copy is left out so one answer is not read twice. */}
+              {!t.search.noAnswer && t.search.shape === 'answer_with_citations' && !sameAnswer(t.answer?.reply, t.search.answer) && <WrittenAnswer result={t.search} />}
               {!t.search.noAnswer && t.search.answerSkipped && (
                 <Alert data-testid="pg-answer-skipped">
-                  <AlertDescription>No answer was written, so the pieces are shown: {stepReason(t.search.answerSkipped)}.</AlertDescription>
+                  <AlertDescription>No answer was written, so the passages are shown: {stepReason(t.search.answerSkipped)}.</AlertDescription>
                 </Alert>
               )}
               <PiecesUsed result={t.search} />
@@ -260,6 +264,16 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
       ))}
       <div ref={endRef} />
     </div>
+  );
+}
+
+/** A step still running, said to a screen reader as it starts. */
+function Working({ children }: { children: React.ReactNode }) {
+  return (
+    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="size-4 animate-spin" aria-hidden />
+      {children}
+    </p>
   );
 }
 
@@ -300,7 +314,7 @@ function Quote({ text, source }: { text: string; source: string }) {
       </span>
       {long && (
         <button type="button" className="text-xs underline underline-offset-4" aria-expanded={open} data-testid="pg-quote-toggle" onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show the whole piece'}
+          {open ? 'Show less' : 'Show the whole passage'}
         </button>
       )}
     </span>
@@ -358,15 +372,15 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
   const lanes = result.lanes?.ran.length ? ` · ${result.lanes.ran.join(' and ')}` : '';
   return (
     <Section
-      title="Pieces used"
-      description={`${plural(pieces.length, 'piece')}${lanes} · ${ms(result.retrievalMs)}`}
+      title={TRACE_WORDS.passagesHeading}
+      description={`${plural(pieces.length, 'passage')}${lanes} · ${ms(result.retrievalMs)}`}
       flush
       actions={
         pieces.length > 0 && (
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => void navigator.clipboard.writeText(JSON.stringify(pieces, null, 2)).then(() => toast.success('Copied the pieces as JSON'))}
+            onClick={() => void navigator.clipboard.writeText(JSON.stringify(pieces, null, 2)).then(() => toast.success('Copied the passages as JSON'))}
             data-testid="pg-copy-json"
           >
             <Copy className="size-3.5" /> Copy as JSON

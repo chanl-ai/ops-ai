@@ -17,13 +17,14 @@ from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, T
 import sqlalchemy as sa
 from pydantic import BeforeValidator, JsonValue
 from sqlalchemy.dialects.postgresql import TSVECTOR
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
+from ops_service_kit.logging import get_logger
 from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
@@ -50,6 +51,7 @@ __all__ = [
     "reachable",
 ]
 
+logger = get_logger(__name__)
 metadata = sa.MetaData()
 
 # The role every kb transaction runs as, which the team policy applies to, and the start-up move's role that reads which
@@ -197,6 +199,9 @@ kb_item_cards = sa.Table(
     sa.Column("team_id", sa.String(64), nullable=False),
     sa.Column("item_id", sa.String(64), primary_key=True),
     sa.Column("version", sa.Integer, nullable=False),
+    # The item's content_digest when the card was written: a version with the same text is the same document, so the
+    # card is served and not written again. Null only for a card whose item had no digest.
+    sa.Column("content_digest", sa.String(80)),
     sa.Column("type", sa.String(80), nullable=False),
     sa.Column("author", sa.String(200), nullable=False),
     sa.Column("doc_date", sa.String(40), nullable=False),
@@ -244,6 +249,8 @@ kb_items = sa.Table(
     # How a file source's item was read: the reader version and its OCR settings (reading-1:auto:eng), so a change
     # to either asks for a new reading while a chunk-settings change splits the stored one again.
     sa.Column("read_with", sa.String(120)),
+    # How each page of a read file was read, by page number: {"1": "text", "2": "model"}. A citation shows it.
+    sa.Column("page_readers", sa.JSON),
     # The digest of the cleaning, splitting and metadata settings its pieces were built under (index_key).
     sa.Column("indexed_with", sa.String(32)),
     # The PDF documents-service drew a Word file or deck into; the item holds a Files reference on it as its source,
@@ -775,6 +782,28 @@ class RunRow(Out):
     cancelled_by: str | None = None
 
 
+class CardWrite(TypedDict):
+    """A document card as the model wrote it, its claims tied to the item's stored pieces."""
+
+    type: str
+    author: str
+    doc_date: str
+    summary: str
+    claims: list[JsonValue]
+
+
+class CardRow(Out):
+    """An item's stored card and the version and text (`content_digest`) it was written for."""
+
+    version: int
+    content_digest: str | None
+    type: str
+    author: str
+    doc_date: str
+    summary: str
+    claims: list[JsonValue]
+
+
 class ItemRow(Out):
     """A document of a source: its file, current version, reading state and what its fetch and index were built
     from. `team_id` stays: the schedule reads which team's file each waiting item belongs to."""
@@ -805,6 +834,7 @@ class ItemRow(Out):
     parent_id: str | None
     url: str | None
     read_with: str | None
+    page_readers: dict[str, str] | None = None
     indexed_with: str | None
     rendition_id: str | None = None
     content_digest: str | None
@@ -1031,6 +1061,7 @@ class ItemWrite(ItemFetched):
     page_count: NotRequired[int | None]
     processed_at: NotRequired[datetime | None]
     read_with: NotRequired[str | None]
+    page_readers: NotRequired[dict[str, str] | None]
     indexed_with: NotRequired[str | None]
     content_digest: NotRequired[str | None]
     duplicate_of: NotRequired[str | None]
@@ -1056,6 +1087,7 @@ class ItemChanges(ItemFetched, total=False):
     verified_at: datetime | None
     processed_at: datetime | None
     read_with: str | None
+    page_readers: dict[str, str] | None
     indexed_with: str | None
     rendition_id: str | None
     content_digest: str | None
@@ -1572,58 +1604,75 @@ class KnowledgeStore(Store):
                 await c.execute(sa.insert(kb_changes).values(**change, team_id=team))
             return replaced
 
-    async def put_card(self, tenant: str, team: str, item_id: str, version: int, card: Mapping[str, Any]) -> None:
+    async def put_card(
+        self, tenant: str, team: str, item_id: str, *, version: int, digest: str | None, card: CardWrite
+    ) -> None:
         """Keeps the item's card, replacing the one of an earlier version."""
         t = kb_item_cards
         async with self.tx() as c:
             await c.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t)))
             await c.execute(
                 sa.insert(t).values(
-                    tenant_id=tenant, team_id=team, item_id=item_id, version=version, created_at=db_now(), **card
+                    tenant_id=tenant,
+                    team_id=team,
+                    item_id=item_id,
+                    version=version,
+                    content_digest=digest,
+                    created_at=db_now(),
+                    **card,
                 )
             )
 
-    async def card(self, tenant: str, item_id: str) -> Mapping[str, Any] | None:
+    async def card(self, tenant: str, item_id: str) -> CardRow | None:
         """The item's card as stored, for a team that may see the item; None when it has none."""
         t = kb_item_cards
-        q = sa.select(t.c.version, t.c.type, t.c.author, t.c.doc_date, t.c.summary, t.c.claims).where(
-            t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t)
-        )
+        q = sa.select(
+            t.c.version, t.c.content_digest, t.c.type, t.c.author, t.c.doc_date, t.c.summary, t.c.claims
+        ).where(t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t))
         async with self.tx() as c:
-            row = (await c.execute(q)).first()
-        return dict(row._mapping) if row is not None else None  # pyright: ignore[reportPrivateUsage]
+            return await one(c, q, CardRow)
 
     async def cached_scores(self, tenant: str, question: str, model: str, pieces: list[str]) -> dict[str, float]:
-        """The stored rerank scores for these piece digests under one question digest and model."""
+        """The stored rerank scores for these piece digests under one question digest and model; none when the database
+        refuses the read, since the cache only saves model calls and a query ranks by the model's scores without it.
+        In a savepoint, so a refused read leaves a caller's request transaction usable."""
         if not pieces:
             return {}
         t = kb_rerank_scores
-        async with self.tx() as c:
-            found = await c.execute(
-                sa.select(t.c.piece_digest, t.c.score).where(
-                    t.c.tenant_id == tenant,
-                    t.c.question_digest == question,
-                    t.c.model == model,
-                    t.c.piece_digest.in_(pieces),
+        try:
+            async with self.tx() as c, self.attempt(c):
+                found = await c.execute(
+                    sa.select(t.c.piece_digest, t.c.score).where(
+                        t.c.tenant_id == tenant,
+                        t.c.question_digest == question,
+                        t.c.model == model,
+                        t.c.piece_digest.in_(pieces),
+                    )
                 )
-            )
-            return {str(d): float(v) for d, v in found.all()}
+                return {str(d): float(v) for d, v in found.all()}
+        except DBAPIError as e:
+            logger.warning("kb_rerank_cache_unread", error=type(e.orig).__name__)
+            return {}
 
     async def save_scores(
         self, tenant: str, question: str, model: str, scores: Mapping[str, float], *, at: datetime | None = None
     ) -> None:
-        """Keeps the scores; a digest already scored for this question and model keeps its first score."""
-        async with self.tx() as c:
-            for digest, score in scores.items():
-                row = {
-                    "tenant_id": tenant, "question_digest": question, "model": model,
-                    "piece_digest": digest, "score": score, "created_at": at or db_now(),
-                }  # fmt: skip
-                await c.execute(
-                    insert_ignore(
-                        c, kb_rerank_scores, row, keys=("tenant_id", "question_digest", "model", "piece_digest")
+        """Keeps the scores; a digest already scored for this question and model keeps its first score. A write the
+        database refuses keeps nothing, and a later ask scores the pieces again; in a savepoint, as the read is."""
+        try:
+            async with self.tx() as c, self.attempt(c):
+                for digest, score in scores.items():
+                    row = {
+                        "tenant_id": tenant, "question_digest": question, "model": model,
+                        "piece_digest": digest, "score": score, "created_at": at or db_now(),
+                    }  # fmt: skip
+                    await c.execute(
+                        insert_ignore(
+                            c, kb_rerank_scores, row, keys=("tenant_id", "question_digest", "model", "piece_digest")
+                        )
                     )
-                )
+        except DBAPIError as e:
+            logger.warning("kb_rerank_cache_unsaved", error=type(e.orig).__name__)
 
     async def purge_scores(self, tenant: str, *, before: datetime) -> int:
         """Deletes the cached rerank scores stored before `before`; the number deleted."""

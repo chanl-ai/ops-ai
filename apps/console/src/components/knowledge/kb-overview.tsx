@@ -56,7 +56,7 @@ export function KbOverview({
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <StatTile label="Documents" value={count(kb.stats.documents)} hint={plural(kb.sources.length, 'source')} href={tabHref('sources')} />
-        <StatTile label="Chunks" value={count(kb.stats.chunks)} hint={kb.stats.documents ? `${(kb.stats.chunks / Math.max(kb.stats.documents, 1)).toFixed(1)} per document` : 'Nothing indexed'} />
+        <StatTile label="Passages" value={count(kb.stats.chunks)} hint={kb.stats.documents ? `${(kb.stats.chunks / Math.max(kb.stats.documents, 1)).toFixed(1)} per document` : 'Nothing indexed'} />
         <EmbeddingTile embedding={kb.embedding} />
         {/* One clock, the one each source row shows; when the content last changed is said under it. */}
         <StatTile label="Last synced" value={kb.lastSyncAt ? relativeTime(kb.lastSyncAt) : 'Never'} hint={kb.lastRefreshedAt ? `Content changed ${relativeTime(kb.lastRefreshedAt)}` : 'Nothing indexed yet'} />
@@ -164,7 +164,7 @@ export function KbOverview({
               </span>
             </li>
           ))}
-          {kb.precedence.length === 0 && <li className="px-4 py-4 text-sm text-muted-foreground">No precedence rules; the highest-scoring piece wins.</li>}
+          {kb.precedence.length === 0 && <li className="px-4 py-4 text-sm text-muted-foreground">No precedence rules; the highest-scoring passage wins.</li>}
         </ol>
       </Section>
 

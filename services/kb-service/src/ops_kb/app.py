@@ -167,6 +167,10 @@ async def knowledge_reader(p: CurrentTenantCaller) -> Who:
 
 
 KnowledgeReader = Annotated[Who, Depends(knowledge_reader)]
+# Every read of a base, its sources and runs answers whom search answers: a person refused search is refused these
+# too, with the same check, since each names documents, file ids or quotes. A route keeps `Caller` or `Person` for
+# what it already did (forwarded credentials, refusing services).
+SEARCHERS = [Depends(knowledge_reader)]
 Page = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(alias="pageSize", ge=1, le=100)]
 
@@ -361,6 +365,9 @@ def create_kb_app(
         search_wait_s=Settings().kb_search_wait_s,
         answer_wait_s=Settings().kb_answer_wait_s,
         rerank_wait_s=Settings().kb_rerank_wait_s,
+        rerank_tie=Settings().kb_rerank_tie,
+        scores_kept_days=Settings().kb_scores_kept_days,
+        card_limits=Settings().kb_card,
     )
     errors = error_responses()
 
@@ -408,14 +415,14 @@ def create_kb_app(
 
     kbs = APIRouter(prefix="/v1/knowledge-bases", tags=["knowledge-bases"], responses=errors)
 
-    @kbs.get("", name="list", response_model=Envelope[ListResult[KnowledgeBaseRow]])
+    @kbs.get("", name="list", response_model=Envelope[ListResult[KnowledgeBaseRow]], dependencies=SEARCHERS)
     async def list_knowledge_bases(who: Caller, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The team's knowledge bases, newest first; `search` in the name, description or owner, `ids` for exact rows
         (pickers), `templateId` to filter; a facet by health. No `Tx`: "used by" is asked of agents-service after the
         page's transaction ends."""
         return ok(await service.list_bases(who, q))
 
-    @kbs.get("/options", name="options", response_model=Envelope[OptionsPage])
+    @kbs.get("/options", name="options", response_model=Envelope[OptionsPage], dependencies=SEARCHERS)
     async def knowledge_base_options(  # pyright: ignore[reportUnusedFunction]
         who: Person,
         _: Tx,
@@ -442,7 +449,7 @@ def create_kb_app(
             await service.search(caller, body.kb_ids, body.question, limit=body.limit, collection=body.collection)
         )
 
-    @kbs.get("/{kb_id}", name="get", response_model=Envelope[KnowledgeBaseDetail])
+    @kbs.get("/{kb_id}", name="get", response_model=Envelope[KnowledgeBaseDetail], dependencies=SEARCHERS)
     async def get_knowledge_base(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get_base(who, kb_id))
 
@@ -458,7 +465,7 @@ def create_kb_app(
     async def attach_sources(kb_id: str, body: AttachIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.attach(who, kb_id, body.source_ids))
 
-    @kbs.get("/{kb_id}/documents", response_model=Envelope[ListResult[DocumentRow]])
+    @kbs.get("/{kb_id}/documents", response_model=Envelope[ListResult[DocumentRow]], dependencies=SEARCHERS)
     async def list_documents(  # pyright: ignore[reportUnusedFunction]
         kb_id: str,
         who: Person,
@@ -499,7 +506,7 @@ def create_kb_app(
         """Files already in Files, added to the base's documents source (made the first time) and synced at once."""
         return ok(await service.add_documents(who, kb_id, body.file_ids))
 
-    @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer])
+    @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer], dependencies=SEARCHERS)
     async def query_knowledge_base(kb_id: str, body: QueryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.query(who, kb_id, body.question, collection=body.collection))
 
@@ -522,12 +529,14 @@ def create_kb_app(
 
     sources = APIRouter(prefix="/v1/sources", tags=["sources"], responses=errors)
 
-    @sources.get("", name="list", response_model=Envelope[ListResult[SourceRow]])
+    @sources.get("", name="list", response_model=Envelope[ListResult[SourceRow]], dependencies=SEARCHERS)
     async def list_sources(who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The team's sources, newest first; `search` in the name, owner or collection; facets by type and status."""
         return ok(await service.list_sources(who, q))
 
-    @sources.get("/from-plugin", name="list_plugin", response_model=Envelope[list[PluginSource]])
+    @sources.get(
+        "/from-plugin", name="list_plugin", response_model=Envelope[list[PluginSource]], dependencies=SEARCHERS
+    )
     async def list_plugin_sources(  # pyright: ignore[reportUnusedFunction]
         who: Caller, _: Tx, plugin: Annotated[str, Query(min_length=1, max_length=200)]
     ) -> JSONResponse:
@@ -535,7 +544,7 @@ def create_kb_app(
         each with the plugin's source name and the bases it feeds."""
         return ok(await service.plugin_sources(who, plugin))
 
-    @sources.get("/{source_id}", name="get", response_model=Envelope[SourceDetail])
+    @sources.get("/{source_id}", name="get", response_model=Envelope[SourceDetail], dependencies=SEARCHERS)
     async def get_source(source_id: str, who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get_source(who, source_id))
 
@@ -555,7 +564,7 @@ def create_kb_app(
         (sites, spaces), or what one picked site holds (`parent`). Nothing is stored."""
         return ok((await service.source_scopes(who, body)).model_dump(by_alias=True, exclude_none=True))
 
-    @sources.get("/{source_id}/tombstones", response_model=Envelope[list[Tombstone]])
+    @sources.get("/{source_id}/tombstones", response_model=Envelope[list[Tombstone]], dependencies=SEARCHERS)
     async def list_tombstones(source_id: str, who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Addresses removed after answering gone twice at their source; a sync leaves them out until lifted."""
         return ok([t.model_dump(by_alias=True) for t in await service.tombstones(who, source_id)])
@@ -570,7 +579,7 @@ def create_kb_app(
         back; the change goes to the audit log, and approving rebuilds the pieces in the background."""
         return ok(await service.decide_ai_steps(who, source_id, approve=body.decision == "approve"))
 
-    @sources.get("/{source_id}/ai-estimate", response_model=Envelope[AiEstimate])
+    @sources.get("/{source_id}/ai-estimate", response_model=Envelope[AiEstimate], dependencies=SEARCHERS)
     async def estimate_ai_steps(source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """What the source's chosen AI steps would cost, from a split of up to 20 of its items with no model called:
         calls and tokens for the sample and the whole source, with the basis."""
@@ -588,7 +597,7 @@ def create_kb_app(
     ) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.sync(who, source_id, full=body.full, retry=body.retry))
 
-    @sources.get("/{source_id}/runs", response_model=Envelope[ListResult[SyncRun]])
+    @sources.get("/{source_id}/runs", response_model=Envelope[ListResult[SyncRun]], dependencies=SEARCHERS)
     async def list_runs(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A source's sync runs, newest first, with a facet by status."""
         return ok(await service.source_runs(who, source_id, q))
@@ -615,7 +624,7 @@ def create_kb_app(
         the same name and content again changes nothing and starts no sync; new content is the item's next version."""
         return ok(await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True))))
 
-    @sources.get("/{source_id}/items", response_model=Envelope[ListResult[Item]])
+    @sources.get("/{source_id}/items", response_model=Envelope[ListResult[Item]], dependencies=SEARCHERS)
     async def list_items(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A source's documents, oldest first; `search` in the title or path; a facet by status."""
         return ok(await service.source_items(who, source_id, q))
@@ -642,12 +651,14 @@ def create_kb_app(
     async def set_item_owner(item_id: str, body: OwnerIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.set_item_owner(who, item_id, body.owner))
 
-    @items.get("/{item_id}/chunks", name="list_chunks", response_model=Envelope[ListResult[ItemChunk]])
+    @items.get(
+        "/{item_id}/chunks", name="list_chunks", response_model=Envelope[ListResult[ItemChunk]], dependencies=SEARCHERS
+    )
     async def list_item_chunks(item_id: str, who: Caller, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A page of the document's pieces in reading order; `search` matches a piece's text and section."""
         return ok(await service.item_chunks(who, item_id, q))
 
-    @items.get("/{item_id}/text", name="get_text", response_model=Envelope[ItemText])
+    @items.get("/{item_id}/text", name="get_text", response_model=Envelope[ItemText], dependencies=SEARCHERS)
     async def get_item_text(  # pyright: ignore[reportUnusedFunction]
         item_id: str, who: Caller, page: int | None = Query(None, ge=1)
     ) -> JSONResponse:
@@ -656,19 +667,19 @@ def create_kb_app(
         and why any page was not read: the text beside the original in the document view."""
         return ok(await service.item_text(who, item_id, page=page))
 
-    @items.get("/{item_id}/card", name="get_card", response_model=Envelope[ItemCard])
+    @items.get("/{item_id}/card", name="get_card", response_model=Envelope[ItemCard], dependencies=SEARCHERS)
     async def get_item_card(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """What the document is, its author and date, a summary and the claims it makes, each tied to its piece; or why
         it has no card (the source's AI steps are not approved, the document failed, none written yet)."""
         return ok(await service.item_card(who, item_id))
 
-    @items.get("/{item_id}", name="get", response_model=Envelope[ItemWithDetail])
+    @items.get("/{item_id}", name="get", response_model=Envelope[ItemWithDetail], dependencies=SEARCHERS)
     async def get_item(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.item(who, item_id))
 
     changes = APIRouter(prefix="/v1/knowledge-changes", tags=["changes"], responses=errors)
 
-    @changes.get("", name="list", response_model=Envelope[ChangeList])
+    @changes.get("", name="list", response_model=Envelope[ChangeList], dependencies=SEARCHERS)
     async def list_changes(  # pyright: ignore[reportUnusedFunction]
         who: Person,
         _: Tx,
@@ -698,13 +709,13 @@ def create_kb_app(
         [edited] = await service.decide_drafts(who, [change_id], decision="edit", edit=body.model_dump())
         return ok(edited)
 
-    @changes.get("/{change_id}", name="get", response_model=Envelope[KnowledgeChange])
+    @changes.get("/{change_id}", name="get", response_model=Envelope[KnowledgeChange], dependencies=SEARCHERS)
     async def get_change(change_id: str, who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get_change(who, change_id))
 
     runs = APIRouter(prefix="/v1/sync-runs", tags=["sources"], responses=errors)
 
-    @runs.get("/{run_id}", response_model=Envelope[SyncRun])
+    @runs.get("/{run_id}", response_model=Envelope[SyncRun], dependencies=SEARCHERS)
     async def get_run(run_id: str, who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get_run(who, run_id))
 
@@ -719,13 +730,20 @@ def create_kb_app(
         tags=["sources"],
         response_model=Envelope[list[SourceKind]],
         responses=errors,
+        dependencies=SEARCHERS,
     )
     async def source_kinds(who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """What a team can add as a source: the built-in kinds, then each knowledge source of the team's apps that are
         on, with whether it is connected and what it asks for. Add source lists exactly these."""
         return ok(await service.source_kinds(who))
 
-    @app.get("/v1/knowledge/lookups", tags=["knowledge-bases"], response_model=Envelope[Lookups], responses=errors)
+    @app.get(
+        "/v1/knowledge/lookups",
+        tags=["knowledge-bases"],
+        response_model=Envelope[Lookups],
+        responses=errors,
+        dependencies=SEARCHERS,
+    )
     async def lookups(who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.lookups(who))
 

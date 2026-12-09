@@ -6,19 +6,21 @@ import { AlertTriangle, BadgeCheck, MinusCircle } from 'lucide-react';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { refusalWhy } from '@/lib/embedding-refusal';
 import { count, ms } from '@/lib/format';
+import { questionCost, searchNumbers, TRACE_WORDS } from '@/lib/knowledge-words';
 import type { PlaygroundAnswer, RetrievalSettings, SearchPassage } from '@/lib/types/knowledge';
 
 const LANE: Record<string, string> = { keyword: 'Keyword', meaning: 'Meaning' };
 const laneWord = (l: string) => LANE[l] ?? l;
-const MATCHED: Record<string, string> = { self: 'Piece text', question: 'Question', faq: 'FAQ pair', child: 'Part of the piece' };
+const MATCHED: Record<string, string> = { self: 'Passage text', question: 'Question', faq: 'FAQ pair', child: 'Part of the passage' };
 
 /** Why a lane was skipped, in words; the code itself follows for anything else. */
 function skipReason(reason: string) {
   if (reason === 'no_embedding_model') return 'no model for reading meaning is set up';
   if (reason === 'no_vector_store') return 'this installation keeps no stored meanings';
-  if (reason === 'no_vectors') return 'no piece of this base has been read for meaning yet';
+  if (reason === 'no_vectors') return 'no passage of this base has been read for meaning yet';
   if (reason.startsWith('embedding_unavailable')) return refusalWhy(reason.split(':').slice(1).join(':').trim() || 'unavailable');
   return reason;
 }
@@ -28,7 +30,7 @@ const score = (n: number | undefined) => (n === undefined ? '—' : n.toFixed(n 
 const COLUMNS: ColumnDef<SearchPassage>[] = [
   {
     id: 'piece',
-    header: 'Piece',
+    header: 'Passage',
     cell: ({ row }) => (
       <div className="max-w-sm min-w-56 whitespace-normal">
         <div className="font-medium">{row.original.section || row.original.title}</div>
@@ -47,7 +49,7 @@ const COLUMNS: ColumnDef<SearchPassage>[] = [
 ];
 const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Model score', cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.reranked === undefined ? '—' : `${row.original.reranked} of 10`}</span> };
 
-// A model's score is the one the order follows, so it sits beside the piece: at phone width the columns after the
+// A model's score is the one the order follows, so it sits beside the passage: at phone width the columns after the
 // first two are past the table's edge.
 const RERANK_SHOWN = { reranked: true };
 
@@ -75,7 +77,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
     <div className="flex flex-col gap-3" data-testid="search-trace">
       <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3">
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <span className="text-muted-foreground">Searched by</span>
+          <span className="text-muted-foreground">{TRACE_WORDS.searchesLabel}</span>
           {lanes.asked.map((l) => {
             const skipped = lanes.skipped.find((s) => s.lane === l);
             return lanes.ran.includes(l) ? (
@@ -88,20 +90,19 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
               </Badge>
             );
           })}
+          <Collapsible className="w-full">
+            <CollapsibleTrigger className="text-xs text-muted-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-testid="search-trace-details">
+              {TRACE_WORDS.detailsLabel}
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-1 text-xs text-muted-foreground">{searchNumbers(settings)}</CollapsibleContent>
+          </Collapsible>
         </div>
-        <details className="text-xs text-muted-foreground" data-testid="search-numbers">
-          <summary className="cursor-pointer">How it searched</summary>
-          <div className="mt-1 flex flex-col gap-1">
-            <span>
-              {settings.searchMode === 'hybrid' ? `Meaning and keyword results merged by rank, weighted ${settings.hybridWeight} toward meaning · ` : ''}
-              closeness needed {settings.threshold} · at most {settings.chunkLimit} passages
-            </span>
-            <span>{count(result.cost?.embeddingTokens ?? 0)} tokens used to read the question</span>
-            <span>Searched in {ms(result.retrievalMs)}</span>
-            {rewrite && <span>Rewrite {ms(rewrite.ms)}</span>}
-            {rerank && <span>Re-ordering by a model {ms(rerank.ms)}</span>}
-          </div>
-        </details>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>{questionCost(result.cost?.embeddingTokens ?? 0)}</span>
+          <span>Searched in {ms(result.retrievalMs)}</span>
+          {rewrite && <span>Rewrite {ms(rewrite.ms)}</span>}
+          {rerank && <span>Rerank {ms(rerank.ms)}</span>}
+        </div>
         {rewrite && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm" data-testid="search-rewrite">
             <dt className="text-muted-foreground">Asked</dt>
@@ -131,7 +132,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
           <AlertTriangle className="size-4" />
           <AlertTitle>{laneWord(onlyLane)} search only for this question</AlertTitle>
           <AlertDescription>
-            {lanes.skipped.map((s) => `${laneWord(s.lane)} search was skipped: ${skipReason(s.reason)}.`).join(' ')} Results come from the {laneWord(onlyLane).toLowerCase()} search.
+            {lanes.skipped.map((s) => `${laneWord(s.lane)} search was skipped: ${skipReason(s.reason)}.`).join(' ')} Results come from {laneWord(onlyLane).toLowerCase()} search alone.
           </AlertDescription>
         </Alert>
       )}

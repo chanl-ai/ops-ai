@@ -23,6 +23,7 @@ class AiApprovalIn(TypedDict, closed=True):
 
 
 class AnswerSettings(TypedDict, closed=True):
+    declineOtherSubjects: NotRequired[bool]
     noAnswerMessage: str
     shape: Literal["answer_with_citations", "chunks"]
     withholdUncited: bool
