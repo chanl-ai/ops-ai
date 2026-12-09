@@ -72,7 +72,7 @@ outcome on the deployed product.
 
 | Gap | Card |
 |---|---|
-| The runner refuses this script on a deployed host, because it writes and is not marked safe; the script itself runs through `scratch()` and `client()`, so a local stack runs it | the knowledge section's bug card |
+| The runner refuses this script on a deployed host, because it writes and is not marked safe. The script runs through `scratch()` and `client()`, so it needs a running stack (`make up`) or staging, and CI does not run it | card: bugs-knowledge |
 
 ## Acceptance layers
 
