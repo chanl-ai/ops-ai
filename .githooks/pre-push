@@ -18,6 +18,13 @@ d=$(git rev-parse --git-common-dir) || exit 1
 if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-push.local" "$@" || exit $?; fi
 zero=0000000000000000000000000000000000000000
 walklog=$root/scripts/walk_log.py
+# Succeeds for a ref the walk gate judges: a lane branch. Tags, other refs, develop, main, an rc pointer, a short
+# release/<version> fix branch and hotfix/* are skipped here. The branch is matched by its short name.
+walk_gated_ref() {
+  _b=${1#refs/heads/}
+  [ "$_b" != "$1" ] || return 1
+  case "$_b" in main | develop | rc/* | release/* | hotfix/*) return 1 ;; esac
+}
 walk_gate() {
   if [ ! -f "$walklog" ]; then
     echo "pre-push: walk gate skipped, no scripts/walk_log.py in $root (this branch predates it; merge origin/develop)" >&2
@@ -25,11 +32,7 @@ walk_gate() {
   fi
   printf '%s\n' "$refs" | while read -r _l lsha rref rsha; do
     [ -n "$lsha" ] && [ "$lsha" != "$zero" ] || continue
-    case "$rref" in
-      refs/heads/main | refs/heads/develop | refs/heads/rc/* | refs/heads/release/* | refs/heads/hotfix/*) continue ;;
-      refs/heads/*) ;;
-      *) continue ;;
-    esac
+    walk_gated_ref "$rref" || continue
     # The exempt diff is the whole branch against develop; a diff against the remote sha would let a docs-only commit
     # on top of pushed, unwalked code through. With no merge base the branch is gated.
     since=$(git merge-base "$lsha" origin/develop 2>/dev/null || true)
@@ -116,7 +119,7 @@ rc=$?
 # Count each push that went through, so a third push without a new walk is refused.
 if [ "$rc" -eq 0 ] && [ -f "$walklog" ]; then
   printf '%s\n' "$refs" | while read -r _l lsha rref _r; do
-    case "$rref" in refs/heads/main | refs/heads/develop | refs/heads/rc/* | refs/heads/release/* | refs/heads/hotfix/*) continue ;; refs/heads/*) ;; *) continue ;; esac
+    walk_gated_ref "$rref" || continue
     [ -n "$lsha" ] && [ "$lsha" != "$zero" ] && python3 "$walklog" record --branch "$rref" --sha "$lsha" --tree "$root"
   done
 fi

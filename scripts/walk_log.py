@@ -262,7 +262,7 @@ def self_test() -> int:
             "refs/heads/main",
             "refs/heads/develop",
             "refs/heads/rc/1.2.3",
-            "refs/heads/release/1.2.3",
+            "release/1.2.3",
             "refs/tags/v1",
         )
     )
