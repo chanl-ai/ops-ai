@@ -1,6 +1,6 @@
 # Set up a new agent tab by tab and test it in chat
 
-Status: draft. Id: `uc-agents-5`. Service: `agents-service`. Layers: ui.
+Status: passing. Id: `uc-agents-5`. Service: `agents-service`. Layers: ui.
 
 Short title: Set up and test an agent
 
@@ -8,7 +8,7 @@ A builder makes a blank agent, asks it a question in the test chat, opens each o
 asks again, then deletes the agent. Every step is checked the way the builder sees it: the newest reply finishes with
 some text, no reply is stopped, refused or left spinning, no tool is marked Gone, every tab fits a phone and no request
 fails. Whether the reply says what the agent does needs a real model; the scripted model, which every hosted run uses,
-answers with a fixed line that repeats the question.
+answers with one line that names the agent and echoes the first 12 words of the question.
 
 ## Stories
 
@@ -37,7 +37,7 @@ model it costs two short replies.
 | # | Step | Expected |
 |---|---|---|
 | 1 | New agent, Start blank, name and role, Create | The page opens on Instructions; no 4xx or 5xx |
-| 2 | Ask "what is your name and what do you do?" in the test chat | The newest reply finishes, settles within 5 s, has some text and shows no stopped, refused or failed notice. With a real model it also names hours or branches; the scripted model's reply only repeats the question, so that part is not judged without one and the run prints a SKIP line |
+| 2 | Ask "what is your name and what do you do?" in the test chat | The newest reply finishes, settles within 5 s, has some text and shows no stopped, refused or failed notice. With a real model it also names hours or branches; the scripted model's reply only names the agent and echoes the question, so that part is not judged without one and the run prints a SKIP line |
 | 3-10 | Open Tools, Knowledge, Loop, Helpers, Evals, Channels, Versions, Settings | Each address ends with the tab, its main part shows, no tool reads Gone, no sideways scroll at 390, no failed request |
 | 11 | Loop tab, pick Single, Save | Save is enabled and the save returns no error |
 | 12 | Ask "What can you help me with?" | A finished, settled reply with some text and no notice; a failed check shows the reply's text |
