@@ -2,7 +2,10 @@
 
 Runs inside the staging machine as one more process; Caddy sends /risk-lab to it. Every request needs HTTP basic
 auth with the OPS_RISK_LAB_USER and OPS_RISK_LAB_KEY secrets; the browser asks once and resends them. Without both
-set, every request is refused, so a missing secret never opens the site.
+set, every /risk-lab page answers 503 (only /health and the favicon answer), so a missing secret never opens the site.
+A failed sign-in waits OPS_RISK_LAB_FAIL_DELAY_S and is logged with the user name and client address; after
+OPS_RISK_LAB_MAX_FAILS failures from one address within OPS_RISK_LAB_FAIL_WINDOW_S, that address is refused for
+OPS_RISK_LAB_LOCK_S (docs/background/risk-team-lab.md).
 
     OPS_RISK_LAB_USER=... OPS_RISK_LAB_KEY=... python3 -B experiments/risk-team/lab/server.py
     (port OPS_RISK_LAB_PORT, default 8790)
@@ -15,10 +18,11 @@ import binascii
 import hmac
 import html
 import json
-import mimetypes
 import os
 import re
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -73,8 +77,83 @@ FONTS = (
 NOTE = "Illustrative data: Harborline and everyone in it are made up."
 
 
+# Content types by suffix from a fixed table, so no header value is taken from a request or a file name.
+TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
+    ".pdf": "application/pdf",
+    ".md": "text/plain; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def content_type(name: str) -> str:
+    return TYPES.get(Path(name).suffix.lower(), "application/octet-stream")
+
+
 def credentials() -> tuple[str, str]:
     return os.environ.get("OPS_RISK_LAB_USER", ""), os.environ.get("OPS_RISK_LAB_KEY", "")
+
+
+def _setting(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+def _printable(text: str, limit: int) -> str:
+    # Text from a request header, made safe for one log line.
+    return "".join(c if 32 < ord(c) < 127 else "?" for c in text)[:limit]
+
+
+class FailedTries:
+    """Failed sign-ins per client address: a count within a window, then a lock-out. Shared by the server's threads."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._fails: dict[str, list[float]] = {}
+        self._until: dict[str, float] = {}
+
+    def locked_for(self, addr: str) -> float:
+        with self._lock:
+            left = self._until.get(addr, 0.0) - time.monotonic()
+            if left <= 0:
+                self._until.pop(addr, None)
+            return max(left, 0.0)
+
+    def failed(self, addr: str) -> None:
+        now = time.monotonic()
+        window = _setting("OPS_RISK_LAB_FAIL_WINDOW_S", 600)
+        with self._lock:
+            if len(self._fails) > 10_000:  # a flood of addresses cannot grow the table without bound
+                self._fails.clear()
+            recent = [t for t in self._fails.get(addr, []) if now - t < window] + [now]
+            if len(recent) >= _setting("OPS_RISK_LAB_MAX_FAILS", 10):
+                self._until[addr] = now + _setting("OPS_RISK_LAB_LOCK_S", 900)
+                self._fails.pop(addr, None)
+            else:
+                self._fails[addr] = recent
+
+
+class LabServer(ThreadingHTTPServer):
+    tries: FailedTries
 
 
 def page(title: str, body: str, back: bool = True) -> bytes:
@@ -153,8 +232,9 @@ def deck_viewer() -> bytes:
 
 
 def deck_slide(name: str) -> bytes | None:
-    f = STATIC["deck-files"] / "slides" / f"{name}.html"
-    if not name.replace("-", "").isalnum() or not f.is_file():
+    # Picked from the slide folder's listing: the name is only compared, never joined into a path.
+    f = next((p for p in (STATIC["deck-files"] / "slides").glob("*.html") if p.stem == name), None)
+    if f is None:
         return None
     css = (STATIC["deck-files"] / "deck.css").read_text()
     return (
@@ -216,6 +296,15 @@ def result_page(r: jobs.Result) -> bytes:
 class Handler(BaseHTTPRequestHandler):
     server_version = "risk-lab"
     sys_version = ""
+    server: LabServer
+
+    def client(self) -> str:
+        # Behind Caddy every connection comes from loopback. Fly's edge sets Fly-Client-IP to the caller's address and
+        # replaces any value the caller sent, so it is read only when the peer is the local proxy.
+        peer = self.client_address[0]
+        given = self.headers.get("Fly-Client-IP", "") if peer in ("127.0.0.1", "::1") else ""
+        addr = given.strip() or peer
+        return addr if all(c in "0123456789abcdefABCDEF:." for c in addr) and len(addr) <= 45 else "unknown"
 
     def send(
         self, status: int, body: bytes, ctype: str = "text/html; charset=utf-8", headers: dict | None = None
@@ -239,6 +328,17 @@ class Handler(BaseHTTPRequestHandler):
         if not (user and k):
             self.text(503, "The risk lab has no user and password set, so it is closed.")
             return False
+        addr = self.client()
+        locked = self.server.tries.locked_for(addr)
+        if locked:
+            sys.stderr.write(f"risk-lab sign-in refused: {addr} is locked out for {locked:.0f}s\n")
+            self.send(
+                429,
+                b"Too many failed sign-ins from this address; try again later.",
+                "text/plain; charset=utf-8",
+                headers={"Retry-After": str(int(locked) + 1)},
+            )
+            return False
         given = self.headers.get("Authorization", "")
         try:
             pair = base64.b64decode(given[6:], validate=True) if given.startswith("Basic ") else b""
@@ -250,6 +350,12 @@ class Handler(BaseHTTPRequestHandler):
         ok_key = hmac.compare_digest(pw, k.encode())
         if ok_user and ok_key and b":" in pair:
             return True
+        if given:
+            # A browser's first request carries no Authorization header; only a try that sent one counts.
+            name = _printable(u.decode(errors="replace"), 64)
+            sys.stderr.write(f"risk-lab sign-in failed: user {name!r} from {addr}\n")
+            self.server.tries.failed(addr)
+            time.sleep(_setting("OPS_RISK_LAB_FAIL_DELAY_S", 0.5))
         self.send(
             401,
             b"The risk lab needs its user and password.",
@@ -263,7 +369,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.text(200, "ok")
         if path in ("/favicon.ico", f"{PREFIX}/favicon.ico"):
-            return self.send(200, (ASSETS / "mark.png").read_bytes(), "image/png")
+            return self.send(200, (ASSETS / "mark.png").read_bytes(), TYPES[".png"])
         if not path.startswith(PREFIX) or not self.allowed(path):
             if not path.startswith(PREFIX):
                 self.text(404, "Not found.")
@@ -297,23 +403,35 @@ class Handler(BaseHTTPRequestHandler):
             f = f / "index.html"
         if not f.is_relative_to(base.resolve()) or not f.is_file():
             return self.text(404, "Not found.")
-        ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        ctype = content_type(f.name)
         body = f.read_bytes()
-        if narrow and ctype == "text/html":
+        if narrow and ctype.startswith("text/html"):
             body = body.replace(b"</head>", NARROW_LINK, 1)
-        return self.send(200, body, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
+        return self.send(200, body, ctype)
 
     def download(self, rest: str) -> None:
         job_id, _, name = rest.partition("/")
         d = jobs.job_dir(job_id)
         if d is None:
             return self.text(404, "That job has been cleared; generate again.")
-        out = (d / "out").resolve()
-        f = (out / unquote(name)).resolve()
-        if not f.is_relative_to(out) or not f.is_file() or f.suffix not in jobs.DOWNLOADS:
+        # Picked from the job output's own listing: the asked name is only compared, so it cannot climb out.
+        out = d / "out"
+        asked = unquote(name)
+        f = next(
+            (
+                p
+                for p in out.rglob("*")
+                if p.suffix in jobs.DOWNLOADS and p.is_file() and p.relative_to(out).as_posix() == asked
+            ),
+            None,
+        )
+        if f is None:
             return self.text(404, "Not found.")
-        ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-        return self.send(200, f.read_bytes(), ctype, {"Content-Disposition": f'attachment; filename="{f.name}"'})
+        # The generators name their files; anything outside this set is replaced so the header stays one plain value.
+        saved = f.name if re.fullmatch(r"[A-Za-z0-9._-]{1,120}", f.name) else f"download{f.suffix}"
+        return self.send(
+            200, f.read_bytes(), content_type(f.name), {"Content-Disposition": f'attachment; filename="{saved}"'}
+        )
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
@@ -323,7 +441,12 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if path != f"{PREFIX}/generate":
             return self.text(404, "Not found.")
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            return self.text(400, "Content-Length must be a whole number of bytes.")
         if length > jobs.MAX_INPUT * 4:  # form encoding can triple the size of the text it carries
             return self.text(413, f"input is over {jobs.MAX_INPUT // 1024} KB")
         form = parse_qs(self.rfile.read(length).decode(errors="replace"), max_num_fields=8)
@@ -338,15 +461,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(
                 e.status, generate_form(safe_kind, text, brand if brand in jobs.BRANDS else "forest", note)
             )
+        if not r.ok:
+            sys.stderr.write(f"risk-lab job {r.job_id} failed:\n{r.log[-2000:]}\n")
         return self.send(200 if r.ok else 422, result_page(r))
 
     def log_message(self, fmt: str, *args: object) -> None:
-        # The login path carries the password; log the method and status only.
+        # The method and status only: request lines and headers stay out of the log.
         sys.stderr.write(f"risk-lab {self.command} {args[1] if len(args) > 1 else ''}\n")
 
 
-def make_server(port: int) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def make_server(port: int) -> LabServer:
+    srv = LabServer(("127.0.0.1", port), Handler)
+    srv.tries = FailedTries()
+    return srv
 
 
 if __name__ == "__main__":

@@ -83,10 +83,16 @@ def work_root() -> Path:
 
 
 def job_dir(job_id: str) -> Path | None:
+    """The folder of a job that still exists. It is picked from the work folder's own listing, so the id is only ever
+    compared, never joined into a path."""
     if not re.fullmatch(r"[0-9a-f]{16}", job_id):
         return None
-    d = work_root() / job_id
-    return d if d.is_dir() else None
+    return next((d for d in work_root().iterdir() if d.name == job_id and d.is_dir()), None)
+
+
+def _say(detail: str) -> None:
+    # Library and parser text goes to the server log; the page gets a fixed sentence.
+    sys.stderr.write(f"risk-lab refused: {detail}\n")
 
 
 def _sweep(root: Path) -> None:
@@ -107,7 +113,10 @@ def _prepare_proposal(text: str, job: Path, brand: str) -> list[list[str]]:
     try:
         spec = yaml.safe_load(text)
     except yaml.YAMLError as e:
-        raise Refused(400, f"the spec is not valid YAML: {e}") from None
+        _say(f"yaml: {e}")
+        mark = getattr(e, "problem_mark", None)
+        where = f" (line {mark.line + 1})" if mark is not None else ""
+        raise Refused(400, f"the spec is not valid YAML{where}") from None
     if not isinstance(spec, dict):
         raise Refused(400, "the spec must be a mapping with spec, brand, data, outputs and blocks")
     if spec.get("brand", brand) not in BRANDS:
@@ -143,7 +152,8 @@ def _prepare_deck(text: str, job: Path, brand: str) -> list[list[str]]:
     try:
         deck = json.loads(text)
     except json.JSONDecodeError as e:
-        raise Refused(400, f"the deck is not valid JSON: {e}") from None
+        _say(f"deck json: {e}")
+        raise Refused(400, f"the deck is not valid JSON (line {e.lineno}, column {e.colno})") from None
     # The sample names its pictures as assets/<name>.png, the same folder build_deck.py ships them in.
     pictures = job / "assets"
     pictures.mkdir()
@@ -172,7 +182,8 @@ def _prepare_loan(text: str, job: Path, _brand: str) -> list[list[str]]:
     try:
         json.loads(text)
     except json.JSONDecodeError as e:
-        raise Refused(400, f"the loan data is not valid JSON: {e}") from None
+        _say(f"loan json: {e}")
+        raise Refused(400, f"the loan data is not valid JSON (line {e.lineno}, column {e.colno})") from None
     (job / "loan.json").write_text(text)
     return [
         [
@@ -212,8 +223,9 @@ def _child_env(job: Path) -> dict[str, str]:
 
 
 def _limits() -> None:
-    # Address-space limits break Chromium and LibreOffice, which reserve large ranges; CPU time, file size and
-    # process count bound a runaway job, and the wall-clock kill in run() bounds the rest.
+    # Address-space limits break Chromium and LibreOffice, which reserve large ranges; CPU time and file size bound a
+    # runaway job, and the wall-clock kill in run() (the whole process group) bounds the rest. No process-count limit is
+    # set: RLIMIT_NPROC counts every process of the user, so it would also count the services on the same machine.
     resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
     resource.setrlimit(resource.RLIMIT_FSIZE, (200 * 1024 * 1024, 200 * 1024 * 1024))
 

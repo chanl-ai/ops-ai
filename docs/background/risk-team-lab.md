@@ -26,7 +26,7 @@ The generators each have their own page: [proposal-spec](risk-team-lab/proposal-
 | Piece | Where | What it does |
 |---|---|---|
 | Process | `deploy/fly/processes.toml` `[process.risklab]` | `lab/server.py` on 127.0.0.1:8790, started before Caddy, with no ready gate |
-| Route | `deploy/fly/Caddyfile` | `/risk-lab` and `/risk-lab/*` go to the lab with the prefix kept |
+| Route | `deploy/fly/risk-lab.caddy`, imported by `deploy/fly/Caddyfile` | `/risk-lab` and `/risk-lab/*` go to the lab with the prefix kept. `deploy/fly/env.sh` sets `OPS_PROXY_LAB_ROUTES` to this file only when both secrets are set; unset, the import matches no file, so the proxy image (compose, Kubernetes), the boxes and a Fly machine without the secrets have no route and answer the console's 404 |
 | User and password | the `OPS_RISK_LAB_USER` and `OPS_RISK_LAB_KEY` secrets | Withheld from every other process. `deploy/fly/env.sh` sets each to empty when unset |
 | Image | `deploy/fly/Dockerfile`, `runtime` stage | Adds LibreOffice Writer, Impress and Calc (pinned as the converter stage pins them), Chromium, and the generators' fonts; the `risklab-deps` stage installs the two node packages |
 
@@ -40,11 +40,12 @@ place that reads them; the lab is a standalone script, so it has no service sett
 
 | State | Where | What happens |
 |---|---|---|
-| Either one unset (the default) | production, and any install that does not set them | Every `/risk-lab` request answers 503; the other processes start as usual |
+| Either one unset (the default) | production, and any install that does not set them | Caddy has no `/risk-lab` route, so the console answers 404; the lab process still starts and would answer 503 on its loopback port |
 | Both set | Fly staging only, set by hand with `fly secrets set` | The lab asks for that user and password and serves its pages |
 
 No deploy outside `deploy/fly` runs the lab. Nothing in the product imports or calls it: the only product-side pieces
-are the staging Caddy route and process above. The console's AI Risk area is a separate feature behind its own
+are the staging route snippet and process above. `deploy/fly/check_caddyfile.sh --self-test` proves the route is
+absent while `OPS_PROXY_LAB_ROUTES` is unset and present when it is set. The console's AI Risk area is a separate feature behind its own
 `risk_area` flag and does not read the lab.
 
 ## The password gate
@@ -52,7 +53,24 @@ are the staging Caddy route and process above. The console's AI Risk area is a s
 - With no user or no password set, every page answers 503. A missing secret never opens the site.
 - Every request needs HTTP basic auth with that user and password. Without it, or with a wrong one, the lab answers 401
   with `WWW-Authenticate: Basic realm="Harborline risk lab"`, so the browser asks once and resends it after that.
-- The user and password are compared in constant time and are never logged.
+- The user and password are compared in constant time. The password is never logged.
+- A failed try (a request that sent a wrong `Authorization` header; a browser's first request without one does not
+  count) waits a fixed delay, then answers 401, and logs one line with the user name it sent and the client address.
+  Behind Caddy the address is Fly's `Fly-Client-IP` header, which Fly's edge sets and replaces; it is read only when the
+  connection comes from loopback.
+- After too many failures from one address within the window, that address gets 429 with `Retry-After` for the
+  lock-out time, even with the right password. The count lives in the lab process and starts empty on restart.
+
+| Setting | Default | What it sets |
+|---|---|---|
+| `OPS_RISK_LAB_FAIL_DELAY_S` | 0.5 | Seconds each failed try waits before its 401 |
+| `OPS_RISK_LAB_MAX_FAILS` | 10 | Failures from one address that start a lock-out |
+| `OPS_RISK_LAB_FAIL_WINDOW_S` | 600 | Seconds over which those failures are counted |
+| `OPS_RISK_LAB_LOCK_S` | 900 | Seconds the address is refused once locked out |
+
+Parser and library error text (YAML, JSON, LibreOffice, Chromium) goes to the lab's log. The page gets a fixed sentence,
+with the line and column for a JSON or YAML error. A failed job's message shows only the generator's own check message,
+without server paths.
 
 ## What keeps the Generate form safe
 
@@ -67,6 +85,11 @@ are the staging Caddy route and process above. The console's AI Risk area is a s
 | Secrets reach a job | The child gets PATH, HOME, TMPDIR, LANG and the font and Chromium paths only | reviewed in `jobs.py` `_child_env` |
 
 Jobs also get a CPU-time limit (120 s) and a file-size limit (200 MB); their folders are removed after 30 minutes.
+There is no process-count limit: `RLIMIT_NPROC` counts every process of the user, which on staging includes the
+services.
+
+`make checks` runs `test_lab.py` (the `risk-lab` check, `make/checks.mk`). Where `CHROMIUM_PATH` is unset, as in CI, the
+`[proposal]` sample case is left out because it prints through Chromium.
 
 ## Run it locally
 
