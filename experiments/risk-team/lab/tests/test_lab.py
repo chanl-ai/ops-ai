@@ -21,13 +21,16 @@ import server
 @pytest.fixture
 def lab(tmp_path, monkeypatch):
     monkeypatch.setenv("OPS_RISK_LAB_WORK", str(tmp_path / "work"))
+    monkeypatch.setenv("OPS_RISK_LAB_FAIL_DELAY_S", "0")  # a failed sign-in otherwise waits half a second
     srv = server.make_server(0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     port = srv.server_address[1]
 
-    def call(method, path, body=None, auth=None):
+    def call(method, path, body=None, auth=None, headers=None):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=90)
-        headers = {"Content-Type": "application/x-www-form-urlencoded"} if body is not None else {}
+        headers = dict(headers or {})
+        if body is not None:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
         if auth:
             headers["Authorization"] = "Basic " + base64.b64encode(auth.encode()).decode()
         c.request(method, path, body=body, headers=headers)
@@ -75,6 +78,77 @@ def test_gate_asks_for_basic_auth_and_opens_with_the_user_and_password(lab, monk
             "reading-bake-off/",
         )
     )
+
+
+GOOD = "analyst:correct-horse"
+WRONG = "analyst:wrong-key-123"
+HOME = "/risk-lab/"
+LIMIT, LOCK_S = 3, 900
+
+
+class Clock:
+    """Stands in for the time module inside server.py, so a test moves time by hand instead of waiting."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, _seconds: float) -> None:
+        pass
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+@pytest.fixture
+def signin(lab, monkeypatch):
+    """The lab with a user and key set, a lock-out after LIMIT failures for LOCK_S seconds, and a clock to move."""
+    monkeypatch.setenv("OPS_RISK_LAB_USER", "analyst")
+    monkeypatch.setenv("OPS_RISK_LAB_KEY", "correct-horse")
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS", str(LIMIT))
+    monkeypatch.setenv("OPS_RISK_LAB_LOCK_S", str(LOCK_S))
+    clock = Clock()
+    monkeypatch.setattr(server, "time", clock)
+    return lab, clock
+
+
+def test_wrong_key_is_refused_and_the_right_key_works_before_the_limit(signin):
+    call, _ = signin
+    for _ in range(LIMIT - 1):
+        assert call("GET", HOME, auth=WRONG)[0] == 401
+    assert call("GET", HOME, auth=GOOD)[0] == 200
+
+
+def test_past_the_failure_limit_even_the_right_key_gets_429_with_retry_after(signin):
+    call, _ = signin
+    for _ in range(LIMIT):
+        assert call("GET", HOME, auth=WRONG)[0] == 401
+    status, headers, _ = call("GET", HOME, auth=GOOD)
+    assert status == 429 and 0 < int(headers["Retry-After"]) <= LOCK_S + 1
+    # The lock belongs to the address that failed; Fly's edge names the caller, so another caller still gets in.
+    assert call("GET", HOME, auth=GOOD, headers={"Fly-Client-IP": "203.0.113.9"})[0] == 200
+
+
+def test_right_key_works_again_when_the_lock_time_has_passed(signin):
+    call, clock = signin
+    for _ in range(LIMIT):
+        call("GET", HOME, auth=WRONG)
+    assert call("GET", HOME, auth=GOOD)[0] == 429
+    clock.now += LOCK_S - 1
+    assert call("GET", HOME, auth=GOOD)[0] == 429
+    clock.now += 2
+    assert call("GET", HOME, auth=GOOD)[0] == 200
+
+
+def test_failed_sign_in_log_line_has_the_user_name_and_never_the_key(signin, capsys):
+    call, _ = signin
+    assert call("GET", HOME, auth=WRONG)[0] == 401
+    err = capsys.readouterr().err
+    line = next((ln for ln in err.splitlines() if "analyst" in ln), "")
+    assert "127.0.0.1" in line
+    assert "wrong-key-123" not in err and "correct-horse" not in err
 
 
 @pytest.mark.parametrize("ref", ["../../../etc/passwd", "data/../../../etc/passwd", "/etc/passwd", "data/../spec.yaml"])
@@ -209,17 +283,18 @@ def test_template_text_cannot_run_code(tmp_path, monkeypatch):
     assert not r.ok and not r.files and not marker.exists()
 
 
-def test_failed_job_message_names_no_server_path():
+def test_failed_job_message_is_fixed_text_that_names_no_server_file():
+    # Library and generator text goes to the server log; the page gets one sentence per case, so no path or file name
+    # from the server can reach a visitor.
     log = (
         'Traceback (most recent call last):\n  File "/srv/build/docfill.py", line 3, in <module>\n'
         '    load("/srv/build/data/loan.json")\nValueError: invalid field in /srv/build/data/loan.json'
     )
-    msg = jobs.plain_error(log)
-    assert "loan.json" in msg and "/srv" not in msg
+    assert jobs.plain_error(log) == "The generator stopped. Check the input and try again."
 
 
 @pytest.mark.parametrize("kind", sorted(jobs.SAMPLES))
 def test_each_shipped_sample_generates_files(kind, tmp_path, monkeypatch):
     monkeypatch.setenv("OPS_RISK_LAB_WORK", str(tmp_path))
     r = jobs.run(kind, jobs.SAMPLES[kind].read_text())
-    assert r.ok and r.files, f"{kind}: {jobs.plain_error(r.log)}"
+    assert r.ok and r.files, f"{kind}: {r.log[-800:]}"
