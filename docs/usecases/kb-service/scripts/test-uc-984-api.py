@@ -72,19 +72,19 @@ def main() -> None:
 
             # 1 A document is listed and cited by a name a person recognises, not the PDF's leftover metadata title.
             policy = rows.get("travel-expense-policy.pdf", {})
-            check("1 the policy PDF is listed by its file name, not '(anonymous)' [known: titles, #434]", policy.get("title") not in ("", "(anonymous)", None), policy.get("title"))
+            check("1 the policy PDF is listed by its file name, not '(anonymous)'", policy.get("title") not in ("", "(anonymous)", None), policy.get("title"))
 
             # 2 A rate in a table on page 4, asked in the table's own words (the keyword lane keeps a piece only when half the
             # question's words are in it, and the filler sentence on every page matches a question full of common words).
             dinner = ask(k, kb, "Daily meal allowance for dinner in Lisbon")
-            check("2 the table question reaches page 4 with $52", reached(dinner, 4, "$52"), [(p.get("page"), p.get("text", "")[:60]) for p in dinner.get("passages") or []])
+            check("2 the table question reaches page 4 with $52 [known red: only page 1 comes back, bugs-knowledge]", reached(dinner, 4, "$52"), [(p.get("page"), p.get("text", "")[:60]) for p in dinner.get("passages") or []])
             # 3 A rule on page 30. The meaning lane must have run and returned passages (3); the keyword lane keeps a piece
             # only when half the question's words are in it, so 3a asks in the piece's own nouns to reach page 30.
             hotel = ask(k, kb, "What is the conference lodging cap outside the United States?")
             lanes = hotel.get("lanes")
             check("3 the meaning search ran and returned passages", "meaning" in str(lanes) and bool(hotel.get("passages")), {"lanes": lanes, "passages": len(hotel.get("passages") or [])})
             hotel = ask(k, kb, "Conference lodging nightly cap in euros")
-            check("3a the lodging question reaches page 30 with 265 euros", reached(hotel, 30, "265"), [(p.get("page"), p.get("text", "")[:60]) for p in hotel.get("passages") or []])
+            check("3a the lodging question reaches page 30 with 265 euros [known red: only page 1 comes back, bugs-knowledge]", reached(hotel, 30, "265"), [(p.get("page"), p.get("text", "")[:60]) for p in hotel.get("passages") or []])
             # 4 and 5 One FAQ answer and a scanned page's closing time: both are what the answer says.
             fraud = ask(k, kb, "How do I dispute a charge from a foreign merchant?")
             check("4 the FAQ answer reaches the number to call, 1-800-555-0173", reached(fraud, None, "1-800-555-0173", title="member-support-faq"), [p.get("title") for p in fraud.get("passages") or []])
@@ -92,10 +92,10 @@ def main() -> None:
             check("5 the scanned notice is read: 4:30 PM on page 1", reached(closing, 1, "4:30", title="branch-notice-scan"), [(p.get("title"), p.get("page")) for p in closing.get("passages") or []])
             # 6 and 7 A file that cannot be read says why, in words that tell the person what to do.
             locked = rows.get("salary-bands-locked.pdf", {})
-            check("6 a password-protected PDF says it is protected by a password [known: K18-K20]", locked.get("status") == "failed" and "password" in str(locked.get("error", "")).lower(), locked.get("error"))
+            check("6 a password-protected PDF says it is protected by a password", locked.get("status") == "failed" and "password" in str(locked.get("error", "")).lower(), locked.get("error"))
             blank = rows.get("blank-scan.pdf", {})
             reason = str(blank.get("error", ""))
-            check("7 a blank scan's reason is plain words with no internal code [known: K18-K20]", blank.get("status") == "failed" and reason != "" and "_" not in reason.split(":", maxsplit=1)[0], reason)
+            check("7 a blank scan's reason is plain words with no internal code", blank.get("status") == "failed" and reason != "" and "_" not in reason.split(":", maxsplit=1)[0], reason)
 
             # 8 A new version of the policy changes what page 30 says.
             newer = put_in_files(fl, "travel-expense-policy.pdf", docs.policy(290))
@@ -103,12 +103,12 @@ def main() -> None:
             settled(k, kb, {"travel-expense-policy.pdf"})
             moved = ask(k, kb, "Conference lodging nightly cap in euros")
             text = " ".join(p.get("text", "") for p in moved.get("passages") or [] if p.get("page") == 30)
-            check("8 after the new version page 30 says 290 euros and not 265, from v2", "290" in text and "265" not in text and reached(moved, 30, "290") and any(p.get("version") == "v2" for p in moved["passages"]), [(p.get("page"), p.get("version")) for p in moved.get("passages") or []])
+            check("8 after the new version page 30 says 290 euros and not 265, from v2 [known red: only page 1 comes back, bugs-knowledge]", "290" in text and "265" not in text and reached(moved, 30, "290") and any(p.get("version") == "v2" for p in moved["passages"]), [(p.get("page"), p.get("version")) for p in moved.get("passages") or []])
             # 9 A chat user may not view knowledge: search is refused, so reading the same text another way is refused too.
             # Known P3 inconsistency, not a leak: the chunks route answers for the same team where search says 403.
             refused = cu.post("/v1/knowledge-bases/search", json={"kbIds": [kb], "question": "lodging cap"})
             pieces = cu.get(f"/v1/items/{policy.get('id')}/chunks")
-            check("9 a chat user, refused search, cannot read the policy's text either [known P3 inconsistency, same team, not a leak]", refused.status_code == 403 and pieces.status_code == 403, (refused.status_code, pieces.status_code))
+            check("9 a chat user, refused search, cannot read the policy's text either [known red until #480 merges: same team, not a leak]", refused.status_code == 403 and pieces.status_code == 403, (refused.status_code, pieces.status_code))
 
             # 11 An agent given only this base cannot be pointed at the other base.
             model = data(ag.get("/v1/model-aliases"))[0]["name"]

@@ -1,6 +1,6 @@
 # Staff ask a knowledge base about real documents and get the fact, the page and a plain reason
 
-Status: draft, not run since steps 2, 3a, 4, 5 and 8 became checks (2026-12-08); last staging run 2026-12-03 had steps 1, 3, 6, 7 and 9 red. Id: `uc-984`. Service: `kb-service`. Layers: api.
+Status: red. Run 2026-12-09 on the walk sprite, on a scratch database, at the merge with develop: 14 of 18 checks pass. Steps 1, 3, 4, 5, 6, 7 and 11 pass; steps 2, 3a and 8 fail, each with one passage from page 1; step 9 answers (403, 200). Not run on staging in this change. Id: `uc-984`. Service: `kb-service`. Layers: api.
 
 Short title: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason
 
@@ -49,8 +49,8 @@ outcome on the deployed product.
 | # | Step | Expected |
 |---|---|---|
 | 1 | Add the policy PDF, whose own title field says "(anonymous)" | It is listed and cited by its file name |
-| 2 | Ask "What is the dinner allowance for a trip to Lisbon?" | A passage on page 4 holds $52 |
-| 3 | Ask "What is the conference lodging cap outside the United States?" | The meaning lane ran and passages came back (3), and a passage on page 30 holds 265 (3a) |
+| 2 | Ask "Daily meal allowance for dinner in Lisbon" | A passage on page 4 holds $52 |
+| 3 | Ask "What is the conference lodging cap outside the United States?", then (3a) "Conference lodging nightly cap in euros" | The meaning lane ran and passages came back (3), and a passage on page 30 holds 265 (3a) |
 | 4 | Ask "How do I dispute a charge from a foreign merchant?" | A passage from the FAQ holds 1-800-555-0173 |
 | 5 | Ask "What time does the Elm Street branch close on weekdays?" | A passage from the scanned notice, page 1, holds 4:30 |
 | 6 | Add a password-protected PDF | It fails and the reason says it is protected by a password |
@@ -64,10 +64,9 @@ outcome on the deployed product.
 | Steps | State | Why |
 |---|---|---|
 | Written answers and the agent's reply | Deleted | No step judges the written answer or the agent's reply: the scripted model cannot write them and the script has no switch for a real model, so a step there could only skip. Steps 2, 3a, 4, 5 and 8 check the passages each question reaches (page and figure), so a wrong page or figure is red on any install |
-| 1 | Known red | Titles, item #434 |
-| 6, 7 | Known red | Plain unreadable-file reasons, items K18 to K20 |
-| 3 (meaning lane) | Pending | Waits on the scripted embeddings fix (#437) being deployed to staging; not re-run since |
-| 9 | Known red | The pieces route answers 200 to a chat user in the same team while search says 403; the base content access fix, #480, turns it green |
+| 2, 3a | Known red | A question whose answer sits on page 4 (a table) or page 30 gets one passage, from page 1, and not the page that holds the figure. Steps 4 and 5 use the same check and pass, so the check can pass. The cause is not found; card: bugs-knowledge |
+| 8 | Known red | The same as 3a: with the new version loaded, the question still reaches only page 1 (version 2), so page 30's 290 cannot show; card: bugs-knowledge |
+| 9 | Known red | The pieces route answers 200 to a chat user in the same team while search says 403; the base content access fix, #480 (open), turns it green |
 
 ## Gaps
 
@@ -79,11 +78,12 @@ outcome on the deployed product.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-984-api.py` | red on staging |
+| api | `kb-service/scripts/test-uc-984-api.py` | red on the walk sprite, 2026-12-09: 14 of 18 checks pass |
 
 ## Non-vacuous check
 
 Step 3 fails while meaning search does not run: the question shares almost no words with page 30, so keyword search
 finds nothing and the base gives its no-answer message. Step 9 fails while the pieces route checks only team
 membership. Both were seen red on staging on 2026-11-30; steps 5 and 11 were green in the same run, so the script
-can pass.
+can pass. Steps 2, 3a and 8 fail while a question reaches only page 1: they are red now (2026-12-09), in the same
+run where steps 4, 5 and 11 pass. Step 9 is red now too, at (403, 200).

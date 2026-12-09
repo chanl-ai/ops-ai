@@ -425,7 +425,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
-| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft |
+| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | failing |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
 | uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
 | uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
