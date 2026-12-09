@@ -73,6 +73,7 @@ Run from the repo root; `make help` lists them with their arguments.
 | `make release-start`, `hotfix-start`, `release-rc` | `scripts/release.py`: the version pull request into `develop`, the `-rc.N` tag on a develop commit with its staging deploy and the pull request from `rc/X.Y.Z` into `main` ([docs/deploy/release.md](../docs/deploy/release.md)) | Push a branch or tag with `DRY=0` |
 | `make stg-deploy`, `stg-rollback`, `stg-health` | `fly/stg_deploy.sh` on the app named by `STG_APP` in your staging config | Changes a live Fly app |
 | `make stg-smoke` | `fly/stg_smoke.sh`: the deploy's smoke check alone, no deploy | Writes to staging (makes and removes records in the roles team); only the owner runs it |
+| `make stg-model-keys` | `fly/stg_model_keys.sh`: issues model keys models-service knows, sets the `OPS_MODELS_KEY_*` secrets and restarts | Changes a live Fly app; no value is printed |
 | `make stg-deploy-ci REF=` | `fly/stg_deploy_ci.sh`: starts `.github/workflows/deploy-staging.yml` on GitHub and watches it | Changes a live Fly app |
 | `make uc-sql-server` | `fly/mssql/run-usecases.sh` on a SQL Server test machine | Starts paid machines |
 | `make qa-mirror`, `mirror-down` | `mirror-test/lane.sh` | Yes; its own compose project, slow |
@@ -108,6 +109,14 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 - A route the console calls but `fly/Caddyfile` does not list falls through to the console and answers 404 on every target that shares the file => models-service routes only its settings paths, so a new console call on it needs its pattern in `@models_settings`. `scripts/check_gateway_routes.py` (in `make checks`) fails the missing route.
 
 - A lab or feature branch deployed to the shared staging app ran its new migration there, and every later develop deploy failed with "Can't locate revision" => `fly/stg_deploy.sh` refuses a commit whose migrations are not on origin/develop, main or release/*; test a new migration on its own database, and repair by merging the branch, never by stamping or downgrading.
+
+- A failed staging deploy re-run (`gh run rerun`) failed its migrate step with "Can't locate revision" after a later develop deploy had already migrated the shared databases => a re-run deploys the old commit, which cannot downgrade them; start a new deploy of the current develop head (`make stg-deploy-ci REF=develop`) and never re-run an old run.
+
+- Chat, KB embedding and PDF reads answered 401 `invalid_key` after models-service's database was rebuilt, with every process up and the Fly secrets still set => models-service keeps only a hash of each `OPS_MODELS_KEY_*` and nothing re-issues them at start-up; the deploy's Model keys step (`fly/check_model_keys.py`) names the secret, and `make stg-model-keys` repairs it. Never run `connect_model.py` without `--keys-only` for this: it rebinds the provider and adds an alias version.
+
+- CodeQL `py/clear-text-logging-sensitive-data` flagged a status line that printed only a key id and a budget => the data flow began at a table named `PURPOSE_SECRETS` (a name with "secret" in it is taken for a value); name a table for what it holds (`PURPOSE_ENV_NAMES`) and read the path in the analysis SARIF before changing a print. `connect_model.py --keys-only` refuses to run without `--secrets-file`, so the values reach only a new mode-600 file the caller reads and never stdout.
+
+- A key secrets file opened with `O_TRUNC` and `chmod`ed after the write kept an existing file's 644 mode while the values went in, and a symlink at the path was followed into its target => `_write_private` unlinks the path and creates it with `O_EXCL | O_NOFOLLOW` at 0o600; never open a secrets path for truncation.
 
 - A model change merged green and the next merge queue group was dropped by `test_mssql_ddl.py` => `ci.yml` job `golden-ddl` runs it on every plan whose `store` key is true, a pull request included; run `make db-ddl-golden`, review the diff and commit it with the model change
 
