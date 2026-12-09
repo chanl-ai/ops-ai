@@ -200,7 +200,7 @@ def test_lock_table_stays_bounded_when_many_addresses_are_locked(tries, monkeypa
     for addr in offenders:
         tries.failed(addr)
     still_locked = sum(tries.locked_for(addr) > 0 for addr in offenders)
-    assert 0 < still_locked <= CAP
+    assert CAP // 2 <= still_locked <= CAP  # bounded, and not by emptying the table when it fills
 
 
 def test_failures_over_many_addresses_refuse_every_sign_in_at_the_overall_limit(signin, monkeypatch):
