@@ -674,7 +674,8 @@ class KbRoute(NamedTuple):
     """A route that chooses or names an agent's bases. `ok` is the statuses of its calls for someone who holds
     knowledge.view; `refused` that a chat user is refused it; `shows` that its reply names the agent's bases to that
     reader, by id and by name unless `ids_only` (a run's state and its stream carry ids); `kept` what must still
-    come back for a chat user, so a blanket refusal or an emptied reply cannot pass."""
+    come back for a chat user, so a blanket refusal or an emptied reply cannot pass; `narrowed` whether a filter on
+    bases changed the reply, which it does for a knowledge reader and not for a chat user."""
 
     call: KbCall
     ok: tuple[int, ...]
@@ -682,6 +683,7 @@ class KbRoute(NamedTuple):
     shows: bool = False
     kept: Callable[[list[Response]], bool] | None = None
     ids_only: bool = False
+    narrowed: Callable[[list[Response]], bool] | None = None
 
 
 async def _fraud_thread(c: AsyncClient, who: dict[str, str]) -> str:
@@ -749,6 +751,29 @@ async def _list_threads(c: AsyncClient, who: dict[str, str], ids: list[str]) -> 
     return [await c.get("/v1/chat/threads", headers=who)]
 
 
+async def _filter_the_list_by_a_base(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    await start(c, who)  # a chat on no bases, which a filter by a base leaves out
+    thread = (await start(c, who))["id"]
+    moved = await c.patch(f"/v1/chat/threads/{thread}", json={"agentId": "ag_fraud"}, headers=who)
+    assert moved.status_code == 200, moved.text
+    return [
+        await c.get("/v1/chat/threads", params={"kbIds": "kb_people"}, headers=who),
+        await c.get("/v1/chat/threads", headers=who),
+    ]
+
+
+def _listed(response: Response) -> list[str]:
+    return [t["id"] for t in response.json()["data"]["data"]]
+
+
+def _lists_both_chats(got: list[Response]) -> bool:
+    return len(_listed(got[1])) == 2
+
+
+def _filter_left_chats_out(got: list[Response]) -> bool:
+    return _listed(got[0]) != _listed(got[1])
+
+
 def _has_values(got: list[Response]) -> bool:
     return bool(got[0].json()["data"]["values"])
 
@@ -788,6 +813,9 @@ KB_ROUTES = {
     "read-run-state": KbRoute(_read_run_state, (200,), shows=True, kept=_has_values, ids_only=True),
     "stream-a-turn": KbRoute(_stream_a_turn, (200,), shows=True, kept=_ends_with_done, ids_only=True),
     "list-threads": KbRoute(_list_threads, (200,), shows=True, kept=_lists_the_chat),
+    "filter-list-by-base": KbRoute(
+        _filter_the_list_by_a_base, (200, 200), shows=True, kept=_lists_both_chats, narrowed=_filter_left_chats_out
+    ),
 }
 KB_READERS = {"lena": person("lena", "team_ops", "chat_user"), "viewer": VIEWER}
 
@@ -821,6 +849,9 @@ async def test_every_route_that_chooses_or_names_an_agents_bases_asks_for_knowle
             continue
         assert tuple(r.status_code for r in got) == route.ok, text[:300]
         assert route.kept is None or route.kept(got), text[:300]
+        if route.narrowed is not None:
+            # A filter on bases is for a knowledge reader; a chat user's is ignored, so it lists what no filter does.
+            assert route.narrowed(got) == (not chat_user), text[:600]
         if chat_user:
             assert [s for s in shown if s in text] == [], text[:600]
         elif route.shows:

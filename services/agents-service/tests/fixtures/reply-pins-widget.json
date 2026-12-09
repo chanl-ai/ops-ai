@@ -561,10 +561,7 @@
             "addedInstructions": [],
             "budgetUsd": null,
             "composeOff": false,
-            "knowledgeBaseIds": [
-              "kb_people",
-              "kb_eng"
-            ],
+            "knowledgeBaseIds": [],
             "model": "default",
             "outputSchema": null,
             "sources": {
