@@ -7,9 +7,11 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import stat
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -164,15 +166,17 @@ def keys_only(
     exists: bool = False,
     refused: str | None = None,
     secrets: Path | None = None,
+    seen: list[tuple[str, dict]] | None = None,
 ) -> tuple[list[tuple[str, dict]], str, str]:
     """Runs `--keys-only` against a faked models-service. `held` is the machine's OPS_MODELS_KEY_* env and `works`
     whether models-service accepts those; `exists` makes issue answer 409; `refused` names a purpose whose rotation
-    answers 500; `secrets` is passed as --secrets-file. Returns the calls, stdout and stderr."""
+    answers 500; `secrets` is passed as --secrets-file. Returns the calls, stdout and stderr. A run that exits never
+    returns, so a test that expects the exit passes `seen` and reads the requests from it."""
     monkeypatch.syspath_prepend(str(SCRIPT.parent))
     # The module connect_model imports from its own folder, so the probe the test fakes is the one it calls.
     check_model_keys = importlib.import_module("check_model_keys")
     cm = load()
-    calls: list[tuple[str, dict]] = []
+    calls: list[tuple[str, dict]] = seen if seen is not None else []
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else {}
@@ -247,12 +251,12 @@ def test_keys_only_rotates_a_key_that_exists_but_whose_secret_the_machine_lost(
 
 
 def test_keys_only_does_not_say_rotated_for_a_rotation_that_models_service_refused(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """Fails when "rotated" is printed before the answer is checked: the person reads a refused rotation as done and
-    the old secret as dead. Run without --secrets-file, so nothing else stops it first."""
+    the old secret as dead."""
     with pytest.raises(SystemExit) as stopped:
-        keys_only(monkeypatch, capsys, exists=True, refused="purpose:agents")
+        keys_only(monkeypatch, capsys, exists=True, refused="purpose:agents", secrets=tmp_path / "secrets.env")
     # The exit names the refused request; argparse's exit is the int 2.
     assert isinstance(stopped.value.code, str) and "/v1/models/keys/purpose:agents/rotate: 500" in stopped.value.code
     assert "rotated" not in capsys.readouterr().err
@@ -293,3 +297,64 @@ def test_keys_only_with_a_secrets_file_never_puts_a_value_on_stdout_or_stderr(
             _, out, err = keys_only(monkeypatch, capsys, secrets=secrets, **given)
             assert ("mk_" in secrets.read_text()) == (name != "left alone"), name
         assert "mk_" not in out + err, name
+
+
+def test_keys_only_without_a_secrets_file_is_refused_before_any_request_and_shows_no_value(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails when a run with no --secrets-file reaches models-service (it would issue or rotate keys whose values then
+    have no private place to go), exits 0, or puts a value on stdout or stderr, which the caller shows. Naming
+    --secrets-file in the message keeps an unrelated argument error from passing for the refusal."""
+    requests: list[tuple[str, dict]] = []
+    with pytest.raises(SystemExit) as stopped:
+        keys_only(monkeypatch, capsys, seen=requests)
+    shown = capsys.readouterr()
+    assert stopped.value.code == 2 and "--secrets-file" in shown.err
+    assert requests == [] and "mk_" not in shown.out + shown.err
+
+
+@pytest.fixture
+def umask_022() -> Iterator[None]:
+    """The common umask, under which a file created with mode 666 is 644; restored because it is process-wide."""
+    previous = os.umask(0o022)
+    yield
+    os.umask(previous)
+
+
+def test_write_private_has_mode_600_before_its_first_byte_over_an_existing_644_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, umask_022: None
+) -> None:
+    """Fails when a file already at the path keeps its mode while the lines are written: opening it with O_TRUNC leaves
+    a 644 file readable by every user until a later chmod, which a check of the final mode cannot see."""
+    cm = load()
+    path = tmp_path / "secrets.env"
+    path.write_text("old\n")
+    path.chmod(0o644)
+    modes: list[str] = []
+    real_fdopen = os.fdopen
+
+    def spy(fd: int, *args: Any, **kwargs: Any) -> Any:
+        modes.append(oct(stat.S_IMODE(os.fstat(fd).st_mode)))
+        return real_fdopen(fd, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fdopen", spy)
+        cm._write_private(str(path), ["A=1"])
+    assert modes == ["0o600"]
+    assert path.read_text() == "A=1\n"
+
+
+def test_write_private_replaces_a_symlink_instead_of_writing_through_it(tmp_path: Path, umask_022: None) -> None:
+    """Fails when the lines land in the symlink's target, whose content and mode must stay as they were, or when the
+    path is still a symlink afterwards. The path's own mode is read with lstat: stat follows the link and reports the
+    target's, which a chmod through the link has already changed."""
+    cm = load()
+    target = tmp_path / "target.env"
+    target.write_text("original\n")
+    target.chmod(0o644)
+    path = tmp_path / "secrets.env"
+    path.symlink_to(target)
+    cm._write_private(str(path), ["A=1"])
+    assert not path.is_symlink() and stat.S_IMODE(os.lstat(path).st_mode) == 0o600
+    assert path.read_text() == "A=1\n"
+    assert target.read_text() == "original\n" and stat.S_IMODE(target.stat().st_mode) == 0o644
