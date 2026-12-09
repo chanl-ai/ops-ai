@@ -279,20 +279,42 @@ def test_ship_wants_a_pass_and_accepts_a_logged_skip_or_an_exempt_diff(tmp_path:
 
 
 def test_the_hook_refuses_a_gated_branch_when_walk_log_is_missing(tmp_path: Path) -> None:
+    # The tree's copy is gone, but origin/develop still carries the script, so the gate runs from there.
     repo, base = make_repo(tmp_path)
     head = commit(repo, "app.txt", "2\n")
     (repo / "scripts/walk_log.py").unlink()
     done = push(repo, base, head)
-    if done.returncode == 0:
-        pytest.skip("the owner-applied pre-push patch is not in this hook yet")
-    assert "walk_log.py" in done.stdout + done.stderr
+    assert done.returncode == 1 and head[:9] in done.stdout, done.stdout + done.stderr
 
 
-def test_the_hook_gates_a_hotfix_branch_that_carries_code(tmp_path: Path) -> None:
+def test_the_hook_refuses_when_neither_develop_nor_the_tree_has_walk_log(tmp_path: Path) -> None:
+    repo, _ = make_repo(tmp_path)
+    git(repo, "rm", "-q", "scripts/walk_log.py")
+    git(repo, "commit", "-qm", "no walk log")
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    head = commit(repo, "app.txt", "2\n")
+    done = push(repo, base, head)
+    assert done.returncode == 1 and "walk_log.py" in done.stdout + done.stderr, done.stdout + done.stderr
+
+
+def test_a_lane_cannot_turn_the_gate_off_by_replacing_walk_log_in_its_own_tree(tmp_path: Path) -> None:
+    repo, base = make_repo(tmp_path)
+    commit(repo, "scripts/walk_log.py", "import sys\nsys.exit(0)\n")
+    head = commit(repo, "app.txt", "2\n")
+    # The lane's commits change a .py file, so lint runs once the gate lets the push through; a stand-in ruff passes.
+    done = push(repo, base, head, OPS_RUFF="true")
+    assert done.returncode == 1 and head[:9] in done.stdout, done.stdout + done.stderr
+
+
+def test_without_origin_develop_a_push_is_refused_and_a_branch_delete_still_goes_through(tmp_path: Path) -> None:
     repo, base = make_repo(tmp_path)
     head = commit(repo, "app.txt", "2\n")
-    done = push(repo, base, head, ref="refs/heads/hotfix/1.2.4")
-    assert done.returncode != 0 and head[:9] in done.stdout, done.stdout
+    walk(repo, head)
+    git(repo, "update-ref", "-d", "refs/remotes/origin/develop")
+    done = push(repo, base, head)
+    assert done.returncode == 1 and "origin/develop" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert push(repo, head, "0" * 40).returncode == 0  # a delete sends no commits, so it needs no script
 
 
 def test_the_self_test_passes() -> None:
@@ -371,6 +393,32 @@ def test_a_develop_merge_over_a_walked_or_pushed_branch_needs_no_walk(tmp_path: 
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+# rc/*, release/* and dependabot/* pushes are never gated and anyone can make a remote-tracking ref by hand, so only
+# origin/develop and the lane's own remote ref show that a commit was walked or reviewed.
+OTHER_REMOTE_REFS = ["dependabot/npm/x", "release/9.9.9", "rc/9.9.9", "anything"]
+
+
+@pytest.mark.parametrize("other", OTHER_REMOTE_REFS)
+def test_a_parent_held_by_another_remote_ref_is_still_unwalked(tmp_path: Path, other: str) -> None:
+    repo, base = make_repo(tmp_path)
+    feature = commit(repo, "app.txt", "2\n")
+    git(repo, "update-ref", f"refs/remotes/origin/{other}", feature)
+    merge = merge_develop(repo, base, feature)
+    done = push(repo, feature, merge)
+    assert done.returncode == 1 and merge[:9] in done.stdout, done.stdout + done.stderr
+
+
+def test_ship_does_not_count_a_parent_held_by_another_remote_ref(tmp_path: Path) -> None:
+    # pr-ship reaches the same check through its own call; every other ref holds the parent here at once.
+    repo, base = make_repo(tmp_path)
+    feature = commit(repo, "app.txt", "2\n")
+    for other in OTHER_REMOTE_REFS:
+        git(repo, "update-ref", f"refs/remotes/origin/{other}", feature)
+    merge = merge_develop(repo, base, feature)
+    done = ship(repo, merge, "feat/walk-demo", "app.txt\n")
+    assert done.returncode == 1 and merge[:9] in done.stdout, done.stdout + done.stderr
+
+
 def test_lint_still_runs_on_a_develop_merge_head(tmp_path: Path) -> None:
     # A merge that needs no walk is still linted: develop's .py file reaches the remote through this push.
     repo, base = make_repo(tmp_path)
@@ -387,7 +435,7 @@ def test_lint_still_runs_on_a_develop_merge_head(tmp_path: Path) -> None:
         ("refs/heads/main", False),
         ("refs/heads/develop", False),
         ("refs/heads/rc/1.2.3", False),
-        ("refs/heads/release/1.2.3", False),
+        ("release/1.2.3", False),
         ("refs/heads/dependabot/npm/x", False),
         ("refs/tags/v1.2.3", False),
         ("refs/heads/hotfix/x", True),
