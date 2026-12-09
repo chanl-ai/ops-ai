@@ -1,6 +1,6 @@
 # Staff ask a knowledge base about real documents and get the fact, the page and a plain reason
 
-Status: red. Run 2026-12-09 on the walk sprite, on a scratch database, at the merge with develop: 14 of 18 checks pass. Steps 1, 3, 4, 5, 6, 7 and 11 pass; steps 2, 3a and 8 fail, each with one passage from page 1; step 9 answers (403, 200). Not run on staging in this change. Id: `uc-984`. Service: `kb-service`. Layers: api.
+Status: red. Run 2026-12-09 on the walk sprite, on a scratch database, at the merge with develop that holds #480: 15 of 18 checks pass. Steps 1, 3, 4, 5, 6, 7, 9 and 11 pass; steps 2, 3a and 8 fail, each with one passage from page 1. Not run on staging in this change. Id: `uc-984`. Service: `kb-service`. Layers: api.
 
 Short title: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason
 
@@ -56,7 +56,7 @@ outcome on the deployed product.
 | 6 | Add a password-protected PDF | It fails and the reason says it is protected by a password |
 | 7 | Add a blank scan | It fails with a reason in plain words and no internal code |
 | 8 | Add a new version of the policy with 290 euros | Page 30's passages say 290, not 265, from version 2 |
-| 9 | As the chat user, search the base and read the policy's pieces | Both are refused. Red until #480 merges: the pieces route answers 200 within the same team |
+| 9 | As the chat user, search the base and read the policy's pieces | Both are refused (403), also for a person in the same team |
 | 11 | Make an agent with only this base, then open a chat on that agent with the other base added | Refused |
 
 ## Skipped and known
@@ -66,7 +66,6 @@ outcome on the deployed product.
 | Written answers and the agent's reply | Deleted | No step judges the written answer or the agent's reply: the scripted model cannot write them and the script has no switch for a real model, so a step there could only skip. Steps 2, 3a, 4, 5 and 8 check the passages each question reaches (page and figure), so a wrong page or figure is red on any install |
 | 2, 3a | Known red | A question whose answer sits on page 4 (a table) or page 30 gets one passage, from page 1, and not the page that holds the figure. Steps 4 and 5 use the same check and pass, so the check can pass. The cause is not found; card: bugs-knowledge |
 | 8 | Known red | The same as 3a: with the new version loaded, the question still reaches only page 1 (version 2), so page 30's 290 cannot show; card: bugs-knowledge |
-| 9 | Known red | The pieces route answers 200 to a chat user in the same team while search says 403; the base content access fix, #480 (open), turns it green |
 
 ## Gaps
 
@@ -78,7 +77,7 @@ outcome on the deployed product.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-984-api.py` | red on the walk sprite, 2026-12-09: 14 of 18 checks pass |
+| api | `kb-service/scripts/test-uc-984-api.py` | red on the walk sprite, 2026-12-09: 15 of 18 checks pass |
 
 ## Non-vacuous check
 
@@ -86,4 +85,5 @@ Step 3 fails while meaning search does not run: the question shares almost no wo
 finds nothing and the base gives its no-answer message. Step 9 fails while the pieces route checks only team
 membership. Both were seen red on staging on 2026-11-30; steps 5 and 11 were green in the same run, so the script
 can pass. Steps 2, 3a and 8 fail while a question reaches only page 1: they are red now (2026-12-09), in the same
-run where steps 4, 5 and 11 pass. Step 9 is red now too, at (403, 200).
+run where steps 4, 5 and 11 pass. Step 9 was red on 2026-12-09 at (403, 200) before #480 merged and passes after it,
+which is the same check seen red and then green.

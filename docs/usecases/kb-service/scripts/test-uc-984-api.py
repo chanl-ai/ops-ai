@@ -105,10 +105,10 @@ def main() -> None:
             text = " ".join(p.get("text", "") for p in moved.get("passages") or [] if p.get("page") == 30)
             check("8 after the new version page 30 says 290 euros and not 265, from v2 [known red: only page 1 comes back, bugs-knowledge]", "290" in text and "265" not in text and reached(moved, 30, "290") and any(p.get("version") == "v2" for p in moved["passages"]), [(p.get("page"), p.get("version")) for p in moved.get("passages") or []])
             # 9 A chat user may not view knowledge: search is refused, so reading the same text another way is refused too.
-            # Known P3 inconsistency, not a leak: the chunks route answers for the same team where search says 403.
+            # The chunks route follows search's access check, also inside the same team (it answered 200 there before #480).
             refused = cu.post("/v1/knowledge-bases/search", json={"kbIds": [kb], "question": "lodging cap"})
             pieces = cu.get(f"/v1/items/{policy.get('id')}/chunks")
-            check("9 a chat user, refused search, cannot read the policy's text either [known red until #480 merges: same team, not a leak]", refused.status_code == 403 and pieces.status_code == 403, (refused.status_code, pieces.status_code))
+            check("9 a chat user, refused search, cannot read the policy's text either", refused.status_code == 403 and pieces.status_code == 403, (refused.status_code, pieces.status_code))
 
             # 11 An agent given only this base cannot be pointed at the other base.
             model = data(ag.get("/v1/model-aliases"))[0]["name"]
