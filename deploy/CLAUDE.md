@@ -114,7 +114,9 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - Chat, KB embedding and PDF reads answered 401 `invalid_key` after models-service's database was rebuilt, with every process up and the Fly secrets still set => models-service keeps only a hash of each `OPS_MODELS_KEY_*` and nothing re-issues them at start-up; the deploy's Model keys step (`fly/check_model_keys.py`) names the secret, and `make stg-model-keys` repairs it. Never run `connect_model.py` without `--keys-only` for this: it rebinds the provider and adds an alias version.
 
-- CodeQL `py/clear-text-logging-sensitive-data` flagged a status line that printed only a key id and a budget => the data flow began at a table named `PURPOSE_SECRETS` (a name with "secret" in it is taken for a value); name a table for what it holds (`PURPOSE_ENV_NAMES`) and read the path in the analysis SARIF before changing a print. `stg-model-keys` passes `--secrets-file`, so the values reach a mode-600 file the caller reads; stdout is only the fallback when no file is named.
+- CodeQL `py/clear-text-logging-sensitive-data` flagged a status line that printed only a key id and a budget => the data flow began at a table named `PURPOSE_SECRETS` (a name with "secret" in it is taken for a value); name a table for what it holds (`PURPOSE_ENV_NAMES`) and read the path in the analysis SARIF before changing a print. `connect_model.py --keys-only` refuses to run without `--secrets-file`, so the values reach only a new mode-600 file the caller reads and never stdout.
+
+- A key secrets file opened with `O_TRUNC` and `chmod`ed after the write kept an existing file's 644 mode while the values went in, and a symlink at the path was followed into its target => `_write_private` unlinks the path and creates it with `O_EXCL | O_NOFOLLOW` at 0o600; never open a secrets path for truncation.
 
 - A model change merged green and the next merge queue group was dropped by `test_mssql_ddl.py` => `ci.yml` job `golden-ddl` runs it on every plan whose `store` key is true, a pull request included; run `make db-ddl-golden`, review the diff and commit it with the model change
 

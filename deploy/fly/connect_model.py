@@ -20,17 +20,19 @@ here. A second run rebinds the connection, adds an alias version and leaves an e
 printed once: set it as the service's OPS_MODELS_KEY, which models-service refuses once the key's budget is spent.
 An admin changes the model later on Settings > Workspace > Models.
 
-`--keys-only --budget <n>` issues only the keys (purpose:agents, purpose:documents) and leaves the provider and the
-aliases as they are, for an install whose models database was rebuilt and lost its keys while the services still
-present the old ones. With `--secrets-file <path>` it writes OPS_MODELS_KEY_AGENTS, OPS_MODELS_KEY_KB (agents' value)
-and OPS_MODELS_KEY_DOCUMENTS to that file (mode 600) as NAME=value lines and prints only its status on stderr; a
-purpose whose current secrets models-service accepts is left alone. Without the flag the lines go to stdout.
+`--keys-only --secrets-file <path> --budget <n>` issues only the keys (purpose:agents, purpose:documents) and leaves
+the provider and the aliases as they are, for an install whose models database was rebuilt and lost its keys while the
+services still present the old ones. It writes OPS_MODELS_KEY_AGENTS, OPS_MODELS_KEY_KB (agents' value) and
+OPS_MODELS_KEY_DOCUMENTS to that file as NAME=value lines and prints only its status on stderr; the file is a new one
+with mode 600 that replaces whatever was at the path. `--keys-only` without `--secrets-file` is refused, so a key value
+never reaches stdout. A purpose whose current secrets models-service accepts is left alone.
 `make stg-model-keys` runs it on the staging machine and sets the Fly secrets from that file.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import os
 import sys
@@ -69,17 +71,21 @@ PURPOSE_ENV_NAMES = {
 
 
 def _write_private(path: str, lines: list[str]) -> None:
-    """Writes `lines` to `path` with mode 600 from the first byte, so no other user on the machine can read them."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    """Writes `lines` to a new file at `path` that has mode 600 before its first byte, so no other user on the machine
+    can read them. Whatever was at `path` is removed first: opening it would keep an existing file's mode (a 644 file
+    stays readable while the values are written) and follow a symlink to write the values into its target."""
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path)
+    # O_EXCL refuses any entry that appears after the unlink, a symlink included; O_NOFOLLOW is the second guard.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write("".join(f"{line}\n" for line in lines))
-    os.chmod(path, 0o600)
 
 
 def keys_only(a: argparse.Namespace, settings: Settings) -> None:
     """Issues the purpose keys whose secrets models-service does not accept and hands each value over as a NAME=value
-    line: in the `--secrets-file` (the caller reads it, so no value reaches a log or a terminal), or on stdout when no
-    file is named. Status is on stderr, which the caller shows. A key that exists but whose secret nobody holds (an
+    line in the `--secrets-file` (the caller reads it, so no value reaches a log or a terminal); main() refuses the
+    run without one. Status is on stderr, which the caller shows. A key that exists but whose secret nobody holds (an
     import that failed after the first run issued it) is rotated with no overlap, so the old secret stops working;
     a rotation keeps the key's budget and spend, so `--budget` does not apply to it. Keys whose current secrets work
     are left alone: a rotation would break the running services until they restart."""
@@ -125,11 +131,7 @@ def keys_only(a: argparse.Namespace, settings: Settings) -> None:
             else:
                 print(f"key {purpose}: issued", file=sys.stderr)
             lines += [f"{name}={issued}" for name in names]
-    if a.secrets_file:
-        _write_private(a.secrets_file, lines)
-    else:
-        for line in lines:
-            print(line)
+    _write_private(a.secrets_file, lines)
 
 
 def main() -> None:
@@ -165,12 +167,14 @@ def main() -> None:
     p.add_argument(
         "--keys-only",
         action="store_true",
-        help="issue the model keys the services present and nothing else: no sign-in, connection or alias",
+        help="issue the model keys the services present and nothing else: no sign-in, connection or alias; "
+        "needs --secrets-file",
     )
     p.add_argument(
         "--secrets-file",
         default=None,
-        help="with --keys-only: write the NAME=value lines to this file (mode 600) instead of stdout",
+        help="required with --keys-only: write the NAME=value lines to this file, a new one with mode 600 that "
+        "replaces whatever is at the path; no value goes to stdout",
     )
     p.add_argument(
         "--model",
@@ -189,6 +193,8 @@ def main() -> None:
     )
     a = p.parse_args()
     if a.keys_only:
+        if not a.secrets_file:
+            p.error("--keys-only needs --secrets-file: the key values go to that file, never to stdout or a terminal")
         keys_only(a, settings)
         return
     if not a.alias:
