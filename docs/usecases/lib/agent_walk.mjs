@@ -78,13 +78,34 @@ export async function replyProblems(panel, copiesBefore, ms = 30_000) {
 }
 
 /**
- * Asks in the agent's test panel and waits for the reply to finish. Passes only on a finished reply with no stopped,
- * refused or failed marker; a reply that never starts or never ends within `ms` fails.
+ * The text of the newest finished reply: the message that holds the panel's last Copy action. Only that message is read,
+ * because the rest of the panel changes size for reasons that are not the reply (the empty-chat prompt is replaced by
+ * the thread, an earlier reply stays above it).
+ */
+export async function newestReply(panel) {
+  const copy = panel.getByRole('button', { name: 'Copy', exact: true }).last();
+  if (!(await copy.count())) return '';
+  // message-view.tsx draws one block with the `group` class per reply, and the Copy action sits inside it.
+  const message = copy.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " group ")][1]');
+  // The block also holds the action buttons' labels (Copy, Regenerate), the Run trace link and the folded-calls line;
+  // they are not what the agent said, and left in they would make every settled reply read as non-empty.
+  return message
+    .evaluate((el) => {
+      const only = el.cloneNode(true);
+      only.querySelectorAll('button, [role="tooltip"], .sr-only, [data-testid="run-trace"], [data-testid="folded-calls"], [data-testid="reply-agent"]').forEach((n) => n.remove());
+      return (only.textContent ?? '').replace(/\s+/g, ' ').trim();
+    })
+    .catch(() => '');
+}
+
+/**
+ * Asks in the agent's test panel and waits for the reply to finish. Passes only on a newest reply that has settled with a
+ * new Copy action, no stopped, refused or failed marker and some text; a reply that never starts or never ends within
+ * `ms` fails. `text` is the newest reply's text, the whole of what the walk can say about what the agent answered.
  */
 export async function ask(page, question, ms = 120_000) {
   const panel = page.getByTestId('agent-test-panel');
   await panel.waitFor({ timeout: 30_000 });
-  const before = await panel.innerText();
   const copiesBefore = await copies(panel);
   const box = panel.getByRole('textbox').first();
   await box.fill(question);
@@ -93,14 +114,14 @@ export async function ask(page, question, ms = 120_000) {
   const started = await answering.waitFor({ timeout: 30_000 }).then(() => true, () => false);
   const ended = await answering.waitFor({ state: 'detached', timeout: ms }).then(() => true, () => false);
   const { markers, code, settled, settleMs } = await replyProblems(panel, copiesBefore, 60_000);
-  const after = await panel.innerText();
-  const text = after.slice(Math.max(0, before.length - 20));
-  const grew = after.length > before.length + question.length + 10;
+  const text = (await copies(panel)) > copiesBefore ? await newestReply(panel) : '';
   // A reply that ends but takes over 5 s to settle leaves the person looking at a spinner with no Stop button.
   const slow = settleMs > 5_000;
-  const ok = ended && settled && !slow && grew && !markers.length;
-  const why = !started && !grew ? 'no reply started' : !ended ? 'reply never finished' : markers.length ? `${markers.join(', ')}${code ? ` (${code})` : ''}` : !settled ? 'reply never settled' : slow ? `reply settled ${(settleMs / 1000).toFixed(1)} s after it ended` : !grew ? 'empty reply' : '';
-  return { ok, why, text };
+  const ok = ended && settled && !slow && !markers.length && text.length > 0;
+  const why = !started && !settled ? 'no reply started' : !ended ? 'reply never finished' : markers.length ? `${markers.join(', ')}${code ? ` (${code})` : ''}` : !settled ? 'reply never settled' : slow ? `reply settled ${(settleMs / 1000).toFixed(1)} s after it ended` : !text ? 'empty reply' : '';
+  // A failed or refused reply draws no Copy, so `text` is empty exactly then; the panel's tail is what the person saw.
+  const tail = ok ? '' : (await panel.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-200);
+  return { ok, why, text, tail };
 }
 
 /** The tools on the page marked Gone: a tool the agent lists that its team can no longer use. */
