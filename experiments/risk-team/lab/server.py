@@ -4,8 +4,9 @@ Runs inside the staging machine as one more process; Caddy sends /risk-lab to it
 auth with the OPS_RISK_LAB_USER and OPS_RISK_LAB_KEY secrets; the browser asks once and resends them. Without both
 set, every /risk-lab page answers 503 (only /health and the favicon answer), so a missing secret never opens the site.
 A failed sign-in waits OPS_RISK_LAB_FAIL_DELAY_S and is logged with the user name and client address; after
-OPS_RISK_LAB_MAX_FAILS failures from one address within OPS_RISK_LAB_FAIL_WINDOW_S, that address is refused for
-OPS_RISK_LAB_LOCK_S (docs/background/risk-team-lab.md).
+OPS_RISK_LAB_MAX_FAILS failures from one caller (an IPv4 address or an IPv6 /64) within OPS_RISK_LAB_FAIL_WINDOW_S, that
+caller is refused for OPS_RISK_LAB_LOCK_S, and after OPS_RISK_LAB_MAX_FAILS_ALL from all callers every sign-in is
+refused for that long (docs/background/risk-team-lab.md).
 
     OPS_RISK_LAB_USER=... OPS_RISK_LAB_KEY=... python3 -B experiments/risk-team/lab/server.py
     (port OPS_RISK_LAB_PORT, default 8790)
@@ -15,8 +16,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import heapq
 import hmac
 import html
+import ipaddress
 import json
 import os
 import re
@@ -123,33 +126,76 @@ def _printable(text: str, limit: int) -> str:
     return "".join(c if 32 < ord(c) < 127 else "?" for c in text)[:limit]
 
 
+TABLE_CAP = 10_000  # callers each table holds at most
+REFUSED_TEXT = {
+    400: "The input was refused: it must be valid and must name only fields and sample files this generator knows.",
+    413: f"The input is over {jobs.MAX_INPUT // 1024} KB.",
+    429: "Another job is running; try again when it finishes.",
+}
+
+
+def caller_key(addr: str) -> str:
+    """What failures are counted against: an IPv6 caller's /64 (one ordinary allocation, whose holder picks the low 64
+    bits freely), an IPv4 caller's address, written one canonical way."""
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return addr
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip)
+
+
 class FailedTries:
-    """Failed sign-ins per client address: a count within a window, then a lock-out. Shared by the server's threads."""
+    """Failed sign-ins: a count per caller (caller_key) within a window, then a lock-out for that caller, plus a count
+    over all callers that locks every sign-in when address rotation would dodge the first. Shared by the threads."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._fails: dict[str, list[float]] = {}
         self._until: dict[str, float] = {}
+        self._all: list[float] = []
+        self._all_until = 0.0
 
     def locked_for(self, addr: str) -> float:
+        key = caller_key(addr)
         with self._lock:
-            left = self._until.get(addr, 0.0) - time.monotonic()
+            now = time.monotonic()
+            left = self._until.get(key, 0.0) - now
             if left <= 0:
-                self._until.pop(addr, None)
-            return max(left, 0.0)
+                self._until.pop(key, None)
+            return max(left, self._all_until - now, 0.0)
 
     def failed(self, addr: str) -> None:
-        now = time.monotonic()
+        key = caller_key(addr)
         window = _setting("OPS_RISK_LAB_FAIL_WINDOW_S", 600)
+        lock_s = _setting("OPS_RISK_LAB_LOCK_S", 900)
         with self._lock:
-            if len(self._fails) > 10_000:  # a flood of addresses cannot grow the table without bound
-                self._fails.clear()
-            recent = [t for t in self._fails.get(addr, []) if now - t < window] + [now]
+            now = time.monotonic()
+            self._all = [t for t in self._all if now - t < window] + [now]
+            if len(self._all) >= _setting("OPS_RISK_LAB_MAX_FAILS_ALL", 100):
+                self._all_until, self._all = now + lock_s, []
+            recent = [t for t in self._fails.get(key, []) if now - t < window] + [now]
             if len(recent) >= _setting("OPS_RISK_LAB_MAX_FAILS", 10):
-                self._until[addr] = now + _setting("OPS_RISK_LAB_LOCK_S", 900)
-                self._fails.pop(addr, None)
+                self._fails.pop(key, None)
+                if key not in self._until:
+                    self._make_room(self._until, now, lambda k: self._until[k])
+                self._until[key] = now + lock_s
             else:
-                self._fails[addr] = recent
+                if key not in self._fails:
+                    self._make_room(self._fails, now, lambda k: len(self._fails[k]))
+                self._fails[key] = recent
+
+    @staticmethod
+    def _make_room(table: dict, now: float, rank) -> None:
+        """Keeps a full table at TABLE_CAP by dropping the tenth that matters least (the lowest counts, the soonest
+        expiring locks), so a flood of new callers never wipes a count that is building toward a lock."""
+        if len(table) < TABLE_CAP:
+            return
+        for k in heapq.nsmallest(max(len(table) // 10, 1), table, key=rank):
+            del table[k]
 
 
 class LabServer(ThreadingHTTPServer):
@@ -299,8 +345,9 @@ class Handler(BaseHTTPRequestHandler):
     server: LabServer
 
     def client(self) -> str:
-        # Behind Caddy every connection comes from loopback. Fly's edge sets Fly-Client-IP to the caller's address and
-        # replaces any value the caller sent, so it is read only when the peer is the local proxy.
+        # Behind Caddy every connection comes from loopback, so Fly-Client-IP (added by Fly Proxy) is read only then.
+        # Fly does not document that it replaces a value the caller sent, and a caller on Fly's private network reaches
+        # Caddy without Fly Proxy and names its own; the count over all callers (FailedTries) still holds for them.
         peer = self.client_address[0]
         given = self.headers.get("Fly-Client-IP", "") if peer in ("127.0.0.1", "::1") else ""
         addr = given.strip() or peer
@@ -322,6 +369,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def text(self, status: int, msg: str) -> None:
         self.send(status, msg.encode(), "text/plain; charset=utf-8")
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        # http.server's own error page names the method and its library wording; the caller gets one fixed sentence.
+        sys.stderr.write(f"risk-lab {code}: {_printable(message or '', 200)}\n")
+        self.close_connection = True
+        self.text(code, "The risk lab could not handle that request.")
 
     def allowed(self, _path: str) -> bool:
         user, k = credentials()
@@ -456,7 +509,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             r = jobs.run(kind, text, brand)
         except jobs.Refused as e:
-            note = f'<p role="alert"><b>Not run:</b> {html.escape(str(e))}</p>'
+            # The reason can name server files or echo the input, so it goes to the log; the page gets a fixed sentence.
+            sys.stderr.write(f"risk-lab refused: {_printable(str(e), 300)}\n")
+            shown = REFUSED_TEXT.get(e.status, REFUSED_TEXT[400])
+            note = f'<p role="alert"><b>Not run:</b> {html.escape(shown)}</p>'
             safe_kind = kind if kind in jobs.SAMPLES else "proposal"
             return self.send(
                 e.status, generate_form(safe_kind, text, brand if brand in jobs.BRANDS else "forest", note)

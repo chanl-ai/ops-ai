@@ -41,7 +41,7 @@ place that reads them; the lab is a standalone script, so it has no service sett
 | State | Where | What happens |
 |---|---|---|
 | Either one unset (the default) | production, and any install that does not set them | Caddy has no `/risk-lab` route, so the console answers 404; the lab process still starts and would answer 503 on its loopback port |
-| Both set | Fly staging only, set by hand with `fly secrets set` | The lab asks for that user and password and serves its pages |
+| Both set | Fly staging only, set from `staging-risk-lab.env` (`deploy/fly/staging-risk-lab.env.example`), which the smoke also reads | The lab asks for that user and password and serves its pages |
 
 No deploy outside `deploy/fly` runs the lab. Nothing in the product imports or calls it: the only product-side pieces
 are the staging route snippet and process above. `deploy/fly/check_caddyfile.sh --self-test` proves the route is
@@ -56,21 +56,31 @@ absent while `OPS_PROXY_LAB_ROUTES` is unset and present when it is set. The con
 - The user and password are compared in constant time. The password is never logged.
 - A failed try (a request that sent a wrong `Authorization` header; a browser's first request without one does not
   count) waits a fixed delay, then answers 401, and logs one line with the user name it sent and the client address.
-  Behind Caddy the address is Fly's `Fly-Client-IP` header, which Fly's edge sets and replaces; it is read only when the
-  connection comes from loopback.
-- After too many failures from one address within the window, that address gets 429 with `Retry-After` for the
-  lock-out time, even with the right password. The count lives in the lab process and starts empty on restart.
+  Behind Caddy the address is the `Fly-Client-IP` header that Fly Proxy adds; it is read only when the connection
+  comes from loopback. Fly does not document that it replaces a value the caller sent, and a caller on Fly's private
+  network reaches Caddy without Fly Proxy and can name any address, so the per-caller count alone does not stop a
+  caller who changes address. The count over all callers below does.
+- Failures are counted per caller: an IPv4 address, or an IPv6 /64 (one ordinary allocation, whose holder picks the
+  low 64 bits freely). After too many from one caller within the window, that caller gets 429 with `Retry-After` for
+  the lock-out time, even with the right password.
+- After too many failures from all callers together within the window, every sign-in gets 429 for the lock-out time.
+  This holds when the caller rotates addresses; it also locks out the right people for that time.
+- Each table (counts and locks) holds at most 10,000 callers. When one fills, the tenth that matters least is dropped:
+  the lowest counts, or the locks that expire soonest. A count building toward a lock is never cleared by a flood of
+  new callers. The tables live in the lab process and start empty on restart.
 
 | Setting | Default | What it sets |
 |---|---|---|
 | `OPS_RISK_LAB_FAIL_DELAY_S` | 0.5 | Seconds each failed try waits before its 401 |
-| `OPS_RISK_LAB_MAX_FAILS` | 10 | Failures from one address that start a lock-out |
+| `OPS_RISK_LAB_MAX_FAILS` | 10 | Failures from one caller that lock that caller out |
+| `OPS_RISK_LAB_MAX_FAILS_ALL` | 100 | Failures from all callers together that lock every sign-in out |
 | `OPS_RISK_LAB_FAIL_WINDOW_S` | 600 | Seconds over which those failures are counted |
-| `OPS_RISK_LAB_LOCK_S` | 900 | Seconds the address is refused once locked out |
+| `OPS_RISK_LAB_LOCK_S` | 900 | Seconds a caller, or every sign-in, is refused once locked out |
 
-Parser and library error text (YAML, JSON, LibreOffice, Chromium) goes to the lab's log. The page gets a fixed sentence,
-with the line and column for a JSON or YAML error. A failed job shows a fixed sentence
-(a missing tool, the time limit, or check the input); its output goes to the log.
+Parser and library error text (YAML, JSON, LibreOffice, Chromium) and the reason an input was refused go to the
+lab's log. The page gets a fixed sentence per case: the input was refused, it is too large, another job is running, a
+tool is missing, the time limit passed, or check the input. `http.server`'s own error pages (an unknown method, an
+address that is too long) answer with one fixed sentence too.
 
 ## What keeps the Generate form safe
 
