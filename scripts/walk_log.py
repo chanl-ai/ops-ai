@@ -163,13 +163,41 @@ def only_brings_in_parents(tree: str, sha: str) -> bool:
     return not git(tree, "diff-tree", "--cc", "--no-commit-id", "-r", sha).strip()
 
 
+def parents_of(tree: str, sha: str) -> list[str]:
+    return git(tree, "rev-list", "--parents", "-n", "1", sha).split()[1:]
+
+
+def on_remote(tree: str, sha: str) -> bool:
+    """True when a remote-tracking ref holds sha: it was pushed, or it is part of develop. A git error is False."""
+    cmd = ["git", "-C", tree, "rev-list", "-n", "1", sha, "--not", "--remotes"]
+    done = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return done.returncode == 0 and not done.stdout.strip()
+
+
+def covered(tree: str, sha: str, rows: list[str]) -> bool:
+    """A commit the gate already judged: walked, skipped or pushed, or a merge of such commits that adds nothing."""
+    sha9 = sha[:9]
+    if walked(rows, sha9) >= 0 or skipped(rows, sha9) or on_remote(tree, sha):
+        return True
+    return only_brings_in_parents(tree, sha) and all(covered(tree, p, rows) for p in parents_of(tree, sha))
+
+
+def merge_needs_no_walk(tree: str, sha: str) -> bool:
+    """A develop merge needs no walk of its own only when every commit it merges is covered. The branch-side parent of
+    a merge made on top of unpushed, unwalked commits is still unwalked code, so the head alone is not enough."""
+    if not only_brings_in_parents(tree, sha):
+        return False
+    rows = lines(tree)
+    return all(covered(tree, p, rows) for p in parents_of(tree, sha))
+
+
 def cmd_gate(a: argparse.Namespace) -> int:
     if not gated_ref(a.ref):
         return 0
     branch = a.ref.removeprefix("refs/heads/")
     sha = a.sha
     sha9 = sha[:9]
-    if only_brings_in_parents(a.tree, sha):
+    if merge_needs_no_walk(a.tree, sha):
         print(f"pre-push: {sha9} is a merge that only brings in its parents' changes; no walk needed")
         return 0
     files: list[str] = []
@@ -204,11 +232,6 @@ def cmd_gate(a: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_merge_only(a: argparse.Namespace) -> int:
-    """The pre-push hook's question: exit 0 when the pushed commit is a merge that adds nothing of its own."""
-    return 0 if only_brings_in_parents(a.tree, a.sha) else 1
-
-
 def cmd_record(a: argparse.Namespace) -> int:
     if gated_ref(a.ref):
         append(a.tree, f"push {a.ref.removeprefix('refs/heads/')} {a.sha[:9]}")
@@ -223,7 +246,7 @@ def cmd_ship(a: argparse.Namespace) -> int:
     """
     sha9 = a.sha[:9]
     full = git(a.tree, "rev-parse", "--verify", "-q", f"{a.sha}^{{commit}}")
-    if only_brings_in_parents(a.tree, full):
+    if merge_needs_no_walk(a.tree, full):
         return 0
     base = base_of(a.tree, full, "") if full else ""
     files = changed_files(a.tree, base, full) if base else [f for f in sys.stdin.read().splitlines() if f]
@@ -281,7 +304,6 @@ def main() -> int:
         ("gate", cmd_gate),
         ("record", cmd_record),
         ("ship", cmd_ship),
-        ("merge-only", cmd_merge_only),
     ):
         p = sub.add_parser(name)
         p.add_argument("--tree", default=".")
