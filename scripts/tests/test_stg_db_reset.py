@@ -3,18 +3,23 @@ Failure modes: a reset or restore aimed at an app other than the one staging.env
 drop that runs before the plan is printed, before the snapshot, or while the machines still hold connections; a reset
 that deploys something other than origin/develop or leaves the roles teams' stale ids; a snapshot directory that grows
 without bound; and what the reset must leave behind so the next deploy passes: the account's model provider key saved
-again, and the STAGING_ROLES_ENV secret holding the roles file the deploy just wrote. Nothing here reaches Fly,
-GitHub or a database."""
+again, and the STAGING_ROLES_ENV secret holding the roles file the deploy just wrote; and a run that goes on after a
+guard should have stopped it: a database URL from the environment taking the drop to another database, an empty
+snapshot restored after the drop, a failed restore that leaves the machines stopped without saying so, a proxy that
+exits, never answers or is another process's port. Nothing here reaches Fly, GitHub or a database."""
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -99,14 +104,26 @@ def setup(tmp: Path, pin: str = "") -> tuple[Path, Path, dict[str, str]]:
         "OPS_STAGING_CONFIG": str(conf),
         "LOG": str(log),
         "GH_STDIN": str(tmp / "gh-stdin"),
+        # The script refuses a proxy port something already answers on; a free one keeps a run from depending on the
+        # machine's own 15433.
+        "STG_PROXY_PORT": free_port(),
     }
     return repo, conf, env
 
 
+def free_port() -> str:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return str(s.getsockname()[1])
+
+
 def run(
-    tmp: Path, script: str = "stg_db_reset.sh", pin: str = "", **env: str
+    tmp: Path, script: str = "stg_db_reset.sh", pin: str = "", snapshot: str | None = None, **env: str
 ) -> tuple[subprocess.CompletedProcess[str], str, Path]:
     repo, conf, base = setup(tmp, pin)
+    if snapshot is not None:
+        (conf / "staging-snapshots").mkdir()
+        (conf / "staging-snapshots" / f"{SNAP_ID}.dump").write_text(snapshot)
     proc = subprocess.run(
         ["sh", str(repo / "deploy/fly" / script)],
         env={**base, **env},
@@ -219,6 +236,113 @@ def test_a_restore_stops_the_machines_drops_the_schema_then_restores_the_dump(tm
         for s in ("fly machine stop m1", "DROP SCHEMA public CASCADE", "pg_restore", "fly machine start m1")
     ]
     assert order == sorted(order), calls
+
+
+# Guards that end a run with an exit code and a message. Each row is a place the run must stop: at a database the
+# environment named, at an empty dump, at a failed restore that leaves the machines stopped, at a proxy that is missing
+# or not fly's. `never` is what the stubs must not have been asked: the dump, the stop, the drop (the psql stub logs the
+# file it was given) and the restore; a row names its own list where the run legitimately goes further.
+UNTOUCHED = ("pg_dump", "machine stop", "psql", "DROP SCHEMA", "pg_restore")
+REAL_SLEEP = shutil.which("sleep") or "/bin/sleep"
+FLY_LOGS = 'echo "fly $*" >> "$LOG"\n'
+FLY_LISTS = '[ "$1 $2" != "machine list" ] || printf "m1\\nm2\\n"\n'
+
+
+@dataclass(frozen=True)
+class Guard:
+    script: str
+    env: dict[str, str]
+    code: int
+    says: tuple[str, ...]  # in stderr
+    never: tuple[str, ...] = UNTOUCHED  # in the log of commands the stubs were run with
+    stubs: dict[str, str] = field(default_factory=dict)
+    snapshot: str | None = None  # the contents of the snapshot SNAP names, when the script reads one
+    holds_port: bool = False  # another process listens on the proxy's port
+
+
+RESTORE = {"CONFIRM": "staging", "SNAP": SNAP_ID}
+GUARDS = [
+    pytest.param(
+        Guard(
+            "stg_db_reset.sh",
+            {"CONFIRM": "staging", "STG_DB_DIRECT_URL": "postgresql://x@prod-db:5432/prod"},
+            2,
+            ("STG_DB_DIRECT_URL",),
+        ),
+        id="database-url-from-the-environment",
+    ),
+    pytest.param(Guard("stg_db_restore.sh", RESTORE, 2, ("empty",), snapshot=""), id="empty-snapshot"),
+    pytest.param(
+        Guard(
+            "stg_db_restore.sh",
+            RESTORE,
+            1,
+            ("pg_restore of snapshot", "machines are stopped", "fly machine start"),
+            never=("fly machine start",),  # the log: nothing starts them onto a half-restored schema
+            stubs={"docker": 'echo "docker $*" >> "$LOG"\ncase "$*" in *pg_restore*) exit 1 ;; esac'},
+            snapshot="DUMP",
+        ),
+        id="failed-pg_restore",
+    ),
+    pytest.param(
+        Guard(
+            "stg_db_reset.sh",
+            {"CONFIRM": "staging"},
+            1,
+            ("exited (3)",),
+            stubs={"fly": FLY_LOGS + '[ "$1" != proxy ] || exit 3\n' + FLY_LISTS, "nc": "exit 1\n"},
+        ),
+        id="proxy-exits",
+    ),
+    pytest.param(
+        Guard(
+            "stg_db_reset.sh",
+            {"CONFIRM": "staging"},
+            1,
+            ("never answered",),
+            # A proxy that stays up and never opens its port; the clock is faked so the 30 waits take no time.
+            stubs={
+                "fly": FLY_LOGS + f'[ "$1" != proxy ] || exec {REAL_SLEEP} 40\n' + FLY_LISTS,
+                "nc": "exit 1\n",
+                "sleep": "exit 0\n",
+            },
+        ),
+        id="proxy-never-answers",
+    ),
+    pytest.param(
+        Guard(
+            "stg_db_reset.sh",
+            {"CONFIRM": "staging"},
+            1,
+            ("already answers",),
+            (*UNTOUCHED, "fly proxy"),
+            holds_port=True,
+        ),
+        id="port-held-by-another-process",
+    ),
+]
+
+
+@pytest.mark.parametrize("guard", GUARDS)
+def test_a_refused_or_failed_run_exits_with_its_code_and_message_and_reaches_no_later_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guard: Guard
+) -> None:
+    for name, body in guard.stubs.items():
+        monkeypatch.setitem(STUBS, name, body)
+    with contextlib.ExitStack() as stack:
+        env = dict(guard.env)
+        if guard.holds_port:
+            # Listening is enough: a connect succeeds whether or not anything accepts.
+            held = stack.enter_context(socket.socket())
+            held.bind(("127.0.0.1", 0))
+            held.listen()
+            env["STG_PROXY_PORT"] = str(held.getsockname()[1])
+        proc, calls, _ = run(tmp_path, guard.script, snapshot=guard.snapshot, **env)
+    assert proc.returncode == guard.code, proc.stdout + proc.stderr
+    for said in guard.says:
+        assert said in proc.stderr, proc.stderr
+    for command in guard.never:
+        assert command not in calls, calls
 
 
 # What the reset leaves behind so that the next deploy passes. The key is saved on the machine by deploy/install/
