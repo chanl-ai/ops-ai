@@ -20,7 +20,7 @@ from ops_email import InboundAttachment, InboundMessage
 from ops_engine import default_registry
 from ops_engine.node_types import start_form
 from ops_engine.store import DefinitionRow, RunRow, RunStore
-from ops_files_client import FileNotFound, FileNotReady, FilesClient, FilesRefused
+from ops_files_client import FileNotFound, FileNotReady, FilesClient, FilesRefused, readable_by
 from ops_service_kit.errors import Conflict, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.ids import now_iso
@@ -28,7 +28,7 @@ from ops_service_kit.narrow import an_object
 
 from ..store.engine import EngineTransactions
 from ..store.tenancy import current_tenant
-from .auth import Principal, started_by
+from .auth import Principal, caller_of, started_by
 from .deps import Runtime
 from .email_trigger import EmailStarts, Target, binding_of
 from .engine_runs import checked_values, start_run
@@ -72,12 +72,13 @@ def _text(values: Json, key: str) -> str:
     return v.strip() if isinstance(v, str) else ""
 
 
-async def _attachment(files: FilesClient, tenant: str, team: str, ref: JsonValue) -> InboundAttachment:
+async def _attachment(files: FilesClient, tenant: str, me: Principal, ref: JsonValue) -> InboundAttachment:
     """A file in Files as the attachment a mailbox would have delivered: its name, type and bytes. A file the team
-    cannot see, or one not scanned clean, is refused, as files-service refuses to hand its bytes to anyone."""
-    file_id = str(ref.get("fileId") if isinstance(ref, dict) else ref or "")
+    cannot see, or one not scanned clean, is refused, as files-service refuses to hand its bytes to anyone; a knowledge
+    base's file only to a person who may read knowledge, since it is read with this service's token."""
+    file_id, team = str(ref.get("fileId") if isinstance(ref, dict) else ref or ""), me.team_id
     try:
-        info = await files.get(tenant, team, file_id)
+        info = readable_by(caller_of(me), await files.get(tenant, team, file_id), team=team)
         data = await files.read(tenant, team, file_id)
     except FileNotFound as e:
         raise Unprocessable(
@@ -109,7 +110,7 @@ async def by_email(rt: Runtime, h: HandStart) -> RunRow:
         subject=_text(values, "subject"),
         body=str(values.get("body") or ""),
         received_at=now_iso(),
-        attachments=tuple([await _attachment(files, tenant, team, r) for r in refs]),
+        attachments=tuple([await _attachment(files, tenant, me, r) for r in refs]),
     )
     binding = binding_of(stored.definition)
     assert binding is not None  # the start form said email

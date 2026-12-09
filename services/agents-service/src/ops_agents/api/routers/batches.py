@@ -20,7 +20,7 @@ from ops_agent_kernel.pii import masked
 from ops_engine import default_registry
 from ops_engine.node_types import start_form
 from ops_engine.store import DefinitionRow
-from ops_files_client import FileNotFound, FilesClient
+from ops_files_client import FileNotFound, FilesClient, readable_by
 from ops_ingest.parsers.spreadsheet import spreadsheet_rows
 from ops_service_kit.errors import NotFound, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import Envelope, In, Json, JsonValue, Out
@@ -29,7 +29,7 @@ from ops_store import isolation
 from ...store.batches import MAX_ROWS, Batches, BatchOut, BatchRowOut
 from ...store.tenancy import current_tenant
 from .. import ai_steps_gate
-from ..auth import Principal, principal, reader_of, require_builder, started_by
+from ..auth import Principal, caller_of, principal, reader_of, require_builder, started_by
 from ..deps import Runtime, runtime
 from ..engine_runs import checked_input
 from ..envelope import ok
@@ -132,7 +132,7 @@ async def start_batch(rt: Rt, me: Me, workflow_id: str, body: BatchIn) -> JSONRe
         raise ServiceUnavailable("A batch reads its file from Files, and this service has no Files URL.")
     tenant = current_tenant()
     try:
-        info = await files.get(tenant, me.team_id, body.file_id)
+        info = readable_by(caller_of(me), await files.get(tenant, me.team_id, body.file_id), team=me.team_id)
         data = await files.read(tenant, me.team_id, body.file_id)
     except FileNotFound:
         raise NotFound(f"File {body.file_id}") from None
