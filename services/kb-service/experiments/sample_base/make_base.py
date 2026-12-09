@@ -1,11 +1,12 @@
-"""The sample project base: four made-up projects in four industries, ten documents each, written from one table of
-facts per project so every question in questions.json has one known answer. Each project has the three shapes the
-design started from: a Word note written with bold lines instead of heading styles, a review PDF whose diagram page
-has no text layer (a picture), and a change log. All names, people and numbers are invented.
+"""The sample project base: four made-up projects in four industries, twelve documents each,
+written from one table of facts per project so every question in questions.json has one known answer. Each
+project has the three shapes the design started from: a Word note written with bold lines instead of heading
+styles, a review PDF whose diagram page has no text layer (a picture), and a change log. All names,
+people and numbers are invented.
 
     uv run --directory services/kb-service python experiments/sample_base/make_base.py [OUT]
 
-Writes the 40 files to OUT (default .run/sample-base). score.py loads them into a knowledge base and asks the
+Writes the 49 files to OUT (default .run/sample-base). proof.py loads them into a knowledge base and asks the
 questions. Write-up: docs/services/kb-service/experiments/sample-base.md."""
 
 from __future__ import annotations
@@ -16,7 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from docx import Document
+from openpyxl import Workbook
 from PIL import Image, ImageDraw
+from pptx import Presentation
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
@@ -126,6 +129,30 @@ def _diagram(parts: list[str]) -> Image.Image:
     return img
 
 
+def _xlsx(rows: list[list[str]]) -> bytes:
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "Service levels"
+    for row in rows:
+        sheet.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _pptx(slides: list[tuple[str, str]]) -> bytes:
+    """A deck of title-and-body slides."""
+    deck = Presentation()
+    for title, body in slides:
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        slide.shapes.title.text = title  # pyright: ignore[reportOptionalMemberAccess]
+        slide.placeholders[1].text = body  # pyright: ignore[reportAttributeAccessIssue]
+    out = io.BytesIO()
+    deck.save(out)
+    return out.getvalue()
+
+
 def _docx_bold(title: str, sections: list[tuple[str, list[str]]]) -> bytes:
     """A Word note written the way people write them: bold lines, no heading styles."""
     doc = Document()
@@ -160,6 +187,20 @@ def documents(p: dict[str, Any]) -> dict[str, bytes]:
     a, b, c = p["parts"]
     s, n = p["slug"], p["name"]
     return {
+        f"{s}-service-levels.xlsx": _xlsx(
+            [
+                ["Measure", "Target", "Owner"],
+                [p["metric"], p["threshold"], p["analyst"]],
+                [f"Time to recover the {b}", "fifteen minutes", p["engineer"]],
+            ]
+        ),
+        f"{s}-kickoff-deck.pptx": _pptx(
+            [
+                (f"{n} kickoff", f"Led by {p['lead']}"),
+                ("Why we are doing this", f"{p['reason'][0].upper()}{p['reason'][1:]}."),
+                ("Timeline", f"Shipped on {p['date']}."),
+            ]
+        ),
         f"{s}-decision-note.docx": _docx_bold(
             f"{n} - decision note",
             [
@@ -239,6 +280,25 @@ def documents(p: dict[str, Any]) -> dict[str, bytes]:
     }
 
 
+# Eight short notes, each naming its subject in other words than the question that asks about it (an extra word, a
+# longer name, an abbreviation, a hyphen, a plural, a typographic mark, an accented name, a gloss). Every one is
+# answerable, so proof.py counts a decline of any of them as a false decline.
+FALSE_DECLINE_NOTES: dict[str, str] = {
+    "billing-portal-guide.md": (
+        "# Billing portal\n\nCredit notes over 500 dollars on the billing portal are approved by Marta Okonkwo.\n"
+    ),
+    "support-team-handbook.md": "# Support team\n\nThe Support team is led by Priya Raman and works two shifts.\n",
+    "hr-leave-policy.md": "# HR leave policy\n\nHR approves parental leave requests within five working days.\n",
+    "ecommerce-notes.md": "# Ecommerce checkout\n\nThe Ecommerce checkout page loads in under two seconds.\n",
+    "warehouse-audits.md": "# Warehouse audits\n\nEach warehouse audit is signed off by Tomas Berg.\n",
+    "fleet-service.md": "# Fleet service\n\nThe fleet service's vans are inspected every 30 days.\n",
+    "zurich-office.md": "# Zürich office\n\nThe Zürich office is run by Renée Müller.\n",
+    "money-back-guarantee.md": (
+        "# Money back guarantee\n\nA refund (money back) is paid within 14 days of the return.\n"
+    ),
+}
+
+
 def main(argv: list[str]) -> int:
     out = Path(argv[1] if len(argv) > 1 else ".run/sample-base")
     out.mkdir(parents=True, exist_ok=True)
@@ -247,6 +307,9 @@ def main(argv: list[str]) -> int:
         for name, data in documents(p).items():
             (out / name).write_bytes(data)
             made += 1
+    for name, text in FALSE_DECLINE_NOTES.items():
+        (out / name).write_text(text, encoding="utf-8")
+        made += 1
     print(f"sample base: {made} documents in {out}")
     return 0
 

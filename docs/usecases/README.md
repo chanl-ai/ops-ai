@@ -450,4 +450,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-992 | models-service | A rate-limited model call is retried and answered once; retired: proven by models-service tests/test_litellm_provider.py, since no person holds a model key on the target | api | retired |
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | passing |
 | uc-agents-5 | agents-service | A person sets up a new agent tab by tab and tests it in chat | ui | draft |
+| uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
+| uc-994 | kb-service | A document says what it is and what it claims | api | draft |
 | uc-995 | tools-service | A team is never offered another team's tool | api | draft |

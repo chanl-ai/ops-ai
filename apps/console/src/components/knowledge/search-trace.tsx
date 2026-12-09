@@ -18,9 +18,9 @@ const MATCHED: Record<string, string> = { self: 'Passage text', question: 'Quest
 
 /** Why a lane was skipped, in words; the code itself follows for anything else. */
 function skipReason(reason: string) {
-  if (reason === 'no_embedding_model') return 'no embedding model is set for this installation';
-  if (reason === 'no_vector_store') return 'this installation keeps no vectors';
-  if (reason === 'no_vectors') return 'no passage of this base is embedded yet';
+  if (reason === 'no_embedding_model') return 'no model for reading meaning is set up';
+  if (reason === 'no_vector_store') return 'this installation keeps no stored meanings';
+  if (reason === 'no_vectors') return 'no passage of this base has been read for meaning yet';
   if (reason.startsWith('embedding_unavailable')) return refusalWhy(reason.split(':').slice(1).join(':').trim() || 'unavailable');
   return reason;
 }
@@ -45,11 +45,11 @@ const COLUMNS: ColumnDef<SearchPassage>[] = [
   { id: 'matched', header: 'Best match', cell: ({ row }) => <span className="text-sm whitespace-nowrap">{MATCHED[row.original.matched ?? 'self'] ?? row.original.matched}</span> },
   { id: 'keyword', header: 'Keyword', cell: ({ row }) => <span className="tabular-nums">{score(row.original.lanes?.keyword)}</span> },
   { id: 'meaning', header: 'Meaning', cell: ({ row }) => <span className="tabular-nums">{score(row.original.lanes?.meaning)}</span> },
-  { id: 'fused', header: 'Fused', cell: ({ row }) => <span className="font-medium tabular-nums">{score(row.original.score)}</span> },
+  { id: 'fused', header: 'Match', cell: ({ row }) => <span className="font-medium tabular-nums">{score(row.original.score)}</span> },
 ];
-const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Reranked', cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.reranked === undefined ? '—' : `${row.original.reranked} of 10`}</span> };
+const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Model score', cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.reranked === undefined ? '—' : `${row.original.reranked} of 10`}</span> };
 
-// A rerank's score is the one the order follows, so it sits beside the passage: at phone width the columns after the
+// A model's score is the one the order follows, so it sits beside the passage: at phone width the columns after the
 // first two are past the table's edge.
 const RERANK_SHOWN = { reranked: true };
 
@@ -82,11 +82,11 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
             const skipped = lanes.skipped.find((s) => s.lane === l);
             return lanes.ran.includes(l) ? (
               <Badge key={l} variant="secondary" className="font-normal">
-                {laneWord(l)} ran
+                {laneWord(l)} search ran
               </Badge>
             ) : (
               <Badge key={l} variant="outline" className="border-warning/40 bg-warning/10 font-normal text-warning-text" title={skipped ? skipReason(skipped.reason) : undefined}>
-                {laneWord(l)} skipped
+                {laneWord(l)} search skipped
               </Badge>
             );
           })}
@@ -115,14 +115,14 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
           <div className="flex flex-wrap items-center gap-1.5 text-sm" data-testid="search-rerank">
             {rerank.ran ? (
               <Badge variant="secondary" className="font-normal">
-                Reranked {count(rerank.scored)} on {rerank.model}
+                A model re-ordered {count(rerank.scored)} passages ({rerank.model})
               </Badge>
             ) : (
               <Badge variant="outline" className="border-warning/40 bg-warning/10 font-normal text-warning-text">
-                Rerank skipped
+                Re-ordering by a model was skipped
               </Badge>
             )}
-            {!rerank.ran && rerank.skipped && <span className="text-xs text-muted-foreground">The fused order was kept: {stepReason(rerank.skipped)}.</span>}
+            {!rerank.ran && rerank.skipped && <span className="text-xs text-muted-foreground">The search order was kept: {stepReason(rerank.skipped)}.</span>}
           </div>
         )}
       </div>
@@ -140,8 +140,8 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
       {passages.length === 0 ? (
         <Alert>
           <MinusCircle className="size-4" />
-          <AlertTitle>No passage passed the threshold</AlertTitle>
-          <AlertDescription>Nothing in this knowledge base scored {settings.threshold} or more. An agent says its no-answer message.</AlertDescription>
+          <AlertTitle>Nothing matched closely enough</AlertTitle>
+          <AlertDescription>No passage in this knowledge base was close enough to the question. An agent says its no-answer message. To find more, add documents that cover the question, or let weaker matches through in Settings.</AlertDescription>
         </Alert>
       ) : (
         <DataTableWithViews columns={columns} initialColumnVisibility={RERANK_SHOWN} data={passages} getRowId={(p) => `${p.itemId}-${p.section}-${p.score}`} hideViewSwitcher hidePaginationOnOnePage rowNoun="passage" />

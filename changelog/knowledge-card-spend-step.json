@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "improved",
+  "title": "Document card spend shows on its own line",
+  "description": "Model calls that write document cards are recorded under their own step, apart from likely questions, on the same run and ceiling."
+}
