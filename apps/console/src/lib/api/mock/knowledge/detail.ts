@@ -35,7 +35,7 @@ export function itemDetail(item: Item, snap?: IndexSnapshot): Omit<ItemDetail, "
       tokens: c.tokens,
       location: c.sectionPath.join(" › "),
       kind: c.kind === "row" ? "row" : "content",
-      text: [c.text, ...(c.questions?.length ? [`Indexed questions: ${c.questions.join(" · ")}`] : []), ...(c.children?.length ? [`Indexed as ${c.children.length} child chunks`] : [])].join("\n"),
+      text: [c.text, ...(c.questions?.length ? [`Indexed questions: ${c.questions.join(" · ")}`] : []), ...(c.children?.length ? [`Indexed as ${c.children.length} child passages`] : [])].join("\n"),
     }))
     const table = doc.table ? `\n\n| ${doc.table.columns.join(" | ")} |\n${doc.table.rows.map((r) => `| ${r.join(" | ")} |`).join("\n")}` : ""
     content = `# ${item.title}\n\n${header}\n\n${doc.sections.map((s) => `## ${s.heading}\n\n${s.body}`).join("\n\n")}${table}`

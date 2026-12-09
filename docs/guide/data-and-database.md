@@ -16,7 +16,7 @@ scripts in each release list every table.
 - **Seven services**: Each owns its own tables and applies its own migrations
   - **Platform and agents**: People, teams, roles and the audit log; agents, workflows, runs and cases
   - **Tools and models**: Connections, credentials and the allow-list; model aliases, keys and call logs
-  - **Knowledge and documents**: Sources and searchable chunks; what was read from files, and the corrections
+  - **Knowledge and documents**: Sources and searchable passages; what was read from files, and the corrections
   - **Files**: File records, versions, holds and storage settings
 - **PostgreSQL**: One database that you run
   - **One login per service**: It can read and write that service's tables and nothing else
@@ -84,7 +84,7 @@ the keys that pay for each call.*
 | agents | Agents, workflows, skills, guardrails, widgets and their versions, and publish requests. Runs, steps and the work queue. Chat threads and saved run state. Reviews, decisions and timers. Cases, case types and task types. Mailboxes and channel ledgers. Agent memories |
 | tools | Tool modules, their operations and versions. Connections and their sign-in tokens. Credentials. The outbound allow-list. Mock answers for tests, rate windows and sending policies. The call log |
 | models | Provider connections, aliases and their versions, model keys with budgets and spend, and the call log (metadata only) |
-| kb | Knowledge bases, their sources, items and versions, searchable chunks and ingestion runs |
+| kb | Knowledge bases, their sources, items and versions, searchable passages and ingestion runs |
 | files | File records, stored copies, versions, the references that block deletion, legal holds, read requests, and storage settings with their credentials |
 | documents | Document types and versions, samples and tests, examples learned from corrections, extractions, corrections, and each file's reading |
 
@@ -112,8 +112,8 @@ do inside a team, and no role gives access to another team's data.
 |---|---|---|---|
 | Files | A volume on the host, until a Security admin points each upload purpose at a target: local, S3 or an S3-compatible store, or Azure Blob Storage. Each target is tested with a write, a read and a delete before it is saved | The type is judged from the bytes. Size and type limits apply per tenant, and each team keeps one stored copy of identical content. Storage credentials are encrypted with AES-256-GCM. A reference from a case or a run blocks deletion | Built |
 | Malware scanning | A hook that your scanner calls back on, with files held as pending until it answers, and a test engine that recognises the EICAR test file (a standard, harmless antivirus test file). Scanning cannot be turned off outside development | No scanner ships in the package, so you connect your own | Partial |
-| Knowledge | Source files on the knowledge volume, and their text split into chunks in the database. It reads PDF (each file once, with OCR for scanned pages, half-scanned pages and images, and with filled form fields), Word, Excel, CSV, HTML, text and Markdown, up to 50 MB each | Search uses PostgreSQL full-text ranking and search by meaning. Every answer cites its page and section, and a knowledge base belongs to one team | Built |
-| Vector search | Each piece of knowledge is embedded through the environment's embedding alias on the AI gateway and stored in PostgreSQL with pgvector | Results combine meaning and keywords, and each result says which one found it | Built on PostgreSQL, not built on SQL Server |
+| Knowledge | Source files on the knowledge volume, and their text split into passages in the database. It reads PDF (each file once, with OCR for scanned pages, half-scanned pages and images, and with filled form fields), Word, Excel, CSV, HTML, text and Markdown, up to 50 MB each | Search uses PostgreSQL full-text ranking and search by meaning. Every answer cites its page and section, and a knowledge base belongs to one team | Built |
+| Vector search | Each passage of knowledge is embedded through the environment's embedding alias on the AI gateway and stored in PostgreSQL with pgvector | Results combine meaning and keywords, and each result says which one found it | Built on PostgreSQL, not built on SQL Server |
 | Documents | Page layouts, extracted fields with the place each came from, and corrections. The documents service never holds the bytes and reads them from the files service | A model sees page images only where the document type, the team's policy and the alias all allow it | Built |
 
 ## Deletion and retention

@@ -68,7 +68,20 @@ if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" != 1 ]; then
   fi
 fi
 
-# A head with new migrations is about to change the shared database: keep a copy first (make stg-db-restore).
+# Chat calls a real model through the Fly secret OPENAI_API_KEY (fly.toml, OPS_PROVIDER_KEY_ENV); without it models-service
+# stops at start-up, so refuse here, before the build, and never fall back to the fake. A rollback keeps the machine's secrets.
+if [ "$rollback" != 1 ]; then
+  # The table flyctl prints has box-drawing columns, so read the Name field from --json; flyctl's own error (no login,
+  # no such app) stops the script here with its message, not a misleading "not set".
+  names=$(fly secrets list -a "$app" --json)
+  if ! printf '%s' "$names" | python3 -c 'import json,sys; sys.exit(0 if any((s.get("Name") or s.get("name")) == "OPENAI_API_KEY" for s in json.load(sys.stdin)) else 1)'; then
+    echo "stg-deploy: the Fly secret OPENAI_API_KEY is not set on $app, so chat has no model; the owner sets it with: fly secrets set OPENAI_API_KEY=... -a $app" >&2
+    exit 2
+  fi
+fi
+
+# A head with new migrations is about to change the shared database: keep a copy first (make stg-db-restore). After the
+# secret check, so a deploy that is refused takes no copy.
 if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" = 1 ]; then
   open_db_proxy
   snapshot_take

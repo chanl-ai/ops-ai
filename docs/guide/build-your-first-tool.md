@@ -43,8 +43,13 @@ these steps start from.
    answers, and nothing leaves the gateway.
 5. **Save and publish.** Press **Save**, then publish. Security reviews the first version. If a save
    breaks a rule, you see every problem at once rather than one at a time.
-6. **Run it for real.** Switch to **Real** and press **Run**. You see the app's answer with a Real badge, along with
-   **Request sent**, which shows the address with your values filled in, the key hidden and the body as it was encoded.
+6. **Run it for real.** The **Real** switch works once the tool is published. Until then it stays greyed out and
+   **Run** uses Mock. Switch to **Real** and press **Run**. You see the app's answer with a Real badge, along with
+   **Request sent**. It shows the address with your values filled in, the key hidden and the body as it was encoded.
+   If the tool changes data on a live account, the card **This test run asks first** appears and the run goes on when
+   you press **Allow**. Holding a reviewer role does not answer this card for you. A team admin can turn it off with
+   **Test runs on live accounts ask first**, and a run on the app's test account skips it while **Test accounts never
+   ask** is on, which is the default.
 7. **Give it to an agent.** Grant the tool to an agent in a workflow, then publish the workflow. The agent can now call
    the tool. If approvals are turned on for the team, the app or the tool, any action that changes data waits for
    someone to approve it.
