@@ -150,6 +150,17 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "agents_discard_draft": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/agents/{agent_id}/draft",
+    "pathParams": [
+      "agent_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "agents_draft_spec": {
     "body": "json",
     "headers": [],

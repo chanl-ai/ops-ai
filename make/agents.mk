@@ -7,10 +7,10 @@
 AGENT_OUT ?= .logs/agents
 
 agent-review-context: ## One bundle for a reviewer: diff stat, files by layer with their docs, tests, new public surface, checks: make agent-review-context [BASE=origin/develop]
-	@python3 scripts/agents/review_context.py --base $(or $(BASE),origin/develop) --out $(AGENT_OUT)/review-context.md
+	@python3 scripts/agents/review_context.py --base "$${BASE:-origin/develop}" --out $(AGENT_OUT)/review-context.md
 
 agent-test-audit: db-up ## Test effectiveness on the changed lines (mutation score, tests that cannot fail, failure modes with no test): make agent-test-audit [BASE=origin/develop] [DESIGN=docs/design/<area>/<topic>.md] [PATHS="…"]
-	@python3 scripts/agents/test_audit.py --base $(or $(BASE),origin/develop) $(if $(DESIGN),--design $(DESIGN)) $(if $(PATHS),--paths $(PATHS)) --out $(AGENT_OUT)/test-audit.md
+	@python3 scripts/agents/test_audit.py --base "$${BASE:-origin/develop}" $(if $(DESIGN),--design $(DESIGN)) $(if $(PATHS),--paths $(PATHS)) --out $(AGENT_OUT)/test-audit.md
 
 # The walks' roles: dev.mk sets AS to admin for the api target, so an AS that came from a makefile means none was given.
 WALK_AS = $(if $(filter file,$(origin AS)),admin$(comma)member,$(AS))
@@ -25,7 +25,7 @@ walk-log: ## Log one walk line (walk <sha9> clean|dirty pass|fail <journey>) in 
 	@python3 scripts/walk_log.py log --sha $(SHA) --result $(RESULT) --journey "$(JOURNEY)" $(if $(TREE),--tree $(TREE))
 
 agent-affected-usecases: ## The use cases to run for a change, with layers, and the changed files none covers: make agent-affected-usecases [BASE=origin/develop] [HEAD=HEAD]
-	@python3 scripts/agents/affected_usecases.py $(or $(BASE),origin/develop) $(or $(HEAD),HEAD)
+	@python3 scripts/agents/affected_usecases.py "$${BASE:-origin/develop}" $(or $(HEAD),HEAD)
 
 agent-canary: ## Plant known bugs on a throwaway branch for a finder to look for; the answer key stays in $(AGENT_OUT)/canary-keys: make agent-canary [COUNT=6] [SEED=n]
 	@python3 scripts/agents/seed_canaries.py plant --count $(or $(COUNT),6) $(if $(SEED),--seed $(SEED)) --key-dir $(AGENT_OUT)/canary-keys
@@ -41,7 +41,7 @@ lane-review: ## The one review of a change, before the push: a fresh reviewer (L
 	@python3 scripts/lane_review.py review
 
 lane-review-status: ## After the push: write the `review` commit status on the head sha when its lane-review PASS record exists; DRY=1 prints the call
-	@python3 scripts/lane_review.py status $(if $(DRY),--dry)
+	@python3 scripts/lane_review.py status $${DRY:+--dry}
 
 agent-scripts-test: ## Every agent script's own red and green cases
 	python3 scripts/agents/review_context.py --self-test

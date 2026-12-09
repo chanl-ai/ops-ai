@@ -6,19 +6,21 @@ import { AlertTriangle, BadgeCheck, MinusCircle } from 'lucide-react';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { refusalWhy } from '@/lib/embedding-refusal';
 import { count, ms } from '@/lib/format';
+import { questionCost, searchNumbers, TRACE_WORDS } from '@/lib/knowledge-words';
 import type { PlaygroundAnswer, RetrievalSettings, SearchPassage } from '@/lib/types/knowledge';
 
 const LANE: Record<string, string> = { keyword: 'Keyword', meaning: 'Meaning' };
 const laneWord = (l: string) => LANE[l] ?? l;
-const MATCHED: Record<string, string> = { self: 'Piece text', question: 'Question', faq: 'FAQ pair', child: 'Part of the piece' };
+const MATCHED: Record<string, string> = { self: 'Passage text', question: 'Question', faq: 'FAQ pair', child: 'Part of the passage' };
 
 /** Why a lane was skipped, in words; the code itself follows for anything else. */
 function skipReason(reason: string) {
   if (reason === 'no_embedding_model') return 'no embedding model is set for this installation';
   if (reason === 'no_vector_store') return 'this installation keeps no vectors';
-  if (reason === 'no_vectors') return 'no piece of this base is embedded yet';
+  if (reason === 'no_vectors') return 'no passage of this base is embedded yet';
   if (reason.startsWith('embedding_unavailable')) return refusalWhy(reason.split(':').slice(1).join(':').trim() || 'unavailable');
   return reason;
 }
@@ -28,7 +30,7 @@ const score = (n: number | undefined) => (n === undefined ? '—' : n.toFixed(n 
 const COLUMNS: ColumnDef<SearchPassage>[] = [
   {
     id: 'piece',
-    header: 'Piece',
+    header: 'Passage',
     cell: ({ row }) => (
       <div className="max-w-sm min-w-56 whitespace-normal">
         <div className="font-medium">{row.original.section || row.original.title}</div>
@@ -47,7 +49,7 @@ const COLUMNS: ColumnDef<SearchPassage>[] = [
 ];
 const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Reranked', cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.reranked === undefined ? '—' : `${row.original.reranked} of 10`}</span> };
 
-// A rerank's score is the one the order follows, so it sits beside the piece: at phone width the columns after the
+// A rerank's score is the one the order follows, so it sits beside the passage: at phone width the columns after the
 // first two are past the table's edge.
 const RERANK_SHOWN = { reranked: true };
 
@@ -75,7 +77,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
     <div className="flex flex-col gap-3" data-testid="search-trace">
       <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3">
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <span className="text-muted-foreground">Lanes</span>
+          <span className="text-muted-foreground">{TRACE_WORDS.searchesLabel}</span>
           {lanes.asked.map((l) => {
             const skipped = lanes.skipped.find((s) => s.lane === l);
             return lanes.ran.includes(l) ? (
@@ -88,12 +90,15 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
               </Badge>
             );
           })}
-          <span className="text-xs text-muted-foreground">
-            {settings.searchMode === 'hybrid' ? `fused by rank · weight ${settings.hybridWeight} toward meaning · ` : ''}threshold {settings.threshold} · limit {settings.chunkLimit}
-          </span>
+          <Collapsible className="w-full">
+            <CollapsibleTrigger className="text-xs text-muted-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-testid="search-trace-details">
+              {TRACE_WORDS.detailsLabel}
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-1 text-xs text-muted-foreground">{searchNumbers(settings)}</CollapsibleContent>
+          </Collapsible>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>{count(result.cost?.embeddingTokens ?? 0)} embedding tokens for the question</span>
+          <span>{questionCost(result.cost?.embeddingTokens ?? 0)}</span>
           <span>Searched in {ms(result.retrievalMs)}</span>
           {rewrite && <span>Rewrite {ms(rewrite.ms)}</span>}
           {rerank && <span>Rerank {ms(rerank.ms)}</span>}
@@ -127,7 +132,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
           <AlertTriangle className="size-4" />
           <AlertTitle>{laneWord(onlyLane)} search only for this question</AlertTitle>
           <AlertDescription>
-            {lanes.skipped.map((s) => `${laneWord(s.lane)} search was skipped: ${skipReason(s.reason)}.`).join(' ')} Results come from the {laneWord(onlyLane).toLowerCase()} lane.
+            {lanes.skipped.map((s) => `${laneWord(s.lane)} search was skipped: ${skipReason(s.reason)}.`).join(' ')} Results come from {laneWord(onlyLane).toLowerCase()} search alone.
           </AlertDescription>
         </Alert>
       )}
@@ -136,7 +141,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
         <Alert>
           <MinusCircle className="size-4" />
           <AlertTitle>No passage passed the threshold</AlertTitle>
-          <AlertDescription>Nothing in this knowledge base scored {settings.threshold} or more in a lane. An agent says its no-answer message.</AlertDescription>
+          <AlertDescription>Nothing in this knowledge base scored {settings.threshold} or more. An agent says its no-answer message.</AlertDescription>
         </Alert>
       ) : (
         <DataTableWithViews columns={columns} initialColumnVisibility={RERANK_SHOWN} data={passages} getRowId={(p) => `${p.itemId}-${p.section}-${p.score}`} hideViewSwitcher hidePaginationOnOnePage rowNoun="passage" />

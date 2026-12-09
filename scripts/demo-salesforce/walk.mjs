@@ -302,6 +302,8 @@ try {
       await bp.goto(`${CONSOLE}/workflows/definitions/${workflowId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await bp.getByTestId('definition-start-run').click();
       await bp.getByLabel('Case number').fill(CASE);
+      // The dialog opens on Test; this run reads and writes the real Salesforce org, so it is a live run.
+      await bp.locator('#definition-run-live').click();
       await shot(bp, '5-start-run');
       const started = armed(bp.waitForResponse((r) => r.request().method() === 'POST' && /\/runs?$|\/start$|\/runs$/.test(new URL(r.url()).pathname), { timeout: 60_000 }));
       await bp.getByTestId('definition-start-run-submit').click();
