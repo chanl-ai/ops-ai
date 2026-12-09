@@ -170,8 +170,9 @@ jobs:
 
   golden-ddl:
     # The SQL Server DDL the store models compile to equals the reviewed golden files under deploy/database/golden/mssql.
-    # It needs no server and takes about 75 seconds, so it runs on every plan whose `store` key is true (a change under a
-    # service's store/ or migrations/, packages/ops_store or deploy/database): on a pull request, so the change that
+    # It needs no server and takes about 75 seconds, so it runs on every plan whose `store` key is true (scripts/ci-plan.sh:
+    # a service's store/ or migrations/, packages/ops_store, deploy/database, the engine's store and the checkpointer's
+    # tables that a chain hosts, deploy/images/chains): on a pull request, so the change that
     # drifts the golden is the one that goes red, and in the merge queue and on a develop push. Not behind `full` or
     # `heavy`: a pull request that also edits a Makefile plans the full suite and still runs this. `repo pool-deploy`
     # runs the same test on a full plan.

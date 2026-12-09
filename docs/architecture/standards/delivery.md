@@ -40,7 +40,8 @@ Pattern (`.github/workflows/ci.yml`): `ci-ok` is the one required job; `scripts/
 paths: a documents-only change (markdown or `docs/`) runs the docs job and the leak scan; a service's jobs run when
 it, its packages or a shared package changes; the console job on `apps/` or `sdk/`; `store-mssql` on any change
 under `services/`, `packages/` or `deploy/database/`; `golden-ddl` (the SQL Server DDL golden test) on a pull request that
-changes a service's `store/` or `migrations/`, `packages/ops_store` or `deploy/database/`. A skipped job counts as passed in
+changes a service's `store/` or `migrations/`, `packages/ops_store`, `deploy/database/`, the engine's store, the
+checkpointer's tables or `deploy/images/chains` (what compiles into a golden file). A skipped job counts as passed in
 `ci-ok`. `[ci full]` in the pull request title, or the `ci:full` label, runs every job.
 
 Before a pull request is pushed, the tests of the files it touches pass (`make test`, which selects from `origin/develop`); the hosted run gates, and the merge queue runs the heavy jobs. `make ci-local FULL=1` reproduces a red heavy job locally.

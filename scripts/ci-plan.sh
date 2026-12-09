@@ -130,5 +130,9 @@ echo "mssql=$mssql"
 # Its matrix: one entry per unit of scripts/mssql-store-tests.json (the shared packages, each service), all of them
 # whenever the job runs; they run side by side, each with its own SQL Server.
 if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_tests.py units)"; else echo "mssql_jobs=[]"; fi
-echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/')"
+# store: what compiles into a golden SQL Server file under deploy/database/golden/mssql, which ci.yml's golden-ddl job
+# checks. A service's store/ and migrations/, packages/ops_store and deploy/database, plus the chain list and the packages
+# a chain hosts besides its own service (HOSTED in deploy/database/models.py: the engine's store tables and the
+# checkpointer's tables, which agents-service's chain migrates). Add a path here when HOSTED gains a package.
+echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/|^deploy/images/chains$|^packages/ops_engine/src/ops_engine/store/|^packages/ops_checkpointer/src/ops_checkpointer/tables\.py$')"
 if [ "${#jobs_json[@]}" -eq 0 ]; then echo "service_jobs=[]"; else echo "service_jobs=[$(IFS=,; echo "${jobs_json[*]}")]"; fi
