@@ -21,6 +21,7 @@ import { sameAnswer } from '@/components/knowledge/same-answer';
 import { useAgentsCiting, useAgentTurn, useKbQuery } from '@/hooks/knowledge-queries';
 import { useCanBuild } from '@/hooks/me-queries';
 import { ms, plural } from '@/lib/format';
+import { TRACE_WORDS } from '@/lib/knowledge-words';
 import type { AgentTestTurn } from '@/lib/types/domain';
 import type { KnowledgeBaseDetail, PlaygroundAnswer } from '@/lib/types/knowledge';
 
@@ -248,7 +249,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
               {!t.search.noAnswer && t.search.shape === 'answer_with_citations' && !sameAnswer(t.answer?.reply, t.search.answer) && <WrittenAnswer result={t.search} />}
               {!t.search.noAnswer && t.search.answerSkipped && (
                 <Alert data-testid="pg-answer-skipped">
-                  <AlertDescription>No answer was written, so the pieces are shown: {stepReason(t.search.answerSkipped)}.</AlertDescription>
+                  <AlertDescription>No answer was written, so the passages are shown: {stepReason(t.search.answerSkipped)}.</AlertDescription>
                 </Alert>
               )}
               <PiecesUsed result={t.search} />
@@ -313,7 +314,7 @@ function Quote({ text, source }: { text: string; source: string }) {
       </span>
       {long && (
         <button type="button" className="text-xs underline underline-offset-4" aria-expanded={open} data-testid="pg-quote-toggle" onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show the whole piece'}
+          {open ? 'Show less' : 'Show the whole passage'}
         </button>
       )}
     </span>
@@ -371,15 +372,15 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
   const lanes = result.lanes?.ran.length ? ` · ${result.lanes.ran.join(' and ')}` : '';
   return (
     <Section
-      title="Pieces used"
-      description={`${plural(pieces.length, 'piece')}${lanes} · ${ms(result.retrievalMs)}`}
+      title={TRACE_WORDS.passagesHeading}
+      description={`${plural(pieces.length, 'passage')}${lanes} · ${ms(result.retrievalMs)}`}
       flush
       actions={
         pieces.length > 0 && (
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => void navigator.clipboard.writeText(JSON.stringify(pieces, null, 2)).then(() => toast.success('Copied the pieces as JSON'))}
+            onClick={() => void navigator.clipboard.writeText(JSON.stringify(pieces, null, 2)).then(() => toast.success('Copied the passages as JSON'))}
             data-testid="pg-copy-json"
           >
             <Copy className="size-3.5" /> Copy as JSON

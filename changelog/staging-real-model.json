@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-08",
+  "title": "Staging chat answers with a real model",
+  "description": "Chat on the staging site now replies with a real model instead of canned text, and knowledge search uses the same embeddings.",
+  "tag": "improved"
+}

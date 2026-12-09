@@ -13,13 +13,13 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 
 | Part | Built | Where |
 |---|---|---|
-| Bases, sources, items, versions, pieces, changes, runs; team isolation | Built | `services/kb-service/src/ops_kb/store/knowledge.py`; migrations kb_0001 to kb_0024 |
+| Bases, sources, items, versions, passages, changes, runs; team isolation | Built | `services/kb-service/src/ops_kb/store/knowledge.py`; migrations kb_0001 to kb_0024 |
 | Source kinds file, text, push, tool; website sources as plugin sources | Built | `services/kb-service/src/ops_kb/service.py:101`; `source_settings.py:72-73` |
 | Source kinds listed by the API, so the console keeps no list of its own | Built | `services/kb-service/src/ops_kb/app.py:617` |
 | Settings per source for every stage, validated on save | Built | `source_settings.py`; migration `0015_source_settings.py` |
 | OCR mode per source, environment default `auto` | Built | `source_settings.py:36`; `packages/ops_service_kit/src/ops_service_kit/settings.py:236` |
 | Every plugin item kept as a `knowledge_snapshot` file before it is read | Built | `services/files-service/src/ops_files/models.py:24` |
-| Index units apart from cited pieces | Built | migration `0016_index_units.py` |
+| Index units apart from cited passages | Built | migration `0016_index_units.py` |
 | Embeddings through models-service, pgvector store, HNSW index | Built | `services/models-service/src/ops_models/app.py:842`; `packages/ops_service_kit/src/ops_service_kit/model_calls.py:122`; migration `0021_unit_vectors.py`; `store/vectors.py` |
 | Hybrid search, reciprocal rank fusion, per-lane floors, lanes reported | Built | `retrieval.py:21-23`, `:75-76`; `search.py:35`, `:50-65` |
 | Rerank and rewrite around the search | Built | `query_steps.py:18`, `:119` |
@@ -32,13 +32,13 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | An agent searches only its own bases, unless its "all team knowledge bases" option is on; an eval case's bases are cut to the agent's too | Built | `packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` (`_own_knowledge`), `services/agents-service/src/ops_agents/api/agent_test.py` (`_given`) |
 | A base's settings in five sections, each patched alone and checked whole; presets fill them all | Built | `schemas.py` (`RetrievalSettings` to `SourceDefaults`); `service.py` (`settings_of`, `settled`, `PRESETS`); migration `0024_base_settings.py` |
 | A pushed item's `url`, cited by search | Built | `schemas.py` (`WrittenItemIn.url`); `service.py` (`put_item`) |
-| The base's answer settings read by the kernel | Built | every search answer carries each base's `answer` section; the kernel replaces an uncited answer, or a turn that found nothing, with the first withholding base's no-answer message, unless a system call brought a result in the same turn or the person attached a file whose text the turn holds (`packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` `_base_withholds`); a pieces-only base never withholds |
+| The base's answer settings read by the kernel | Built | every search answer carries each base's `answer` section; the kernel replaces an uncited answer, or a turn that found nothing, with the first withholding base's no-answer message, unless a system call brought a result in the same turn or the person attached a file whose text the turn holds (`packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` `_base_withholds`); a passages-only base never withholds |
 | The base's sync settings applied by syncs, the strictest of the bases a source feeds winning | Built: a changed version held for review, removed items kept and flagged, the failing alert turned off | `service.py` (`sync_rules`, `_hold`, `_apply_held`, `settle_run`); `tool_sources.py` (`_flag_removed`) |
 | Stale after a number of days read by freshness | Designed, not built yet | stored and served, but not shown in Settings until freshness reads it; freshness still follows the schedule |
 | A new source copies its base's source defaults | Built | `service.py` (`create_source`, `_base_split`) |
 | JavaScript pages rendered in a headless browser worker | Designed, not built yet | |
-| An answer with no cited passage withheld, on by default | Built | on in the Balanced and Precise presets, off in Search only; applies whether or not the agent's own end check is on |
-| Test sheet: the base's own written answer with its citations, an agent's answer from a kernel turn, the pieces used with scores, the search trace, one collection, the base's no-answer message | Built | `apps/console/src/components/knowledge/test-sheet.tsx`; `schemas.py` (`QueryIn.collection`, `PlaygroundAnswer.answer_skipped`); `service.py` (`query`, `_written`), `query_steps.py` (`ModelsQuery.answer`) |
+| An answer with no cited passage withheld, on by default | Built | on in the Answers with sources and Fewer, safer answers presets, off in Passages only; applies whether or not the agent's own end check is on |
+| Test sheet: the base's own written answer with its citations, an agent's answer from a kernel turn, the passages used with scores, the search trace, one collection, the base's no-answer message | Built | `apps/console/src/components/knowledge/test-sheet.tsx`; `schemas.py` (`QueryIn.collection`, `PlaygroundAnswer.answer_skipped`); `service.py` (`query`, `_written`), `query_steps.py` (`ModelsQuery.answer`) |
 | Documents table filtered and faceted by source, status, collection, type, freshness, sensitivity and tag | Built | `service.py` (`documents`, `doc_type`, `DOCUMENT_FACETS`); each facet counts over the rows the other filters keep |
 | Refresh one document | Built as a sync of its source | no per-document route; the row's Refresh syncs the source it came from |
 | Retire one document | Designed, not built yet | no route; a source's items leave with the source |
@@ -67,12 +67,12 @@ source → fetch → snapshot → read → clean → split → enrich → embed 
 | Snapshot | Keep the fetched bytes once, as a file | files-service, purpose `knowledge_snapshot` |
 | Read | Turn a file into pages, text, headings, tables and form fields | documents-service reading step; kb-service parses no bytes |
 | Clean | Drop page furniture, boilerplate and repeats; normalise text | `ops_ingest` clean strategy, applied per source |
-| Split | Cut the reading into pieces a search can return | `ops_ingest.split`, applied per source |
-| Enrich | Write likely questions per piece; draft question-and-answer pairs | `ops_ingest.split` AI steps, through `ops_service_kit.model_calls` |
+| Split | Cut the reading into passages a search can return | `ops_ingest.split`, applied per source |
+| Enrich | Write likely questions per passage; draft question-and-answer pairs | `ops_ingest.split` AI steps, through `ops_service_kit.model_calls` |
 | Embed | Turn each index unit into a vector | models-service, through `model_calls` |
 | Index | Store what is searched, pointing at what is cited | kb-service `kb_units`, `kb_unit_vectors` |
-| Search | Find the best pieces for a question | kb-service, behind the Retriever port |
-| Answer | Write the answer from the pieces, with citations, or withhold it | the agent kernel |
+| Search | Find the best passages for a question | kb-service, behind the Retriever port |
+| Answer | Write the answer from the passages, with citations, or withhold it | the agent kernel |
 
 Because every item has a snapshot, a re-index never fetches from the web or the app again.
 
@@ -84,13 +84,13 @@ Because every item has a snapshot, a re-index never fetches from the web or the 
 | `kb_sources` | A source, its kind, `settings` (every stage's settings) and health | Yes |
 | `kb_base_sources` | Which bases read which sources | Yes |
 | `kb_items`, `kb_item_versions` | Items and their versions; `indexed_with` is the digest of the settings an item was built under, and `page_readers` how each page of a read file was read, which a citation shows without asking documents-service (null for items indexed before 2026-12-07, which ask it until their next index) | Yes |
-| `kb_chunks` | Pieces, the unit a search returns and an answer cites | Yes |
-| `kb_units` | Index units of a piece: its own text with context header, its children, its likely questions, its approved FAQ pairs; full-text vector | Yes |
+| `kb_chunks` | Passages, the unit a search returns and an answer cites | Yes |
+| `kb_units` | Index units of a passage: its own text with context header, its children, its likely questions, its approved FAQ pairs; full-text vector | Yes |
 | `kb_unit_vectors` | Each unit's embedding, with the model and width it was made with (PostgreSQL with pgvector) | Yes |
 | `kb_changes` | Version replacements and FAQ drafts awaiting review | Yes |
 | `kb_runs` | Each sync or rebuild run with counts and model spend | Yes |
 | `kb_outbox` | Audit entries and events, delivered by a relay | Yes |
-| `kb_queries` | Each question, masked: rewrite, lanes run, top score, answered or withheld and why, pieces cited; kept 90 days | No |
+| `kb_queries` | Each question, masked: rewrite, lanes run, top score, answered or withheld and why, passages cited; kept 90 days | No |
 
 ## Settings of a base
 
@@ -101,8 +101,8 @@ other four in its `settings` column (kb_0024); null reads as the defaults.
 
 | Section | Holds | Default | Who reads it |
 |---|---|---|---|
-| `retrieval` | Mode, weight, rerank, rewrite and its instruction and model, pieces returned, keyword and meaning floors; the scope (`scopeCollections`, `scopeSourceIds`), `tagsInclude`, `tagsExclude`, `includeUntagged`, metadata `filters` | Hybrid, 0.6, 8 pieces, floors 0.5 and 0.38, no scope | The search: both lanes keep each base's pieces within its scope (`store/fulltext.py` `scope_sql`) |
-| `answer` | `shape` (`answer_with_citations` or `chunks`), `withholdUncited`, `declineOtherSubjects`, `noAnswerMessage` | An answer with citations, withheld when uncited; a question naming a subject no cited piece mentions declined (`declineOtherSubjects`, `query_steps.py` `names_absent`; it reads English nouns, so a base in another language turns it off) | The query route: with `answer_with_citations` a chat model (the base's `queryModel`, else the environment's `kb_query_alias`) writes the answer from the passages, held to the kernel's rule (`BaseAnswer.withheld`); when no model can, the passages come back as `chunks` with `answerSkipped` (`no_query_model`, `timeout`, `model_unavailable: <code>`, `unreadable_answer`). The agents kernel, from `answers` in each search answer |
+| `retrieval` | Mode, weight, rerank, rewrite and its instruction and model, passages returned, keyword and meaning floors; the scope (`scopeCollections`, `scopeSourceIds`), `tagsInclude`, `tagsExclude`, `includeUntagged`, metadata `filters` | Hybrid, 0.6, 8 passages, floors 0.5 and 0.38, no scope | The search: both lanes keep each base's passages within its scope (`store/fulltext.py` `scope_sql`) |
+| `answer` | `shape` (`answer_with_citations` or `chunks`), `withholdUncited`, `declineOtherSubjects`, `noAnswerMessage` | An answer with citations, withheld when uncited; a question naming a subject no cited passage mentions declined (`declineOtherSubjects`, `query_steps.py` `names_absent`; it reads English nouns, so a base in another language turns it off) | The query route: with `answer_with_citations` a chat model (the base's `queryModel`, else the environment's `kb_query_alias`) writes the answer from the passages, held to the kernel's rule (`BaseAnswer.withheld`); when no model can, the passages come back as `chunks` with `answerSkipped` (`no_query_model`, `timeout`, `model_unavailable: <code>`, `unreadable_answer`). The agents kernel, from `answers` in each search answer |
 | `sync` | `changes` (`apply` or `review`), `removedAtSource` (`remove` or `keep`), `staleAfterDays`, `notifyOnFailure` | Apply, remove, 365 days, notify | Syncs of every source the base reads; served as `automation` (`act` or `suggest`). `staleAfterDays` is served, not yet read by freshness, so Settings does not show it |
 | `access` | `mcp.enabled`, `mcp.toolName` | Off, `search_<slug>` | Nothing yet; the MCP search tool is not built, so Settings does not show either field |
 | `sourceDefaults` | How a new source splits: `strategies`, `size`, `overlap`, `childSize`; AI steps are refused here and set per source with their estimate | At headings with context headers, 400 tokens, overlap 40 | A new source created into the base copies the values that differ from the defaults; each source keeps its own copy |
@@ -113,14 +113,14 @@ keep them, nor `reranker`, `expandCount`, `asOf`, `structuredTables`, `citationS
 before kb_0024 keeps those keys in its row until its next save; they are left out when read, and its answer shape and
 no-answer message carry over into `answer`.
 
-A preset given at create (`balanced`, `precise`, or `raw`, shown as "Search only") fills every section; the values a
+A preset given at create (`balanced`, `precise`, or `raw`, shown as "Answers with sources", "Fewer, safer answers" and "Passages only") fills every section; the values a
 create sends override it, and any later patch wins. The base does not record which preset it started from.
 
-| Preset | Pieces | Keyword floor | Meaning floor | Gives back | Withholds uncited |
+| Preset | Passages | Keyword floor | Meaning floor | Gives back | Withholds uncited |
 |---|---|---|---|---|---|
 | `balanced` | 8 | 0.50 | 0.38 | Answer with citations | Yes |
 | `precise` | 5 | 0.65 | 0.45 | Answer with citations | Yes |
-| `raw` (Search only) | 10 | 0.40 | 0.30 | Pieces only | No |
+| `raw` (Passages only) | 10 | 0.40 | 0.30 | Passages only | No |
 
 When a source feeds several bases, its syncs follow the strictest of their sync settings: review over apply, keep over
 remove, the fewest days to stale, and the failing alert sent when any base asks. A held version waits in Changes as a
@@ -168,16 +168,16 @@ this commit.
 | Clean | Duplicates: flag or skip | Flag: search returns only the newer copy |
 | Clean | Normalise (NFKC, invisible characters, whitespace) | Always |
 | Split | Preset: policy manual, help centre, rate table, email templates, custom | Help centre for web; headings with context headers for files |
-| Split | Piece size 100 to 2,000 tokens, overlap below the size | 400 and 40 |
-| Split | Parent and child; table rows; context headers; keep as one piece | Per preset |
-| Enrich | Likely questions, 1 to 5 per piece | Off; 3 when on |
+| Split | Passage size 100 to 2,000 tokens, overlap below the size | 400 and 40 |
+| Split | Parent and child; table rows; context headers; keep as one passage | Per preset |
+| Enrich | Likely questions, 1 to 5 per passage | Off; 3 when on |
 | Enrich | FAQ drafts, up to 8 pairs per section | Off |
 | Enrich | Model | The `bank-standard` alias |
 | Enrich | Ceiling | $5 per run (`aiCeiling`, 0.1 to 500); $50 per environment per day (`kb_ai_daily_cap`) |
 
 AI steps write nothing until a person holding `knowledge.decide` in the base's team (Admin and Builder) approves them as chosen; an AI step added later is pending again. The
 estimate splits up to 20 items with no model call and scales calls and tokens to the source. Past a ceiling, or with
-the model down, the remaining pieces are indexed without questions and the run says why. Only pieces whose digest
+the model down, the remaining passages are indexed without questions and the run says why. Only passages whose digest
 changed are enriched again.
 
 ### Re-index
@@ -187,7 +187,7 @@ changed are enriched again.
 | Retrieval | Nothing |
 | Embedding model or width for the environment | Embed again; read nothing |
 | Questions or FAQ drafts turned on, or their model | Enrich and embed the new units only |
-| Split | Split again from the stored reading, enrich changed pieces, embed |
+| Split | Split again from the stored reading, enrich changed passages, embed |
 | Clean | Clean from the stored reading, then as split |
 | OCR mode, or a new reader version | Read the snapshot again, then as clean |
 | Fetch settings | The next sync fetches what the new rules allow and removes what they exclude |
@@ -213,7 +213,7 @@ time zone, UTC when left out.
 | Web, every page | Conditional request with ETag or If-Modified-Since | One 304 answer |
 | Web, no headers | Fetch, read, clean, compare the cleaned digest | One fetch and read; no split, no model call |
 | Connector | The contract's `changes` with a cursor | Not listed |
-| Any item | The piece digest after splitting | Unchanged pieces keep their questions and vectors |
+| Any item | The passage digest after splitting | Unchanged passages keep their questions and vectors |
 
 Deletes: a web item that answers gone on two syncs in a row, or that leaves the sitemap and the rules, is removed and
 its address tombstoned so a link elsewhere does not bring it back; a person can lift a tombstone. Connectors report
@@ -248,7 +248,7 @@ deletes and the schedule; a plugin owns only how to talk to its system.
 ## Retrieval
 
 One search in kb-service serves every caller: grounding on each turn, the `search_knowledge` tool, the workflow
-Knowledge step, the console's Test sheet and the query route. The base's retrieval settings decide how many pieces return; a
+Knowledge step, the console's Test sheet and the query route. The base's retrieval settings decide how many passages return; a
 caller's `limit` only caps it (`service.py:2850-2866`).
 
 | Part | How it works | Default | Built |
@@ -256,11 +256,11 @@ caller's `limit` only caps it (`service.py:2850-2866`).
 | Keyword lane | A unit scored by the share of the question's terms it holds, with at least two shared terms when the question has two | Floor 0.5 | Yes, PostgreSQL only |
 | Meaning lane | The question embedded with the environment's model, compared by cosine similarity in pgvector with an iterative HNSW scan | Floor 0.38 (0.45 precise, 0.30 raw) | Yes |
 | Fusion | Reciprocal rank, k = 60, weighted toward meaning; a lane that returned nothing is not fused | Weight 0.6 | Yes |
-| Units to pieces | A matching child, question or FAQ unit returns its piece once, naming the unit that matched | Always | Yes |
-| Limit | Pieces per answer; at most 2 from one item | 8 | Yes |
+| Units to passages | A matching child, question or FAQ unit returns its passage once, naming the unit that matched | Always | Yes |
+| Limit | Passages per answer; at most 2 from one item | 8 | Yes |
 | Lanes reported | Lanes asked, run and skipped with the reason (`no_embedding_model`, `no_vector_store`, `no_vectors`, `no_candidates`, `embedding_unavailable`, `no_full_text`); `/health` counts units not embedded | Always | Yes |
 | Rewrite | A model rewrites the question with the base's instruction; before and after returned | Off | Yes, with an instruction; templates with variables not built |
-| Rerank | A model scores the top 20 fused pieces from 0 to 10, on the query route only (the search route's callers wait 5 s and scoring took 3 to 4 s); past 6 s the fused order stands | On | Yes |
+| Rerank | A model scores the top 20 fused passages from 0 to 10, on the query route only (the search route's callers wait 5 s and scoring took 3 to 4 s); past 6 s the fused order stands | On | Yes |
 | Filters | Collection, source, tags in and out, untagged, metadata conditions (`is`, `is_not`, `one_of`, `before`, `after`, `exists`, compared as text), in both lanes, per base; a request may add one collection; later from conversation variables | None | Yes |
 | Freshness and trust | A verified item raised a little; an item from a source failing 7 days or more lowered a little; nothing excluded | On | No |
 
@@ -299,11 +299,11 @@ shows the reason; it is not built.
 
 | | Likely questions | FAQ drafts |
 |---|---|---|
-| What the model writes | 1 to 5 questions a piece answers | Question-and-answer pairs per section, up to 8, each quoting the exact words it came from; a pair quoting text not in its section is dropped |
-| Stored as | `kb_units` of kind `question`, pointing at the piece | A change with origin `generated_faq`; on approval a unit of kind `faq` of the piece holding its quote |
+| What the model writes | 1 to 5 questions a passage answers | Question-and-answer pairs per section, up to 8, each quoting the exact words it came from; a pair quoting text not in its section is dropped |
+| Stored as | `kb_units` of kind `question`, pointing at the passage | A change with origin `generated_faq`; on approval a unit of kind `faq` of the passage holding its quote |
 | Review | None; questions help search and never reach the answer | Approve, edit or reject, one or many, in the Changes queue beside the source passage |
-| Search returns and cites | The piece | The source passage, with the approved question as its best match |
-| When it runs | At sync, for pieces whose digest changed | At sync, for sections whose text changed; their pending drafts are superseded and approved pairs marked `source_changed` |
+| Search returns and cites | The passage | The source passage, with the approved question as its best match |
+| When it runs | At sync, for passages whose digest changed | At sync, for sections whose text changed; their pending drafts are superseded and approved pairs marked `source_changed` |
 
 The Changes queue is the one place knowledge content is reviewed; FAQ drafts are one origin there.
 
@@ -317,7 +317,7 @@ Designed, not built yet.
 | Stats | Answer rate, withheld rate, use per source and per item, on the base's Overview | kb-service |
 | Unanswered list | Questions withheld or below the threshold, grouped by meaning, with a count each | kb-service |
 | Gap job | Nightly, per group: a new item, an edit, a duplicate to merge, or a contradiction, each as a draft in the Changes queue | a job on the one schedule rule |
-| Evals | A question set per base with expected items: hit at 5, mean reciprocal rank and faithfulness per settings version; the judge sees each turn's question and the pieces used | the platform eval runner |
+| Evals | A question set per base with expected items: hit at 5, mean reciprocal rank and faithfulness per settings version; the judge sees each turn's question and the passages used | the platform eval runner |
 
 ## Adding data in the console
 
@@ -348,7 +348,7 @@ the first sync starts at once and its progress shows on the Sources tab.
 ## Scale and cost
 
 Basis: 300 new or changed documents a day, 8 pages each, so 2,400 pages; 700 to 1,500 tokens a page; 400-token
-pieces, so 4,800 to 9,600 pieces a day; 500 to 5,000 questions a day. Prices are list prices and need a check before
+passages, so 4,800 to 9,600 passages a day; 500 to 5,000 questions a day. Prices are list prices and need a check before
 budgeting.
 
 | Item | Billed or used | Low a day | High a day |

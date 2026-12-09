@@ -270,6 +270,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
       versions: (id) => get(`/agents/${id}/versions`),
       runs: (id) => get(`/agents/${id}/runs`),
       restore: (id, version) => send('POST', `/agents/${id}/versions/${version}/restore`),
+      discardDraft: (id) => send('DELETE', `/agents/${id}/draft`),
       requestPublish: (id, version, note, follows) => send('POST', `/agents/${id}/publish-requests`, { version, note, follows }),
       publishPreview: (id, version) => get(`/agents/${id}/publish-preview?version=${version}`),
       publishCheck: (id, version) => get(`/agents/${id}/publish-check?version=${version}`),

@@ -118,7 +118,7 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
           ),
         filterFn: facetFilterFn,
       },
-      { accessorKey: 'chunkCount', header: ({ column }) => <DataTableColumnHeader column={column} title="Chunks" />, cell: ({ row }) => (row.original.status === 'held' ? <span className="text-muted-foreground">Not indexed</span> : <span className="tabular-nums">{count(row.original.chunkCount)}</span>) },
+      { accessorKey: 'chunkCount', header: ({ column }) => <DataTableColumnHeader column={column} title="Passages" />, cell: ({ row }) => (row.original.status === 'held' ? <span className="text-muted-foreground">Not indexed</span> : <span className="tabular-nums">{count(row.original.chunkCount)}</span>), meta: { label: 'Passages' } },
       { accessorKey: 'freshness', header: 'Freshness', cell: ({ row }) => <FreshnessBadge reviewBy={row.original.reviewBy} freshness={row.original.freshness} />, filterFn: facetFilterFn },
       {
         accessorKey: 'collection',

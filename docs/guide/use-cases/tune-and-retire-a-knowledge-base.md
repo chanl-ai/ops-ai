@@ -17,7 +17,7 @@ still use it.
 
 <!-- site: steps -->
 1. **Search the base as it is**, with both settings off, to see the plain result.
-2. **Turn on rerank**, so a model scores the best pieces from 0 to 10 and the pieces follow its order.
+2. **Turn on rerank**, so a model scores the best passages from 0 to 10 and the passages follow its order.
 3. **Turn on question rewrite**, with an instruction, so a loosely worded question is rewritten before it searches.
 4. **Retire the base**, which means deleting it, when nothing should use it any more.
 
@@ -29,7 +29,7 @@ model alias must exist for them ([Models](../models.md)).
 
 | Step | Where | Expected |
 |---|---|---|
-| Search with both off | **Data Gateway › Knowledge bases**, open the base, then **Test**. Ask "how late can money leave", then "domestic wire" | Passages come back, possibly with the fees page first, and the trace shows neither a rerank nor a rewrite. On a Balanced or Precise base, an answer the base writes from those passages appears above them |
+| Search with both off | **Data Gateway › Knowledge bases**, open the base, then **Test**. Ask "how late can money leave", then "domestic wire" | Passages come back, possibly with the fees page first, and the trace shows neither a rerank nor a rewrite. On a base started from **Answers with sources** or **Fewer, safer answers**, an answer the base writes from those passages appears above them |
 | Turn on rerank | The base's **Settings** tab, **Search**: switch **Rerank** on and name a **Model alias** (leave it empty to use your installation's default model), then save. Ask "domestic wire" again | The trace says Reranked, shows a **Reranked** column scored 0 to 10, and the page that best answers the question is first |
 | Turn on rewrite | **Settings**: switch **Rerank** off so you see the rewrite on its own, switch **Rewrite the question** on, fill **Rewrite instruction**, save. Ask "how late can money leave" | The trace lists the question as asked and as searched (for example "domestic wire cutoff"), and the cutoff page comes first |
 | Retire the base | The base's page menu or the list row, **Delete** | If an agent uses the base, the dialog names it and keeps **Delete** off until you type the base's name. A source another base reads stays, and a source that is syncing refuses the delete until its run ends |
@@ -65,14 +65,14 @@ wording or the base is at fault. If you delete a base without reading the dialog
 
 ## Limits
 
-- Only rerank and rewrite are tested end to end. The other search settings under **Settings**, such as piece size, the
-  number of pieces returned and the minimum scores, have no test showing that a change takes effect on the next answer.
+- Only rerank and rewrite are tested end to end. The other search settings under **Settings**, such as passage size, the
+  number of passages returned and the minimum scores, have no test showing that a change takes effect on the next answer.
 - Nothing yet scores answers against a set of questions with known answers, so a drop in accuracy after you change a
   setting can go unnoticed.
 - Deleting a base is tested as far as the base disappearing and the dialog naming the agents that use it. It is not yet
   tested that those agents stop using the base afterwards, or that they carry on answering from their other knowledge
   bases.
-- Rerank and rewrite each make a model call on every search, and rerank scores the top 20 pieces. The written answer is one more model call per question in **Test** and on the query route. When no model can write it, the passages come back with the reason.
+- Rerank and rewrite each make a model call on every search, and rerank scores the top 20 passages. The written answer is one more model call per question in **Test** and on the query route. When no model can write it, the passages come back with the reason.
 
 ## Next
 

@@ -24,17 +24,18 @@ import { useUpdateKb } from '@/hooks/knowledge-queries';
 import { peopleOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
+import { GIVES_BACK } from '@/lib/knowledge-words';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
 const MODES = [
-  { value: 'hybrid', label: 'Meaning and keyword', hint: 'Both lanes, fused by rank. Keyword only while pieces are being embedded.' },
-  { value: 'meaning', label: 'Meaning only', hint: 'Pieces close in meaning to the question.' },
-  { value: 'keyword', label: 'Keyword only', hint: 'Pieces that share the question’s words.' },
+  { value: 'hybrid', label: 'Meaning and keyword', hint: 'Searches both ways and ranks the results together. Keyword only while passages are being embedded.' },
+  { value: 'meaning', label: 'Meaning only', hint: 'Passages close in meaning to the question.' },
+  { value: 'keyword', label: 'Keyword only', hint: 'Passages that share the question’s words.' },
 ] as const;
 const SPLITS = [
   { value: 'structure', label: 'At headings', hint: 'Sections split at headings; a long one splits at sentences.' },
   { value: 'fixed', label: 'Fixed size', hint: 'Equal windows of tokens with overlap, ignoring headings.' },
-  { value: 'table_rows', label: 'Table rows', hint: 'One piece per table row, for rate and fee tables.' },
+  { value: 'table_rows', label: 'Table rows', hint: 'One passage per table row, for rate and fee tables.' },
 ] as const;
 const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
@@ -90,8 +91,8 @@ const schema = z
       toolName: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, 'Lowercase letters, digits and underscores, starting with a letter; at most 64.'),
     }),
   })
-  .refine((v) => v.chunking.overlap < v.chunking.size, { message: 'Smaller than the piece size.', path: ['chunking', 'overlap'] })
-  .refine((v) => !v.chunking.parentChild || v.chunking.childSize < v.chunking.size, { message: 'Child pieces are smaller than the piece size.', path: ['chunking', 'childSize'] })
+  .refine((v) => v.chunking.overlap < v.chunking.size, { message: 'Smaller than the passage size.', path: ['chunking', 'overlap'] })
+  .refine((v) => !v.chunking.parentChild || v.chunking.childSize < v.chunking.size, { message: 'Child passages are smaller than the passage size.', path: ['chunking', 'childSize'] })
   .refine((v) => !v.search.conditionKey || v.search.conditionValue.trim().length > 0, { message: 'Enter the value the field must equal.', path: ['search', 'conditionValue'] });
 type Values = z.infer<typeof schema>;
 
@@ -178,7 +179,7 @@ function patchOf(kb: KnowledgeBaseDetail, before: Values, v: Values): KnowledgeB
 }
 
 /**
- * Settings: every setting of a knowledge base in six sections. Chunking holds the defaults a new source copies;
+ * Settings: every setting of a knowledge base in six sections. Passages holds the defaults a new source copies;
  * Embedding is the installation's; Search, Answer and Sync apply to every search and sync of the base; Access names its
  * owner and whether it is offered as an MCP tool. A member sees it read-only (the page's BuilderFieldset). Saving sends
  * only the sections that changed, and kb-service merges each over what it holds.
@@ -211,7 +212,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   return (
     <form className="flex flex-col gap-4" data-testid="kb-settings" onSubmit={(e) => void save(e)}>
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <SettingsSection title="Chunking" description="Defaults for each new source of this base. A source keeps its own copy, changed on its Settings; changing these never re-splits a source.">
+        <SettingsSection title="Passages" description="Defaults for each new source of this base. A source keeps its own copy, changed on its Settings; changing these never re-splits a source.">
           <div className="flex flex-col gap-5">
             <FormField id="set-split" label="Split" hint={SPLITS.find((s) => s.value === v.chunking.split)?.hint}>
               <Controller control={control} name="chunking.split" render={({ field }) => (
@@ -222,12 +223,12 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               )} />
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
-              <NumberInput control={control} name="chunking.size" id="set-size" label="Piece size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={err('chunking.size')?.message} />
-              <NumberInput control={control} name="chunking.overlap" id="set-overlap" label="Overlap (tokens)" hint="Smaller than the piece size." error={err('chunking.overlap')?.message} />
+              <NumberInput control={control} name="chunking.size" id="set-size" label="Passage size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={err('chunking.size')?.message} />
+              <NumberInput control={control} name="chunking.overlap" id="set-overlap" label="Overlap (tokens)" hint="Smaller than the passage size." error={err('chunking.overlap')?.message} />
             </div>
-            <SwitchField control={control} name="chunking.contextHeaders" id="set-headers" label="Context headers" description="Each piece starts with the document title and heading path." />
+            <SwitchField control={control} name="chunking.contextHeaders" id="set-headers" label="Context headers" description="Each passage starts with the document title and heading path." />
             {v.chunking.split !== 'fixed' && (
-              <SwitchField control={control} name="chunking.parentChild" id="set-parent" label="Parent and child" description="Small child pieces are searched; a match returns and cites the whole parent piece." />
+              <SwitchField control={control} name="chunking.parentChild" id="set-parent" label="Parent and child" description="Small child passages are searched; a match returns and cites the whole parent passage." />
             )}
             {v.chunking.parentChild && v.chunking.split !== 'fixed' && (
               <NumberInput control={control} name="chunking.childSize" id="set-child" label="Child size (tokens)" error={err('chunking.childSize')?.message} />
@@ -250,7 +251,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                 <dd className="text-sm">{kb.embedding.model ? `${kb.embedding.model} · ${count(kb.embedding.width)} wide` : 'None has answered yet'}</dd>
               </div>
               <div>
-                <dt className="text-sm font-medium">Pieces embedded</dt>
+                <dt className="text-sm font-medium">Passages embedded</dt>
                 <dd className="text-sm tabular-nums">{count(kb.embedding.embedded)} of {count(kb.embedding.units)}</dd>
               </div>
             </dl>
@@ -258,7 +259,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             <p className="text-sm text-muted-foreground">No embedding model is set up, so this base is searched by keyword only.</p>
           )}
           <p className="mt-4 text-xs text-muted-foreground">
-            Changed by a workspace admin under <Link className="text-primary underline" href="/settings/workspace/model-aliases">Settings › Model aliases</Link>, as a new version of the embedding alias; a new model embeds every piece again in the background and reads no file again. Until then search uses keywords.
+            Changed by a workspace admin under <Link className="text-primary underline" href="/settings/workspace/model-aliases">Settings › Model aliases</Link>, as a new version of the embedding alias; a new model embeds every passage again in the background and reads no file again. Until then search uses keywords.
           </p>
         </SettingsSection>
 
@@ -276,10 +277,10 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               <NumberSlider control={control} name="search.hybridWeight" id="set-weight" label="Weight toward meaning" hint="0 is keyword only, 1 is meaning only." error={err('search.hybridWeight')?.message} />
             )}
             <div className="grid gap-4 sm:grid-cols-2">
-              <NumberSlider control={control} name="search.threshold" id="set-keyword-floor" label="Keyword floor" hint="Share of the question’s words a piece must hold." error={err('search.threshold')?.message} />
-              <NumberSlider control={control} name="search.meaningThreshold" id="set-meaning-floor" label="Meaning floor" hint="How close in meaning a piece must be." error={err('search.meaningThreshold')?.message} />
+              <NumberSlider control={control} name="search.threshold" id="set-keyword-floor" label="Keyword floor" hint="Share of the question’s words a passage must hold." error={err('search.threshold')?.message} />
+              <NumberSlider control={control} name="search.meaningThreshold" id="set-meaning-floor" label="Meaning floor" hint="How close in meaning a passage must be." error={err('search.meaningThreshold')?.message} />
             </div>
-            <NumberInput control={control} name="search.chunkLimit" id="set-limit" label="Pieces returned" hint={`At most this many, and at most two from one document. 1 to ${LIMIT_MAX}.`} error={err('search.chunkLimit')?.message} />
+            <NumberInput control={control} name="search.chunkLimit" id="set-limit" label="Passages returned" hint={`At most this many, and at most two from one document. 1 to ${LIMIT_MAX}.`} error={err('search.chunkLimit')?.message} />
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField id="set-collections" label="Collections searched" hint={collections.length ? `Empty searches every collection: ${collections.join(', ')}.` : 'Empty searches every collection.'}>
                 <Controller control={control} name="search.scopeCollections" render={({ field }) => (
@@ -327,7 +328,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                 </FormField>
               )}
             </div>
-            <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 pieces from 0 to 10 for how well they answer the question, and the pieces returned follow its order." />
+            <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages returned follow its order." />
             <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. The Playground shows the question as asked and as searched." />
             {v.search.rewrite && (
               <FormField id="set-instruction" label="Rewrite instruction" hint="For example: name the product the customer asks about, and use the bank’s terms for it." error={err('search.rewriteInstructions')?.message}>
@@ -344,24 +345,25 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
 
         <SettingsSection title="Answer" description="What a search of this base gives back. In a conversation the agent’s own model writes the words; the query route writes them with the query model.">
           <div className="flex flex-col gap-5">
-            <FormField id="set-shape" label="Gives back" hint={v.answer.shape === 'chunks' ? 'Pieces only: no answer is withheld; the agent or workflow answers from the pieces.' : 'An answer that cites the pieces it uses.'}>
+            <FormField id="set-shape" label="Gives back" hint={GIVES_BACK[v.answer.shape].hint}>
               <Controller control={control} name="answer.shape" render={({ field }) => (
                 <Select value={field.value} onValueChange={field.onChange}>
                   <SelectTrigger id="set-shape" className="w-60 bg-background"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="answer_with_citations">An answer with citations</SelectItem>
-                    <SelectItem value="chunks">Pieces only</SelectItem>
+                    {(Object.keys(GIVES_BACK) as (keyof typeof GIVES_BACK)[]).map((shape) => (
+                      <SelectItem key={shape} value={shape}>{GIVES_BACK[shape].label}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               )} />
             </FormField>
             {v.answer.shape !== 'chunks' && (
               <>
-                <SwitchField control={control} name="answer.withholdUncited" id="set-withhold" label="Withhold an answer with no cited piece" description="An answer that cites nothing from this base is replaced by the message below." />
-                <SwitchField control={control} name="answer.declineOtherSubjects" id="set-other-subjects" label="Decline a question about a subject no piece names" description="A question naming a product or team that no cited piece mentions gets the message below. The check reads English words, so turn it off for a base in another language." />
+                <SwitchField control={control} name="answer.withholdUncited" id="set-withhold" label="Withhold an answer with no cited passage" description="An answer that cites nothing from this base is replaced by the message below." />
+                <SwitchField control={control} name="answer.declineOtherSubjects" id="set-other-subjects" label="Decline a question about a subject no passage names" description="A question naming a product or team that no cited passage mentions gets the message below. The check reads English words, so turn it off for a base in another language." />
               </>
             )}
-            <FormField id="set-no-answer" label="When nothing is found" hint="Said when no piece passes the floors, or an answer is withheld." error={err('answer.noAnswerMessage')?.message}>
+            <FormField id="set-no-answer" label="When nothing is found" hint="Said when no passage passes the floors, or an answer is withheld." error={err('answer.noAnswerMessage')?.message}>
               <Controller control={control} name="answer.noAnswerMessage" render={({ field }) => <Textarea id="set-no-answer" rows={2} {...field} aria-invalid={!!err('answer.noAnswerMessage')} data-testid="kb-settings-no-answer" />} />
             </FormField>
           </div>

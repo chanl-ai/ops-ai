@@ -936,6 +936,12 @@ def endpoint_env(name: str) -> str:
     return f"OPS_{name.upper()}_URL"
 
 
+def named_env_value(name: str | None) -> str | None:
+    """The trimmed value of the environment variable another setting names (a secret whose name varies by deploy, as
+    OPS_PROVIDER_KEY_ENV names OPENAI_API_KEY); None when no name is given or the variable is unset or blank."""
+    return os.environ.get(name, "").strip() or None if name else None
+
+
 SESSION_TOKEN_KEY_MIN = 32
 _PUBLIC_DEFAULTS = {
     "review_key": _DEV_REVIEW_KEY,
