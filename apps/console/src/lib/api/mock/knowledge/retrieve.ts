@@ -115,7 +115,7 @@ const OVERRIDE_LABEL: Record<string, string> = {
   searchMode: 'search mode',
   hybridWeight: 'semantic weight',
   rerank: 'rerank setting',
-  chunkLimit: 'chunk limit',
+  chunkLimit: 'passage limit',
   threshold: 'relevance threshold',
   asOf: 'as-of date',
   rewrite: 'question rewriting',
@@ -589,7 +589,7 @@ export function createRetrieval(deps: Deps) {
         outcome: o,
         flags,
         matchedQuery: x.matchedQuery,
-        note: notes.get(x.c.id) ?? (x.c.item.alsoIn?.length ? `Same text also in ${x.c.item.alsoIn.map((a) => `${a.title} (${a.sourceName})`).join(', ')}; indexed once` : o === 'below_threshold' ? `Below the ${s.threshold.toFixed(2)} threshold` : o === 'over_limit' ? `Beyond the ${s.chunkLimit}-chunk limit` : x.matched?.length ? `Matched ${x.matched.join(', ')}` : undefined),
+        note: notes.get(x.c.id) ?? (x.c.item.alsoIn?.length ? `Same text also in ${x.c.item.alsoIn.map((a) => `${a.title} (${a.sourceName})`).join(', ')}; indexed once` : o === 'below_threshold' ? `Below the ${s.threshold.toFixed(2)} threshold` : o === 'over_limit' ? `Beyond the ${s.chunkLimit}-passage limit` : x.matched?.length ? `Matched ${x.matched.join(', ')}` : undefined),
       };
     });
 

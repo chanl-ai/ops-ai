@@ -748,7 +748,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           const steps = aiSteps(s.ingest, s.metadataMapping);
           const total = items.filter((i) => i.sourceId === sid).length;
           const calls = items.filter((i) => i.sourceId === sid).reduce((n, i) => n + i.chunkCount, 0);
-          return { steps, model: s.ingest.model, sampledItems: Math.min(total, 20), totalItems: total, calls, inputTokens: calls * 250, outputTokens: { low: calls * 60, high: calls * 120 }, basis: `A split of ${Math.min(total, 20)} of ${total} indexed items, scaled to all; one call per piece.` };
+          return { steps, model: s.ingest.model, sampledItems: Math.min(total, 20), totalItems: total, calls, inputTokens: calls * 250, outputTokens: { low: calls * 60, high: calls * 120 }, basis: `A split of ${Math.min(total, 20)} of ${total} indexed items, scaled to all; one call per passage.` };
         }),
       decideAiSteps: (sid, decision) =>
         run(() => {
