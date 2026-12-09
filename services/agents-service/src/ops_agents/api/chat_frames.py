@@ -20,7 +20,6 @@ from pydantic import TypeAdapter
 from ops_access.check import DEFAULT as ACCESS
 from ops_contracts.chat import (
     ApprovalWidget,
-    ChatMessage,
     ChatStreamEvent,
     CitationsEvent,
     DoneEvent,
@@ -45,7 +44,7 @@ from .chat_threads import (
     decisions_of,
     may_open_document,
     messages_of,
-    shown_settings,
+    seen_by,
     stamped_for,
 )
 from .deps import Runtime
@@ -101,12 +100,6 @@ async def read_messages(rt: Runtime, me: Principal, row: StoredThread) -> list[M
     return await as_read(rt, me, row, messages)
 
 
-def _settings_seen[M: ChatMessage](me: Principal, message: M) -> M:
-    if message.settings is None:
-        return message
-    return message.model_copy(update={"settings": shown_settings(message.settings, may_open_document(me))})
-
-
 async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamEvent) -> ChatStreamEvent:
     """`frame` as `me` may see it."""
     if isinstance(frame, WidgetEvent) and isinstance(frame.widget, ApprovalWidget):
@@ -116,10 +109,10 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
     if isinstance(frame, DoneEvent):
         read = next((m for m in await read_messages(rt, me, row) if m.id == frame.message.id), None)
-        message = read or _settings_seen(me, hitl_facade.message_as_seen_by(me, frame.message, row.team_id))
+        message = read or seen_by(me, hitl_facade.message_as_seen_by(me, frame.message, row.team_id))
         return frame.model_copy(update={"message": message})
     if isinstance(frame, ErrorEvent):
-        partial = _settings_seen(me, hitl_facade.message_as_seen_by(me, frame.partial, row.team_id))
+        partial = seen_by(me, hitl_facade.message_as_seen_by(me, frame.partial, row.team_id))
         if partial.citations:
             partial = partial.model_copy(update={"citations": stamped_for(partial.citations, may_open_document(me))})
         return frame.model_copy(update={"partial": partial})

@@ -27,7 +27,7 @@ from ops_access.check import DEFAULT as ACCESS
 from ops_agent_kernel import structured
 from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agents.activities.catalog import AgentDefinition
-from ops_agents.activities.overrides import limits_for, parse
+from ops_agents.activities.overrides import CallerClass, limits_for, parse
 from ops_agents.activities.overrides import resolve as resolve_settings
 from ops_contracts.chat import (
     ApprovalWidget,
@@ -101,12 +101,12 @@ from ..chat_threads import (
     MessageDraft,
     assistant_id,
     chat_row,
-    may_open_document,
     may_open_helper,
     may_read,
     messages_of,
     require_choosing_kbs,
     retry_refusal,
+    seen_by,
     store_summary,
     thread_row_view,
     thread_view,
@@ -198,29 +198,27 @@ async def agents(rt: Rt, me: Me) -> JSONResponse:
     kb-service for the bases' names."""
     require_chat_use(me, team_id=me.team_id or None)
     ours = {r.id for r in await registry(rt).rows()}
-    # A chat user chooses no bases, so their list names none.
-    reads = may_open_document(me)
     try:
-        names = {k.id: k.name for k in await rt.kbs().bases()} if reads else {}
+        names = {k.id: k.name for k in await rt.kbs().bases()}
     except ApiError:
         # The agent picker still opens when kb-service is down; knowledge bases show by id.
         names = {}
-    return ok(
-        [
-            ChatAgent(
-                id=a.id,
-                name=a.name,
-                role=a.role,
-                version=a.version,
-                model=rt.settings.model_alias,
-                default_kb_ids=a.default_kb_ids if reads else [],
-                suggestions=a.suggestions,
-                kbs=[KbRef(id=k, name=names.get(k, k)) for k in _allowed_kbs(rt, a)] if reads else [],
-            ).wire()
-            for a in rt.catalog.agents
-            if a.id in ours
-        ]
-    )
+    # A chat user chooses no bases, so their list names none (seen_by).
+    listed = [
+        ChatAgent(
+            id=a.id,
+            name=a.name,
+            role=a.role,
+            version=a.version,
+            model=rt.settings.model_alias,
+            default_kb_ids=a.default_kb_ids,
+            suggestions=a.suggestions,
+            kbs=[KbRef(id=k, name=names.get(k, k)) for k in _allowed_kbs(rt, a)],
+        ).wire()
+        for a in rt.catalog.agents
+        if a.id in ours
+    ]
+    return ok(seen_by(me, listed))
 
 
 @router.get("/agents/options", response_model=Envelope[OptionsPage])
@@ -306,23 +304,26 @@ async def list_threads(
     await with_stored_summaries(rt, me.email, me.name)
     engine = graph_store(rt).engine
     facet_keys = ("agentId", "kbIds", "state")
-    q = ChatListQuery(
-        graph=CHAT_GRAPH,
-        owner_email=me.email,
-        owner_name=me.name,
-        test=test,
-        states=request.query_params.getlist("state"),
-        agents=request.query_params.getlist("agentId"),
-        kbs=request.query_params.getlist("kbIds"),
-        search=search,
-        sort_by=sort_by if sort_by in ("title", "createdAt", "messageCount", "lastMessageAt") else "default",
-        descending=(sort_order or ("asc" if sort_by == "title" else "desc")) == "desc",
+    # The bases are filtered on and counted for a knowledge reader only, as each row names them (seen_by).
+    q = seen_by(
+        me,
+        ChatListQuery(
+            graph=CHAT_GRAPH,
+            owner_email=me.email,
+            owner_name=me.name,
+            test=test,
+            states=request.query_params.getlist("state"),
+            agents=request.query_params.getlist("agentId"),
+            kbs=request.query_params.getlist("kbIds"),
+            search=search,
+            sort_by=sort_by if sort_by in ("title", "createdAt", "messageCount", "lastMessageAt") else "default",
+            descending=(sort_order or ("asc" if sort_by == "title" else "desc")) == "desc",
+        ),
     )
     # Reads a person's own chats only: an API key holds no chat.view, so it lists none.
     readable = may_read({"ownerEmail": me.email}, me)
-    facets: dict[str, dict[str, int]] = await chat_facets(engine, q) if readable else {k: {} for k in facet_keys}
-    if not may_open_document(me):
-        facets["kbIds"] = {}  # the bases are named to a knowledge reader only, as each row's are
+    counted: dict[str, dict[str, int]] = await chat_facets(engine, q) if readable else {k: {} for k in facet_keys}
+    facets = seen_by(me, counted)
     order = f"{sort_by or 'default'}:{'desc' if q.descending else 'asc'}"
 
     if recent is not None:
@@ -764,15 +765,24 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
 
 
 async def chat_turn(
-    rt: Runtime, me: Principal, thread_id: str, body: SendInput, *, run_id: str | None = None, logged: bool = False
+    rt: Runtime,
+    me: Principal,
+    thread_id: str,
+    body: SendInput,
+    *,
+    run_id: str | None = None,
+    logged: bool = False,
+    caller: CallerClass = "trusted",
 ) -> AsyncIterator[dict[str, str]]:
     """One turn of a conversation, checked and started before the first frame: its frames bare (the private route
-    and the widget) or, `logged`, as thread-stream envelopes whose every frame is a log row first (chat_frames)."""
+    and the widget) or, `logged`, as thread-stream envelopes whose every frame is a log row first (chat_frames).
+    A `public_key` caller (the widget) chooses bases as the agent's publicKeyMay lets it, which its route checks."""
     row = await _thread_row(rt, me, thread_id)
     if not body.content.strip() and not body.regenerate:
         raise ValidationFailed("Type a message first.")
-    turn = parse(body.overrides, "turn")
-    require_choosing_kbs(me, turn.knowledge_base_ids if turn else None)
+    if caller == "trusted":
+        turn = parse(body.overrides, "turn")
+        require_choosing_kbs(me, turn.knowledge_base_ids if turn else None)
     agent = await _turn_agent(rt, me, row)
     prepared = await _prepare_message(rt, me, row, agent, body)
     return await _reply(rt, me, row, agent, prepared, run_id=run_id, logged=logged)

@@ -12,7 +12,7 @@ assistant message of a run is `m_<run id>`. Feedback and superseded turns are th
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
@@ -57,6 +57,7 @@ from ops_contracts.chat import (
     StatusEvent,
     StepUsage,
     TextEvent,
+    ThreadSettings,
     ToolCall,
     ToolEndEvent,
     ToolGate,
@@ -632,7 +633,7 @@ async def _thread_messages(
         reply = MessageDraft(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
         if run.kind in ASKED_KINDS and given.get("settings"):
             settings = EffectiveSettings.model_validate(given["settings"])
-            reply.settings = shown_settings(settings, may_open_document(me)) if me is not None else settings
+            reply.settings = seen_by(me, settings) if me is not None else settings
         if given.get("agent_id"):
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
             answered = rt.catalog.agent_in_flight(str(given["agent_id"]))
@@ -745,20 +746,15 @@ def thread_base(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage])
     }
 
 
-def _as_seen(row: StoredThread, me: Principal) -> StoredThread:
-    """The thread as `me` reads it: every chat reply that names a thread's bases is built from this."""
-    return row.model_copy(update={"meta": shown_meta(json_object(row.meta), may_open_document(me))})
-
-
 def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThread:
-    return ChatThread.model_validate({**thread_base(rt, _as_seen(row, me), messages), "messages": messages})
+    return ChatThread.model_validate({**thread_base(rt, seen_by(me, row), messages), "messages": messages})
 
 
 def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThreadRow:
     last = next((m for m in reversed(messages) if m.content), None)
     return ChatThreadRow.model_validate(
         {
-            **thread_base(rt, _as_seen(row, me), messages),
+            **thread_base(rt, seen_by(me, row), messages),
             "preview": (last.content if last else "").replace("**", "")[:140],
             "widgets": sum(len(m.widgets or []) for m in messages),
             "citations": sum(len(m.citations or []) for m in messages),
@@ -836,24 +832,63 @@ def require_choosing_kbs(me: Principal, *chosen: Sequence[str] | None) -> None:
     knowledge.view, before any base is looked up, so a refusal names none and an unknown base is refused like a known
     one. Choosing none names no base and is allowed."""
     if any(chosen):
-        can(caller_of(me), "knowledge", "view", team=me.team_id, what="to choose the knowledge bases a chat searches")
+        # Reads "Your role cannot view knowledge bases, so it cannot choose which ones this chat searches; ... can."
+        what = "knowledge bases, so it cannot choose which ones this chat searches"
+        can(caller_of(me), "knowledge", "view", team=me.team_id, what=what)
 
 
-# The meta keys that name a chat's bases. The thread keeps them, since its turns search those bases.
-KB_META = frozenset({"kbIds", "kbNames", "startKbIds", "startKbNames"})
+# The keys that name a chat's bases, in a thread's meta, its run values and the list's facets. What is stored keeps
+# them, since the thread's turns search those bases; only what a person is shown has them emptied.
+KB_KEYS = frozenset(
+    {"kbIds", "kbNames", "startKbIds", "startKbNames", "kb_ids", "kb_names", "knowledgeBaseIds", "knowledge_base_ids"}
+    | {"defaultKbIds", "kbs"}
+)
 
 
-def shown_meta(meta: Json, reads_knowledge: bool) -> Json:
-    """A chat thread's meta as one reader sees it: the bases it searches only to a knowledge reader."""
-    return meta if reads_knowledge else {k: v for k, v in meta.items() if k not in KB_META}
+def _emptied(value: JsonValue) -> JsonValue:
+    return [] if isinstance(value, list) else {} if isinstance(value, dict) else None
 
 
-def shown_settings(settings: EffectiveSettings, reads_knowledge: bool) -> EffectiveSettings:
-    """A turn's settings as one reader sees them: the bases searched only to a knowledge reader."""
-    if reads_knowledge:
-        return settings
-    sources = {k: v for k, v in settings.sources.items() if k != "knowledgeBaseIds"}
-    return settings.model_copy(update={"knowledge_base_ids": [], "sources": sources})
+def _no_bases(value: JsonValue) -> JsonValue:
+    if isinstance(value, dict):
+        return {k: _emptied(v) if k in KB_KEYS else _no_bases(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_no_bases(v) for v in value]
+    return value
+
+
+def _settings_without_bases(s: EffectiveSettings) -> EffectiveSettings:
+    sources = {k: v for k, v in s.sources.items() if k != "knowledgeBaseIds"}
+    return s.model_copy(update={"knowledge_base_ids": [], "sources": sources})
+
+
+def seen_by[T](me: Principal, value: T) -> T:
+    """`value` as `me` is shown it: the bases a chat searches, by id or name, are named to a knowledge reader only
+    (`may_open_document`). The one owner of that rule: each read of a thread for a person (a chat's view and row, its
+    messages and their settings, the settings panel, the list's filter and facets, a graph thread's meta, its run
+    state and its run events) passes what it answers through here, and nothing else hides the bases."""
+    if may_open_document(me):
+        return value
+    shown: object
+    match value:
+        case StoredThread():
+            shown = value.model_copy(update={"meta": _no_bases(json_object(value.meta))})
+        case EffectiveSettings():
+            shown = _settings_without_bases(value)
+        case ChatMessage() if value.settings is not None:
+            shown = value.model_copy(update={"settings": _settings_without_bases(value.settings)})
+        case ThreadSettings():
+            overrides = value.overrides and value.overrides.model_copy(update={"knowledge_base_ids": None})
+            limits = value.limits.model_copy(update={"knowledge_bases": []})
+            effective = _settings_without_bases(value.effective)
+            shown = value.model_copy(update={"limits": limits, "overrides": overrides, "effective": effective})
+        case ChatListQuery():
+            shown = replace(value, kbs=[])  # a filter on bases they are not shown is ignored
+        case dict() | list():
+            shown = _no_bases(cast(JsonValue, value))
+        case _:
+            shown = value
+    return cast(T, shown)
 
 
 def stamped_for(citations: list[Citation], opens: bool) -> list[Citation]:

@@ -28,7 +28,7 @@ from ops_service_kit.http import Envelope, In, OptionsPage, Out
 from ops_store import isolation
 
 from ..auth import Principal, principal
-from ..chat_threads import CHAT_GRAPH, may_open_document
+from ..chat_threads import CHAT_GRAPH
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..runs import graph_store
@@ -166,7 +166,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
         return await chat.get_thread(rt, me, thread_id)
     async with isolation.request_transaction():
         found, _ = await thread_for(rt, me, thread_id)
-    return ok(thread_view(found, may_open_document(me)))
+    return ok(thread_view(found, me))
 
 
 @router.patch("/{thread_id}", name="update", tags=["threads"], response_model=Envelope[ChatThread])

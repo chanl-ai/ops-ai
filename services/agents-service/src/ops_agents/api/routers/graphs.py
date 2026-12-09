@@ -57,7 +57,7 @@ from ..auth import (
     started_by,
 )
 from ..chat_budget import cap_at_agent, run_api_answer
-from ..chat_threads import CHAT_GRAPH, chat_row, may_open_document, may_read_thread, shown_meta, thread_reader
+from ..chat_threads import CHAT_GRAPH, chat_row, may_read_thread, seen_by, thread_reader
 from ..child_runs import acting_for
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -165,13 +165,13 @@ def with_children(values: Json, meta: Json) -> Json:
     return {**values, "children": [*children]} if children is not None else values
 
 
-def thread_view(row: Json, reads_knowledge: bool) -> Json:
-    meta = row["meta"]
+def thread_view(row: Json, me: Principal) -> Json:
+    meta = row["meta"]  # a chat's bases named to a knowledge reader only
     return {
         "threadId": row["id"],
         "graph": row["graph"],
         "version": row["version"],
-        "metadata": shown_meta(meta, reads_knowledge) if isinstance(meta, dict) else meta,
+        "metadata": seen_by(me, meta),
         "status": row["status"],
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
@@ -330,8 +330,7 @@ async def list_threads(  # noqa: PLR0917 - FastAPI reads each query parameter fr
         )
     del graph, recent, test  # read from `q.filters`; declared so the document and the SDKs name them
     listed = await threads_page(rt.db, q, thread_reader(me))
-    reads = may_open_document(me)
-    return ok({**listed, "data": [thread_view(dict(r), reads) for r in listed["data"]]})
+    return ok({**listed, "data": [thread_view(dict(r), me) for r in listed["data"]]})
 
 
 async def _worded_failure(rt: Runtime, values: Json) -> Json:
@@ -380,7 +379,7 @@ async def thread_state(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
             "version": row["version"],
             "digest": row["digest"],
             "status": row["status"],
-            "values": shown_values,
+            "values": seen_by(me, shown_values),
             "next": list(snap.next),
             "interrupt": interrupt,
             "sla": sla,
@@ -436,7 +435,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
         async def replayed() -> AsyncIterator[dict[str, str]]:
             # A waiting step's payload in a replayed frame is a task's data, as the run's events show it.
             for e in replay:
-                yield _frame(hitl_facade.event_as_seen_in(me, team, e))
+                yield _frame(seen_by(me, hitl_facade.event_as_seen_in(me, team, e)))
 
         return EventSourceResponse(replayed(), sep="\n", ping=15)
 

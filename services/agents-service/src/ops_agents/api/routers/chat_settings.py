@@ -36,10 +36,9 @@ from ..auth import Principal, principal, require_chat_change
 from ..chat_budget import answer as answer_budget
 from ..chat_threads import (
     chat_row,
-    may_open_document,
     messages_of,
     require_choosing_kbs,
-    shown_settings,
+    seen_by,
     thread_view,
 )
 from ..deps import Runtime, runtime
@@ -68,24 +67,19 @@ async def _view(
     rt: Runtime, me: Principal, row: StoredThread, agent: AgentDefinition, limits: AgentLimits
 ) -> ThreadSettings:
     """The panel as `me` reads it: the agent's bases, the thread's choice of them and the bases a turn searches are
-    named to a knowledge reader only (may_open_document), as the thread read names them."""
+    named to a knowledge reader only (seen_by), as the thread read names them."""
     overrides = ChatOverrides.model_validate(row.overrides) if row.overrides else None
     effective = resolve(limits, agent.default_kb_ids, thread=overrides, widgets_per_turn=agent.widgets_per_turn)
-    reads = may_open_document(me)
     kb_names: dict[str, str] = {}
-    if reads:
-        with contextlib.suppress(ApiError):  # kb-service down: the panel still opens, bases show by id
-            kb_names = {k.id: k.name for k in await rt.kbs().bases()}
-    elif overrides is not None:
-        overrides = overrides.model_copy(update={"knowledge_base_ids": None})
-    bases = limits.allowed_knowledge_base_ids if reads else []
-    return ThreadSettings(
+    with contextlib.suppress(ApiError):  # kb-service down: the panel still opens, bases show by id
+        kb_names = {k.id: k.name for k in await rt.kbs().bases()}
+    panel = ThreadSettings(
         limits=ThreadLimits(
             allowed_models=limits.allowed_models,
             default_model=limits.default_model,
             temperature_min=limits.temperature.min if limits.temperature else None,
             temperature_max=limits.temperature.max if limits.temperature else None,
-            knowledge_bases=[NamedRef(id=k, name=kb_names.get(k, k)) for k in bases],
+            knowledge_bases=[NamedRef(id=k, name=kb_names.get(k, k)) for k in limits.allowed_knowledge_base_ids],
             switchable_tools=[NamedRef(id=t, name=t) for t in limits.switchable_tool_ids],
             may_add_instructions=limits.callers_may_add_instructions,
             budget_ceiling_usd=limits.budget.ceiling_usd if limits.budget else None,
@@ -98,8 +92,9 @@ async def _view(
             widgets_per_turn=agent.widgets_per_turn,
         ),
         overrides=overrides,
-        effective=shown_settings(effective, reads),
+        effective=effective,
     )
+    return seen_by(me, panel)
 
 
 @router.get("/threads/{thread_id}/settings")
