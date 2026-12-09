@@ -29,7 +29,12 @@ trap cleanup EXIT INT TERM
 
 git -C "$root" fetch -q origin develop 2>/dev/null || echo "stg-db-reset: could not fetch origin/develop; using the local copy" >&2
 sha=$(git -C "$root" rev-parse --short=8 origin/develop 2>/dev/null) || { echo "stg-db-reset: origin/develop not found" >&2; exit 2; }
-pin=$(cat "$stg_conf/staging-pin" 2>/dev/null || true)
+# No pin file means no open release PR. A pin file that exists but cannot be read may hold one, so the reset stops.
+pin=""
+if [ -e "$stg_conf/staging-pin" ]; then
+  pin=$(cat "$stg_conf/staging-pin") || {
+    echo "stg-db-reset: $stg_conf/staging-pin exists but cannot be read; fix its permissions before a reset" >&2; exit 2; }
+fi
 if [ -n "$pin" ] && [ "$pin" != "$sha" ] && [ "${STG_UNPIN:-0}" != 1 ]; then
   echo "stg-db-reset: staging is pinned to $pin for an open release PR; merge it first or set STG_UNPIN=1" >&2; exit 2
 fi
