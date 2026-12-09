@@ -1,7 +1,8 @@
 """Who may read a base, by failure mode: a person refused search on a base (no knowledge.view, as a chat user) still
-reading it another way: a document's text, its pieces, the document a citation opens, the Playground's query, the FAQ
-drafts that quote it, or the lists and details that name its documents, files, sources, runs and owners. Each route
-answers as search does: 403 `role_required`. The control is a viewer of the same team, whom none of them refuses."""
+reading it another way: a document's text, its pieces, its card, the document a citation opens, the Playground's
+query, the FAQ drafts that quote it, or the lists and details that name its documents, files, sources, runs and
+owners. Each route answers as search does: 403 `role_required`. The control is a viewer of the same team, whom none
+of them refuses."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ ROUTES: dict[str, tuple[str, str]] = {
     "text": ("GET", "/v1/items/{item}/text"),
     "pieces": ("GET", "/v1/items/{item}/chunks"),
     "citation": ("GET", "/v1/items/{item}"),
+    "card": ("GET", "/v1/items/{item}/card"),
     "query": ("POST", "/v1/knowledge-bases/{kb}/query"),
     "drafts": ("GET", "/v1/knowledge-changes?view=all&kbId={kb}"),
     "draft": ("GET", "/v1/knowledge-changes/{change}"),
