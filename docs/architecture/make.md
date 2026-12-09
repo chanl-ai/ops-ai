@@ -29,7 +29,8 @@ beside it.
 | `make wt BRANCH=<name>` | A preview: a worktree under `../ops-ai-worktrees/<name>` and its own stack on port offset 36000, 37000 or 38000 (console :39016, :40016, :41016; every port stays below 49152, where macOS hands out ports to servers bound to port 0), installed from the user-wide pnpm and uv caches. At most three run; a fourth is refused naming them. `make down` in another checkout never touches it |
 | `make wt-list` | Each preview's branch, console URL and age; rewrites a page listing them, `.run/previews.html` by default (`PREVIEW_PAGE=` another path) |
 | `make wt-stop BRANCH=<name>` | Stops that preview by its pids and compose project and drops that offset's database volume (`ops-runtime-<offset>_ops-runtime-pgvector`, by exact name); the worktree stays |
-| `make review-main` | Checks the review worktree out at the latest `origin/main` and restarts the :3016 stack from it (`AUTH=platform OPS_CONSOLE_PORT=3016 make restart`). Restart only: no reset, the database stays. Refuses when the review worktree has uncommitted changes |
+| `make review-develop` | Checks the review worktree out at the latest `origin/develop` and restarts the :3016 stack from it (`AUTH=platform OPS_CONSOLE_PORT=3016 make restart`). Restart only: no reset, the database stays. When the worktree is already at `origin/develop` after the fetch it prints `make review-develop: :3016 already at <sha>` and does nothing else. Refuses when the review worktree has uncommitted changes; `DRY_RUN=1` prints the steps |
+| `make review-main` | The same for `origin/main` |
 | `make test PKG=<folder>` | One member's tests (`T=` some files), on a throwaway database of its own on the stack's PostgreSQL; with no `PKG`, the suites of what changed since `origin/develop` (`scripts/verify-changed.sh`) |
 
 A branch made before this change has the old make files, which refuse to run a stack from a worktree: merge `main`
