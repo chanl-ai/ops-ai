@@ -70,7 +70,10 @@ echo "stg-db-reset: saving the model provider key OPENAI_API_KEY on $STG_APP"
 fly ssh console -a "$STG_APP" -C "sh -c 'OPS_INSTALL_ADMIN_EMAIL=\$OPS_BOOTSTRAP_ADMIN_EMAIL OPS_INSTALL_ADMIN_PASSWORD=\$OPS_BOOTSTRAP_ADMIN_PASSWORD OPS_INSTALL_SECRET_NAME=OPENAI_API_KEY OPS_INSTALL_SECRET_VALUE=\$OPENAI_API_KEY /app/.venv/bin/python /app/deploy/install/install_api.py secret'" || first_failure $?
 # A red deploy or a failed key save leaves nothing for the smoke check to prove.
 [ "$status" != 0 ] || sh "$root/deploy/fly/stg_smoke.sh" || first_failure $?
-if [ -f "$roles" ]; then
+# A deploy that stopped before the role seed leaves the file without team ids; the secret would then lose them too.
+if [ -f "$roles" ] && ! grep -q '^STG_ROLES_TEAM' "$roles"; then
+  echo "stg-db-reset: $roles holds no STG_ROLES_TEAM lines (the role seed did not run), so the STAGING_ROLES_ENV secret was left as it was; after a green make stg-deploy, run: gh secret set STAGING_ROLES_ENV --env staging < $roles" >&2
+elif [ -f "$roles" ]; then
   # The value goes in on stdin, never on a command line, and gh prints none of it.
   gh secret set STAGING_ROLES_ENV --env staging < "$roles" || {
     first_failure $?

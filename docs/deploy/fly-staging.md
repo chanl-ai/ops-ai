@@ -328,7 +328,7 @@ already dropped by then. The exit status is the first failing step's.
 | Deploy | `stg_deploy.sh` with `SKIP_SMOKE=1` | The smoke check's chat turn and PDF read call the account's model, and the drop took the saved key |
 | Save the model key | One `fly ssh console` call runs `deploy/install/install_api.py secret` as the first admin, saving `OPENAI_API_KEY` as the account's provider key | The machine's shell expands the key and the admin password from its own Fly secrets, so neither reaches this computer or a log |
 | Smoke check | `stg_smoke.sh`, on its own; skipped when the deploy or the key save already failed | It runs after the key exists |
-| Replace the secret | `gh secret set STAGING_ROLES_ENV --env staging`, the new `staging-roles.env` on stdin | The CI deploy reads this secret, and it kept the dropped database's team ids, so every role seed answered 403 `team_forbidden` |
+| Replace the secret | `gh secret set STAGING_ROLES_ENV --env staging`, the new `staging-roles.env` on stdin | The CI deploy reads this secret, and it kept the dropped database's team ids, so every role seed answered 403 `team_forbidden`. Skipped, with a message, when the file holds no `STG_ROLES_TEAM` lines (the deploy stopped before the role seed), so the secret never loses its ids |
 
 If `gh` refuses (no login, or no right on the repository's `staging` environment), the reset prints
 `gh secret set STAGING_ROLES_ENV --env staging < <your-config>/staging-roles.env`, exits non-zero, and that one command
@@ -349,9 +349,9 @@ Every script reaches the database only through `open_db_proxy` (`deploy/fly/stg_
 (another process holds it; set `STG_PROXY_PORT`), when `fly proxy` exits, or when the port never answers in 30 seconds. A
 restore refuses a 0-byte snapshot, and a failed drop or `pg_restore` says the machines are stopped and how to start them.
 
-Proof on a local throwaway Postgres, run while the scripts still read `STG_DB_DIRECT_URL`: a table held `original`, a
-snapshot was taken, the row was changed to `CHANGED`, `stg_db_restore.sh` ran, and the row read `original` again; the same
-restore with `STG_APP=stg-prod` was refused. Tests: `scripts/tests/test_stg_db_reset.py`.
+The scripts reach only staging's attach, so `scripts/tests/test_stg_db_reset.py` runs them with `fly`, `psql`, `docker`
+and `gh` replaced by stubs: it checks the order of plan, snapshot, stop, drop and deploy, the refusals above, and what the
+reset leaves for the next deploy.
 
 ## Not covered
 
