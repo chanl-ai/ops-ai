@@ -673,7 +673,8 @@ WIRE_LIMIT = "What is the daily wire limit for a personal account?"
 class KbRoute(NamedTuple):
     """A route that chooses or names an agent's bases. `ok` is the statuses of its calls for someone who holds
     knowledge.view; `refused` that a chat user is refused it; `shows` that its reply names the agent's bases to that
-    reader; `kept` what must still come back for a chat user, so a blanket refusal or an emptied reply cannot pass."""
+    reader (their ids at least); `kept` what must still come back for a chat user, so a blanket refusal or an emptied
+    reply cannot pass."""
 
     call: KbCall
     ok: tuple[int, ...]
@@ -725,6 +726,40 @@ async def _choose_no_bases(c: AsyncClient, who: dict[str, str], ids: list[str]) 
     return [await c.patch(f"/v1/chat/threads/{thread}", json={"kbIds": []}, headers=who)]
 
 
+async def _read_run_state(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    # Handed over, the thread holds the agent's bases as its own, so the run's state carries them as `kb_ids` too.
+    thread = (await start(c, who))["id"]
+    moved = await c.patch(f"/v1/chat/threads/{thread}", json={"agentId": "ag_fraud"}, headers=who)
+    assert moved.status_code == 200, moved.text
+    turn = await c.post(f"/v1/chat/threads/{thread}/messages", json={"content": WIRE_LIMIT}, headers=who)
+    assert turn.status_code == 200, turn.text[:300]
+    return [await c.get(f"/v1/threads/{thread}/state", headers=who)]
+
+
+async def _stream_a_turn(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    thread = await _fraud_thread(c, who)
+    return [await c.post(f"/v1/chat/threads/{thread}/messages", json={"content": WIRE_LIMIT}, headers=who)]
+
+
+async def _list_threads(c: AsyncClient, who: dict[str, str], ids: list[str]) -> list[Response]:
+    thread = (await start(c, who))["id"]
+    moved = await c.patch(f"/v1/chat/threads/{thread}", json={"agentId": "ag_fraud"}, headers=who)
+    assert moved.status_code == 200, moved.text
+    return [await c.get("/v1/chat/threads", headers=who)]
+
+
+def _has_values(got: list[Response]) -> bool:
+    return bool(got[0].json()["data"]["values"])
+
+
+def _ends_with_done(got: list[Response]) -> bool:
+    return sse_events(got[0].text)[-1]["type"] == "done"
+
+
+def _lists_the_chat(got: list[Response]) -> bool:
+    return got[0].json()["data"]["facets"]["agentId"] == {"ag_fraud": 1}
+
+
 def _offers_the_tools(got: list[Response]) -> bool:
     return bool(got[0].json()["data"]["limits"]["switchableTools"])
 
@@ -749,6 +784,9 @@ KB_ROUTES = {
     "choose-for-one-turn": KbRoute(_choose_for_one_turn, (200,), refused=True),
     "hand-over": KbRoute(_hand_over_to_fraud, (200, 200), shows=True, kept=_is_on_fraud),
     "choose-no-bases": KbRoute(_choose_no_bases, (200,), kept=_has_no_bases),
+    "read-run-state": KbRoute(_read_run_state, (200,), shows=True, kept=_has_values),
+    "stream-a-turn": KbRoute(_stream_a_turn, (200,), shows=True, kept=_ends_with_done),
+    "list-threads": KbRoute(_list_threads, (200,), shows=True, kept=_lists_the_chat),
 }
 KB_READERS = {"lena": person("lena", "team_ops", "chat_user"), "viewer": VIEWER}
 
@@ -785,4 +823,5 @@ async def test_every_route_that_chooses_or_names_an_agents_bases_asks_for_knowle
         if chat_user:
             assert [s for s in shown if s in text] == [], text[:600]
         elif route.shows:
-            assert [s for s in shown if s not in text] == [], text[:600]
+            # The ids: a run's state and its stream name the bases by id only.
+            assert [k for k in fraud.default_kb_ids if k not in text] == [], text[:600]
