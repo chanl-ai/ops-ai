@@ -9,3 +9,8 @@ fi
 # which refuses to start while a variable processes.toml names is unset.
 export OPS_RISK_LAB_USER="${OPS_RISK_LAB_USER:-}"
 export OPS_RISK_LAB_KEY="${OPS_RISK_LAB_KEY:-}"
+# The /risk-lab route is added to Caddy only on a machine that sets both, so every other install answers 404 there
+# (deploy/fly/risk-lab.caddy).
+if [ -n "$OPS_RISK_LAB_USER" ] && [ -n "$OPS_RISK_LAB_KEY" ]; then
+  export OPS_PROXY_LAB_ROUTES=/app/deploy/fly/risk-lab.caddy
+fi

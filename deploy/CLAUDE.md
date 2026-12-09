@@ -107,6 +107,7 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - A route the console calls but `fly/Caddyfile` does not list falls through to the console and answers 404 on every target that shares the file => models-service routes only its settings paths, so a new console call on it needs its pattern in `@models_settings`. `scripts/check_gateway_routes.py` (in `make checks`) fails the missing route.
 - `handle /a /a/*` (two paths on one handle) makes Caddy refuse the whole file, and staging loses every route once the machine is replaced => name a matcher (`@x path /a /a/*`, then `handle @x`); `fly/check_caddyfile.sh` (in `make checks` and before every `stg-deploy` build) refuses it.
+- A route added to `fly/Caddyfile` for one install ships in the `proxy` image too (compose, k8s), which copies the same file => put it in its own snippet imported through an env var with a no-match default, as `fly/risk-lab.caddy` is; `fly/check_caddyfile.sh --self-test` proves the route is absent while the var is unset.
 
 - A lab or feature branch deployed to the shared staging app ran its new migration there, and every later develop deploy failed with "Can't locate revision" => `fly/stg_deploy.sh` refuses a commit whose migrations are not on origin/develop, main or release/*; test a new migration on its own database, and repair by merging the branch, never by stamping or downgrading.
 

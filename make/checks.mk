@@ -34,7 +34,7 @@ CHECKS = \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
-  staging-hold-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test usecase-runner
+  staging-hold-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test usecase-runner risk-lab
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -130,7 +130,13 @@ check-paths.known-traps = (^|/)CLAUDE\.md$$|^scripts/check-known-traps\.mjs$$
 
 # The staging Caddyfile, validated by the Caddy the image runs (stg_deploy.sh runs the same check before building).
 check-run.caddyfile = bash deploy/fly/check_caddyfile.sh && bash deploy/fly/check_caddyfile.sh --self-test
-check-paths.caddyfile = ^deploy/fly/(Caddyfile|Dockerfile|check_caddyfile\.sh)$$
+check-paths.caddyfile = ^deploy/fly/(Caddyfile|risk-lab\.caddy|env\.sh|Dockerfile|check_caddyfile\.sh)$$
+
+# The risk lab's password gate, input checks and job limits (experiments/risk-team/lab). The proposal sample prints
+# through Chromium, so that one case is left out where CHROMIUM_PATH is unset (CI); the others need no browser.
+RISK_LAB_TESTS = experiments/risk-team/lab/tests/test_lab.py
+check-run.risk-lab = $(PYTEST) $(RISK_LAB_TESTS) $(if $(CHROMIUM_PATH),,--deselect '$(RISK_LAB_TESTS)::test_each_shipped_sample_generates_files[proposal]')
+check-paths.risk-lab = ^experiments/(risk-team|documents-split-view)/
 
 # A migration whose downgrade() does nothing, beyond scripts/downgrades-waiting.txt, which only shrinks.
 check-run.downgrades = $(PY) scripts/check_downgrades.py --all

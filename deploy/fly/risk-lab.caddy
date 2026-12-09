@@ -1,0 +1,8 @@
+# The risk team lab's route, imported by deploy/fly/Caddyfile only where OPS_PROXY_LAB_ROUTES names this file: the
+# one-machine Fly app sets it when the lab's user and key are both set (deploy/fly/env.sh). The proxy image, compose,
+# Kubernetes and the boxes never set it, so /risk-lab falls through to the console's 404 there. The lab
+# (experiments/risk-team/lab/server.py) checks its own password; the prefix stays on the path for its links.
+@risklab path /risk-lab /risk-lab/*
+handle @risklab {
+	reverse_proxy {$OPS_UPSTREAM_RISKLAB:127.0.0.1:8790}
+}

@@ -71,12 +71,9 @@
 			import wait_for_upstream
 		}
 	}
-	# The risk team lab, a prototype with its own password (experiments/risk-team/lab/server.py checks it and answers
-	# 503 while none is set). The prefix stays on the path: the lab's links and its cookie are scoped to /risk-lab.
-	@risklab path /risk-lab /risk-lab/*
-	handle @risklab {
-		reverse_proxy {$OPS_UPSTREAM_RISKLAB:127.0.0.1:8790}
-	}
+	# Routes only some installs carry: OPS_PROXY_LAB_ROUTES names a file of them (deploy/fly/risk-lab.caddy on the
+	# staging machine, set by deploy/fly/env.sh). Unset, the pattern matches no file and Caddy adds nothing.
+	import {$OPS_PROXY_LAB_ROUTES:/etc/caddy/no-lab-routes/*.caddy}
 	handle {
 		reverse_proxy {$OPS_UPSTREAM_CONSOLE:127.0.0.1:3016} {
 			import wait_for_upstream

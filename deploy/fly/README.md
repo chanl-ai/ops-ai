@@ -8,7 +8,8 @@ Two layouts from the same images. `make stg-deploy` drives the one-machine app (
 |---|---|
 | `Dockerfile`, `Dockerfile.dockerignore` | Every image: one target per service, console, OPA, proxy, and `runtime` (the one-image app) last |
 | `staging/apps.py`, `staging/*.toml` | The staging apps, sizes and settings in one table; it writes the configs and stages each app's secrets |
-| `Caddyfile` | One origin: `/` the console, `/api/<service>/` each browser-facing service, `/risk-lab` the risk team lab; upstreams from `OPS_UPSTREAM_*` |
+| `Caddyfile` | One origin: `/` the console, `/api/<service>/` each browser-facing service; upstreams from `OPS_UPSTREAM_*` |
+| `risk-lab.caddy` | The `/risk-lab` route, imported only where `OPS_PROXY_LAB_ROUTES` names it (`env.sh` sets it when the lab's user and key are set) |
 | `fly.toml`, `processes.toml`, `entrypoint.sh`, `env.sh`, `release.sh` | The one-image app: host, processes, DSN, migrations |
 | `generate_keys.py` | The signing, review and secrets keys an install outside dev needs |
 | `connect_model.py` | Binds an alias to a provider model and issues a capped model key (`--key-id` per service) |
