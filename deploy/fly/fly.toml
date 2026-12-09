@@ -54,13 +54,17 @@ kill_timeout = 30
   # Scanned pages are read by OCR (Tesseract is in the image) for knowledge sources, chat attachments and read_file;
   # stg-deploy's health step fails when documents-service reports OCR missing.
   OPS_KB_OCR = "auto"
-  # The install's shared default model, written by models-service at start-up while public sign-up is off: the keyless
-  # fake on this machine, so Chat answers in every account with no one's action (docs/deploy/fly-staging.md, The model).
-  OPENAI_API_BASE = "http://127.0.0.1:8746/v1"
-  OPS_PROVIDER_MODEL_ID = "fake-chat"
-  # The fake's embeddings, which start-up names in the install's embedding alias (bank-embed) for knowledge search.
-  OPS_PROVIDER_EMBEDDING_MODEL_ID = "fake-embed"
-  OPS_PRICES = '{"default": {"input": "1", "output": "1"}, "assistant": {"input": "1", "output": "1"}, "bank-embed": {"input": "0.02", "output": "0"}}'
+  # The install's shared default model, written by models-service at start-up while public sign-up is off: a small real
+  # OpenAI model, so Chat answers in every account with no one's action (docs/deploy/fly-staging.md, The model). The key
+  # is the Fly secret OPENAI_API_KEY, which start-up copies into the shared scope as key `openai`; models-service stops
+  # naming it when the secret is missing. Embeddings use OpenAI's own model (text-embedding-3-small, priced from the
+  # catalog), so knowledge search matches. The fake (the fake process in processes.toml) is for automated runs, which
+  # set OPENAI_API_BASE and OPS_PROVIDER_MODEL_ID themselves.
+  OPENAI_API_TYPE = "openai"
+  OPS_PROVIDER_MODEL_ID = "gpt-5-mini"
+  OPS_PROVIDER_KEY_NAME = "openai"
+  OPS_PROVIDER_KEY_ENV = "OPENAI_API_KEY"
+  OPS_PRICES = '{"default": {"input": "0.25", "output": "2"}, "assistant": {"input": "0.25", "output": "2"}}'
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   # The features this install turns on, separated by commas (docs/deploy/install.md, Feature flags); unset turns none on.

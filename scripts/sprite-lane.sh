@@ -87,10 +87,10 @@ standin_address() {
   sprite_exec "$1" env BOX_STEP=standin-address bash -s \
     <"$(dirname "$0")/box-standin-address.sh" || die "could not set the stand-in address in $1"
 }
-# Side services a sleep or restart left "failed"; box-setup.sh defines them, nothing else restarts them.
+# Side services a sleep or restart left "failed"; box-stack.sh's box_side_up is the one place that starts them.
 resume_services() {
-  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- bash -s \
-    <"$(dirname "$0")/box-services-resume.sh" || die "could not restart the side services in $1"
+  sprite_exec "$1" bash -s side \
+    <"$(dirname "$0")/box-stack.sh" || die "could not restart the side services in $1"
 }
 # The newest checkpoint of the box tagged as a base for this hash (any hash when none is given).
 base_id() {
@@ -286,8 +286,10 @@ case "${1:-}" in
     reset_flag=; [ "$verb" = reset ] && reset_flag=1
     # First: box-setup.sh starts the stack, which needs the side services' host names.
     standin_address "$sprite"
+    # box-stack.sh goes in front: it holds the stack start box-setup.sh calls, the same one a use-case run uses.
     sprite_exec "$sprite" \
-      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s <"$(dirname "$0")/box-setup.sh"
+      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s \
+      < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
@@ -360,24 +362,9 @@ case "${1:-}" in
       standin_address "$sprite"
       resume_services "$sprite"
       # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
-      # was stopped or restarted comes back with it down, so it is started here as box-setup.sh starts it. A box that
-      # slept comes back with its background loops hours late; health then only warns on them (OPS_HEALTH_BACKGROUND=warn),
-      # and a service or fake that does not answer still fails it.
-      # The box's disk syncs take 50 to 200 ms (a commit 49 ms, CREATE DATABASE 13 s, DROP DATABASE 15 s) and its database
-      # holds scratch data that a reset rebuilds, so syncing is switched off here while it is on. It is not in box-setup.sh:
-      # box-base runs that script, stops the stack and checkpoints the database files, and those must stay synced. The
-      # setting made here lives in postgresql.auto.conf, which the reset at the start of box-base drops with the cluster,
-      # so a base never carries it. A psql that cannot connect changes nothing; the stack check below reports a database
-      # that is down.
-      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-        'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_HEALTH_BACKGROUND=warn &&
-         pg() { PGPASSWORD=ops PGCONNECT_TIMEOUT=5 psql -h 127.0.0.1 -U ops -d postgres "$@"; } &&
-         { [ "$(pg -tAc "show fsync" 2>/dev/null)" = on ] &&
-           pg -qc "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" \
-              -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()" >/dev/null 2>&1 || true; } &&
-         if make -s health >/dev/null 2>&1; then echo "stack: up"; else echo "stack: down, starting it";
-           make -s up AUTH=platform DEMO_MODEL=fake >"$HOME/box/up.log" 2>&1 || { sleep 30; make -s health >/dev/null 2>&1; } ||
-           { tail -15 "$HOME/box/up.log"; exit 1; }; echo "stack: up"; fi' \
+      # was stopped or restarted comes back with it down, so it is started with box-setup.sh's own start (box-stack.sh).
+      # That start also turns the box's disk syncs off and tolerates background loops that are hours late after a sleep.
+      sprite_exec "$sprite" bash -s ensure <"$(dirname "$0")/box-stack.sh" \
         || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
       # What an earlier run left under ~/uc: a use case cut at its limit ends only its make, and its node runner, uv and
       # service processes go on there and slow this run. No run is going (refused above), so whatever is there is left over.

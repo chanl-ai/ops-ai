@@ -1,0 +1,57 @@
+import type { RetrievalPreset } from '@/lib/types/knowledge';
+
+/**
+ * What a base gives back, named once. The Settings tab's "Gives back" select, the retrieval shapes and the "Passages
+ * only" starting point below all read these labels, so one thing has one name on every screen.
+ */
+export const GIVES_BACK = {
+  answer_with_citations: { label: 'An answer with citations', hint: 'An answer that cites the passages it uses.' },
+  chunks: { label: 'Passages only', hint: 'No answer is withheld; the agent or workflow answers from the passages.' },
+} as const;
+
+/**
+ * What each starting point fills, as kb-service's PRESETS and DEFAULT_SETTINGS (services/kb-service/src/ops_kb/service.py)
+ * hold them; that file is the one source, and these lines say it back. Each is named by what the person gets, with
+ * the numbers kept apart in `numbers` for a Details control. The base does not remember its preset.
+ */
+export const KB_PRESETS: { value: RetrievalPreset; label: string; use: string; gets: string[]; numbers: string[] }[] = [
+  {
+    value: 'balanced',
+    label: 'Answers with sources',
+    use: 'Policy, product and procedure content. A good default.',
+    gets: ['Finds passages by meaning and by exact words', 'Answers with citations, and holds back an answer it cannot cite', 'Splits new sources at headings'],
+    numbers: ['Weight 0.6 toward meaning', '8 passages; floors 0.50 keyword, 0.38 meaning', 'New sources split at headings, 400 tokens'],
+  },
+  {
+    value: 'precise',
+    label: 'Fewer, safer answers',
+    use: 'Fees, limits and regulated wording: fewer answers, fewer wrong ones.',
+    gets: ['Finds passages by meaning and by exact words, with a higher bar', 'Answers with citations, and holds back an answer it cannot cite', 'Splits new sources at headings'],
+    numbers: ['Weight 0.6 toward meaning', '5 passages; floors 0.65 keyword, 0.45 meaning', 'New sources split at headings, 400 tokens'],
+  },
+  {
+    value: 'raw',
+    label: GIVES_BACK.chunks.label,
+    use: 'An agent or workflow answers from the passages itself.',
+    gets: ['Finds passages by meaning and by exact words, with a lower bar', 'Gives back the passages, with no written answer', 'Splits new sources at headings'],
+    numbers: ['Weight 0.6 toward meaning', '10 passages; floors 0.40 keyword, 0.30 meaning', 'New sources split at headings, 400 tokens'],
+  },
+];
+
+/** The Test panel's headings and counts, in the words a person reading the result would use. */
+export const TRACE_WORDS = {
+  passagesHeading: 'Passages found',
+  searchesLabel: 'Searches',
+  detailsLabel: 'Details',
+} as const;
+
+/** What the question cost the search model, without naming tokens as "embedding" ones. */
+export function questionCost(tokens: number): string {
+  return `Reading the question cost ${tokens.toLocaleString('en-US')} ${tokens === 1 ? 'token' : 'tokens'} of model use`;
+}
+
+/** The base's saved search numbers, for behind a Details control. */
+export function searchNumbers(s: { searchMode: string; hybridWeight: number; threshold: number; chunkLimit: number }): string {
+  const weight = s.searchMode === 'hybrid' ? `Weight ${s.hybridWeight} toward meaning · ` : '';
+  return `${weight}threshold ${s.threshold} · limit ${s.chunkLimit}`;
+}

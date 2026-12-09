@@ -31,8 +31,9 @@ async def _op(api: Api, module: str, name: str) -> dict[str, Any]:
     return next(o for o in detail["operations"] if o["name"] == name)
 
 
-async def _policy(api: Api, name: str) -> dict[str, Any]:
-    r = await api.client.get(f"/v1/tools/{name}", headers=service_headers(api.tenant))
+async def _policy(api: Api, name: str, team: str | None = None) -> dict[str, Any]:
+    headers = service_headers(api.tenant, team=team or await api.team_of("mod_core_banking"))
+    r = await api.client.get(f"/v1/tools/{name}", headers=headers)
     return dict((await _ok(r))["approval"])
 
 
@@ -62,7 +63,8 @@ async def test_a_step_up_can_be_asked_of_one_approver_and_is_implied_by_two(api:
     await _ok(await api.decide("mod_core_banking"))
     assert (await _op(api, "mod_core_banking", "update_address"))["stepUp"] is True
     assert (await _policy(api, "update_address"))["stepUp"] is True
-    offered = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant))
+    team = await api.team_of("mod_core_banking")
+    offered = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant, team=team))
     assert next(o for o in offered.json()["data"] if o["name"] == "update_address")["stepUp"] is True
     two = await _op(api, "mod_core_banking", "transfer_funds")
     assert two["approvers"] == 2 and two["stepUp"] is True, "two approvers always step up"
@@ -174,7 +176,9 @@ async def test_a_staged_limit_raise_or_binding_removal_is_not_served_until_revie
     found = await ModuleStore(engine).operation_named(api.tenant, "transfer_funds")
     assert found is not None
     served = found[1]
-    assert float(served["amount_max"]) == float(op["amountMax"]) and served["binding"], "staged, so not served"
+    staged_max = served["amount_max"]
+    assert staged_max is not None
+    assert float(staged_max) == float(op["amountMax"]) and served["binding"], "staged, so not served"
     await _ok(await api.call("POST", "/mod_core_banking/versions", json={"note": "Bigger transfers"}))
     await _ok(await api.decide("mod_core_banking", "returned", "Keep the limit and the binding"))
     await _ok(await api.call("PATCH", path, json={"description": "Move money between a customer's accounts"}))
@@ -188,9 +192,11 @@ async def test_a_staged_new_operation_is_not_served_or_grantable_until_approved(
     new = {"name": "close_account_zz", "description": "", "access": "write", "method": "POST", "url": f"{endpoint}/z"}
     await _ok(await api.call("POST", "/mod_core_banking/operations", json=new))
 
+    team = await api.team_of("mod_core_banking")
+
     async def served() -> bool:
-        tool = await api.client.get("/v1/tools/close_account_zz", headers=service_headers(api.tenant))
-        listed = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant))
+        tool = await api.client.get("/v1/tools/close_account_zz", headers=service_headers(api.tenant, team=team))
+        listed = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant, team=team))
         names = {o["name"] for o in listed.json()["data"]}
         resolved = await ModuleStore(engine).operation_named(api.tenant, "close_account_zz")
         assert (tool.status_code == 200) == ("close_account_zz" in names) == (resolved is not None)
@@ -252,6 +258,7 @@ async def test_a_tools_policy_reads_its_module_once(api: Api, monkeypatch: Any) 
         reads.append(module_id)
         return await real(self, tenant_id, module_id)
 
+    team = await api.team_of("mod_core_banking")  # looked up before the count starts
     monkeypatch.setattr(ModuleStore, "get", counted)
-    assert (await _policy(api, "update_address"))["approvers"] == 1
+    assert (await _policy(api, "update_address", team))["approvers"] == 1
     assert reads == ["mod_core_banking"]

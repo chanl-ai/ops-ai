@@ -95,6 +95,7 @@ stack's chat alias points at one. Reference: [make/CLAUDE.md](../../make/CLAUDE.
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/agents-service -q <tests>` before the push
 - A publish or run of a tool step with no gateway => every deployment sets `OPS_GATEWAY_URL`; without it the publish check reads the in-process catalogue, which holds no platform or app tool, and refuses the step naming the missing gateway, and the runner calls no tool step (`NoGatewayError`); a use case that publishes or runs a tool step starts `tools()` and passes `gateway_url`, as uc-223 and uc-620 do
 - A workflow agent step whose turn pauses => engine_agents.turn maps a plan pause to plan_review (the engine opens a review) and any other pause to the error port; never retry a paused turn, it pays the model again
+- A reader of the publish requests that name an agent version => count only requests made since that copy's `saved_at` (`publish_requested`, `rejected_versions`); a discard keeps decided requests, and the next draft reuses their number, so an uncut read marks it rejected
 
 ## Reference docs
 

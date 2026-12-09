@@ -20,6 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import dock_invoice
 import httpx
 from usecase_harness import (
     in_team,
@@ -84,7 +85,7 @@ def main() -> None:
     with (
         tempfile.TemporaryDirectory(prefix="uc250-") as tmp,
         platform() as (people, _inner),
-        fake_openai(RULES) as fake,
+        fake_openai(dock_invoice.rules_folder(RULES, Path(tmp) / "fake-model")) as fake,
         models({"OPS_MODELS_FAKE_OPENAI_URL": fake}) as models_url,
         kb(
             Path(tmp) / "files",
@@ -203,6 +204,7 @@ def main() -> None:
         )
         page_images(people, model_admin, files, documents, kinds, fake)
         examples(documents, reads)
+        corrections(files, documents)
     finish()
 
 
@@ -238,6 +240,59 @@ def examples(documents: httpx.Client, reads: dict[str, dict[str, Any]]) -> None:
             "removed": gone.status_code if gone else None,
             "after": after,
         },
+    )
+
+
+def corrections(files: httpx.Client, documents: httpx.Client) -> None:
+    """Checks 8 to 10: the four correction routes of a typed read with a list. Each names the revision it was made
+    against; a stale or repeated call is 409 and writes nothing; the checks and verdict are worked out again."""
+    first = dock_invoice.read_it(files, documents)
+    base = f"/v1/documents/extractions/{first['id']}"
+    cell = documents.patch(
+        f"{base}/fields/line_items",
+        json={"path": "line_items[0].amount", "value": "5.50", "revision": first["revision"]},
+    )
+    cell_read = data(cell) or {}
+    check(
+        "8 a corrected cell is kept with its original, the sum check fails again and the revision moves on",
+        cell.status_code == 200
+        and cell_read["summary"]["checksFailed"] == ["lines_add_up"]
+        and cell_read["revision"] > first["revision"]
+        and [(c["field"], c["action"], c["original"]) for c in cell_read["corrections"]]
+        == [("line_items[0].amount", "set", 4.5)],
+        {"status": cell.status_code, "summary": cell_read.get("summary"), "corrections": cell_read.get("corrections")},
+    )
+
+    row = {"list": "line_items", "index": 4, "cells": {"description": "Fee", "amount": "-1.00"}}
+    added = documents.post(f"{base}/rows", json={**row, "revision": cell_read["revision"]})
+    again = documents.post(f"{base}/rows", json={**row, "revision": cell_read["revision"]})
+    added_read = data(added) or {}
+    now = data(documents.get(base)) or {}
+    check(
+        "9 a missing row is added and the sums add up; the same call again is 409 and adds nothing",
+        (added.status_code, again.status_code) == (200, 409)
+        and added_read["summary"]["checksFailed"] == []
+        and len(now["fields"]["line_items"]["rows"]) == 5
+        and now["revision"] == added_read["revision"],
+        {"added": added.status_code, "again": again.status_code, "rows": len(now["fields"]["line_items"]["rows"])},
+    )
+
+    rev = added_read["revision"]
+    confirmed = documents.post(f"{base}/confirm", json={"paths": ["invoice"], "revision": rev})
+    stale = documents.post(f"{base}/rows/remove", json={"list": "line_items", "index": 1, "revision": rev})
+    other_team = documents.post(
+        f"{base}/confirm", json={"paths": ["invoice"], "revision": rev + 1}, headers=in_team("team_cards")
+    )
+    final = data(documents.get(base)) or {}
+    actions = [(c["field"], c["action"]) for c in final["corrections"]]
+    check(
+        "10 confirming a leaf is kept; a remove against the old revision is 409 and another team's call is 404",
+        confirmed.status_code == 200
+        and (stale.status_code, other_team.status_code) == (409, 404)
+        and len(final["fields"]["line_items"]["rows"]) == 5
+        and final["revision"] == (data(confirmed) or {})["revision"]
+        and actions == [("line_items[0].amount", "set"), ("line_items[4]", "add_row"), ("invoice", "confirm")],
+        {"confirmed": confirmed.status_code, "stale": stale.status_code, "otherTeam": other_team.status_code, "actions": actions},
     )
 
 
@@ -277,14 +332,14 @@ def page_images(
     made = model_admin.post("/v1/models/providers", json=own, headers=sam)
     assert made.status_code == 201, made.text
     provider = made.json()["data"]["id"]
-    alias = {"name": "extract", "providerId": provider, "modelId": "default"}
+    alias = {"name": "extract-vision", "providerId": provider, "modelId": "default"}
     alias |= {"clearedSensitivity": "confidential", "inputPerMillion": "1.25", "outputPerMillion": "10"}
     cleared = model_admin.post("/v1/models/aliases", json={**alias, "images": True}, headers=sam).status_code
     reads["all on"] = scan_read()
     team("w.kamau@harborpine.example", False)
     reads["team off again"] = scan_read()
     shown = reads["all on"].get("imageCalls") or []
-    logged = every_page(model_admin, "/v1/models/calls", headers=MODELS_ADMIN, alias="extract")
+    logged = every_page(model_admin, "/v1/models/calls", headers=MODELS_ADMIN, alias="extract-vision")
     with_images = [c for c in logged if c["runId"] == reads["all on"].get("id") and c["images"]]
     gated = {k: bool(r.get("imageCalls")) for k, r in reads.items()}
     check(
@@ -295,7 +350,7 @@ def page_images(
         and gated == {k: k == "all on" for k in reads}
         and all(r.get("status") == "done" for r in reads.values())
         and "not cleared for page images" in str(reads["alias off"].get("imageRefused"))
-        and shown[:1] == [{"step": "extract", "pages": [1], "images": 1, "alias": "extract"}]
+        and shown[:1] == [{"step": "read:markdown", "pages": [1], "images": 1, "alias": "extract-vision"}]
         and len(with_images) == len(shown),
         {
             "turned": turned.status_code,

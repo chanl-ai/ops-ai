@@ -37,8 +37,9 @@ These settings control masking and the features that send data to a model.
 | Mask personal data in AI steps, per team | Masks what people see of workflow AI steps and document type examples | On | A builder or admin of the team, in Governance › Policies |
 | AI steps in workflows, per team | Lets the team's workflows use the AI steps Classify, Summarise, Extract from text and Draft | Off | A builder or admin of the team, in Governance › Policies |
 | Page images to the model, per team | Lets document types show the model the image of a scanned page | Off | A Security admin, in Governance › Policies |
+| Reading tier, per team | Whether document reads use the fast tier (the text in the file, with OCR for pictures) or the accurate tier (page images shown to the model, which needs the row above) | Not set: accurate where page images are allowed, otherwise fast | A person who manages documents in the team, in Governance › Policies |
 
-Which model may receive the real values is decided per model alias, as [Model calls](model-calls.md) explains.
+Which model may receive the real values is decided per model alias, as [Model calls](model-calls.md) explains. [Read documents into fields](../guide/reading-settings.md#reading-tiers) says which tier a read uses.
 
 ## Masking turned off
 

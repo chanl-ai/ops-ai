@@ -176,7 +176,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-257 | console | Tables size each column by what it holds: names trimmed to one line with the whole value on hover, numbers right-aligned, a dash for an empty cell, and the name pinned on a phone | none | `console/table-column-kinds.md` |
 | uc-248 | agents-service | A hold on a customer's account: matched, worked out, approved in time or by a supervisor after the deadline, placed, noted on a case, and the outside system told | ui | `agents-service/a-hold-on-a-customer-s.md` |
 | uc-249 | agents-service | A complaint email: each attachment recognised and its read kept, the complaint read and triaged by an agent, a case by urgency, a hold started, and an approved reply | ui | `agents-service/a-complaint-email-is-triaged-attachments.md` |
-| uc-250 | documents-service | Every fixture of four document types is read end to end | api | `documents-service/every-fixture-is-read-end-to-end.md` |
+| uc-250 | documents-service | Every fixture of four document types is read end to end | api, sdk | `documents-service/every-fixture-is-read-end-to-end.md` |
 | uc-251 | agents-service | A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided | api, ui | `agents-service/a-case-reads-assembled.md` |
 | uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | `agents-service/archive-a-workflow.md` |
 | uc-400 | agents-service | A workflow forks into two checks and a Join: the step after it runs once with both by the step they came from; a skipped branch is null; a fork meeting at a plain step is warned | api, ui | `agents-service/branches-join.md` |
@@ -344,6 +344,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | `agents-service/a-workflow-step-waits-for-its.md` |
 | uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | `workflows/an-agent-step-holds-a-write-for-approval.md` |
+| uc-968 | agents-service | A failed run continues on the fixed workflow version | api, ui | `agents-service/a-failed-run-continues-on-the-fixed-version.md` |
 | uc-980 | tools-service | A builder finds a tool by describing its job | api | `(no doc)` |
 | uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | `(no doc)` |
 | uc-982 | tools-service | Each app shows the state its test call proves | api | `(no doc)` |
@@ -358,3 +359,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |
 | uc-992 | models-service | A rate-limited model call is retried and answered once | none | `models-service/a-rate-limited-model-call-is.md` |
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | `(no doc)` |
+| uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |

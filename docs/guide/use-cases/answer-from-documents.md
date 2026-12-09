@@ -30,7 +30,7 @@ whoever happens to remember, and two people can give two different answers.
 
 <!-- site: steps -->
 1. **Make the base.** Open **Knowledge bases**, press **New knowledge base**, give it a name such as Branch procedures, pick
-   **Precise**, and press **Create knowledge base**. You land on the base's page.
+   **Fewer, safer answers**, and press **Create knowledge base**. You land on the base's page.
 2. **Add the manual.** Press **Add data source**, pick **Files** and upload a Markdown, Word or text-PDF manual (to follow the ATM
    question, use one that states the daily ATM limit). Once it is read, the **Documents** tab shows it as **Indexed**. If a file can't be read, the tab shows the reason instead, such as that a file is locked with a password or that some pages have no text.
 3. **Write a page.** If a rule isn't written down in any document, press **Add data source**, pick **Typed text** and type the rule in, then press **Add page**. The page is indexed straight away.
@@ -39,7 +39,7 @@ whoever happens to remember, and two people can give two different answers.
    model can write the answer, the passages come back with the reason.
 5. **Give it to an agent.** On an agent's page, add the base under **Knowledge** and publish. When your staff ask the agent
    in chat, it answers from the base and cites the section each answer came from. To check a citation, press it, then
-   press the button in the popover. The button reads **Open at piece** followed by the piece number, or **Open at p.3**
+   press the button in the popover. The button reads **Open at passage** followed by the passage number, or **Open at p.3**
    when the citation names only a page. [Open a cited passage](../knowledge.md#open-a-cited-passage) has the details.
 
 ![The test sheet answering from the branch manual, with the passage, its section and its page](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-096-playground-1440.png)

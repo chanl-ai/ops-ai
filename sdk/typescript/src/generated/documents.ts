@@ -367,6 +367,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/extractions/{extraction_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Fields
+         * @description Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
+         *     verdict worked out again. 409 when the extraction changed since `revision`.
+         */
+        post: operations["documents_confirm_fields"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/extractions/{extraction_id}/fields/{key}": {
         parameters: {
             query?: never;
@@ -382,9 +403,53 @@ export interface paths {
         head?: never;
         /**
          * Correct Field
-         * @description A checker's value for one field; the original value and confidence are kept beside it.
+         * @description A checker's value for one field, or for the leaf or cell `path` names under it; the original value and
+         *     confidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction
+         *     changed since `revision`.
          */
         patch: operations["documents_correct_field"];
+        trace?: never;
+    };
+    "/v1/documents/extractions/{extraction_id}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Row
+         * @description A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when
+         *     the extraction changed since `revision`, so a repeated add with the same revision adds nothing.
+         */
+        post: operations["documents_add_row"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/extractions/{extraction_id}/rows/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Row
+         * @description A row that is not on the document, removed from its list and kept as the correction's original; the checks
+         *     and the verdict are worked out again. 409 when the extraction changed since `revision`.
+         */
+        post: operations["documents_remove_row"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/documents/layout": {
@@ -445,6 +510,26 @@ export interface paths {
          *     files-service still serves the team is refused (409), so a purge can never remove the reads of a live file.
          */
         post: operations["documents_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/reading-cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reading Cost
+         * @description What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml.
+         */
+        get: operations["documents_reading_cost"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -693,6 +778,18 @@ export interface components {
             ocr: boolean;
         };
         /**
+         * ConfirmIn
+         * @description Leaves a person checked and found right, kept as they are.
+         */
+        ConfirmIn: {
+            /** Paths */
+            paths: string[];
+            /** Record */
+            record?: number | null;
+            /** Revision */
+            revision: number;
+        };
+        /**
          * CopyRef
          * @description A team's copy of a template: where it came from and the record it made.
          */
@@ -717,8 +814,12 @@ export interface components {
         };
         /** CorrectionIn */
         CorrectionIn: {
+            /** Path */
+            path?: string | null;
             /** Record */
             record?: number | null;
+            /** Revision */
+            revision?: number | null;
             /** Value */
             value: unknown;
         };
@@ -792,13 +893,16 @@ export interface components {
             description?: string | null;
             /**
              * Fields
-             * @description Each field: key, label, type (text, number, money, date, enum), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean.
+             * @description Each field: key, label, type (text, number, money, date, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
              */
-            fields: {
+            fields?: {
                 [key: string]: unknown;
-            }[];
+            }[] | null;
+            fieldsFrom?: components["schemas"]["FieldsFrom"] | null;
             /** Id */
             id?: string | null;
+            /** Instructions */
+            instructions?: string | null;
             /**
              * Many
              * @default false
@@ -810,11 +914,10 @@ export interface components {
             note?: string | null;
             /** Offerat */
             offerAt?: number | null;
-            /**
-             * Pageimages
-             * @default false
-             */
-            pageImages: boolean;
+            /** Pageimages */
+            pageImages?: boolean | null;
+            /** Readingtier */
+            readingTier?: ("fast" | "accurate") | null;
             /** Reviewbelow */
             reviewBelow?: number | null;
             /** Samplefileid */
@@ -887,6 +990,8 @@ export interface components {
             fields: {
                 [key: string]: components["schemas"]["JsonValue"];
             }[];
+            /** Instructions */
+            instructions?: string | null;
             /** Many */
             many: boolean;
             /** Note */
@@ -898,6 +1003,8 @@ export interface components {
              * @default false
              */
             pageImages: boolean;
+            /** Readingtier */
+            readingTier?: ("fast" | "accurate") | null;
             /** Reviewbelow */
             reviewBelow: number | null;
             /** Templates */
@@ -921,11 +1028,14 @@ export interface components {
             dateOrder: "MDY" | "DMY";
             /**
              * Fields
-             * @description Each field: key, label, type (text, number, money, date, enum), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean.
+             * @description Each field: key, label, type (text, number, money, date, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
              */
-            fields: {
+            fields?: {
                 [key: string]: unknown;
-            }[];
+            }[] | null;
+            fieldsFrom?: components["schemas"]["FieldsFrom"] | null;
+            /** Instructions */
+            instructions?: string | null;
             /**
              * Many
              * @default false
@@ -937,6 +1047,8 @@ export interface components {
             offerAt?: number | null;
             /** Pageimages */
             pageImages?: boolean | null;
+            /** Readingtier */
+            readingTier?: ("fast" | "accurate") | null;
             /** Reviewbelow */
             reviewBelow?: number | null;
             /** Templates */
@@ -1046,6 +1158,15 @@ export interface components {
         /** Envelope[Purged] */
         Envelope_Purged_: {
             data: components["schemas"]["Purged"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ReadingCost] */
+        Envelope_ReadingCost_: {
+            data: components["schemas"]["ReadingCost"];
             /**
              * Success
              * @constant
@@ -1199,6 +1320,11 @@ export interface components {
             } | null;
             /** Readpages */
             readPages?: number | null;
+            readingTier?: components["schemas"]["ReadingTierUsed"] | null;
+            /** Reads */
+            reads?: {
+                [key: string]: components["schemas"]["FieldReads"];
+            } | null;
             reason?: components["schemas"]["ExtractionError"] | null;
             /** Records */
             records?: {
@@ -1208,6 +1334,11 @@ export interface components {
             rereadTokens?: {
                 [key: string]: number;
             } | null;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
             /** Schema */
             schema?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -1217,6 +1348,7 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "done" | "failed" | "unreadable";
+            summary?: components["schemas"]["ExtractionSummary"] | null;
             /** Templateid */
             templateId?: string | null;
             templateMiss?: components["schemas"]["TemplateMiss"] | null;
@@ -1225,9 +1357,18 @@ export interface components {
         };
         /**
          * ExtractionCorrection
-         * @description A person's value for a field, with the value and confidence it replaced (`record` for a read of several).
+         * @description A person's change to a read, with the value and confidence it replaced (`record` for a read of several).
+         *     `field` is the leaf's path, or the row's (line_items[4]) for an added or removed row. set: `original` the value
+         *     replaced; confirm: `original` and `corrected` the value kept; add_row: `original` null, `corrected` the row;
+         *     remove_row: `original` the row, `corrected` null.
          */
         ExtractionCorrection: {
+            /**
+             * Action
+             * @default set
+             * @enum {string}
+             */
+            action: "set" | "confirm" | "add_row" | "remove_row";
             corrected: components["schemas"]["JsonValue"];
             /**
              * Correctedat
@@ -1285,9 +1426,11 @@ export interface components {
             maxTokens?: number | null;
             /**
              * Ocr
-             * @default false
+             * @default true
              */
             ocr: boolean;
+            /** Pageimages */
+            pageImages?: boolean | null;
             /** Proposepages */
             proposePages?: number | null;
             /**
@@ -1296,10 +1439,39 @@ export interface components {
              * @enum {string}
              */
             read: "fields" | "propose";
+            /** Readingtier */
+            readingTier?: ("fast" | "accurate") | null;
             /** Reviewbelow */
             reviewBelow?: number | null;
             /** Version */
             version?: number | null;
+        };
+        /**
+         * ExtractionSummary
+         * @description The verdict's parts: how many leaves and cells have each status, the checks that failed and each list's rows.
+         */
+        ExtractionSummary: {
+            /** Checksfailed */
+            checksFailed?: string[];
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            };
+            /** Rows */
+            rows?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * FieldReads
+         * @description How one field was read: what each reader said, the judge's value when the field was in doubt, and why.
+         */
+        FieldReads: {
+            /** Doubts */
+            doubts?: string[];
+            first?: components["schemas"]["JsonValue"];
+            judge?: components["schemas"]["JsonValue"];
+            second?: components["schemas"]["JsonValue"];
         };
         /** FieldReview */
         FieldReview: {
@@ -1326,6 +1498,17 @@ export interface components {
             matches: number;
             /** Misses */
             misses: number;
+        };
+        /**
+         * FieldsFrom
+         * @description Fields made from a JSON Schema: objects become groups, arrays of objects lists, and every keyword the fields
+         *     cannot hold (oneOf, patternProperties, $ref and the like) is refused by its JSON pointer.
+         */
+        FieldsFrom: {
+            /** Jsonschema */
+            jsonSchema: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
         };
         /** FileFacts */
         FileFacts: {
@@ -1381,6 +1564,7 @@ export interface components {
             pagesTotal: number | null;
             /** Readerversion */
             readerVersion: string;
+            readingTier?: components["schemas"]["ReadingTierUsed"] | null;
             /** Renditionid */
             renditionId?: string | null;
             settings: components["schemas"]["ReadingSettingsOut"];
@@ -1524,6 +1708,8 @@ export interface components {
              * @enum {string}
              */
             source: "text" | "ocr" | "mixed" | "model" | "none";
+            /** Turn */
+            turn?: number | null;
             /** Width */
             width: number | null;
         };
@@ -1671,6 +1857,15 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * ReadingCost
+         * @description Cost per page at each tier, the one owner of that number: the team setting, the type editor and the Extract
+         *     dialog read it here.
+         */
+        ReadingCost: {
+            /** Tiers */
+            tiers: components["schemas"]["TierCost"][];
+        };
         /** ReadingError */
         ReadingError: {
             /** Code */
@@ -1746,6 +1941,8 @@ export interface components {
              * @default 0
              */
             imageShare: number;
+            /** Markdown */
+            markdown?: string | null;
             /** Number */
             number: number;
             ocr?: components["schemas"]["ReadingOcrQuality"] | null;
@@ -1759,6 +1956,8 @@ export interface components {
              * @default
              */
             text: string;
+            /** Turn */
+            turn?: number | null;
             /** Unreadreason */
             unreadReason?: string | null;
             /** Warnings */
@@ -1778,6 +1977,23 @@ export interface components {
              */
             ocr: "off" | "auto" | "always";
         };
+        /**
+         * ReadingTierUsed
+         * @description The tier a read asked for, the one it ran with, why they differ, and who read each page.
+         */
+        ReadingTierUsed: {
+            /** Asked */
+            asked?: ("fast" | "accurate") | null;
+            /** Pages */
+            pages?: components["schemas"]["TierPage"][] | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Used
+             * @enum {string}
+             */
+            used: "fast" | "accurate";
+        };
         /** ReadingWord */
         ReadingWord: {
             /** Box */
@@ -1793,6 +2009,39 @@ export interface components {
             digest: string | null;
             /** Recorddigest */
             recordDigest: string | null;
+        };
+        /**
+         * RowAddIn
+         * @description A row a reader missed, put at `index` of the list (its length to add it last).
+         */
+        RowAddIn: {
+            /** Cells */
+            cells: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Index */
+            index: number;
+            /** List */
+            list: string;
+            /** Record */
+            record?: number | null;
+            /** Revision */
+            revision: number;
+        };
+        /**
+         * RowRemoveIn
+         * @description A row that is not on the document, removed from the list; the removed row is kept as the correction's
+         *     original.
+         */
+        RowRemoveIn: {
+            /** Index */
+            index: number;
+            /** List */
+            list: string;
+            /** Record */
+            record?: number | null;
+            /** Revision */
+            revision: number;
         };
         /** Sample */
         Sample: {
@@ -2006,6 +2255,40 @@ export interface components {
             typeId: string;
             /** Version */
             version: number;
+        };
+        /**
+         * TierCost
+         * @description What reading one page costs at a tier: a fixed estimate from budgets.toml, not a measure of the team's reads.
+         */
+        TierCost: {
+            /**
+             * Label
+             * @default Estimate
+             * @constant
+             */
+            label: "Estimate";
+            /** Perpage */
+            perPage: string;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "fast" | "accurate";
+        };
+        /**
+         * TierPage
+         * @description Who read a page's text: the vision model, the file's text layer or OCR.
+         */
+        TierPage: {
+            /** Missed */
+            missed?: string | null;
+            /** Page */
+            page: number;
+            /**
+             * Reader
+             * @enum {string}
+             */
+            reader: "model" | "text" | "ocr";
         };
         /** UpdateExpect */
         UpdateExpect: {
@@ -4117,19 +4400,18 @@ export interface operations {
             };
         };
     };
-    documents_correct_field: {
+    documents_confirm_fields: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 extraction_id: string;
-                key: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CorrectionIn"];
+                "application/json": components["schemas"]["ConfirmIn"];
             };
         };
         responses: {
@@ -4142,7 +4424,7 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_Extraction_"];
                 };
             };
-            /** @description Invalid request */
+            /** @description No such field, cell, row or column */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4169,7 +4451,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Not found */
+            /** @description No such extraction for the team */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4178,7 +4460,329 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Not ready or already in another state */
+            /** @description The extraction changed since `revision`, or is not done */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    documents_correct_field: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                extraction_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Extraction_"];
+                };
+            };
+            /** @description No such field, cell, row or column */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such extraction for the team */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The extraction changed since `revision`, or is not done */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    documents_add_row: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                extraction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RowAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Extraction_"];
+                };
+            };
+            /** @description No such field, cell, row or column */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such extraction for the team */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The extraction changed since `revision`, or is not done */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    documents_remove_row: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                extraction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RowRemoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Extraction_"];
+                };
+            };
+            /** @description No such field, cell, row or column */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such extraction for the team */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The extraction changed since `revision`, or is not done */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4456,6 +5060,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Purged_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    documents_reading_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ReadingCost_"];
                 };
             };
             /** @description Invalid request */

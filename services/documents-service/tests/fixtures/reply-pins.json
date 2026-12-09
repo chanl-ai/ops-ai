@@ -31,10 +31,12 @@
         "type": "text"
       }
     ],
+    "instructions": null,
     "many": false,
     "note": "adds the customer",
     "offerAt": 5,
     "pageImages": false,
+    "readingTier": null,
     "reviewBelow": null,
     "templates": [],
     "version": 2
@@ -83,6 +85,7 @@
         "ocr": null,
         "source": "text",
         "text": "Invoice INV-2207 Amount due: 1,250.00 CAD Customer: Marcus Bell",
+        "turn": null,
         "unreadReason": null,
         "warnings": [],
         "width": null,
@@ -102,6 +105,7 @@
   "correct": {
     "corrections": [
       {
+        "action": "set",
         "corrected": "2207",
         "correctedAt": "<time+00:00>",
         "correctedBy": "j.richardson@harborpine.example",
@@ -125,7 +129,9 @@
         },
         "confidence": 0.9,
         "extractedValue": "1,250.00 CAD",
+        "located": "page",
         "needsReview": false,
+        "status": "found",
         "value": 1250.0
       },
       "customer": {
@@ -136,7 +142,9 @@
         },
         "confidence": 1.0,
         "extractedValue": "Marcus Bell",
+        "located": "page",
         "needsReview": false,
+        "status": "found",
         "value": "Marcus Bell"
       },
       "invoice": {
@@ -148,7 +156,9 @@
         "confidence": 1.0,
         "corrected": true,
         "extractedValue": "INV-2207",
+        "located": "page",
         "needsReview": false,
+        "status": "corrected",
         "value": "2207"
       }
     },
@@ -158,6 +168,17 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "readingTier": {
+      "asked": null,
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
+      "used": "fast"
+    },
+    "revision": 2,
     "schema": [
       {
         "key": "invoice",
@@ -178,7 +199,15 @@
         "type": "text"
       }
     ],
-    "status": "done"
+    "status": "done",
+    "summary": {
+      "checksFailed": [],
+      "counts": {
+        "corrected": 1,
+        "found": 2
+      },
+      "rows": {}
+    }
   },
   "create": {
     "canEdit": true,
@@ -208,10 +237,12 @@
             "type": "money"
           }
         ],
+        "instructions": null,
         "many": false,
         "note": null,
         "offerAt": 5,
         "pageImages": false,
+        "readingTier": null,
         "reviewBelow": null,
         "templates": [],
         "version": 1
@@ -257,7 +288,9 @@
             },
             "confidence": 0.9,
             "extractedValue": "1,250.00 CAD",
+            "located": "page",
             "needsReview": false,
+            "status": "found",
             "value": 1250.0
           },
           "customer": {
@@ -268,7 +301,9 @@
             },
             "confidence": 1.0,
             "extractedValue": "Marcus Bell",
+            "located": "page",
             "needsReview": false,
+            "status": "found",
             "value": "Marcus Bell"
           },
           "invoice": {
@@ -280,7 +315,9 @@
             "confidence": 1.0,
             "corrected": true,
             "extractedValue": "INV-2207",
+            "located": "page",
             "needsReview": false,
+            "status": "corrected",
             "value": "2207"
           }
         },
@@ -290,6 +327,17 @@
         "needsReview": [],
         "outcome": "ok",
         "path": "model",
+        "readingTier": {
+          "asked": null,
+          "pages": [
+            {
+              "page": 1,
+              "reader": "text"
+            }
+          ],
+          "used": "fast"
+        },
+        "revision": 2,
         "schema": [
           {
             "key": "invoice",
@@ -310,7 +358,15 @@
             "type": "text"
           }
         ],
-        "status": "done"
+        "status": "done",
+        "summary": {
+          "checksFailed": [],
+          "counts": {
+            "corrected": 1,
+            "found": 2
+          },
+          "rows": {}
+        }
       },
       {
         "documentType": {
@@ -327,7 +383,9 @@
             },
             "confidence": 0.9,
             "extractedValue": "1,250.00 CAD",
+            "located": "page",
             "needsReview": false,
+            "status": "found",
             "value": 1250.0
           },
           "customer": {
@@ -338,7 +396,9 @@
             },
             "confidence": 1.0,
             "extractedValue": "Marcus Bell",
+            "located": "page",
             "needsReview": false,
+            "status": "found",
             "value": "Marcus Bell"
           },
           "invoice": {
@@ -349,7 +409,9 @@
             },
             "confidence": 1.0,
             "extractedValue": "INV-2207",
+            "located": "page",
             "needsReview": false,
+            "status": "found",
             "value": "INV-2207"
           }
         },
@@ -359,6 +421,17 @@
         "needsReview": [],
         "outcome": "ok",
         "path": "model",
+        "readingTier": {
+          "asked": null,
+          "pages": [
+            {
+              "page": 1,
+              "reader": "text"
+            }
+          ],
+          "used": "fast"
+        },
+        "revision": 1,
         "schema": [
           {
             "key": "invoice",
@@ -379,7 +452,14 @@
             "type": "text"
           }
         ],
-        "status": "done"
+        "status": "done",
+        "summary": {
+          "checksFailed": [],
+          "counts": {
+            "found": 3
+          },
+          "rows": {}
+        }
       }
     ],
     "facets": {},
@@ -436,10 +516,12 @@
             "type": "text"
           }
         ],
+        "instructions": null,
         "many": false,
         "note": "adds the customer",
         "offerAt": 5,
         "pageImages": false,
+        "readingTier": null,
         "reviewBelow": null,
         "templates": [],
         "version": 2
@@ -461,10 +543,12 @@
             "type": "money"
           }
         ],
+        "instructions": null,
         "many": false,
         "note": null,
         "offerAt": 5,
         "pageImages": false,
+        "readingTier": null,
         "reviewBelow": null,
         "templates": [],
         "version": 1
@@ -474,6 +558,7 @@
   "getExtraction": {
     "corrections": [
       {
+        "action": "set",
         "corrected": "2207",
         "correctedAt": "<time+00:00>",
         "correctedBy": "j.richardson@harborpine.example",
@@ -497,7 +582,9 @@
         },
         "confidence": 0.9,
         "extractedValue": "1,250.00 CAD",
+        "located": "page",
         "needsReview": false,
+        "status": "found",
         "value": 1250.0
       },
       "customer": {
@@ -508,7 +595,9 @@
         },
         "confidence": 1.0,
         "extractedValue": "Marcus Bell",
+        "located": "page",
         "needsReview": false,
+        "status": "found",
         "value": "Marcus Bell"
       },
       "invoice": {
@@ -520,7 +609,9 @@
         "confidence": 1.0,
         "corrected": true,
         "extractedValue": "INV-2207",
+        "located": "page",
         "needsReview": false,
+        "status": "corrected",
         "value": "2207"
       }
     },
@@ -530,6 +621,17 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "readingTier": {
+      "asked": null,
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
+      "used": "fast"
+    },
+    "revision": 2,
     "schema": [
       {
         "key": "invoice",
@@ -550,7 +652,15 @@
         "type": "text"
       }
     ],
-    "status": "done"
+    "status": "done",
+    "summary": {
+      "checksFailed": [],
+      "counts": {
+        "corrected": 1,
+        "found": 2
+      },
+      "rows": {}
+    }
   },
   "getTest": {
     "askedAt": "<time+00:00>",
@@ -623,10 +733,12 @@
         "type": "money"
       }
     ],
+    "instructions": null,
     "many": false,
     "note": null,
     "offerAt": 5,
     "pageImages": false,
+    "readingTier": null,
     "reviewBelow": null,
     "templates": [],
     "version": 1
@@ -691,10 +803,12 @@
         "formFields": [],
         "height": null,
         "imageShare": 0.0,
+        "markdown": "Invoice INV-2207\nAmount due: 1,250.00 CAD\nCustomer: Marcus Bell\n",
         "number": 1,
         "ocr": null,
         "source": "text",
         "text": "Invoice INV-2207 Amount due: 1,250.00 CAD Customer: Marcus Bell",
+        "turn": null,
         "unreadReason": null,
         "warnings": [],
         "width": null,
@@ -704,6 +818,15 @@
     "pagesDone": 1,
     "pagesTotal": 1,
     "readerVersion": "reading-6",
+    "readingTier": {
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
+      "used": "fast"
+    },
     "renditionId": null,
     "settings": {
       "language": "eng",

@@ -16,7 +16,7 @@ restarts one that exits, and stops the machine when one exits more than five tim
 | platform | `python -m ops_platform` | 8710, 8711 internal | `/api/platform/` |
 | files | `python -m ops_files`, bytes in `/data/files` | 8750 | `/api/files/` |
 | models | `python -m ops_models` | 8730 | `/api/models/v1/` for the settings routes only (provider keys, connections, provider types, aliases) |
-| fake | `python -m fake_openai`: the only model; answers from committed rules, calls no provider | 8746 | none |
+| fake | `python -m fake_openai`: answers from committed rules, calls no provider; for automated runs | 8746 | none |
 | tools | `python -m ops_tools` | 8720 | `/api/tools/` |
 | kb | `python -m ops_kb`, bytes in `/data/kb-files` | 8740 | `/api/kb/` |
 | documents | `python -m ops_documents` | 8760 | `/api/documents/` |
@@ -131,7 +131,10 @@ make stg-smoke               # the smoke check alone against staging, no deploy;
 ```
 
 `deploy/fly/stg_deploy.sh` deploys from `git archive REF`, so uncommitted files never reach the image, and exits
-non-zero on any failure:
+non-zero on any failure. Before the build it refuses a commit that has a migration which `origin/develop`, `origin/main`
+and `origin/release/*` lack (staging has one database; a revision no develop image knows fails every later develop deploy
+with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRATIONS=1` is the owner's override.
+`scripts/tests/test_stg_deploy.py` plants such a migration and sees the refusal.
 
 | Step | What it does | Measured on 4d5a9e56 |
 |---|---|---|
@@ -257,20 +260,26 @@ same prices (nine 256 MB and four 512 MB machines). **Unverified** against an in
 
 ## The model
 
-No step after a deploy. While public sign-up is off, models-service writes the install's shared default model at
-start-up from `[env]` in `deploy/fly/fly.toml`: `OPENAI_API_BASE` (the keyless fake on this machine,
-`http://127.0.0.1:8746/v1`), `OPS_PROVIDER_MODEL_ID` (`fake-chat`), `OPS_PROVIDER_EMBEDDING_MODEL_ID` (`fake-embed`, for
-the `bank-embed` alias knowledge search embeds with) and `OPS_PRICES` (the price of `default`, `assistant` and
-`bank-embed`). Every account with no default of its own calls it, so Chat answers on a fresh database with no one's
-action. Check it with `GET /v1/models/providers/shared` as any account admin, or on Settings, Models, Connections.
+No step after a deploy except one secret. While public sign-up is off, models-service writes the install's shared default
+model at start-up from `[env]` in `deploy/fly/fly.toml`: `OPENAI_API_TYPE` (`openai`), `OPS_PROVIDER_MODEL_ID` (a small
+cheap OpenAI chat model; change the name there, no code holds it), `OPS_PROVIDER_KEY_NAME` (`openai`) and `OPS_PRICES`.
+The key is the Fly secret `OPENAI_API_KEY` (`fly secrets set OPENAI_API_KEY=... -a <app>`, set by the owner), which
+`OPS_PROVIDER_KEY_ENV` names: start-up copies it into the shared scope and a rotated secret takes effect at the next start.
+Missing, models-service stops naming `OPENAI_API_KEY`, and `make stg-deploy` refuses before it builds. Embeddings use
+OpenAI's `text-embedding-3-small`, priced from the catalog, so knowledge search matches; moving from the fake also moves
+the existing embedding alias. Every account with no default of its own calls the shared model. Check it with
+`GET /v1/models/providers/shared` as any account admin, or on Settings, Models, Connections.
+
+The fake process still runs on the machine (`processes.toml`, port 8746) for automated runs: use cases and walks bind it
+by setting `OPENAI_API_BASE` and `OPS_PROVIDER_MODEL_ID=fake-chat` (and `OPS_PROVIDER_EMBEDDING_MODEL_ID=fake-embed`)
+themselves, with no `OPS_PROVIDER_KEY_ENV`; `deploy/fly/connect_model.py --base-url http://127.0.0.1:8746/v1` binds an
+account's own `default` to it.
 
 | To | Do |
 |---|---|
-| Point staging at a real provider | Set `OPENAI_API_TYPE` (`openai` or `azure`), `OPENAI_API_BASE`, `OPS_PROVIDER_MODEL_ID` and `OPS_PROVIDER_KEY_NAME` in `[env]`, save the key under that name in the install account (Settings, Models, Connections, Add key) and redeploy |
+| Point staging at another provider | Set `OPENAI_API_TYPE` (`openai` or `azure`), `OPENAI_API_BASE`, `OPS_PROVIDER_MODEL_ID` and `OPS_PROVIDER_KEY_NAME` in `[env]`, name the key's secret in `OPS_PROVIDER_KEY_ENV` or save it under that name in the install account (Settings, Models, Connections, Add key) and redeploy |
 | Change it without a deploy | The install account's Owner uses Change on the shared card. The next start-up rewrites it only when `[env]` itself changed |
 | Use an account's own model | That account's admin connects a provider and makes an alias named `default`; its calls use it instead |
-
-`deploy/fly/connect_model.py` still binds an account's own `default` alias; it is no longer needed for Chat to answer.
 
 ## Facts that shape it
 

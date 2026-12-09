@@ -371,6 +371,10 @@ class Settings(BaseSettings):
     documents_url: str | None = None
     # The converter worker that draws Word files and decks as PDF (deploy/images/converter); unset reads them as text.
     documents_converter_url: str | None = None
+    # How long pandoc may take on one Word, HTML or other text file, and Tesseract's orientation check on one page
+    # picture, before documents-service gives up on that file or page.
+    documents_pandoc_timeout_s: float = Field(default=60.0, gt=0)
+    documents_upright_timeout_s: float = Field(default=20.0, gt=0)
     # The OCR mode files are read with for a knowledge source and for a chat attachment or read_file: "auto" reads
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
@@ -904,6 +908,12 @@ def _package_of(folder: Path) -> str:
 def endpoint_env(name: str) -> str:
     """The environment name that sets an endpoint's address."""
     return f"OPS_{name.upper()}_URL"
+
+
+def named_env_value(name: str | None) -> str | None:
+    """The trimmed value of the environment variable another setting names (a secret whose name varies by deploy, as
+    OPS_PROVIDER_KEY_ENV names OPENAI_API_KEY); None when no name is given or the variable is unset or blank."""
+    return os.environ.get(name, "").strip() or None if name else None
 
 
 SESSION_TOKEN_KEY_MIN = 32

@@ -48,6 +48,37 @@ cleanup() {
 trap cleanup EXIT INT TERM
 step() { now=$(date +%s); echo "stg-deploy: $1 took $((now - started))s"; started=$now; }
 
+# Staging has one database. A commit that carries a migration develop, main and the release branches lack (a lab or
+# feature branch) would stamp it with a revision no later develop image can find, and every develop deploy would then
+# fail its migrate step with "Can't locate revision". Refused before the build; a rollback runs no migration.
+# STG_ALLOW_NEW_MIGRATIONS=1 is for the owner, for a migration that is about to merge.
+migrations() { git -C "$root" ls-tree -r --name-only "$1" | { grep '/migrations/versions/.*\.py$' || true; }; }
+if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" != 1 ]; then
+  : > "$work/known"
+  trunks=$(git -C "$root" for-each-ref --format='%(refname)' refs/remotes/origin/develop refs/remotes/origin/main 'refs/remotes/origin/release/*')
+  case "$trunks" in *origin/develop*) ;; *) echo "stg-deploy: origin/develop not found to compare migrations with; run git fetch origin" >&2; exit 2 ;; esac
+  for t in $trunks; do migrations "$t" >> "$work/known"; done
+  extra=$(migrations "$sha" | { grep -vxFf "$work/known" || true; })
+  if [ -n "$extra" ]; then
+    echo "stg-deploy: $sha has migrations that develop, main and release/* do not, and staging's database is shared:" >&2
+    echo "$extra" >&2
+    echo "stg-deploy: merge them to develop first, or give this deploy its own database (a lab or preview app)" >&2
+    exit 2
+  fi
+fi
+
+# Chat calls a real model through the Fly secret OPENAI_API_KEY (fly.toml, OPS_PROVIDER_KEY_ENV); without it models-service
+# stops at start-up, so refuse here, before the build, and never fall back to the fake. A rollback keeps the machine's secrets.
+if [ "$rollback" != 1 ]; then
+  # The table flyctl prints has box-drawing columns, so read the Name field from --json; flyctl's own error (no login,
+  # no such app) stops the script here with its message, not a misleading "not set".
+  names=$(fly secrets list -a "$app" --json)
+  if ! printf '%s' "$names" | python3 -c 'import json,sys; sys.exit(0 if any((s.get("Name") or s.get("name")) == "OPENAI_API_KEY" for s in json.load(sys.stdin)) else 1)'; then
+    echo "stg-deploy: the Fly secret OPENAI_API_KEY is not set on $app, so chat has no model; the owner sets it with: fly secrets set OPENAI_API_KEY=... -a $app" >&2
+    exit 2
+  fi
+fi
+
 mkdir -p "$work/src"
 git -C "$root" archive "$sha" | tar -x -C "$work/src"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.
