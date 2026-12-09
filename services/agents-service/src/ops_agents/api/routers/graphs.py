@@ -577,10 +577,9 @@ async def cancel_run(rt: Rt, me: Me, thread_id: str, run_id: str) -> JSONRespons
     if run is None or run.thread_id != thread_id:
         raise NotFound(f"Run {run_id}")
     if row["graph"] == CHAT_GRAPH:
-        # A chat reply is stopped by who may send its next message: the thread's owner (`thread_for`), with chat.run
-        # in its agent's team, as the chat route checks.
-        agent = str(an_object(row["meta"] or {}, "thread meta").get("agentId") or "")
-        require_chat_use(me, team_id=await agent_team(rt, agent) if agent else row["team_id"] or None)
+        # A chat reply is stopped by who may send its next message: the thread's owner (`thread_for`), under the
+        # chat's own reply check.
+        await chat_routes.require_reply_use(rt, me, an_object(row["meta"] or {}, "thread meta"), row["team_id"])
     else:
         await _require_turn(rt, me, row)
     if run.status != "running":
