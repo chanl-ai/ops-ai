@@ -70,13 +70,24 @@ def _notes(pages: list[Json]) -> list[str]:
     ]
     # A picture that could not be described on a page OCR read keeps the OCR words; the reason is a warning there.
     kept = [
-        f"Page {narrow.field(p, 'number', int, 0)} has only the words OCR read. {w}"
+        f"Page {narrow.field(p, 'number', int, 0)} has only the text read from the page. {w}"
         for p in pages
         if p.get("source") == "ocr"
         for w in (str(x) for x in json_list(p.get("warnings")))
         if w.startswith("Not described")
     ]
     return [*unread, *kept]
+
+
+def _rows_text(block: Json) -> str:
+    """A table's text as one line per row, cells joined by ' | ' (the form its pieces are searched in); the block's own
+    text lists one cell per line, which cannot be read across to match a value to its measure."""
+    rows: dict[int, dict[int, str]] = {}
+    for c in (json_object(x) for x in json_list(block.get("cells"))):
+        rows.setdefault(narrow.field(c, "row", int, 0), {})[narrow.field(c, "col", int, 0)] = str(c.get("text") or "")
+    if not rows:
+        return str(block.get("text") or "")
+    return "\n".join(" | ".join(rows[r][c] for c in sorted(rows[r])) for r in sorted(rows))
 
 
 def item_text(
@@ -87,10 +98,12 @@ def item_text(
     cleaning: Cleaning,
     *,
     page: int | None = None,
+    every_page: bool = False,
 ) -> Json:
     """The `ItemText` reply for an item whose file's reading answered `answer` (None: no file, or no answer now). A
     paged file answers one page's sections at a time (`page`, clamped to the file's pages; the first when left out),
-    with headings carried from the pages before it; a file without pages answers all of its sections."""
+    with headings carried from the pages before it; a file without pages answers all of its sections. `every_page`
+    answers a paged file's sections on every page at once, for a reader of the whole document (a card's claims)."""
     head: Json = {
         "itemId": item_id, "fileId": file_id, "mimeType": mime, "readerVersion": None, "page": None,
         "renditionId": None,
@@ -100,6 +113,9 @@ def item_text(
         return {**empty, "status": "none", "notes": [NO_FILE]}
     if answer is None:
         return {**empty, "status": "none", "notes": [NO_READING]}
+    if answer.get("status") == "failed":
+        # The document's own failed notice says why; a line that it is still being read would contradict it.
+        return {**empty, "status": "none", "notes": []}
     if answer.get("status") != "done":
         return {**empty, "status": "reading", "notes": [NOT_READ_YET]}
     pages = [json_object(p) for p in json_list(answer.get("pages"))]
@@ -138,7 +154,7 @@ def item_text(
                 {
                     "id": str(b.get("id") or f"p{number}.b{len(json_list(current['blocks']))}"),
                     "kind": "table" if kind == "table" else "paragraph",
-                    "text": text,
+                    "text": _rows_text(b) if kind == "table" else text,
                     "page": at,
                     "readBy": str(b.get("readBy") or "text"),
                     "boxes": _boxes(at, b),
@@ -170,7 +186,7 @@ def item_text(
         for p in pages
     ]
     shown: int | None = None
-    if paged and pages:
+    if paged and pages and not every_page:
         shown = min(max(page or 1, 1), len(pages))
         kept: JsonList = []
         for sec in (json_object(x) for x in sections):

@@ -71,6 +71,7 @@ from .schemas import (
     DraftEdit,
     FileIdsIn,
     Item,
+    ItemCard,
     ItemChunk,
     ItemText,
     ItemWithDetail,
@@ -358,6 +359,11 @@ def create_kb_app(
         query_model=query_model,
         query_alias=Settings().kb_query_alias,
         search_wait_s=Settings().kb_search_wait_s,
+        answer_wait_s=Settings().kb_answer_wait_s,
+        rerank_wait_s=Settings().kb_rerank_wait_s,
+        rerank_tie=Settings().kb_rerank_tie,
+        scores_kept_days=Settings().kb_scores_kept_days,
+        card_limits=Settings().kb_card,
     )
     errors = error_responses()
 
@@ -652,6 +658,12 @@ def create_kb_app(
         the last), section by section, each paragraph with its lines' places on the page, with every page's summary
         and why any page was not read: the text beside the original in the document view."""
         return ok(await service.item_text(who, item_id, page=page))
+
+    @items.get("/{item_id}/card", name="get_card", response_model=Envelope[ItemCard])
+    async def get_item_card(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """What the document is, its author and date, a summary and the claims it makes, each tied to its piece; or why
+        it has no card (the source's AI steps are not approved, the document failed, none written yet)."""
+        return ok(await service.item_card(who, item_id))
 
     @items.get("/{item_id}", name="get", response_model=Envelope[ItemWithDetail])
     async def get_item(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

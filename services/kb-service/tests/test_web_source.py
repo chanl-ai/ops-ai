@@ -204,7 +204,7 @@ async def test_a_sites_own_settings_are_edited_as_its_plugin_declares_them(kb: h
 async def test_a_website_source_starts_with_a_websites_cleaning(kb: httpx.AsyncClient) -> None:
     src, _ = await site_source(kb)
     assert src["cleaning"] == {"furniture": True, "mainContent": True, "siteRepeats": True, "duplicates": "flag"}
-    assert src["ingest"]["strategies"] == ["clean", "structure", "context_headers"]
+    assert src["ingest"]["strategies"] == ["clean", "structure", "context_headers", "card"]
 
 
 async def test_a_line_on_most_pages_of_the_site_is_dropped_and_pages_rebuilt_without_a_fetch(

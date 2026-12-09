@@ -116,6 +116,8 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - CodeQL `py/clear-text-logging-sensitive-data` flagged a status line that printed only a key id and a budget => the data flow began at a table named `PURPOSE_SECRETS` (a name with "secret" in it is taken for a value); name a table for what it holds (`PURPOSE_ENV_NAMES`) and read the path in the analysis SARIF before changing a print. `stg-model-keys` passes `--secrets-file`, so the values reach a mode-600 file the caller reads; stdout is only the fallback when no file is named.
 
+- A model change merged green and the next merge queue group was dropped by `test_mssql_ddl.py` => `ci.yml` job `golden-ddl` runs it on every plan whose `store` key is true, a pull request included; run `make db-ddl-golden`, review the diff and commit it with the model change
+
 ## Generated files
 
 | File | Written by | Check |

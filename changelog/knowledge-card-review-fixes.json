@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Document cards and declines are more accurate",
+  "description": "A card of an older version is no longer shown, and questions that name a subject in other words are no longer declined."
+}
