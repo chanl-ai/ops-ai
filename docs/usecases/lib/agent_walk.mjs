@@ -1,0 +1,111 @@
+// Shared steps for walks of an agent's page. A walk fails on what a person sees go wrong, not only on a missing
+// element: a reply that stops part-way or is refused, a reply that never finishes, a Gone tool, a 4xx or 5xx from the
+// console's own origin, a page error, or a sideways scroll at phone width.
+// WALK_HEADED=1 opens a visible browser and WALK_SLOW_MS slows each action, so a person can watch the walk.
+import { chromium } from '@ops-ai/usecase-runner/harness';
+
+export const launch = () => chromium.launch({ headless: process.env.WALK_HEADED !== '1', slowMo: Number(process.env.WALK_SLOW_MS ?? 0) });
+
+/** Records failed responses from `origin` and page errors; `take()` returns and clears them. */
+export function watch(page, origin) {
+  let bad = [];
+  let errors = [];
+  page.on('response', (r) => {
+    if (r.status() >= 400 && r.url().startsWith(origin)) bad.push(`${r.status()} ${r.request().method()} ${r.url().replace(origin, '').slice(0, 100)}`);
+  });
+  page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
+  return {
+    take() {
+      const got = { bad: [...new Set(bad)], errors: [...new Set(errors)] };
+      bad = [];
+      errors = [];
+      return got;
+    },
+  };
+}
+
+/** Opens one tab of the agent's page and waits for its trigger to show it selected. */
+export async function openTab(page, consoleUrl, agentId, tab) {
+  await page.goto(`${consoleUrl}/build/agents/${encodeURIComponent(agentId)}/${tab}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  const trigger = page.getByTestId(`agent-${tab}-tab-trigger`);
+  await trigger.waitFor({ timeout: 60_000 });
+  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
+  // The address is the proof the tab opened: a redirect to another tab or to sign-in fails here.
+  return new URL(page.url()).pathname.endsWith(`/${tab}`);
+}
+
+// What a stopped, refused or failed reply puts on the screen (message-view.tsx and the composer).
+const STOPPED = [
+  ['reply-error', (p) => p.getByTestId('reply-error')],
+  ['send-failed', (p) => p.getByTestId('send-failed')],
+  ['stopped part-way', (p) => p.getByText('The answer stopped part-way')],
+  ['stopped by hand', (p) => p.getByText(/Stopped\. The answer above/)],
+];
+
+const copies = (panel) => panel.getByRole('button', { name: 'Copy', exact: true }).count();
+
+/**
+ * Waits for the newest reply to settle, then returns its stopped, refused or failed markers, the error code line, and
+ * how long settling took. A reply has settled when it shows a marker or a new Copy action (message-view.tsx draws
+ * both only once `settled`); the Stop button goes away before that, so it is not the signal. `copiesBefore` is the
+ * Copy count before the question was sent.
+ */
+export async function replyProblems(panel, copiesBefore, ms = 30_000) {
+  const start = Date.now();
+  let markers = [];
+  let settled = false;
+  while (!settled && Date.now() - start < ms) {
+    markers = [];
+    for (const [name, find] of STOPPED) if (await find(panel).count()) markers.push(name);
+    settled = markers.length > 0 || (await copies(panel)) > copiesBefore;
+    if (!settled) await panel.page().waitForTimeout(250);
+  }
+  const settleMs = Date.now() - start;
+  const line = panel.getByTestId('reply-error-code').first();
+  const code = (await line.count()) ? await line.innerText() : '';
+  return { markers, code, settled, settleMs };
+}
+
+/**
+ * Asks in the agent's test panel and waits for the reply to finish. Passes only on a finished reply with no stopped,
+ * refused or failed marker; a reply that never starts or never ends within `ms` fails.
+ */
+export async function ask(page, question, ms = 120_000) {
+  const panel = page.getByTestId('agent-test-panel');
+  await panel.waitFor({ timeout: 30_000 });
+  const before = await panel.innerText();
+  const copiesBefore = await copies(panel);
+  const box = panel.getByRole('textbox').first();
+  await box.fill(question);
+  await box.press('Enter');
+  const answering = panel.locator('button[aria-label="Stop"]').first();
+  const started = await answering.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  const ended = await answering.waitFor({ state: 'detached', timeout: ms }).then(() => true, () => false);
+  const { markers, code, settled, settleMs } = await replyProblems(panel, copiesBefore, 60_000);
+  const after = await panel.innerText();
+  const text = after.slice(Math.max(0, before.length - 20));
+  const grew = after.length > before.length + question.length + 10;
+  // A reply that ends but takes over 5 s to settle leaves the person looking at a spinner with no Stop button.
+  const slow = settleMs > 5_000;
+  const ok = ended && settled && !slow && grew && !markers.length;
+  const why = !started && !grew ? 'no reply started' : !ended ? 'reply never finished' : markers.length ? `${markers.join(', ')}${code ? ` (${code})` : ''}` : !settled ? 'reply never settled' : slow ? `reply settled ${(settleMs / 1000).toFixed(1)} s after it ended` : !grew ? 'empty reply' : '';
+  return { ok, why, text };
+}
+
+/** The tools on the page marked Gone: a tool the agent lists that its team can no longer use. */
+export async function goneTools(page) {
+  const gone = page.locator('main').getByText('Gone', { exact: true });
+  const n = await gone.count();
+  const names = [];
+  for (let i = 0; i < Math.min(n, 5); i++) names.push((await gone.nth(i).locator('xpath=ancestor::*[self::li or self::tr or @role="row"][1]').innerText().catch(() => '')).split('\n')[0]);
+  return names;
+}
+
+/** True when the page has no sideways scroll at 390 wide; restores 1440 after. */
+export async function fitsPhone(page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  return { ok: over <= 1, over };
+}
