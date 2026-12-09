@@ -114,6 +114,8 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 
 - A database URL from the environment (`STG_DB_DIRECT_URL`) let a reset or restore drop any database, past the app-name guard => `fly/stg_db.sh` `open_db_proxy` is the only way to the database and calls `stg_require_staging_db`, which refuses that variable; never add a second path that sets `superuser`.
 
+- A machine stop that ended in `|| true`, and an empty `staging-db-url.txt` that psql read as the local default database, both let the schema drop run => a step that guards a destructive one never ends in `|| true`; `stop_machines` fails the run, and `stg_require_staging_db` refuses a URL file that is not one postgres line with a database name.
+
 ## Generated files
 
 | File | Written by | Check |

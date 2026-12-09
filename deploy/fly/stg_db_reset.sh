@@ -35,7 +35,7 @@ if [ -n "$pin" ] && [ "$pin" != "$sha" ] && [ "${STG_UNPIN:-0}" != 1 ]; then
 fi
 
 open_db_proxy
-dbname=$(sed -E 's#^[^@]*@[^/]*/([^?]*).*#\1#' "$stg_conf/staging-db-url.txt")
+dbname=$stg_db_name
 tables=$(psql -X -At -v ON_ERROR_STOP=1 "$superuser" \
   -c "select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by 1")
 chains=$(git -C "$root" show origin/develop:deploy/images/chains | grep -v '^#' | tr '\n' ' ')

@@ -37,6 +37,15 @@ stg_require_staging_db() {
     echo "staging: STG_DB_DIRECT_URL is not read; the database is the attach of $STG_DB_APP named in $stg_file. Unset it" >&2
     exit 2
   fi
+  # psql given an empty or broken URL falls back to the local default database, so the drop would land there.
+  stg_db_url_file=$stg_conf/staging-db-url.txt
+  stg_db_name=""
+  [ ! -f "$stg_db_url_file" ] || stg_db_name=$(sed -nE \
+    '1s#^postgres(ql)?://[^@/[:space:]]+@[^@/[:space:]]+/([A-Za-z0-9_-]+)(\?[^[:space:]]*)?$#\2#p' "$stg_db_url_file")
+  if [ -z "$stg_db_name" ] || [ "$(grep -c . "$stg_db_url_file")" != 1 ]; then
+    echo "staging: $stg_db_url_file is missing, empty or not one postgres://user:password@host/database line; nothing was opened" >&2
+    exit 2
+  fi
 }
 
 # Sets `proxy` (pid, empty when none) and `superuser` (the attach's URL pointed at the proxy). Fails, and the caller's
@@ -67,7 +76,12 @@ open_db_proxy() {
     return 1
   fi
   # The attach's URL with the proxy's address; read from the file, never echoed.
-  superuser=$(sed -E "s#@[^/]+/#@127.0.0.1:$proxy_port/#; s#\?.*##" "$stg_conf/staging-db-url.txt")
+  superuser=$(sed -E "s#@[^/]+/#@127.0.0.1:$proxy_port/#; s#\?.*##" "$stg_db_url_file")
+  case "$superuser" in
+    postgres*://*@127.0.0.1:"$proxy_port"/"$stg_db_name") ;;
+    *) echo "staging: the database URL does not point at the proxy on port $proxy_port and database $stg_db_name; nothing was changed" >&2
+       return 1 ;;
+  esac
 }
 
 # The same URL as a container reaches it: the host's loopback is host.docker.internal there.
@@ -101,5 +115,16 @@ GRANT USAGE ON SCHEMA public TO PUBLIC;
 SQL
 }
 
-stop_machines() { for m in $(fly machine list -a "$STG_APP" -q); do fly machine stop "$m" -a "$STG_APP" >/dev/null || true; done; }
+# Guards the drop: a machine still running keeps connections and writes into a schema being dropped, so a failed list
+# or stop ends the run before anything is dropped.
+stop_machines() {
+  machines=$(fly machine list -a "$STG_APP" -q) || {
+    echo "staging: could not list $STG_APP's machines; nothing was dropped" >&2; return 1; }
+  for m in $machines; do
+    fly machine stop "$m" -a "$STG_APP" >/dev/null || {
+      echo "staging: machine $m of $STG_APP did not stop; nothing was dropped. Start any that did stop with: fly machine start <id> -a $STG_APP" >&2
+      return 1
+    }
+  done
+}
 start_machines() { for m in $(fly machine list -a "$STG_APP" -q); do fly machine start "$m" -a "$STG_APP" >/dev/null 2>&1 || true; done; }
