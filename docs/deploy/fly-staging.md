@@ -145,7 +145,7 @@ with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRAT
 | Health | Polls `ops_host.py --check` over `fly ssh` until every process is up | 10 s |
 | OCR | `deploy/fly/check_ocr.py` on the machine: fails unless Tesseract has English data and documents-service's `/health` does not report OCR missing | not measured |
 | Plugins | `deploy/images/bake_plugins.py --check` against the app's `OPS_PLUGINS_DIR`: fails unless the plugins match `deploy/plugins.json` by id and version | not measured |
-| Model keys | `deploy/fly/stg_model_keys.sh check` runs `deploy/fly/check_model_keys.py` on the machine: one chat call per `OPS_MODELS_KEY_*` secret with no account named, which models-service refuses with 401 `invalid_key` for a key it does not know and with 400 `tenant_required` for one it does, before any model is called, so it spends nothing. A failure names the secret and `make stg-model-keys` | not measured |
+| Model keys | `deploy/fly/stg_model_keys.sh check` runs `deploy/fly/check_model_keys.py` on the machine: one chat call per `OPS_MODELS_KEY_*` secret with no account named, which models-service refuses with 401 `invalid_key` for a key it does not know and with 400 `tenant_required` for one it does, before any model is called, so it spends nothing. A failure names the secret and `make stg-model-keys`. `STG_SKIP_MODEL_KEY_CHECK=1` (exactly) leaves the step out; only `stg-db-reset` sets it, for its own deploy, and issues the keys itself | not measured |
 | Signed in | The first admin signs in through the origin and lists agents: platform issues the session, agents-service verifies it | not measured |
 | Role accounts | `deploy/fly/role_accounts.py seed`: invites the member-role accounts the install lacks, then signs in as each and checks the role it holds | 4 of 5 signed in on the first read-only check; the chat user is made by the first deploy |
 | Walk | `docs/usecases/lib/stg_click_walk.mjs` with the first admin from `<private-dir>/staging-admin.env`; `SKIP_WALK=1` leaves out the walk and the smoke check after it | 136 s, 41 OK |
@@ -342,9 +342,10 @@ already dropped by then. The exit status is the first failing step's.
 
 | Step | What it does | Why |
 |---|---|---|
-| Deploy | `stg_deploy.sh` with `SKIP_SMOKE=1` | The smoke check's chat turn and PDF read call the account's model, and the drop took the saved key |
+| Deploy | `stg_deploy.sh` with `SKIP_SMOKE=1` and `STG_SKIP_MODEL_KEY_CHECK=1` (set for this one call; a value other than exactly `1` runs the check, and no other deploy sets it) | The smoke check's chat turn and PDF read call the account's model, and the drop took the saved key. The drop also took the hash of every `OPS_MODELS_KEY_*` key models-service held, so the deploy's Model keys step would stop the deploy before the role seed |
+| Issue the model keys | `stg_model_keys.sh` (the work of `make stg-model-keys`: issues keys, sets the three secrets, restarts, waits for every process), then `stg_model_keys.sh check`. A failure of either prints one fixed message and fails the reset | The check the deploy left out, run after the keys exist. Before the provider key is saved and the smoke check runs, which both need a key models-service accepts |
 | Save the model key | One `fly ssh console` call runs `deploy/install/install_api.py secret` as the first admin, saving `OPENAI_API_KEY` as the account's provider key | The machine's shell expands the key and the admin password from its own Fly secrets, so neither reaches this computer or a log |
-| Smoke check | `stg_smoke.sh`, on its own; skipped when the deploy or the key save already failed | It runs after the key exists |
+| Smoke check | `stg_smoke.sh`, on its own; skipped when the deploy, the model keys or the key save already failed | It runs after the key exists |
 | Replace the secret | `gh secret set STAGING_ROLES_ENV --env staging`, the new `staging-roles.env` on stdin | The CI deploy reads this secret, and it kept the dropped database's team ids, so every role seed answered 403 `team_forbidden`. Skipped, with a message, when the file holds no `STG_ROLES_TEAM` lines (the deploy stopped before the role seed), so the secret never loses its ids |
 
 If `gh` refuses (no login, or no right on the repository's `staging` environment), the reset prints

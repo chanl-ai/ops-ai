@@ -6,7 +6,8 @@
 #   3 grants  grants.sql from `make db-ddl` at REF (a throwaway local PostgreSQL), applied through `fly proxy`, so a table
 #             the migrations just added reaches its service's runtime login
 #   4 health  every process the host runs (ops_host.py --check on the machine), then OCR (check_ocr.py), the plugins, and that
-#             models-service knows each OPS_MODELS_KEY_* secret (stg_model_keys.sh check; repair: make stg-model-keys)
+#             models-service knows each OPS_MODELS_KEY_* secret (stg_model_keys.sh check; repair: make stg-model-keys).
+#             STG_SKIP_MODEL_KEY_CHECK=1 leaves out only that check; stg_db_reset.sh sets it for its own deploy and nothing else should
 #   5 signed in  the first admin signs in and lists agents through the public origin (platform issues, agents verifies)
 #   5b roles    role_accounts.py invites the member-role accounts the install lacks (staging-roles.env), then each
 #             signs in and must hold its role
@@ -185,7 +186,13 @@ step "plugins match deploy/plugins.json"
 # Every model key the services present must be one models-service knows. A rebuilt models database loses them while the
 # secrets stay: every process is then up, and chat, knowledge embedding and document reads answer 401 invalid_key. One
 # call per key that spends nothing (check_model_keys.py), so the smoke check never starts on a key that cannot work.
-sh "$root/deploy/fly/stg_model_keys.sh" check
+# STG_SKIP_MODEL_KEY_CHECK=1, exactly, leaves the check out: only stg_db_reset.sh sets it, for its own deploy, because the
+# drop it just made took every key's hash and it issues the keys right after. Any other value runs the check.
+if [ "${STG_SKIP_MODEL_KEY_CHECK:-}" = 1 ]; then
+  echo "stg-deploy: model key check skipped (STG_SKIP_MODEL_KEY_CHECK=1); the caller issues and checks the keys"
+else
+  sh "$root/deploy/fly/stg_model_keys.sh" check
+fi
 step "model keys known to models-service"
 
 pair() { grep "^$1=" "$conf/staging-admin.env" | cut -d= -f2-; }

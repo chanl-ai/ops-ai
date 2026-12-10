@@ -9,11 +9,13 @@
 #              extension) is dropped and recreated in one transaction
 #   5 rebuild  stg_deploy.sh at origin/develop: the release command migrates every chain and makes the first admin, then
 #              grants.sql, health, role accounts and walk run as in any deploy, with its smoke check held back
-#              (SKIP_SMOKE=1). The roles teams' ids in staging-roles.env belong to the dropped database, so they are set
-#              aside and the seed makes the teams again.
-#   6 leave    what the next deploy needs, whether step 5 ended red or not: the account's model provider key saved again
-#              (the drop took it, and the smoke check's chat turn needs it), then the smoke check on its own, then the
-#              STAGING_ROLES_ENV secret replaced with the new staging-roles.env. The exit status is the first failure.
+#              (SKIP_SMOKE=1) and its model key check left out (STG_SKIP_MODEL_KEY_CHECK=1; the drop took every key's
+#              hash, so the check would stop it before the role seed). The roles teams' ids in staging-roles.env belong
+#              to the dropped database, so they are set aside and the seed makes the teams again.
+#   6 leave    what the next deploy needs, whether step 5 ended red or not: new model keys for the services
+#              (stg_model_keys.sh, then its check), the account's model provider key saved again (the drop took it, and
+#              the smoke check's chat turn needs it), then the smoke check on its own, then the STAGING_ROLES_ENV secret
+#              replaced with the new staging-roles.env. The exit status is the first failure.
 # Runbook: docs/deploy/fly-staging.md, "Reset the database".
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -63,7 +65,18 @@ echo "stg-db-reset: deploying origin/develop ($sha)"
 # needs the key and the new team ids whatever this run's verdict was.
 status=0
 first_failure() { [ "$status" != 0 ] || status=$1; }
-REF=origin/develop STG_SEED_GENERATE=1 STG_ALLOW_NEW_MIGRATIONS= SKIP_SMOKE=1 sh "$root/deploy/fly/stg_deploy.sh" || first_failure $?
+# The deploy leaves out its model key check (STG_SKIP_MODEL_KEY_CHECK=1, set for this one call): the drop took the hash of
+# every key models-service held, so the check would stop the deploy before the role seed. The keys are issued next.
+REF=origin/develop STG_SEED_GENERATE=1 STG_ALLOW_NEW_MIGRATIONS= SKIP_SMOKE=1 STG_SKIP_MODEL_KEY_CHECK=1 sh "$root/deploy/fly/stg_deploy.sh" || first_failure $?
+# New keys for the services (stg_model_keys.sh: issues them, sets the OPS_MODELS_KEY_* secrets, restarts and waits), then
+# the check the deploy left out. Both before the provider key is saved and the smoke check runs; either failing fails the run.
+echo "stg-db-reset: issuing the model keys on $STG_APP"
+keys_status=0
+sh "$root/deploy/fly/stg_model_keys.sh" && sh "$root/deploy/fly/stg_model_keys.sh" check || keys_status=$?
+[ "$keys_status" = 0 ] || {
+  echo "stg-db-reset: the model keys were not issued or models-service does not accept them; chat and document reads will answer 401 until make stg-model-keys succeeds" >&2
+  first_failure "$keys_status"
+}
 # install_api.py saves the key as the first admin. The machine's own shell reads the key and the password from its Fly
 # secrets (they are withheld from the processes, not from this shell), so neither reaches this computer or a log.
 echo "stg-db-reset: saving the model provider key OPENAI_API_KEY on $STG_APP"
