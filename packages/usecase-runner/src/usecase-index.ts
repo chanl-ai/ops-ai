@@ -3,7 +3,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LAYERS, type Layer } from './layers.ts';
-import { evidenceRoot } from './evidence.ts';
 import type { UseCase } from './registry.ts';
 import { verdict } from './report.ts';
 import { resolveScript, USECASE_DIR } from './resolve.ts';
@@ -98,36 +97,6 @@ export function lastRun(root: string, row: IndexRow, layer?: Layer, now = Date.n
   return parts.join(', ') || 'not run';
 }
 
-interface ScreenWalk {
-  at: string;
-  origin: string;
-  commit: string;
-  routes?: string[];
-  pages: number;
-  failed: number;
-  failing: string[];
-  report: string;
-}
-
-/**
- * The latest line `make agent-ui-walk` recorded for each console and set of pages, newest first. Keyed by the pages
- * too, so a later walk of other pages on the same console does not hide an earlier walk's failures.
- */
-export function screenWalks(root: string): ScreenWalk[] {
-  const file = join(evidenceRoot(root), 'screen-walks.jsonl');
-  if (!existsSync(file)) return [];
-  const latest = new Map<string, ScreenWalk>();
-  for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
-    try {
-      const w = JSON.parse(line) as ScreenWalk;
-      latest.set(`${w.origin} ${[...(w.routes ?? [])].sort().join(' ')}`, w);
-    } catch {
-      // A line cut short by a killed walk is skipped; the next walk writes a whole one.
-    }
-  }
-  return [...latest.values()].sort((a, b) => b.at.localeCompare(a.at));
-}
-
 /** `area` matches a service name or the name without "-service". */
 export function inArea(row: IndexRow, area?: string): boolean {
   return !area || row.area === area || row.area === `${area}-service`;
@@ -135,7 +104,7 @@ export function inArea(row: IndexRow, area?: string): boolean {
 
 /**
  * The list, one row per use case with each layer's last run. With `layer`, only use cases that have that layer, and
- * only its run. The last line counts the runs by state; the screen walks of each console follow when they exist.
+ * only its run. The last line counts the runs by state.
  */
 export function formatList(root: string, all: IndexRow[], layer?: Layer, now = Date.now()): string {
   const rows = layer ? all.filter((r) => r.layers.includes(layer)) : all;
@@ -152,7 +121,5 @@ export function formatList(root: string, all: IndexRow[], layer?: Layer, now = D
   const counts: Record<RunState, number> = { ok: 0, FAILED: 0, old: 0, 'not run': 0 };
   for (const r of rows) for (const l of layer ? [layer] : r.layers) counts[layerRun(root, r.id, l, now).state] += 1;
   const total = `${rows.length} use cases; runs: ${counts.ok} ok, ${counts.FAILED} FAILED, ${counts.old} old (a pass over ${OLD_DAYS} days ago), ${counts['not run']} not run`;
-  const walks = !layer || layer === 'ui' ? screenWalks(root) : [];
-  const walkLines = walks.map((s) => `screen walk ${s.origin}${s.routes?.length ? ` ${s.routes.join(' ')}` : ''} ${s.at.slice(0, 10)}${s.commit ? ` at ${s.commit}` : ''}: ${s.pages} pages, ${s.failed} failed${s.failing.length ? ` (${s.failing.slice(0, 3).join('; ')}${s.failing.length > 3 ? '; …' : ''})` : ''}; report ${s.report}`);
-  return [head, ...body, total, ...walkLines].join('\n');
+  return [head, ...body, total].join('\n');
 }

@@ -29,21 +29,14 @@ test('a pass over seven days old reads old, a fresh pass ok, and a failure stays
   delete process.env.OPS_EVIDENCE_DIR;
 });
 
-test('LAYER=ui lists only use cases with a ui script, only their ui run, and the last screen walk of each console', () => {
+test('LAYER=ui lists only use cases with a ui script and only their ui run', () => {
   const root = mkdtempSync(join(tmpdir(), 'uclist-'));
-  const evidence = join(root, 'evidence');
-  process.env.OPS_EVIDENCE_DIR = evidence;
+  process.env.OPS_EVIDENCE_DIR = join(root, 'evidence');
   saveRun(root, { id: 'uc-911', layer: 'api', at: daysAgo(1), exit: 1, checks: { passed: [], failed: ['1 a'] } });
   saveRun(root, { id: 'uc-911', layer: 'ui', at: daysAgo(1), exit: 0, checks: PASS });
-  mkdirSync(evidence, { recursive: true });
-  const walk = (origin: string, failed: number) => JSON.stringify({ at: daysAgo(0), origin, commit: 'abc1234', routes: ['/tools'], pages: 4, failed, failing: failed ? ['/tools admin 1440'] : [], report: 'r.md' });
-  writeFileSync(join(evidence, 'screen-walks.jsonl'), `${walk('http://localhost:3016', 3)}\n{"cut short\n${walk('http://localhost:3016', 1)}\n`);
   const out = formatList(root, [row('uc-911', ['api', 'ui']), row('uc-912', ['api'])], 'ui', NOW);
   assert.match(out, /uc-911 .* ui ok 1d$/m);
   assert.doesNotMatch(out, /uc-912|api FAILED/);
-  const walks = out.split('\n').filter((l) => l.startsWith('screen walk'));
-  assert.deepEqual(walks.length, 1);
-  assert.match(walks[0], /localhost:3016 .* 4 pages, 1 failed \(\/tools admin 1440\)/);
   delete process.env.OPS_EVIDENCE_DIR;
 });
 

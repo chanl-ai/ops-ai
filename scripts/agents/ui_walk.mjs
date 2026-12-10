@@ -18,7 +18,7 @@
 // the walk could not start (no routes, no role account, a seed that failed).
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -426,36 +426,14 @@ async function walk() {
   ].join('\n');
   writeFileSync(join(out, 'report.md'), md);
   writeFileSync(join(out, 'report.json'), JSON.stringify(results, null, 1));
-  recordWalk(s.origin, routes, results, md, !flag('origin'));
   if (verbose) console.log(`report: ${join(out, 'report.md')}`);
   console.log(`walk: ${results.length} pages, ${failed.length} failed`);
   return failed.length ? 1 : 0;
 }
 
-/**
- * One line per walk in the use-case evidence folder (screen-walks.jsonl), so `make usecase-list` shows the last walk of
- * each console beside the use cases' last runs. The report folder is overwritten by the next walk, so each line points
- * at its own copy of the report. The commit is this tree's only when the walk ran on this tree's own stack: another
- * console (--origin) may run any version, and naming ours would mislead.
- */
-function recordWalk(origin, routes, results, md, ownStack) {
-  const repo = new URL('../..', import.meta.url).pathname;
-  // The same rule as evidenceRoot in packages/usecase-runner/src/evidence.ts.
-  const dir = process.env.OPS_EVIDENCE_DIR ?? join(repo, '.logs', 'usecases');
-  const commit = ownStack ? spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout?.trim() || '' : '';
-  const at = new Date().toISOString();
-  const reports = join(dir, 'screen-walks');
-  mkdirSync(reports, { recursive: true });
-  const report = join(reports, `${at.replace(/[:.]/g, '-')}.md`);
-  writeFileSync(report, md);
-  const failing = results.filter((r) => !r.ok).map((r) => `${r.route} ${r.role} ${r.width}${r.state ? ` ?mock=${r.state}` : ''}`);
-  const line = { at, origin, commit, routes, pages: results.length, failed: failing.length, failing, report };
-  appendFileSync(join(dir, 'screen-walks.jsonl'), `${JSON.stringify(line)}\n`);
-}
-
-function runWalk(argv, env = {}) {
+function runWalk(argv) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [process.argv[1], ...argv], { env: { ...process.env, OPS_CONSOLE_ORIGIN: '', OPS_PORT_OFFSET: '', OPS_CONSOLE_PORT: '', ...env } });
+    const child = spawn(process.execPath, [process.argv[1], ...argv], { env: { ...process.env, OPS_CONSOLE_ORIGIN: '', OPS_PORT_OFFSET: '', OPS_CONSOLE_PORT: '' } });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => (stdout += d));
@@ -469,7 +447,7 @@ async function selfTest() {
   const html = `<!doctype html><html><head><title>probe</title></head><body><main><h1>Probe</h1>
   <div id="wide" style="width:3000px;height:10px;background:#ddd"></div>
   <button aria-label="Close">x</button><button></button>
-  <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);</script></main></body></html>`;
+  <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);setTimeout(()=>{throw new Error("Failed to execute 'measure' on 'Performance': 'x' cannot have a negative time stamp.")},20);</script></main></body></html>`;
   // /broken breaks one rule per shared check; /clean follows every rule. The member and phone passes are switched on.
   const broken = `<!doctype html><html><head><title>broken</title><style>body{background:#fff}input{background:#111;color:#fff}.tabs{width:120px;overflow:visible}.tab{display:inline-block;width:40px;overflow:hidden}</style></head><body>
   <nav data-sidebar="sidebar"><a href="/broken">Broken</a></nav>
@@ -535,13 +513,10 @@ async function selfTest() {
   const roles = join(dir, 'roles.env');
   writeFileSync(roles, 'STG_ROLE_ADMIN_EMAIL=admin@example.test\nSTG_ROLE_ADMIN_PASSWORD=probe\n');
   const walkArgs = (...more) => ['--as', 'admin', '--widths', '390', '--origin', origin, '--roles-env', roles, '--out', join(dir, 'out'), ...more];
-  const evidence = { OPS_EVIDENCE_DIR: join(dir, 'evidence') };
-  const quiet = await runWalk(['--routes', '/clean', '/', ...walkArgs()], evidence);
-  const verbose = await runWalk(['--routes', '/clean', ...walkArgs('--verbose')], evidence);
-  const unready = await runWalk(['--routes', '/clean', '--as', 'admin', '--origin', origin, '--roles-env', join(dir, 'missing.env')], evidence);
+  const quiet = await runWalk(['--routes', '/clean', '/', ...walkArgs()]);
+  const verbose = await runWalk(['--routes', '/clean', ...walkArgs('--verbose')]);
+  const unready = await runWalk(['--routes', '/clean', '--as', 'admin', '--origin', origin, '--roles-env', join(dir, 'missing.env')]);
   const report = existsSync(join(dir, 'out', 'report.md')) ? readFileSync(join(dir, 'out', 'report.md'), 'utf8') : '';
-  const walksFile = join(dir, 'evidence', 'screen-walks.jsonl');
-  const recorded = existsSync(walksFile) ? readFileSync(walksFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
   rmSync(dir, { recursive: true, force: true });
   server.close();
   const hit = (check) => (ruled.shared ?? []).some((f) => f.check === check);
@@ -561,7 +536,8 @@ async function selfTest() {
     ['--verbose prints every page and the report path', verbose.code === 0 && /^OK {3}\/clean admin 390$/m.test(verbose.stdout) && verbose.stdout.includes('report: ') && verbose.stdout.includes('walk: 1 pages, 0 failed')],
     ['a 404 on the fetch a shown not-found state names is no finding', notFound.ok],
     ['a 404 on any other fetch beside a not-found state is still a finding', !notFoundExtra.ok && notFoundExtra.failed.includes('404 /v1/items/x/text')],
-    ['each walk that ran is recorded once with its origin and failing pages, and a walk that could not start is not', recorded.length === 2 && new URL(recorded[0].origin).port === new URL(origin).port &&recorded[0].failed === 1 && recorded[0].failing[0] === '/ admin 390' && recorded[1].failed === 0],
+    ['a spilled cell is named by its column header', (ruled.shared ?? []).some((f) => f.check === 'cell-overflow' && f.detail.includes('column "Name"'))],
+    ["React's development timing error is no finding, and the page's own error still is", bad.errors.length === 1 && bad.errors[0].includes('probe error')],
     ['a walk that cannot start says why in one line and exits 2', unready.code === 2 && unready.stdout === '' && unready.stderr.trim().split('\n').length === 1 && unready.stderr.startsWith('ui_walk: ')],
   ];
   for (const [name, ok] of cases) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);
