@@ -17,7 +17,8 @@ on:
   # as a pull request, planned from the queue's base, so ci-ok reports on it and the queue merges only on green.
   merge_group:
     types: [checks_requested]
-  # develop and main run the same checks after a merge; the staging job at the end deploys develop and a hotfix branch.
+  # A push to develop runs every job whatever changed; a push to main runs the jobs its paths pick, from the last green
+  # commit. The staging job at the end deploys develop and a hotfix branch.
   # A push of rc/X.Y.Z (make release-rc moves it to the candidate's tag) runs every job and release-proof on that
   # develop commit (docs/deploy/release.md).
   push:
@@ -44,7 +45,8 @@ env:
   OPS_MAILPIT_HOST: 127.0.0.1
   # What the changed-files plan compares against: the pull request's or merge group's base, or the branch tip before a push. A branch's
   # first push has no tip before it (an all-zero sha), so the whole difference from main is checked. The plan step
-  # replaces it for develop and main (below).
+  # replaces it for a push to main (the last green commit) and a pull request (the test merge's first parent); a push
+  # to develop is a full plan and compares nothing.
   BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
 
 jobs:
@@ -99,16 +101,10 @@ jobs:
           CI_FULL: ${{ contains(github.event.pull_request.title, '[ci full]') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The queue fast-forwards develop to the commit a merge_group run of this workflow tested, so a push to develop of
-          # a commit with a green merge_group run plans nothing (ci-ok and staging still run). Anything else pushed to
-          # develop, and main, is planned from the last commit whose run passed ci-ok, so a merge whose run was lost or
-          # failed is checked with the next one. With no such commit the plan is a full run.
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/develop ]; then
-            tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$GITHUB_SHA&per_page=20" \
-              | scripts/ci-tested.sh "$GITHUB_SHA" || echo false)
-            if [ "$tested" = true ]; then export CI_TESTED=true; fi
-          fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "${CI_TESTED:-}" != true ] && { [ "$GITHUB_REF" = refs/heads/develop ] || [ "$GITHUB_REF" = refs/heads/main ]; }; then
+          # A push to develop is a full plan whatever changed (scripts/ci-plan.sh), so it needs no base. A push to main is
+          # planned from the last commit whose run passed ci-ok, so a merge whose run was lost or failed is checked with
+          # the next one. With no such commit the plan is a full run.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=${GITHUB_REF#refs/heads/}&event=push&status=success&per_page=50" \
               | scripts/ci-last-green.sh "$GITHUB_SHA" || true)
             if [ -n "$green" ]; then BASE_SHA=$green; else export CI_FULL=true; fi

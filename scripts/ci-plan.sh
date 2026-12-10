@@ -4,9 +4,10 @@
 # service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
-# CI_TESTED=true (ci.yml sets it for a push to develop whose commit a green merge_group run of ci.yml already tested: the
-# queue fast-forwards develop to the group's commit) prints an empty plan, so no test job runs again. An rc/* or
-# hotfix/* push, main and [ci full] never skip.
+# A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
+# tested the commit: the queue and a pull request plan by path, so a change that only another suite catches (a service
+# change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
+# that changes nothing against its base (CI_TRIVIAL) plans nothing.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, store-mssql, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side.
@@ -19,7 +20,7 @@ cd "$(git rev-parse --show-toplevel)"
 # for a pull request or a queue group, so a pull request that changes nothing is green in about a minute.
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
-if { [ "${CI_TESTED:-}" = true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ] || [ "$trivial" = true ]; } && [ "${CI_FULL:-}" != true ]; then
+if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
   for k in full heavy release console docs scripts code mssql store usecases; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
@@ -42,7 +43,9 @@ case "${GITHUB_REF:-}" in refs/heads/rc/* | refs/heads/hotfix/*) release=true ;;
 # A pull request plans the services and packages whose own files changed; the merge queue's run plans their dependants too,
 # since that is where the combination is gated. Release, hotfix, main pushes and ci:full are not pull requests.
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then export VERIFY_CHANGED_DEPTH=self; fi
-if [ "$release" = true ] || [ "${CI_FULL:-}" = true ]; then plan="plan: full"; else
+develop_push=false
+if [ "${GITHUB_EVENT_NAME:-}" = push ] && [ "${GITHUB_REF:-}" = refs/heads/develop ]; then develop_push=true; fi
+if [ "$release" = true ] || [ "$develop_push" = true ] || [ "${CI_FULL:-}" = true ]; then plan="plan: full"; else
   plan=$(VERIFY_CHANGED_PLAN=jobs scripts/verify-changed.sh "$base")
 fi
 if grep -qx 'plan: full' <<<"$plan"; then

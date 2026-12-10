@@ -34,7 +34,7 @@ CHECKS = \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
-  staging-hold-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test usecase-runner risk-lab
+  staging-hold-tests staging-order-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test usecase-runner risk-lab
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -228,6 +228,8 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 # The jobs CI would run for this change (scripts/ci-plan.sh + ci.yml), side by side, each on its own database and ports.
 check-run.staging-hold-tests = $(PYTEST) scripts/tests/test_staging_hold.py
 check-paths.staging-hold-tests = ^scripts/(staging_hold\.py|tests/test_staging_hold\.py)$$|^\.github/workflows/deploy-staging\.yml$$
+check-run.staging-order-tests = $(PYTEST) scripts/tests/test_staging_order.py
+check-paths.staging-order-tests = ^scripts/(staging_order\.py|tests/test_staging_order\.py)$$|^\.github/workflows/deploy-staging\.yml$$
 check-run.staging-batch-tests = $(PYTEST) scripts/tests/test_staging_batch.py
 check-paths.staging-batch-tests = ^scripts/(staging_batch\.py|tests/test_staging_batch\.py)$$
 check-run.ci-run-cap-tests = $(PYTEST) scripts/tests/test_ci_run_cap.py
