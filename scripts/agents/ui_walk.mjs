@@ -118,7 +118,18 @@ export function sharedChecks(opts) {
     const trimmed = [td, ...td.querySelectorAll('*')].some((e) => getComputedStyle(e).textOverflow === 'ellipsis' || getComputedStyle(e).overflow === 'hidden' || getComputedStyle(e).overflowX === 'auto' || /line-clamp/.test(e.className?.toString() ?? ''));
     return !trimmed;
   });
-  if (spilled.length) add('cell-overflow', 'uc-780', `${spilled.length} cells spill their column: ${nameOf(spilled[0]).slice(0, 40)}`);
+  // A spilled cell is often icons only, so it is named by its column header; a cell with no header text says which
+  // column it is by number.
+  const columnOf = (td) => {
+    const th = td.closest('table')?.querySelectorAll('thead th')[td.cellIndex];
+    const head = th ? nameOf(th) : '';
+    return head ? `column "${head.slice(0, 24)}"` : `column ${td.cellIndex + 1}`;
+  };
+  if (spilled.length) {
+    const cols = [...new Set(spilled.map(columnOf))].slice(0, 3).join(', ');
+    const text = nameOf(spilled[0]).slice(0, 30);
+    add('cell-overflow', 'uc-780', `${spilled.length} cells spill their column: ${cols}${text ? ` (first: ${text})` : ''}`);
+  }
   for (const table of document.querySelectorAll('table')) {
     const heads = [...table.querySelectorAll('thead th')];
     heads.forEach((th, i) => {
@@ -208,7 +219,11 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
   const errors = [];
   const consoleErrors = [];
   const failed = [];
-  const onErr = (e) => errors.push(e.message.slice(0, 160));
+  // React's development build times each component with performance.measure, which throws when a redirect unmounts
+  // the component before its start mark (seen on /settings at 390). A production build makes no such call, so it is
+  // no finding about the page.
+  const devTiming = /Failed to execute 'measure' on 'Performance'.*negative time stamp/;
+  const onErr = (e) => devTiming.test(e.message) || errors.push(e.message.slice(0, 160));
   const onConsole = (m) => {
     if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 160));
   };
@@ -411,7 +426,7 @@ async function walk() {
   ].join('\n');
   writeFileSync(join(out, 'report.md'), md);
   writeFileSync(join(out, 'report.json'), JSON.stringify(results, null, 1));
-  recordWalk(s.origin, routes, results, join(out, 'report.md'));
+  recordWalk(s.origin, routes, results, md, !flag('origin'));
   if (verbose) console.log(`report: ${join(out, 'report.md')}`);
   console.log(`walk: ${results.length} pages, ${failed.length} failed`);
   return failed.length ? 1 : 0;
@@ -419,15 +434,22 @@ async function walk() {
 
 /**
  * One line per walk in the use-case evidence folder (screen-walks.jsonl), so `make usecase-list` shows the last walk of
- * each console beside the use cases' last runs. The report folder is overwritten by the next walk; this line is not.
+ * each console beside the use cases' last runs. The report folder is overwritten by the next walk, so each line points
+ * at its own copy of the report. The commit is this tree's only when the walk ran on this tree's own stack: another
+ * console (--origin) may run any version, and naming ours would mislead.
  */
-function recordWalk(origin, routes, results, report) {
+function recordWalk(origin, routes, results, md, ownStack) {
   const repo = new URL('../..', import.meta.url).pathname;
-  const dir = process.env.OPS_EVIDENCE_DIR || join(repo, '.logs', 'usecases');
-  const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout?.trim() || '';
+  // The same rule as evidenceRoot in packages/usecase-runner/src/evidence.ts.
+  const dir = process.env.OPS_EVIDENCE_DIR ?? join(repo, '.logs', 'usecases');
+  const commit = ownStack ? spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout?.trim() || '' : '';
+  const at = new Date().toISOString();
+  const reports = join(dir, 'screen-walks');
+  mkdirSync(reports, { recursive: true });
+  const report = join(reports, `${at.replace(/[:.]/g, '-')}.md`);
+  writeFileSync(report, md);
   const failing = results.filter((r) => !r.ok).map((r) => `${r.route} ${r.role} ${r.width}${r.state ? ` ?mock=${r.state}` : ''}`);
-  const line = { at: new Date().toISOString(), origin, commit, routes, pages: results.length, failed: failing.length, failing, report };
-  mkdirSync(dir, { recursive: true });
+  const line = { at, origin, commit, routes, pages: results.length, failed: failing.length, failing, report };
   appendFileSync(join(dir, 'screen-walks.jsonl'), `${JSON.stringify(line)}\n`);
 }
 

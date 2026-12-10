@@ -102,13 +102,17 @@ interface ScreenWalk {
   at: string;
   origin: string;
   commit: string;
+  routes?: string[];
   pages: number;
   failed: number;
   failing: string[];
   report: string;
 }
 
-/** The latest line `make agent-ui-walk` recorded for each console it walked, newest first. */
+/**
+ * The latest line `make agent-ui-walk` recorded for each console and set of pages, newest first. Keyed by the pages
+ * too, so a later walk of other pages on the same console does not hide an earlier walk's failures.
+ */
 export function screenWalks(root: string): ScreenWalk[] {
   const file = join(evidenceRoot(root), 'screen-walks.jsonl');
   if (!existsSync(file)) return [];
@@ -116,7 +120,7 @@ export function screenWalks(root: string): ScreenWalk[] {
   for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
     try {
       const w = JSON.parse(line) as ScreenWalk;
-      latest.set(w.origin, w);
+      latest.set(`${w.origin} ${[...(w.routes ?? [])].sort().join(' ')}`, w);
     } catch {
       // A line cut short by a killed walk is skipped; the next walk writes a whole one.
     }
@@ -149,6 +153,6 @@ export function formatList(root: string, all: IndexRow[], layer?: Layer, now = D
   for (const r of rows) for (const l of layer ? [layer] : r.layers) counts[layerRun(root, r.id, l, now).state] += 1;
   const total = `${rows.length} use cases; runs: ${counts.ok} ok, ${counts.FAILED} FAILED, ${counts.old} old (a pass over ${OLD_DAYS} days ago), ${counts['not run']} not run`;
   const walks = !layer || layer === 'ui' ? screenWalks(root) : [];
-  const walkLines = walks.map((s) => `screen walk ${s.origin} ${s.at.slice(0, 10)} at ${s.commit || '?'}: ${s.pages} pages, ${s.failed} failed${s.failing.length ? ` (${s.failing.slice(0, 3).join('; ')}${s.failing.length > 3 ? '; …' : ''})` : ''}; report ${s.report}`);
+  const walkLines = walks.map((s) => `screen walk ${s.origin}${s.routes?.length ? ` ${s.routes.join(' ')}` : ''} ${s.at.slice(0, 10)}${s.commit ? ` at ${s.commit}` : ''}: ${s.pages} pages, ${s.failed} failed${s.failing.length ? ` (${s.failing.slice(0, 3).join('; ')}${s.failing.length > 3 ? '; …' : ''})` : ''}; report ${s.report}`);
   return [head, ...body, total, ...walkLines].join('\n');
 }
