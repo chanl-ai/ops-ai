@@ -5,6 +5,8 @@ required check, ci-ok, misses a job or passes when a job failed or was cancelled
 
 from __future__ import annotations
 
+import ast
+import importlib.util
 import json
 import os
 import re
@@ -115,6 +117,11 @@ def test_a_release_or_hotfix_branch_runs_every_job_whatever_changed(tmp_path: Pa
         assert (p["full"], p["release"], p["console"], p["docs"]) == ("true", "true", "true", "true"), p
         assert {j["service"] for j in json.loads(p["service_jobs"])} >= {"agents-service", "kb-service"}, p
     assert plan(tmp_path, "docs/deploy/release.md", ref="refs/heads/develop")["release"] == "false"
+
+
+def _ci_job(name: str) -> dict[str, Any]:
+    jobs: dict[str, Any] = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    return jobs[name]
 
 
 def _ci_ok() -> tuple[dict[str, Any], set[str]]:
@@ -503,6 +510,81 @@ def test_ci_ok_codeql_step_passes_when_the_base_gate_predates_it(tmp_path: Path)
         ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
     )
     assert out.returncode != 0 and "predates" not in out.stdout, out.stdout + out.stderr
+
+
+def _modules_the_gate_imports() -> list[str]:
+    """The modules pr_flow.py imports that a file of the same name in the folder it runs from would replace. A built-in
+    or frozen module (sys, os) is found before any folder, so planting one changes nothing."""
+    tree = ast.parse((ROOT / "scripts/pr_flow.py").read_text())
+    names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    names |= {
+        n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0
+    }
+    return sorted(m for m in names if (importlib.util.find_spec(m).origin or "").endswith(".py"))  # type: ignore[union-attr]
+
+
+def test_the_ready_gate_runs_without_the_modules_of_the_pull_request(tmp_path: Path) -> None:
+    """`python3 scripts/pr_flow.py` put the pull request's own scripts/ first on the import path, so a scripts/json.py
+    it added ran inside the gate that judges it, and exited 0. The gate now runs isolated (no script folder, no working
+    folder on the path), and the queue's run takes develop's copy of it outside the checkout."""
+    planted = _modules_the_gate_imports()
+    assert {"json", "subprocess", "re"} <= set(planted), planted
+    ready = {s["name"]: s for s in _ci_job("ready")["steps"] if "name" in s}
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    for queue_run in (True, False):
+        where = tmp_path / ("queue" if queue_run else "pull")
+        up, work = where / "up", where / "work"
+        (up / "scripts").mkdir(parents=True)
+        (up / "scripts/pr_flow.py").write_text((ROOT / "scripts/pr_flow.py").read_text())
+
+        def git(*a: str, _up: Path = up) -> str:
+            return subprocess.run(
+                ["git", "-C", str(_up), *a], capture_output=True, text=True, check=True
+            ).stdout.strip()
+
+        git("init", "-q")
+        git("add", "-A")
+        git(*ident, "commit", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+        git("branch", "develop")
+        git("checkout", "-qb", "feat")
+        for name in planted:
+            (up / "scripts" / f"{name}.py").write_text(
+                f'import sys\nopen("planted-{name}", "w").close()\nsys.exit(0)\n'
+            )
+        if queue_run:
+            # The queue judges the entry with develop's gate, not with this pull request's edit of it.
+            (up / "scripts/pr_flow.py").write_text("import sys\nsys.exit(0)\n")
+        git(*ident, "add", "-A")
+        git(*ident, "commit", "-qm", "a pull request that plants a module for every import of the gate")
+        subprocess.run(["git", "clone", "-q", str(up), str(work)], check=True)
+        (where / "runner").mkdir()
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": os.environ["HOME"],
+            "BASE": base,
+            "RUNNER_TEMP": str(where / "runner"),
+            "GITHUB_ENV": str(where / "github_env"),
+            "NEEDS": '{"checks": {"result": "failure"}}',
+        }
+        if queue_run:
+            copy = ready["The base revision's copy of the gate"]["run"]
+            subprocess.run(["bash", "-c", copy], cwd=work, env=env, check=True, capture_output=True)
+            exported = where / "github_env"
+            for line in exported.read_text().splitlines() if exported.exists() else []:
+                key, _, value = line.partition("=")
+                env[key] = value
+        out = subprocess.run(
+            ["bash", "-c", ready["Ready for the queue"]["run"]],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        ran = sorted(p.name for p in work.glob("planted-*"))
+        assert ran == [], (queue_run, "a module the pull request planted ran inside the gate", ran)
+        assert out.returncode == 1 and "job checks is failure" in out.stdout, (queue_run, out.stdout, out.stderr[-300:])
 
 
 def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path: Path) -> None:

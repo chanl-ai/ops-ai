@@ -160,7 +160,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `TS9` | Clocks, databases, sources and exports | no |
 | `DL1` | A branch, a pull request, never the trunk | yes |
 | `DL2` | One gate, the same locally and in CI | partial |
-| `DL3` | A reviewer who did not write it | no |
+| `DL3` | A reviewer who did not write it | partial |
 | `DL4` | Every merge reaches staging under the real migrations | partial |
 | `DL5` | Production gets a tagged commit staging ran | partial |
 | `DL6` | An upgrade from the previous release is proven | partial |

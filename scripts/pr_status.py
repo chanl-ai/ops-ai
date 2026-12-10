@@ -8,6 +8,7 @@ Needs `gh` signed in with read access to the repository; `PR_REPO` overrides the
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -15,7 +16,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 from urllib.parse import quote
 
 REPO = os.environ.get("PR_REPO", "chanl-ai/ops-ai")
@@ -202,6 +205,8 @@ def cmd_queue(args: list[str]) -> None:
         why = "hold label is set"
     elif (ok := ci_ok(pr["headRefOid"])) != "success":
         why = f"ci-ok on {sha[:9]} is {ok}"
+    elif verdict := review_verdict(n):
+        why = verdict
     if why:
         sys.exit(f"queue: refused #{n}: {why}")
     full = pr["headRefOid"]
@@ -232,28 +237,48 @@ def remove_label(n: int, name: str) -> str:
     sys.exit(f"relabel: could not remove {name} from #{n}: {(r.stderr or r.stdout).strip()[:200]}")
 
 
-def review_carried(pr: dict, label_at: str) -> tuple[bool, str]:
-    """Whether the review given at `label_at` still covers the pull request's head, decided by the gate the merge queue
-    applies (pr_flow.carried_over), so `make relabel` and the queue never disagree. Anything unreadable says no."""
+@contextlib.contextmanager
+def merge_queue_gate() -> Iterator[ModuleType]:
+    """The gate the merge queue applies (pr_flow), which reads the repository from GITHUB_REPOSITORY; PR_REPO is this
+    script's own override of it. `make queue` and `make relabel` judge with it, so they agree with the queue."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import pr_flow  # noqa: PLC0415 - beside this file; imported here so the script loads without it on the path
 
-    # pr_flow reads the repository from GITHUB_REPOSITORY; PR_REPO is this script's own override of it.
     prior = os.environ.get("GITHUB_REPOSITORY")
     os.environ["GITHUB_REPOSITORY"] = REPO
     try:
-        reviewed = pr_flow.reviewed_head(pr_flow.pushes(pr["headRefName"]), label_at)
-        if reviewed is None:
-            return False, "no push of the branch is known from before the label"
-        subprocess.run(["git", "fetch", "--quiet", "origin", "develop"], capture_output=True, cwd=ROOT, check=False)
-        return pr_flow.carried_over(reviewed, pr["headRefOid"], "origin/develop", cwd=str(ROOT))
-    except (SystemExit, ValueError, KeyError, OSError) as err:
-        return False, f"the review could not be compared ({err})"
+        yield pr_flow
     finally:
         if prior is None:
             del os.environ["GITHUB_REPOSITORY"]
         else:
             os.environ["GITHUB_REPOSITORY"] = prior
+
+
+def review_carried(pr: dict, label_at: str) -> tuple[bool, str]:
+    """Whether the review given at `label_at` still covers the pull request's head, decided by the gate the merge queue
+    applies (pr_flow.carried_over). Anything unreadable says no."""
+    try:
+        with merge_queue_gate() as gate:
+            reviewed = gate.reviewed_head(gate.pushes(pr["headRefName"]), label_at)
+            if reviewed is None:
+                return False, "no push of the branch is known from before the label"
+            subprocess.run(["git", "fetch", "--quiet", "origin", "develop"], capture_output=True, cwd=ROOT, check=False)
+            return gate.carried_over(reviewed, pr["headRefOid"], "origin/develop", cwd=str(ROOT))
+    except (SystemExit, ValueError, KeyError, OSError) as err:
+        return False, f"the review could not be compared ({err})"
+
+
+def review_verdict(n: int) -> str:
+    """Why the review verdicts on pull request `n` would not clear it for the merge queue, from the gate the queue
+    applies (pr_flow.verdict_reasons); empty when they clear it. Anything unreadable says no."""
+    try:
+        with merge_queue_gate() as gate:
+            pr, events, _pushed = gate.review_facts(n)
+            subprocess.run(["git", "fetch", "--quiet", "origin", "develop"], capture_output=True, cwd=ROOT, check=False)
+            return "; ".join(gate.verdict_reasons(pr, events, "origin/develop", cwd=str(ROOT)))
+    except (SystemExit, ValueError, KeyError, TypeError, OSError) as err:
+        return f"the review verdict could not be read ({err})"
 
 
 def cmd_relabel(args: list[str]) -> None:
