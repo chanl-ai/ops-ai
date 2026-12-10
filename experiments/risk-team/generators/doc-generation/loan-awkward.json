@@ -1,0 +1,56 @@
+{
+  "agreement_date": "2026-12-14",
+  "lender": {
+    "name": "Harborline Credit Union",
+    "address": "400 Quay Street, Portland, Oregon 97201"
+  },
+  "borrower": {
+    "name": "The Estate of Margaretha Oosterhuis-Van der Westhuizen & Sons Agricultural Cooperative Holdings (Pty) Ltd, trading as O’Brien \"Marine\" <Supply> Co.",
+    "entity_type": "private company",
+    "jurisdiction": "Oregon",
+    "address": "18 Mill Road, Salem, Oregon 97301",
+    "signatory": {
+      "name": "Zoë Müller-Székely",
+      "title": "Chair of the Board of Directors and Authorised Signatory"
+    }
+  },
+  "lender_signatory": {
+    "name": "Tomas Veldkamp",
+    "title": "Vice President, Commercial Lending"
+  },
+  "loan": {
+    "number": "HL-2026-00418",
+    "amount": "1250000.50",
+    "currency": "USD",
+    "rate_pct": "7.25",
+    "rate_type": "fixed",
+    "late_fee_pct": "5",
+    "term_months": 60,
+    "payment_frequency": "monthly",
+    "first_payment_date": "2027-01-14",
+    "maturity_date": "2031-12-14",
+    "purpose": "Fleet refit,\nfuel hedging & working capital"
+  },
+  "collateral": {
+    "description": "the vessel “Northern Light” and cargo notes marked {{ not a field }} on the ledger",
+    "location": "18 Mill Road, Salem, Oregon",
+    "value": 410000
+  },
+  "covenants": [
+    {
+      "name": "Debt service coverage ratio",
+      "requirement": "At least 1.25 to 1",
+      "frequency": "Quarterly"
+    },
+    {
+      "name": "Total debt to net worth",
+      "requirement": "No more than 3.0 to 1",
+      "frequency": "Quarterly"
+    },
+    {
+      "name": "Minimum liquidity",
+      "requirement": "At least $40,000 in cash",
+      "frequency": "Monthly"
+    }
+  ]
+}

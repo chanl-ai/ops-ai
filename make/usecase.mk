@@ -10,6 +10,12 @@
 
 USECASE := node $(ROOT)/scripts/usecase.mjs
 
+# AREA and LAYER reach every recipe here as literal text through the environment, never pasted into it, so a value
+# such as `$(shell ...)` or `x; y` cannot run (the same pattern as make/git.mk).
+override AREA := $(value AREA)
+override LAYER := $(value LAYER)
+export AREA LAYER
+
 ##@ Use cases
 
 # At most USECASE_SLOTS runs on this Mac at once (each starts its own stack); the rest wait for a slot.
@@ -23,7 +29,7 @@ usecase-env = $(if $(filter staging,$(ENV)),. $(ROOT)/deploy/fly/stg_env.sh; OPS
 # (scripts/stack.sh head-fresh; OPS_REQUIRE_FRESH=1 refuses). Staging runs skip it.
 usecase-fresh = $(if $(filter staging,$(ENV)),,bash $(STACK) head-fresh && )
 usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up); a script on client()/scratch() runs against the stack `make up` started (ENV=local, default); ENV=staging runs one marked safe, on any layer it lists, against staging as its role accounts, creating and deleting its own data
-	@$(usecase-fresh)$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $(if $(LAYER),--layer $(LAYER))
+	@$(usecase-fresh)$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $${LAYER:+--layer "$$LAYER"}
 
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)
 	@$(usecase-fresh)python3 scripts/usecase_batch.py --slots $(USECASE_SLOTS) $(UCS)
@@ -34,8 +40,13 @@ usecase-extract: ## A use case page's code as one file per tab (Python, TypeScri
 usecase-report: ## Each use case's stories, works or broken, from its latest runs: make usecase-report UC=<id> (all with stories when unset)
 	@$(USECASE) report $(if $(UC),--uc $(UC))
 
-usecase-list: ## Every use case with title, area, layers and last run: make usecase-list [AREA=agents]
-	@$(USECASE) list $(AREA)
+# BRANCH and WHERE reach the recipe as literal text, like AREA and LAYER, but only for this target: other targets read BRANCH.
+usecase-list: override BRANCH := $(value BRANCH)
+usecase-list: override WHERE := $(value WHERE)
+usecase-list: export LIST_BRANCH := $(value BRANCH)
+usecase-list: export LIST_WHERE := $(value WHERE)
+usecase-list: ## Each use case's last run, its age and where it ran: make usecase-list [AREA=agents] [LAYER=ui] [BRANCH=all|<branch>] [WHERE=local|<host>]
+	@$(USECASE) list $${AREA:+"$$AREA"} $${LAYER:+--layer "$$LAYER"} $${LIST_BRANCH:+--branch "$$LIST_BRANCH"} $${LIST_WHERE:+--where "$$LIST_WHERE"}
 
 usecase-show: ## One use case and its script per layer: make usecase-show UC=<id>
 	@$(USECASE) show $(UC)
@@ -77,13 +88,13 @@ uc-impacted: ## The core UI use cases plus the ones the change since BASE touche
 	  python3 scripts/uc_impacted.py --summary "$$out" $(if $(VERBOSE),--verbose); r=$$?; [ $$rc -eq 0 ] && [ $$r -eq 0 ]
 
 usecase-add: ## Add a use case: make usecase-add AREA=agents TITLE="Chat with an agent" [LAYERS=api,sdk,cli]
-	@$(USECASE) add "$(AREA)" "$$TITLE" $(if $(LAYERS),--layers $(LAYERS))
+	@$(USECASE) add "$$AREA" "$$TITLE" $(if $(LAYERS),--layers $(LAYERS))
 
 usecase-update: ## Where a use case's doc and scripts are, and the steps changed since its last green run: make usecase-update UC=<id>
 	@$(USECASE) update $(UC)
 
 usecase-run: ## Run one use case with each step in plain words: make usecase-run UC=<id> [LAYER=api|sdk|cli|ui]
-	@$(usecase-fresh)$(usecase-test-run) run $(UC) $(LAYER)
+	@$(usecase-fresh)$(usecase-test-run) run $(UC) $${LAYER:+"$$LAYER"}
 
 usecase-index: ## Rebuild docs/usecases/index.md from the registry and docs
 	@$(USECASE) index

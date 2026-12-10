@@ -1,0 +1,29 @@
+{
+  "name": "Forest",
+  "colors": {
+    "dark": "#0E2318",
+    "panel": "#1F3A2C",
+    "accent": "#5CC46B",
+    "brand": "#00602A",
+    "page": "#F5F7F4",
+    "card": "#FFFFFF",
+    "border": "#D7E0D9",
+    "text": "#12261C",
+    "muted": "#4C5A52",
+    "on_dark": "#EAF2EC",
+    "on_dark_muted": "#C9DACF",
+    "on_dark_dim": "#9FBBA8",
+    "dark_border": "#2F5440",
+    "accent_deep": "#008A00",
+    "tint": "#E3F2E6",
+    "frame": "#16301F"
+  },
+  "fonts": {
+    "text": "Public Sans",
+    "mono": "IBM Plex Mono",
+    "text_fallback": "Arial",
+    "mono_fallback": "Courier New"
+  },
+  "radius": 17,
+  "footer": { "text": "Harborline Credit Union  ·  Commercial lending  ·  Working draft", "page_number": true }
+}

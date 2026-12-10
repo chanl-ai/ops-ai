@@ -188,6 +188,11 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | Path | Topic |
 |---|---|
 | `background/problem-statement.md` | Why bank AI workflows stall, what the platform needs, the reference flow. Item IDs every spec traces to |
+| `background/risk-team-lab.md` | The risk team lab on staging at `/risk-lab`: what it serves, its password gate, what keeps its Generate form safe |
+| `background/risk-team-lab/proposal-spec.md` | Prototype: one YAML spec to an HTML preview, PDF, deck, letter and workbook |
+| `background/risk-team-lab/deck-blocks.md` | Prototype: a deck JSON of blocks to a branded PowerPoint |
+| `background/risk-team-lab/deck-html.md` | Prototype: HTML slides to an editable PowerPoint |
+| `background/risk-team-lab/doc-generation.md` | Prototype: loan data to a Word loan agreement |
 | `architecture/decisions/README.md` | Index of the decision records with each one's status and where its current answer lives, and the weights the records score options against |
 | `architecture/decisions/durable-execution-runtime.md` | Temporal and the graph interpreter |
 | `architecture/decisions/implementation-language.md` | Python for execution and the control plane, TypeScript for the UI |
@@ -649,6 +654,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-validates-applies-and-test.md` | uc-623: A builder validates, applies and test-runs the three-node workflow |
 | `usecases/agents-service/a-builder-reads-why-a-test-run-failed.md` | uc-workflows-2: A builder reads why a test run failed, at the API, the SDK and the CLI |
 | `usecases/agents-service/an-agents-tools-are-chosen-by-app.md` | uc-agents-1: An agent's tools are chosen by app, at the API and in the console |
+| `usecases/agents-service/set-up-and-test-an-agent.md` | uc-agents-5: A new agent set up tab by tab and tested in chat, failing on stopped replies, Gone tools and phone overflow |
 | `usecases/agents-service/an-agent-is-applied-from-a-spec-file.md` | uc-agents-2: An agent is applied from a spec file and read back the same, at the API |
 | `usecases/agents-service/an-agent-answers-only-from-its-own-knowledge.md` | uc-agents-3: An agent answers only from the knowledge bases it was given, at the API |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
