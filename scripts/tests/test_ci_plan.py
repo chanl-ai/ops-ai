@@ -287,6 +287,31 @@ def test_a_develop_push_of_a_commit_the_queue_tested_plans_no_test_job(tmp_path:
     assert p["services"] != "[]" and _runs("service", p), p
 
 
+def test_a_develop_push_plans_every_suite_whatever_changed_and_whether_or_not_the_queue_tested_it(
+    tmp_path: Path,
+) -> None:
+    # Only services/ changed, as in the merges that left develop red: the script tests import services, and the queue's
+    # path-based plan never ran them. The second case is the queue's own merge, which used to plan nothing.
+    for tested in ("", "true"):
+        p = plan(
+            tmp_path, "services/kb-service/src/ops_kb/app.py", ref="refs/heads/develop", event="push", tested=tested
+        )
+        assert p["full"] == "true", (tested, p)
+        # A full plan's checks and script tests are repo parts (the `checks` job is for a partial plan), and the pools
+        # hold the rest of make verify, the golden SQL Server DDL (pool-deploy) among them.
+        parts = [e["part"] for e in json.loads(p["repo_jobs"])]
+        assert parts == [*p["repo_pool"].split(), "checks", "scripts", "sdk"], (tested, parts)
+        services = {
+            f"pool-{svc.removesuffix('-service')}"
+            for j in json.loads(p["service_jobs"])
+            for svc in j["service"].split()
+        }
+        assert services | set(p["repo_pool"].split()) == verify_pool(), (tested, p)
+        for job in ("repo", "service", "console", "docs", "store-mssql", "usecases"):
+            assert _runs(job, p), (tested, job, p)
+        assert (p["heavy"], p["release"]) == ("true", "false"), (tested, p)
+
+
 def test_only_a_successful_merge_group_run_of_the_sha_counts_as_tested() -> None:
     def tested(body: str) -> str:
         return subprocess.run(
