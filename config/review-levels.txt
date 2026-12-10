@@ -13,15 +13,21 @@ strong ^packages/ops_store/src/ops_store/(isolation|team_scope|audit)\.py$
 strong ^packages/ops_service_kit/src/ops_service_kit/(tenancy|credentials)\.py$
 strong ^services/[^/]+/src/.*/(auth|tokens|tool_access|approvals?|publish_policy)[/._]
 strong ^apps/console/src/(app|components)/access/
-strong ^apps/console/src/(app/\(auth\)/|app/settings/(security|sign-in)/|components/(auth|account)/|lib/auth/|lib/session-gate)
+strong ^apps/console/src/(app/govern/(access|policies)/|lib/api/platform-access)
+strong ^apps/console/src/(app/\(auth\)/|app/settings/(security|sign-in)/|components/(auth|account)/|lib/auth/|lib/session-gate|components/shell/session-end)
+# Sign-in, keys, policies, grants and tenancy by file name, wherever the file sits: services, console pages, hooks,
+# API clients and types. Tests, mocks, experiments and dev-only scripts are left out.
+strong (?i)^(apps|services|packages|sdk)/(?!.*(/(tests?|mock|scripts|experiments)/|\.(test|spec)\.)).*(sign-?in|sign_in|oauth|auth[-_.]|api[-_]key|provider[-_]key|widget[-_](key|session|mint)|keys?[-_.]tab|key[-_]check|header[-_]keys|/keys\.py|polic(y|ies)|rego|tenan(t|cy)|grant)
 # Secrets, keys and credentials
 strong (?i)^(apps|services|packages|sdk|deploy|scripts)/.*(secret|credential)
 # Schema changes and the database's roles and grants
 strong (^|/)migrations/
 strong ^deploy/database/
+strong ^scripts/new_migration\.py$
 # Money: metering, budgets, usage and billing
 strong (?i)^(apps|services|packages|sdk)/.*(metering|budget|billing|usage|invoice|pricing|payment)
-# Deleting data: retention, purging and erasure
+# Deleting data: only the retention, purge and erasure modules. An ordinary delete in a service or a delete button in the
+# console is a standard review, as is a test, a document or sample data that names these words.
 strong (?i)^(apps|services|packages|sdk)/.*(retention|purge|erase|erasure|deletion)
 # The checks and the way to production: workflows, hooks, make, the gate scripts and their ratchets
 strong ^\.(github|githooks)/

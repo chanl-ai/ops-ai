@@ -442,14 +442,21 @@ def tracked_files() -> list[str]:
     return out.splitlines()
 
 
-def test_every_tracked_file_about_access_keys_policy_or_money_needs_a_strong_review() -> None:
+def test_every_tracked_file_named_for_a_strong_topic_needs_a_strong_review() -> None:
     strong = pr_flow.read_levels((REPO / pr_flow.LEVELS_FILE).read_text())
     about = [f for f in tracked_files() if SECURITY_WORDS.search(f) and not STANDARD_ON_PURPOSE.search(f)]
     assert len(about) > 400, f"the sweep found {len(about)} files; the words or the tree changed"
     missed = [f for f in about if pr_flow.level_needed({"files": [f], "changed_files": 1}, strong)[0] != "strong"]
-    assert missed == [], (
-        f"{len(missed)} of {len(about)} files that are about access, keys or policy need only a standard review"
-    )
+    assert missed == [], f"{len(missed)} of {len(about)} files named for a strong topic need only a standard review"
+
+
+def test_every_line_of_the_list_still_matches_a_tracked_file() -> None:
+    files = tracked_files()
+    lines = [
+        x.split(None, 1)[1] for x in (REPO / pr_flow.LEVELS_FILE).read_text().splitlines() if x.startswith("strong ")
+    ]
+    dead = [x for x in lines if not any(re.search(x, f) for f in files)]
+    assert dead == [], f"these lines point at nothing, after a folder was renamed or never existed: {dead}"
 
 
 def test_ordinary_paths_stay_standard() -> None:
