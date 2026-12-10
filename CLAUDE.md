@@ -171,6 +171,7 @@ named files through both hooks, from HEAD plus those files; `make whats-mine FIL
 | `scripts/` | `scripts/CLAUDE.md`: what each group of scripts does and its tests |
 | `docs/usecases/` | `docs/usecases/README.md` |
 | `examples/` | `examples/CLAUDE.md` |
+| `experiments/` | `experiments/CLAUDE.md`: prototypes no product code imports, served on staging at `/risk-lab` |
 | `plugins/` | `plugins/README.md`: the install's plugins folder, ignored by git apart from its README |
 
 Folders without a guide of their own:

@@ -1,0 +1,30 @@
+{
+  "title": "Monthly portfolio review",
+  "subtitle": "November 2026 | Harborline Credit Union | Commercial lending",
+  "slides": [
+    {"type": "bullets", "title": "Headlines", "notes": "Lead with delinquency: it is the only metric that moved against us.",
+     "bullets": ["Outstanding balance reached $412.6M, up 3.1% on October",
+                 "New originations: 38 loans worth $21.4M, led by equipment finance",
+                 "30-day delinquency eased to 1.8% from 2.1%",
+                 "Net charge-offs stayed flat at 0.4% annualised"]},
+    {"type": "bullets", "title": "Watch list",
+     "bullets": ["Two retail borrowers moved to watch after covenant breaches",
+                 "One construction loan extended 90 days pending permit approval",
+                 "Fuel-cost sensitivity review due for the three largest freight accounts"]},
+    {"type": "bullets", "title": "Decisions needed this month",
+     "bullets": ["Approve the revised rate floor for fixed-rate equipment loans",
+                 "Confirm the hiring plan for a second credit analyst",
+                 "Choose the date for the portfolio stress test"]},
+    {"type": "table", "title": "Portfolio by segment",
+     "columns": ["Segment", "Loans", "Balance ($M)", "Delinquent 30d", "Avg rate"],
+     "rows": [["Equipment finance", 142, 118.4, "1.2%", "7.1%"],
+              ["Commercial real estate", 87, 164.9, "2.4%", "6.8%"],
+              ["Working capital lines", 203, 61.7, "2.0%", "8.4%"],
+              ["Agriculture", 56, 38.2, "1.1%", "6.9%"],
+              ["SBA-guaranteed", 49, 29.4, "1.9%", "7.6%"]]},
+    {"type": "chart", "title": "Outstanding balance by month ($M)",
+     "chart": {"kind": "column", "categories": ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov"],
+               "series": [{"name": "Outstanding balance", "values": [371.2, 378.9, 386.4, 395.0, 400.2, 412.6]}],
+               "value_axis_title": "$M", "label_format": "0.0"}}
+  ]
+}

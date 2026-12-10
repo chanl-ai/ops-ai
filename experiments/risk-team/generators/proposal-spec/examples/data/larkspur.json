@@ -1,0 +1,31 @@
+{
+  "proposal": { "date": "2026-12-02", "reference": "HL-P-2026-0401", "valid_until": "2027-01-02" },
+  "lender": {
+    "name": "Harborline Credit Union",
+    "address": "400 Quay Street, Portland, Oregon 97201",
+    "officer": { "name": "Tomas Veldkamp", "title": "Vice President, Commercial Lending", "email": "tveldkamp@harborline.example", "phone": "(503) 555-0142" }
+  },
+  "borrower": {
+    "name": "Larkspur Dental Group", "legal_form": "professional corporation", "address": "9 Larkspur Court, Eugene, Oregon 97401",
+    "industry": "Dental practice", "years_in_business": 6,
+    "contact": { "name": "Dr. Amara Nwosu", "title": "Principal" }
+  },
+  "facility": {
+    "type": "Term loan", "amount": 600000, "currency": "USD", "rate": 0.0675, "rate_type": "fixed", "term_months": 120,
+    "payment_frequency": "monthly", "first_payment_date": "2027-02-01", "origination_fee": 0.01,
+    "purpose": "Fit-out of a second clinic and new imaging equipment"
+  },
+  "collateral": { "description": "the imaging equipment and a lien on the clinic lease", "location": "310 Willamette Street, Eugene, Oregon", "value": 690000 },
+  "guarantor": { "name": "Dr. Amara Nwosu" },
+  "financials": { "year": 2025, "revenue": 2860000, "ebitda": 540000, "existing_debt_service": 96000, "total_debt": 420000, "net_worth": 710000, "cash": 188000 },
+  "use_of_funds": [
+    { "item": "Clinic fit-out", "amount": 310000 },
+    { "item": "Imaging equipment", "amount": 240000 },
+    { "item": "Opening working capital", "amount": 50000 }
+  ],
+  "covenants": [
+    { "id": "dscr", "metric": "dscr", "name": "Debt service coverage ratio", "op": ">=", "threshold": 1.3, "frequency": "quarterly" },
+    { "id": "leverage", "metric": "leverage", "name": "Total debt to net worth", "op": "<=", "threshold": 2.5, "frequency": "quarterly" },
+    { "id": "liquidity", "metric": "liquidity", "name": "Minimum liquidity", "op": ">=", "threshold": 75000, "frequency": "monthly" }
+  ]
+}

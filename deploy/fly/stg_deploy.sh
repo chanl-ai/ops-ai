@@ -96,6 +96,8 @@ fi
 
 mkdir -p "$work/src"
 git -C "$root" archive "$sha" | tar -x -C "$work/src"
+# Pages baked by experiments/bake-plans.sh are ignored by git, so they join the build context here.
+[ ! -d "$root/experiments/plans" ] || [ ! -d "$work/src/experiments" ] || cp -R "$root/experiments/plans" "$work/src/experiments/plans"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.
 sed -i.bak "s/<your-app>/$app/g" "$work/src/deploy/fly/fly.toml" && rm -f "$work/src/deploy/fly/fly.toml.bak"
 echo "stg-deploy: $app at $sha"
@@ -103,6 +105,8 @@ started=$(date +%s)
 begin=$started
 
 if [ "${SKIP_BUILD:-0}" != 1 ] && [ "$rollback" != 1 ]; then
+  # A Caddyfile Caddy refuses stops the proxy on the new machine, and every route with it; refuse before building.
+  bash "$root/deploy/fly/check_caddyfile.sh" "$work/src/deploy/fly/Caddyfile" || { echo "stg-deploy: refused, nothing built"; exit 2; }
   # What's new shows the release tag on a tagged commit, else the commit (next.config.ts); the archive has no .git.
   tag=$(git -C "$root" describe --tags --exact-match --match 'v*' "$sha" 2>/dev/null || true)
   fly deploy "$work/src" -c "$work/src/deploy/fly/fly.toml" -a "$app" --remote-only --build-only --push \
@@ -248,8 +252,10 @@ else
   # The smoke walk renews its session through the SDK's transport, which runs from its build.
   pnpm -C "$root/sdk/typescript" build >"$work/sdk-build.log" 2>&1 || { tail -20 "$work/sdk-build.log"; exit 1; }
   # Counted from its last line, like the walk: a crash before that line is a FAIL line of its own.
+  # The risk lab's user and key come from their own file (staging-risk-lab.env.example), the one the Fly secrets are set from.
+  labconf() { sed -n "s/^$1=//p" "$conf/staging-risk-lab.env" 2>/dev/null | head -1; }
   {
-    OPS_SMOKE_EMAIL=$(rpair STG_ROLE_ADMIN_EMAIL) OPS_SMOKE_PASSWORD=$(rpair STG_ROLE_ADMIN_PASSWORD) \
+    OPS_RISK_LAB_USER="$(labconf OPS_RISK_LAB_USER)" OPS_RISK_LAB_KEY="$(labconf OPS_RISK_LAB_KEY)" OPS_SMOKE_EMAIL=$(rpair STG_ROLE_ADMIN_EMAIL) OPS_SMOKE_PASSWORD=$(rpair STG_ROLE_ADMIN_PASSWORD) \
       OPS_SMOKE_TEAM="${OPS_SMOKE_TEAM:-$(rpair STG_ROLES_TEAM)}" node "$root/deploy/fly/smoke.mjs" "$origin" || echo "FAIL smoke exited $?"
   } | tee "$work/smoke.txt"
   if grep -q '^smoke: [0-9]* passed, 0 failed' "$work/smoke.txt" && ! grep -q '^FAIL smoke exited' "$work/smoke.txt"; then smoke_ok=1; fi

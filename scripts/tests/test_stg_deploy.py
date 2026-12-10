@@ -7,6 +7,7 @@ leaves out, or that 1 does not. Nothing here reaches Fly or a database."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -20,6 +21,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # shape so the precheck is read against real output, not against whichever spelling the test author chose.
 SECRETS_WITH_OPENAI = '[{"name":"OPENAI_API_KEY","digest":"3f9a1c5e7b2d4a60","status":"Deployed"}]'
 SECRETS_WITHOUT_OPENAI = '[{"name":"DATABASE_URL","digest":"b7d20e91c4a85f13","status":"Deployed"}]'
+_pin = re.search(r"^FROM \S*caddy:([^@\s]+)", (ROOT / "deploy/fly/Dockerfile").read_text(), re.M)
+assert _pin, "deploy/fly/Dockerfile has no caddy pin"
+CADDY_PIN = _pin[1]
 STUBS = {
     "fly": 'echo "fly $*" >> "$LOG"\n'
     'case "$1 $2" in\n  "machine list") printf "m1\\nm2\\n" ;;\n'
@@ -31,6 +35,10 @@ STUBS = {
     "esac\n",
     "docker": 'echo "docker $*" >> "$LOG"\n[ "$1" != port ] || echo 127.0.0.1:55432\n'
     'case "$*" in *pg_dump*) echo DUMP ;; esac\n',
+    # check_caddyfile.sh uses a caddy on PATH only when its version is the Dockerfile's pin, else runs the pin under
+    # docker (whose stub prints nothing, which the check reads as a refusal). The stub reports the pin as its version.
+    "caddy": 'echo "caddy $*" >> "$LOG"\n'
+    f'case "$1" in version) echo "v{CADDY_PIN} h1:stub" ;; *) echo "Valid configuration" ;; esac\n',
     "make": 'echo "make $*" >> "$LOG"\n',
     "psql": 'echo "psql" >> "$LOG"\n',
     "nc": "exit 0\n",
@@ -45,7 +53,18 @@ STUBS = {
 def run(tmp: Path, lab_migration: bool = False, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
     repo = tmp / "repo"
     (repo / "deploy/fly").mkdir(parents=True)
-    for name in ("stg_deploy.sh", "stg_env.sh", "stg_db.sh", "fly.toml"):
+    # check_caddyfile.sh reads the caddy pin from the Dockerfile and validates the Caddyfile (with risk-lab.caddy beside
+    # it) before the build; only the caddy it calls is a stub.
+    for name in (
+        "stg_deploy.sh",
+        "stg_env.sh",
+        "stg_db.sh",
+        "fly.toml",
+        "check_caddyfile.sh",
+        "Dockerfile",
+        "Caddyfile",
+        "risk-lab.caddy",
+    ):
         shutil.copy(ROOT / "deploy/fly" / name, repo / "deploy/fly" / name)
     # The model key check is `sh stg_model_keys.sh check`; the stub only logs that it was asked.
     (repo / "deploy/fly/stg_model_keys.sh").write_text('#!/bin/sh\necho "stg_model_keys ${1:-issue}" >> "$LOG"\n')

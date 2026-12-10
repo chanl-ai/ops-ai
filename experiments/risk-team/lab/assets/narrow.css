@@ -1,0 +1,9 @@
+/* Phone widths for the design pages the lab serves as they are (split view, bake-off, plans), which were drawn for
+   desktop. The server links this into each of their HTML pages. */
+@media (max-width: 600px) {
+  .mk-index li { grid-template-columns: 1fr; gap: 4px; }
+  /* The plans pages give tables a min-width; the scroller holds the width instead. */
+  table { display: block; min-width: 0 !important; max-width: 100%; overflow-x: auto; }
+  pre { max-width: 100%; overflow-x: auto; }
+  img, svg, video { max-width: 100%; height: auto; }
+}

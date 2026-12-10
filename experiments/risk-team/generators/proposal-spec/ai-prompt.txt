@@ -1,0 +1,344 @@
+# Write a proposal spec
+
+You write one YAML file that describes a client loan proposal. A tool turns it into an HTML page, a PDF, a PowerPoint deck, a Word letter and an Excel workbook. You write what the proposal says, in blocks; the tool does the layout. Numbers and names come from the customer data by reference, never typed in.
+
+## Rules
+
+1. Start with `spec: proposal/1`, then `brand`, `data`, `outputs` and `blocks`. `brand` is `forest` or `harbor`. `outputs` lists any of deck, letter, workbook (HTML and PDF are always written).
+2. `blocks` is a list in reading order. Every block starts with `type:`. Use only the fields listed for that type.
+3. Put any value that contains `{{` in double quotes.
+4. Fill values from the data with `{{ path }}` or `{{ path | filter }}`. One filter at most. Filters: `money` (a number as currency, from facility.currency: 250000 -> $250,000); `percent` (a fraction as a percentage: 0.0725 -> 7.25%); `date` (an ISO date as text: 2026-12-14 -> December 14, 2026); `words` (an amount in words: 250000 -> two hundred fifty thousand dollars); `ratio` (a number as a coverage ratio: 1.4731 -> 1.47x).
+5. `when:` keeps a block or row only when a data path is set (`when: guarantor`), unset (`when: not guarantor`) or compares (`when: calc.dscr >= 1.25`). `repeat: <list>` with `as: <name>` repeats a block or row per list item.
+6. A `clause` block names a clause id from the policy list below; the text and its policy source come from the policy file.
+7. Keep text short: the deck has fixed room, and the limits below are enforced.
+8. Do not type amounts, rates, dates or names that exist in the data.
+
+## Block types
+
+Every block also accepts `when`, `repeat` and `as`.
+
+### `cover`: Opening page: the proposal title, one line under it and up to four at-a-glance chips.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `title` | text, max 70 characters once filled in. Proposal title | yes | `"{{ facility.amount \| money }} term loan"` |
+| `text` | text, max 140 characters once filled in. One line under the title |  | `"Prepared for {{ borrower.name }}"` |
+| `items` | list of text (max 24 characters each once filled in), 1 to 4. Chips shown beside the title |  | `["{{ facility.term_months }} months", "{{ facility.rate \| percent }} fixed"]` |
+
+Renders in: **html**: Hero band with the lender name, title, line and chips; **deck**: Dark cover slide; chips become the labelled bands; **letter**: Letterhead block, date, addressee, `Re:` line and salutation
+
+### `text`: A short heading with a paragraph and optional bullets.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `title` | text, max 60 characters once filled in. Section heading | yes | `"Why this structure fits"` |
+| `text` | text, max 700 characters once filled in. Paragraph | yes | `"Five years matches the useful life of the racking and the van."` |
+| `items` | list of text (max 160 characters each once filled in), 1 to 8. Bullets under the paragraph |  | `["Fixed rate for the full term"]` |
+
+Renders in: **html**: Section with paragraph and bullets; **letter**: Heading 2, paragraph, bullet list
+
+### `stat`: One large number and the sentence that explains it.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `title` | text, max 60 characters once filled in. Small heading above the number | yes | `"Monthly payment"` |
+| `figure` | text, max 10 characters once filled in. The number, already formatted | yes | `"{{ calc.payment \| money }}"` |
+| `text` | text, max 220 characters once filled in. What the number means | yes | `"a month for {{ facility.term_months }} months, fixed at {{ facility.rate \| percent }}"` |
+| `source` | text, max 100 characters once filled in. Where the number comes from |  | `"Harborline pricing sheet, December 2026"` |
+
+Renders in: **html**: Large figure panel; **deck**: Dark slide with the figure at 240 px
+
+### `terms`: The facility terms as label and value rows.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `title` | text, max 60 characters once filled in. Table heading | yes | `"Facility at a glance"` |
+| `rows` | list of {label, value, name, when, repeat, as}, 2 to 12. Label and value rows | yes | `[{"label": "Amount", "value": "{{ facility.amount \| money }}", "name": "Amount"}]` |
+| `source` | text, max 100 characters once filled in. Where the terms come from |  | `"Harborline commercial rate sheet"` |
+
+Renders in: **html**: Two-column table; **deck**: Table slide; **letter**: Word table with a header row; **workbook**: Terms sheet: numeric rows become input cells, named when `name` is set, with PMT beneath
+
+### `schedule`: The repayment schedule, worked out from the facility amount, rate and term.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `title` | text, max 60 characters once filled in. Heading | yes | `"Repayment"` |
+| `text` | text, max 200 characters once filled in. Sentence under the heading |  | `"Equal monthly payments; interest is charged on the unpaid balance."` |
+| `source` | text, max 100 characters once filled in. Note under the table |  | `"Interest on actual balance, 30/360"` |
+
+Renders in: **html**: Year-by-year summary table; **deck**: Year-by-year table slide; **workbook**: Schedule sheet: one formula row per payment, totals and a closing-balance check
+
+### `covenants`: Each financial covenant with its limit, the pro forma result and a pass or fail.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `title` | text, max 60 characters once filled in. Heading | yes | `"Financial covenants"` |
+| `text` | text, max 200 characters once filled in. Sentence under the heading |  | `"Tested quarterly from the borrower's financial statements."` |
+| `items` | list of text (max 20 characters each once filled in), 1 to 3. Covenant ids to show; leave out for all |  | `["dscr", "leverage"]` |
+| `source` | text, max 100 characters once filled in. Note under the table |  | `"Pro forma on 2025 financial statements"` |
+
+Renders in: **html**: Table with a pass/fail chip; **deck**: One column per covenant (max 3) with the result; **letter**: Word table: covenant, requirement, test frequency, pro forma result; **workbook**: Covenants sheet: inputs, ratio formulas and an IF test cell per covenant
+
+### `table`: A free table with column headings; money columns get a total row.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `title` | text, max 60 characters once filled in. Table heading | yes | `"Use of funds"` |
+| `items` | list of text (max 30 characters each once filled in), 2 to 5. Column headings | yes | `["Use", "Amount"]` |
+| `rows` | list of {cells, when, repeat, as}, 1 to 14. Table rows | yes | `[{"cells": ["Delivery van", "{{ facility.amount \| money }}"]}]` |
+| `source` | text, max 100 characters once filled in. Note under the table |  | `"Quotes dated November 2026"` |
+
+Renders in: **html**: Table with total row; **deck**: Table slide; **letter**: Word table with total row; **workbook**: Own sheet, money cells as numbers, =SUM total row
+
+### `clause`: A clause from the lender's policy file, filled from the data and cited to its policy source.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `clause` | text. Clause id from the policy file; may use {{ }} | yes | `"collateral.standard"` |
+| `title` | text, max 60 characters once filled in. Overrides the clause's own heading |  | `"Security"` |
+
+Renders in: **html**: Numbered clause with its policy source; **letter**: Numbered Word list item, bold heading, source in small type
+
+### `flow`: Three to five steps in order.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `title` | text, max 80 characters once filled in. Heading | yes | `"From approval to funds in four steps"` |
+| `items` | list of {title, text}, 3 to 5. Steps | yes | `[{"title": "Application", "text": "Signed application and 2025 statements"}]` |
+
+Renders in: **html**: Numbered step cards; **deck**: Step cards slide
+
+### `signoff`: Closing line and signature block.
+
+| Field | Type and limit | Required | Example |
+|---|---|---|---|
+| `text` | text, max 60 characters once filled in. Closing line | yes | `"Sincerely,"` |
+| `rows` | list of {label, value}, 1 to 2. Signatories | yes | `[{"label": "{{ lender.officer.name }}", "value": "{{ lender.officer.title }}"}]` |
+
+Renders in: **html**: Signature lines; **letter**: Closing line and signature block kept together on one page
+
+## JSON Schema (the same rules, machine readable)
+
+```json
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"proposal-spec/1","title":"Proposal spec","type":"object","additionalProperties":false,"required":["spec","brand","data","outputs","blocks"],"properties":{"spec":{"const":"proposal/1"},"title":{"type":"string","description":"Document title (browser tab, Word and PowerPoint properties)"},"brand":{"type":"string","description":"Brand name: brand-<name>.json in the brands folder"},"data":{"type":"object","additionalProperties":false,"required":["customer","policy"],"properties":{"customer":{"type":"string","description":"Path to customer.json"},"policy":{"type":"string","description":"Path to policy.yaml"}}},"outputs":{"type":"array","uniqueItems":true,"minItems":1,"items":{"enum":["deck","letter","workbook"]}},"blocks":{"type":"array","minItems":1,"items":{"type":"object","required":["type"],"allOf":[{"if":{"properties":{"type":{"const":"cover"}},"required":["type"]},"then":{"$ref":"#/$defs/block_cover"}},{"if":{"properties":{"type":{"const":"text"}},"required":["type"]},"then":{"$ref":"#/$defs/block_text"}},{"if":{"properties":{"type":{"const":"stat"}},"required":["type"]},"then":{"$ref":"#/$defs/block_stat"}},{"if":{"properties":{"type":{"const":"terms"}},"required":["type"]},"then":{"$ref":"#/$defs/block_terms"}},{"if":{"properties":{"type":{"const":"schedule"}},"required":["type"]},"then":{"$ref":"#/$defs/block_schedule"}},{"if":{"properties":{"type":{"const":"covenants"}},"required":["type"]},"then":{"$ref":"#/$defs/block_covenants"}},{"if":{"properties":{"type":{"const":"table"}},"required":["type"]},"then":{"$ref":"#/$defs/block_table"}},{"if":{"properties":{"type":{"const":"clause"}},"required":["type"]},"then":{"$ref":"#/$defs/block_clause"}},{"if":{"properties":{"type":{"const":"flow"}},"required":["type"]},"then":{"$ref":"#/$defs/block_flow"}},{"if":{"properties":{"type":{"const":"signoff"}},"required":["type"]},"then":{"$ref":"#/$defs/block_signoff"}}]}}},"$defs":{"block_cover":{"type":"object","additionalProperties":false,"required":["type","title"],"properties":{"type":{"const":"cover"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"title":{"type":"string","minLength":1,"x-maxChars":70,"description":"Proposal title","x-example":"{{ facility.amount | money }} term loan","x-limit-from":"deck"},"text":{"type":"string","minLength":1,"x-maxChars":140,"description":"One line under the title","x-example":"Prepared for {{ borrower.name }}","x-limit-from":"deck"},"items":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"string","minLength":1,"x-maxChars":24},"description":"Chips shown beside the title","x-example":["{{ facility.term_months }} months","{{ facility.rate | percent }} fixed"],"x-limit-from":"deck"}},"x-summary":"Opening page: the proposal title, one line under it and up to four at-a-glance chips."},"block_text":{"type":"object","additionalProperties":false,"required":["type","title","text"],"properties":{"type":{"const":"text"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"title":{"type":"string","minLength":1,"x-maxChars":60,"description":"Section heading","x-example":"Why this structure fits"},"text":{"type":"string","minLength":1,"x-maxChars":700,"description":"Paragraph","x-example":"Five years matches the useful life of the racking and the van."},"items":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"string","minLength":1,"x-maxChars":160},"description":"Bullets under the paragraph","x-example":["Fixed rate for the full term"]}},"x-summary":"A short heading with a paragraph and optional bullets."},"block_stat":{"type":"object","additionalProperties":false,"required":["type","title","figure","text"],"properties":{"type":{"const":"stat"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"title":{"type":"string","minLength":1,"x-maxChars":60,"description":"Small heading above the number","x-example":"Monthly payment","x-limit-from":"deck"},"figure":{"type":"string","minLength":1,"x-maxChars":10,"description":"The number, already formatted","x-example":"{{ calc.payment | money }}","x-limit-from":"deck"},"text":{"type":"string","minLength":1,"x-maxChars":220,"description":"What the number means","x-example":"a month for {{ facility.term_months }} months, fixed at {{ facility.rate | percent }}","x-limit-from":"deck"},"source":{"type":"string","minLength":1,"x-maxChars":100,"description":"Where the number comes from","x-example":"Harborline pricing sheet, December 2026"}},"x-summary":"One large number and the sentence that explains it."},"block_terms":{"type":"object","additionalProperties":false,"required":["type","title","rows"],"properties":{"type":{"const":"terms"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"title":{"type":"string","minLength":1,"x-maxChars":60,"description":"Table heading","x-example":"Facility at a glance","x-limit-from":"deck"},"rows":{"type":"array","minItems":2,"maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["label","value"],"properties":{"label":{"type":"string","minLength":1,"x-maxChars":40,"description":"Row label","x-example":"Interest rate"},"value":{"type":"string","minLength":1,"x-maxChars":120,"description":"Row value","x-example":"{{ facility.rate | percent }} fixed"},"name":{"type":"string","pattern":"^[A-Z][A-Za-z0-9]*$","description":"Excel name for this cell, when the value is a single number","x-example":"Rate"},"when":{"type":"string","description":"Keep this row only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"guarantor"},"repeat":{"type":"string","description":"Repeat this row once per item of a list in the data","x-example":"use_of_funds"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat, used as {{ name.field }}","x-example":"u"}}},"description":"Label and value rows","x-example":[{"label":"Amount","value":"{{ facility.amount | money }}","name":"Amount"}]},"source":{"type":"string","minLength":1,"x-maxChars":100,"description":"Where the terms come from","x-example":"Harborline commercial rate sheet"}},"x-summary":"The facility terms as label and value rows."},"block_schedule":{"type":"object","additionalProperties":false,"required":["type","title"],"properties":{"type":{"const":"schedule"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"title":{"type":"string","minLength":1,"x-maxChars":60,"description":"Heading","x-example":"Repayment","x-limit-from":"deck"},"text":{"type":"string","minLength":1,"x-maxChars":200,"description":"Sentence under the heading","x-example":"Equal monthly payments; interest is charged on the unpaid balance."},"source":{"type":"string","minLength":1,"x-maxChars":100,"description":"Note under the table","x-example":"Interest on actual balance, 30/360"}},"x-summary":"The repayment schedule, worked out from the facility amount, rate and term."},"block_covenants":{"type":"object","additionalProperties":false,"required":["type","title"],"properties":{"type":{"const":"covenants"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"title":{"type":"string","minLength":1,"x-maxChars":60,"description":"Heading","x-example":"Financial covenants","x-limit-from":"deck"},"text":{"type":"string","minLength":1,"x-maxChars":200,"description":"Sentence under the heading","x-example":"Tested quarterly from the borrower's financial statements."},"items":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"string","minLength":1,"x-maxChars":20},"description":"Covenant ids to show; leave out for all","x-example":["dscr","leverage"],"x-limit-from":"deck"},"source":{"type":"string","minLength":1,"x-maxChars":100,"description":"Note under the table","x-example":"Pro forma on 2025 financial statements"}},"x-summary":"Each financial covenant with its limit, the pro forma result and a pass or fail."},"block_table":{"type":"object","additionalProperties":false,"required":["type","title","items","rows"],"properties":{"type":{"const":"table"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"title":{"type":"string","minLength":1,"x-maxChars":60,"description":"Table heading","x-example":"Use of funds","x-limit-from":"deck"},"items":{"type":"array","minItems":2,"maxItems":5,"items":{"type":"string","minLength":1,"x-maxChars":30},"description":"Column headings","x-example":["Use","Amount"],"x-limit-from":"deck"},"rows":{"type":"array","minItems":1,"maxItems":14,"items":{"type":"object","additionalProperties":false,"required":["cells"],"properties":{"cells":{"type":"array","minItems":2,"maxItems":5,"items":{"type":"string","minLength":1,"x-maxChars":80},"description":"One value per column","x-example":["{{ u.item }}","{{ u.amount | money }}"]},"when":{"type":"string","description":"Keep this row only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"guarantor"},"repeat":{"type":"string","description":"Repeat this row once per item of a list in the data","x-example":"use_of_funds"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat, used as {{ name.field }}","x-example":"u"}}},"description":"Table rows","x-example":[{"cells":["Delivery van","{{ facility.amount | money }}"]}]},"source":{"type":"string","minLength":1,"x-maxChars":100,"description":"Note under the table","x-example":"Quotes dated November 2026"}},"x-summary":"A free table with column headings; money columns get a total row."},"block_clause":{"type":"object","additionalProperties":false,"required":["type","clause"],"properties":{"type":{"const":"clause"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"clause":{"type":"string","minLength":1,"description":"Clause id from the policy file; may use {{ }}","x-example":"collateral.standard"},"title":{"type":"string","minLength":1,"x-maxChars":60,"description":"Overrides the clause's own heading","x-example":"Security"}},"x-summary":"A clause from the lender's policy file, filled from the data and cited to its policy source."},"block_flow":{"type":"object","additionalProperties":false,"required":["type","title","items"],"properties":{"type":{"const":"flow"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"title":{"type":"string","minLength":1,"x-maxChars":80,"description":"Heading","x-example":"From approval to funds in four steps","x-limit-from":"deck"},"items":{"type":"array","minItems":3,"maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["title","text"],"properties":{"title":{"type":"string","minLength":1,"x-maxChars":28,"description":"Step name","x-example":"Credit decision","x-limit-from":"deck"},"text":{"type":"string","minLength":1,"x-maxChars":110,"description":"One sentence","x-example":"Committee meets on Tuesdays","x-limit-from":"deck"}}},"description":"Steps","x-example":[{"title":"Application","text":"Signed application and 2025 statements"}]}},"x-summary":"Three to five steps in order."},"block_signoff":{"type":"object","additionalProperties":false,"required":["type","text","rows"],"properties":{"type":{"const":"signoff"},"when":{"type":"string","description":"Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`","x-example":"collateral"},"repeat":{"type":"string","description":"Repeat this block once per item of a list in the data","x-example":"covenants"},"as":{"type":"string","pattern":"^[a-z_][a-z0-9_]*$","description":"Name for the current item inside a repeat","x-example":"cov"},"text":{"type":"string","minLength":1,"x-maxChars":60,"description":"Closing line","x-example":"Sincerely,"},"rows":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"object","additionalProperties":false,"required":["label","value"],"properties":{"label":{"type":"string","minLength":1,"x-maxChars":60,"description":"Name","x-example":"{{ lender.officer.name }}"},"value":{"type":"string","minLength":1,"x-maxChars":80,"description":"Title","x-example":"{{ lender.officer.title }}"}}},"description":"Signatories","x-example":[{"label":"{{ lender.officer.name }}","value":"{{ lender.officer.title }}"}]}},"x-summary":"Closing line and signature block."}}}
+```
+
+## Data for this proposal
+
+Paths you can use in `{{ }}` (the sample value shows the type):
+
+```
+proposal.date  (text: "2026-12-14")
+proposal.reference  (text: "HL-P-2026-0417")
+proposal.valid_until  (text: "2027-01-13")
+lender.name  (text: "Harborline Credit Union")
+lender.address  (text: "400 Quay Street, Portland, Oregon 97201")
+lender.officer.name  (text: "Tomas Veldkamp")
+lender.officer.title  (text: "Vice President, Commercial Lending")
+lender.officer.email  (text: "tveldkamp@harborline.example")
+lender.officer.phone  (text: "(503) 555-0142")
+borrower.name  (text: "Cedar Mill Hardware LLC")
+borrower.legal_form  (text: "limited liability company")
+borrower.address  (text: "18 Mill Road, Salem, Oregon 97301")
+borrower.industry  (text: "Hardware retail and contractor supply")
+borrower.years_in_business  (number: 14)
+borrower.contact.name  (text: "Priya Raman")
+borrower.contact.title  (text: "Managing Member")
+facility.type  (text: "Term loan")
+facility.amount  (number: 250000)
+facility.currency  (text: "USD")
+facility.rate  (number: 0.0725)
+facility.rate_type  (text: "fixed")
+facility.term_months  (number: 60)
+facility.payment_frequency  (text: "monthly")
+facility.first_payment_date  (text: "2027-01-14")
+facility.origination_fee  (number: 0.01)
+facility.purpose  (text: "Purchase of warehouse racking and a delivery van, plus seasonal inventory")
+collateral.description  (text: "all inventory, equipment and receivables of the Borrower")
+collateral.location  (text: "18 Mill Road, Salem, Oregon")
+collateral.value  (number: 410000)
+guarantor  (empty (null): guard with `when: guarantor`: null)
+financials.year  (number: 2025)
+financials.revenue  (number: 3180000)
+financials.ebitda  (number: 262000)
+financials.existing_debt_service  (number: 118000)
+financials.total_debt  (number: 380000)
+financials.net_worth  (number: 410000)
+financials.cash  (number: 126000)
+use_of_funds  (list of 3; use `repeat: use_of_funds` with `as: x`, then {{ x.item, amount }})
+covenants  (list of 3; use `repeat: covenants` with `as: x`, then {{ x.id, metric, name, op, threshold, frequency }})
+
+calc.payment  (worked out from the facility)
+calc.annual_debt_service  (worked out from the facility)
+calc.total_interest  (worked out from the facility)
+calc.total_paid  (worked out from the facility)
+calc.final_payment  (worked out from the facility)
+calc.maturity_date  (worked out from the facility)
+calc.fee  (worked out from the facility)
+calc.dscr  (worked out from the facility)
+calc.leverage  (worked out from the facility)
+calc.liquidity  (worked out from the facility)
+covenant.<metric>.threshold / .frequency / .name  (the borrower's covenant of that metric: dscr, leverage, liquidity)
+```
+
+Policy clause ids you can use in `clause:`:
+
+- `collateral.standard`: Collateral
+- `repayment.standard`: Repayment
+- `prepayment.standard`: Prepayment
+- `covenant.dscr`: Debt service coverage
+- `covenant.leverage`: Leverage
+- `covenant.liquidity`: Liquidity
+- `guaranty.personal`: Guaranty
+- `reporting.financials`: Financial reporting
+
+Data files are `data/customer.json` and `data/policy.yaml`, relative to the spec file.
+
+## Example 1
+
+```yaml
+# Example 1: the shortest useful proposal. Five blocks; deck, letter and workbook all get something.
+spec: proposal/1
+title: "Equipment loan proposal for {{ borrower.name }}"
+brand: forest
+data:
+  customer: data/pinecrest.json
+  policy: ../data/policy.yaml
+outputs: [deck, letter, workbook]
+
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} equipment loan"
+    text: "Prepared for {{ borrower.name }}"
+    items:
+      - "{{ facility.term_months }} months"
+      - "{{ facility.rate | percent }} fixed"
+
+  - type: stat
+    title: Monthly payment
+    figure: "{{ calc.payment | money }}"
+    text: "a month for {{ facility.term_months }} months, fixed at {{ facility.rate | percent }} for the whole term"
+
+  - type: terms
+    title: Loan terms
+    rows:
+      - label: Amount
+        value: "{{ facility.amount | money }}"
+        name: Amount
+      - label: Interest rate (fixed)
+        value: "{{ facility.rate | percent }}"
+        name: Rate
+      - label: Term (months)
+        value: "{{ facility.term_months }}"
+        name: TermMonths
+      - label: Purpose
+        value: "{{ facility.purpose }}"
+
+  - type: covenants
+    title: Financial covenants
+    source: Pro forma on 2025 financial statements
+
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"
+```
+
+## Example 2
+
+```yaml
+# Example 2: a fuller proposal. Shows `repeat` (a clause per covenant, a table row per use of funds), `when`
+# (guaranty clause only when the borrower has a guarantor) and a block that renders in only one output (flow: deck).
+spec: proposal/1
+title: "Term loan proposal for {{ borrower.name }}"
+brand: harbor
+data:
+  customer: data/larkspur.json
+  policy: ../data/policy.yaml
+outputs: [deck, letter, workbook]
+
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} term loan"
+    text: "Prepared for {{ borrower.name }}, {{ proposal.date | date }}"
+    items:
+      - "{{ facility.term_months }} months"
+      - "{{ facility.rate | percent }} fixed"
+      - "Ref {{ proposal.reference }}"
+
+  - type: text
+    title: What we are offering
+    text: "{{ lender.name }} will lend {{ borrower.name }} {{ facility.amount | words }}. Purpose: {{ facility.purpose }}."
+    items:
+      - "Fixed rate of {{ facility.rate | percent }} for the full {{ facility.term_months }} months"
+      - "No prepayment fee after the first year"
+
+  - type: terms
+    title: Facility at a glance
+    rows:
+      - label: Amount
+        value: "{{ facility.amount | money }}"
+        name: Amount
+      - label: Rate (fixed)
+        value: "{{ facility.rate | percent }}"
+        name: Rate
+      - label: Term (months)
+        value: "{{ facility.term_months }}"
+        name: TermMonths
+      - label: Monthly payment
+        value: "{{ calc.payment | money }}"
+      - label: Origination fee
+        value: "{{ calc.fee | money }}"
+
+  - type: table
+    title: Use of funds
+    items: [Use, Amount]
+    rows:
+      - repeat: use_of_funds
+        as: u
+        cells: ["{{ u.item }}", "{{ u.amount | money }}"]
+
+  - type: schedule
+    title: Repayment
+    text: Equal monthly payments; interest is charged on the unpaid balance.
+
+  - type: covenants
+    title: Financial covenants
+
+  - type: flow
+    title: From acceptance to funds in four steps
+    items:
+      - title: Accept
+        text: Sign and return this proposal
+      - title: Review
+        text: Credit committee meets on Tuesdays
+      - title: Close
+        text: Documents signed at the branch
+      - title: Fund
+        text: Funds sent the next business day
+
+  - type: clause
+    clause: collateral.standard
+
+  - type: clause
+    clause: guaranty.personal
+    when: guarantor
+
+  - repeat: covenants
+    as: cov
+    type: clause
+    clause: "covenant.{{ cov.metric }}"
+
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"
+```
+
+## Task
+
+Write a proposal for Cedar Mill Hardware: a $250,000 term loan over 60 months, with the three covenants, and include the standard collateral clause.
+
+Reply with the YAML only.
