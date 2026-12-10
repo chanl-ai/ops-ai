@@ -4,10 +4,11 @@ Runs inside the staging machine as one more process; Caddy sends /risk-lab to it
 auth with the OPS_RISK_LAB_USER and OPS_RISK_LAB_KEY secrets; the browser asks once and resends them. Without both
 set, every /risk-lab page answers 503 (only /health and the favicon answer), so a missing secret never opens the site.
 A failed sign-in waits OPS_RISK_LAB_FAIL_DELAY_S and is logged with the user name and client address; after
-OPS_RISK_LAB_MAX_FAILS failures from one caller (an IPv4 address or an IPv6 /64) within OPS_RISK_LAB_FAIL_WINDOW_S, that
-caller is refused for OPS_RISK_LAB_LOCK_S, and after OPS_RISK_LAB_MAX_FAILS_ALL from all callers every sign-in is
-refused for that long, except from a caller that signed in with the right key within that window
-(docs/background/risk-team-lab.md).
+OPS_RISK_LAB_MAX_FAILS (at most 10,000) failures from one caller (an IPv4 address or an IPv6 /64) within
+OPS_RISK_LAB_FAIL_WINDOW_S, that caller is refused for OPS_RISK_LAB_LOCK_S, and after OPS_RISK_LAB_MAX_FAILS_ALL (at
+most 10,000) from all callers every sign-in is refused for that long, except from a caller address that signed in with
+the right key within that window. The lab does not start when one of those settings or the delay is not a finite number
+in range (docs/background/risk-team-lab.md).
 
     OPS_RISK_LAB_USER=... OPS_RISK_LAB_KEY=... python3 -B experiments/risk-team/lab/server.py
     (port OPS_RISK_LAB_PORT, default 8790)
@@ -22,6 +23,7 @@ import hmac
 import html
 import ipaddress
 import json
+import math
 import os
 import re
 import sys
@@ -115,11 +117,49 @@ def credentials() -> tuple[str, str]:
     return os.environ.get("OPS_RISK_LAB_USER", ""), os.environ.get("OPS_RISK_LAB_KEY", "")
 
 
-def _setting(name: str, default: float) -> float:
+# The numeric settings: name -> (default, whether 0 is allowed). Each must be a finite number above 0 (the sign-in
+# delay: 0 or more). 0 or a negative would lock every sign-in or none, nan would never reach its count, inf would never
+# trip, a nan lock time cannot be sent as Retry-After, and a nan or negative delay makes time.sleep raise.
+SETTINGS = {
+    "OPS_RISK_LAB_MAX_FAILS": (10.0, False),
+    "OPS_RISK_LAB_MAX_FAILS_ALL": (100.0, False),
+    "OPS_RISK_LAB_FAIL_WINDOW_S": (600.0, False),
+    "OPS_RISK_LAB_LOCK_S": (900.0, False),
+    "OPS_RISK_LAB_FAIL_DELAY_S": (0.5, True),
+}
+
+
+def _valid_setting(name: str) -> float | None:
+    """The setting's value (its default when unset or empty), or None when it is not an allowed finite number."""
+    default, zero_ok = SETTINGS[name]
     try:
-        return float(os.environ.get(name) or default)
+        value = float(os.environ.get(name) or default)
     except ValueError:
-        return default
+        return None
+    return value if math.isfinite(value) and (value > 0 or (zero_ok and value == 0)) else None
+
+
+def setting(name: str) -> float:
+    # make_server refuses a bad value at start. This read is for a FailedTries built without it, where the default
+    # keeps a lock on instead of letting a nan or an inf switch it off.
+    value = _valid_setting(name)
+    return SETTINGS[name][0] if value is None else value
+
+
+def check_settings() -> None:
+    """Stops the lab from starting on a bad setting. The message names the settings, never their values."""
+    bad = [name for name in SETTINGS if _valid_setting(name) is None]
+    if bad:
+        raise SystemExit(
+            "risk-lab: "
+            + "; ".join(
+                f"{name} must be a finite number, 0 or more"
+                if SETTINGS[name][1]
+                else f"{name} must be a positive finite number"
+                for name in bad
+            )
+            + "; the lab did not start"
+        )
 
 
 def _printable(text: str, limit: int) -> str:
@@ -173,7 +213,7 @@ class FailedTries:
                 self._until.pop(key, None)
             overall = self._all_until - now
             last = self._signed_in.get(key)
-            if last is not None and now - last < _setting("OPS_RISK_LAB_FAIL_WINDOW_S", 600):
+            if last is not None and now - last < setting("OPS_RISK_LAB_FAIL_WINDOW_S"):
                 overall = 0.0
             return max(left, overall, 0.0)
 
@@ -187,22 +227,19 @@ class FailedTries:
 
     def failed(self, addr: str) -> None:
         key = caller_key(addr)
-        window = _setting("OPS_RISK_LAB_FAIL_WINDOW_S", 600)
-        lock_s = _setting("OPS_RISK_LAB_LOCK_S", 900)
-        limit_all = _setting("OPS_RISK_LAB_MAX_FAILS_ALL", 100)
+        window = setting("OPS_RISK_LAB_FAIL_WINDOW_S")
+        lock_s = setting("OPS_RISK_LAB_LOCK_S")
+        # Capped so the list of failures (reset at each trip) never holds more than TABLE_CAP, and so a very high
+        # setting still trips at the cap instead of switching the rotation defence off.
+        limit_all = min(setting("OPS_RISK_LAB_MAX_FAILS_ALL"), TABLE_CAP)
         tripped = False
         with self._lock:
             now = time.monotonic()
-            self._all = [t for t in self._all if now - t < window]
-            if len(self._all) >= TABLE_CAP:
-                # Oldest first, so the oldest tenth is the front slice: the same drop _make_room makes. The list never
-                # holds more than TABLE_CAP failures, so an OPS_RISK_LAB_MAX_FAILS_ALL above that never trips.
-                del self._all[: max(len(self._all) // 10, 1)]
-            self._all.append(now)
+            self._all = [t for t in self._all if now - t < window] + [now]
             if len(self._all) >= limit_all:
                 self._all_until, self._all, tripped = now + lock_s, [], True
             recent = [t for t in self._fails.get(key, []) if now - t < window] + [now]
-            if len(recent) >= _setting("OPS_RISK_LAB_MAX_FAILS", 10):
+            if len(recent) >= min(setting("OPS_RISK_LAB_MAX_FAILS"), TABLE_CAP):
                 self._fails.pop(key, None)
                 if key not in self._until:
                     self._make_room(self._until, now, lambda k: self._until[k])
@@ -439,7 +476,7 @@ class Handler(BaseHTTPRequestHandler):
             name = _printable(u.decode(errors="replace"), 64)
             sys.stderr.write(f"risk-lab sign-in failed: user {name!r} from {addr}\n")
             self.server.tries.failed(addr)
-            time.sleep(_setting("OPS_RISK_LAB_FAIL_DELAY_S", 0.5))
+            time.sleep(setting("OPS_RISK_LAB_FAIL_DELAY_S"))
         self.send(
             401,
             b"The risk lab needs its user and password.",
@@ -558,6 +595,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(port: int) -> LabServer:
+    check_settings()
     srv = LabServer(("127.0.0.1", port), Handler)
     srv.tries = FailedTries()
     return srv

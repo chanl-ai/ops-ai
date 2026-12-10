@@ -69,17 +69,25 @@ absent while `OPS_PROXY_LAB_ROUTES` is unset and present when it is set. The con
   from other callers cannot lock the key holder out. A holder who has been idle for longer than the window loses that
   until the lock-out ends. While the lock holds, the key is not checked for anyone else, so rotating addresses still
   gives no way to keep guessing.
-- Each table (counts, locks and sign-ins) holds at most 10,000 callers, and the list of failures over all callers holds
-  at most 10,000 failures. When one fills, the part that matters least is dropped: the lowest counts, the locks that
-  expire soonest, the oldest sign-ins, the oldest failures. A count building toward a lock is never cleared by a flood
-  of new callers. The tables live in the lab process and start empty on restart. Because the failure list stops at
-  10,000, an `OPS_RISK_LAB_MAX_FAILS_ALL` above that never trips.
+- The exemption belongs to a caller address (an IPv4 address or an IPv6 /64), not to the key or a session. Anyone who
+  reaches the lab under the holder's address can borrow it: a caller behind the same NAT or in the same /64, a caller
+  on Fly's private network, or a caller who sends a `Fly-Client-IP` header if Fly Proxy leaves one in place. That
+  caller is still bound by the per-caller lock, and no key is exposed by it.
+- Each table (counts, locks and sign-ins) holds at most 10,000 callers. When one fills, the tenth that matters least
+  is dropped: the lowest counts, the locks that expire soonest, the oldest sign-ins. A count building toward a lock is
+  never cleared by a flood of new callers. The tables live in the lab process and start empty on restart.
+- Both limits are at most 10,000: a larger `OPS_RISK_LAB_MAX_FAILS_ALL` or `OPS_RISK_LAB_MAX_FAILS` counts as 10,000,
+  so a very high value never switches a lock off, and no list of failures grows past that.
+- The lab refuses to start when `OPS_RISK_LAB_MAX_FAILS`, `OPS_RISK_LAB_MAX_FAILS_ALL`, `OPS_RISK_LAB_FAIL_WINDOW_S` or
+  `OPS_RISK_LAB_LOCK_S` is not a positive finite number, or `OPS_RISK_LAB_FAIL_DELAY_S` is not a finite number of 0 or
+  more. Negative values, `nan`, `inf` and text are refused for all five, and 0 for the first four. It exits with a
+  fixed line that names the setting and never its value. An unset or empty setting uses its default.
 
 | Setting | Default | What it sets |
 |---|---|---|
-| `OPS_RISK_LAB_FAIL_DELAY_S` | 0.5 | Seconds each failed try waits before its 401 |
-| `OPS_RISK_LAB_MAX_FAILS` | 10 | Failures from one caller that lock that caller out |
-| `OPS_RISK_LAB_MAX_FAILS_ALL` | 100 | Failures from all callers together that lock every sign-in out (up to 10,000; above that it never trips) |
+| `OPS_RISK_LAB_FAIL_DELAY_S` | 0.5 | Seconds each failed try waits before its 401 (0 or more) |
+| `OPS_RISK_LAB_MAX_FAILS` | 10 | Failures from one caller that lock that caller out (at most 10,000) |
+| `OPS_RISK_LAB_MAX_FAILS_ALL` | 100 | Failures from all callers together that lock every sign-in out (at most 10,000) |
 | `OPS_RISK_LAB_FAIL_WINDOW_S` | 600 | Seconds over which those failures are counted, and how recently a caller must have signed in to be let past the lock over all callers |
 | `OPS_RISK_LAB_LOCK_S` | 900 | Seconds a caller, or every sign-in, is refused once locked out |
 
