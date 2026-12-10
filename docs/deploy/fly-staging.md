@@ -154,7 +154,7 @@ with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRAT
 | Health | Polls `ops_host.py --check` over `fly ssh` until every process is up | 10 s |
 | OCR | `deploy/fly/check_ocr.py` on the machine: fails unless Tesseract has English data and documents-service's `/health` does not report OCR missing | not measured |
 | Plugins | `deploy/images/bake_plugins.py --check` against the app's `OPS_PLUGINS_DIR`: fails unless the plugins match `deploy/plugins.json` by id and version | not measured |
-| Model keys | `deploy/fly/stg_model_keys.sh check` runs `deploy/fly/check_model_keys.py` on the machine: one chat call per `OPS_MODELS_KEY_*` secret with no account named, which models-service refuses with 401 `invalid_key` for a key it does not know and with 400 `tenant_required` for one it does, before any model is called, so it spends nothing. A failure names the secret and `make stg-model-keys` | not measured |
+| Model keys | `deploy/fly/stg_model_keys.sh check` runs `deploy/fly/check_model_keys.py` on the machine: one chat call per `OPS_MODELS_KEY_*` secret with no account named, which models-service refuses with 401 `invalid_key` for a key it does not know and with 400 `tenant_required` for one it does, before any model is called, so it spends nothing. A failure names the secret and `make stg-model-keys`. `STG_SKIP_MODEL_KEY_CHECK=1` (exactly) leaves the step out; only `stg-db-reset` sets it, for its own deploy, and issues the keys itself | not measured |
 | Signed in | The first admin signs in through the origin and lists agents: platform issues the session, agents-service verifies it | not measured |
 | Role accounts | `deploy/fly/role_accounts.py seed`: invites the member-role accounts the install lacks, then signs in as each and checks the role it holds | 4 of 5 signed in on the first read-only check; the chat user is made by the first deploy |
 | Walk | `docs/usecases/lib/stg_click_walk.mjs` with the first admin from `<private-dir>/staging-admin.env`; `SKIP_WALK=1` leaves out the walk and the smoke check after it | 136 s, 41 OK |
@@ -324,6 +324,67 @@ this before the smoke check does.
 | Logs | `fly logs -a <your-app>`; each line starts with `[<process>]` |
 | Roll back | `make stg-rollback` (the release before) or `TO=<older sha>`; `make stg-deploy-ci REF=<older sha>` does it on GitHub without a build when that sha's image was pushed. Migrations do not roll back: roll back only to an image whose chains the database already has |
 | Stop | `fly machine stop <id> -a <your-app>`; the next request starts it |
+
+## Reset the database and snapshots
+
+Staging's database is throwaway (decided 2026-12-08). A pull request head with new migrations may be deployed with
+`STG_ALLOW_NEW_MIGRATIONS=1`; the database then holds revisions no develop image knows, and develop's deploy fails with
+"Can't locate revision" until the database is reset.
+
+| To | Run |
+|---|---|
+| Reset, then put develop back (one command) | `make stg-db-reset CONFIRM=staging` |
+| Copy the database now | `make stg-db-snapshot` |
+| Undo to a copy | `make stg-db-restore SNAP=<id> CONFIRM=staging` (without `SNAP` it lists the ids) |
+
+`stg-db-reset` refuses unless `STG_APP` and `STG_DB_APP` are exactly the names in `staging.env` (an app named like staging
+but not in the file, or one named prod, is refused) and `CONFIRM=staging` is set. It prints the tables it will drop, takes a
+snapshot, stops the machines, drops and recreates the `public` schema (every service's tables and version tables, and the
+vector extension; staging has one database), then runs `stg_deploy.sh` at `origin/develop`, so the release command migrates
+every chain and makes the first admin, `grants.sql` is applied, and the role accounts and click walk run. The roles
+teams' ids in `staging-roles.env` belong to the dropped database, so the reset sets them aside
+(`staging-roles.env.before-reset`) and the seed makes "Roles team 1" and "Roles team 2" again with the same accounts. The
+demo team is not re-seeded.
+
+The reset then leaves what the next deploy needs, and does so when the deploy or a later step is red, because the schema is
+already dropped by then. The exit status is the first failing step's.
+
+| Step | What it does | Why |
+|---|---|---|
+| Deploy | `stg_deploy.sh` with `SKIP_SMOKE=1` and `STG_SKIP_MODEL_KEY_CHECK=1` (set for this one call; a value other than exactly `1` runs the check, and no other deploy sets it) | The smoke check's chat turn and PDF read call the account's model, and the drop took the saved key. The drop also took the hash of every `OPS_MODELS_KEY_*` key models-service held, so the deploy's Model keys step would stop the deploy before the role seed |
+| Issue the model keys | `stg_model_keys.sh` (the work of `make stg-model-keys`: issues keys, sets the three secrets, restarts, waits for every process), then `stg_model_keys.sh check`. A failure of either prints one fixed message and fails the reset | The check the deploy left out, run after the keys exist. Before the provider key is saved and the smoke check runs, which both need a key models-service accepts |
+| Save the model key | One `fly ssh console` call runs `deploy/install/install_api.py secret` as the first admin, saving `OPENAI_API_KEY` as the account's provider key | The machine's shell expands the key and the admin password from its own Fly secrets, so neither reaches this computer or a log |
+| Smoke check | `stg_smoke.sh`, on its own; skipped when the deploy, the model keys or the key save already failed | It runs after the key exists |
+| Replace the secret | `gh secret set STAGING_ROLES_ENV --env staging`, the new `staging-roles.env` on stdin | The CI deploy reads this secret, and it kept the dropped database's team ids, so every role seed answered 403 `team_forbidden`. Skipped, with a message, when the file holds no `STG_ROLES_TEAM` lines (the deploy stopped before the role seed), so the secret never loses its ids |
+
+If `gh` refuses (no login, or no right on the repository's `staging` environment), the reset prints
+`gh secret set STAGING_ROLES_ENV --env staging < <your-config>/staging-roles.env`, exits non-zero, and that one command
+finishes it. A `team_forbidden` answer while seeding names the team id and the `STG_ROLES_TEAM` key in the file: that id
+belongs to another database, so remove its line and run the seed again.
+
+A snapshot is a `pg_dump -Fc` file in `~/.config/ops-ai/staging-snapshots` (mode 600), taken before every reset and before
+every deploy with `STG_ALLOW_NEW_MIGRATIONS=1`; the newest 3 are kept (`STG_SNAP_KEEP`). Dumps were chosen over Fly volume
+snapshots because a dump restores into the running cluster with one command and runs the same on a local throwaway
+Postgres, while a volume snapshot restores only into a new volume, so a new Postgres machine and a new attach URL. They run
+in the cluster's major version through docker (`STG_PG_IMAGE`). A restore stops the machines, drops `public`, restores the
+dump and starts the machines; it does not deploy, so redeploy the commit whose migrations the snapshot holds if the running
+image differs.
+
+Every script reaches the database only through `open_db_proxy` (`deploy/fly/stg_db.sh`), which first calls
+`stg_require_staging_db`: the app names must be exactly those in `staging.env`, and a database URL from the environment
+(`STG_DB_DIRECT_URL`) is refused with exit 2, and so is any libpq variable that can point `psql` at another server or
+account (`PGHOST`, `PGHOSTADDR`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGPASSFILE`, `PGSERVICE`,
+`PGSERVICEFILE`, `PGSSLMODE`, `PGOPTIONS`), set or empty; unset it and rerun. `stg_deploy.sh` makes the same refusal
+before its build. The proxy step fails before anything changes when its port already answers
+(another process holds it; set `STG_PROXY_PORT`), when `fly proxy` exits, or when the port never answers in 30 seconds. A
+restore refuses a 0-byte snapshot, and a failed drop or `pg_restore` says the machines are stopped and how to start them.
+Before a drop, the machines are listed and stopped; a failed list or stop, or a list with no machine ids, ends the run
+with exit 1 and nothing dropped. A `staging-pin` file that exists but cannot be read stops `stg-deploy` and `stg-db-reset`
+with exit 2, because it may hold an open release PR's commit.
+
+The scripts reach only staging's attach, so `scripts/tests/test_stg_db_reset.py` runs them with `fly`, `psql`, `docker`
+and `gh` replaced by stubs: it checks the order of plan, snapshot, stop, drop and deploy, the refusals above, and what the
+reset leaves for the next deploy.
 
 ## Not covered
 
