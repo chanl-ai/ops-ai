@@ -533,3 +533,23 @@ def test_each_shipped_sample_generates_files(kind, tmp_path, monkeypatch):
     monkeypatch.setenv("OPS_RISK_LAB_WORK", str(tmp_path))
     r = jobs.run(kind, jobs.SAMPLES[kind].read_text())
     assert r.ok and r.files, f"{kind}: {r.log[-800:]}"
+
+
+def test_a_docker_without_the_converter_image_leaves_the_loan_sample_a_docx_with_no_pdf(tmp_path, monkeypatch):
+    # A hosted runner has docker but not ops-ai-converter:dev: `docker run` tries a pull and exits 125, which failed the
+    # whole job instead of skipping the PDF. The job's PATH is fixed, so the stand-in docker goes in through _child_env.
+    # The PATH holds only the stand-in, so a soffice on the host cannot answer before docker is asked.
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    docker = fake / "docker"
+    docker.write_text('#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\n[ "$1 $2" = "image inspect" ] && exit 1\nexit 125\n')
+    docker.chmod(0o755)
+    log = tmp_path / "docker.log"
+    child_env = jobs._child_env
+    monkeypatch.setattr(jobs, "_child_env", lambda job: {**child_env(job), "PATH": str(fake), "DOCKER_LOG": str(log)})
+    monkeypatch.setenv("OPS_RISK_LAB_WORK", str(tmp_path / "work"))
+    r = jobs.run("loan", jobs.SAMPLES["loan"].read_text())
+    assert r.ok, r.log[-800:]
+    assert [Path(f).suffix for f in r.files] == [".docx"], r.files
+    asked = log.read_text().splitlines() if log.exists() else []
+    assert len(asked) == 1 and asked[0].startswith("image inspect "), f"docker was asked: {asked}"
