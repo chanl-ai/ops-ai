@@ -121,7 +121,8 @@ def signin(lab, monkeypatch):
 @pytest.fixture
 def tries(monkeypatch):
     """A FailedTries on the injected clock, called directly: the table caps are only reached with more addresses than
-    a test can send over HTTP before it runs out of local ports. The all-addresses limit is out of the way here."""
+    a test can send over HTTP before it runs out of local ports. The all-addresses limit is set as high as it goes,
+    which server.py holds to TABLE_CAP, so a test that sends that many failures turns the overall lock on."""
     monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS", str(LIMIT))
     monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", "1000000000")
     clock = Clock()
@@ -198,6 +199,8 @@ def test_an_ipv4_mapped_ipv6_address_counts_as_the_same_caller_as_its_ipv4_addre
 
 def test_filling_the_table_with_other_addresses_keeps_a_count_building_toward_a_lock(tries):
     victim = "198.51.100.7"
+    # The flood below turns the overall lock on. The victim is let past it, so only its own count can lock it.
+    tries.succeeded(victim)
     for _ in range(LIMIT - 1):
         tries.failed(victim)
     for addr in ipv4_addresses(CAP + 2):  # one try each: more live addresses than the table holds
@@ -218,9 +221,13 @@ def test_count_table_stays_within_its_cap_when_callers_each_fail_once(tries, mon
 
 def test_lock_table_stays_bounded_when_many_addresses_are_locked(tries, monkeypatch):
     monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS", "1")  # one failure locks, so every address below holds a lock
+    # Each failure is older than this window when the next arrives, so the count over all addresses stays at one and its
+    # lock never comes on. Were it on, every address would read as locked whatever the table holds.
+    monkeypatch.setenv("OPS_RISK_LAB_FAIL_WINDOW_S", "0.001")
     offenders = ipv4_addresses(CAP + 500)
     for addr in offenders:
         tries.failed(addr)
+        server.time.now += 0.002
     still_locked = sum(tries.locked_for(addr) > 0 for addr in offenders)
     assert CAP // 2 <= still_locked <= CAP  # bounded, and not by emptying the table when it fills
 
@@ -244,6 +251,15 @@ def test_at_the_overall_limit_a_new_caller_is_refused_and_one_that_signed_in_is_
     assert call("GET", HOME, auth=GOOD, headers=holder)[0] == 200  # wrong tries from elsewhere cannot lock it out
     warnings = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("risk-lab warning")]
     assert len(warnings) == 1  # one line when the lock starts, not one per refused request
+
+
+def test_a_caller_that_sent_a_wrong_key_is_not_let_past_the_overall_lock_with_the_right_one(signin, monkeypatch):
+    call, _ = signin
+    monkeypatch.setenv("OPS_RISK_LAB_MAX_FAILS_ALL", str(ALL_LIMIT))
+    typo = from_address("203.0.113.200")
+    assert call("GET", HOME, auth=WRONG, headers=typo)[0] == 401  # the first of the ALL_LIMIT failures
+    fail_across_addresses(call, ALL_LIMIT - 1)  # the overall lock is now on
+    assert call("GET", HOME, auth=GOOD, headers=typo)[0] == 429  # only a right key sent before the lock earns a pass
 
 
 def test_a_signed_in_caller_past_the_overall_lock_is_still_locked_by_its_own_wrong_tries(signin, monkeypatch):
@@ -273,13 +289,43 @@ def test_a_signed_in_caller_is_let_past_the_overall_lock_for_one_window_after_it
     assert status == 429 and 0 < int(headers["Retry-After"]) <= LOCK_S + 1
 
 
-def test_the_list_of_failures_from_all_callers_stays_within_its_cap(tries, monkeypatch):
-    # The `tries` fixture puts the limit out of reach, so only the cap keeps the list from growing with every failure.
-    # Its size shows in no response, so the test reads it.
-    monkeypatch.setattr(server, "TABLE_CAP", 50)
-    for addr in ipv4_addresses(200):
+POSITIVE_SETTINGS = (
+    "OPS_RISK_LAB_LOCK_S",
+    "OPS_RISK_LAB_FAIL_WINDOW_S",
+    "OPS_RISK_LAB_MAX_FAILS",
+    "OPS_RISK_LAB_MAX_FAILS_ALL",
+)
+UNUSABLE = ("-1", "nan", "inf", "twelve-seconds")
+# A limit of 0 or less locks every sign-in or none, and nan or inf never trips. A delay of 0 is allowed (the lab
+# fixture starts the server on it), so it is not listed.
+REFUSED_SETTINGS = [(n, v) for n in POSITIVE_SETTINGS for v in ("0", *UNUSABLE)]
+REFUSED_SETTINGS += [("OPS_RISK_LAB_FAIL_DELAY_S", v) for v in UNUSABLE]
+
+
+@pytest.mark.parametrize(("name", "value"), REFUSED_SETTINGS)
+def test_the_lab_does_not_start_on_a_setting_that_is_not_a_usable_number(monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit) as stop:
+        server.make_server(0)
+    message = str(stop.value)
+    assert name in message
+    assert value not in message  # the value may be a secret pasted into the wrong setting
+
+
+@pytest.mark.parametrize("value", ["1e9", "nan", "inf"])
+@pytest.mark.parametrize("name", ["OPS_RISK_LAB_MAX_FAILS", "OPS_RISK_LAB_MAX_FAILS_ALL"])
+def test_a_limit_too_high_to_reach_or_not_a_number_still_locks(tries, monkeypatch, name, value):
+    # A FailedTries is built here without make_server, so a nan or inf reaches it as it would from the environment.
+    monkeypatch.setattr(server, "TABLE_CAP", 50)  # both limits are held to it; a small one keeps the loops short
+    monkeypatch.setenv(name, value)
+    for addr in ipv4_addresses(50):  # one failure each: no caller reaches its own limit, only the overall one can lock
         tries.failed(addr)
-    assert len(tries._all) <= 50
+    assert tries.locked_for("198.51.100.1") > 0  # a caller that has not failed and never signed in
+    holder = "198.51.100.2"
+    tries.succeeded(holder)  # let past the overall lock, so only the holder's own count can lock it
+    for _ in range(50):
+        tries.failed(holder)
+    assert tries.locked_for(holder) > 0
 
 
 def test_failures_older_than_the_window_stop_counting_toward_the_overall_limit(signin, monkeypatch):
