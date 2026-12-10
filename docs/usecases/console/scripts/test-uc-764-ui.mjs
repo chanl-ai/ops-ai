@@ -82,23 +82,19 @@ await withUiStack(
 
       await step('3 a knowledge base picked on the page is added to the agent', async () => {
         await page.locator('[data-testid="save-state"][data-state="saved"]').first().waitFor({ timeout: 30_000 });
-        await page.getByTestId('agent-knowledge-picker').getByRole('button', { name: 'Add', exact: true }).click();
-        const option = page.getByRole('option').first();
-        await option.waitFor({ timeout: 30_000 });
-        const label = (await option.innerText()).split('\n')[0];
+        // Add opens the search-and-add dialog: a row is chosen, then Add saves it and closes the dialog.
+        await page.getByTestId('agent-knowledge-picker').first().click();
+        const dialog = page.getByTestId('knowledge-picker');
+        const row = dialog.getByTestId('knowledge-picker-row').first();
+        await row.waitFor({ timeout: 30_000 });
+        const label = (await row.innerText()).split('\n')[0];
         const before = writes.length;
-        await option.click();
+        await row.click();
+        await dialog.getByTestId('knowledge-picker-add').click();
+        await dialog.waitFor({ state: 'hidden', timeout: 30_000 });
         await page.waitForTimeout(2000);
-        const byClick = writes.length > before;
-        let byKey = false;
-        if (!byClick) {
-          await page.keyboard.press('Enter');
-          await page.waitForTimeout(2000);
-          byKey = writes.length > before;
-        }
-        await page.keyboard.press('Escape');
         const stored = await get(`/v1/agents/${agentId}`);
-        check('3 a knowledge base picked on the page is added to the agent', stored.collections.length === 1, { label, byClick, byKey, collections: stored.collections, writes: writes.slice(before) });
+        check('3 a knowledge base picked on the page is added to the agent', stored.collections.length === 1, { label, collections: stored.collections, writes: writes.slice(before) });
       });
 
       await step('4 a tool picked on the page is granted to the agent', async () => {
