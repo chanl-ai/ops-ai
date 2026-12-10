@@ -1,0 +1,99 @@
+"""scripts/pr_flow.py judging a `reviewed` label after develop was merged into the pull request, by failure mode: a
+clean merge of develop made the review start over; a change to the pull request's own diff kept a review it should
+have lost; a conflict fix in a file of the diff kept it (gh faked, git real)."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+spec = importlib.util.spec_from_file_location("pr_flow", Path(__file__).parents[1] / "pr_flow.py")
+assert spec is not None
+assert spec.loader is not None
+pr_flow = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pr_flow)
+
+APP = "".join(f"line{n} = {n}\n" for n in range(1, 9))
+
+
+@pytest.fixture(autouse=True)
+def _no_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A commit hook exports GIT_DIR and GIT_INDEX_FILE; the temporary repositories must not inherit them."""
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+
+
+def git(repo: Path, *args: str, check: bool = True) -> str:
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+    done = subprocess.run(["git", "-C", str(repo), *ident, *args], capture_output=True, text=True, check=check)
+    return done.stdout.strip()
+
+
+def save(repo: Path, message: str, files: dict[str, str]) -> str:
+    for name, text in files.items():
+        (repo / name).write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@dataclass
+class Pr:
+    repo: Path
+    reviewed: str
+
+
+def reviewed_pr(tmp_path: Path) -> Pr:
+    """develop holds app.py and other.py; branch `pr` (checked out) has one commit that changes line 6 of app.py."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "develop")
+    save(repo, "develop", {"app.py": APP, "other.py": "x = 1\n"})
+    git(repo, "switch", "-q", "-c", "pr")
+    return Pr(repo, save(repo, "pr", {"app.py": APP.replace("line6 = 6", "line6 = 66")}))
+
+
+def advance_develop(pr: Pr, files: dict[str, str]) -> str:
+    git(pr.repo, "switch", "-q", "develop")
+    tip = save(pr.repo, "develop moves", files)
+    git(pr.repo, "switch", "-q", "pr")
+    return tip
+
+
+def judge(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, base: str) -> list[str]:
+    """What the queue's `ready` job says about pull request 12, reviewed (label at 10:00) while its head was
+    `pr.reviewed` (pushed at 09:00), now at `head` (pushed at 11:00), with develop at `base`."""
+    pushes = [
+        {"after": head, "timestamp": "2026-12-10T11:00:00Z"},
+        {"after": pr.reviewed, "timestamp": "2026-12-10T09:00:00Z"},
+    ]
+    info = {
+        "base": "develop",
+        "labels": ["reviewed"],
+        "head": "feat/x",
+        "author": "dev",
+        "fork": False,
+        "head_sha": head,
+        "pushes": pushes,
+    }
+    label = {"event": "labeled", "label": "reviewed", "actor": "rev", "at": "2026-12-10T10:00:00Z"}
+    facts = (info, [label], "2026-12-10T11:00:00Z")
+    monkeypatch.setattr(pr_flow, "review_facts", lambda _number: facts)
+    monkeypatch.setattr(pr_flow, "permission_of", lambda _actor: "write")
+    monkeypatch.setenv("GROUP_REF", "refs/heads/gh-readonly-queue/develop/pr-12-abc123")
+    monkeypatch.setenv("QUEUE_BASE", base)
+    monkeypatch.chdir(pr.repo)
+    return pr_flow.queue_review_reasons()
+
+
+def test_a_clean_develop_merge_keeps_the_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"app.py": APP.replace("line1 = 1", "# header\nline1 = 1"), "other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    assert judge(monkeypatch, pr, head, base) == []
