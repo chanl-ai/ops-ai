@@ -3,7 +3,9 @@ push without a new walk is refused. One test per way the gate can fail to hold."
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -455,3 +457,80 @@ def test_an_unreadable_walk_log_refuses_with_one_clear_line(tmp_path: Path) -> N
     done = push(repo, base, head)
     out = done.stdout + done.stderr
     assert done.returncode != 0 and "walks.log unreadable" in out and "Traceback" not in out, out
+
+
+# `make walk-log` is driven from a copy of the make files, with a stand-in for scripts/walk_log.py. WALK_TEST_AGENTS_MK
+# points the case at an older or patched make/agents.mk, as WALK_TEST_HOOK does for the hook.
+STOCK_MAKE = Path("/usr/bin/make")  # GNU Make 3.81 on macOS, 4.x on the Linux CI runners
+AGENTS_MK = Path(os.environ.get("WALK_TEST_AGENTS_MK", ROOT / "make/agents.mk"))
+# The caller's environment minus what would change the make run: make's own flags, the stack settings (a secrets command
+# runs while make reads env.mk) and the names this case sets itself.
+CALLER_ENV = {
+    k: v
+    for k, v in os.environ.items()
+    if not k.startswith(("MAKE", "OPS_")) and k not in {"MFLAGS", "SHA", "RESULT", "JOURNEY", "TREE", "BASH_ENV", "ENV"}
+}
+# Records the arguments it was given, then starts a bash the way a child of the real script can: bash reads BASH_ENV
+# before the first line of any script it runs, so a BASH_ENV that reached this process runs there. Stdlib only, as the
+# recipe runs it with python3 -I.
+WALK_LOG_STUB = """import json
+import subprocess
+import sys
+from pathlib import Path
+
+Path(__file__).resolve().parents[1].joinpath("seen.json").write_text(json.dumps(sys.argv[1:]))
+subprocess.run(["bash", "-c", ":"], check=False)
+"""
+
+
+@pytest.mark.skipif(
+    not STOCK_MAKE.exists(),
+    reason="/usr/bin/make is absent; this case drives the stock make (3.81 on macOS, 4.x on the Linux runners)",
+)
+def test_walk_log_hands_the_script_its_inputs_as_text_and_runs_nothing_from_them(tmp_path: Path) -> None:
+    """Make expands a command-line variable when it builds the recipe's environment, so SHA='x$(shell …)' ran the shell
+    before the recipe started; a BASH_ENV in the caller's environment runs in any bash the recipe's python starts. The
+    script must still be reached with each value as the text it was: a make that stops before the recipe, or a recipe
+    that drops an argument, passes the marker checks vacuously."""
+    tree = tmp_path / "tree"
+    (tree / "scripts").mkdir(parents=True)
+    shutil.copytree(ROOT / "make", tree / "make", ignore=shutil.ignore_patterns("*.md"))
+    shutil.copy(ROOT / "Makefile", tree / "Makefile")
+    shutil.copy(AGENTS_MK, tree / "make/agents.mk")
+    (tree / "scripts/walk_log.py").write_text(WALK_LOG_STUB)
+    seen = tree / "seen.json"
+    failures: list[str] = []
+    for how in ("command-line", "environment"):
+        marks = tmp_path / how
+        marks.mkdir()
+        hook = tmp_path / f"{how}-bash-env.sh"
+        hook.write_text(f"touch '{marks / 'bash-env'}'\n")
+        values = {
+            "SHA": f"abc$(shell touch '{marks / 'sha'}')",
+            "RESULT": f"pass$(shell touch '{marks / 'result'}')",
+            "JOURNEY": f"j\";touch '{marks / 'journey'}';\"",
+            "TREE": f"/t$(shell touch '{marks / 'tree'}')",
+        }
+        env = {**CALLER_ENV, "BASH_ENV": str(hook), **(values if how == "environment" else {})}
+        given = [f"{k}={v}" for k, v in values.items()] if how == "command-line" else []
+        seen.unlink(missing_ok=True)
+        done = subprocess.run(
+            [str(STOCK_MAKE), "--no-print-directory", "walk-log", *given],
+            cwd=tree,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        ran = sorted(mark.name for mark in marks.iterdir())
+        if ran:
+            failures.append(f"{how}: code ran from {ran}")
+        if not seen.exists():
+            failures.append(f"{how}: walk_log.py was never reached: {done.stderr.strip()}")
+            continue
+        want = ["log", "--sha", values["SHA"], "--result", values["RESULT"], "--journey", values["JOURNEY"]]
+        want += ["--tree", values["TREE"]]
+        got = json.loads(seen.read_text())
+        if got != want:
+            failures.append(f"{how}: the script got {got}, not {want}")
+    assert not failures, "\n".join(failures)
