@@ -140,6 +140,13 @@ replaced. `deploy/fly/check_caddyfile.sh` validates the Caddyfile with the image
 job) and `stg_deploy.sh` run it, and the deploy refuses to build when it fails. It catches a refused Caddyfile, not a
 process that will not start, so the local boot is still needed.
 
+Two Caddyfile rules, both from a change that went wrong. A `handle` takes one matcher: `handle /a /a/*` (two paths on one
+line) makes Caddy refuse the whole file, so name the matcher (`@x path /a /a/*`, then `handle @x`); `check_caddyfile.sh`
+plants that line and sees it refused. A route only some installs carry goes in its own snippet that `deploy/fly/Caddyfile`
+imports through an environment variable whose default matches no file (`OPS_PROXY_LAB_ROUTES` and `deploy/fly/risk-lab.caddy`
+are the example), because the `proxy` image (Compose, Kubernetes) copies the same Caddyfile and would otherwise ship the
+route. `check_caddyfile.sh --self-test` proves the route is absent while the variable is unset and present when it is set.
+
 `deploy/fly/stg_deploy.sh` deploys from `git archive REF`, so uncommitted files never reach the image, and exits
 non-zero on any failure. Before the build it refuses a commit that has a migration which `origin/develop`, `origin/main`
 and `origin/release/*` lack (staging has one database; a revision no develop image knows fails every later develop deploy
