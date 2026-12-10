@@ -8,6 +8,7 @@ the warning for two open pull requests that edit the same shared CI file."""
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -480,6 +481,17 @@ def test_a_relative_folder_on_the_path_is_never_searched_for_git(
 
 
 REPO = Path(__file__).resolve().parents[2]
+
+
+def test_the_gate_imports_only_the_standard_library() -> None:
+    """ci.yml's `ready` job runs develop's pr_flow.py on its own, outside the checkout and isolated (`python3 -I`), so a
+    module of the pull request's scripts/ cannot be imported. That is the whole gate only while it imports nothing
+    from scripts/; one that does must be copied from develop beside it (and `-I` replaced) in the same change."""
+    tree = ast.parse((REPO / "scripts/pr_flow.py").read_text())
+    imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    assert not [m for m in imported if m not in sys.stdlib_module_names and m != "__future__"], imported
+
 
 # What a strong path is about, as words in a tracked file's path. The test below runs the real list over every tracked
 # file that carries one, so a new access, sign-in, key, policy, tenancy, migration, retention or billing file that the
