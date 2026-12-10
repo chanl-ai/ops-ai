@@ -84,9 +84,11 @@ def test_a_deploy_is_skipped_only_when_staging_runs_that_commit_or_a_later_one(t
     assert order(repo, c["a"], releases(tmp_path))["state"] == "unknown"
 
 
-def _plan_run(repo: Path, manual: str, asked: str, listing: Path, fly_exit: int = 0) -> dict[str, str]:
+def _plan_run(
+    repo: Path, manual: str, asked: str, listing: Path, *, fly_exit: int = 0, image_tag: str = ""
+) -> dict[str, str]:
     """The plan step of deploy-staging.yml, run as the runner runs it (strict bash) in `repo`, with the repo's scripts
-    and a flyctl that prints `listing`."""
+    and a flyctl that prints `listing` for `releases` and the image `image_tag` for `image show`."""
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["deploy"]["steps"]
     run = next(s for s in steps if s.get("id") == "plan")["run"]
     tmp_path = repo.parent
@@ -94,7 +96,9 @@ def _plan_run(repo: Path, manual: str, asked: str, listing: Path, fly_exit: int 
     bin_dir.mkdir(exist_ok=True)
     fly = bin_dir / "flyctl"
     fly.write_text(
-        f'#!/bin/sh\n[ "$1" = releases ] || exit 2\n[ {fly_exit} = 0 ] || exit {fly_exit}\ncat "{listing}"\n'
+        f"#!/bin/sh\n[ {fly_exit} = 0 ] || exit {fly_exit}\n"
+        f'case "$1" in\n  releases) cat "{listing}" ;;\n'
+        f'  image) [ -n "{image_tag}" ] || exit 2; echo \'{{"Tag": "{image_tag}"}}\' ;;\n  *) exit 2 ;;\nesac\n'
     )
     fly.chmod(0o755)
     out = tmp_path / "github_output"
@@ -130,3 +134,14 @@ def test_the_deploy_step_skips_an_older_commit_unless_started_by_hand_or_staging
     # fly cannot list the releases: the deploy goes on rather than staying where it is.
     unreadable = _plan_run(repo, "false", c["a"], on_c, fly_exit=1)
     assert (unreadable["go"], unreadable["ahead"]) == ("true", "false"), unreadable
+
+
+def test_a_rolled_back_staging_is_judged_by_the_image_it_runs_not_by_its_releases(tmp_path: Path) -> None:
+    # `fly machine update` puts the older image back and adds no release, so the newest complete release still names
+    # the commit that was rolled back. b is newer than the image staging runs (a), so its deploy goes ahead.
+    repo = tmp_path / "repo"
+    c = history(repo)
+    (repo / "scripts").symlink_to(ROOT / "scripts")
+    still_on_c = releases(tmp_path, ("complete", c["c"][:8]), ("complete", c["a"][:8]))
+    plan = _plan_run(repo, "false", c["b"], still_on_c, image_tag=c["a"][:8])
+    assert (plan["go"], plan["ahead"]) == ("true", "false"), plan
