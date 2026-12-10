@@ -1,6 +1,7 @@
 """scripts/pr_flow.py judging a `reviewed` label after develop was merged into the pull request, by failure mode: a
 clean merge of develop made the review start over; a change to the pull request's own diff kept a review it should
-have lost; a conflict fix in a file of the diff kept it (gh faked, git real)."""
+have lost; a conflict fix in a file of the diff kept it (gh faked, git real). Also the warning for two open pull
+requests that edit the same shared CI file."""
 
 from __future__ import annotations
 
@@ -120,3 +121,37 @@ def test_a_conflict_fix_in_a_file_of_the_diff_drops_the_review(tmp_path: Path, m
     reasons = judge(monkeypatch, pr, head, base)
     assert len(reasons) == 1
     assert "own diff changed" in reasons[0], reasons
+
+
+def fake_github(monkeypatch: pytest.MonkeyPatch, changed: dict[int, list[str]]) -> None:
+    """`gh pr list` names the open pull requests; `gh api .../pulls/N/files` lists one pull request's files."""
+
+    def gh(*args: str, **_kw: object) -> str:
+        if args[:2] == ("pr", "list"):
+            return "\n".join(str(n) for n in changed) + "\n"
+        endpoint = next(a for a in args if "/pulls/" in a)
+        return "\n".join(changed[int(endpoint.split("/pulls/")[1].split("/")[0])]) + "\n"
+
+    monkeypatch.setattr(pr_flow, "gh", gh)
+    monkeypatch.setattr(pr_flow, "repo", lambda: "o/r")
+
+
+def test_two_open_pull_requests_on_one_ci_file_warn_the_newer_and_never_block(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_github(
+        monkeypatch,
+        {
+            5: ["scripts/pr_flow.py", "README.md"],
+            9: ["docs/page.md", "scripts/other.py"],
+            12: ["scripts/pr_flow.py", "make/checks.mk"],
+        },
+    )
+    assert pr_flow.cmd_overlap(12) == 0
+    out = capsys.readouterr().out
+    assert "::warning" in out
+    assert "#5" in out
+    assert "scripts/pr_flow.py" in out
+    assert "#9" not in out
+    assert pr_flow.cmd_overlap(5) == 0
+    assert "::warning" not in capsys.readouterr().out
