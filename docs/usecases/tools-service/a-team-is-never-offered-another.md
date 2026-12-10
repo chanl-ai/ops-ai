@@ -1,6 +1,6 @@
 # A team is never offered another team's tool
 
-Status: draft. Id: `uc-995`. Service: `tools-service`. Layers: api.
+Status: passing. Id: `uc-995`. Service: `tools-service`. Layers: api.
 
 Short title: A team is never offered another team's tool
 
@@ -19,7 +19,8 @@ that a tool Lending Ops built for its own agents never appears in my list or ans
 ## In this example
 
 In this example we will publish a read tool in Lending Ops, then list the grantable tools as agents-service does for
-Lending Ops, for Card Services and for a request that names no team. It assumes the tools service on a fresh database.
+Lending Ops, for Card Services and for a request that names no team. It assumes the tools service on a fresh database,
+and the script starts agents-service beside it because Security decides the tool's review there.
 
 ## Stories
 
@@ -51,10 +52,10 @@ Lending Ops, for Card Services and for a request that names no team. It assumes 
 
 | Layer | Script | State |
 |---|---|---|
-| api | `tools-service/scripts/test-uc-995-api.py` | written; red on develop at steps 6 and 7, not yet run by a builder |
+| api | `tools-service/scripts/test-uc-995-api.py` | passing: 8 of 8 checks on the cloud box |
 
 ## Non-vacuous check
 
-Steps 6 and 7 fail while a request with no team reads every team's modules (`team_view` in
-`services/tools-service/src/ops_tools/app.py` returns no filter and `Registry.grantable` reads `all_teams`). Steps 3 and
-5 pass today and fail if the fix opens the list to everyone instead of closing it.
+With the no-team listing opened again (`listing_view` in `services/tools-service/src/ops_tools/app.py` returning every
+module), steps 6 and 7 fail: step 7 answers 200 instead of 404. Seen red on the cloud box, then restored. Steps 3 and
+5 fail if the fix opens the list to everyone instead of closing it.
