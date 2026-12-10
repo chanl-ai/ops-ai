@@ -584,7 +584,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `services/agents-service/workflow-node-coverage.md` | Which seeded workflow runs each node type and which use-case check proves it (customer_hold uc-248, complaint_triage uc-249) |
 | `services/kb-service/overview.md` | kb-service: knowledge bases with owners, file sources, sync into page and section passages, full-text retrieval, changes, and what is not built |
 | `services/kb-service/experiments/meaning-threshold.md` | Meaning threshold: where the meaning lane's floor sits, from real embeddings |
-| `services/kb-service/experiments/sample-base.md` | Sample project base: 40 documents and 40 questions, and today's score on the scripted model |
+| `services/kb-service/experiments/sample-base.md` | Sample project base: 48 documents, 40 questions (10 unanswerable) and today's score on a real model |
 | `services/models-service/overview.md` | models-service: aliases, keys with budgets, admission and OpenAI-compatible egress with a metadata-only call log |
 | `services/platform-service/overview.md` | platform-service: sign-in, sessions, members, invites, API keys and audit; the only token issuer, verified elsewhere through ops_identity |
 | `services/tools-service/design.md` | tools-service design: the flow, the API, the data and the sequences; the console's screens are the Apps menu (guide/apps.md) |
@@ -649,6 +649,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-validates-applies-and-test.md` | uc-623: A builder validates, applies and test-runs the three-node workflow |
 | `usecases/agents-service/a-builder-reads-why-a-test-run-failed.md` | uc-workflows-2: A builder reads why a test run failed, at the API, the SDK and the CLI |
 | `usecases/agents-service/an-agents-tools-are-chosen-by-app.md` | uc-agents-1: An agent's tools are chosen by app, at the API and in the console |
+| `usecases/agents-service/set-up-and-test-an-agent.md` | uc-agents-5: A new agent set up tab by tab and tested in chat, failing on stopped replies, Gone tools and phone overflow |
 | `usecases/agents-service/an-agent-is-applied-from-a-spec-file.md` | uc-agents-2: An agent is applied from a spec file and read back the same, at the API |
 | `usecases/agents-service/an-agent-answers-only-from-its-own-knowledge.md` | uc-agents-3: An agent answers only from the knowledge bases it was given, at the API |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
@@ -748,4 +749,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
 | `usecases/models-service/a-rate-limited-model-call-is.md` | uc-992: A rate-limited model call is retried and answered once |
 | `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |
+| `usecases/kb-service/open-one-document-in-the-sheet.md` | uc-993: Open one document in the sheet and on its page and read it the same |
+| `usecases/kb-service/a-document-says-what-it-is.md` | uc-994: A document says what it is and what it claims |
 | `usecases/tools-service/a-team-is-never-offered-another.md` | uc-995: A team is never offered another team's tool |

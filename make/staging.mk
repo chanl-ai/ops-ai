@@ -1,7 +1,7 @@
 # Staging on one Fly app from one image (docs/deploy/fly-staging.md): build, deploy, migrate, grants, health, click walk, smoke check.
 # App names come from ~/.config/ops-ai/staging.env (deploy/fly/staging.env.example); each recipe loads it with stg_env.sh
 # and stops with a message when it is missing.
-.PHONY: env-pull stg-deploy stg-deploy-ci stg-health stg-rollback stg-smoke stg-db-reset stg-db-restore stg-db-snapshot
+.PHONY: env-pull stg-deploy stg-deploy-ci stg-health stg-model-keys stg-rollback stg-smoke stg-db-reset stg-db-restore stg-db-snapshot
 
 ##@ Staging
 
@@ -29,6 +29,9 @@ stg-db-restore: ## Put staging's database back to a snapshot: make stg-db-restor
 
 stg-smoke: ## Run the deploy's smoke check (deploy/fly/smoke.mjs) against staging without deploying, as the roles team's admin in STG_ROLES_TEAM; writes to staging, so only the owner runs it
 	sh $(ROOT)/deploy/fly/stg_smoke.sh
+
+stg-model-keys: ## Issue model keys models-service knows (after its database was rebuilt), set the OPS_MODELS_KEY_* Fly secrets, restart and check them; BUDGET= (default 25); changes the live app
+	sh $(ROOT)/deploy/fly/stg_model_keys.sh
 
 stg-health: ## Every process on the staging machine, up or down
 	@. $(ROOT)/deploy/fly/stg_env.sh; fly ssh console -a "$$STG_APP" -C "python3 /app/deploy/host/ops_host.py --check /app/deploy/fly/processes.toml"

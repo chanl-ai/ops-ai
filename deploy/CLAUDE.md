@@ -74,6 +74,7 @@ Run from the repo root; `make help` lists them with their arguments.
 | `make stg-deploy`, `stg-rollback`, `stg-health` | `fly/stg_deploy.sh` on the app named by `STG_APP` in your staging config | Changes a live Fly app |
 | `make stg-db-reset CONFIRM=staging`, `stg-db-snapshot`, `stg-db-restore SNAP= CONFIRM=staging` | `fly/stg_db_reset.sh`, `stg_db_snapshot.sh`, `stg_db_restore.sh` (shared helpers in `fly/stg_db.sh`) | Drop and rebuild or restore staging's database; refuse any app not named exactly in staging.env; snapshots in `~/.config/ops-ai/staging-snapshots`, newest 3 kept |
 | `make stg-smoke` | `fly/stg_smoke.sh`: the deploy's smoke check alone, no deploy | Writes to staging (makes and removes records in the roles team); only the owner runs it |
+| `make stg-model-keys` | `fly/stg_model_keys.sh`: issues model keys models-service knows, sets the `OPS_MODELS_KEY_*` secrets and restarts | Changes a live Fly app; no value is printed |
 | `make stg-deploy-ci REF=` | `fly/stg_deploy_ci.sh`: starts `.github/workflows/deploy-staging.yml` on GitHub and watches it | Changes a live Fly app |
 | `make uc-sql-server` | `fly/mssql/run-usecases.sh` on a SQL Server test machine | Starts paid machines |
 | `make qa-mirror`, `mirror-down` | `mirror-test/lane.sh` | Yes; its own compose project, slow |
@@ -117,6 +118,16 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 - A machine stop that ended in `|| true`, and an empty `staging-db-url.txt` that psql read as the local default database, both let the schema drop run => a step that guards a destructive one never ends in `|| true`; `stop_machines` fails the run, and `stg_require_staging_db` refuses a URL file that is not one postgres line with a database name.
 
 - `PGHOSTADDR` or `PGSERVICE` in the caller's shell sent psql to a server the URL file does not name, and a machine list that succeeded with no ids let the drop run with nothing stopped => `stg_refuse_pg_env` (`fly/stg_db.sh`) refuses every libpq connection variable, and `stop_machines` refuses an empty list. An unreadable `staging-pin` read as no pin (`cat ... || true`) and let a deploy past an open release PR => `stg_read_pin` is the one reader and stops the run on a pin that exists but cannot be read.
+
+- A failed staging deploy re-run (`gh run rerun`) failed its migrate step with "Can't locate revision" after a later develop deploy had already migrated the shared databases => a re-run deploys the old commit, which cannot downgrade them; start a new deploy of the current develop head (`make stg-deploy-ci REF=develop`) and never re-run an old run.
+
+- Chat, KB embedding and PDF reads answered 401 `invalid_key` after models-service's database was rebuilt, with every process up and the Fly secrets still set => models-service keeps only a hash of each `OPS_MODELS_KEY_*` and nothing re-issues them at start-up; the deploy's Model keys step (`fly/check_model_keys.py`) names the secret, and `make stg-model-keys` repairs it. Never run `connect_model.py` without `--keys-only` for this: it rebinds the provider and adds an alias version.
+
+- CodeQL `py/clear-text-logging-sensitive-data` flagged a status line that printed only a key id and a budget => the data flow began at a table named `PURPOSE_SECRETS` (a name with "secret" in it is taken for a value); name a table for what it holds (`PURPOSE_ENV_NAMES`) and read the path in the analysis SARIF before changing a print. `connect_model.py --keys-only` refuses to run without `--secrets-file`, so the values reach only a new mode-600 file the caller reads and never stdout.
+
+- A key secrets file opened with `O_TRUNC` and `chmod`ed after the write kept an existing file's 644 mode while the values went in, and a symlink at the path was followed into its target => `_write_private` unlinks the path and creates it with `O_EXCL | O_NOFOLLOW` at 0o600; never open a secrets path for truncation.
+
+- A model change merged green and the next merge queue group was dropped by `test_mssql_ddl.py` => `ci.yml` job `golden-ddl` runs it on every plan whose `store` key is true, a pull request included; run `make db-ddl-golden`, review the diff and commit it with the model change
 
 ## Generated files
 

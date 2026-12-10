@@ -9,6 +9,11 @@
       "when": "Passages:[\\s\\S]*\\[(?P<hit>\\d+)\\][^\\[]*25 dollars",
       "tool": "final_result",
       "arguments": {"scores": [{"n": "{hit}", "score": 9}]}
+    },
+    {
+      "when": "Passages:[\\s\\S]*\\[(?P<hit>\\d+)\\][^\\[]*5 pm",
+      "tool": "final_result",
+      "arguments": {"scores": [{"n": "{hit}", "score": 0}]}
     }
   ]
 }

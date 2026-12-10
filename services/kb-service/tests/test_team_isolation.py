@@ -1,6 +1,6 @@
 """A knowledge base is its team's: a person outside the owning team does not see it in the list, and reading it
 or its documents by id answers 404. By failure mode, with tokens minted as platform-service mints them: the list
-shows another team's base; a read by id answers 200; a sub-route answers 200."""
+shows another team's base; a read by id answers 200; a sub-route or a document's card answers 200."""
 
 from __future__ import annotations
 
@@ -58,6 +58,17 @@ async def test_another_teams_base_documents_answer_404(kb: httpx.AsyncClient, te
     assert (await kb.get(f"/v1/knowledge-bases/{base['id']}/documents")).status_code == 200
     r = await kb.get(f"/v1/knowledge-bases/{base['id']}/documents", headers=outsider(tenant))
     assert r.status_code == 404, r.text
+
+
+async def test_another_teams_document_card_answers_404(kb: httpx.AsyncClient, tenant: str) -> None:  # noqa: F811
+    base = await _base(kb)
+    body = {"type": "text", "name": "Card pages", "owner": "james@harborpine.example", "kbIds": [base["id"]]}
+    src = (await kb.post("/v1/sources", json=body)).json()["data"]
+    page = {"name": "fees.md", "title": "Fees", "text": "# Fees\n\nA wire costs 30 dollars."}
+    item = (await kb.post(f"/v1/sources/{src['id']}/items", json=page)).json()["data"]["item"]["id"]
+    assert (await kb.get(f"/v1/items/{item}/card")).status_code == 200
+    r = await kb.get(f"/v1/items/{item}/card", headers=outsider(tenant))
+    assert r.status_code == 404 and "team" not in r.text.lower(), r.text
 
 
 async def test_a_name_is_unique_in_a_team_and_another_teams_id_is_refused_unnamed(

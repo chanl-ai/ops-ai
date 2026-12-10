@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "fix",
+  "title": "A score cache error no longer fails a knowledge query",
+  "description": "When the database refuses the rerank score cache, the query ranks by the model's scores and answers."
+}

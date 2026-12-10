@@ -120,7 +120,12 @@ export function DocumentViewer({
                 onClick={() => onSelect?.(b.key)}
                 className={cn(
                   'absolute rounded-[2px] border-2 transition-colors',
-                  b.check ? 'border-warning/80 bg-warning/15' : 'border-primary/60 bg-primary/10',
+                  // A Word file or deck has no finer place than its page: until chosen, a whole-page box would only tint it.
+                  b.w >= 0.99 && b.h >= 0.99 && selected !== b.key
+                    ? 'border-transparent bg-transparent'
+                    : b.check
+                      ? 'border-warning/80 bg-warning/15'
+                      : 'border-primary/60 bg-primary/10',
                   selected === b.key && 'border-primary bg-primary/25 ring-2 ring-primary/40',
                 )}
                 style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}

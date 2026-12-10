@@ -9,15 +9,16 @@
 // the document type have no delete route and stay in that team. It ends on one `smoke:` line: how many checks passed
 // and failed, and the step and reason when a request stopped it.
 // Outside dev a publish waits for a second person: the walk invites one as approver (an admin's invite) to decide it.
-// The agent and the document read answer on whatever model the alias is bound to: run it against a fake model unless
-// real spend is intended. The read's fields match the fake's committed rules (services/models-service/seed/demo-fake-openai).
+// Two checks call the model behind the alias, and only those two spend: one chat answer and one PDF read. The chat passes
+// on any non-empty answer; the read passes when it ends `done` with a value in each required field, whatever wording the
+// model gives it; the failed read's line carries its error code.
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 // The SDK's own renewal (sdk/typescript/src/transport.ts): a 401 renews the session once from its refresh token. Needs
 // `pnpm --dir sdk/typescript build`, which `make stg-deploy` runs before this walk.
 import { Transport } from '../../sdk/typescript/dist/transport.js';
-import { removals, renewingFetch, sweepStale } from './smoke_support.mjs';
+import { chatDetail, readDetail, readIsComplete, removals, renewingFetch, sweepStale } from './smoke_support.mjs';
 
 const { chromium } = createRequire(new URL('../../packages/usecase-runner/package.json', import.meta.url))('playwright');
 
@@ -161,16 +162,15 @@ async function walk() {
   ).id;
   made.add('chat', 'POST', '/api/agents/chat/threads/bulk-delete', { ids: [thread] });
   stage = 'chatting with the agent';
-  const stream = await (
-    await fetch(`${origin}/api/agents/chat/threads/${thread}/messages`, {
-      method: 'POST',
-      headers: { ...as, Accept: 'text/event-stream' },
-      body: JSON.stringify({ content: `Hello from the smoke run ${TAG}` }),
-    })
-  ).text();
+  const sent = await fetch(`${origin}/api/agents/chat/threads/${thread}/messages`, {
+    method: 'POST',
+    headers: { ...as, Accept: 'text/event-stream' },
+    body: JSON.stringify({ content: `Hello from the smoke run ${TAG}` }),
+  });
+  const stream = await sent.text();
   const messages = await data(await fetch(`${origin}/api/agents/chat/threads/${thread}`, { headers: as }));
   const reply = JSON.stringify(messages).match(/"role":"assistant"[^}]*"content":"([^"]+)"/)?.[1] ?? '';
-  check('the agent answers a chat message on the model behind its alias', reply.length > 0, stream.slice(-400));
+  check('the agent answers a chat message on the model behind its alias', reply.length > 0, chatDetail(sent.status, stream));
 
   stage = 'uploading a file';
   const bytes = new TextEncoder().encode(`smoke file ${TAG}\n`);
@@ -276,11 +276,14 @@ async function walk() {
     body: JSON.stringify({ fileId: pdfFile.file?.id ?? pdfTicket.fileId, documentTypeId: RECEIPT_TYPE.id }),
   });
   const read = await extraction.json().catch(() => ({}));
-  const fields = read.data?.fields ?? {};
   check(
-    'a PDF is read with a document type through /api/documents, each field with its value',
-    docType.status === 201 && read.data?.status === 'done' && fields.payer_name?.value === 'Marcus Bell' && fields.reference?.value === 'RECEIPT-UC249',
-    { type: docType.status, status: extraction.status, read: read.data ? { status: read.data.status, fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v?.value])) } : read },
+    'a PDF is read with a document type through /api/documents, each required field with a value',
+    docType.status === 201 &&
+      readIsComplete(
+        read,
+        RECEIPT_TYPE.fields.filter((f) => f.required).map((f) => f.key),
+      ),
+    { type: docType.status, read: readDetail(extraction.status, read) },
   );
 
   stage = 'opening the console';

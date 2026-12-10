@@ -78,9 +78,13 @@ await withUiStack(
       await shootBothWidths(page, 'knowledge', 'uc-956-document-view', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await paragraphs.first().waitFor({ timeout: 120_000 });
+        const narrow = (page.viewportSize()?.width ?? 1440) < 768;
+        if (narrow) await page.getByTestId('document-switch').getByRole('tab', { name: 'Original' }).click();
         await page.getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 120_000 });
-        await paragraphs.first().click();
-        await page.getByTestId('viewer-page-1').scrollIntoViewIfNeeded();
+        if (!narrow) {
+          await paragraphs.first().click();
+          await page.getByTestId('viewer-page-1').scrollIntoViewIfNeeded();
+        }
       });
       check('no page errors', errors.length === 0, errors);
       await context.close();

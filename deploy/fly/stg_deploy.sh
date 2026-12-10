@@ -5,7 +5,8 @@
 #   2 deploy  the release command migrates every chain as the superuser, then the machine is replaced in place
 #   3 grants  grants.sql from `make db-ddl` at REF (a throwaway local PostgreSQL), applied through `fly proxy`, so a table
 #             the migrations just added reaches its service's runtime login
-#   4 health  every process the host runs (ops_host.py --check on the machine), then OCR (check_ocr.py)
+#   4 health  every process the host runs (ops_host.py --check on the machine), then OCR (check_ocr.py), the plugins, and that
+#             models-service knows each OPS_MODELS_KEY_* secret (stg_model_keys.sh check; repair: make stg-model-keys)
 #   5 signed in  the first admin signs in and lists agents through the public origin (platform issues, agents verifies)
 #   5b roles    role_accounts.py invites the member-role accounts the install lacks (staging-roles.env), then each
 #             signs in and must hold its role
@@ -180,6 +181,12 @@ fly ssh console -a "$app" -C "sh -c '/app/.venv/bin/python /app/deploy/images/ba
   >"$work/plugins.txt" 2>&1 || { cat "$work/plugins.txt"; echo "stg-deploy: the app's plugins differ from deploy/plugins.json"; exit 1; }
 grep -E '^ok plugins' "$work/plugins.txt"
 step "plugins match deploy/plugins.json"
+
+# Every model key the services present must be one models-service knows. A rebuilt models database loses them while the
+# secrets stay: every process is then up, and chat, knowledge embedding and document reads answer 401 invalid_key. One
+# call per key that spends nothing (check_model_keys.py), so the smoke check never starts on a key that cannot work.
+sh "$root/deploy/fly/stg_model_keys.sh" check
+step "model keys known to models-service"
 
 pair() { grep "^$1=" "$conf/staging-admin.env" | cut -d= -f2-; }
 # The smoke check acts as the roles team's admin, not the workspace admin: least privilege, in a test team.
