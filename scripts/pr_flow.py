@@ -5,8 +5,9 @@
   failures --run ID     each failed job of a run with its first error line
   ready                 ci.yml job `ready`: fails when CodeQL or a job is red; in the merge queue also when a pull
                         request of the group has no valid `reviewed` label (review_problems). A label older than the
-                        head's push still holds when the push only merged develop in: head's files are exactly the
-                        reviewed commit's with develop's changes applied (carried_over)
+                        head's push still holds when the push only merged develop in: head's files are exactly what
+                        merging develop into the reviewed commit gives (carried_over; needs git 2.38, older git drops
+                        the label)
   queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
                         comments each failed job and its first error line; a green rerun queues the request again.
                         A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
@@ -27,7 +28,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable
 
@@ -212,49 +212,36 @@ def fetch_missing(shas: list[str], cwd: str | None) -> None:
     git("fetch", "--quiet", "--no-tags", *(["--unshallow"] if shallow else []), "origin", *missing, cwd=cwd)
 
 
-def with_develop_applied(reviewed: str, develop: str, cwd: str | None = None) -> str | None:
-    """The tree of `reviewed` with what develop did up to `develop` (a develop commit) applied to it, or None when that
-    patch does not apply. It is applied to an index of its own, so nothing in the checkout moves. Not `git merge-tree
-    --write-tree`: that needs git 2.38, and the git on a person's path may be older."""
-    fork = git("merge-base", reviewed, develop, cwd=cwd).strip()
-    # Fixed prefixes and no renames, drivers or textconv: a person's diff.* settings must not change what `apply` reads.
-    flags = ["--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color"]
-    patch = subprocess.run(
-        ["git", "diff", *flags, "--src-prefix=a/", "--dst-prefix=b/", fork, develop],
-        capture_output=True,
-        cwd=cwd,
-        check=True,
-    ).stdout
-    if not patch:
-        return git("rev-parse", f"{reviewed}^{{tree}}", cwd=cwd).strip()
-    with tempfile.TemporaryDirectory() as tmp:
-        env = {**os.environ, "GIT_INDEX_FILE": os.path.join(tmp, "index")}
-        subprocess.run(["git", "read-tree", reviewed], capture_output=True, cwd=cwd, env=env, check=True)
-        applied = subprocess.run(
-            ["git", "apply", "--cached", "--whitespace=nowarn", "-"],
-            input=patch,
-            capture_output=True,
-            cwd=cwd,
-            env=env,
-            check=False,
-        )
-        if applied.returncode:
-            return None
-        written = subprocess.run(
-            ["git", "write-tree"], capture_output=True, text=True, cwd=cwd, env=env, check=True
-        ).stdout
-        return written.strip()
+MERGE_TREE_GIT = (2, 38)
+
+
+def merged_tree(reviewed: str, develop: str, cwd: str | None = None) -> str | None:
+    """The tree git makes by merging the develop commit `develop` into `reviewed`, or None when the merge conflicts.
+    `git merge-tree --write-tree` is a real three-way merge from the two commits' merge base, so a hunk lands where
+    the merge puts it; applying develop's patch does not, because `git apply` takes the nearest matching context and a
+    function moved in the pull request can take a hunk meant for another. Nothing in the checkout moves."""
+    done = subprocess.run(
+        ["git", "merge-tree", "--write-tree", reviewed, develop], capture_output=True, text=True, cwd=cwd, check=False
+    )
+    if done.returncode == 1:
+        return None
+    if done.returncode:
+        raise subprocess.CalledProcessError(done.returncode, done.args, done.stdout, done.stderr)
+    return done.stdout.splitlines()[0].strip()
 
 
 def carried_over(reviewed: str, head: str, develop: str, cwd: str | None = None) -> tuple[bool, str]:
     """Whether a review given while the branch was at `reviewed` still covers `head`, a later head of the same pull
-    request: head's files are exactly the reviewed commit's with develop's changes (up to the develop commit head last
-    merged) applied, nothing else. That holds when develop was merged in cleanly, and not when a commit changed the
-    pull request, a conflict fix rewrote a line of it, or a changed line moved. Anything that cannot be compared says
-    no; the second value is why."""
+    request: head's files are exactly what merging develop (the develop commit head last merged) into the reviewed
+    commit gives, nothing else. That holds when develop was merged in cleanly, and not when a commit changed the pull
+    request, a conflict fix rewrote a line of it, or a changed line moved. Anything that cannot be compared says no, and
+    git older than 2.38 cannot merge this way: it says no and never compares another way. The second value is why."""
     try:
+        version = tuple(int(n) for n in re.findall(r"\d+", git("version", cwd=cwd))[:2])
+        if version < MERGE_TREE_GIT:
+            return False, f"git {version[0]}.{version[1]} is older than 2.38, which the carry-over needs; review again"
         fetch_missing([reviewed, head, develop], cwd)
-        merged = with_develop_applied(reviewed, git("merge-base", head, develop, cwd=cwd).strip(), cwd)
+        merged = merged_tree(reviewed, git("merge-base", head, develop, cwd=cwd).strip(), cwd)
         same = merged is not None and merged == git("rev-parse", f"{head}^{{tree}}", cwd=cwd).strip()
     except (subprocess.CalledProcessError, OSError) as err:
         detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
