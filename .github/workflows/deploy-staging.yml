@@ -6,6 +6,9 @@
 # hold is the repository variable STAGING_HOLD (`X.Y.Z: reason`; ignored once tag vX.Y.Z exists): while it is set a
 # merge to develop is not deployed, and the job ends green with a notice naming the hold. A hand-started run (make
 # release-rc starts one for the candidate's tag) deploys anyway and says in the summary what it overrode.
+# Develop pushes deploy after their own full runs, which finish out of commit order. A merge whose deploy starts when
+# staging already runs that commit or a later one (scripts/staging_order.py) is not deployed either: the job ends green
+# with a notice. A hand-started run is never skipped for this.
 #
 # The deploy is .github/actions/stg-deploy (`make stg-deploy REF=<sha>`): build once per commit, migrate, grants, every
 # process up, OCR, plugins, a signed-in request, then the click walk and the smoke check (skip_walk leaves both out). When a step fails
@@ -55,7 +58,8 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-24.04
-    # The commit this run put on staging; empty when a freeze skipped the deploy (ci.yml's staging-batch reads it).
+    # The commit this run put on staging; empty when a hold or a later commit on staging skipped the deploy (ci.yml's
+    # staging-batch reads it).
     outputs:
       sha: ${{ steps.plan.outputs.go == 'true' && steps.plan.outputs.sha || '' }}
     timeout-minutes: 75
@@ -86,7 +90,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: What to deploy, and is staging pinned?
+      - name: flyctl, to read the release staging runs
+        # Only the order check below lists releases; a hand-started run skips that check.
+        if: env.MANUAL != 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
+      - name: What to deploy, and is staging pinned or ahead?
         id: plan
         env:
           ASKED: ${{ inputs.ref }}
@@ -121,7 +129,26 @@ jobs:
           else
             note=""
           fi
-          { echo "go=$go"; echo "held=$held"; echo "hold_note=$note"; echo "note=$note"; } >> "$GITHUB_OUTPUT"
+          hold_note=$note
+          # A develop push deploys after its own full run and the runs finish out of commit order, so this deploy may
+          # start when staging already runs a newer commit. The group above runs deploys one at a time, which is why the
+          # check is here, after it was entered. A hand-started run is the owner's choice and is never skipped. When
+          # the releases cannot be read the deploy goes on: it is skipped only on proof.
+          ahead=false
+          if [ "$go" = true ] && [ "$MANUAL" != true ]; then
+            if flyctl releases -a "$STG_APP" --json > "$RUNNER_TEMP/order-releases.json"; then
+              order=$(SHA="$sha" RELEASES="$RUNNER_TEMP/order-releases.json" python3 scripts/staging_order.py) || true
+              if [ "$(printf '%s\n' "$order" | sed -n 's/^state=//p')" = contained ]; then
+                go=false
+                ahead=true
+                note="Not deployed: $(printf '%s\n' "$order" | sed -n 's/^text=//p')."
+                echo "::notice title=Staging not deployed::$note"
+              fi
+            else
+              echo "::warning title=Staging order not checked::flyctl releases failed, so the deploy goes on without knowing whether staging is ahead."
+            fi
+          fi
+          { echo "go=$go"; echo "held=$held"; echo "ahead=$ahead"; echo "hold_note=$hold_note"; echo "note=$note"; } >> "$GITHUB_OUTPUT"
       - name: Deploy
         id: deploy
         if: steps.plan.outputs.go == 'true'
@@ -159,6 +186,7 @@ jobs:
           REASON: ${{ inputs.reason }}
           NOTE: ${{ steps.plan.outputs.note }}
           GO: ${{ steps.plan.outputs.go }}
+          AHEAD: ${{ steps.plan.outputs.ahead }}
           OUTCOME: ${{ steps.deploy.outcome }}
           ROLLBACK: ${{ steps.rollback.outputs.result }}
           ACTOR: ${{ github.actor }}
@@ -169,9 +197,11 @@ jobs:
           case "$GO/$OUTCOME" in
             true/success) result="deployed and checked" ;;
             true/failure) result="FAILED" ;;
-            false/*) result="not deployed (pinned)" ;;
+            false/*) if [ "$AHEAD" = true ]; then result="not deployed (staging runs a later commit)"; else result="not deployed (pinned)"; fi ;;
             *) result="not run" ;;
           esac
+          label=Pin
+          [ "$AHEAD" != true ] || label=Order
           {
             echo "## Staging: $result"
             echo
@@ -180,7 +210,7 @@ jobs:
             echo "| Commit | ${SHA:+[\`${SHA:0:8}\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SHA)} (asked: \`$ASKED\`) |"
             echo "| Trigger | $trigger |"
             [ -z "$REASON" ] || echo "| Reason | $REASON |"
-            [ -z "$NOTE" ] || echo "| Pin | $NOTE |"
+            [ -z "$NOTE" ] || echo "| $label | $NOTE |"
             echo "| URL | $url |"
             build="built on this run"
             [ "${SKIP_BUILD:-0}" != 1 ] || build="reused the image an earlier release pushed"

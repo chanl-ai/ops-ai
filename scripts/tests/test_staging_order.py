@@ -86,13 +86,13 @@ def test_a_deploy_is_skipped_only_when_staging_runs_that_commit_or_a_later_one(t
 
 def _plan_run(repo: Path, manual: str, asked: str, listing: Path, fly_exit: int = 0) -> dict[str, str]:
     """The plan step of deploy-staging.yml, run as the runner runs it (strict bash) in `repo`, with the repo's scripts
-    and a fly that prints `listing`."""
+    and a flyctl that prints `listing`."""
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["deploy"]["steps"]
     run = next(s for s in steps if s.get("id") == "plan")["run"]
     tmp_path = repo.parent
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
-    fly = bin_dir / "fly"
+    fly = bin_dir / "flyctl"
     fly.write_text(
         f'#!/bin/sh\n[ "$1" = releases ] || exit 2\n[ {fly_exit} = 0 ] || exit {fly_exit}\ncat "{listing}"\n'
     )
