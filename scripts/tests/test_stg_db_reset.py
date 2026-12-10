@@ -8,7 +8,9 @@ guard should have stopped it: a database URL from the environment, a PG variable
 a URL file that names none, taking the drop to another database; a machine that will not stop, cannot be listed or is
 not there before the drop; an unreadable pin file, or a dangling link, read as no pin; an empty snapshot restored after
 the drop; a failed restore that leaves the machines stopped without saying so; a proxy that exits, never answers or is
-another process's port; and a deploy with no team ids replacing the roles secret.
+another process's port; and a deploy with no team ids replacing the roles secret; and the model keys the drop took: the
+deploy's key check left on (it stops the deploy before the role seed) or left off past that one call, keys not issued
+and checked before the provider key is saved, and a smoke check that runs after they failed.
 Nothing here reaches Fly, GitHub or a database."""
 
 from __future__ import annotations
@@ -48,17 +50,23 @@ STUBS = {
 # check that runs before the model key was saved (the chat turn has no model); STUB_DEPLOY_FAILS and STUB_SMOKE_FAILS
 # make the deploy, or the separate smoke check, exit non-zero after the seed.
 KEY_CALL = "install_api.py secret"
+# Each stub ends its log line with KEYSKIP=<STG_SKIP_MODEL_KEY_CHECK as that step sees it>, so a test reads which
+# steps the switch reached. STUB_KEYS_FAIL=issue or check makes that mode of stg_model_keys.sh exit 4.
 DEPLOY_STUB = (
     'echo "stg_deploy REF=$REF GEN=${STG_SEED_GENERATE:-} ALLOW=${STG_ALLOW_NEW_MIGRATIONS:-} '
-    'SKIP_SMOKE=${SKIP_SMOKE:-}" >> "$LOG"\n'
+    'SKIP_SMOKE=${SKIP_SMOKE:-} KEYSKIP=${STG_SKIP_MODEL_KEY_CHECK:-}" >> "$LOG"\n'
     '[ -z "${STUB_SEED:-}" ] || printf "STG_ROLES_TEAM=team_new\\nSTG_ROLES_TEAM_2=team_new2\\n" '
     '>> "$OPS_STAGING_CONFIG/staging-roles.env"\n'
     'if [ -n "${STUB_NEEDS_KEY:-}" ] && [ "${SKIP_WALK:-0}" != 1 ] && [ "${SKIP_SMOKE:-0}" != 1 ] \\\n'
     f"  && ! grep -q '{KEY_CALL}' \"$LOG\"; then echo 'smoke: the chat turn has no model' >&2; exit 1; fi\n"
     '[ -z "${STUB_DEPLOY_FAILS:-}" ] || exit 7\n'
 )
+KEYS_STUB = (
+    'echo "stg_model_keys ${1:-issue} KEYSKIP=${STG_SKIP_MODEL_KEY_CHECK:-}" >> "$LOG"\n'
+    '[ "${STUB_KEYS_FAIL:-}" != "${1:-issue}" ] || exit 4\n'
+)
 SMOKE_STUB = (
-    'echo "stg_smoke" >> "$LOG"\n'
+    'echo "stg_smoke KEYSKIP=${STG_SKIP_MODEL_KEY_CHECK:-}" >> "$LOG"\n'
     f'if [ -n "${{STUB_NEEDS_KEY:-}}" ] && ! grep -q \'{KEY_CALL}\' "$LOG"; then '
     "echo 'smoke: the chat turn has no model' >&2; exit 1; fi\n"
     '[ -z "${STUB_SMOKE_FAILS:-}" ] || exit 9\n'
@@ -73,10 +81,12 @@ def setup(tmp: Path, pin: str = "") -> tuple[Path, Path, dict[str, str]]:
     repo = tmp / "repo"
     (repo / "deploy/fly").mkdir(parents=True)
     (repo / "deploy/images").mkdir(parents=True)
-    # Every script beside the reset, so a helper it calls resolves; the deploy and the smoke check are stubs.
+    # Every script beside the reset, so a helper it calls resolves; the deploy, the model keys and the smoke check are
+    # stubs, written after the copy so they replace the real ones.
     for src in [*sorted((ROOT / "deploy/fly").glob("*.sh")), *sorted((ROOT / "deploy/fly").glob("*.py"))]:
         shutil.copy(src, repo / "deploy/fly" / src.name)
     (repo / "deploy/fly/stg_deploy.sh").write_text("#!/bin/sh\n" + DEPLOY_STUB)
+    (repo / "deploy/fly/stg_model_keys.sh").write_text("#!/bin/sh\n" + KEYS_STUB)
     (repo / "deploy/fly/stg_smoke.sh").write_text("#!/bin/sh\n" + SMOKE_STUB)
     (repo / "deploy/images/chains").write_text("# chains\nagents\nkb\nplatform\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
@@ -264,6 +274,7 @@ UNTOUCHED = ("pg_dump", "machine stop", "psql", "DROP SCHEMA", "pg_restore")
 REAL_SLEEP = shutil.which("sleep") or "/bin/sleep"
 FLY_LOGS = 'echo "fly $*" >> "$LOG"\n'
 FLY_LISTS = '[ "$1 $2" != "machine list" ] || printf "m1\\nm2\\n"\n'
+KEYS_MESSAGE = "the model keys were not issued or models-service does not accept them"
 
 
 def unchanged(conf: Path) -> None:
@@ -454,6 +465,15 @@ GUARDS = [
         ),
         id="roles-secret-kept-when-the-deploy-made-no-teams",
     ),
+    # The key step failing, in each of its two commands: the exit status is that command's (4), and the smoke check,
+    # whose chat turn would call models-service with keys it does not accept, never runs.
+    *[
+        pytest.param(
+            Guard((RESET,), {"CONFIRM": "staging", "STUB_KEYS_FAIL": mode}, 4, (KEYS_MESSAGE,), never=("stg_smoke",)),
+            id=f"model-keys-{mode}-fails",
+        )
+        for mode in ("issue", "check")
+    ],
 ]
 
 
@@ -510,6 +530,36 @@ def test_the_model_key_is_saved_on_the_machine_before_the_reset_runs_its_smoke_c
     assert re.search(rf"OPS_INSTALL_SECRET_VALUE=[\"']?\$\{{?{KEY_NAME}\b", line), line
     assert re.search(r"OPS_INSTALL_ADMIN_PASSWORD=[\"']?\$", line), line
     assert LOCAL_KEY not in calls + out and ADMIN_PASSWORD not in calls + out
+
+
+@pytest.mark.parametrize("caller", [None, "0"], ids=["caller-unset", "caller-0"])
+def test_the_deploy_alone_skips_the_key_check_then_the_keys_are_issued_and_checked_before_the_key_is_saved(
+    tmp_path: Path, caller: str | None
+) -> None:
+    # The drop took every key's hash, so the deploy's own check would stop it before the role seed: that one call skips
+    # the check (STG_SKIP_MODEL_KEY_CHECK=1, whatever the caller had). The keys are then issued and checked, the
+    # provider key saved, and the smoke check run last. A skip that reached those steps would be a check turned off.
+    proc, calls, _ = run(
+        tmp_path, CONFIRM="staging", **({} if caller is None else {"STG_SKIP_MODEL_KEY_CHECK": caller})
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    steps = [
+        lines_with(calls, *n)
+        for n in (
+            ("stg_deploy REF=origin/develop",),
+            ("stg_model_keys issue",),
+            ("stg_model_keys check",),
+            ("ssh console", KEY_CALL),
+            ("stg_smoke",),
+        )
+    ]
+    assert all(len(s) == 1 for s in steps), calls
+    order = [s[0] for s in steps]
+    assert order == sorted(order), calls
+    lines = calls.splitlines()
+    assert lines[order[0]].endswith(" KEYSKIP=1"), lines[order[0]]
+    for later in (order[1], order[2], order[4]):
+        assert not lines[later].endswith(" KEYSKIP=1"), lines[later]
 
 
 def test_the_roles_secret_is_replaced_with_the_file_the_deploy_just_wrote_and_no_value_is_printed(
