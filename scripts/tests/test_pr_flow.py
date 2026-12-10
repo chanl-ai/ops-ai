@@ -403,20 +403,31 @@ def test_the_usual_system_folders_are_searched_beside_the_path(tmp_path: Path, m
     assert pr_flow.git("version").strip() == "git version 2.54.0"
 
 
-STRONG_PATHS = [
-    ".github/workflows/ci.yml",
-    "Makefile",
-    "scripts/pr_flow.py",
-    "config/review-levels.txt",
-    "access-exceptions-allowlist.txt",
-    "packages/ops_access/src/ops_access/check.py",
-    "services/platform-service/src/ops_platform/sso.py",
-    "services/agents-service/migrations/versions/0006_gateway_calls_and_review_approvals.py",
-    "services/tools-service/src/ops_tools/secrets/routes.py",
-    "packages/ops_metering/src/ops_metering/__init__.py",
-    "services/files-service/src/ops_files/retention.py",
-    "deploy/fly/stg_deploy.sh",
-]
+REPO = Path(__file__).resolve().parents[2]
+
+# What a strong path is about, as words in a tracked file's path. The test below runs the real list over every tracked
+# file that carries one, so a new access, sign-in, key, policy, tenancy, migration, retention or billing file that the
+# list misses fails here, and a name that only looks alike has to be listed in STANDARD_ON_PURPOSE in a strong review.
+SECURITY_WORDS = re.compile(
+    r"(?i)(access|sign[-_]?in|auth(?!or)|polic|rego|tenan|secret|credential|oauth|saml|oidc|(^|[-_/])keys?([-_./]|$)"
+    r"|migrat|retention|purge|erase|erasure|billing|^\.github|^deploy/)"
+)
+# Files with one of those words that stay standard. A document, a picture, a test (the source it checks is strong), mock
+# data, an experiment, a dev-only tool or a sample, and a few names that only look alike.
+STANDARD_ON_PURPOSE = re.compile(
+    "|".join(
+        [
+            r"^(docs|changelog|examples|experiments|\.claude|\.cursor|builtin-plugins)/",
+            r"(^|/)(tests?|__tests__|mock|experiments)/",
+            r"\.(test|spec)\.[jt]sx?$",
+            r"\.(png|jpe?g|svg|pdf|md)$",
+            r"^scripts/(sample-team/|sf_signin\.py$)",
+            r"^services/[^/]+/scripts/",
+            r"^apps/console/src/components/shared/(delete-dialog|delete-files-dialog|setting/key-value-editor)\.tsx$",
+            r"^scripts/roles_matrix\.py$",
+        ]
+    )
+)
 STANDARD_PATHS = [
     "apps/console/src/app/agents/page.tsx",
     "services/agents-service/src/ops_agents/api/chat.py",
@@ -426,12 +437,25 @@ STANDARD_PATHS = [
 ]
 
 
-def test_the_list_of_strong_paths_names_what_the_brief_names_and_not_the_rest() -> None:
-    strong = pr_flow.read_levels((Path(__file__).resolve().parents[2] / pr_flow.LEVELS_FILE).read_text())
-    got = {
-        p: pr_flow.level_needed({"files": [p], "changed_files": 1}, strong)[0] for p in STRONG_PATHS + STANDARD_PATHS
-    }
-    assert got == {**dict.fromkeys(STRONG_PATHS, "strong"), **dict.fromkeys(STANDARD_PATHS, "standard")}
+def tracked_files() -> list[str]:
+    out = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    return out.splitlines()
+
+
+def test_every_tracked_file_about_access_keys_policy_or_money_needs_a_strong_review() -> None:
+    strong = pr_flow.read_levels((REPO / pr_flow.LEVELS_FILE).read_text())
+    about = [f for f in tracked_files() if SECURITY_WORDS.search(f) and not STANDARD_ON_PURPOSE.search(f)]
+    assert len(about) > 400, f"the sweep found {len(about)} files; the words or the tree changed"
+    missed = [f for f in about if pr_flow.level_needed({"files": [f], "changed_files": 1}, strong)[0] != "strong"]
+    assert missed == [], (
+        f"{len(missed)} of {len(about)} files that are about access, keys or policy need only a standard review"
+    )
+
+
+def test_ordinary_paths_stay_standard() -> None:
+    strong = pr_flow.read_levels((REPO / pr_flow.LEVELS_FILE).read_text())
+    got = {p: pr_flow.level_needed({"files": [p], "changed_files": 1}, strong)[0] for p in STANDARD_PATHS}
+    assert got == dict.fromkeys(STANDARD_PATHS, "standard")
 
 
 def test_make_queue_judges_the_verdict_as_the_queue_run_does(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
