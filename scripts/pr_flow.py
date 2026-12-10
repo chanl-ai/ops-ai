@@ -4,10 +4,13 @@
   verify --branch B     `make gha-verify`: start verify-full.yml on B, watch it, print each failed job's first error
   failures --run ID     each failed job of a run with its first error line
   ready                 ci.yml job `ready`: fails when CodeQL or a job is red; in the merge queue also when a pull
-                        request of the group has no valid `reviewed` label (review_problems). A label older than the
-                        head's push still holds when the push only merged develop in: head's files are exactly what
-                        merging develop into the reviewed commit gives (carried_over; needs git 2.38, older git drops
-                        the label)
+                        request of the group has no valid `reviewed` label (review_problems), or its newest review
+                        verdict (a comment line `Code review at <sha>, level <standard|strong>: pass`) is missing,
+                        malformed, says changes or is weaker than its paths need (verdict_problems; the paths that
+                        need strong are in config/review-levels.txt). A label older than the head's push still holds
+                        when the push only merged develop in: head's files are exactly what merging develop into the
+                        reviewed commit gives (carried_over; needs git 2.38, so every call runs the newest git found on
+                        PATH and in GIT_DIRS, and with none that new the label is dropped)
   queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
                         comments each failed job and its first error line; a green rerun queues the request again.
                         A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
@@ -23,9 +26,11 @@ nothing.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -204,13 +209,44 @@ def cmd_verify(branch: str) -> int:
     return 1
 
 
+# Folders searched for a git besides PATH: a Mac's PATH can lead to an old git (2.33) while a newer one is installed.
+GIT_DIRS = ("/usr/bin", "/opt/homebrew/bin", "/usr/local/bin")
+
+
+def git_version(binary: str) -> tuple[int, ...]:
+    """What `binary --version` says as numbers, such as (2, 54, 0); empty when it cannot be run or says nothing."""
+    try:
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    return tuple(int(n) for n in re.findall(r"\d+", out)[:3])
+
+
+@functools.cache
+def newest_git(path: str, extra: tuple[str, ...]) -> str:
+    """The newest git among those found along `path` and in the folders `extra`; the earlier one when two are alike,
+    so a machine with one git is unchanged. `make relabel` runs on a person's machine and the queue on a runner, and
+    both judge the carry-over (carried_over) with whatever git this names, so neither is held to an old one."""
+    found: dict[str, tuple[int, ...]] = {}
+    for folder in [*path.split(os.pathsep), *extra]:
+        binary = shutil.which("git", path=folder) if folder else None
+        if binary and binary not in found:
+            found[binary] = git_version(binary)
+    return max(found, key=lambda b: found[b], default="git")
+
+
+def git_cmd(*args: str) -> list[str]:
+    """A git command line, run by the newest git on the machine."""
+    return [newest_git(os.environ.get("PATH", ""), GIT_DIRS), *args]
+
+
 def git(*args: str, cwd: str | None = None) -> str:
-    done = subprocess.run(["git", *args], capture_output=True, text=True, errors="replace", cwd=cwd, check=True)
+    done = subprocess.run(git_cmd(*args), capture_output=True, text=True, errors="replace", cwd=cwd, check=True)
     return done.stdout
 
 
 def has_commit(sha: str, cwd: str | None) -> bool:
-    found = subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True, cwd=cwd, check=False)
+    found = subprocess.run(git_cmd("cat-file", "-e", f"{sha}^{{commit}}"), capture_output=True, cwd=cwd, check=False)
     return found.returncode == 0
 
 
@@ -234,7 +270,7 @@ def merged_tree(reviewed: str, develop: str, cwd: str | None = None) -> str | No
     the merge puts it; applying develop's patch does not, because `git apply` takes the nearest matching context and a
     function moved in the pull request can take a hunk meant for another. Nothing in the checkout moves."""
     done = subprocess.run(
-        ["git", "merge-tree", "--write-tree", reviewed, develop], capture_output=True, text=True, cwd=cwd, check=False
+        git_cmd("merge-tree", "--write-tree", reviewed, develop), capture_output=True, text=True, cwd=cwd, check=False
     )
     if done.returncode == 1:
         return None

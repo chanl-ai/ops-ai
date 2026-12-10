@@ -30,8 +30,8 @@ LEVELS = "# a path that matches a strong line needs a strong review\nstrong ^sec
 
 
 def installed_git() -> tuple[int, ...]:
-    out = subprocess.run(["git", "version"], capture_output=True, text=True, check=True).stdout
-    return tuple(int(n) for n in re.findall(r"\d+", out)[:2])
+    """The version of the git the gate runs: the newest on the machine, which may not be the first on PATH."""
+    return tuple(int(n) for n in re.findall(r"\d+", pr_flow.git("version"))[:2])
 
 
 def need_merge_tree() -> None:
@@ -583,14 +583,18 @@ def test_a_develop_change_that_lands_in_another_function_drops_the_review(
 
 
 def old_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
-    """A `git` first on PATH that reports `version` and hands every other call to the real one."""
+    """The only `git` the gate can find reports `version` and hands every other call to the real one (the gate takes
+    the newest git on the machine, so a real newer one beside the shim would win)."""
     real = shutil.which("git")
     shim = tmp_path / "shim"
     shim.mkdir()
-    script = f'#!/bin/sh\n[ "$1" = version ] && echo "git version {version}" && exit 0\nexec {real} "$@"\n'
+    script = (
+        f'#!/bin/sh\ncase "$1" in version|--version) echo "git version {version}"; exit 0;; esac\nexec {real} "$@"\n'
+    )
     (shim / "git").write_text(script)
     (shim / "git").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{shim}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("PATH", str(shim))
+    monkeypatch.setattr(pr_flow, "GIT_DIRS", ())
 
 
 def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_way(
