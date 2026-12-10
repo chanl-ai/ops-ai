@@ -72,3 +72,6 @@ examples/**/.ops-profile.json
 
 # Linked from .private on this machine
 /.claude/skills/ops-release
+
+# Baked at deploy time by experiments/bake-plans.sh; never committed
+experiments/plans/

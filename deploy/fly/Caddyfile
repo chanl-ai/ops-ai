@@ -71,6 +71,9 @@
 			import wait_for_upstream
 		}
 	}
+	# Routes only some installs carry: OPS_PROXY_LAB_ROUTES names a file of them (deploy/fly/risk-lab.caddy on the
+	# staging machine, set by deploy/fly/env.sh). Unset, the pattern matches no file and Caddy adds nothing.
+	import {$OPS_PROXY_LAB_ROUTES:/etc/caddy/no-lab-routes/*.caddy}
 	handle {
 		reverse_proxy {$OPS_UPSTREAM_CONSOLE:127.0.0.1:3016} {
 			import wait_for_upstream

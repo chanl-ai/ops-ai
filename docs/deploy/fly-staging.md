@@ -23,6 +23,7 @@ restarts one that exits, and stops the machine when one exits more than five tim
 | agents | `python -m ops_agents.api` | 8700 | `/api/agents/` |
 | worker | `python -m ops_agents.api.worker` | none | none |
 | console | `next start` | 3016 | `/` |
+| risklab | `experiments/risk-team/lab/server.py`, the risk team lab behind its own password ([page](../background/risk-team-lab.md)) | 8790 | `/risk-lab` |
 | caddy | `caddy run` (`deploy/fly/Caddyfile`), started last | 8080 | the origin |
 
 The bank stand-in stays its own app, `<app-prefix>-bank` (stopped by default): workflows call it as an outside system at its
@@ -43,6 +44,7 @@ The machine holds every value the per-service apps held, staged by
 | `OPS_PLATFORM_SIGNING_KEY`, `OPS_REVIEW_KEY`, `OPS_SESSION_TOKEN_KEY`, `OPS_SECRETS_KEY` | The services `deploy/images/service_keys.py` names |
 | `OPS_MODELS_KEY_AGENTS`, `OPS_MODELS_KEY_KB`, `OPS_MODELS_KEY_DOCUMENTS` | agents and the worker, kb (the same value as agents'), documents. models-service stores only a hash of each, in its own database: a rebuilt database loses them and every call answers 401 `invalid_key`; see The model keys |
 | `OPS_SERVICE_PUBLIC_KEYS`, `OPS_BOOTSTRAP_*` (password withheld) | Every process; the release command makes the first admin |
+| `OPS_RISK_LAB_USER`, `OPS_RISK_LAB_KEY` | risklab only: the lab's own basic-auth user and generated key. Their one source is `staging-risk-lab.env` in the staging config folder (`deploy/fly/staging-risk-lab.env.example`): the Fly secrets are set from it and the smoke reads it. Either unset, Caddy has no `/risk-lab` route and the other processes start as usual |
 
 A process gets only what its `env` table names (`deploy/host/tests/test_ops_host.py`,
 `test_a_withheld_secret_reaches_only_the_process_that_names_it`).
@@ -130,6 +132,20 @@ make stg-health              # every process, up or down
 make stg-model-keys          # new model keys after models-service's database was rebuilt; changes the live app, so the owner runs it
 make stg-smoke               # the smoke check alone against staging, no deploy; writes to staging, so the owner runs it
 ```
+
+Any change to the process list or the Caddyfile is booted locally before `make stg-deploy`: build the staging image
+(`docker build -f deploy/fly/Dockerfile -t ops-stg:local .`), start it with `docker run`, and confirm `/api/platform/v1/health`
+and the new route both answer 200. A config Caddy refuses stops the proxy, and every route with it, once the machine is
+replaced. `deploy/fly/check_caddyfile.sh` validates the Caddyfile with the image's Caddy; `make checks` (CI's checks
+job) and `stg_deploy.sh` run it, and the deploy refuses to build when it fails. It catches a refused Caddyfile, not a
+process that will not start, so the local boot is still needed.
+
+Two Caddyfile rules, both from a change that went wrong. A `handle` takes one matcher: `handle /a /a/*` (two paths on one
+line) makes Caddy refuse the whole file, so name the matcher (`@x path /a /a/*`, then `handle @x`); `check_caddyfile.sh`
+plants that line and sees it refused. A route only some installs carry goes in its own snippet that `deploy/fly/Caddyfile`
+imports through an environment variable whose default matches no file (`OPS_PROXY_LAB_ROUTES` and `deploy/fly/risk-lab.caddy`
+are the example), because the `proxy` image (Compose, Kubernetes) copies the same Caddyfile and would otherwise ship the
+route. `check_caddyfile.sh --self-test` proves the route is absent while the variable is unset and present when it is set.
 
 `deploy/fly/stg_deploy.sh` deploys from `git archive REF`, so uncommitted files never reach the image, and exits
 non-zero on any failure. Before the build it refuses a commit that has a migration which `origin/develop`, `origin/main`

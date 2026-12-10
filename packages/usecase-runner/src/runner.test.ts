@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
-import { test as runUseCases } from './cli.ts';
+import { mock, test } from 'node:test';
+import { main, test as runUseCases } from './cli.ts';
 import { coverage } from './coverage.ts';
 import { portBusy, serve, stackEnv } from './harness.ts';
 import { DB_VAR, isolate, pgUrl, PORT_VARS } from './isolation.ts';
@@ -15,7 +15,7 @@ import { EXIT, exitFor, parseChecks, verdict } from './report.ts';
 import { resolveScript } from './resolve.ts';
 import { childEnv, pluginsRepoRefusal } from './run.ts';
 import { nextId, scaffold } from './scaffold.ts';
-import { StoryError } from './stories.ts';
+import { loadGreen, loadRun, StoryError } from './stories.ts';
 
 const TABLE = `# Use cases
 
@@ -474,6 +474,52 @@ test('a row marked safe for named layers runs those and refuses the others, with
   assert.equal(await run('ui'), EXIT.usage);
   assert.equal(ran(), false);
   assert.equal(await run('api'), EXIT.ok);
+});
+
+test('a staging run is recorded beside the local one with its host and branch, and list and report find each', async () => {
+  const { root } = deployedRepo();
+  // A script that names scratch() reaches the target as it is, so the local run below needs no database of its own.
+  writeFileSync(join(root, 'docs/usecases/agents-service/scripts/test-uc-001-api.mjs'), "/* scratch() */ console.log('PASS ran');\n");
+  const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'feat/x');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'x');
+  const registry = parseRegistry(DEPLOYED_TABLE);
+  const parent: NodeJS.ProcessEnv = { ...process.env, OPS_USECASE_STAGING_HOST: 'acme-web.fly.dev' };
+  delete parent.OPS_EVIDENCE_DIR;
+  const dir = join(root, '.logs/usecases/001');
+  const read = (name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
+
+  assert.equal(await runUseCases(root, registry, 'uc-001', 'api', { parent: { ...parent, OPS_USECASE_BASE_URL: STAGING }, drop: async () => true }), EXIT.ok);
+  const staged = read('api@acme-web.fly.dev.json');
+  assert.equal(staged.where, 'acme-web.fly.dev');
+  assert.equal(staged.branch, 'feat/x');
+  assert.equal(staged.commit, undefined);
+  assert.ok(existsSync(join(dir, 'api@acme-web.fly.dev.log')));
+  assert.equal(loadGreen(root, 'uc-001', 'api'), undefined);
+  // The report reads the newest run, wherever it ran.
+  assert.equal(loadRun(root, 'uc-001', 'api')?.where, 'acme-web.fly.dev');
+
+  delete parent.OPS_USECASE_BASE_URL;
+  assert.equal(await runUseCases(root, registry, 'uc-001', 'api', { parent, drop: async () => true }), EXIT.ok);
+  const local = read('api.json');
+  assert.equal(local.where, 'local');
+  assert.equal(local.commit, git('rev-parse', 'HEAD'));
+  assert.equal(loadGreen(root, 'uc-001', 'api')?.where, 'local');
+  assert.equal(loadRun(root, 'uc-001', 'api')?.where, 'local');
+  assert.equal(read('api@acme-web.fly.dev.json').at, staged.at);
+
+  const list = async (...args: string[]) => {
+    const log = mock.method(console, 'log', () => {});
+    try {
+      await main(['list', 'agents', '--layer', 'api', ...args], root);
+      return log.mock.calls.map((c) => c.arguments.join(' ')).join('\n');
+    } finally {
+      mock.restoreAll();
+    }
+  };
+  assert.match(await list('--branch', 'feat/x', '--where', 'acme-web.fly.dev'), /uc-001 .* api ok 0d at acme-web\.fly\.dev$/m);
+  assert.match(await list('--branch', 'feat/x', '--where', 'local'), /uc-001 .* api ok 0d$/m);
+  assert.match(await list('--branch', 'other'), /uc-001 .* not run$/m);
 });
 
 test('a deployed run is refused when the staging host is unset or is a pattern', async () => {

@@ -288,11 +288,32 @@ RUN initdb -D /tmp/pg -A trust -U postgres >/dev/null \
 FROM scratch AS db-scripts
 COPY --from=db-scripts-build /out /db
 
+# The risk team lab's two node packages (playwright-core drives the image's Chromium; nothing downloads a browser).
+FROM node-image AS risklab-deps
+ARG NPM_CONFIG_REGISTRY=
+WORKDIR /lab
+COPY experiments/risk-team/package.json experiments/risk-team/package-lock.json ./
+RUN ${NPM_CONFIG_REGISTRY:+env NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY} npm ci --ignore-scripts --omit=dev --no-audit --no-fund
+
 FROM python-base AS runtime
-# libstdc++ for node.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends libstdc++6 \
+ARG UV_DEFAULT_INDEX=
+# libstdc++ for node. LibreOffice (Writer, Impress and Calc, at the converter stage's pins) and Chromium for the risk
+# team lab's generators, which draw decks, letters and workbooks as PDF (experiments/risk-team).
+ARG APT_MIRROR=
+RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g; s|http://security.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends libstdc++6 libreoffice-writer=4:7.4.7-1+deb12u14 \
+      libreoffice-impress=4:7.4.7-1+deb12u14 libreoffice-calc=4:7.4.7-1+deb12u14 chromium fonts-liberation=1:1.07.4-11 \
+      fonts-dejavu-core=2.37-6 fonts-crosextra-carlito=20220224-1 fonts-crosextra-caladea=20200211-1 \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
+# plans/ is present only when experiments/bake-plans.sh ran before the build (stg_deploy.sh copies it in).
+COPY experiments /app/experiments
+COPY --from=risklab-deps /lab/node_modules /app/experiments/risk-team/node_modules
+RUN --mount=type=cache,target=/root/.cache/uv ${UV_DEFAULT_INDEX:+env UV_DEFAULT_INDEX=$UV_DEFAULT_INDEX} \
+      uv pip install --python /app/.venv/bin/python -r /app/experiments/risk-team/requirements.txt
+RUN mkdir -p /usr/share/fonts/truetype/risk-lab \
+ && cp /app/experiments/risk-team/generators/fonts/blocks-container/*.ttf /usr/share/fonts/truetype/risk-lab/ \
+ && fc-cache -f >/dev/null
 COPY --from=caddy-image /usr/bin/caddy /usr/local/bin/caddy
 COPY --from=opa-image /opa /usr/local/bin/opa
 COPY --from=node-image /usr/local/bin/node /usr/local/bin/node

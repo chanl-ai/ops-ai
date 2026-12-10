@@ -1,0 +1,2 @@
+note     block 8 (clause) skipped: when `guarantor` is false for this customer; its fields were not checked
+attempt-2.yaml: 0 error(s), 0 warning(s) - valid
