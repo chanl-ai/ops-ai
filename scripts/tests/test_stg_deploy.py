@@ -1,14 +1,19 @@
 """deploy/fly/stg_deploy.sh with every outside tool replaced by a stub that logs its command line. Failure modes: a
 rollback that repeats the grants (a failed schema dump then fails the rollback too); a normal deploy that reuses a
 pushed image (SKIP_BUILD=1) and so skips the grants; a deploy to an app without the OPENAI_API_KEY secret that goes on
-to build and replace the machine. Nothing here reaches Fly or a database."""
+to build and replace the machine; and a model key check that a value of STG_SKIP_MODEL_KEY_CHECK other than exactly 1
+leaves out, or that 1 does not. Nothing here reaches Fly or a database."""
 
 from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 # What `fly secrets list --json` prints in flyctl v0.5.12: lower-case name, digest and status keys. The stub keeps that
@@ -18,22 +23,32 @@ SECRETS_WITHOUT_OPENAI = '[{"name":"DATABASE_URL","digest":"b7d20e91c4a85f13","s
 STUBS = {
     "fly": 'echo "fly $*" >> "$LOG"\n'
     'case "$1 $2" in\n  "machine list") printf "m1\\nm2\\n" ;;\n'
-    '  "ssh console") [ "$HEALTH" = up ] && echo "ok processes" || exit 1 ;;\n'
+    '  "ssh console") [ "$HEALTH" = up ] || exit 1\n'
+    '    case "$*" in *check_ocr*) echo "ok ocr available" ;; *bake_plugins*) echo "ok plugins match" ;;\n'
+    '      *) echo "ok processes" ;; esac ;;\n'
     '  "secrets list") if [ "$SECRETS" = missing ]; then\n'
     f"    echo '{SECRETS_WITHOUT_OPENAI}'\n  else\n    echo '{SECRETS_WITH_OPENAI}'\n  fi ;;\n"
     "esac\n",
-    "docker": 'echo "docker $*" >> "$LOG"\n[ "$1" != port ] || echo 127.0.0.1:55432\n',
+    "docker": 'echo "docker $*" >> "$LOG"\n[ "$1" != port ] || echo 127.0.0.1:55432\n'
+    'case "$*" in *pg_dump*) echo DUMP ;; esac\n',
     "make": 'echo "make $*" >> "$LOG"\n',
     "psql": 'echo "psql" >> "$LOG"\n',
     "nc": "exit 0\n",
+    # `python3 -c` (the secrets and port checks) runs for real. The two `python3 -` heredocs would call the public
+    # origin: the login page check passes, and the signed-in request, the first step after the model key check, fails,
+    # so a run ends there and nothing after it is stubbed.
+    "python3": f'[ "$1" = - ] || exec "{sys.executable}" "$@"\ncat > /dev/null\n'
+    'if [ -n "${STG_EMAIL+set}" ]; then echo "python3 sign-in" >> "$LOG"; exit 1; fi\n',
 }
 
 
 def run(tmp: Path, lab_migration: bool = False, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
     repo = tmp / "repo"
     (repo / "deploy/fly").mkdir(parents=True)
-    for name in ("stg_deploy.sh", "stg_env.sh", "fly.toml"):
+    for name in ("stg_deploy.sh", "stg_env.sh", "stg_db.sh", "fly.toml"):
         shutil.copy(ROOT / "deploy/fly" / name, repo / "deploy/fly" / name)
+    # The model key check is `sh stg_model_keys.sh check`; the stub only logs that it was asked.
+    (repo / "deploy/fly/stg_model_keys.sh").write_text('#!/bin/sh\necho "stg_model_keys ${1:-issue}" >> "$LOG"\n')
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git[:3], "init", "-q"], check=True)
     subprocess.run([*git, "add", "."], check=True)
@@ -113,3 +128,36 @@ def test_a_commit_with_a_migration_develop_lacks_never_reaches_the_shared_databa
 def test_a_rollback_to_a_lab_image_is_not_refused(tmp_path: Path) -> None:
     proc, _ = run(tmp_path, lab_migration=True, STG_ROLLBACK="1", HEALTH="up")
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_a_deploy_allowed_new_migrations_snapshots_the_database_before_it_builds(tmp_path: Path) -> None:
+    # STG_ALLOW_NEW_MIGRATIONS=1 lets a pull request head migrate the shared database; the copy comes first.
+    proc, calls = run(tmp_path, lab_migration=True, STG_ALLOW_NEW_MIGRATIONS="1", HEALTH="down")
+    assert "snapshot " in proc.stdout, proc.stdout + proc.stderr
+    assert calls.index("pg_dump") < calls.index("--build-only"), calls
+    assert list((tmp_path / "conf" / "staging-snapshots").glob("*.dump")), calls
+
+
+def test_a_plain_deploy_takes_no_snapshot(tmp_path: Path) -> None:
+    _, calls = run(tmp_path, HEALTH="down")
+    assert "pg_dump" not in calls
+
+
+@pytest.mark.parametrize(
+    ("switch", "checks"),
+    [(None, True), ("", True), ("0", True), ("true", True), ("11", True), ("1", False)],
+    ids=["unset", "empty", "0", "true", "11", "exactly-1"],
+)
+def test_only_exactly_1_leaves_the_model_key_check_out_of_a_deploy(
+    tmp_path: Path, switch: str | None, checks: bool
+) -> None:
+    # The check stops a deploy whose models-service does not know the keys the services present. Any value that is not
+    # the one stg_db_reset.sh sets (an old export of 0 or true, a typo like 11) must leave it on.
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = str(s.getsockname()[1])
+    extra = {} if switch is None else {"STG_SKIP_MODEL_KEY_CHECK": switch}
+    proc, calls = run(tmp_path, HEALTH="up", STG_PROXY_PORT=port, **extra)
+    # Both branches print this step line; without it a run that died earlier would pass the `exactly-1` row for free.
+    assert "stg-deploy: model keys known to models-service took" in proc.stdout, proc.stdout + proc.stderr
+    assert ("stg_model_keys check" in calls) is checks, calls

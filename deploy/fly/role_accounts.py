@@ -59,7 +59,8 @@ class RolesTeam:
     key: str
     role_key: str
     address: str
-    # The name team 2 is made and found by; team 1's id is typed into the file.
+    # The name a team is made and found by: team 2 always, team 1 only when its id is missing and --generate is given
+    # (after a database reset); otherwise team 1's id is typed into the file.
     name: str | None
     # The dev seed's team that stands in for it on a local stack (people.json).
     local: str
@@ -68,7 +69,7 @@ class RolesTeam:
 # Each team has its own addresses: an invitation to an address that has an account joins that person to the team, and
 # one person in both teams would make every cross-team check pass for nothing.
 TEAMS = {
-    1: RolesTeam(TEAM_KEY, "STG_ROLE_", "walk-", None, "team_ops"),
+    1: RolesTeam(TEAM_KEY, "STG_ROLE_", "walk-", "Roles team 1", "team_ops"),
     2: RolesTeam("STG_ROLES_TEAM_2", "STG_ROLE2_", "walk2-", "Roles team 2", "team_security"),
 }
 
@@ -198,6 +199,10 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
     path = roles_file()
     values = read_env(path)
     team = os.environ.get(TEAM_KEY) or values.get(TEAM_KEY, "")
+    if not team and generate:
+        # A reset database has no team 1; the first admin makes it by name (found again on a later run).
+        first = sample_team.sign_in({"platform": platform}, admin_email, admin_values["OPS_BOOTSTRAP_ADMIN_PASSWORD"])
+        team = sample_team.ensure_team(first, {"name": TEAMS[1].name})
     if not team:
         print(f"seed-roles: {TEAM_KEY} is not set in {path} (deploy/fly/staging-roles.env.example)", file=sys.stderr)
         return 1
@@ -214,6 +219,9 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
             # Found by name on a run whose file lost the line, so a second team is never made twice.
             values[keys.key] = sample_team.ensure_team(admin, {"name": keys.name})
             new_lines.append(f"{keys.key}={values[keys.key]}")
+            # A token names its teams when it is issued; the one signed in above predates this team, so every
+            # invitation into it would answer 403 team_forbidden (ops_identity/resolve.py `_pick_team`).
+            admin = sample_team.sign_in(urls, admin_email, admin_values["OPS_BOOTSTRAP_ADMIN_PASSWORD"], team)
         made, lost = _seed_team(sample_team, admin, values, n, admin_email.rpartition("@")[2], generate=generate)
         new_lines += made
         failed += lost
@@ -249,6 +257,13 @@ def _seed_team(
                 sample_team.ensure_members(admin, team, [(who.email, role)], who.password)
         except sample_team.Refused as refused:
             failed += 1
+            if refused.code == "team_forbidden":
+                # The id in the file belongs to another database (a reset drops every team); no password is wrong.
+                print(
+                    f"FAIL role {role}{named}: team {team} ({keys.key} in {path}) is not a team of this install; "
+                    f"remove its line and {SEED_FIX} again, then update the STAGING_ROLES_ENV secret"
+                )
+                continue
             print(
                 f"FAIL role {role}{named}: the invitation was refused ({refused.code}); the address may have an "
                 f"account with another password: reset it in the console and put it in {path}"
