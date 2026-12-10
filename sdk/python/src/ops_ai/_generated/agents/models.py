@@ -579,6 +579,7 @@ class Citation(TypedDict, closed=True):
     documentId: str
     fileId: str | None
     inForceOn: str | None
+    mayOpenDocument: bool | None
     n: int
     page: int | None
     pieceNumber: int | None
@@ -2007,6 +2008,10 @@ class RecordWidget(TypedDict, closed=True):
     title: str
     tool: str
     toolLabel: str
+
+
+class RedriveRequest(TypedDict, closed=True):
+    version: NotRequired[Literal["pinned", "live"]]
 
 
 class Ref(TypedDict, closed=True):

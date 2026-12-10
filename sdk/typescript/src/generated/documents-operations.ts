@@ -174,6 +174,17 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "documents_add_row": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/extractions/{extraction_id}/rows",
+    "pathParams": [
+      "extraction_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "documents_ask_reading": {
     "body": "json",
     "headers": [],
@@ -198,6 +209,17 @@ export const documentsOperations = {
     "method": "POST",
     "path": "/v1/documents/layout",
     "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "documents_confirm_fields": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/extractions/{extraction_id}/confirm",
+    "pathParams": [
+      "extraction_id"
+    ],
     "query": [],
     "stream": false
   },
@@ -302,6 +324,26 @@ export const documentsOperations = {
     "method": "POST",
     "path": "/v1/documents/purge",
     "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "documents_reading_cost": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/documents/reading-cost",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "documents_remove_row": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/extractions/{extraction_id}/rows/remove",
+    "pathParams": [
+      "extraction_id"
+    ],
     "query": [],
     "stream": false
   },

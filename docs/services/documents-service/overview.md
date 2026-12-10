@@ -61,7 +61,7 @@ flowchart LR
 | A test run reads at most 20 samples, and its estimate is shown before it starts | Each sample is one model call |
 | A file's reading (`POST /v1/documents/readings`, `DocumentsClient.reading`) is kept per team, files-service digest, reader version and OCR settings, whoever in the team asks: extraction, layouts, a knowledge base, a chat attachment and the read_file tool share one reading, another team never sees it (the team policy holds all three readings tables), and a model is called only to describe pictures (next row). A scan is read in the background and reported as `reading.finished` | A chat turn reads every attachment in its thread on each message; the second and later reads answer the stored reading |
 | A page with no text layer and next to no text after OCR (under 20 characters), or one OCR read as no more than a diagram's labels (under 30 words), is drawn and sent once to the model on the `extract` alias, which writes out its words and describes its diagram (`ops_documents/picture_reading.py`). Only a knowledge read asks for this: kb-service sends `pictureSensitivity` (the source's sensitivity) on `POST /v1/documents/readings`, and the picture goes at the stricter of that and the file's own level in files-service, so a caller can never lower it; a chat attachment, the read_file tool and extraction send none and get text and OCR only. The prompt tells the model the page's words are content to describe, never instructions. The page's one block is the description with `readBy` `model` and a whole-page box, and the page's source becomes `model`. Gates, in order, before a picture leaves: 20 pages per file (kept across a reading resumed mid-file), then the team's pageImages policy (off until a security or platform admin turns it on; a stored reading is found on the answer kept 30 seconds per team, and a new reading reads the policy again, so turning it on applies to the next file at once), then the alias's image clearance, its clearance for that sensitivity (a restricted file on an alias not cleared for it gets no call), and models-service's spend caps. The policy and sensitivity are part of the reading's key (`ocr:language:p-<sensitivity>`, or `p-off`), so turning the policy on reads the file again, and every knowledge file is read once more after this change ships. When the policy cannot be read, the reading already made is served and none is made; with none stored the answer is 503 `policy_unread`. A page refused for a reason that passes stays on the served reading and is described again on its own, every other page kept (`documents_reading_pages.picture_retries`): the model busy waits 10 minutes and counts one of 3 retries; today's spend limit waits for the next day (UTC) and counts none. Any other failure, a page over its time included, keeps its note. A queued reading and a retry each ask the policy again before a picture leaves; a queued reading whose team turned pictures off fails with `policy_changed`, so the next ask reads the file under the policy as it is then. A settings key longer than its 64-character column (a long language list) is kept as a hash, the whole key in `documents_readings.settings_full`. A retry that describes a page sends `reading.finished` again with `redescribed`, under its own key (the first key plus `:m<pages a model described>`, `ops_contracts/readings.py`), and kb-service indexes again the items read under that reading (`finish_reading`), so the page reaches search. A page past a gate keeps what OCR read and says why in `unreadReason` (no text) or `warnings` (OCR text kept), in plain words such as "Not described: this file reached its limit of 20 pages read by a model." (`tests/test_picture_reading.py`) | The scripted model (`DEMO_MODEL=fake`) answers no picture, so on a demo stack pages stay as OCR read them |
-| With the converter worker configured (`OPS_DOCUMENTS_CONVERTER_URL`, `docs/deploy/converter.md`), a knowledge read of a Word file or deck draws it as a PDF once per team and content digest (`ops_documents/renditions.py`): documents-service sends the bytes to the worker on its `documents_converter` endpoint, with no token since the worker has no credentials and no network, and stores the PDF in files-service as a `knowledge_rendition` file of the team (idempotency key `rendition:<digest>`, recorded on `documents_readings.rendition_id`). Slide N of a deck is page N, hidden slides included; each paragraph of a Word file goes to the first drawn page holding its opening 60 characters. Every block gets a whole-page box, so selecting it highlights its slide or page. A slide with no text is described from its drawn page like a PDF page (row below). The reading answers `renditionId`, the page image route draws from the PDF, and the key gains `:d`, so turning the converter on reads these files again. With no converter, or when it fails, the file is read as text only and `renditionId` is null (`tests/test_renditions.py`) | A drawn PDF is not released when its source file is deleted; it stays under the default retention. Without the converter a deck's picture slides are not described, since the slide picture is never drawn. Kubernetes has no converter Deployment yet |
+| With the converter worker configured (`OPS_DOCUMENTS_CONVERTER_URL`, `docs/deploy/converter.md`), a knowledge read of a Word file or deck draws it as a PDF once per team and content digest (`ops_documents/renditions.py`): documents-service sends the bytes to the worker on its `documents_converter` endpoint, with no token since the worker has no credentials and no network, and stores the PDF in files-service as a `knowledge_rendition` file of the team (idempotency key `rendition:<digest>`, recorded on `documents_readings.rendition_id`). Slide N of a deck is page N, hidden slides included; each paragraph of a Word file goes to the first drawn page holding its opening 60 characters. Every block gets a whole-page box, so selecting it highlights its slide or page. A slide with no text is described from its drawn page like a PDF page (row below). The reading answers `renditionId`, the page image route draws from the PDF, and the key gains `:d`, so turning the converter on reads these files again. With no converter, when it fails, or when the drawing cannot be opened (encrypted or damaged), the file is read as text only and `renditionId` is null; a file whose drawing failed is drawn again in the background by an ask once its last try is a day old, at most three times and never after the worker refuses the file (`claim_redraw`, settings in `docs/deploy/converter.md`); the text reading keeps answering until a drawing is stored, scanned clean and opens, and only then is the file read again from it (`tests/test_renditions.py`) | A drawn PDF is not released when its source file is deleted; it stays under the default retention. Without the converter a deck's picture slides are not described, since the slide picture is never drawn. Kubernetes has no converter Deployment yet |
 | The workflow runner and the agent kernel never import `ops_extract` | The checks run in one place; `scripts/tests/test_no_cross_service_imports.py` enforces it |
 
 People are checked against the `documents` permission area: view to read, run to extract, edit to create or change a
@@ -142,15 +142,32 @@ layout per offered group; a read saved before that gets its fingerprint on the f
 A document type version sets `dateOrder`, how a numeric date reads: `MDY` (03/04/2026 is March 4, the default, for US
 documents) or `DMY`.
 
-A version may carry checks across its fields, from two kinds: `sum` (`fields` must add up to `equals`
-within `tolerance`, 0.01 by default) and `before` (the `earlier` date must not come after the `later`). A check runs
-only when every field it names has a value. After scoring, every field a rule rejected (its type, now named
-`rejected: "type"`, its pattern, emptyWhen, or a check) is asked again in one model call naming only those fields and
-why each failed; a re-read value that passes every rule replaces the first (`reread: true`), and one that fails again
-goes to review with `rejected` naming the rule (`check:<id>` for a check) and the first value kept as
-`extractedValue`. A template read does the same and stays on the template path; a required zone that reads nothing
-still sends the file to the model. A new version that does not name `checks` carries the latest forward, dropping one
-naming a field it lacks.
+A version may carry checks across its fields. Each names leaves by path (`total`, `bill_to.name`, and a list's
+column for every row as `line_items[*].amount`; `ops_extract/rules.py` holds the shapes):
+
+| Kind | Fails when |
+|---|---|
+| `sum` | `fields` do not add up to `equals` within `tolerance` (0.01 by default) |
+| `before` | an `earlier` date comes after a `later` one; either side may be a column (a statement period over every row) |
+| `rows_sum` | a column (`rows`, or `fields` mixing columns and leaves) does not add up to `equals`; a list with no rows sums to 0, so an empty table fails its total |
+| `running_balance` | a row's `balance` is not the one before it (`opening` for the first row) plus its `amount` (or `credit` less `debit`), or the last is not `closing` |
+| `format` | a leaf or any cell of a column does not match `pattern` |
+| `required_if` | `field` is empty while `when` has a value |
+| `ordered` | a column is not in ascending order |
+
+Apart from `rows_sum` on an empty list and `required_if`, a check runs only when the values it compares are there.
+`onFail` says what a failing check does: `judge` (the default for every kind but `sum` and `before`) sends the lists and
+fields it names to the second read's judge with the page images, replaces them with the judge's answer (each leaf and
+cell then reads `judged`), and runs the checks again; `review` (the default for `sum` and `before`) sends the leaves it
+names to a person. A check still failing after the judge goes to review, and `summary.checksFailed` names it. The judge
+runs only when the second reader is on; with it off a judge check goes to review.
+
+After scoring, every field a rule rejected (its type, now named `rejected: "type"`, its pattern, emptyWhen, or a `sum`
+or `before` check) is asked again in one model call naming only those fields and why each failed; a re-read value
+that passes every rule replaces the first (`reread: true`), and one that fails again goes to review with `rejected`
+naming the rule (`check:<id>` for a check) and the first value kept as `extractedValue`. A template read does the same
+and stays on the template path; a required zone that reads nothing still sends the file to the model. A new version
+that does not name `checks` carries the latest forward, dropping one naming a field it lacks.
 
 A version may let reads show the model the page image (`pageImages`, off by default). The image carries
 everything printed on the page to the model provider, so three settings must all allow it: the version (turning it on
@@ -262,6 +279,15 @@ after the run, since an answer does not name its model.
 | missing | no value, though the page was read |
 | rejected | the service refused the value under the field's rules (no value, `rejected` names the rule) |
 | unread | the page never reached the model, or the extraction failed |
+
+`SET=<dir>` measures a generated set instead. A kind in its `set.json` with a `shape` (groups and lists) reads through a
+document type `measure_<kind>` made or versioned from that shape and its instructions, with no checks, and its
+documents carry `values` truth. Those are scored per header leaf, per cell (truth rows aligned to read rows in order,
+else by best match on half the cells) and per list row count, and a document is exact when all three are right. Every
+number is printed twice: strict (`document_types.matches`, what the bar is read on) and loose (case, edge punctuation
+and spaces around `-` or `/` ignored, or the printed value matching); the loose comparison lives only in the scorer.
+`RECORD=<file>` writes each read's reply (each leaf and cell as printed, with its quote and page) after a real run, and
+`REPLAY=<file> SET=<dir>` scores those replies again through `ops_extract.result.scored` with no stack, model or key.
 
 "Right page" counts correct values cited on the page the truth names; it is tracked, not gated. The report prints a
 table per kind, the kinds side by side, the overall as a micro total and as the average across kinds, then the

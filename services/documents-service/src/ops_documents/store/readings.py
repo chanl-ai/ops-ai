@@ -77,6 +77,11 @@ documents_readings = sa.Table(
     sa.Column("settings_full", sa.String(200)),
     # The files-service file the bytes were drawn into as a PDF (a Word file or deck read with the converter on).
     sa.Column("rendition_id", sa.String(64)),
+    # A reading left as text because its drawing failed: how often it was drawn again, when last, and whether the
+    # converter refused the file for good. Null on every reading never drawn again.
+    sa.Column("redraw_tries", sa.Integer),
+    sa.Column("redrawn_at", sa.DateTime(timezone=True)),
+    sa.Column("redraw_stopped", sa.Boolean),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("started_at", sa.DateTime(timezone=True)),
     sa.Column("finished_at", sa.DateTime(timezone=True)),
@@ -194,6 +199,18 @@ class ReadingsStore(Store):
         async with self.tx() as c:
             query = sa.select(*ROW).where(self._where(t, team, digest, version, key), team_visible(t))
             return await one(c, query, ReadingRow)
+
+    async def first_done(self, team: str, digest: str, version: str, keys: list[str]) -> str | None:
+        """The first of `keys`, in their order, holding a finished reading of these bytes; one statement, no write."""
+        t = documents_readings
+        stored = {stored_key(k): k for k in keys}
+        query = sa.select(t.c.settings_key).where(
+            t.c.tenant_id == isolation.tenant(), t.c.team == team, t.c.file_digest == digest,
+            t.c.reader_version == version, t.c.settings_key.in_(list(stored)), t.c.status == "done", team_visible(t),
+        )  # fmt: skip
+        async with self.tx() as c:
+            found = {stored[k] for k in (await c.execute(query)).scalars().all()}
+        return next((k for k in keys if k in found), None)
 
     async def rendition(self, team: str, digest: str) -> str | None:
         """The PDF the team's bytes were already drawn into, under any reading of them: drawn once per digest."""
@@ -368,6 +385,49 @@ class ReadingsStore(Store):
                 .values(finished_at=at)
             )
         return bool(done.rowcount)
+
+    async def claim_redraw(self, row: ReadingRow, *, at: datetime, due_before: datetime, tries: int) -> bool:
+        """Takes one more try at drawing a finished reading left as text, once its last try (or its finish) is before
+        `due_before`, it has had fewer than `tries` and the converter has not refused the file: true for the one caller
+        whose update took it, so two processes asked at once do not both draw the file. The reading is not changed."""
+        t = documents_readings
+        last = sa.func.coalesce(t.c.redrawn_at, t.c.finished_at)
+        async with self.tx() as c:
+            done = await c.execute(
+                sa.update(t)
+                .where(self._where(t, row.team, row.digest, row.version, row.key), t.c.status == "done")
+                .where(
+                    t.c.rendition_id.is_(None), sa.or_(t.c.redraw_stopped.is_(None), t.c.redraw_stopped == sa.false())
+                )
+                .where(sa.func.coalesce(t.c.redraw_tries, 0) < tries, sa.or_(last.is_(None), last <= due_before))
+                .values(redrawn_at=at, redraw_tries=sa.func.coalesce(t.c.redraw_tries, 0) + 1)
+            )
+        return bool(done.rowcount)
+
+    async def stop_redraw(self, row: ReadingRow) -> None:
+        """The converter refused the reading's file for good: it is never drawn again."""
+        t = documents_readings
+        async with self.tx() as c:
+            await c.execute(
+                sa.update(t)
+                .where(self._where(t, row.team, row.digest, row.version, row.key))
+                .values(redraw_stopped=True)
+            )
+
+    async def read_drawn(self, row: ReadingRow, rendition_id: str) -> ReadingRow | None:
+        """Queues a finished reading left as text to be read again from the drawing just made, which it names: the
+        queued row, or None when the reading changed meanwhile (read again, drawn or removed)."""
+        t = documents_readings
+        async with self.tx() as c:
+            done = await c.execute(
+                sa.update(t)
+                .where(self._where(t, row.team, row.digest, row.version, row.key), t.c.status == "done")
+                .where(t.c.rendition_id.is_(None))
+                .values(status="queued", pages_done=0, attempts=0, rendition_id=rendition_id)
+            )
+        if not done.rowcount:
+            return None
+        return await self.get(row.team, row.digest, row.version, row.key)
 
     async def pages_to_retry(self, row: ReadingRow) -> tuple[int, list[tuple[Page, int]]]:
         """Pages a model described so far, and each page still to describe again with its refusals so far."""

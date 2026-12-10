@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ExternalLink, FileText, ListTree } from 'lucide-react';
 
 import { CitationFlags } from '@/components/knowledge/citation-flags';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { Citation, CitedPiece } from '@/lib/types/chat';
@@ -19,9 +20,13 @@ export type OpenDocument = (documentId: string, page?: number, piece?: CitedPiec
 
 const citedPiece = (c: Citation): CitedPiece | undefined => (c.pieceNumber ? { number: c.pieceNumber, version: c.version } : undefined);
 
+/** The document route refuses a reader without knowledge.view, so the citation offers a way to it only when the
+ *  server said this reader may open it; an unset value (a frame that was not stamped) offers none. */
+const opensDocument = (c: Citation) => c.mayOpenDocument === true;
+
 /** `onOpenDocument` gets the cited page and piece too, so the document opens where the passage is. */
 export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { citation: Citation; onOpenDocument: OpenDocument; onOpenTrace?: () => void }) {
-  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `piece ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
+  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `passage ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -52,11 +57,11 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
             <Button asChild size="sm" variant="outline" className="h-7 text-xs">
               <Link href={fileHref(citation)!}>Open in Files</Link>
             </Button>
-          ) : (
+          ) : opensDocument(citation) ? (
             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenDocument(citation.documentId, citation.page, citedPiece(citation))}>
-              {citation.pieceNumber ? `Open at piece ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
+              {citation.pieceNumber ? `Open at passage ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
             </Button>
-          )}
+          ) : null}
           {onOpenTrace && (
             <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onOpenTrace}>
               <ListTree className="size-3" /> How it was found
@@ -98,10 +103,14 @@ export function SourcesList({ citations, onOpenDocument }: { citations: Citation
               {chip}
             </Link>
           </Button>
-        ) : (
+        ) : opensDocument(c) ? (
           <Button key={c.documentId} variant="outline" size="sm" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal" aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page, citedPiece(c))}>
             {chip}
           </Button>
+        ) : (
+          <Badge key={c.documentId} variant="outline" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal">
+            {chip}
+          </Badge>
         );
       })}
     </div>

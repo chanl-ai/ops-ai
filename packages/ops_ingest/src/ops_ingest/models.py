@@ -127,14 +127,16 @@ class ParsingSettings(_Model):
 # ---------------------------------------------------------------------------------------------------------
 
 IngestStrategy = Literal[
-    "structure", "fixed", "topic", "faq", "faq_pairs", "context_headers", "parent_child", "table_rows", "clean"
+    "structure", "fixed", "topic", "faq", "faq_pairs", "context_headers", "parent_child", "table_rows", "clean", "card"
 ]
 IngestPresetId = Literal["documents", "policy_manual", "help_centre", "rate_table", "email_templates", "custom"]
 ColumnRole = Literal["searchable", "metadata", "ignored"]
 
 SPLITTERS: tuple[IngestStrategy, ...] = ("structure", "fixed", "topic")
 # `faq` writes likely questions (index units, no review); `faq_pairs` drafts question-and-answer pairs for review.
-AI_STEPS: tuple[IngestStrategy, ...] = ("topic", "faq", "faq_pairs")
+SPLIT_AI_STEPS: tuple[IngestStrategy, ...] = ("topic", "faq", "faq_pairs")
+# `card` writes one card per document after its split and changes no piece, so turning it on or off splits nothing.
+AI_STEPS: tuple[IngestStrategy, ...] = (*SPLIT_AI_STEPS, "card")
 
 
 class TableColumn(_Model):

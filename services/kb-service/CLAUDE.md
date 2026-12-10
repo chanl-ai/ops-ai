@@ -68,10 +68,12 @@ To check a cited answer end to end, attach a base to a chat turn: `make chat AS=
 
 - A stored schedule value read in a loop => skip a bad one per source; one strict parse that raises ends the pass for every tenant
 - Settling or showing a reading (an event, the schedule, an item view) => read it with `reading_now`; `reading` on a failed one reads the file again and the two services loop
+- A test asserting on a model alias read from Settings => the autouse fixture in tests/conftest.py pins it; make exports the stack's .env into tests
 - Storing why a reading failed => fixed words per code (`READING_FAILED` in service.py); the reader's message can name the file or a disk path. A settle write passes `only_if="reading"` so a second worker writes nothing
 - A reply that gains a field => run once with `KB_REPIN=1`, read the fixture diff, commit it
 - A list route that accepts `search` => pass the search columns to `list_page`
 - A startup probe of files-service => give it a short per-try timeout so a slow neighbour does not hold the start
+- A new route that reads a base, a source or a run => add `dependencies=SEARCHERS` and a row to `ROUTES` in `tests/test_content_reads.py`, so a person refused search is refused it too
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/kb-service -q <tests>` before the push
 
@@ -89,3 +91,6 @@ To check a cited answer end to end, attach a base to a chat turn: `make chat AS=
 The rules the code in this folder is held to, each with a real example from this repository and the check that
 enforces it: [layers and ownership](../../docs/architecture/standards/layers.md) (`LY1` to `LY9`), [API contracts and models](../../docs/architecture/standards/api-and-models.md) (`AP1` to `AP7`, `MD1` to `MD4`), [data access](../../docs/architecture/standards/data-access.md) (`DA1` to `DA13`), [tenant isolation and access](../../docs/architecture/standards/tenancy-and-access.md) (`TN1` to `TN5`, `AC1` to `AC5`), [errors, logging and observability](../../docs/architecture/standards/observability.md) (`OB1` to `OB6`). The index of every rule is
 [engineering standards](../../docs/architecture/engineering-standards.md); a review cites the rule id.
+- A `.env` holding OPS_KB_QUERY_ALIAS (copied for a real-model stack) => test_rerank_and_rewrite fails on the default alias; move `.env` aside for that run
+- A use case that rerank-searches a base naming no queryModel passes with a `.env` holding OPS_KB_QUERY_ALIAS=default and fails on a clean checkout (the alias is bank-standard) => the page stack sets OPS_KB_QUERY_ALIAS itself; prove a run with `.env` moved aside
+- A model forced through a tool call answers without [n] markers => ask it for the numbers it used (`cited`) and add the markers; a base that withholds uncited answers otherwise drops every correct one

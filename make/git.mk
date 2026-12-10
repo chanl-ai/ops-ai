@@ -11,39 +11,66 @@
 
 .PHONY: commit unstage whats-mine git-rules my-hunks commit-hunks
 
+# How these recipes receive their inputs (GNU Make 3.81 is the stock make on macOS):
+# - `target: export VAR` is read by 3.81 as a prerequisite named export, so the recipe never runs; the inputs are
+#   exported once, here.
+# - make expands a command-line variable when it builds a recipe's environment, so `MSG='x$(shell ...)'` would run the
+#   shell before the recipe starts. `$(value ...)` is not scanned again, so each input is stored again as literal text.
+#   An override variable is not exported on its own, which is why every one of them is exported below.
+# - A recipe that starts bash runs `env -u BASH_ENV -u ENV bash`: bash reads those files before the script's first line,
+#   and `make X BASH_ENV=f` puts BASH_ENV in the recipe's environment.
+override MSG := $(value MSG)
+override BODY := $(value BODY)
+override CHANGELOG := $(value CHANGELOG)
+override FILES := $(value FILES)
+override NOFIX := $(value NOFIX)
+override PATCH := $(value PATCH)
+export MSG BODY CHANGELOG FILES NOFIX PATCH
+
+# FILE is read by one target only, so it is kept literal and exported only when given: an empty FILE in every other
+# recipe's environment would reach the scripts that read it.
+ifneq ($(origin FILE),undefined)
+override FILE := $(value FILE)
+export FILE
+endif
+
 my-hunks: ## Print FILE's changes against HEAD as a patch, to keep only your own hunks before commit-hunks
-	@[ -n "$(FILE)" ] || { echo "make my-hunks: name the file, e.g. FILE='docs/usecases/README.md'" >&2; exit 2; }
-	@git diff HEAD -- $(FILE)
+	@[ -n "$$FILE" ] || { echo "make my-hunks: name the file, e.g. FILE='docs/usecases/README.md'" >&2; exit 2; }
+	@git diff HEAD -- $$FILE
 
 commit-hunks: ## Commit only the hunks in PATCH onto HEAD (for shared files), with MSG (and CHANGELOG, BODY)
-	@[ -n "$(PATCH)" ] || { echo "make commit-hunks: give the patch, e.g. PATCH=mine.patch"; exit 2; }
-	@[ -n "$(MSG)" ] || { echo "make commit-hunks: give a subject, e.g. MSG='docs(x): add a row'"; exit 2; }
+	@[ -n "$$PATCH" ] || { echo "make commit-hunks: give the patch, e.g. PATCH=mine.patch"; exit 2; }
+	@[ -n "$$MSG" ] || { echo "make commit-hunks: give a subject, e.g. MSG='docs(x): add a row'"; exit 2; }
 	@msg=$$(mktemp "$${TMPDIR:-/tmp}/commit-msg.XXXXXX"); \
-	  printf '%s\n' "$(MSG)" > "$$msg"; \
-	  if [ -n "$(BODY)" ]; then printf '\n%s\n' "$(BODY)" >> "$$msg"; fi; \
-	  if [ -n "$(CHANGELOG)" ]; then printf '\nChangelog: %s\n' "$(CHANGELOG)" >> "$$msg"; fi; \
-	  bash scripts/commit-patch.sh "$$msg" "$(PATCH)"; rc=$$?; rm -f "$$msg"; exit $$rc
+	  printf '%s\n' "$$MSG" > "$$msg"; \
+	  if [ -n "$$BODY" ]; then printf '\n%s\n' "$$BODY" >> "$$msg"; fi; \
+	  if [ -n "$$CHANGELOG" ]; then printf '\nChangelog: %s\n' "$$CHANGELOG" >> "$$msg"; fi; \
+	  env -u BASH_ENV -u ENV bash scripts/commit-patch.sh "$$msg" "$$PATCH"; rc=$$?; rm -f "$$msg"; exit $$rc
 
 commit: ## Commit only FILES, with MSG (and CHANGELOG, BODY), through both hooks, from HEAD plus those files
-	@[ -n "$(FILES)" ] || { echo "make commit: name your files, e.g. FILES='services/x/a.py'"; exit 2; }
-	@[ -n "$(MSG)" ] || { echo "make commit: give a subject, e.g. MSG='fix(tools): fill query placeholders'"; exit 2; }
+	@[ -n "$$FILES" ] || { echo "make commit: name your files, e.g. FILES='services/x/a.py'"; exit 2; }
+	@[ -n "$$MSG" ] || { echo "make commit: give a subject, e.g. MSG='fix(tools): fill query placeholders'"; exit 2; }
 	@# The named Python files are linted and formatted as the gate will see them (named paths, so examples/ too), which
 	@# is what refused most commits; NOFIX=1 leaves them as they are. The gate itself is unchanged.
-	@if [ -z "$(NOFIX)" ]; then py=$$(for f in $(FILES); do [ -f "$$f" ] && echo "$$f"; done | grep '\.py$$'); \
+	@# Values are read from the environment ($$MSG, $$FILES), never pasted into the recipe, so a quote or backtick in a
+	@# message cannot run as shell text; the gateway hook relies on that. The commit is also one line in the push log.
+	@if [ -z "$$NOFIX" ]; then py=$$(for f in $$FILES; do [ -f "$$f" ] && echo "$$f"; done | grep '\.py$$'); \
 	  if [ -n "$$py" ]; then $(ROOT)/.venv/bin/ruff check --fix --quiet $$py || true; $(ROOT)/.venv/bin/ruff format --quiet $$py; fi; fi
+	@if printf '%s' "$$MSG$$BODY" | grep -qiE 'claude-session|claude\.ai|co-authored-by:[[:space:]]*claude'; then echo "make commit: the message carries a Claude-Session trailer, a claude.ai link or a Claude co-author line"; exit 1; fi
 	@msg=$$(mktemp "$${TMPDIR:-/tmp}/commit-msg.XXXXXX"); \
-	  printf '%s\n' "$(MSG)" > "$$msg"; \
-	  if [ -n "$(BODY)" ]; then printf '\n%s\n' "$(BODY)" >> "$$msg"; fi; \
-	  if [ -n "$(CHANGELOG)" ]; then printf '\nChangelog: %s\n' "$(CHANGELOG)" >> "$$msg"; fi; \
-	  bash scripts/commit-paths.sh "$$msg" $(FILES); rc=$$?; rm -f "$$msg"; exit $$rc
+	  printf '%s\n' "$$MSG" > "$$msg"; \
+	  if [ -n "$$BODY" ]; then printf '\n%s\n' "$$BODY" >> "$$msg"; fi; \
+	  if [ -n "$$CHANGELOG" ]; then printf '\nChangelog: %s\n' "$$CHANGELOG" >> "$$msg"; fi; \
+	  env -u BASH_ENV -u ENV bash scripts/commit-paths.sh "$$msg" $$FILES; rc=$$?; rm -f "$$msg"; \
+	  if [ $$rc -eq 0 ] && [ -f "$(HUB)/scripts/gateway/gw.sh" ]; then env -u BASH_ENV -u ENV bash $(HUB)/scripts/gateway/gw.sh log commit; fi; exit $$rc
 
 unstage: ## Take FILES out of the shared index; the working files keep every line
-	@[ -n "$(FILES)" ] || { echo "make unstage: name the files, e.g. FILES='a.py'"; exit 2; }
-	@git restore --staged -- $(FILES) && echo "unstaged: $(FILES)"
+	@[ -n "$$FILES" ] || { echo "make unstage: name the files, e.g. FILES='a.py'"; exit 2; }
+	@git restore --staged -- $$FILES && echo "unstaged: $$FILES"
 
 whats-mine: ## Show what `make commit FILES=…` would commit, against HEAD
-	@[ -n "$(FILES)" ] || { echo "make whats-mine: name the files, e.g. FILES='a.py'"; exit 2; }
-	@git status --short -- $(FILES); git diff HEAD --stat -- $(FILES); git diff HEAD -- $(FILES)
+	@[ -n "$$FILES" ] || { echo "make whats-mine: name the files, e.g. FILES='a.py'"; exit 2; }
+	@git status --short -- $$FILES; git diff HEAD --stat -- $$FILES; git diff HEAD -- $$FILES
 
 git-rules: ## Print the git rules for the shared tree and check them
 	@python3 -c "import importlib.util as u; s=u.spec_from_file_location('r','scripts/git-rules.py'); m=u.module_from_spec(s); s.loader.exec_module(m); [print('-', w, '\n  instead:', i) for _, w, i in m.RULES]"
@@ -86,9 +113,9 @@ review: ## Check BRANCH out from origin into the review worktree and run the sta
 	@echo "review: $(BRANCH) at $$(git -C "$(REVIEW_DIR)" rev-parse --short HEAD) on http://localhost:$(OPS_CONSOLE_PORT), run from $(REVIEW_DIR)"
 
 builder-watch: ## Every worktree under ops-ai-worktrees: last commit age, uncommitted files, a process in it; stalled = 30 min, changes, no process (WATCH=<seconds> prints only changes; exit 1 on a stalled one)
-	@bash $(ROOT)/scripts/builder-watch.sh $(if $(WATCH),--watch $(WATCH))
+	@env -u BASH_ENV -u ENV bash $(ROOT)/scripts/builder-watch.sh $(if $(WATCH),--watch $(WATCH))
 
 .PHONY: lane
 lane: ## The lane's one tree under ops-ai-worktrees on BRANCH (new off origin/develop, or switched in the existing tree once the previous slice is pushed and the tree is clean), the main checkout's .venv linked in and the tree's own pnpm install unless a stamp of a successful one and its own next are there (refused while something runs in the tree), the lane written to .git/lanes.tsv
 	@test -n "$(LANE)" -a -n "$(BRANCH)" || { echo "usage: make lane LANE=<lane> BRANCH=<type>/<scope>-<what-changed>"; exit 2; }
-	@bash $(ROOT)/scripts/lane.sh "$(LANE)" "$(BRANCH)"
+	@env -u BASH_ENV -u ENV bash $(ROOT)/scripts/lane.sh "$(LANE)" "$(BRANCH)"

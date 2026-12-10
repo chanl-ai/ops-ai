@@ -22,8 +22,11 @@ CONVERTER_NAME := ops-converter-$(OPS_PORT_OFFSET)
 CONVERTER_NET := ops-converter-net-$(OPS_PORT_OFFSET)
 CONVERTER_LOCKDOWN := --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 --pids-limit 256
 
-converter-up: ## Build the converter image once and run it with no network out, reached on 127.0.0.1:OPS_CONVERTER_PORT (8780 + offset) through a relay; make up CONVERTER=1 then gives documents-service pages for Word files and decks
-	@docker image inspect $(CONVERTER_IMAGE) >/dev/null 2>&1 || python3 $(ROOT)/scripts/at-most.py 1 heavy -- docker build --target converter -t $(CONVERTER_IMAGE) -f $(ROOT)/deploy/fly/Dockerfile $(ROOT)
+# The image carries the hash of the server it was built from, so a changed server.py is built again and not kept.
+CONVERTER_SRC := $(shell git -C $(ROOT) hash-object deploy/images/converter/server.py 2>/dev/null)
+
+converter-up: ## Build the converter image when its server changed and run it with no network out, reached on 127.0.0.1:OPS_CONVERTER_PORT (8780 + offset) through a relay; make up CONVERTER=1 then gives documents-service pages for Word files and decks
+	@[ "$$(docker image inspect -f '{{index .Config.Labels "ops.converter.src"}}' $(CONVERTER_IMAGE) 2>/dev/null)" = "$(CONVERTER_SRC)" ] || python3 $(ROOT)/scripts/at-most.py 1 heavy -- docker build --target converter --label ops.converter.src=$(CONVERTER_SRC) -t $(CONVERTER_IMAGE) -f $(ROOT)/deploy/fly/Dockerfile $(ROOT)
 	@docker stop $(CONVERTER_NAME) $(CONVERTER_NAME)-relay >/dev/null 2>&1 || true
 	@docker network inspect $(CONVERTER_NET) >/dev/null 2>&1 || docker network create --internal $(CONVERTER_NET) >/dev/null
 	@docker run -d --rm --name $(CONVERTER_NAME) --network $(CONVERTER_NET) $(CONVERTER_LOCKDOWN) --memory 1g \
@@ -153,9 +156,10 @@ docs-accuracy: ## Measure extraction on a generated 200-page faxed loan packet t
 	@uv run --quiet python services/documents-service/scripts/measure_loan_packet.py --as $(AS) \
 		$(if $(SMALL),--small) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
 
-docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network
+docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; MODEL_AS=platform reads a shared-connection model as the install's Owner; SET=<dir> measures a generated set (set.json and truth files) instead; RECORD=<file> keeps its replies, REPLAY=<file> scores them again with no model or key
 	@uv run --quiet python services/documents-service/scripts/measure_extraction_set.py --as $(AS) \
-		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
+		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT)) \
+		$(if $(MODEL_AS),--model-as $(MODEL_AS)) $(if $(SET),--set $(SET)) $(if $(RECORD),--record $(RECORD)) $(if $(REPLAY),--replay $(REPLAY))
 
 ports: ## Print the ports this stack uses
 	@printf '  offset %s, compose project %s, state in %s\n' "$(OPS_PORT_OFFSET)" "$(OPS_COMPOSE_PROJECT)" "$(OPS_RUN_DIR)"

@@ -239,7 +239,7 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
         description={
           lastWithPublicLink
             ? 'A knowledge base with a public link must keep at least one source. Turn the link off or attach another source first.'
-            : `Its pieces leave ${kb.name}. The source and its items are kept${detachingShown && detachingShown.source.usedByKbIds.length <= 1 ? '; no other knowledge base reads it' : ''}.`
+            : `Its passages leave ${kb.name}. The source and its items are kept${detachingShown && detachingShown.source.usedByKbIds.length <= 1 ? '; no other knowledge base reads it' : ''}.`
         }
         footer={
           <div className="flex w-full justify-end gap-2">

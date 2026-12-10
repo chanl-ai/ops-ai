@@ -182,15 +182,29 @@ def _status(e: FilesError | HoldRefusedError | ObjectLockedError) -> ApiError:
     return ApiError(message)
 
 
-def service_scope(action: str, *, services_only: bool = False) -> Any:
+def service_scope(action: str, *, services_only: bool = False, team_reads: bool = True) -> Any:
     """Opens a route to services holding `files:<action>`; every other files route refuses a service token.
-    `services_only` refuses people. Declared in the route's `dependencies`, which run before `who`."""
+    `services_only` refuses people. Declared in the route's `dependencies`, which run before `who`. A "view" route
+    asks a person for files.view (`READS`) unless `team_reads` is off: one file's detail and bytes are asked by id,
+    so a chat user opens the attachment they sent."""
 
     def mark(request: Request) -> None:
         request.state.files_service_action = action
         request.state.files_services_only = services_only
+        if action == "view" and team_reads:
+            request.state.files_reads = True
 
     return Depends(mark)
+
+
+def _reads(request: Request) -> None:
+    request.state.files_reads = True
+
+
+# A route that lists or searches the team's files asks a person for files.view in the team they act in, so a chat user
+# browses none of them. `service_scope("view")` sets it too; a person-only read route declares this. One file asked by
+# id answers by its own rules instead: a knowledge base's file needs knowledge.view (`Who.person`, `_owned`).
+READS = Depends(_reads)
 
 
 async def who(p: CurrentCaller, request: Request) -> Who:
@@ -213,6 +227,8 @@ async def who(p: CurrentCaller, request: Request) -> Who:
         raise Forbidden("Only a service records this.", code="scope_required")
     if not p.team_id:
         raise Forbidden("Choose a team to work with files in.", code="team_required")
+    if getattr(request.state, "files_reads", False):
+        can(p, "files", "view", team=p.team_id, what="files")
     # files.manage (legal holds, the storage location) is an admin's in the grid; `can()` decides it.
     try:
         can(p, "files", "manage", team=p.team_id, what="files")
@@ -238,6 +254,7 @@ async def who(p: CurrentCaller, request: Request) -> Who:
         admin_teams=admin_teams,
         deletes=deletes,
         edits=edits,
+        person=p,
     )
 
 
@@ -413,7 +430,7 @@ def create_files_app(
         found = await files.request_read(who, file_id, body, key=idempotency_key)
         return ok(found.model_dump(mode="json", by_alias=True), status=202)
 
-    @public.get("/{file_id}/read-requests/{key}", response_model=Envelope[ReadRequest])
+    @public.get("/{file_id}/read-requests/{key}", response_model=Envelope[ReadRequest], dependencies=[READS])
     async def get_read_request(file_id: str, key: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A read request and, once its event was delivered, the run it started."""
         return ok((await files.read_request(who, file_id, key)).model_dump(mode="json", by_alias=True))
@@ -428,7 +445,7 @@ def create_files_app(
         stored = await files.set_data(who, file_id, body)
         return ok(stored.model_dump(mode="json", by_alias=True))
 
-    @public.get("/options", name="options", response_model=Envelope[OptionsPage])
+    @public.get("/options", name="options", response_model=Envelope[OptionsPage], dependencies=[READS])
     async def file_options(  # pyright: ignore[reportUnusedFunction]
         who: Caller,
         _: Tx,
@@ -461,7 +478,12 @@ def create_files_app(
         done = await files.set_legal_hold(who, body.ids, hold=body.hold, reason=body.reason)
         return ok(done.model_dump(mode="json", by_alias=True))
 
-    @public.get("/{file_id}", name="get", response_model=Envelope[FileDetail], dependencies=[service_scope("view")])
+    @public.get(
+        "/{file_id}",
+        name="get",
+        response_model=Envelope[FileDetail],
+        dependencies=[service_scope("view", team_reads=False)],
+    )
     async def get_file(file_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         detail = await files.get(who, file_id)
         # The console shows View only and hides Delete from these instead of guessing from the caller's role.
@@ -482,7 +504,9 @@ def create_files_app(
         link = link.model_copy(update={"url": _absolute(request, link.url, config.files_public_url)})
         return ok(link.model_dump(mode="json", by_alias=True))
 
-    @public.get("/{file_id}/content", response_class=StreamingResponse, dependencies=[service_scope("view")])
+    @public.get(
+        "/{file_id}/content", response_class=StreamingResponse, dependencies=[service_scope("view", team_reads=False)]
+    )
     async def get_content(  # pyright: ignore[reportUnusedFunction]
         file_id: str, who: Caller, version: Annotated[int | None, Query(ge=1)] = None
     ) -> StreamingResponse:

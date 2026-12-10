@@ -1,0 +1,46 @@
+# Example 1: the shortest useful proposal. Five blocks; deck, letter and workbook all get something.
+spec: proposal/1
+title: "Equipment loan proposal for {{ borrower.name }}"
+brand: forest
+data:
+  customer: data/pinecrest.json
+  policy: ../data/policy.yaml
+outputs: [deck, letter, workbook]
+
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} equipment loan"
+    text: "Prepared for {{ borrower.name }}"
+    items:
+      - "{{ facility.term_months }} months"
+      - "{{ facility.rate | percent }} fixed"
+
+  - type: stat
+    title: Monthly payment
+    figure: "{{ calc.payment | money }}"
+    text: "a month for {{ facility.term_months }} months, fixed at {{ facility.rate | percent }} for the whole term"
+
+  - type: terms
+    title: Loan terms
+    rows:
+      - label: Amount
+        value: "{{ facility.amount | money }}"
+        name: Amount
+      - label: Interest rate (fixed)
+        value: "{{ facility.rate | percent }}"
+        name: Rate
+      - label: Term (months)
+        value: "{{ facility.term_months }}"
+        name: TermMonths
+      - label: Purpose
+        value: "{{ facility.purpose }}"
+
+  - type: covenants
+    title: Financial covenants
+    source: Pro forma on 2025 financial statements
+
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"

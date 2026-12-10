@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
@@ -23,6 +24,18 @@ from .work import WorkQueue
 TERMINAL = ("succeeded", "failed", "cancelled")
 # The statuses Redrive takes a run back from.
 REDRIVABLE = ("failed", "stuck")
+
+
+@dataclass(frozen=True)
+class Repin:
+    """A redrive onto another version of the run's workflow: the version and digest the run pins from now on, and the
+    nodes whose recorded steps run again (definition.changed_since)."""
+
+    version: int
+    digest: str
+    rerun: frozenset[str]
+
+
 # The most runs one bulk redrive or cancel takes; a larger set is narrowed by its filter or sent again.
 BULK_LIMIT = 500
 # A run that another run's step started names that run in created_by: `run:<parent id>`.
@@ -501,10 +514,22 @@ class RunStore:
                     .where(w.c.run_id == run_id, w.c.tenant_id == self.tx.tenant(), w.c.status == "queued")
                     .values(status="done", error=f"run cancelled ({reason})")
                 )
+                # A step parked on a person has nothing left to wait for; the run page prints the status as stored.
+                s = engine_steps
+                await c.execute(
+                    s.update()
+                    .where(s.c.run_id == run_id, s.c.tenant_id == self.tx.tenant(), s.c.status == "waiting")
+                    .values(status="withdrawn", finished_at=at)
+                )
         return await self.row(run_id), changed
 
     async def retry(
-        self, run_id: str, *, statuses: tuple[str, ...] = ("stuck",), failed_step: bool = False
+        self,
+        run_id: str,
+        *,
+        statuses: tuple[str, ...] = ("stuck",),
+        failed_step: bool = False,
+        onto: Repin | None = None,
     ) -> tuple[RunRow | None, bool]:
         """Queues a Stuck run again: its set-aside work rows are closed and one new row goes on under the
         current engine build. A run paused at a step is resumed at that step, which reads its state again; any other
@@ -522,10 +547,16 @@ class RunStore:
                 return await self.row(run_id), False
             if failed_step and found.status == "failed":
                 await self._set_aside_failed_step(c, found)
+            moved: dict[str, int | str] = {}
+            if onto is not None:
+                await self._set_aside_nodes(c, run_id, onto.rerun)
+                moved = {"version": onto.version, "digest": onto.digest}
             await c.execute(
                 r.update()
                 .where(mine)
-                .values(status="queued", error=None, failure=None, outcome=None, finished_at=None, updated_at=at)
+                .values(
+                    status="queued", error=None, failure=None, outcome=None, finished_at=None, updated_at=at, **moved
+                )
             )
             await c.execute(
                 w.update()
@@ -541,12 +572,25 @@ class RunStore:
             await queue.enqueue(run_id, "retry", f"retry:{run_id}:{at}")
         return await self.row(run_id), True
 
-    async def redrive(self, run_id: str) -> tuple[RunRow | None, bool]:
+    async def redrive(self, run_id: str, *, onto: Repin | None = None) -> tuple[RunRow | None, bool]:
         """Queues a Failed or Stuck run again from its failed step, on the version it pinned (the run row keeps it;
-        a later publish is never read). A failed run's checkpoints are gone, so its pass starts the graph over:
-        every step the journal recorded returns its record instead of running, the failed step takes its next
-        attempt, and a write whose outcome was unknown reconciles by its last key before any second send."""
-        return await self.retry(run_id, statuses=REDRIVABLE, failed_step=True)
+        a later publish is never read), or with `onto` on that version instead, its changed nodes set aside. A failed
+        run's checkpoints are gone, so its pass starts the graph over: every step the journal recorded returns its
+        record instead of running, the failed step takes its next attempt, and a write whose outcome was unknown
+        reconciles by its last key before any second send."""
+        return await self.retry(run_id, statuses=REDRIVABLE, failed_step=True, onto=onto)
+
+    async def _set_aside_nodes(self, c: Any, run_id: str, node_ids: frozenset[str]) -> None:
+        """Every recorded attempt of these nodes stops standing, so each runs again on the new version. A write is
+        made a dangling write (status error, no port) rather than set aside: it may have acted, so the wrapper
+        reconciles it by its key at the gateway, which answers with what it did instead of sending it twice."""
+        if not node_ids:
+            return
+        s = engine_steps
+        mine = sa.and_(s.c.run_id == run_id, s.c.tenant_id == self.tx.tenant(), s.c.node_id.in_(sorted(node_ids)))
+        standing = sa.and_(mine, s.c.port.is_not(None), s.c.status.in_(("ok", "error")))
+        await c.execute(s.update().where(standing, s.c.effects == "write").values(status="error", port=None))
+        await c.execute(s.update().where(standing, s.c.effects != "write").values(status="redriven"))
 
     async def _set_aside_failed_step(self, c: Any, run: Any) -> None:
         """Sets the failed step's recorded failing attempt aside, in the redrive's own transaction. Every recorded port
