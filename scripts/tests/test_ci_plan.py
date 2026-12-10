@@ -25,7 +25,7 @@ CLEAN_MAKE_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", 
 
 
 def plan(
-    tmp_path: Path, *changed: str, ref: str = "", full: str = "", event: str = "", tested: str = "", trivial: str = ""
+    tmp_path: Path, *changed: str, ref: str = "", full: str = "", event: str = "", trivial: str = ""
 ) -> dict[str, str]:
     listed = tmp_path / "changed.txt"
     listed.write_text("\n".join(changed) + "\n", encoding="utf-8")
@@ -37,7 +37,6 @@ def plan(
             "GITHUB_REF": ref,
             "CI_FULL": full,
             "GITHUB_EVENT_NAME": event,
-            "CI_TESTED": tested,
             "CI_TRIVIAL": trivial,
         },
         capture_output=True,
@@ -275,32 +274,24 @@ def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> 
     assert _gate({"plan": "success", "repo": "skipped", "store-mssql": "skipped", "release-proof": "skipped"}) == 0
 
 
-def test_a_develop_push_plans_every_suite_whatever_changed_and_whether_or_not_the_queue_tested_it(
-    tmp_path: Path,
-) -> None:
+def test_a_develop_push_plans_every_suite_whatever_changed(tmp_path: Path) -> None:
     # Only services/ changed, as in the merges that left develop red: the script tests import services, and the queue's
-    # path-based plan never ran them. The second case sets CI_TESTED, which nothing reads or sets: a push of a commit
-    # the queue tested is planned in full too, and the workflow looks up no queue run.
+    # path-based plan never ran them. The workflow looks up no queue run to decide that.
     run = _plan_step()["run"]
-    assert "CI_TESTED" not in run and "ci-tested" not in run and "merge_group&head_sha" not in run, run
-    for tested in ("", "true"):
-        p = plan(
-            tmp_path, "services/kb-service/src/ops_kb/app.py", ref="refs/heads/develop", event="push", tested=tested
-        )
-        assert p["full"] == "true", (tested, p)
-        # A full plan's checks and script tests are repo parts (the `checks` job is for a partial plan), and the pools
-        # hold the rest of make verify, the golden SQL Server DDL (pool-deploy) among them.
-        parts = [e["part"] for e in json.loads(p["repo_jobs"])]
-        assert parts == [*p["repo_pool"].split(), "checks", "scripts", "sdk"], (tested, parts)
-        services = {
-            f"pool-{svc.removesuffix('-service')}"
-            for j in json.loads(p["service_jobs"])
-            for svc in j["service"].split()
-        }
-        assert services | set(p["repo_pool"].split()) == verify_pool(), (tested, p)
-        for job in ("repo", "service", "console", "docs", "store-mssql", "usecases"):
-            assert _runs(job, p), (tested, job, p)
-        assert (p["heavy"], p["release"]) == ("true", "false"), (tested, p)
+    assert "ci-tested" not in run and "merge_group&head_sha" not in run, run
+    p = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", ref="refs/heads/develop", event="push")
+    assert p["full"] == "true", p
+    # A full plan's checks and script tests are repo parts (the `checks` job is for a partial plan), and the pools hold
+    # the rest of make verify, the golden SQL Server DDL (pool-deploy) among them.
+    parts = [e["part"] for e in json.loads(p["repo_jobs"])]
+    assert parts == [*p["repo_pool"].split(), "checks", "scripts", "sdk"], parts
+    services = {
+        f"pool-{svc.removesuffix('-service')}" for j in json.loads(p["service_jobs"]) for svc in j["service"].split()
+    }
+    assert services | set(p["repo_pool"].split()) == verify_pool(), p
+    for job in ("repo", "service", "console", "docs", "store-mssql", "usecases"):
+        assert _runs(job, p), (job, p)
+    assert (p["heavy"], p["release"]) == ("true", "false"), p
 
 
 def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
@@ -604,7 +595,6 @@ def _plan_of_pull_request(repo: Path, base: str) -> list[str]:
             "GITHUB_EVENT_NAME": "pull_request",
             "GITHUB_REF": "",
             "CI_FULL": "",
-            "CI_TESTED": "",
             "CI_TRIVIAL": "",
         },
         capture_output=True,
