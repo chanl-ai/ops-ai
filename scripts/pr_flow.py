@@ -5,8 +5,8 @@
   failures --run ID     each failed job of a run with its first error line
   ready                 ci.yml job `ready`: fails when CodeQL or a job is red; in the merge queue also when a pull
                         request of the group has no valid `reviewed` label (review_problems). A label older than the
-                        head's push still holds when the push only merged develop in: the pull request's own diff
-                        against develop is the same text as at the reviewed sha (carried_over)
+                        head's push still holds when the push only merged develop in: head's files are exactly the
+                        reviewed commit's with develop's changes applied (carried_over)
   queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
                         comments each failed job and its first error line; a green rerun queues the request again.
                         A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 
@@ -201,31 +202,60 @@ def has_commit(sha: str, cwd: str | None) -> bool:
 
 
 def fetch_missing(shas: list[str], cwd: str | None) -> None:
-    """Fetch what the carry-over compares when the checkout lacks it: a queue run starts from a checkout of depth 1."""
-    missing = [sha for sha in shas if not has_commit(sha, cwd)]
-    if not missing:
-        return
+    """Fetch what the carry-over compares when the checkout lacks it: a queue run starts from a checkout of depth 1.
+    A shallow checkout holds a commit without its parents, so a merge base cannot be found even when every sha is
+    there; history is fetched whenever the checkout is shallow."""
     shallow = git("rev-parse", "--is-shallow-repository", cwd=cwd).strip() == "true"
+    missing = [sha for sha in shas if not has_commit(sha, cwd)]
+    if not missing and not shallow:
+        return
     git("fetch", "--quiet", "--no-tags", *(["--unshallow"] if shallow else []), "origin", *missing, cwd=cwd)
 
 
-def own_diff(tip: str, develop: str, cwd: str | None = None) -> str:
-    """What the pull request changes at `tip`: `git diff <merge-base with develop>..tip`, so nothing develop did is in
-    it. Hunk line numbers and blob ids depend on where develop's own changes sit in a file, so they are left out; the
-    changed lines, their file names and modes stay."""
-    base = git("merge-base", develop, tip, cwd=cwd).strip()
-    raw = git("diff", "--no-ext-diff", "--no-color", "--no-renames", "--binary", "-U0", base, tip, cwd=cwd)
-    return "\n".join("@@" if ln.startswith("@@") else ln for ln in raw.splitlines() if not ln.startswith("index "))
+def with_develop_applied(reviewed: str, develop: str, cwd: str | None = None) -> str | None:
+    """The tree of `reviewed` with what develop did up to `develop` (a develop commit) applied to it, or None when that
+    patch does not apply. It is applied to an index of its own, so nothing in the checkout moves. Not `git merge-tree
+    --write-tree`: that needs git 2.38, and the git on a person's path may be older."""
+    fork = git("merge-base", reviewed, develop, cwd=cwd).strip()
+    # Fixed prefixes and no renames, drivers or textconv: a person's diff.* settings must not change what `apply` reads.
+    flags = ["--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color"]
+    patch = subprocess.run(
+        ["git", "diff", *flags, "--src-prefix=a/", "--dst-prefix=b/", fork, develop],
+        capture_output=True,
+        cwd=cwd,
+        check=True,
+    ).stdout
+    if not patch:
+        return git("rev-parse", f"{reviewed}^{{tree}}", cwd=cwd).strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": os.path.join(tmp, "index")}
+        subprocess.run(["git", "read-tree", reviewed], capture_output=True, cwd=cwd, env=env, check=True)
+        applied = subprocess.run(
+            ["git", "apply", "--cached", "--whitespace=nowarn", "-"],
+            input=patch,
+            capture_output=True,
+            cwd=cwd,
+            env=env,
+            check=False,
+        )
+        if applied.returncode:
+            return None
+        written = subprocess.run(
+            ["git", "write-tree"], capture_output=True, text=True, cwd=cwd, env=env, check=True
+        ).stdout
+        return written.strip()
 
 
 def carried_over(reviewed: str, head: str, develop: str, cwd: str | None = None) -> tuple[bool, str]:
     """Whether a review given while the branch was at `reviewed` still covers `head`, a later head of the same pull
-    request: what the pull request changes (own_diff, against develop's tip) is the same text at both. That holds when
-    develop was merged in cleanly, and not when a commit changed the pull request or a conflict fix rewrote a line of
-    it. Anything that cannot be compared says no; the second value is why."""
+    request: head's files are exactly the reviewed commit's with develop's changes (up to the develop commit head last
+    merged) applied, nothing else. That holds when develop was merged in cleanly, and not when a commit changed the
+    pull request, a conflict fix rewrote a line of it, or a changed line moved. Anything that cannot be compared says
+    no; the second value is why."""
     try:
         fetch_missing([reviewed, head, develop], cwd)
-        same = own_diff(reviewed, develop, cwd) == own_diff(head, develop, cwd)
+        merged = with_develop_applied(reviewed, git("merge-base", head, develop, cwd=cwd).strip(), cwd)
+        same = merged is not None and merged == git("rev-parse", f"{head}^{{tree}}", cwd=cwd).strip()
     except (subprocess.CalledProcessError, OSError) as err:
         detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
         return False, f"the diffs could not be compared: {detail[0] if detail else err.__class__.__name__}"

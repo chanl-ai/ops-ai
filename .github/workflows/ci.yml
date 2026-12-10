@@ -729,7 +729,7 @@ jobs:
           # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems).
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
           # Develop's tip under the entry: a review given before a push that only merged develop in still holds when the
-          # pull request's own diff against it is unchanged (pr_flow.py carried_over).
+          # head's files are exactly the reviewed commit's with develop's changes applied (pr_flow.py carried_over).
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: python3 scripts/pr_flow.py ready
 
