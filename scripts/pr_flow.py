@@ -8,13 +8,15 @@
                         head's push still holds when the push only merged develop in: the pull request's own diff
                         against develop is the same text as at the reviewed sha (carried_over)
   queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
-                        comments each failed job and its first error line; a green rerun queues the request again
+                        comments each failed job and its first error line; a green rerun queues the request again.
+                        A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
   overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
                         shared CI file (SHARED_CI); never fails
   --self-test           every decision below on planted input
 
-The decisions are pure functions (first_error, ready_reasons, queue_step, overlap_warnings); the commands around them
-only read and write GitHub. `--dry-run` on queue-failure prints what would be done and changes nothing.
+The decisions are pure functions (first_error, ready_reasons, queue_step, develop_push_step, overlap_warnings); the
+commands around them only read and write GitHub. `--dry-run` on queue-failure prints what would be done and changes
+nothing.
 """
 
 from __future__ import annotations
@@ -74,6 +76,14 @@ def queue_step(attempt: int, conclusion: str) -> str:
     if conclusion in ("failure", "timed_out"):
         return "rerun" if attempt <= 1 else "comment"
     return "requeue" if conclusion == "success" and attempt > 1 else "nothing"
+
+
+def develop_push_step(branch: str, attempt: int, conclusion: str) -> str:
+    """What a finished push run on develop asks for: rerun (its first failure), or nothing. Every push to develop runs
+    every job, so a flaky job fails it more often than it failed the path-planned run. There is no pull request to
+    comment on or queue; a second failure is for whoever watches develop."""
+    failed = conclusion in ("failure", "timed_out")
+    return "rerun" if branch == "develop" and attempt <= 1 and failed else "nothing"
 
 
 def queue_pr(branch: str) -> int | None:
@@ -430,6 +440,12 @@ def cmd_overlap(number: int) -> int:
 
 
 def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, url: str, dry: bool) -> int:
+    if branch == "develop":
+        step = develop_push_step(branch, attempt, conclusion)
+        print(f"develop push run {run} attempt {attempt}: {conclusion}, so {step}")
+        if step == "rerun" and not dry:
+            gh("run", "rerun", run, "--failed")
+        return 0
     pr, step = queue_pr(branch), queue_step(attempt, conclusion)
     print(f"queue run {run} attempt {attempt} on {branch}: {conclusion}, so {step}" + (f" (#{pr})" if pr else ""))
     if dry or step == "nothing" or pr is None:
@@ -517,6 +533,14 @@ def self_test() -> int:
         ("a second queue failure comments", queue_step(2, "failure"), "comment"),
         ("a green rerun queues the pull request again", queue_step(2, "success"), "requeue"),
         ("a green first run does nothing", queue_step(1, "success"), "nothing"),
+        (
+            "a first failure of a develop push reruns the failed jobs",
+            develop_push_step("develop", 1, "failure"),
+            "rerun",
+        ),
+        ("a second failure of a develop push does not", develop_push_step("develop", 2, "failure"), "nothing"),
+        ("a green rerun of a develop push queues nothing", develop_push_step("develop", 2, "success"), "nothing"),
+        ("another branch is never rerun as develop", develop_push_step("rc/1.2.0", 1, "failure"), "nothing"),
         ("the queue branch names its pull request", queue_pr("gh-readonly-queue/develop/pr-266-0a1b2c3d"), 266),
         ("any other branch names none", queue_pr("fix/console-chat-card-links"), None),
         (

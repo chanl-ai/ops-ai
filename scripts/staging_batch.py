@@ -35,8 +35,8 @@ def due(commits: int, hours: float, state: str, batch_commits: int = 10, batch_h
 
 
 def batch_sha(head: str, deployed: str) -> tuple[str, str]:
-    """(commit that gets the status, note for its description). Empty commit: nothing was deployed (a freeze skipped the
-    deploy), so staging runs an older release and no batch runs."""
+    """(commit that gets the status, note for its description). Empty commit: nothing was deployed (a hold skipped the
+    deploy, or staging already runs a later commit), so no batch runs for this push."""
     if not deployed:
         return "", ""
     return deployed, "" if deployed == head else f"deployed commit {deployed}, not {head}"
