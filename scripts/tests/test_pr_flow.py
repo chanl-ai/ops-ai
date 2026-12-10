@@ -333,6 +333,45 @@ def test_the_timeline_filter_keeps_label_changes_and_comments_with_their_text() 
     ]
 
 
+def fake_git(folder: Path, version: str) -> Path:
+    """A `git` in `folder` that appends its arguments to `git.log` beside it and answers any call with its version."""
+    folder.mkdir()
+    script = folder / "git"
+    script.write_text(f'#!/bin/sh\necho "$@" >> "{folder}/git.log"\necho "git version {version}"\n')
+    script.chmod(0o755)
+    return script
+
+
+def test_the_newest_git_on_the_machine_does_the_gates_git_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Mac's PATH leads to an old git while a newer one is installed; `make relabel` and the queue must compare
+    with the same git, so every git call of the gate goes to the newest one. A git that prints no version is last."""
+    fake_git(tmp_path / "broken", "unknown")
+    fake_git(tmp_path / "old", "2.33.0")
+    fake_git(tmp_path / "new", "2.54.0")
+    monkeypatch.setenv("PATH", os.pathsep.join(str(tmp_path / name) for name in ("broken", "old", "new")))
+    monkeypatch.setattr(pr_flow, "GIT_DIRS", (), raising=False)
+    assert pr_flow.git("version").strip() == "git version 2.54.0"
+    assert pr_flow.has_commit("abc", None) is True
+    assert pr_flow.merged_tree("abc", "def") == "git version 2.54.0"
+    called = (tmp_path / "new" / "git.log").read_text().splitlines()
+    assert [line.split()[0] for line in called if not line.startswith("--version")] == [
+        "version",
+        "cat-file",
+        "merge-tree",
+    ]
+    assert not (tmp_path / "old" / "git.log").read_text().replace("--version", "").strip()
+
+
+def test_the_usual_system_folders_are_searched_beside_the_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_git(tmp_path / "old", "2.33.0")
+    fake_git(tmp_path / "system", "2.54.0")
+    monkeypatch.setenv("PATH", str(tmp_path / "old"))
+    monkeypatch.setattr(pr_flow, "GIT_DIRS", (str(tmp_path / "missing"), str(tmp_path / "system")), raising=False)
+    assert pr_flow.git("version").strip() == "git version 2.54.0"
+
+
 STRONG_PATHS = [
     ".github/workflows/ci.yml",
     "Makefile",
