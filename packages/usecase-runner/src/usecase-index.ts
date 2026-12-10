@@ -3,6 +3,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LAYERS, type Layer } from './layers.ts';
+import { evidenceRoot } from './evidence.ts';
 import type { UseCase } from './registry.ts';
 import { verdict } from './report.ts';
 import { resolveScript, USECASE_DIR } from './resolve.ts';
@@ -72,13 +73,55 @@ export function writeIndex(root: string, rows: IndexRow[]): string {
   return path;
 }
 
-/** "api ok, ui FAILED" from the saved runs, or "not run". */
-export function lastRun(root: string, row: IndexRow): string {
-  const parts = row.layers.flatMap((l) => {
-    const run = loadRun(root, row.id, l);
-    return run ? [`${l} ${verdict(run.exit, run.checks).pass ? 'ok' : 'FAILED'}`] : [];
+/** A run older than this says little about today's code: the same window as the use-case ledger's stale rule. */
+export const OLD_DAYS = 7;
+
+export type RunState = 'ok' | 'FAILED' | 'old' | 'not run';
+
+/** The latest saved run of one layer: its state and age in days (undefined when the run has no readable date). */
+export function layerRun(root: string, id: string, layer: Layer, now = Date.now()): { state: RunState; days?: number } {
+  const run = loadRun(root, id, layer);
+  if (!run) return { state: 'not run' };
+  const at = Date.parse(run.at);
+  const days = Number.isNaN(at) ? undefined : Math.floor((now - at) / 86_400_000);
+  const pass = verdict(run.exit, run.checks).pass;
+  // A failure stays FAILED however old it is: only a pass loses its meaning with time.
+  return { state: !pass ? 'FAILED' : days !== undefined && days > OLD_DAYS ? 'old' : 'ok', days };
+}
+
+/** "api ok 2d, ui FAILED 9d" from the saved runs, or "not run". `old` is a pass more than OLD_DAYS ago. */
+export function lastRun(root: string, row: IndexRow, layer?: Layer, now = Date.now()): string {
+  const parts = (layer ? [layer] : row.layers).flatMap((l) => {
+    const r = layerRun(root, row.id, l, now);
+    return r.state === 'not run' ? [] : [`${l} ${r.state}${r.days === undefined ? '' : ` ${r.days}d`}`];
   });
   return parts.join(', ') || 'not run';
+}
+
+interface ScreenWalk {
+  at: string;
+  origin: string;
+  commit: string;
+  pages: number;
+  failed: number;
+  failing: string[];
+  report: string;
+}
+
+/** The latest line `make agent-ui-walk` recorded for each console it walked, newest first. */
+export function screenWalks(root: string): ScreenWalk[] {
+  const file = join(evidenceRoot(root), 'screen-walks.jsonl');
+  if (!existsSync(file)) return [];
+  const latest = new Map<string, ScreenWalk>();
+  for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
+    try {
+      const w = JSON.parse(line) as ScreenWalk;
+      latest.set(w.origin, w);
+    } catch {
+      // A line cut short by a killed walk is skipped; the next walk writes a whole one.
+    }
+  }
+  return [...latest.values()].sort((a, b) => b.at.localeCompare(a.at));
 }
 
 /** `area` matches a service name or the name without "-service". */
@@ -86,14 +129,26 @@ export function inArea(row: IndexRow, area?: string): boolean {
   return !area || row.area === area || row.area === `${area}-service`;
 }
 
-export function formatList(root: string, rows: IndexRow[]): string {
+/**
+ * The list, one row per use case with each layer's last run. With `layer`, only use cases that have that layer, and
+ * only its run. The last line counts the runs by state; the screen walks of each console follow when they exist.
+ */
+export function formatList(root: string, all: IndexRow[], layer?: Layer, now = Date.now()): string {
+  const rows = layer ? all.filter((r) => r.layers.includes(layer)) : all;
+  if (!rows.length) return layer ? `no use case in that area has a ${layer} script` : 'no use case in that area';
   const w = (f: (r: IndexRow) => string) => Math.max(...rows.map((r) => f(r).length));
+  const iw = w((r) => r.id);
   const aw = w((r) => r.area);
   const tw = Math.min(60, w((r) => r.title));
   const lw = w((r) => r.layers.join(',') || 'none');
-  const head = `${'id'.padEnd(6)}  ${'area'.padEnd(aw)}  ${'title'.padEnd(tw)}  ${'layers'.padEnd(lw)}  last run`;
+  const head = `${'id'.padEnd(iw)}  ${'area'.padEnd(aw)}  ${'title'.padEnd(tw)}  ${'layers'.padEnd(lw)}  last run`;
   const body = rows.map(
-    (r) => `${r.id.padEnd(6)}  ${r.area.padEnd(aw)}  ${(r.title.length > tw ? `${r.title.slice(0, tw - 1)}…` : r.title).padEnd(tw)}  ${(r.layers.join(',') || 'none').padEnd(lw)}  ${lastRun(root, r)}`,
+    (r) => `${r.id.padEnd(iw)}  ${r.area.padEnd(aw)}  ${(r.title.length > tw ? `${r.title.slice(0, tw - 1)}…` : r.title).padEnd(tw)}  ${(r.layers.join(',') || 'none').padEnd(lw)}  ${lastRun(root, r, layer, now)}`,
   );
-  return rows.length ? [head, ...body, `${rows.length} use cases`].join('\n') : 'no use case in that area';
+  const counts: Record<RunState, number> = { ok: 0, FAILED: 0, old: 0, 'not run': 0 };
+  for (const r of rows) for (const l of layer ? [layer] : r.layers) counts[layerRun(root, r.id, l, now).state] += 1;
+  const total = `${rows.length} use cases; runs: ${counts.ok} ok, ${counts.FAILED} FAILED, ${counts.old} old (a pass over ${OLD_DAYS} days ago), ${counts['not run']} not run`;
+  const walks = !layer || layer === 'ui' ? screenWalks(root) : [];
+  const walkLines = walks.map((s) => `screen walk ${s.origin} ${s.at.slice(0, 10)} at ${s.commit || '?'}: ${s.pages} pages, ${s.failed} failed${s.failing.length ? ` (${s.failing.slice(0, 3).join('; ')}${s.failing.length > 3 ? '; …' : ''})` : ''}; report ${s.report}`);
+  return [head, ...body, total, ...walkLines].join('\n');
 }

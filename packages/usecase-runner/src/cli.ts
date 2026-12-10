@@ -211,7 +211,13 @@ export async function main(argv: string[], root: string): Promise<number> {
     }
     const registry = loadRegistry(root);
     if (cmd === 'list') {
-      console.log(formatList(root, buildIndex(root, registry).filter((r) => inArea(r, rest[0]))));
+      const area = rest[0]?.startsWith('--') ? undefined : rest[0];
+      const layer = flag(rest, 'layer');
+      if (layer && !isLayer(layer)) {
+        console.error(`unknown layer ${layer}; one of ${LAYERS.join(', ')}`);
+        return EXIT.usage;
+      }
+      console.log(formatList(root, buildIndex(root, registry).filter((r) => inArea(r, area)), layer as Layer | undefined));
       return EXIT.ok;
     }
     if (cmd === 'index') {

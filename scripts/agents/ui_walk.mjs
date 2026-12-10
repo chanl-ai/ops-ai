@@ -18,7 +18,7 @@
 // the walk could not start (no routes, no role account, a seed that failed).
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -411,14 +411,29 @@ async function walk() {
   ].join('\n');
   writeFileSync(join(out, 'report.md'), md);
   writeFileSync(join(out, 'report.json'), JSON.stringify(results, null, 1));
+  recordWalk(s.origin, routes, results, join(out, 'report.md'));
   if (verbose) console.log(`report: ${join(out, 'report.md')}`);
   console.log(`walk: ${results.length} pages, ${failed.length} failed`);
   return failed.length ? 1 : 0;
 }
 
-function runWalk(argv) {
+/**
+ * One line per walk in the use-case evidence folder (screen-walks.jsonl), so `make usecase-list` shows the last walk of
+ * each console beside the use cases' last runs. The report folder is overwritten by the next walk; this line is not.
+ */
+function recordWalk(origin, routes, results, report) {
+  const repo = new URL('../..', import.meta.url).pathname;
+  const dir = process.env.OPS_EVIDENCE_DIR || join(repo, '.logs', 'usecases');
+  const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout?.trim() || '';
+  const failing = results.filter((r) => !r.ok).map((r) => `${r.route} ${r.role} ${r.width}${r.state ? ` ?mock=${r.state}` : ''}`);
+  const line = { at: new Date().toISOString(), origin, commit, routes, pages: results.length, failed: failing.length, failing, report };
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(join(dir, 'screen-walks.jsonl'), `${JSON.stringify(line)}\n`);
+}
+
+function runWalk(argv, env = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [process.argv[1], ...argv], { env: { ...process.env, OPS_CONSOLE_ORIGIN: '', OPS_PORT_OFFSET: '', OPS_CONSOLE_PORT: '' } });
+    const child = spawn(process.execPath, [process.argv[1], ...argv], { env: { ...process.env, OPS_CONSOLE_ORIGIN: '', OPS_PORT_OFFSET: '', OPS_CONSOLE_PORT: '', ...env } });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => (stdout += d));
@@ -498,10 +513,13 @@ async function selfTest() {
   const roles = join(dir, 'roles.env');
   writeFileSync(roles, 'STG_ROLE_ADMIN_EMAIL=admin@example.test\nSTG_ROLE_ADMIN_PASSWORD=probe\n');
   const walkArgs = (...more) => ['--as', 'admin', '--widths', '390', '--origin', origin, '--roles-env', roles, '--out', join(dir, 'out'), ...more];
-  const quiet = await runWalk(['--routes', '/clean', '/', ...walkArgs()]);
-  const verbose = await runWalk(['--routes', '/clean', ...walkArgs('--verbose')]);
-  const unready = await runWalk(['--routes', '/clean', '--as', 'admin', '--origin', origin, '--roles-env', join(dir, 'missing.env')]);
+  const evidence = { OPS_EVIDENCE_DIR: join(dir, 'evidence') };
+  const quiet = await runWalk(['--routes', '/clean', '/', ...walkArgs()], evidence);
+  const verbose = await runWalk(['--routes', '/clean', ...walkArgs('--verbose')], evidence);
+  const unready = await runWalk(['--routes', '/clean', '--as', 'admin', '--origin', origin, '--roles-env', join(dir, 'missing.env')], evidence);
   const report = existsSync(join(dir, 'out', 'report.md')) ? readFileSync(join(dir, 'out', 'report.md'), 'utf8') : '';
+  const walksFile = join(dir, 'evidence', 'screen-walks.jsonl');
+  const recorded = existsSync(walksFile) ? readFileSync(walksFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
   rmSync(dir, { recursive: true, force: true });
   server.close();
   const hit = (check) => (ruled.shared ?? []).some((f) => f.check === check);
@@ -521,6 +539,7 @@ async function selfTest() {
     ['--verbose prints every page and the report path', verbose.code === 0 && /^OK {3}\/clean admin 390$/m.test(verbose.stdout) && verbose.stdout.includes('report: ') && verbose.stdout.includes('walk: 1 pages, 0 failed')],
     ['a 404 on the fetch a shown not-found state names is no finding', notFound.ok],
     ['a 404 on any other fetch beside a not-found state is still a finding', !notFoundExtra.ok && notFoundExtra.failed.includes('404 /v1/items/x/text')],
+    ['each walk that ran is recorded once with its origin and failing pages, and a walk that could not start is not', recorded.length === 2 && new URL(recorded[0].origin).port === new URL(origin).port &&recorded[0].failed === 1 && recorded[0].failing[0] === '/ admin 390' && recorded[1].failed === 0],
     ['a walk that cannot start says why in one line and exits 2', unready.code === 2 && unready.stdout === '' && unready.stderr.trim().split('\n').length === 1 && unready.stderr.startsWith('ui_walk: ')],
   ];
   for (const [name, ok] of cases) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);

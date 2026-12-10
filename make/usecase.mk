@@ -34,8 +34,8 @@ usecase-extract: ## A use case page's code as one file per tab (Python, TypeScri
 usecase-report: ## Each use case's stories, works or broken, from its latest runs: make usecase-report UC=<id> (all with stories when unset)
 	@$(USECASE) report $(if $(UC),--uc $(UC))
 
-usecase-list: ## Every use case with title, area, layers and last run: make usecase-list [AREA=agents]
-	@$(USECASE) list $(AREA)
+usecase-list: ## Every use case with each layer's last run and its age (old = a pass over 7 days ago), then the last screen walk of each console: make usecase-list [AREA=agents] [LAYER=ui]; LAYER=ui is the list of walks
+	@$(USECASE) list $(AREA) $(if $(LAYER),--layer $(LAYER))
 
 usecase-show: ## One use case and its script per layer: make usecase-show UC=<id>
 	@$(USECASE) show $(UC)
