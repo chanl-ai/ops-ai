@@ -44,7 +44,7 @@ walk_gate() {
     # The exempt diff is the whole branch against develop; a diff against the remote sha would let a docs-only commit
     # on top of pushed, unwalked code through. With no merge base the branch is gated.
     since=$(git merge-base "$lsha" origin/develop 2>/dev/null || true)
-    python3 "$walklog" gate --ref "$rref" --sha "$lsha" --since "$since" --tree "$root" || exit 1
+    python3 -I "$walklog" gate --ref "$rref" --sha "$lsha" --since "$since" --tree "$root" || exit 1
   done
 }
 walk_gate || exit 1
@@ -124,7 +124,7 @@ rc=$?
 # Count each push that went through, so a third push without a new walk is refused.
 if [ "$rc" -eq 0 ]; then
   printf '%s\n' "$refs" | while read -r _l lsha rref _r; do
-    [ -n "$lsha" ] && [ "$lsha" != "$zero" ] && python3 "$walklog" record --ref "$rref" --sha "$lsha" --tree "$root"
+    [ -n "$lsha" ] && [ "$lsha" != "$zero" ] && python3 -I "$walklog" record --ref "$rref" --sha "$lsha" --tree "$root"
   done
 fi
 exit "$rc"
