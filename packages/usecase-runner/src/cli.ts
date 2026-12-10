@@ -137,10 +137,10 @@ async function runAll(
           const saved: SavedRun = { id: uc.id, layer, at: new Date().toISOString(), exit: code, checks, branch: gitOut(root, ['branch', '--show-current']), where, ...(where === 'local' ? { commit: headCommit(root) } : {}) };
           saveRun(root, saved);
           if (v.pass) saveGreen(root, saved);
-          saveLog(root, uc.id, layer, output);
+          saveLog(root, uc.id, layer, output, where);
           const doc = r.kind === 'page' ? undefined : findDoc(root, uc);
           const steps = doc ? parseSteps(readFileSync(join(root, doc), 'utf8')) : [];
-          console.log(`\n${uc.id} ${layer}, step by step${r.kind === 'page' ? ': the PASS and FAIL lines above, one per step' : steps.length ? `\n${formatSteps(steps, checks)}` : ': this doc has no steps table'}\n  ${v.pass ? 'all checks passed' : `failed; full output in ${relative(root, logPath(root, uc.id, layer))}`}`);
+          console.log(`\n${uc.id} ${layer}, step by step${r.kind === 'page' ? ': the PASS and FAIL lines above, one per step' : steps.length ? `\n${formatSteps(steps, checks)}` : ': this doc has no steps table'}\n  ${v.pass ? 'all checks passed' : `failed; full output in ${relative(root, logPath(root, uc.id, layer, where))}`}`);
           return {
             id: uc.id,
             layer,

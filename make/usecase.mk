@@ -41,6 +41,8 @@ usecase-report: ## Each use case's stories, works or broken, from its latest run
 	@$(USECASE) report $(if $(UC),--uc $(UC))
 
 # BRANCH and WHERE reach the recipe as literal text, like AREA and LAYER, but only for this target: other targets read BRANCH.
+usecase-list: override BRANCH := $(value BRANCH)
+usecase-list: override WHERE := $(value WHERE)
 usecase-list: export LIST_BRANCH := $(value BRANCH)
 usecase-list: export LIST_WHERE := $(value WHERE)
 usecase-list: ## Each use case's last run, its age and where it ran: make usecase-list [AREA=agents] [LAYER=ui] [BRANCH=all|<branch>] [WHERE=local|<host>]

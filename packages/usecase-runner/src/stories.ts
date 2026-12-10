@@ -4,7 +4,7 @@
 // which stories work and, for each broken one, the step that failed. The checks stay the evidence underneath.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { caseDir } from './evidence.ts';
+import { caseDir, evidenceRoot } from './evidence.ts';
 import { isLayer, type Layer } from './layers.ts';
 import type { UseCase } from './registry.ts';
 import type { Checks } from './report.ts';
@@ -159,21 +159,21 @@ export function loadGreen(root: string, id: string, layer: Layer): SavedRun | un
 export function runsIn(evidence: string, id: string, layer: Layer): SavedRun[] {
   const dir = join(evidence, id.replace(/^uc-/, ''));
   if (!existsSync(dir)) return [];
-  const mine = new RegExp(`^${layer}(@[^/]+)?\\.json$`);
+  const mine = (n: string) => n.endsWith('.json') && !n.endsWith('.green.json') && (n === `${layer}.json` || n.startsWith(`${layer}@`));
   return readdirSync(dir)
-    .filter((n) => mine.test(n) && !n.endsWith('.green.json'))
+    .filter(mine)
     .map((n) => JSON.parse(readFileSync(join(dir, n), 'utf8')) as SavedRun)
     .map((r) => ({ ...r, where: r.where ?? 'local' }));
 }
 
 /** The script's full output for the latest run, written so a failure can be read after the terminal is gone. */
-export function logPath(root: string, id: string, layer: Layer): string {
-  return caseDir(root, id, `${layer}.log`);
+export function logPath(root: string, id: string, layer: Layer, where?: string): string {
+  return caseDir(root, id, runFile(layer, where).replace(/\.json$/, '.log'));
 }
 
-export function saveLog(root: string, id: string, layer: Layer, output: string): void {
+export function saveLog(root: string, id: string, layer: Layer, output: string, where?: string): void {
   mkdirSync(caseDir(root, id), { recursive: true });
-  writeFileSync(logPath(root, id, layer), output);
+  writeFileSync(logPath(root, id, layer, where), output);
 }
 
 export interface Step {
@@ -196,9 +196,9 @@ export function parseSteps(markdown: string): Step[] {
   return out;
 }
 
+/** The newest run of one layer in this checkout, local or on any deployed host. */
 export function loadRun(root: string, id: string, layer: Layer): SavedRun | undefined {
-  const path = caseDir(root, id, `${layer}.json`);
-  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as SavedRun) : undefined;
+  return runsIn(evidenceRoot(root), id, layer).sort((a, b) => b.at.localeCompare(a.at))[0];
 }
 
 /** The stories block for one use case: one line per story, then any check outside the stories that failed. */
@@ -217,7 +217,7 @@ export function formatStories(uc: UseCase, stories: Story[], runs: Partial<Recor
       const rest = unclaimed(mine, run.checks);
       for (const f of rest.failed) extra.push(`  also failed (${layer}): ${f}`);
       const total = run.checks.passed.length + run.checks.failed.length;
-      extra.push(`  ${layer} checks inside: ${run.checks.passed.length} of ${total} passed${run.exit === 0 ? '' : `, script exited ${run.exit ?? 'by signal'}`} (${run.at})`);
+      extra.push(`  ${layer} checks inside: ${run.checks.passed.length} of ${total} passed${run.exit === 0 ? '' : `, script exited ${run.exit ?? 'by signal'}`} (${run.at}${run.where && run.where !== 'local' ? ` at ${run.where}` : ''})`);
     }
   }
   return [...lines, ...extra].join('\n');
