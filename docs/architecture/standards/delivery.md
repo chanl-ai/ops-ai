@@ -69,6 +69,7 @@ Why: staging tests the real combination before people do.
 
 Today (`.github/workflows/deploy-staging.yml`): ci.yml's `staging` job calls it after `ci-ok` on every push to
 develop and on every push to a `hotfix/*` branch (`!cancelled()` keeps it from being skipped when the plan skipped a job), and it runs by hand for any ref; `make release-rc` runs it for a candidate's tag. A develop push is skipped while any `rc/*` or hotfix branch exists on origin, so a candidate under test is not overwritten.
+A push's deploy starts after that push's own full run, and runs finish out of order, so a deploy of a commit that staging already runs or has passed is skipped (`scripts/staging_order.py`; a hand-started run is exempt).
 `deploy/fly/stg_deploy.sh` does everything the rule asks; a failed check after the machine changed rolls back to the
 release before. Not yet run on GitHub.
 
@@ -77,7 +78,8 @@ processes, OCR, plugins, that models-service knows each model key the services p
 planted failure in `scripts/tests/test_check_model_keys.py`), a signed-in request, then the click walk.
 
 Check: `.github/workflows/deploy-staging.yml` running `make stg-deploy`; `make stg-health`; `deploy/fly/check_model_keys.py`
-(`scripts/tests/test_check_model_keys.py`, `scripts/tests/test_stg_model_keys.py`); the use cases' api scripts
+(`scripts/tests/test_check_model_keys.py`, `scripts/tests/test_stg_model_keys.py`); `scripts/tests/test_staging_order.py`
+(an older commit is not deployed over a newer one); the use cases' api scripts
 run against the deployed host with `OPS_USECASE_BASE_URL=https://<host>` (`docs/usecases/README.md`). Needed: the first
 run after merge, which proves the `staging` environment's secrets and the rollback.
 
