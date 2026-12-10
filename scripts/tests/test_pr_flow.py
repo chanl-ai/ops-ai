@@ -1,8 +1,10 @@
 """scripts/pr_flow.py judging a `reviewed` label after develop was merged into the pull request, by failure mode: a
 clean merge of develop made the review start over; a change to the pull request's own diff kept a review it should
 have lost; a conflict fix in a file of the diff kept it; a changed line moved to another place in the file kept it; a
-checkout holding the commits but not their history could not compare them (gh faked, git real). Also the warning for
-two open pull requests that edit the same shared CI file."""
+checkout holding the commits but not their history could not compare them (gh faked, git real). Also the review
+verdict the queue reads: a newest `changes`, a pass of a weaker level than the paths need, a missing or malformed line
+and a line from someone without write access refuse; a stronger pass and a verdict carried over develop do not. And
+the warning for two open pull requests that edit the same shared CI file."""
 
 from __future__ import annotations
 
@@ -21,6 +23,8 @@ import pr_flow
 import pr_status
 
 APP = "".join(f"line{n} = {n}\n" for n in range(1, 9))
+# The path list the gate reads from develop's tip; the tests plant their own so they do not depend on the real one.
+LEVELS = "# a path that matches a strong line needs a strong review\nstrong ^secure/\n"
 
 
 def installed_git() -> tuple[int, ...]:
@@ -49,6 +53,7 @@ def git(repo: Path, *args: str, check: bool = True) -> str:
 
 def save(repo: Path, message: str, files: dict[str, str]) -> str:
     for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(text)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", message)
@@ -68,7 +73,7 @@ def reviewed_pr(tmp_path: Path, *, merge_tree: bool = True) -> Pr:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
-    save(repo, "develop", {"app.py": APP, "other.py": "x = 1\n"})
+    save(repo, "develop", {"app.py": APP, "other.py": "x = 1\n", "config/review-levels.txt": LEVELS})
     git(repo, "switch", "-q", "-c", "pr")
     return Pr(repo, save(repo, "pr", {"app.py": APP.replace("line6 = 6", "line6 = 66")}))
 
@@ -81,16 +86,32 @@ def advance_develop(pr: Pr, files: dict[str, str]) -> str:
 
 
 def pushed(pr: Pr, head: str) -> list[dict[str, str]]:
-    """The branch's pushes, newest first: the reviewed sha at 09:00, the head at 11:00."""
-    return [
-        {"after": head, "timestamp": "2026-12-10T11:00:00Z"},
-        {"after": pr.reviewed, "timestamp": "2026-12-10T09:00:00Z"},
-    ]
+    """The branch's pushes, newest first: the reviewed sha at 09:00 and, once it moved, the head at 11:00."""
+    reviewed = {"after": pr.reviewed, "timestamp": "2026-12-10T09:00:00Z"}
+    return [reviewed] if head == pr.reviewed else [{"after": head, "timestamp": "2026-12-10T11:00:00Z"}, reviewed]
 
 
-def judge(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, base: str) -> list[str]:
+def say(sha: str, level: str = "standard", result: str = "pass", actor: str = "rev", minute: int = 5) -> dict[str, str]:
+    """A `commented` event of the timeline holding a review verdict line, at 10:<minute>."""
+    body = f"Code review at {sha[:9]}, level {level}: {result}"
+    return {"event": "commented", "actor": actor, "at": f"2026-12-10T10:{minute:02d}:00Z", "body": body}
+
+
+def judge(
+    monkeypatch: pytest.MonkeyPatch,
+    pr: Pr,
+    head: str,
+    base: str,
+    *,
+    comments: list[dict[str, str]] | None = None,
+    files: tuple[str, ...] = ("app.py",),
+    writers: tuple[str, ...] | None = None,
+) -> list[str]:
     """What the queue's `ready` job says about pull request 12, reviewed (label at 10:00) while its head was
-    `pr.reviewed` (pushed at 09:00), now at `head` (pushed at 11:00), with develop at `base`."""
+    `pr.reviewed` (pushed at 09:00), now at `head` (pushed at 11:00 when it moved), with develop at `base`. The
+    timeline also holds `comments` (a standard pass at the head when none are given) and the pull request changes
+    `files`; only `writers` (everyone when None) have write access."""
+    log = pushed(pr, head)
     info = {
         "base": "develop",
         "labels": ["reviewed"],
@@ -98,12 +119,14 @@ def judge(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, base: str) -> list
         "author": "dev",
         "fork": False,
         "head_sha": head,
-        "pushes": pushed(pr, head),
+        "pushes": log,
+        "files": list(files),
+        "changed_files": len(files),
     }
     label = {"event": "labeled", "label": "reviewed", "actor": "rev", "at": "2026-12-10T10:00:00Z"}
-    facts = (info, [label], "2026-12-10T11:00:00Z")
+    facts = (info, [label, *([say(head)] if comments is None else comments)], log[0]["timestamp"])
     monkeypatch.setattr(pr_flow, "review_facts", lambda _number: facts)
-    monkeypatch.setattr(pr_flow, "permission_of", lambda _actor: "write")
+    monkeypatch.setattr(pr_flow, "permission_of", lambda who: "write" if writers is None or who in writers else "read")
     monkeypatch.setenv("GROUP_REF", "refs/heads/gh-readonly-queue/develop/pr-12-abc123")
     monkeypatch.setenv("QUEUE_BASE", base)
     monkeypatch.chdir(pr.repo)
@@ -139,6 +162,95 @@ def test_a_conflict_fix_in_a_file_of_the_diff_drops_the_review(tmp_path: Path, m
     reasons = judge(monkeypatch, pr, head, base)
     assert len(reasons) == 1
     assert "own diff changed" in reasons[0], reasons
+
+
+def develop_tip(pr: Pr) -> str:
+    return git(pr.repo, "rev-parse", "develop")
+
+
+def test_a_newest_changes_verdict_after_a_pass_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    comments = [say(pr.reviewed, minute=5), say(pr.reviewed, result="changes", minute=20)]
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=comments)
+    assert len(reasons) == 1
+    assert "says changes" in reasons[0], reasons
+
+
+def test_a_standard_pass_on_a_strong_path_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), files=("app.py", "secure/keys.py"))
+    assert len(reasons) == 1
+    assert "need a strong review" in reasons[0], reasons
+    assert "secure/keys.py" in reasons[0], reasons
+
+
+def test_a_strong_pass_clears_a_standard_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    assert judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[say(pr.reviewed, level="strong")]) == []
+
+
+MALFORMED = {
+    "a pass with a typo": "Code review at {sha}, level standard: passs",
+    "no level": "Code review at {sha}: pass",
+    "a level that does not exist": "Code review at {sha}, level medium: pass",
+    "the wrong case": "code review at {sha}, level standard: pass",
+    "a sha too short to name a commit": "Code review at abc, level standard: pass",
+    "trailing words": "Code review at {sha}, level standard: pass, looks fine",
+}
+
+
+def test_a_missing_verdict_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[])
+    assert len(reasons) == 1
+    assert "no review verdict" in reasons[0], reasons
+
+
+@pytest.mark.parametrize("line", [pytest.param(line, id=name) for name, line in MALFORMED.items()])
+def test_a_malformed_verdict_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str) -> None:
+    pr = reviewed_pr(tmp_path)
+    comment = {**say(pr.reviewed), "body": line.format(sha=pr.reviewed[:9])}
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[comment])
+    assert len(reasons) == 1, reasons
+    assert "no review verdict" in reasons[0] or "malformed" in reasons[0], reasons
+
+
+def test_a_newer_malformed_line_beats_an_older_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    garbled = {**say(pr.reviewed, minute=20), "body": f"Code review at {pr.reviewed[:9]}, level standard: pas"}
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[say(pr.reviewed, minute=5), garbled])
+    assert len(reasons) == 1
+    assert "malformed" in reasons[0], reasons
+
+
+def test_a_verdict_from_someone_without_write_access_does_not_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    reasons = judge(
+        monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[say(pr.reviewed, actor="stranger")], writers=("rev",)
+    )
+    assert len(reasons) == 1
+    assert "no review verdict" in reasons[0], reasons
+
+
+def test_a_verdict_on_the_reviewed_commit_still_covers_a_head_that_only_merged_develop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    assert judge(monkeypatch, pr, head, base, comments=[say(pr.reviewed)]) == []
+
+
+def test_a_verdict_on_the_reviewed_commit_does_not_cover_a_head_with_another_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed)])
+    assert any("no review verdict" in r for r in reasons), reasons
 
 
 def fake_github(monkeypatch: pytest.MonkeyPatch, changed: dict[int, list[str]]) -> None:
