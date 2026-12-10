@@ -44,6 +44,13 @@ LEVELS_FILE = "config/review-levels.txt"
 REVIEW_LEVELS = ("standard", "strong")  # weakest first
 VERDICT_LINE = re.compile(r"Code review at ([0-9a-f]{7,40}), level (standard|strong): (pass|changes)")
 FILE_LIST_CAP = 3000  # GitHub lists at most this many files of a pull request
+# The timeline events the gate reads, as gh prints them (one array per page): label changes and comments. A comment's
+# author is `user` on a comment and `actor` on a label change.
+TIMELINE_JQ = (
+    '[.[] | select(.event | IN("labeled","unlabeled","commented"))'
+    ' | {event, label: (.label.name // ""), actor: (.actor.login // .user.login // ""),'
+    ' at: (.created_at // ""), body: (.body // "")}]'
+)
 
 
 def first_error(log: str) -> str:
@@ -431,15 +438,7 @@ def review_facts(number: int) -> tuple[dict, list[dict], str]:
     changes), the timeline events of the `reviewed` label and the comments (each with its text, for the review
     verdict), and when its head was pushed to its branch."""
     info = json.loads(gh("api", f"repos/{repo()}/pulls/{number}"))
-    raw = gh(
-        "api",
-        "--paginate",
-        f"repos/{repo()}/issues/{number}/timeline?per_page=100",
-        "--jq",
-        '[.[] | select(.event | IN("labeled","unlabeled","commented"))'
-        ' | {event, label: (.label.name // ""), actor: (.actor.login // .user.login // ""),'
-        ' at: (.created_at // ""), body: (.body // "")}]',
-    )
+    raw = gh("api", "--paginate", f"repos/{repo()}/issues/{number}/timeline?per_page=100", "--jq", TIMELINE_JQ)
     events = [e for line in raw.splitlines() if line.strip() for e in json.loads(line)]
     log = pushes(info["head"]["ref"])
     pr = {

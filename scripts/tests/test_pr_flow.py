@@ -8,6 +8,7 @@ the warning for two open pull requests that edit the same shared CI file."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -277,6 +278,59 @@ def test_a_list_of_strong_paths_that_cannot_be_read_refuses(tmp_path: Path, monk
     assert len(reasons) == 1
     assert "review-levels.txt" in reasons[0], reasons
     assert "fails closed" in reasons[0], reasons
+
+
+def test_a_pull_request_cannot_loosen_the_list_it_is_judged_by(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "loosen the list", {"config/review-levels.txt": "strong ^nothing/\n"})
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), files=("secure/keys.py",), comments=[say(head)])
+    assert any("need a strong review" in r for r in reasons), reasons
+
+
+def test_the_facts_hold_each_comment_and_every_changed_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """review_facts with GitHub faked: a verdict comment arrives with its text and author, and a path with a space in
+    it stays one path."""
+    sha = "a" * 40
+    repo_of = {"full_name": "o/r"}
+    info = {
+        "base": {"ref": "develop", "repo": repo_of},
+        "labels": [{"name": "reviewed"}],
+        "head": {"ref": "feat/x", "sha": sha, "repo": repo_of},
+        "user": {"login": "dev"},
+        "changed_files": 2,
+    }
+    comment = {"event": "commented", "label": "", "actor": "rev", "at": "2026-12-10T10:05:00Z", "body": "verdict"}
+
+    def gh(*args: str, **_kw: object) -> str:
+        endpoint = next(a for a in args if a.startswith("repos/"))
+        if "/timeline" in endpoint:
+            return json.dumps([comment]) + "\n"
+        return "app.py\nsecure/old name.py\n" if endpoint.endswith("/files?per_page=100") else json.dumps(info)
+
+    monkeypatch.setattr(pr_flow, "gh", gh)
+    monkeypatch.setattr(pr_flow, "repo", lambda: "o/r")
+    monkeypatch.setattr(pr_flow, "pushes", lambda _branch: [{"after": sha, "timestamp": "2026-12-10T09:00:00Z"}])
+    pr, events, _pushed = pr_flow.review_facts(12)
+    assert events == [comment]
+    assert pr["files"] == ["app.py", "secure/old name.py"]
+    assert pr["changed_files"] == 2
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the filter is run by jq")
+def test_the_timeline_filter_keeps_label_changes_and_comments_with_their_text() -> None:
+    page = [
+        {"event": "labeled", "label": {"name": "reviewed"}, "actor": {"login": "rev"}, "created_at": "t1"},
+        {"event": "commented", "user": {"login": "rev2"}, "created_at": "t2", "body": "Code review at x"},
+        {"event": "committed", "sha": "abc"},
+    ]
+    done = subprocess.run(
+        ["jq", "-c", pr_flow.TIMELINE_JQ], input=json.dumps(page), capture_output=True, text=True, check=True
+    )
+    kept = json.loads(done.stdout)
+    assert [(e["event"], e["actor"], e["body"]) for e in kept] == [
+        ("labeled", "rev", ""),
+        ("commented", "rev2", "Code review at x"),
+    ]
 
 
 STRONG_PATHS = [
