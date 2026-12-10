@@ -7,6 +7,8 @@ two open pull requests that edit the same shared CI file."""
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -19,6 +21,17 @@ import pr_flow
 import pr_status
 
 APP = "".join(f"line{n} = {n}\n" for n in range(1, 9))
+
+
+def installed_git() -> tuple[int, ...]:
+    out = subprocess.run(["git", "version"], capture_output=True, text=True, check=True).stdout
+    return tuple(int(n) for n in re.findall(r"\d+", out)[:2])
+
+
+def need_merge_tree() -> None:
+    """The carry-over is one `git merge-tree --write-tree` (git 2.38); a person's older git refuses it, by design."""
+    if installed_git() < (2, 38):
+        pytest.skip("the carry-over needs git 2.38 or newer")
 
 
 @pytest.fixture(autouse=True)
@@ -48,8 +61,10 @@ class Pr:
     reviewed: str
 
 
-def reviewed_pr(tmp_path: Path) -> Pr:
+def reviewed_pr(tmp_path: Path, *, merge_tree: bool = True) -> Pr:
     """develop holds app.py and other.py; branch `pr` (checked out) has one commit that changes line 6 of app.py."""
+    if merge_tree:
+        need_merge_tree()
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
@@ -223,6 +238,7 @@ SRC = (
 
 def reviewed_src_pr(tmp_path: Path, reviewed_text: str) -> Pr:
     """develop holds SRC and other.py; branch `pr` (checked out) has one commit that makes app.py `reviewed_text`."""
+    need_merge_tree()
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
@@ -257,3 +273,64 @@ def test_an_added_line_moved_to_another_function_drops_the_review(
     reasons = judge(monkeypatch, pr, head, base)
     assert len(reasons) == 1
     assert "own diff changed" in reasons[0], reasons
+
+
+# Two functions with the same body and different names: a move of one over the other lets the same develop hunk fit
+# either place, so the place it is applied at is a choice, and only a real three-way merge makes the right one.
+FN = (
+    "def {n}(user):\n    p = 1\n    q = 2\n    r = 3\n    s = 4\n    a = load(user)\n    b = shape(a)\n"
+    "    t = 5\n    u = 6\n    v = 7\n    w = 8\n    return b\n\n"
+)
+FILL = "".join(f"z{k} = {k}\n" for k in range(30))
+GUARD = ("    a = load(user)\n    b = shape(a)\n", "    a = load(user)\n    check_auth(user)\n    b = shape(a)\n")
+
+
+def test_a_develop_change_that_lands_in_another_function_drops_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewed: public() moved above admin(). Develop then adds an auth check to admin(). The head records the check
+    in public() instead, leaving admin() open: not what merging develop gives, so the review does not carry."""
+    need_merge_tree()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "develop")
+    develop_text = FN.format(n="admin") + FILL + FN.format(n="public")
+    save(repo, "develop", {"app.py": develop_text})
+    git(repo, "switch", "-q", "-c", "pr")
+    reviewed_text = FN.format(n="public") + FN.format(n="admin") + FILL
+    pr = Pr(repo, save(repo, "pr", {"app.py": reviewed_text}))
+    base = advance_develop(pr, {"app.py": develop_text.replace(*GUARD, 1)})
+    git(repo, "merge", "-q", "--no-commit", "--no-ff", "develop")
+    wrong_place = reviewed_text.replace(*GUARD, 1)
+    assert (repo / "app.py").read_text() != wrong_place, "the real merge must differ from the head under test"
+    head = save(repo, "merge develop", {"app.py": wrong_place})
+    assert git(repo, "rev-parse", f"{head}^2") == base
+    reasons = judge(monkeypatch, pr, head, base)
+    assert len(reasons) == 1
+    assert "own diff changed" in reasons[0], reasons
+
+
+def old_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    """A `git` first on PATH that reports `version` and hands every other call to the real one."""
+    real = shutil.which("git")
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    script = f'#!/bin/sh\n[ "$1" = version ] && echo "git version {version}" && exit 0\nexec {real} "$@"\n'
+    (shim / "git").write_text(script)
+    (shim / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim}{os.pathsep}{os.environ['PATH']}")
+
+
+def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without `git merge-tree --write-tree` the label is dropped and a new review is asked for; a clean merge of
+    develop, which carries on newer git, does not carry here."""
+    pr = reviewed_pr(tmp_path, merge_tree=False)
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    old_git(tmp_path, monkeypatch, "2.37.9")
+    reasons = judge(monkeypatch, pr, head, base)
+    assert len(reasons) == 1
+    assert "2.38" in reasons[0], reasons
