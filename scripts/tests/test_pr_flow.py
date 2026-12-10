@@ -15,6 +15,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -97,20 +98,19 @@ def say(sha: str, level: str = "standard", result: str = "pass", actor: str = "r
     return {"event": "commented", "actor": actor, "at": f"2026-12-10T10:{minute:02d}:00Z", "body": body}
 
 
-def judge(
+def plant(
     monkeypatch: pytest.MonkeyPatch,
     pr: Pr,
     head: str,
-    base: str,
     *,
     comments: list[dict[str, str]] | None = None,
     files: tuple[str, ...] = ("app.py",),
     writers: tuple[str, ...] | None = None,
-) -> list[str]:
-    """What the queue's `ready` job says about pull request 12, reviewed (label at 10:00) while its head was
-    `pr.reviewed` (pushed at 09:00), now at `head` (pushed at 11:00 when it moved), with develop at `base`. The
-    timeline also holds `comments` (a standard pass at the head when none are given) and the pull request changes
-    `files`; only `writers` (everyone when None) have write access."""
+) -> None:
+    """GitHub's answers for pull request 12, reviewed (label at 10:00) while its head was `pr.reviewed` (pushed at
+    09:00), now at `head` (pushed at 11:00 when it moved). The timeline also holds `comments` (a standard pass at the
+    head when none are given) and the pull request changes `files`; only `writers` (everyone when None) have write
+    access."""
     log = pushed(pr, head)
     info = {
         "base": "develop",
@@ -127,6 +127,11 @@ def judge(
     facts = (info, [label, *([say(head)] if comments is None else comments)], log[0]["timestamp"])
     monkeypatch.setattr(pr_flow, "review_facts", lambda _number: facts)
     monkeypatch.setattr(pr_flow, "permission_of", lambda who: "write" if writers is None or who in writers else "read")
+
+
+def judge(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, base: str, **given: Any) -> list[str]:
+    """What the queue's `ready` job says about pull request 12 (see `plant` for `given`), with develop at `base`."""
+    plant(monkeypatch, pr, head, **given)
     monkeypatch.setenv("GROUP_REF", "refs/heads/gh-readonly-queue/develop/pr-12-abc123")
     monkeypatch.setenv("QUEUE_BASE", base)
     monkeypatch.chdir(pr.repo)
@@ -253,6 +258,68 @@ def test_a_verdict_on_the_reviewed_commit_does_not_cover_a_head_with_another_dif
     assert any("no review verdict" in r for r in reasons), reasons
 
 
+def test_a_file_list_cut_short_by_github_needs_a_strong_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    monkeypatch.setattr(pr_flow, "FILE_LIST_CAP", 1)
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr))
+    assert len(reasons) == 1
+    assert "need a strong review" in reasons[0], reasons
+
+
+def test_a_list_of_strong_paths_that_cannot_be_read_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    git(pr.repo, "switch", "-q", "develop")
+    git(pr.repo, "rm", "-q", "config/review-levels.txt")
+    git(pr.repo, "commit", "-q", "-m", "no list")
+    base = develop_tip(pr)
+    git(pr.repo, "switch", "-q", "pr")
+    reasons = judge(monkeypatch, pr, pr.reviewed, base)
+    assert len(reasons) == 1
+    assert "review-levels.txt" in reasons[0], reasons
+    assert "fails closed" in reasons[0], reasons
+
+
+STRONG_PATHS = [
+    ".github/workflows/ci.yml",
+    "Makefile",
+    "scripts/pr_flow.py",
+    "config/review-levels.txt",
+    "access-exceptions-allowlist.txt",
+    "packages/ops_access/src/ops_access/check.py",
+    "services/platform-service/src/ops_platform/sso.py",
+    "services/agents-service/migrations/versions/0006_gateway_calls_and_review_approvals.py",
+    "services/tools-service/src/ops_tools/secrets/routes.py",
+    "packages/ops_metering/src/ops_metering/__init__.py",
+    "services/files-service/src/ops_files/retention.py",
+    "deploy/fly/stg_deploy.sh",
+]
+STANDARD_PATHS = [
+    "apps/console/src/app/agents/page.tsx",
+    "services/agents-service/src/ops_agents/api/chat.py",
+    "services/agents-service/src/ops_agents/api/author_card.py",
+    "docs/architecture/make.md",
+    "README.md",
+]
+
+
+def test_the_list_of_strong_paths_names_what_the_brief_names_and_not_the_rest() -> None:
+    strong = pr_flow.read_levels((Path(__file__).resolve().parents[2] / pr_flow.LEVELS_FILE).read_text())
+    got = {
+        p: pr_flow.level_needed({"files": [p], "changed_files": 1}, strong)[0] for p in STRONG_PATHS + STANDARD_PATHS
+    }
+    assert got == {**dict.fromkeys(STRONG_PATHS, "strong"), **dict.fromkeys(STANDARD_PATHS, "standard")}
+
+
+def test_make_queue_judges_the_verdict_as_the_queue_run_does(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    git(pr.repo, "update-ref", "refs/remotes/origin/develop", develop_tip(pr))
+    monkeypatch.setattr(pr_status, "ROOT", pr.repo)
+    plant(monkeypatch, pr, pr.reviewed, comments=[say(pr.reviewed), say(pr.reviewed, result="changes", minute=20)])
+    assert "says changes" in pr_status.review_verdict(12)
+    plant(monkeypatch, pr, pr.reviewed)
+    assert pr_status.review_verdict(12) == ""
+
+
 def fake_github(monkeypatch: pytest.MonkeyPatch, changed: dict[int, list[str]]) -> None:
     """`gh pr list` names the open pull requests; `gh api .../pulls/N/files` lists one pull request's files."""
 
@@ -354,7 +421,7 @@ def reviewed_src_pr(tmp_path: Path, reviewed_text: str) -> Pr:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
-    save(repo, "develop", {"app.py": SRC, "other.py": "x = 1\n"})
+    save(repo, "develop", {"app.py": SRC, "other.py": "x = 1\n", "config/review-levels.txt": LEVELS})
     git(repo, "switch", "-q", "-c", "pr")
     return Pr(repo, save(repo, "pr", {"app.py": reviewed_text}))
 
@@ -407,7 +474,7 @@ def test_a_develop_change_that_lands_in_another_function_drops_the_review(
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
     develop_text = FN.format(n="admin") + FILL + FN.format(n="public")
-    save(repo, "develop", {"app.py": develop_text})
+    save(repo, "develop", {"app.py": develop_text, "config/review-levels.txt": LEVELS})
     git(repo, "switch", "-q", "-c", "pr")
     reviewed_text = FN.format(n="public") + FN.format(n="admin") + FILL
     pr = Pr(repo, save(repo, "pr", {"app.py": reviewed_text}))

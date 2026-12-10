@@ -726,7 +726,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # A pull request that changes no file runs no CodeQL; only then does ready not wait for it.
           TRIVIAL: ${{ needs.plan.outputs.trivial }}
-          # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems).
+          # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems)
+          # and a review verdict comment that clears its paths (pr_flow.py verdict_reasons, config/review-levels.txt).
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
           # Develop's tip under the entry: a review given before a push that only merged develop in still holds when the
           # head's files are exactly what `git merge-tree` (git 2.38; the runner has it) makes of the reviewed commit
