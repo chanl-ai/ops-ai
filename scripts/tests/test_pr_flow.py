@@ -5,19 +5,17 @@ requests that edit the same shared CI file."""
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-spec = importlib.util.spec_from_file_location("pr_flow", Path(__file__).parents[1] / "pr_flow.py")
-assert spec is not None
-assert spec.loader is not None
-pr_flow = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(pr_flow)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pr_flow
+import pr_status
 
 APP = "".join(f"line{n} = {n}\n" for n in range(1, 9))
 
@@ -66,13 +64,17 @@ def advance_develop(pr: Pr, files: dict[str, str]) -> str:
     return tip
 
 
-def judge(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, base: str) -> list[str]:
-    """What the queue's `ready` job says about pull request 12, reviewed (label at 10:00) while its head was
-    `pr.reviewed` (pushed at 09:00), now at `head` (pushed at 11:00), with develop at `base`."""
-    pushes = [
+def pushed(pr: Pr, head: str) -> list[dict[str, str]]:
+    """The branch's pushes, newest first: the reviewed sha at 09:00, the head at 11:00."""
+    return [
         {"after": head, "timestamp": "2026-12-10T11:00:00Z"},
         {"after": pr.reviewed, "timestamp": "2026-12-10T09:00:00Z"},
     ]
+
+
+def judge(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, base: str) -> list[str]:
+    """What the queue's `ready` job says about pull request 12, reviewed (label at 10:00) while its head was
+    `pr.reviewed` (pushed at 09:00), now at `head` (pushed at 11:00), with develop at `base`."""
     info = {
         "base": "develop",
         "labels": ["reviewed"],
@@ -80,7 +82,7 @@ def judge(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, base: str) -> list
         "author": "dev",
         "fork": False,
         "head_sha": head,
-        "pushes": pushes,
+        "pushes": pushed(pr, head),
     }
     label = {"event": "labeled", "label": "reviewed", "actor": "rev", "at": "2026-12-10T10:00:00Z"}
     facts = (info, [label], "2026-12-10T11:00:00Z")
@@ -155,3 +157,28 @@ def test_two_open_pull_requests_on_one_ci_file_warn_the_newer_and_never_block(
     assert "#9" not in out
     assert pr_flow.cmd_overlap(5) == 0
     assert "::warning" not in capsys.readouterr().out
+
+
+def test_relabel_keeps_the_label_the_queue_would_keep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`make relabel` judges a label as the queue does: a push that only merged develop in leaves it on."""
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "update-ref", "refs/remotes/origin/develop", base)
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    removed: list[str] = []
+    state = {
+        "state": "OPEN",
+        "mergedAt": None,
+        "headRefOid": head,
+        "headRefName": "feat/x",
+        "labels": {"nodes": [{"name": "reviewed"}]},
+        "commits": {"nodes": [{"commit": {"committedDate": "2026-12-10T11:00:00Z"}}]},
+        "timelineItems": {"nodes": [{"createdAt": "2026-12-10T10:00:00Z", "label": {"name": "reviewed"}}]},
+    }
+    monkeypatch.setattr(pr_status, "graphql", lambda _body: {"pullRequest": state})
+    monkeypatch.setattr(pr_status, "remove_label", lambda _n, name: removed.append(name) or f"removed {name}")
+    monkeypatch.setattr(pr_status, "ROOT", pr.repo)
+    monkeypatch.setattr(pr_flow, "pushes", lambda _branch: pushed(pr, head))
+    pr_status.cmd_relabel(["12"])
+    assert removed == []
