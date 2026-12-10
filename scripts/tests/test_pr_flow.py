@@ -195,9 +195,40 @@ def test_a_strong_pass_clears_a_standard_path(tmp_path: Path, monkeypatch: pytes
     assert judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[say(pr.reviewed, level="strong")]) == []
 
 
+def before_levels(sha: str, result: str = "pass", minute: int = 5) -> dict[str, str]:
+    """The verdict line a reviewer wrote before there were levels: no level in it."""
+    return {**say(sha, minute=minute), "body": f"Code review at {sha[:9]}: {result}"}
+
+
+def test_a_verdict_line_without_a_level_counts_as_a_standard_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    assert judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[before_levels(pr.reviewed)]) == []
+
+
+def test_a_verdict_line_without_a_level_does_not_clear_a_strong_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    reasons = judge(
+        monkeypatch, pr, pr.reviewed, develop_tip(pr), files=("secure/keys.py",), comments=[before_levels(pr.reviewed)]
+    )
+    assert len(reasons) == 1
+    assert "need a strong review" in reasons[0], reasons
+    assert "standard" in reasons[0], reasons
+
+
+def test_a_changes_line_without_a_level_still_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    comments = [say(pr.reviewed, minute=5), before_levels(pr.reviewed, result="changes", minute=20)]
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=comments)
+    assert len(reasons) == 1
+    assert "says changes" in reasons[0], reasons
+
+
 MALFORMED = {
     "a pass with a typo": "Code review at {sha}, level standard: passs",
-    "no level": "Code review at {sha}: pass",
     "a level that does not exist": "Code review at {sha}, level medium: pass",
     "the wrong case": "code review at {sha}, level standard: pass",
     "a sha too short to name a commit": "Code review at abc, level standard: pass",
