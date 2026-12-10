@@ -167,9 +167,11 @@ def test_a_merge_queue_run_is_planned_like_a_pull_request_from_the_queue_base() 
     assert ci["jobs"]["ci-ok"]["if"] == "always()" and "plan" in ci["jobs"]["ci-ok"]["needs"]
 
 
-def test_the_plan_of_a_develop_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
+def test_the_plan_of_a_main_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
     run = _plan_step()["run"]
     assert "ci-last-green.sh" in run and "CI_FULL=true" in run, run
+    # A develop push is a full plan whatever its base, so the workflow looks up no base for it.
+    assert '"$GITHUB_REF" = refs/heads/main' in run and "refs/heads/develop" not in run, run
 
 
 def test_every_output_key_the_plan_writes_or_a_job_reads_is_declared_on_the_plan_job(tmp_path: Path) -> None:
@@ -273,25 +275,14 @@ def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> 
     assert _gate({"plan": "success", "repo": "skipped", "store-mssql": "skipped", "release-proof": "skipped"}) == 0
 
 
-def test_a_develop_push_of_a_commit_the_queue_tested_plans_no_test_job(tmp_path: Path) -> None:
-    develop = "refs/heads/develop"
-    p = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", ref=develop, event="push", tested="true")
-    assert all(
-        not _runs(j, p) for j in ("checks", "service", "package", "console", "docs", "repo", "store-mssql", "usecases")
-    ), p
-    # The workflow sets it only from a green merge_group run of the pushed sha.
-    run = _plan_step()["run"]
-    assert "event=merge_group&head_sha=$GITHUB_SHA" in run and "ci-tested.sh" in run and "CI_TESTED=true" in run, run
-    # Without that run (a direct push) the plan is made as before.
-    p = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", ref=develop, event="push")
-    assert p["services"] != "[]" and _runs("service", p), p
-
-
 def test_a_develop_push_plans_every_suite_whatever_changed_and_whether_or_not_the_queue_tested_it(
     tmp_path: Path,
 ) -> None:
     # Only services/ changed, as in the merges that left develop red: the script tests import services, and the queue's
-    # path-based plan never ran them. The second case is the queue's own merge, which used to plan nothing.
+    # path-based plan never ran them. The second case sets CI_TESTED, which nothing reads or sets: a push of a commit
+    # the queue tested is planned in full too, and the workflow looks up no queue run.
+    run = _plan_step()["run"]
+    assert "CI_TESTED" not in run and "ci-tested" not in run and "merge_group&head_sha" not in run, run
     for tested in ("", "true"):
         p = plan(
             tmp_path, "services/kb-service/src/ops_kb/app.py", ref="refs/heads/develop", event="push", tested=tested
@@ -310,25 +301,6 @@ def test_a_develop_push_plans_every_suite_whatever_changed_and_whether_or_not_th
         for job in ("repo", "service", "console", "docs", "store-mssql", "usecases"):
             assert _runs(job, p), (tested, job, p)
         assert (p["heavy"], p["release"]) == ("true", "false"), (tested, p)
-
-
-def test_only_a_successful_merge_group_run_of_the_sha_counts_as_tested() -> None:
-    def tested(body: str) -> str:
-        return subprocess.run(
-            ["bash", str(ROOT / "scripts/ci-tested.sh"), "abc"], input=body, capture_output=True, text=True, check=False
-        ).stdout.strip()
-
-    run = '{"workflow_runs":[{"head_sha":"%s","conclusion":"%s"}]}'
-    assert tested(run % ("abc", "success")) == "true"
-    for body in (
-        run % ("abc", "failure"),
-        run % ("def", "success"),
-        '{"message":"Bad credentials"}',
-        "null",
-        "",
-        "<html>",
-    ):
-        assert tested(body) == "false", body
 
 
 def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
@@ -388,10 +360,9 @@ def test_a_failing_dependants_command_fails_the_plan(tmp_path: Path) -> None:
     assert done.returncode != 0 and "dependants.py failed" in done.stderr, done
 
 
-def test_a_release_or_main_push_runs_every_job_even_when_told_it_was_tested(tmp_path: Path) -> None:
-    for ref in ("refs/heads/rc/1.2.0", "refs/heads/hotfix/1.2.1", "refs/heads/main"):
-        p = plan(tmp_path, "docs/deploy/release.md", ref=ref, event="push", tested="true")
-        assert (p["docs"], p["full"]) == ("true", "false" if ref.endswith("main") else "true"), (ref, p)
+def test_a_main_push_is_still_planned_from_its_changed_paths(tmp_path: Path) -> None:
+    p = plan(tmp_path, "docs/deploy/release.md", ref="refs/heads/main", event="push")
+    assert (p["docs"], p["full"], p["code"], p["service_jobs"]) == ("true", "false", "false", "[]"), p
 
 
 def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests(tmp_path: Path) -> None:

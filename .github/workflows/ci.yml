@@ -99,16 +99,10 @@ jobs:
           CI_FULL: ${{ contains(github.event.pull_request.title, '[ci full]') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The queue fast-forwards develop to the commit a merge_group run of this workflow tested, so a push to develop of
-          # a commit with a green merge_group run plans nothing (ci-ok and staging still run). Anything else pushed to
-          # develop, and main, is planned from the last commit whose run passed ci-ok, so a merge whose run was lost or
-          # failed is checked with the next one. With no such commit the plan is a full run.
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/develop ]; then
-            tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$GITHUB_SHA&per_page=20" \
-              | scripts/ci-tested.sh "$GITHUB_SHA" || echo false)
-            if [ "$tested" = true ]; then export CI_TESTED=true; fi
-          fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "${CI_TESTED:-}" != true ] && { [ "$GITHUB_REF" = refs/heads/develop ] || [ "$GITHUB_REF" = refs/heads/main ]; }; then
+          # A push to develop is a full plan whatever changed (scripts/ci-plan.sh), so it needs no base. A push to main is
+          # planned from the last commit whose run passed ci-ok, so a merge whose run was lost or failed is checked with
+          # the next one. With no such commit the plan is a full run.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=${GITHUB_REF#refs/heads/}&event=push&status=success&per_page=50" \
               | scripts/ci-last-green.sh "$GITHUB_SHA" || true)
             if [ -n "$green" ]; then BASE_SHA=$green; else export CI_FULL=true; fi
