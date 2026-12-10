@@ -97,3 +97,15 @@ def test_a_clean_develop_merge_keeps_the_review(tmp_path: Path, monkeypatch: pyt
     git(pr.repo, "merge", "-q", "--no-edit", "develop")
     head = git(pr.repo, "rev-parse", "HEAD")
     assert judge(monkeypatch, pr, head, base) == []
+
+
+def test_a_change_to_the_pull_requests_own_diff_after_the_review_drops_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    reasons = judge(monkeypatch, pr, head, base)
+    assert len(reasons) == 1
+    assert "own diff changed" in reasons[0], reasons
