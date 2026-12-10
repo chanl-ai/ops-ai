@@ -711,14 +711,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The base revision's copy of the gate
         # The queue's run judges the review with scripts/pr_flow.py; the pull request being merged must not be able to
-        # edit the check that judges it, so the queue run uses develop's copy (as maintainer-review does for its gate).
+        # edit the check that judges it, so the queue run uses develop's copy (as maintainer-review does for its gate),
+        # kept outside the checkout. pr_flow.py imports only the standard library (scripts/tests/test_pr_flow.py), so
+        # that one file is the whole gate; the step below runs it isolated, so no file of the pull request is imported.
         if: github.event_name == 'merge_group'
         env:
           BASE: ${{ github.event.merge_group.base_sha }}
         run: |
+          gate="$RUNNER_TEMP/gate"
+          mkdir -p "$gate"
           git fetch -q --depth=1 origin "$BASE"
-          git show "$BASE:scripts/pr_flow.py" > scripts/pr_flow.py
-          echo "scripts/pr_flow.py taken from $BASE"
+          git show "$BASE:scripts/pr_flow.py" > "$gate/pr_flow.py"
+          echo "GATE=$gate" >> "$GITHUB_ENV"
+          echo "pr_flow.py taken from $BASE"
       - name: Ready for the queue
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -733,7 +738,9 @@ jobs:
           # head's files are exactly what `git merge-tree` (git 2.38; the runner has it) makes of the reviewed commit
           # and develop (pr_flow.py carried_over).
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: python3 scripts/pr_flow.py ready
+        # -I: no script folder, no working folder and no PYTHON* variable on the import path, so a scripts/json.py of the
+        # pull request is not the gate's json.
+        run: python3 -I "${GATE:-scripts}/pr_flow.py" ready
 
   ci-ok:
     # The one required check: it always runs, waits for every other job, and fails when any of them failed or was

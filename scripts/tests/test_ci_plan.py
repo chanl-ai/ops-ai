@@ -552,6 +552,9 @@ def test_the_ready_gate_runs_without_the_modules_of_the_pull_request(tmp_path: P
             (up / "scripts" / f"{name}.py").write_text(
                 f'import sys\nopen("planted-{name}", "w").close()\nsys.exit(0)\n'
             )
+        if queue_run:
+            # The queue judges the entry with develop's gate, not with this pull request's edit of it.
+            (up / "scripts/pr_flow.py").write_text("import sys\nsys.exit(0)\n")
         git(*ident, "add", "-A")
         git(*ident, "commit", "-qm", "a pull request that plants a module for every import of the gate")
         subprocess.run(["git", "clone", "-q", str(up), str(work)], check=True)

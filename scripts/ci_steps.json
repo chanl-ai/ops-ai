@@ -61,8 +61,8 @@
       {"step": "Commit the generated files to the branch", "no_local_twin": "Pushes the regenerated files to the pull request's branch; locally `make openapi` and a commit do the same."}
     ],
     "ready": [
-      {"step": "The base revision's copy of the gate", "no_local_twin": "Takes develop's scripts/pr_flow.py inside the merge queue's run on GitHub."},
-      {"step": "Ready for the queue", "no_local_twin": "Reads the other jobs' results, CodeQL's check runs on GitHub; `python3 scripts/pr_flow.py --self-test` proves the decisions."}
+      {"step": "The base revision's copy of the gate", "no_local_twin": "Takes develop's pr_flow.py outside the checkout inside the merge queue's run on GitHub; scripts/tests/test_ci_plan.py runs it against a planted module and a weakened copy."},
+      {"step": "Ready for the queue", "no_local_twin": "Reads the other jobs' results, CodeQL's check runs on GitHub, isolated (`python3 -I`); `python3 scripts/pr_flow.py --self-test` proves the decisions."}
     ],
     "staging-batch": [
       {"step": "Is a batch due", "twin": "DEPLOYED=$(. deploy/fly/stg_env.sh && fly image show -a \"$STG_APP\" --json | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d[0] if isinstance(d,list) else d; print(d.get(\"Tag\") or d.get(\"tag\") or \"\")') SHA=$(git rev-parse HEAD) GITHUB_REPOSITORY=$(gh repo view --json nameWithOwner -q .nameWithOwner) python3 scripts/staging_batch.py"},
