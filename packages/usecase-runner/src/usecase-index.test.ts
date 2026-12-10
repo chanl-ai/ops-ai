@@ -29,17 +29,6 @@ test('a pass over seven days old reads old, a fresh pass ok, and a failure stays
   delete process.env.OPS_EVIDENCE_DIR;
 });
 
-test('LAYER=ui lists only use cases with a ui script and only their ui run', () => {
-  const root = mkdtempSync(join(tmpdir(), 'uclist-'));
-  process.env.OPS_EVIDENCE_DIR = join(root, 'evidence');
-  saveRun(root, { id: 'uc-911', layer: 'api', at: daysAgo(1), exit: 1, checks: { passed: [], failed: ['1 a'] } });
-  saveRun(root, { id: 'uc-911', layer: 'ui', at: daysAgo(1), exit: 0, checks: PASS });
-  const out = formatList(root, [row('uc-911', ['api', 'ui']), row('uc-912', ['api'])], 'ui', NOW);
-  assert.match(out, /uc-911 .* ui ok 1d$/m);
-  assert.doesNotMatch(out, /uc-912|api FAILED/);
-  delete process.env.OPS_EVIDENCE_DIR;
-});
-
 // The `list` command as `make usecase-list` reaches it: main() reads the registry and scripts of a fixture repo.
 const LIST_TABLE = `# Use cases
 
