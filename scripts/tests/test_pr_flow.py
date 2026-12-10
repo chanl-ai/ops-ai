@@ -1,7 +1,8 @@
 """scripts/pr_flow.py judging a `reviewed` label after develop was merged into the pull request, by failure mode: a
 clean merge of develop made the review start over; a change to the pull request's own diff kept a review it should
-have lost; a conflict fix in a file of the diff kept it (gh faked, git real). Also the warning for two open pull
-requests that edit the same shared CI file."""
+have lost; a conflict fix in a file of the diff kept it; a changed line moved to another place in the file kept it; a
+checkout holding the commits but not their history could not compare them (gh faked, git real). Also the warning for
+two open pull requests that edit the same shared CI file."""
 
 from __future__ import annotations
 
@@ -196,3 +197,63 @@ def test_a_shallow_queue_checkout_fetches_what_it_compares(tmp_path: Path) -> No
     assert git(shallow, "rev-parse", "--is-shallow-repository") == "true"
     assert not pr_flow.has_commit(pr.reviewed, str(shallow))
     assert pr_flow.carried_over(pr.reviewed, head, base, cwd=str(shallow)) == (True, "")
+
+
+def test_a_shallow_checkout_that_already_holds_the_shas_is_still_unshallowed(tmp_path: Path) -> None:
+    """The three commits are present but their parents are not, so the merge base is unknown until history comes."""
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    git(pr.repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    shallow = tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "--depth", "1", "--branch", "pr", pr.repo.as_uri(), str(shallow))
+    git(shallow, "fetch", "-q", "--depth", "1", "origin", pr.reviewed, base)
+    assert all(pr_flow.has_commit(sha, str(shallow)) for sha in (pr.reviewed, head, base))
+    assert git(shallow, "rev-parse", "--is-shallow-repository") == "true"
+    assert pr_flow.carried_over(pr.reviewed, head, base, cwd=str(shallow)) == (True, "")
+
+
+# Two functions that start alike: a change moved from one to the other has the same lines and a different meaning.
+SRC = (
+    "def admin(user):\n    check_auth(user)\n    return secret()\n\n"
+    "def log(user):\n    check_auth(user)\n    return 'ok'\n\n" + "".join(f"x{n} = {n}\n" for n in range(40))
+)
+
+
+def reviewed_src_pr(tmp_path: Path, reviewed_text: str) -> Pr:
+    """develop holds SRC and other.py; branch `pr` (checked out) has one commit that makes app.py `reviewed_text`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "develop")
+    save(repo, "develop", {"app.py": SRC, "other.py": "x = 1\n"})
+    git(repo, "switch", "-q", "-c", "pr")
+    return Pr(repo, save(repo, "pr", {"app.py": reviewed_text}))
+
+
+def test_a_removed_line_moved_to_another_function_drops_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewed: the auth check is removed from log(). Pushed: it is removed from admin(); same changed lines."""
+    pr = reviewed_src_pr(tmp_path, SRC.replace("    check_auth(user)\n    return 'ok'", "    return 'ok'"))
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = save(
+        pr.repo, "move", {"app.py": SRC.replace("    check_auth(user)\n    return secret()", "    return secret()")}
+    )
+    reasons = judge(monkeypatch, pr, head, base)
+    assert len(reasons) == 1
+    assert "own diff changed" in reasons[0], reasons
+
+
+def test_an_added_line_moved_to_another_function_drops_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewed: an early return is added to log(). Pushed: it is added to admin() instead; same changed lines."""
+    pr = reviewed_src_pr(tmp_path, SRC.replace("def log(user):\n", "def log(user):\n    return True\n"))
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = save(pr.repo, "move", {"app.py": SRC.replace("def admin(user):\n", "def admin(user):\n    return True\n")})
+    reasons = judge(monkeypatch, pr, head, base)
+    assert len(reasons) == 1
+    assert "own diff changed" in reasons[0], reasons
