@@ -135,7 +135,7 @@ check-paths.caddyfile = ^deploy/fly/(Caddyfile|risk-lab\.caddy|env\.sh|Dockerfil
 # The risk lab's password gate, input checks and job limits (experiments/risk-team/lab). The proposal sample prints
 # through Chromium, so that one case is left out where CHROMIUM_PATH is unset (CI); the others need no browser.
 RISK_LAB_TESTS = experiments/risk-team/lab/tests/test_lab.py
-check-run.risk-lab = $(PYTEST) $(RISK_LAB_TESTS) $(if $(CHROMIUM_PATH),,--deselect '$(RISK_LAB_TESTS)::test_each_shipped_sample_generates_files[proposal]')
+check-run.risk-lab = $(PYTEST) $(RISK_LAB_TESTS) $(if $(CHROMIUM_PATH),,--deselect "$(RISK_LAB_TESTS)::test_each_shipped_sample_generates_files[proposal]")
 check-paths.risk-lab = ^experiments/(risk-team|documents-split-view)/
 
 # A migration whose downgrade() does nothing, beyond scripts/downgrades-waiting.txt, which only shrinks.
