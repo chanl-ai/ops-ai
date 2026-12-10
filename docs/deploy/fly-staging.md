@@ -42,7 +42,7 @@ The machine holds every value the per-service apps held, staged by
 | `OPS_DATABASE_URL_<SERVICE>` (`ops_<service>_runtime`) | That service as its `OPS_DATABASE_URL`; the worker uses agents' |
 | `OPS_SVC_KEY_<SERVICE>` | That service as its signing key |
 | `OPS_PLATFORM_SIGNING_KEY`, `OPS_REVIEW_KEY`, `OPS_SESSION_TOKEN_KEY`, `OPS_SECRETS_KEY` | The services `deploy/images/service_keys.py` names |
-| `OPS_MODELS_KEY_AGENTS`, `OPS_MODELS_KEY_DOCUMENTS` | agents and the worker, documents |
+| `OPS_MODELS_KEY_AGENTS`, `OPS_MODELS_KEY_KB`, `OPS_MODELS_KEY_DOCUMENTS` | agents and the worker, kb (the same value as agents'), documents. models-service stores only a hash of each, in its own database: a rebuilt database loses them and every call answers 401 `invalid_key`; see The model keys |
 | `OPS_SERVICE_PUBLIC_KEYS`, `OPS_BOOTSTRAP_*` (password withheld) | Every process; the release command makes the first admin |
 | `OPS_RISK_LAB_USER`, `OPS_RISK_LAB_KEY` | risklab only: the lab's own basic-auth user and generated key. Their one source is `staging-risk-lab.env` in the staging config folder (`deploy/fly/staging-risk-lab.env.example`): the Fly secrets are set from it and the smoke reads it. Either unset, Caddy has no `/risk-lab` route and the other processes start as usual |
 
@@ -129,6 +129,7 @@ carry `<your-app>` or `<app-prefix>` placeholders; the deploy fills them in and 
 make stg-deploy-ci REF=develop   # on GitHub (deploy-staging.yml), the usual way
 make stg-deploy              # from this machine; REF=<sha> deploys another commit; SKIP_BUILD=1 reuses the pushed image
 make stg-health              # every process, up or down
+make stg-model-keys          # new model keys after models-service's database was rebuilt; changes the live app, so the owner runs it
 make stg-smoke               # the smoke check alone against staging, no deploy; writes to staging, so the owner runs it
 ```
 
@@ -153,10 +154,11 @@ with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRAT
 | Health | Polls `ops_host.py --check` over `fly ssh` until every process is up | 10 s |
 | OCR | `deploy/fly/check_ocr.py` on the machine: fails unless Tesseract has English data and documents-service's `/health` does not report OCR missing | not measured |
 | Plugins | `deploy/images/bake_plugins.py --check` against the app's `OPS_PLUGINS_DIR`: fails unless the plugins match `deploy/plugins.json` by id and version | not measured |
+| Model keys | `deploy/fly/stg_model_keys.sh check` runs `deploy/fly/check_model_keys.py` on the machine: one chat call per `OPS_MODELS_KEY_*` secret with no account named, which models-service refuses with 401 `invalid_key` for a key it does not know and with 400 `tenant_required` for one it does, before any model is called, so it spends nothing. A failure names the secret and `make stg-model-keys` | not measured |
 | Signed in | The first admin signs in through the origin and lists agents: platform issues the session, agents-service verifies it | not measured |
 | Role accounts | `deploy/fly/role_accounts.py seed`: invites the member-role accounts the install lacks, then signs in as each and checks the role it holds | 4 of 5 signed in on the first read-only check; the chat user is made by the first deploy |
 | Walk | `docs/usecases/lib/stg_click_walk.mjs` with the first admin from `<private-dir>/staging-admin.env`; `SKIP_WALK=1` leaves out the walk and the smoke check after it | 136 s, 41 OK |
-| Smoke check | `deploy/fly/smoke.mjs` as the roles team's admin (`STG_ROLE_ADMIN_*` in `staging-roles.env`) in `STG_ROLES_TEAM`: makes, publishes and runs an agent, a workflow, files and a document read, opens three console pages, removes what it made, and ends on one `smoke:` line; `SKIP_SMOKE=1` leaves out only this step. A failed check fails the deploy, and on GitHub a failure after the machine was replaced rolls the deploy back | 17 s, 13 checks |
+| Smoke check | `deploy/fly/smoke.mjs` as the roles team's admin (`STG_ROLE_ADMIN_*` in `staging-roles.env`) in `STG_ROLES_TEAM`: makes, publishes and runs an agent, a workflow, files and a document read, opens three console pages, removes what it made, and ends on one `smoke:` line. It runs on the real model, and only two checks call it (one chat answer, one PDF read, which passes when it ends `done` with a value in each required field); a failed read's line carries its error code; `SKIP_SMOKE=1` leaves out only this step. A failed check fails the deploy, and on GitHub a failure after the machine was replaced rolls the deploy back | 17 s, 13 checks |
 
 The image installs Tesseract with English data (`tesseract-ocr`, `tesseract-ocr-eng`), and `fly.toml` sets
 `OPS_KB_OCR` and `OPS_ATTACHMENTS_OCR` to `auto`, so scanned pages in knowledge sources and chat attachments are read by
@@ -269,7 +271,7 @@ same prices (nine 256 MB and four 512 MB machines). **Unverified** against an in
 
 ## The model
 
-No step after a deploy except one secret. While public sign-up is off, models-service writes the install's shared default
+A deploy needs no step for the model while the secrets below exist; two sets of secrets are involved. While public sign-up is off, models-service writes the install's shared default
 model at start-up from `[env]` in `deploy/fly/fly.toml`: `OPENAI_API_TYPE` (`openai`), `OPS_PROVIDER_MODEL_ID` (a small
 cheap OpenAI chat model; change the name there, no code holds it), `OPS_PROVIDER_KEY_NAME` (`openai`) and `OPS_PRICES`.
 The key is the Fly secret `OPENAI_API_KEY` (`fly secrets set OPENAI_API_KEY=... -a <app>`, set by the owner), which
@@ -289,6 +291,21 @@ account's own `default` to it.
 | Point staging at another provider | Set `OPENAI_API_TYPE` (`openai` or `azure`), `OPENAI_API_BASE`, `OPS_PROVIDER_MODEL_ID` and `OPS_PROVIDER_KEY_NAME` in `[env]`, name the key's secret in `OPS_PROVIDER_KEY_ENV` or save it under that name in the install account (Settings, Models, Connections, Add key) and redeploy |
 | Change it without a deploy | The install account's Owner uses Change on the shared card. The next start-up rewrites it only when `[env]` itself changed |
 | Use an account's own model | That account's admin connects a provider and makes an alias named `default`; its calls use it instead |
+
+### The model keys
+
+The second set is the internal keys the services present to models-service: the Fly secrets `OPS_MODELS_KEY_AGENTS`
+(agents and the worker), `OPS_MODELS_KEY_KB` (kb-service, the same value as agents') and `OPS_MODELS_KEY_DOCUMENTS`
+(documents-service). models-service keeps a hash of each key in its own database and nothing re-issues them at
+start-up, so a rebuilt models database leaves the secrets set and every call answers 401 `invalid_key`: chat, knowledge
+embedding (`kb_embed_failed`) and document reads fail while every process reports up. The deploy's Model keys step finds
+this before the smoke check does.
+
+| To | Do |
+|---|---|
+| Find out | `make stg-deploy` stops at the Model keys step naming the secret; or `fly logs -a <your-app>` shows `invalid_key` |
+| Repair | `make stg-model-keys` (`BUDGET=` sets the spending cap of each key issued, default 25): runs `connect_model.py --keys-only` on the machine, which issues a key for each purpose whose secrets models-service does not accept and writes the values to a mode-600 file that the same call reads back and removes (a key that exists but whose secret was lost is rotated; a rotated key keeps its budget and spend, so `BUDGET` does not apply to it). Sets the three secrets from stdin, which restarts the app, rewrites `staging-models.env` so a later `one-secrets` does not restore dead keys, waits for every process and checks each key. No value is printed, and only lines of a known shape from the machine are shown. A run that was told a key was issued but cannot read its secret stops with nothing set; a second run rotates the key again |
+| Not use | `connect_model.py` without `--keys-only` also rebinds the provider and adds an alias version, which replaces the shared default model |
 
 ## Facts that shape it
 
