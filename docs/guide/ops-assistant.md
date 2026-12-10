@@ -125,7 +125,7 @@ that information and suggests what it can do instead.
 
 If a reply that draws on knowledge is missing its source numbers, the chat adds them, and it never replaces a correct
 answer with "nothing found". A reply that answers and also names a gap keeps its source numbers. A reply that says the
-knowledge does not hold the answer shows no source numbers when the base withholds an answer with no cited passage. If
+knowledge does not hold the answer shows no source numbers, whatever the base's settings. If
 the base has its own no-answer message, the chat says that message in full. Any other reply that says the knowledge
 cannot answer is shortened to what is missing.
 

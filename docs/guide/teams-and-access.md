@@ -77,8 +77,8 @@ A file has two kinds of access, and a role may hold one without the other. The t
 
 A [Chat user](#default-roles) who is given a knowledge file's link from a citation is refused, as a search of that base
 would refuse them. Every built-in role holds both cells or neither. A person sees a knowledge file's name in the file
-list, and the file does not open for them, only when an admin gives a custom role **files.view** without
-**knowledge.view**.
+list, and the file does not open for them, only when an admin changes a role in the roles grid so that it holds
+**files.view** without **knowledge.view**.
 
 Any member of the team can open a teammate's chat attachment from its link.
 

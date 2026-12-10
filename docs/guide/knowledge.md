@@ -78,7 +78,7 @@ Three behaviours shape what a search returns and what the base says.
 |---|---|---|
 | Rerank | A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages follow its order. A new base starts with it on | **Settings › Search › Rerank** |
 | Subject check | A question that names a subject by two or more words before a word such as service, platform, portal, redesign, project, system or team (such as "the clinic scheduling service") gets the base's no-answer message when none of the cited passages mention it, however sure the answer reads | **Settings › Answer › Decline a question about a subject no passage names** |
-| A reply that cannot answer | On a base that gives back an answer, a reply that says the base does not hold the answer, such as "The provided documents do not say", is replaced by the base's no-answer message and cites nothing. In a chat this holds when the base withholds an answer with no cited passage. A reply that answers and also names a gap keeps its citations | **Settings › Answer › Gives back**, and in a chat **Withhold an answer with no cited passage** |
+| A reply that cannot answer | On a base that gives back an answer, a reply that says the base does not hold the answer, such as "The provided documents do not say", is replaced by the base's no-answer message and cites nothing. In a chat such a reply cites nothing whatever the base's settings. A reply that answers and also names a gap keeps its citations | **Settings › Answer › Gives back** |
 
 Rerank waits 6 seconds for the model. If the model is slower or cannot answer, the passages keep the order the search
 gave them, and the **Test** sheet's trace says why.
