@@ -182,3 +182,17 @@ def test_relabel_keeps_the_label_the_queue_would_keep(tmp_path: Path, monkeypatc
     monkeypatch.setattr(pr_flow, "pushes", lambda _branch: pushed(pr, head))
     pr_status.cmd_relabel(["12"])
     assert removed == []
+
+
+def test_a_shallow_queue_checkout_fetches_what_it_compares(tmp_path: Path) -> None:
+    """The queue's `ready` job checks out one commit; the reviewed sha, the head and develop's tip come by sha."""
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    git(pr.repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    shallow = tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "--depth", "1", "--branch", "pr", pr.repo.as_uri(), str(shallow))
+    assert git(shallow, "rev-parse", "--is-shallow-repository") == "true"
+    assert not pr_flow.has_commit(pr.reviewed, str(shallow))
+    assert pr_flow.carried_over(pr.reviewed, head, base, cwd=str(shallow)) == (True, "")

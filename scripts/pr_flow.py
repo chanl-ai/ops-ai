@@ -4,13 +4,17 @@
   verify --branch B     `make gha-verify`: start verify-full.yml on B, watch it, print each failed job's first error
   failures --run ID     each failed job of a run with its first error line
   ready                 ci.yml job `ready`: fails when CodeQL or a job is red; in the merge queue also when a pull
-                        request of the group has no valid `reviewed` label (review_problems)
+                        request of the group has no valid `reviewed` label (review_problems). A label older than the
+                        head's push still holds when the push only merged develop in: the pull request's own diff
+                        against develop is the same text as at the reviewed sha (carried_over)
   queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
                         comments each failed job and its first error line; a green rerun queues the request again
+  overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
+                        shared CI file (SHARED_CI); never fails
   --self-test           every decision below on planted input
 
-The decisions are pure functions (first_error, ready_reasons, queue_step); the commands around them only read
-and write GitHub. `--dry-run` on queue-failure prints what would be done and changes nothing.
+The decisions are pure functions (first_error, ready_reasons, queue_step, overlap_warnings); the commands around them
+only read and write GitHub. `--dry-run` on queue-failure prints what would be done and changes nothing.
 """
 
 from __future__ import annotations
@@ -29,6 +33,8 @@ RED = ("failure", "cancelled", "timed_out")
 STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 WRITERS = ("admin", "maintain", "write")
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/[^/]+(?:/.+)?/pr-(\d+)-[0-9a-f]+$")
+# The files every pull request's checks run through: two pull requests that change one of them conflict late.
+SHARED_CI = re.compile(r"^(\.github/workflows/[^/]+|scripts/ci-plan\.sh|make/checks\.mk|scripts/pr_flow\.py)$")
 
 
 def first_error(log: str) -> str:
@@ -174,10 +180,67 @@ def cmd_verify(branch: str) -> int:
     return 1
 
 
-def review_problems(pr: dict, events: list[dict], pushed_at: str, permission: Callable[[str], str]) -> list[str]:
+def git(*args: str, cwd: str | None = None) -> str:
+    done = subprocess.run(["git", *args], capture_output=True, text=True, errors="replace", cwd=cwd, check=True)
+    return done.stdout
+
+
+def has_commit(sha: str, cwd: str | None) -> bool:
+    found = subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True, cwd=cwd, check=False)
+    return found.returncode == 0
+
+
+def fetch_missing(shas: list[str], cwd: str | None) -> None:
+    """Fetch what the carry-over compares when the checkout lacks it: a queue run starts from a checkout of depth 1."""
+    missing = [sha for sha in shas if not has_commit(sha, cwd)]
+    if not missing:
+        return
+    shallow = git("rev-parse", "--is-shallow-repository", cwd=cwd).strip() == "true"
+    git("fetch", "--quiet", "--no-tags", *(["--unshallow"] if shallow else []), "origin", *missing, cwd=cwd)
+
+
+def own_diff(tip: str, develop: str, cwd: str | None = None) -> str:
+    """What the pull request changes at `tip`: `git diff <merge-base with develop>..tip`, so nothing develop did is in
+    it. Hunk line numbers and blob ids depend on where develop's own changes sit in a file, so they are left out; the
+    changed lines, their file names and modes stay."""
+    base = git("merge-base", develop, tip, cwd=cwd).strip()
+    raw = git("diff", "--no-ext-diff", "--no-color", "--no-renames", "--binary", "-U0", base, tip, cwd=cwd)
+    return "\n".join("@@" if ln.startswith("@@") else ln for ln in raw.splitlines() if not ln.startswith("index "))
+
+
+def carried_over(reviewed: str, head: str, develop: str, cwd: str | None = None) -> tuple[bool, str]:
+    """Whether a review given while the branch was at `reviewed` still covers `head`, a later head of the same pull
+    request: what the pull request changes (own_diff, against develop's tip) is the same text at both. That holds when
+    develop was merged in cleanly, and not when a commit changed the pull request or a conflict fix rewrote a line of
+    it. Anything that cannot be compared says no; the second value is why."""
+    try:
+        fetch_missing([reviewed, head, develop], cwd)
+        same = own_diff(reviewed, develop, cwd) == own_diff(head, develop, cwd)
+    except (subprocess.CalledProcessError, OSError) as err:
+        detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
+        return False, f"the diffs could not be compared: {detail[0] if detail else err.__class__.__name__}"
+    return (True, "") if same else (False, "the pull request's own diff changed since the review")
+
+
+def reviewed_head(log: list[dict], label_at: str) -> str | None:
+    """The sha the branch pointed at when the label was given: `after` of the newest push strictly before the label
+    (a push in the same second as the label counts as after it, as in review_problems)."""
+    before = [e for e in log if e["timestamp"] < label_at]
+    return max(before, key=lambda e: e["timestamp"])["after"] if before else None
+
+
+def review_problems(
+    pr: dict,
+    events: list[dict],
+    pushed_at: str,
+    permission: Callable[[str], str],
+    carried: Callable[[str], tuple[bool, str]] | None = None,
+) -> list[str]:
     """Why a pull request into develop may not enter the merge queue; empty when it may. It needs a `reviewed` label
     that was given after its head was pushed (the last `labeled` or `unlabeled` event of that label decides), by
-    someone with write access, and no `hold`. Times are the API's UTC `...Z` strings, which sort as text."""
+    someone with write access, and no `hold`. A label older than the head's push still counts when `carried(label time)`
+    says the review covers this head (only develop was merged in). Times are the API's UTC `...Z` strings, which sort
+    as text."""
     if "hold" in pr["labels"]:
         return ["it carries `hold`"]
     marks = sorted(
@@ -189,7 +252,12 @@ def review_problems(pr: dict, events: list[dict], pushed_at: str, permission: Ca
         return ["it has no `reviewed` label given by a person (or the label was taken off)"]
     out = []
     if last["at"] <= pushed_at:
-        out.append(f"`reviewed` was given at {last['at']}, not after the head was pushed at {pushed_at}")
+        kept, why = carried(last["at"]) if carried else (False, "")
+        if not kept:
+            out.append(
+                f"`reviewed` was given at {last['at']}, not after the head was pushed at {pushed_at}"
+                + (f" ({why})" if why else "")
+            )
     access = permission(last["actor"])
     if access not in WRITERS:
         out.append(f"{last['actor']} gave `reviewed` with {access or 'no'} access, not write")
@@ -206,22 +274,27 @@ def permission_of(actor: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def pushed_at(branch: str, sha: str) -> str:
-    """When `sha` was pushed to `branch`: the timestamp of the newest repository activity entry for that branch whose
-    `after` is the sha (GET /repos/{owner}/{repo}/activity lists pushes newest first, force pushes included). A commit
-    first pushed to a side branch counts from its push to this one. No entry for the sha, or any API error, raises."""
+def pushes(branch: str) -> list[dict]:
+    """The pushes to `branch`, newest first, each `{after, timestamp}`: GET /repos/{owner}/{repo}/activity, force
+    pushes included. Any API error raises."""
     raw = gh(
         "api", f"repos/{repo()}/activity?ref=refs/heads/{branch}&per_page=100", "--jq", "[.[] | {after, timestamp}]"
     )
-    for entry in json.loads(raw):
+    return json.loads(raw)
+
+
+def pushed_at(log: list[dict], sha: str) -> str:
+    """When `sha` was pushed: the timestamp of the newest push in `log` whose `after` is the sha. A commit first pushed
+    to a side branch counts from its push to this one. No entry for the sha raises."""
+    for entry in log:
         if entry["after"] == sha:
             return str(entry["timestamp"])
-    raise ValueError(f"no push of {sha[:8]} to {branch} among its latest 100")
+    raise ValueError(f"no push of {sha[:8]} among the latest {len(log)}")
 
 
 def review_facts(number: int) -> tuple[dict, list[dict], str]:
-    """One pull request's facts: the pull request, the timeline events of the `reviewed` label, and when its head was
-    pushed to its branch."""
+    """One pull request's facts: the pull request (with its head sha and the pushes to its branch), the timeline events
+    of the `reviewed` label, and when its head was pushed to its branch."""
     info = json.loads(gh("api", f"repos/{repo()}/pulls/{number}"))
     raw = gh(
         "api",
@@ -232,14 +305,17 @@ def review_facts(number: int) -> tuple[dict, list[dict], str]:
         ' | {event, label: (.label.name // ""), actor: (.actor.login // ""), at: .created_at}]',
     )
     events = [e for line in raw.splitlines() if line.strip() for e in json.loads(line)]
+    log = pushes(info["head"]["ref"])
     pr = {
         "base": info["base"]["ref"],
         "labels": [x["name"] for x in info["labels"]],
         "head": info["head"]["ref"],
         "author": info["user"]["login"],
         "fork": info["head"]["repo"] is None or info["head"]["repo"]["full_name"] != info["base"]["repo"]["full_name"],
+        "head_sha": info["head"]["sha"],
+        "pushes": log,
     }
-    return pr, events, pushed_at(info["head"]["ref"], info["head"]["sha"])
+    return pr, events, pushed_at(log, info["head"]["sha"])
 
 
 def queue_review_reasons() -> list[str]:
@@ -252,8 +328,16 @@ def queue_review_reasons() -> list[str]:
         if number is None:
             return ["the queue branch names no pull request"]
         pr, events, pushed = review_facts(number)
+        develop = os.environ.get("QUEUE_BASE") or "origin/develop"
+
+        def carried(label_at: str) -> tuple[bool, str]:
+            reviewed = reviewed_head(pr["pushes"], label_at)
+            if reviewed is None:
+                return False, "no push of the branch is known from before the label"
+            return carried_over(reviewed, pr["head_sha"], develop)
+
         reasons = [] if pr["base"] == "develop" else [f"its base is {pr['base']}, not develop"]
-        reasons += review_problems(pr, events, pushed, permission_of)
+        reasons += review_problems(pr, events, pushed, permission_of, carried)
         return [f"#{number}: {why}" for why in reasons]
     except (SystemExit, KeyError, ValueError, TypeError) as err:
         return [f"the review could not be checked ({err}); the queue run fails closed"]
@@ -294,6 +378,55 @@ def cmd_ready() -> int:
         print(f"::error title=Not ready::{r}")
     print("ready: " + ("no, see above" if reasons else "every job passed, CodeQL is green"))
     return 1 if reasons else 0
+
+
+def changed_files(number: int) -> list[str]:
+    raw = gh("api", "--paginate", f"repos/{repo()}/pulls/{number}/files?per_page=100", "--jq", ".[].filename")
+    return raw.split()
+
+
+def overlap_warnings(number: int, shared: list[str], older: dict[int, list[str]]) -> list[str]:
+    """One warning per older open pull request that changes a shared CI file this one changes."""
+    both = ((other, sorted(set(shared) & set(files))) for other, files in sorted(older.items()))
+    return [
+        f"#{number} and #{other} both change {', '.join(common)}; the one merged second may have to resolve a conflict"
+        for other, common in both
+        if common
+    ]
+
+
+def cmd_overlap(number: int) -> int:
+    """ci.yml job `plan`, pull requests only: warn on this pull request when an older open one into develop changes
+    the same shared CI file (SHARED_CI). The newer pull request carries the warning, so each pair is named once. It
+    informs and never blocks: it returns 0 whatever it finds, and when GitHub cannot be read."""
+    try:
+        shared = [f for f in changed_files(number) if SHARED_CI.match(f)]
+        if not shared:
+            print("overlap: this pull request changes no shared CI file")
+            return 0
+        listing = gh(
+            "pr",
+            "list",
+            "--state",
+            "open",
+            "--base",
+            "develop",
+            "--limit",
+            "200",
+            "--json",
+            "number",
+            "--jq",
+            ".[].number",
+        )
+        older = {n: changed_files(n) for n in sorted(int(x) for x in listing.split()) if n < number}
+    except (SystemExit, ValueError) as err:
+        print(f"overlap: could not be checked ({err}); nothing is blocked")
+        return 0
+    warnings = overlap_warnings(number, shared, older)
+    for w in warnings:
+        print(f"::warning title=Shared CI file::{w}")
+    print(f"overlap: {len(warnings)} older open pull request(s) change a shared CI file this one changes")
+    return 0
 
 
 def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, url: str, dry: bool) -> int:
@@ -391,6 +524,29 @@ def self_test() -> int:
             "- `checks`: boom" in failure_comment([("checks", "boom")], "u"),
             True,
         ),
+        (
+            "the review is the push before the label, not the one in the same second",
+            reviewed_head(
+                [
+                    {"after": "c", "timestamp": "2026-12-10T10:00:00Z"},
+                    {"after": "b", "timestamp": "2026-12-10T09:00:00Z"},
+                ],
+                "2026-12-10T10:00:00Z",
+            ),
+            "b",
+        ),
+        ("no push before the label is no reviewed head", reviewed_head([], "2026-12-10T10:00:00Z"), None),
+        (
+            "an older pull request on the same CI file is named",
+            overlap_warnings(12, ["make/checks.mk"], {5: ["make/checks.mk"], 9: ["README.md"]}),
+            ["#12 and #5 both change make/checks.mk; the one merged second may have to resolve a conflict"],
+        ),
+        (
+            "a workflow, the plan script, the check list and this gate are shared CI files, a sibling script is not",
+            [bool(SHARED_CI.match(f)) for f in (".github/workflows/ci.yml", "scripts/ci-plan.sh", "make/checks.mk")]
+            + [bool(SHARED_CI.match(f)) for f in ("scripts/pr_flow.py", "scripts/pr_status.py", "make/pr.mk")],
+            [True, True, True, True, False, False],
+        ),
     ]
     bad = [f"{name}: got {got!r}, expected {want!r}" for name, got, want in cases if got != want]
     for b in bad:
@@ -402,8 +558,9 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure"])
+    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure", "overlap"])
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--pr", type=int, default=0)
     ap.add_argument("--branch", default="")
     ap.add_argument("--run", default="")
     ap.add_argument("--attempt", type=int, default=1)
@@ -419,6 +576,8 @@ def main() -> int:
         return 1 if print_failures(a.run or sys.exit("usage: pr_flow.py failures --run <id>")) else 0
     if a.command == "ready":
         return cmd_ready()
+    if a.command == "overlap":
+        return cmd_overlap(a.pr or sys.exit("usage: pr_flow.py overlap --pr <number>"))
     if a.command == "queue-failure":
         return cmd_queue_failure(a.run, a.attempt, a.conclusion, branch=a.branch, url=a.url, dry=a.dry_run)
     ap.print_help()

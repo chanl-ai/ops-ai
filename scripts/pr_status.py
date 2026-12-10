@@ -232,6 +232,30 @@ def remove_label(n: int, name: str) -> str:
     sys.exit(f"relabel: could not remove {name} from #{n}: {(r.stderr or r.stdout).strip()[:200]}")
 
 
+def review_carried(pr: dict, label_at: str) -> tuple[bool, str]:
+    """Whether the review given at `label_at` still covers the pull request's head, decided by the gate the merge queue
+    applies (pr_flow.carried_over), so `make relabel` and the queue never disagree. Anything unreadable says no."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import pr_flow  # noqa: PLC0415 - beside this file; imported here so the script loads without it on the path
+
+    # pr_flow reads the repository from GITHUB_REPOSITORY; PR_REPO is this script's own override of it.
+    prior = os.environ.get("GITHUB_REPOSITORY")
+    os.environ["GITHUB_REPOSITORY"] = REPO
+    try:
+        reviewed = pr_flow.reviewed_head(pr_flow.pushes(pr["headRefName"]), label_at)
+        if reviewed is None:
+            return False, "no push of the branch is known from before the label"
+        subprocess.run(["git", "fetch", "--quiet", "origin", "develop"], capture_output=True, cwd=ROOT, check=False)
+        return pr_flow.carried_over(reviewed, pr["headRefOid"], "origin/develop", cwd=str(ROOT))
+    except (SystemExit, ValueError, KeyError, OSError) as err:
+        return False, f"the review could not be compared ({err})"
+    finally:
+        if prior is None:
+            del os.environ["GITHUB_REPOSITORY"]
+        else:
+            os.environ["GITHUB_REPOSITORY"] = prior
+
+
 def cmd_relabel(args: list[str]) -> None:
     if len(args) != 1:
         sys.exit("relabel: set PR=<number>")
@@ -250,8 +274,12 @@ def cmd_relabel(args: list[str]) -> None:
     labelled = [e["createdAt"] for e in d["timelineItems"]["nodes"] if e["label"]["name"] == "reviewed"]
     pushed = d["commits"]["nodes"][0]["commit"]["committedDate"]
     if labelled and pushed > labelled[-1]:
+        kept, why = review_carried(d, labelled[-1])
+        if kept:
+            print(f"relabel: #{n} head moved after the label but only develop was merged in; label kept; head {head}")
+            return
         did = remove_label(n, "reviewed")
-        print(f"relabel: #{n} head moved after the label ({pushed} > {labelled[-1]}); {did}; head {head}")
+        print(f"relabel: #{n} head moved after the label ({pushed} > {labelled[-1]}); {why}; {did}; head {head}")
     else:
         print(f"relabel: #{n} reviewed label is current; head {head}")
 

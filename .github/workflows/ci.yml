@@ -91,6 +91,15 @@ jobs:
           BRANCH: ${{ github.head_ref }}
           RUN_ID: ${{ github.run_id }}
         run: python3 scripts/ci_run_cap.py
+      - if: ${{ github.event_name == 'pull_request' }}
+        name: Warn when an older pull request edits the same CI file
+        # Names the older open pull request that changes a workflow, scripts/ci-plan.sh, make/checks.mk or
+        # scripts/pr_flow.py this one changes (scripts/pr_flow.py overlap). It informs only: it never fails the run.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 scripts/pr_flow.py overlap --pr "$PR"
       - uses: ./.github/actions/setup
       - id: plan
         name: Plan the jobs
@@ -723,6 +732,9 @@ jobs:
           TRIVIAL: ${{ needs.plan.outputs.trivial }}
           # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems).
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
+          # Develop's tip under the entry: a review given before a push that only merged develop in still holds when the
+          # pull request's own diff against it is unchanged (pr_flow.py carried_over).
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: python3 scripts/pr_flow.py ready
 
   ci-ok:
