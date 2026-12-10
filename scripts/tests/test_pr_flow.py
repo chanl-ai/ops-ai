@@ -109,3 +109,14 @@ def test_a_change_to_the_pull_requests_own_diff_after_the_review_drops_it(
     reasons = judge(monkeypatch, pr, head, base)
     assert len(reasons) == 1
     assert "own diff changed" in reasons[0], reasons
+
+
+def test_a_conflict_fix_in_a_file_of_the_diff_drops_the_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"app.py": APP.replace("line6 = 6", "line6 = 60")})
+    # Develop and the pull request changed line 6 differently: the merge stops, and the fix keeps the pull request's.
+    git(pr.repo, "merge", "-q", "--no-edit", "develop", check=False)
+    head = save(pr.repo, "fix the conflict", {"app.py": APP.replace("line6 = 6", "line6 = 66")})
+    reasons = judge(monkeypatch, pr, head, base)
+    assert len(reasons) == 1
+    assert "own diff changed" in reasons[0], reasons
