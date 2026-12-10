@@ -90,9 +90,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: flyctl, to read the release staging runs
-        # Only the order check below lists releases; a hand-started run skips that check.
+      - name: flyctl, to read the image staging runs
+        # Only the order check below reads the image; a hand-started run skips that check, and a runner that cannot
+        # install flyctl deploys without it (scripts/staging_order.py answers unknown).
         if: env.MANUAL != 'true'
+        continue-on-error: true
         uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
       - name: What to deploy, and is staging pinned or ahead?
         id: plan
@@ -132,20 +134,19 @@ jobs:
           hold_note=$note
           # A develop push deploys after its own full run and the runs finish out of commit order, so this deploy may
           # start when staging already runs a newer commit. The group above runs deploys one at a time, which is why the
-          # check is here, after it was entered. A hand-started run is the owner's choice and is never skipped. When
-          # the releases cannot be read the deploy goes on: it is skipped only on proof.
+          # check is here, after it was entered. A hand-started run is the owner's choice and is never skipped. The
+          # deploy is skipped only on proof: any other answer, a flyctl that is missing, fails or hangs included, goes on.
           ahead=false
           if [ "$go" = true ] && [ "$MANUAL" != true ]; then
-            if flyctl releases -a "$STG_APP" --json > "$RUNNER_TEMP/order-releases.json"; then
-              order=$(SHA="$sha" RELEASES="$RUNNER_TEMP/order-releases.json" python3 scripts/staging_order.py) || true
-              if [ "$(printf '%s\n' "$order" | sed -n 's/^state=//p')" = contained ]; then
-                go=false
-                ahead=true
-                note="Not deployed: $(printf '%s\n' "$order" | sed -n 's/^text=//p')."
-                echo "::notice title=Staging not deployed::$note"
-              fi
-            else
-              echo "::warning title=Staging order not checked::flyctl releases failed, so the deploy goes on without knowing whether staging is ahead."
+            order=$(SHA="$sha" python3 scripts/staging_order.py) || true
+            order_state=$(printf '%s\n' "$order" | sed -n 's/^state=//p'); order_text=$(printf '%s\n' "$order" | sed -n 's/^text=//p')
+            if [ "$order_state" = contained ]; then
+              go=false
+              ahead=true
+              note="Not deployed: $order_text."
+              echo "::notice title=Staging not deployed::$note"
+            elif [ "$order_state" != proceed ]; then
+              echo "::warning title=Staging order not checked::${order_text:-scripts/staging_order.py printed no state}. The deploy goes on."
             fi
           fi
           { echo "go=$go"; echo "held=$held"; echo "ahead=$ahead"; echo "hold_note=$hold_note"; echo "note=$note"; } >> "$GITHUB_OUTPUT"
