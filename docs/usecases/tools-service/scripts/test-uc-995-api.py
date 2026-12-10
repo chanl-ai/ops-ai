@@ -7,8 +7,8 @@ from __future__ import annotations
 import time
 
 from fake_bank_https import HOST, fake_bank
-from main_chains import publish_bank_module
-from usecase_harness import check, data, finish, in_team, service_headers, tools
+from main_chains import SECURITY, publish_bank_module
+from usecase_harness import TOOLS_PORT, agents, check, data, finish, in_team, local_url, service_headers, tools
 
 RUN = int(time.time())
 LENDING, CARDS = "team_lending", "team_cards"
@@ -23,10 +23,12 @@ def offered(gw, team: str | None) -> set[str]:  # type: ignore[no-untyped-def]
     return {str(o["name"]) for o in data(gw.get("/v1/grantable-operations", headers=asking(team)))}
 
 
-with fake_bank() as bank, tools(settings=bank.settings) as gw:
+# A module's security review opens and is decided in agents-service's Reviews, so publishing one needs agents-service
+# up beside tools-service, and Security's sign-in (SECURITY) to decide it; the team's own headers read the module back.
+with fake_bank() as bank, agents(gateway_url=local_url(TOOLS_PORT)), tools(settings=bank.settings) as gw:
     gw.post("/v1/egress/hosts", json={"value": HOST, "note": "uc-995 mock upstream"})
     gw.post("/v1/egress/ranges", json={"value": bank.range, "note": "uc-995 mock upstream network"})
-    _, tool, _ = publish_bank_module(gw, RUN, approval=False, team=in_team(LENDING))
+    _, tool, _ = publish_bank_module(gw, RUN, approval=False, team=in_team(LENDING), security=SECURITY)
     check("1 the Lending Ops builder published a read tool", bool(tool), tool)
 
     check("2 Lending Ops is offered its own tool", tool in offered(gw, LENDING))
