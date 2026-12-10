@@ -230,9 +230,19 @@ def test_a_changes_line_without_a_level_still_refuses(tmp_path: Path, monkeypatc
 MALFORMED = {
     "a pass with a typo": "Code review at {sha}, level standard: passs",
     "a level that does not exist": "Code review at {sha}, level medium: pass",
-    "the wrong case": "code review at {sha}, level standard: pass",
+    "a level that does not exist, in capitals": "CODE REVIEW AT {sha}, LEVEL MEDIUM: PASS",
     "a sha too short to name a commit": "Code review at abc, level standard: pass",
-    "trailing words": "Code review at {sha}, level standard: pass, looks fine",
+    "a result that is neither word": "Code review at {sha}, level standard: approved",
+}
+# Forms a person writes by hand that still read as a verdict: any case, a full stop or words after the result, and a
+# capital sha; text on later lines is not part of the verdict.
+READABLE = {
+    "any case": "CODE REVIEW AT {sha}, LEVEL STANDARD: PASS",
+    "a full stop": "Code review at {sha}, level standard: pass.",
+    "words after the result": "Code review at {sha}, level standard: pass, looks fine",
+    "a dash and words": "Code review at {sha}, level standard: pass - nothing blocking",
+    "a capital sha": "Code review at {SHA}, level standard: pass",
+    "lines after the first": "Code review at {sha}, level standard: pass\nOne nit on the docs, not blocking.",
 }
 
 
@@ -250,6 +260,56 @@ def test_a_malformed_verdict_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyP
     reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[comment])
     assert len(reasons) == 1, reasons
     assert "no review verdict" in reasons[0] or "malformed" in reasons[0], reasons
+
+
+def worded(pr: Pr, line: str, **given: Any) -> dict[str, str]:
+    """A comment holding `line`, where {sha} is the first 9 of the reviewed commit and {SHA} the same in capitals."""
+    sha = pr.reviewed[:9]
+    return {**say(pr.reviewed, **given), "body": line.format(sha=sha, SHA=sha.upper())}
+
+
+@pytest.mark.parametrize("line", [pytest.param(line, id=name) for name, line in READABLE.items()])
+def test_a_verdict_line_may_be_in_any_case_and_end_in_other_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    assert judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[worded(pr, line)]) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("CODE REVIEW AT {sha}, LEVEL STANDARD: CHANGES", id="in capitals"),
+        pytest.param("Code review at {sha}, level standard: changes, pass after the fix", id="a pass after it"),
+        pytest.param("Code review at {sha}: changes.", id="with no level"),
+    ],
+)
+def test_a_changes_line_refuses_however_it_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    comments = [say(pr.reviewed, minute=5), worded(pr, line, minute=20)]
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=comments)
+    assert len(reasons) == 1
+    assert "says changes" in reasons[0], reasons
+
+
+def test_a_verdict_below_the_first_line_of_a_comment_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    quoted = worded(pr, "Thanks for the change.\nCode review at {sha}, level standard: pass")
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[quoted])
+    assert len(reasons) == 1
+    assert "no review verdict" in reasons[0], reasons
+
+
+def test_a_changes_line_below_a_pass_in_one_comment_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    both = worded(pr, "Code review at {sha}, level standard: pass\nCode review at {sha}, level standard: changes")
+    assert judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[both]) == []
 
 
 def test_a_newer_malformed_line_beats_an_older_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -401,6 +461,22 @@ def test_the_usual_system_folders_are_searched_beside_the_path(tmp_path: Path, m
     monkeypatch.setenv("PATH", str(tmp_path / "old"))
     monkeypatch.setattr(pr_flow, "GIT_DIRS", (str(tmp_path / "missing"), str(tmp_path / "system")), raising=False)
     assert pr_flow.git("version").strip() == "git version 2.54.0"
+
+
+@pytest.mark.parametrize("entry", ["planted", ".", ""])
+def test_a_relative_folder_on_the_path_is_never_searched_for_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    """The gate runs in a checkout of the pull request: a `git` in a folder it names relatively is the PR's own file."""
+    fake_git(tmp_path / "old", "2.33.0")
+    fake_git(tmp_path / "checkout", "9.99.0")
+    fake_git(tmp_path / "checkout" / "planted", "9.98.0")
+    monkeypatch.chdir(tmp_path / "checkout")
+    monkeypatch.setenv("PATH", os.pathsep.join([entry, str(tmp_path / "old")]))
+    monkeypatch.setattr(pr_flow, "GIT_DIRS", ("planted", str(tmp_path / "nowhere")), raising=False)
+    assert pr_flow.git("version").strip() == "git version 2.33.0"
+    assert not (tmp_path / "checkout" / "git.log").exists()
+    assert not (tmp_path / "checkout" / "planted" / "git.log").exists()
 
 
 REPO = Path(__file__).resolve().parents[2]
