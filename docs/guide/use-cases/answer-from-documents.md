@@ -17,7 +17,8 @@ whoever happens to remember, and two people can give two different answers.
 1. **Make a knowledge base** for one subject, such as branch procedures.
 2. **Add the manual**, and write a page for any rule that isn't written down anywhere yet.
 3. **Ask it** with **Test** and read the passage it returns.
-4. **Give it to an agent**, so your staff get the same cited answer in chat.
+4. **Check it against the manual**, which opens beside the text read from the file.
+5. **Give it to an agent**, so your staff get the same cited answer in chat.
 
 ## Before you start
 
@@ -36,8 +37,15 @@ whoever happens to remember, and two people can give two different answers.
 3. **Write a page.** If a rule isn't written down in any document, press **Add data source**, pick **Typed text** and type the rule in, then press **Add page**. The page is indexed straight away.
 4. **Ask it.** Press **Test** on the base's page and ask "What is the daily ATM withdrawal limit?". You get back an answer the base writes
    from the manual, citing the passages by number, and below it the passages with their section, version and page. If no
-   model can write the answer, the passages come back with the reason.
-5. **Give it to an agent.** On an agent's page, add the base under **Knowledge** and publish. When your staff ask the agent
+   model can write the answer, the passages come back with the reason. If you name a service the manual never mentions,
+   such as "the clinic scheduling service", the sheet says the passages did not support an answer. It then shows the
+   base's no-answer message.
+5. **Check the manual.** On the base's **Documents** tab, open the manual. The original sits beside the text read from
+   the file. Turn the pages, and choose a paragraph to highlight its lines on the page
+   ([Open a document beside its text](../knowledge.md#open-a-document-beside-its-text)). If a card appears above the
+   original, it names what the document is and the claims it makes, each with its page. If there is no card, the line
+   above the original says why ([Read a document card](../knowledge.md#read-a-document-card)).
+6. **Give it to an agent.** On an agent's page, add the base under **Knowledge** and publish. When your staff ask the agent
    in chat, it answers from the base and cites the section each answer came from. To check a citation, press it, then
    press the button in the popover. The button reads **Open at passage** followed by the passage number, or **Open at p.3**
    when the citation names only a page. [Open a cited passage](../knowledge.md#open-a-cited-passage) has the details.
@@ -116,6 +124,8 @@ always see where an answer came from.
 
 ## Limits
 
+- On a base that gives back an answer, a reply that says the base does not hold the answer carries no citation, even
+  when passages were found. A reply that answers and also names a gap keeps its citations.
 - A file locked with a password is refused, and the document says so. Upload a copy saved without a password.
 - When pages of a scan have no text that could be read, the document says how many and asks for a PDF with selectable text or the original document.
 - To take one wrong document out of search without removing its source, open it from **Documents** and press **Delete**

@@ -9,14 +9,16 @@ the base without leaving an agent pointing at it. You do this in the console, or
 record you can repeat.
 
 Two of the base's settings help here. Rerank has a model reorder the closest matches by how well they answer the
-question. Question rewrite turns a loosely worded question into better search terms before the search runs. Each search
-then shows you what was done to the question. When you no longer need a base, deleting it first tells you which agents
-still use it.
+question, and a new base starts with it on. Question rewrite turns a loosely worded question into better search terms
+before the search runs, and a new base starts with it off. Each search then shows you what was done to the question.
+
+Rerank shapes the **Test** sheet, `opsai kb search` and the query route. It does not change what an agent retrieves.
+When you no longer need a base, deleting it first tells you which agents still use it.
 
 ## The plan
 
 <!-- site: steps -->
-1. **Search the base as it is**, with both settings off, to see the plain result.
+1. **Search the base with both settings off**, to see the plain result.
 2. **Turn on rerank**, so a model scores the best passages from 0 to 10 and the passages follow its order.
 3. **Turn on question rewrite**, with an instruction, so a loosely worded question is rewritten before it searches.
 4. **Retire the base**, which means deleting it, when nothing should use it any more.
@@ -29,8 +31,8 @@ model alias must exist for them ([Models](../models.md)).
 
 | Step | Where | Expected |
 |---|---|---|
-| Search with both off | **Data Gateway › Knowledge bases**, open the base, then **Test**. Ask "how late can money leave", then "domestic wire" | Passages come back, possibly with the fees page first, and the trace shows neither a rerank nor a rewrite. On a base started from **Answers with sources** or **Fewer, safer answers**, an answer the base writes from those passages appears above them |
-| Turn on rerank | The base's **Settings** tab, **Search**: switch **Rerank** on and name a **Model alias** (leave it empty to use your installation's default model), then save. Ask "domestic wire" again | The trace says Reranked, shows a **Reranked** column scored 0 to 10, and the page that best answers the question is first |
+| Search with both off | **Data Gateway › Knowledge bases**, open the base, then **Settings**, **Search**. A new base has **Rerank** on, so switch it off and save. Open **Test** and ask "how late can money leave", then "domestic wire" | Passages come back, possibly with the fees page first, and the trace shows neither a rerank nor a rewrite. On a base started from **Answers with sources** or **Fewer, safer answers**, an answer the base writes from those passages appears above them |
+| Turn on rerank | **Settings**, **Search**: switch **Rerank** on and name a **Model alias** (leave it empty to use your installation's default model), then save. Ask "domestic wire" again | The trace reads "A model re-ordered 8 passages", for example, and names the model. It shows a **Model score** column from 0 to 10, and the page that best answers the question is first |
 | Turn on rewrite | **Settings**: switch **Rerank** off so you see the rewrite on its own, switch **Rewrite the question** on, fill **Rewrite instruction**, save. Ask "how late can money leave" | The trace lists the question as asked and as searched (for example "domestic wire cutoff"), and the cutoff page comes first |
 | Retire the base | The base's page menu or the list row, **Delete** | If an agent uses the base, the dialog names it and keeps **Delete** off until you type the base's name. A source another base reads stays, and a source that is syncing refuses the delete until its run ends |
 | Check | Open the **Knowledge bases** list | The base is gone from the list, and searching it by id from the command line returns not found. The documents and pages added to it no longer count as in use, so you can delete their files in Files |
@@ -38,6 +40,8 @@ model alias must exist for them ([Models](../models.md)).
 From the command line, with the base's id in `$KB`:
 
 ```bash
+opsai kb set "$KB" --rerank off
+opsai kb search "$KB" "domestic wire"
 opsai kb set "$KB" --rerank on --query-model default
 opsai kb search "$KB" "domestic wire"
 opsai kb set "$KB" --rerank off --rewrite rewrite --rewrite-instructions "Use the bank's payment terms."
@@ -73,6 +77,13 @@ wording or the base is at fault. If you delete a base without reading the dialog
   tested that those agents stop using the base afterwards, or that they carry on answering from their other knowledge
   bases.
 - Rerank and rewrite each make a model call on every search, and rerank scores the top 20 passages. The written answer is one more model call per question in **Test** and on the query route. When no model can write it, the passages come back with the reason.
+- Rerank waits 6 seconds for the model. When the model is slower or cannot answer, the passages keep the order the
+  search gave them, and the trace says "The search order was kept" with the reason. A passage's score is remembered
+  for 30 days by default, so the same question over the same passages does not ask the model again. A different model
+  scores them again.
+- Rerank applies to **Test**, `opsai kb search` and the query route. An agent's or a workflow's search does not rerank.
+  To tune what an agent sees, change **Keyword floor**, **Meaning floor** and **Passages returned** under **Settings ›
+  Search** ([Knowledge](../knowledge.md#settings)).
 
 ## Next
 

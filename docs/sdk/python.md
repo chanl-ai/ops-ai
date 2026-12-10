@@ -138,7 +138,7 @@ custom app's connection id), and an account is a connection id.
 
 | Attribute | Verbs |
 |---|---|
-| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=)` (the same name and text again answers `unchanged`) |
+| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=)` (the same name and text again answers `unchanged`), `text(item_id, *, page=None)` (an item's text, section by section), `card(item_id)` (what the document is and its claims). See [Read the text from code](../guide/knowledge.md#read-the-text-from-code) |
 | `templates` | `list(kind=, source=)`, `install(template, kind=, **fields)`: the team's own copy of a template |
 | `me.connectors` | `list()`, `connect(app, link=, account=, team=)` (returns `authorizeUrl`), `finish(state, code, error=)`, `accounts()`, `disconnect(app, account=)` |
 
