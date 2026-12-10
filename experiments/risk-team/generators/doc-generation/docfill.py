@@ -259,6 +259,16 @@ def fill_document(doc, data: dict) -> None:
         raise FillError(f.problems)
 
 
+def converter_image() -> str | None:
+    """The converter image's name when this docker holds it. A docker without the image (a hosted CI runner) is no
+    converter: `docker run` would try a pull and exit 125, which `to_pdf` would raise instead of answering None."""
+    image = os.environ.get("DOCGEN_CONVERTER_IMAGE", "ops-ai-converter:dev")
+    if not shutil.which("docker"):
+        return None
+    found = subprocess.run(["docker", "image", "inspect", image], capture_output=True, timeout=30)
+    return image if found.returncode == 0 else None
+
+
 def to_pdf(path: Path) -> Path | None:
     """PDF beside the file: local soffice if present, else the product's converter image (the same LibreOffice
     7.4 documents-service uses), else None."""
@@ -272,8 +282,7 @@ def to_pdf(path: Path) -> Path | None:
         if shutil.which("soffice"):
             cmd = ["soffice", *common, f"-env:UserInstallation=file://{work}/profile", "--convert-to", flt,
                    "--outdir", str(work), str(work / path.name)]  # fmt: skip
-        elif shutil.which("docker"):
-            image = os.environ.get("DOCGEN_CONVERTER_IMAGE", "ops-ai-converter:dev")
+        elif image := converter_image():
             cmd = ["docker", "run", "--rm", "--network", "none", "--entrypoint", "soffice", "-v", f"{work}:/work",
                    image, *common, "-env:UserInstallation=file:///tmp/profile", "--convert-to", flt,
                    "--outdir", "/work", f"/work/{path.name}"]  # fmt: skip
