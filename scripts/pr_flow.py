@@ -43,12 +43,18 @@ WRITERS = ("admin", "maintain", "write")
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/[^/]+(?:/.+)?/pr-(\d+)-[0-9a-f]+$")
 # The files every pull request's checks run through: two pull requests that change one of them conflict late.
 SHARED_CI = re.compile(r"^(\.github/workflows/[^/]+|scripts/ci-plan\.sh|make/checks\.mk|scripts/pr_flow\.py)$")
-# The review verdict: one comment line from someone with write access. The paths that need a strong review are listed
-# in LEVELS_FILE, which the queue reads from develop's tip so a pull request cannot loosen the list it is judged by.
+# The review verdict: the first line of a comment from someone with write access. The paths that need a strong review
+# are listed in LEVELS_FILE, which the queue reads from develop's tip so a pull request cannot loosen the list it is
+# judged by.
 LEVELS_FILE = "config/review-levels.txt"
 REVIEW_LEVELS = ("standard", "strong")  # weakest first
-# A line from before the levels, with no `, level X`, is a standard verdict, so pull requests reviewed then keep it.
-VERDICT_LINE = re.compile(r"Code review at ([0-9a-f]{7,40})(?:, level (standard|strong))?: (pass|changes)")
+VERDICT_START = "code review at"
+# `Code review at <sha>, level <word>: pass|changes` in any case, then whatever follows the result (a full stop, or
+# `, looks fine`). The level word is checked against REVIEW_LEVELS afterwards. A line from before the levels has no
+# `, level X` and is a standard verdict, so pull requests reviewed then keep it.
+VERDICT_LINE = re.compile(
+    rf"{VERDICT_START}\s+([0-9a-f]{{7,40}})(?:\s*,\s*level\s+(\w+))?\s*:\s*(pass|changes)\b", re.IGNORECASE
+)
 FILE_LIST_CAP = 3000  # GitHub lists at most this many files of a pull request
 # The timeline events the gate reads, as gh prints them (one array per page): label changes and comments. A comment's
 # author is `user` on a comment and `actor` on a label change.
@@ -230,7 +236,9 @@ def newest_git(path: str, extra: tuple[str, ...]) -> str:
     both judge the carry-over (carried_over) with whatever git this names, so neither is held to an old one."""
     found: dict[str, tuple[int, ...]] = {}
     for folder in [*path.split(os.pathsep), *extra]:
-        binary = shutil.which("git", path=folder) if folder else None
+        # A relative folder (`.`, `bin`, an empty entry) is a folder of the checkout the gate runs in, and a git there
+        # would be the pull request's own file.
+        binary = shutil.which("git", path=folder) if os.path.isabs(folder) else None
         if binary and binary not in found:
             found[binary] = git_version(binary)
     return max(found, key=lambda b: found[b], default="git")
@@ -371,6 +379,11 @@ def level_needed(pr: dict, strong: list[re.Pattern[str]]) -> tuple[str, str]:
     return ("strong", hit) if hit else ("standard", "")
 
 
+def first_line(body: str) -> str:
+    """The first line of a comment, without the blank space around it; empty for a comment with no text."""
+    return next(iter(body.strip().splitlines()), "").strip()
+
+
 def verdict_problems(
     pr: dict,
     events: list[dict],
@@ -378,19 +391,19 @@ def verdict_problems(
     strong: list[re.Pattern[str]],
     covers: Callable[[str], tuple[bool, str]],
 ) -> list[str]:
-    """Why a pull request's review verdicts do not clear it for the queue; empty when they do. A verdict is a comment
-    line `Code review at <sha>, level <standard|strong>: pass|changes` from someone with write access. It speaks for
-    the head when `covers(sha)` says so (the sha is the head, or a pushed commit whose review carried over). The
-    newest such line decides: `changes` refuses; `pass` refuses when its level is below what the changed paths need
-    (level_needed), and a strong pass clears a standard path; a line without `, level X` (written before the levels)
-    is a standard verdict; a line that starts `Code review at` but is not exactly that shape refuses; no verdict
-    refuses. A comment from anyone without write access is not read."""
+    """Why a pull request's review verdicts do not clear it for the queue; empty when they do. A verdict is the first
+    line of a comment, `Code review at <sha>, level <standard|strong>: pass|changes` in any case with anything after
+    the result, from someone with write access; later lines of a comment are not read. It speaks for the head when
+    `covers(sha)` says so (the sha is the head, or a pushed commit whose review carried over). The newest such line
+    decides: `changes` refuses; `pass` refuses when its level is below what the changed paths need (level_needed),
+    and a strong pass clears a standard path; a line without `, level X` (written before the levels) is a standard
+    verdict; a first line that starts `Code review at` but does not read that way (an unknown level, a result that is
+    neither word) refuses; no verdict refuses. A comment from anyone without write access is not read."""
     need, because = level_needed(pr, strong)
     lines = [
-        (e, line.strip())
+        (e, first)
         for e in sorted((x for x in events if x["event"] == "commented"), key=lambda x: x["at"])
-        for line in e["body"].splitlines()
-        if line.strip().startswith("Code review at")
+        if (first := first_line(e["body"])).lower().startswith(VERDICT_START)
     ]
     writes: dict[str, bool] = {}
     elsewhere = ""
@@ -400,12 +413,12 @@ def verdict_problems(
             writes[who] = permission(who) in WRITERS
         if not writes[who]:
             continue
-        found = VERDICT_LINE.fullmatch(line)
-        if not found:
+        found = VERDICT_LINE.match(line)
+        level = ((found.group(2) if found else "") or "standard").lower()
+        if not found or level not in REVIEW_LEVELS:
             shape = "`Code review at <sha>, level <standard|strong>: pass`"
             return [f"the newest review verdict line is malformed ({line[:80]!r}); it reads {shape}"]
-        sha, written, result = found.groups()
-        level = written or "standard"
+        sha, result = found.group(1).lower(), found.group(3).lower()
         covered, why = covers(sha)
         if not covered:
             elsewhere = elsewhere or f"the newest verdict is for {sha}, not the head: {why}"
@@ -703,6 +716,17 @@ def self_test() -> int:
         ),
         ("no verdict refuses", refused([say("looks fine to me")]), True),
         ("a line with a typo refuses", refused([say(f"Code review at {head[:9]}, level strong: passs")]), True),
+        (
+            "a pass in capitals with a full stop clears",
+            refused([say(f"CODE REVIEW AT {head[:9].upper()}: PASS.")]),
+            False,
+        ),
+        ("an unknown level refuses", refused([say(f"Code review at {head[:9]}, level medium: pass")]), True),
+        (
+            "a verdict below the first line is not read",
+            refused([say(f"Thanks.\nCode review at {head[:9]}: pass")]),
+            True,
+        ),
         ("a pass with no level clears a standard path", refused([say(f"Code review at {head[:9]}: pass")]), False),
         (
             "a pass with no level does not clear a strong path",
