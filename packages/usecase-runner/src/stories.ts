@@ -125,24 +125,45 @@ export interface SavedRun {
   at: string;
   exit: number | null;
   checks: Checks;
-  /** The commit the run started from, so `update` can say what changed since a green run. */
+  /** The commit the run started from, so `update` can say what changed since a green run. Unset for a deployed host,
+   * whose code is whatever was deployed there, not this checkout. */
   commit?: string;
+  /** The checkout's branch when the run started. */
+  branch?: string;
+  /** Where it ran: `local` (this machine's stack) or the deployed host's name. A record without one ran locally. */
+  where?: string;
 }
 
+/** Local runs keep the plain name every other reader knows; a deployed host's run sits beside it, so neither overwrites
+ * the other. */
+function runFile(layer: Layer, where: string | undefined, green = false): string {
+  return `${layer}${where && where !== 'local' ? `@${where}` : ''}${green ? '.green' : ''}.json`;
+}
 
 export function saveRun(root: string, run: SavedRun): void {
   mkdirSync(caseDir(root, run.id), { recursive: true });
-  writeFileSync(caseDir(root, run.id, `${run.layer}.json`), `${JSON.stringify(run, null, 2)}\n`);
+  writeFileSync(caseDir(root, run.id, runFile(run.layer, run.where)), `${JSON.stringify(run, null, 2)}\n`);
 }
 
 /** The run that last passed, kept apart from the latest run, which a later failure overwrites. */
 export function saveGreen(root: string, run: SavedRun): void {
-  writeFileSync(caseDir(root, run.id, `${run.layer}.green.json`), `${JSON.stringify(run, null, 2)}\n`);
+  writeFileSync(caseDir(root, run.id, runFile(run.layer, run.where, true)), `${JSON.stringify(run, null, 2)}\n`);
 }
 
 export function loadGreen(root: string, id: string, layer: Layer): SavedRun | undefined {
-  const path = caseDir(root, id, `${layer}.green.json`);
+  const path = caseDir(root, id, runFile(layer, 'local', true));
   return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as SavedRun) : undefined;
+}
+
+/** Every latest run of one layer in one evidence folder: the local one and one per deployed host. */
+export function runsIn(evidence: string, id: string, layer: Layer): SavedRun[] {
+  const dir = join(evidence, id.replace(/^uc-/, ''));
+  if (!existsSync(dir)) return [];
+  const mine = new RegExp(`^${layer}(@[^/]+)?\\.json$`);
+  return readdirSync(dir)
+    .filter((n) => mine.test(n) && !n.endsWith('.green.json'))
+    .map((n) => JSON.parse(readFileSync(join(dir, n), 'utf8')) as SavedRun)
+    .map((r) => ({ ...r, where: r.where ?? 'local' }));
 }
 
 /** The script's full output for the latest run, written so a failure can be read after the terminal is gone. */

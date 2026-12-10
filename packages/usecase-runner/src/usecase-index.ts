@@ -6,7 +6,8 @@ import { LAYERS, type Layer } from './layers.ts';
 import type { UseCase } from './registry.ts';
 import { verdict } from './report.ts';
 import { resolveScript, USECASE_DIR } from './resolve.ts';
-import { loadRun } from './stories.ts';
+import { evidenceRoot } from './evidence.ts';
+import { runsIn } from './stories.ts';
 
 export interface IndexRow {
   id: string;
@@ -77,22 +78,41 @@ export const OLD_DAYS = 7;
 
 export type RunState = 'ok' | 'FAILED' | 'old' | 'not run';
 
-/** The latest saved run of one layer: its state and age in days (undefined when the run has no readable date). */
-export function layerRun(root: string, id: string, layer: Layer, now = Date.now()): { state: RunState; days?: number } {
-  const run = loadRun(root, id, layer);
+/**
+ * Which runs the list reads. `sources` are evidence folders, one per worktree when every branch is asked for; `branch`
+ * and `where` keep only runs made on that branch or at that place (`local` or a deployed host's name).
+ */
+export interface ListScope {
+  sources: { branch?: string; evidence: string }[];
+  branch?: string;
+  where?: string;
+}
+
+const thisTree = (root: string): ListScope => ({ sources: [{ evidence: evidenceRoot(root) }] });
+
+/** The newest run of one layer the scope allows: its state, age in days, and where and on which branch it ran. */
+export function layerRun(scope: ListScope, id: string, layer: Layer, now = Date.now()): { state: RunState; days?: number; where?: string; branch?: string } {
+  const runs = scope.sources
+    .flatMap((s) => runsIn(s.evidence, id, layer).map((r) => ({ ...r, branch: r.branch ?? s.branch })))
+    .filter((r) => (!scope.branch || r.branch === scope.branch) && (!scope.where || r.where === scope.where))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const run = runs[0];
   if (!run) return { state: 'not run' };
   const at = Date.parse(run.at);
   const days = Number.isNaN(at) ? undefined : Math.floor((now - at) / 86_400_000);
   const pass = verdict(run.exit, run.checks).pass;
   // A failure stays FAILED however old it is: only a pass loses its meaning with time.
-  return { state: !pass ? 'FAILED' : days !== undefined && days > OLD_DAYS ? 'old' : 'ok', days };
+  return { state: !pass ? 'FAILED' : days !== undefined && days > OLD_DAYS ? 'old' : 'ok', days, where: run.where, branch: run.branch };
 }
 
-/** "api ok 2d, ui FAILED 9d" from the saved runs, or "not run". `old` is a pass more than OLD_DAYS ago. */
-export function lastRun(root: string, row: IndexRow, layer?: Layer, now = Date.now()): string {
+/** "api ok 2d, ui FAILED 9d at staging.example on feat/x" from the saved runs, or "not run". */
+export function lastRun(scope: ListScope, row: IndexRow, layer?: Layer, now = Date.now()): string {
   const parts = (layer ? [layer] : row.layers).flatMap((l) => {
-    const r = layerRun(root, row.id, l, now);
-    return r.state === 'not run' ? [] : [`${l} ${r.state}${r.days === undefined ? '' : ` ${r.days}d`}`];
+    const r = layerRun(scope, row.id, l, now);
+    if (r.state === 'not run') return [];
+    const at = r.where && r.where !== 'local' ? ` at ${r.where}` : '';
+    const on = scope.sources.length > 1 && r.branch ? ` on ${r.branch}` : '';
+    return [`${l} ${r.state}${r.days === undefined ? '' : ` ${r.days}d`}${at}${on}`];
   });
   return parts.join(', ') || 'not run';
 }
@@ -106,7 +126,7 @@ export function inArea(row: IndexRow, area?: string): boolean {
  * The list, one row per use case with each layer's last run. With `layer`, only use cases that have that layer, and
  * only its run. The last line counts the runs by state.
  */
-export function formatList(root: string, all: IndexRow[], layer?: Layer, now = Date.now()): string {
+export function formatList(root: string, all: IndexRow[], layer?: Layer, now = Date.now(), scope: ListScope = thisTree(root)): string {
   const rows = layer ? all.filter((r) => r.layers.includes(layer)) : all;
   if (!rows.length) return layer ? `no use case in that area has a ${layer} script` : 'no use case in that area';
   const w = (f: (r: IndexRow) => string) => Math.max(...rows.map((r) => f(r).length));
@@ -116,10 +136,10 @@ export function formatList(root: string, all: IndexRow[], layer?: Layer, now = D
   const lw = w((r) => r.layers.join(',') || 'none');
   const head = `${'id'.padEnd(iw)}  ${'area'.padEnd(aw)}  ${'title'.padEnd(tw)}  ${'layers'.padEnd(lw)}  last run`;
   const body = rows.map(
-    (r) => `${r.id.padEnd(iw)}  ${r.area.padEnd(aw)}  ${(r.title.length > tw ? `${r.title.slice(0, tw - 1)}…` : r.title).padEnd(tw)}  ${(r.layers.join(',') || 'none').padEnd(lw)}  ${lastRun(root, r, layer, now)}`,
+    (r) => `${r.id.padEnd(iw)}  ${r.area.padEnd(aw)}  ${(r.title.length > tw ? `${r.title.slice(0, tw - 1)}…` : r.title).padEnd(tw)}  ${(r.layers.join(',') || 'none').padEnd(lw)}  ${lastRun(scope, r, layer, now)}`,
   );
   const counts: Record<RunState, number> = { ok: 0, FAILED: 0, old: 0, 'not run': 0 };
-  for (const r of rows) for (const l of layer ? [layer] : r.layers) counts[layerRun(root, r.id, l, now).state] += 1;
+  for (const r of rows) for (const l of layer ? [layer] : r.layers) counts[layerRun(scope, r.id, l, now).state] += 1;
   const total = `${rows.length} use cases; runs: ${counts.ok} ok, ${counts.FAILED} FAILED, ${counts.old} old (a pass over ${OLD_DAYS} days ago), ${counts['not run']} not run`;
   return [head, ...body, total].join('\n');
 }

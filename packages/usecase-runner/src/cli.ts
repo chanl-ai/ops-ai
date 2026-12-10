@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { coverage, formatCoverage } from './coverage.ts';
 import { deployedRefusal } from './deployed.ts';
+import { evidenceRoot } from './evidence.ts';
 import { isLayer, LAYERS, type Layer } from './layers.ts';
 import { findUseCase, parseRegistry, RegistryError, type UseCase } from './registry.ts';
 import { EXIT, exitFor, parseChecks, summary, verdict, type Outcome } from './report.ts';
@@ -132,7 +133,8 @@ async function runAll(
           const { code, output } = r.kind === 'page' ? await runPage(root, r.path, layer, env) : await runScript(commandFor(root, r.path, r.runtime), env, root);
           const checks = parseChecks(output);
           const v = verdict(code, checks);
-          const saved: SavedRun = { id: uc.id, layer, at: new Date().toISOString(), exit: code, checks, commit: headCommit(root) };
+          const where = runPlace(env);
+          const saved: SavedRun = { id: uc.id, layer, at: new Date().toISOString(), exit: code, checks, branch: gitOut(root, ['branch', '--show-current']), where, ...(where === 'local' ? { commit: headCommit(root) } : {}) };
           saveRun(root, saved);
           if (v.pass) saveGreen(root, saved);
           saveLog(root, uc.id, layer, output);
@@ -170,12 +172,37 @@ export function report(root: string, targets: UseCase[], layer?: Layer): string 
     .join('\n\n');
 }
 
-function headCommit(root: string): string | undefined {
+function gitOut(root: string, args: string[]): string | undefined {
   try {
-    return execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined;
   } catch {
     return undefined;
   }
+}
+
+const headCommit = (root: string) => gitOut(root, ['rev-parse', 'HEAD']);
+
+/** `local` for this machine's stack, else the deployed host's name (OPS_USECASE_BASE_URL). */
+export function runPlace(env: NodeJS.ProcessEnv): string {
+  const base = env[BASE_URL_VAR];
+  if (!base) return 'local';
+  try {
+    return new URL(base).hostname || 'deployed';
+  } catch {
+    return 'deployed';
+  }
+}
+
+/** This repo's worktrees with their evidence folders, so `list --branch` sees runs made on any branch on this machine. */
+function evidenceSources(root: string): { branch?: string; evidence: string }[] {
+  const out = gitOut(root, ['worktree', 'list', '--porcelain']) ?? '';
+  const trees = out.split('\n\n').flatMap((block) => {
+    const path = /^worktree (.+)$/m.exec(block)?.[1];
+    const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
+    return path ? [{ branch, evidence: process.env.OPS_EVIDENCE_DIR ?? join(path, '.logs', 'usecases') }] : [];
+  });
+  const seen = new Set<string>();
+  return (trees.length ? trees : [{ evidence: evidenceRoot(root) }]).filter((t) => !seen.has(t.evidence) && seen.add(t.evidence));
 }
 
 /** An area is a service folder; "agents" means agents-service. */
@@ -217,7 +244,15 @@ export async function main(argv: string[], root: string): Promise<number> {
         console.error(`unknown layer ${layer}; one of ${LAYERS.join(', ')}`);
         return EXIT.usage;
       }
-      console.log(formatList(root, buildIndex(root, registry).filter((r) => inArea(r, area)), layer as Layer | undefined));
+      // --branch all reads every worktree's runs; --branch <name> only that branch's; --where local or a host's name.
+      const branch = flag(rest, 'branch');
+      const where = flag(rest, 'where');
+      const scope = {
+        sources: branch ? evidenceSources(root) : [{ evidence: evidenceRoot(root) }],
+        branch: branch && branch !== 'all' ? branch : undefined,
+        where: where && where !== 'all' ? where : undefined,
+      };
+      console.log(formatList(root, buildIndex(root, registry).filter((r) => inArea(r, area)), layer as Layer | undefined, Date.now(), scope));
       return EXIT.ok;
     }
     if (cmd === 'index') {

@@ -40,8 +40,11 @@ usecase-extract: ## A use case page's code as one file per tab (Python, TypeScri
 usecase-report: ## Each use case's stories, works or broken, from its latest runs: make usecase-report UC=<id> (all with stories when unset)
 	@$(USECASE) report $(if $(UC),--uc $(UC))
 
-usecase-list: ## Every use case with each layer's last run and its age (old = a pass over 7 days ago): make usecase-list [AREA=agents] [LAYER=ui]
-	@$(USECASE) list $${AREA:+"$$AREA"} $${LAYER:+--layer "$$LAYER"}
+# BRANCH and WHERE reach the recipe as literal text, like AREA and LAYER, but only for this target: other targets read BRANCH.
+usecase-list: export LIST_BRANCH := $(value BRANCH)
+usecase-list: export LIST_WHERE := $(value WHERE)
+usecase-list: ## Each use case's last run, its age and where it ran: make usecase-list [AREA=agents] [LAYER=ui] [BRANCH=all|<branch>] [WHERE=local|<host>]
+	@$(USECASE) list $${AREA:+"$$AREA"} $${LAYER:+--layer "$$LAYER"} $${LIST_BRANCH:+--branch "$$LIST_BRANCH"} $${LIST_WHERE:+--where "$$LIST_WHERE"}
 
 usecase-show: ## One use case and its script per layer: make usecase-show UC=<id>
 	@$(USECASE) show $(UC)
