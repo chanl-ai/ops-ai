@@ -3,6 +3,7 @@
   "jobs": {
     "plan": [
       {"step": "At most 3 CI runs per pull request", "no_local_twin": "Counts this pull request's earlier runs on GitHub; `uv run pytest scripts/tests/test_ci_run_cap.py` proves the decision."},
+      {"step": "Warn when an older pull request edits the same CI file", "no_local_twin": "Lists the open pull requests and their files on GitHub and only warns; `uv run pytest scripts/tests/test_pr_flow.py` proves the warning."},
       {"step": "Plan the jobs", "no_local_twin": "Picks which jobs a pull request runs; `bash scripts/ci-plan.sh <base>` prints that plan and a local run always takes every twin."}
     ],
     "checks": [
