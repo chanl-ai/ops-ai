@@ -28,6 +28,8 @@ PACKET = ROOT / "services" / "documents-service" / "scripts" / "make_loan_packet
 TEAM_TYPE = {"w2": "w2_form"}
 
 Rule = dict[str, Any]
+# The line documents-service puts before a page's text when the reader is not the vision model ("<!-- read: text layer -->").
+MARKER = r"(?:<!-- read: [a-z ]+ -->\n)?"
 
 
 def literal(text: str) -> str:
@@ -74,8 +76,9 @@ def rules() -> list[Rule]:
         at = d["pages"][0]
         reads.append(
             {
-                # The read's first page is the document's first page, also after a move gives it another page.
-                "when": f"^Fields:\\n- {kind}_ref \\([\\s\\S]*\\n\\nDocument:\\nPage {at}:\\n{literal(header[at])}\\n",
+                # The read's first page is the document's first page, also after a move gives it another page. A page
+                # the vision model did not transcribe opens with a marker line (markdown.TEXT_LAYER) before its text.
+                "when": f"^Fields:\\n- {kind}_ref \\([\\s\\S]*\\n\\nDocument:\\nPage {at}:\\n{MARKER}{literal(header[at])}\\n",
                 "tool": "final_result",
                 "arguments": {f"{kind}_ref": {"value": title[at], "quote": title[at], "page": at}},
             }
