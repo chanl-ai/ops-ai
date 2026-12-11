@@ -186,8 +186,22 @@ SPLIT_ROW = tuple(file_splits.c[n] for n in SplitRow.model_fields)
 SEGMENT_COLUMNS = tuple(split_segments.c[n] for n in SegmentRow.model_fields if n != "pending_status")
 
 
-def _segment_values(tenant: str, team: str, split_id: str, s: NewSegment) -> dict[str, object]:
-    return {**s, "pages": json.dumps(s["pages"]), "tenant_id": tenant, "team": team, "split_id": split_id}
+def _insert_segment(tenant: str, team: str, split_id: str, s: NewSegment) -> sa.Insert:
+    """The insert of one segment, its page list written as JSON text."""
+    return sa.insert(split_segments).values(
+        id=s["id"],
+        tenant_id=tenant,
+        team=team,
+        split_id=split_id,
+        ordinal=s["ordinal"],
+        type_id=s["type_id"],
+        pages=json.dumps(s["pages"]),
+        confidence=s["confidence"],
+        quote=s["quote"],
+        extraction_id=s["extraction_id"],
+        pending_extraction_id=s["pending_extraction_id"],
+        read_state=s["read_state"],
+    )
 
 
 class SplitsStore(Store):
@@ -290,7 +304,7 @@ class SplitsStore(Store):
                 )
             )
             for seg in segments or []:
-                await c.execute(sa.insert(split_segments).values(**_segment_values(tenant, split.team, split.id, seg)))
+                await c.execute(_insert_segment(tenant, split.team, split.id, seg))
             payload: Json = {
                 "splitId": split.id,
                 "fileId": split.file_id,
@@ -341,9 +355,7 @@ class SplitsStore(Store):
                         .values(ordinal=seg["ordinal"])
                     )
                 else:
-                    await c.execute(
-                        sa.insert(split_segments).values(**_segment_values(tenant, split.team, split.id, seg))
-                    )
+                    await c.execute(_insert_segment(tenant, split.team, split.id, seg))
             await c.execute(
                 sa.insert(split_corrections).values(
                     id=correction_id,
