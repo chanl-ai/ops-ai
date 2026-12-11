@@ -34,6 +34,41 @@ def script(name: str) -> Any:
     return module
 
 
+def held_keys(found: Any) -> list[str]:
+    """The field keys of a type's newest version; a type carries its fields under `versions`, none at the top."""
+    versions = (found or {}).get("versions") or []
+    newest = max(versions, key=lambda v: v.get("version", 0), default={})
+    return [f["key"] for f in newest.get("fields") or []]
+
+
+def make_types(documents: Any, kinds: list[str]) -> dict[str, Any]:
+    """Makes the team's type for each kind and says, by kind, why any could not be had.
+
+    A type with the kind's id and no field but `<kind>_ref` is one an earlier run of this script left (a type a team
+    made for itself has real fields), so it is deleted and made again: this run then owns the type and the client
+    deletes it on the way out. A type the team made for itself stays as it is and is used only when its first field is
+    `<kind>_ref`, the one the scripted model's rules read."""
+    problems: dict[str, Any] = {}
+    for kind in kinds:
+        ref = f"{kind}_ref"
+        held = documents.get(f"/v1/document-types/{kind}")
+        keys = held_keys(data(held)) if held.status_code == 200 else []
+        if held.status_code == 200 and keys != [ref]:
+            if keys[:1] != [ref]:
+                problems[kind] = f"the team's own type holds {keys}, not {ref} first"
+            continue
+        if held.status_code == 200:
+            gone = documents.delete(f"/v1/document-types/{kind}")
+            if gone.status_code != 204:
+                problems[kind] = f"the type an earlier run left was not deleted: {gone.status_code} {gone.text[:160]}"
+                continue
+        body = {"id": kind, "name": kind, "fields": [{"key": ref, "type": "text"}]}
+        made = documents.post("/v1/document-types", json=body)
+        if made.status_code != 201:
+            problems[kind] = f"{made.status_code} {made.text[:160]}"
+    return problems
+
+
 def layout(split: dict[str, Any]) -> list[tuple[str | None, list[int]]]:
     segments = split.get("segments") or []
     return [(s["typeId"], s["pages"]) for s in sorted(segments, key=lambda s: s["pages"][0])]
@@ -79,17 +114,13 @@ def main() -> None:
         client("files", "builder", run) as files,
         client("documents", "builder", run) as documents,
     ):
-        file_id = put_in_files(files, run.name("loan-packet.pdf"), built.pdf, purpose="case_attachment")
-        for kind in dict.fromkeys(k for k, _ in wanted):
-            field = {"key": f"{kind}_ref", "type": "text"}
-            made = documents.post("/v1/document-types", json={"id": kind, "name": kind, "fields": [field]})
-            if made.status_code == 201:
-                continue
-            # A type the team already holds is the one the scripted model reads only when it has the `<kind>_ref` field.
-            held = documents.get(f"/v1/document-types/{kind}") if made.status_code == 409 else made
-            keys = [f["key"] for f in (data(held) or {}).get("fields", [])] if held.status_code == 200 else []
-            if f"{kind}_ref" not in keys:
-                check(f"0 the team type {kind} is made", False, made.text[:200])
+        # Files keeps one file per digest and a split belongs to its file, so the same bytes would hand this run the
+        # split an earlier run moved pages in. A comment after %%EOF, which readers ignore, gives this run its own.
+        packet = built.pdf + f"\n% {run.prefix}\n".encode()
+        file_id = put_in_files(files, run.name("loan-packet.pdf"), packet, purpose="case_attachment")
+        # The types are made on the target's own team, which a run before this one may have left them in.
+        problems = make_types(documents, list(dict.fromkeys(k for k, _ in wanted)))
+        check("0 each kind in the packet has a team type the scripted model can read", not problems, problems)
 
         asked = documents.post("/v1/documents/splits", json={"fileId": file_id})
         split_id = data(asked)["id"] if asked.status_code == 202 else ""
