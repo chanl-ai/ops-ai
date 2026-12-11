@@ -39,10 +39,11 @@ its model from that stack: the scripted fake must answer the split with the trut
 
 | Layer | Script | State |
 |---|---|---|
-| api | `documents-service/scripts/test-uc-997-api.py` | failing: no splits routes yet |
+| api | `documents-service/scripts/test-uc-997-api.py` | written, not yet run |
 
 ## Non-vacuous check
 
 Step 4: a move that re-reads every document changes every extraction id, and one that re-reads none leaves the gained
-page unread; the check passes only when exactly one id changed. Seen failing before the splits routes exist: step 1
-gets 404 from `POST /v1/documents/splits`.
+page unread; the check passes only when exactly one id changed. Not yet run on a stack: the runner refuses a stack
+started from another tree, and this tree has none. The routes it calls answer 404 today (the API tests in
+`services/documents-service/tests/test_splits.py` fail on that), so step 1 is expected to fail first.

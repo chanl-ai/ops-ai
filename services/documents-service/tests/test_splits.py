@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 import pdfplumber
+import pytest
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 
@@ -36,8 +37,13 @@ PDF = "application/pdf"
 KINDS = ("bank_statement", "pay_stub", "wage_form")
 # Pages 1-4 are a bank statement, 5-6 a pay stub and 7 a W-2: page 5 is the pay stub's first page.
 INITIAL: Partition = [("bank_statement", [1, 2, 3, 4]), ("pay_stub", [5, 6]), ("wage_form", [7])]
-# Page 12 is the pay stub's last page, with the W-2 after it.
-LONG: Partition = [("bank_statement", [1, 2, 3, 4, 5, 6]), ("pay_stub", [7, 8, 9, 10, 11, 12]), ("wage_form", [13])]
+# Page 12 is the pay stub's last page, with a two-page W-2 after it, so a refusal that names page 12 is the only way
+# to tell the missing or repeated page from a wrong page count.
+LONG: Partition = [
+    ("bank_statement", [1, 2, 3, 4, 5, 6]),
+    ("pay_stub", [7, 8, 9, 10, 11, 12]),
+    ("wage_form", [13, 14]),
+]
 
 
 def pdf(*labels: str) -> bytes:
@@ -164,8 +170,10 @@ async def test_a_save_based_on_an_older_revision_is_refused_and_changes_nothing(
         first = await settled(c, sid, all_read)
         first_mover = await move(c, sid, first["revision"], [("bank_statement", [1, 2, 3, 4, 5]), *INITIAL[1:]])
         kept = await settled(c, sid, all_read)
-        # The second reviewer opened the same revision the first did.
-        second_mover = await move(c, sid, first["revision"], [("bank_statement", [1, 2, 3]), ("pay_stub", [4, 5, 6])])
+        # The second reviewer opened the same revision the first did. Their partition is whole, so the revision is
+        # the only thing wrong with it.
+        elsewhere: Partition = [("bank_statement", [1, 2, 3]), ("pay_stub", [4, 5, 6]), INITIAL[2]]
+        second_mover = await move(c, sid, first["revision"], elsewhere)
         after = await settled(c, sid, all_read)
     assert first_mover.status_code == 200, first_mover.text
     assert kept["revision"] != first["revision"], "the first save left the revision where it was"
@@ -174,18 +182,10 @@ async def test_a_save_based_on_an_older_revision_is_refused_and_changes_nothing(
 
 
 async def test_a_partition_that_leaves_out_or_repeats_a_page_is_refused_naming_it(make: Make) -> None:
-    body = pdf(*["Bank statement"] * 6, *["Pay stub"] * 6, "W-2")
+    body = pdf(*["Bank statement"] * 6, *["Pay stub"] * 6, *["W-2"] * 2)
     s = make(Edge(body, LONG), Floor(0.8), Prices())
-    leaves_out: Partition = [
-        ("bank_statement", [1, 2, 3, 4, 5, 6]),
-        ("pay_stub", [7, 8, 9, 10, 11]),
-        ("wage_form", [13]),
-    ]
-    repeats: Partition = [
-        ("bank_statement", [1, 2, 3, 4, 5, 6]),
-        ("pay_stub", [7, 8, 9, 10, 11, 12]),
-        ("wage_form", [12, 13]),
-    ]
+    leaves_out: Partition = [LONG[0], ("pay_stub", [7, 8, 9, 10, 11]), LONG[2]]
+    repeats: Partition = [LONG[0], LONG[1], ("wage_form", [12, 13, 14])]
     async with s.client as c:
         fid = await s.stored(body, name="packet.pdf", mime=PDF)
         await teach(c, *KINDS)
@@ -262,9 +262,15 @@ async def test_moving_a_page_reads_again_only_the_two_documents_it_changes_and_k
         edge.hold.clear()
         try:
             # Page 5 leaves the pay stub for the bank statement.
-            moved = await move(
-                c, sid, first["revision"], [("bank_statement", [1, 2, 3, 4, 5]), ("pay_stub", [6]), INITIAL[2]]
-            )
+            try:
+                moved = await asyncio.wait_for(
+                    move(
+                        c, sid, first["revision"], [("bank_statement", [1, 2, 3, 4, 5]), ("pay_stub", [6]), INITIAL[2]]
+                    ),
+                    timeout=15,
+                )
+            except TimeoutError:
+                pytest.fail("the move waited for the new reads instead of returning while they ran")
             await settled(c, sid, lambda _: len(edge.reads) > reads_before, within=10.0)
             during = await settled(c, sid, lambda _: True)
         finally:

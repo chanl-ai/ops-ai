@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-from pathlib import Path
 from typing import Any
 
 from usecase_harness import ROOT, check, client, data, finish, put_in_files, scratch, until
@@ -40,7 +39,7 @@ def finished(documents: Any, split_id: str) -> dict[str, Any]:
         typed = [s for s in found.get("segments") or [] if s["typeId"]]
         return found if found.get("status") == "done" and typed and all(s["extractionId"] for s in typed) else None
 
-    return until(ready, timeout=120) or data(documents.get(f"/v1/documents/splits/{split_id}")) or {}
+    return until(ready, timeout=90) or data(documents.get(f"/v1/documents/splits/{split_id}")) or {}
 
 
 def main() -> None:
@@ -48,7 +47,10 @@ def main() -> None:
     docs = built.truth["documents"]
     wanted = [(TEAM_TYPE.get(d["type"], d["type"]), list(range(d["pages"][0], d["pages"][1] + 1))) for d in docs]
     # The first two neighbours of one kind: the second gives its page to the first.
-    at = next((i for i in range(len(docs) - 1) if docs[i]["type"] == docs[i + 1]["type"]), 0)
+    at = next((i for i in range(len(docs) - 1) if docs[i]["type"] == docs[i + 1]["type"]), None)
+    if at is None:
+        check("0 the packet holds two neighbouring documents of one kind", False, [d["type"] for d in docs])
+        return
     with (
         scratch() as run,
         client("files", "builder", run) as files,
@@ -92,7 +94,7 @@ def main() -> None:
         put = documents.put(f"/v1/documents/splits/{split_id}/segments", json=body)
         check("3 moving a page into the neighbouring document is accepted", put.status_code == 200, put.text[:300])
 
-        after = finished(documents, split_id)
+        after = finished(documents, split_id) if put.status_code == 200 else {}
         now = {s["pages"][0]: s["extractionId"] for s in after.get("segments") or []}
         changed = sorted(p for p, e in now.items() if before.get(p) != e)
         check(
