@@ -17,7 +17,6 @@ queue-why: ## Why a PR left the merge queue: removal reason, queue commit, each 
 	@python3 $(ROOT)/scripts/pr_status.py queue-why "$$PR"
 
 queue: ## Label reviewed and enqueue one PR, once; refuses unless head is SHA, no hold label, ci-ok is green and make ci-local passed on SHA (walks.log) (PR= SHA=)
-	@python3 $(ROOT)/scripts/walk_log.py ci-has --sha "$$SHA" --tree $(ROOT) || { echo "queue: refused #$$PR: see above"; exit 1; }
 	@python3 $(ROOT)/scripts/pr_status.py queue "$$PR" "$$SHA"
 
 relabel: ## Remove a reviewed label the head moved past, unless only develop was merged in; prints the head (PR=)

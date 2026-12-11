@@ -12,7 +12,7 @@ committed. Four kinds of line, in time order:
 
   walk_log.py log --sha S --result pass|fail --journey J [--tree DIR]   append a walk line
   walk_log.py has --sha S [--tree DIR]                                  exit 0 when S has a clean pass line
-  walk_log.py ci-log --sha S --rc N [--partial] [--tree DIR]            append a ci-local line (not if partial/dirty)
+  walk_log.py ci-log --sha S --rc N [--partial] [--base R] [--tree DIR] append a ci-local line (not if partial/dirty)
   walk_log.py ci-has --sha S [--tree DIR]                               exit 0 when S's newest ci-local line is a pass
   walk_log.py gate --ref R --sha S [--since X] [--tree DIR]             the pre-push check; exit 1 refuses
   walk_log.py record --ref R --sha S [--tree DIR]                       count one allowed push
@@ -26,8 +26,9 @@ that rule; pr-ship calls `ship`. The one override is WALK_SKIP="<reason>" make p
 first (LANE_PLATFORM or git config ops.planning names the planning checkout) and the push is refused when it cannot
 be written and read back. A push is counted before it reaches the remote, so a failed network push spends a slot.
 
-`make queue` calls `ci-has`: a head is queued only when its newest ci-local line is a pass. `make ci-local` writes that
-line only for a full run (no JOB, RERUN, SHARDS or PLAN) of a clean tree at the commit it names.
+`make queue` and `make requeue` call `ci-has`: a head is queued only when its newest ci-local line is a pass. `make
+ci-local` writes that line only for a full run (no JOB, RERUN, SHARDS or PLAN, and a BASE that reaches back to
+develop's merge base) of a tree with no change and no untracked file at the commit it names.
 """
 
 from __future__ import annotations
@@ -139,6 +140,22 @@ def cmd_has(a: argparse.Namespace) -> int:
     return 0 if walked(lines(a.tree), sha9) >= 0 else 1
 
 
+DEVELOP = "origin/develop"
+
+
+def covers_develop_diff(tree: str, base: str, sha: str) -> bool:
+    """True when a run planned from `base` saw every change the commit makes against develop: the merge base it planned
+    from is develop's merge base with the commit, or older. BASE=HEAD plans from the commit itself, an empty diff."""
+    planned = git(tree, "merge-base", base, sha)
+    develop = git(tree, "merge-base", DEVELOP, sha)
+    if not planned or not develop:
+        return False
+    older = subprocess.run(
+        ["git", "-C", tree, "merge-base", "--is-ancestor", planned, develop], capture_output=True, check=False
+    )
+    return older.returncode == 0
+
+
 def cmd_ci_log(a: argparse.Namespace) -> int:
     tree = a.tree
     sha = git(tree, "rev-parse", a.sha)
@@ -148,7 +165,13 @@ def cmd_ci_log(a: argparse.Namespace) -> int:
     if a.partial:
         print("ci-local: a partial run (JOB, PLAN, RERUN or SHARDS), not logged")
         return 0
-    if git(tree, "rev-parse", "HEAD") != sha or git(tree, "status", "--porcelain", "--untracked-files=no"):
+    if not covers_develop_diff(tree, a.base, sha):
+        print(
+            f"ci-local: planned from {a.base}, which does not reach back to the merge base with {DEVELOP}; not logged"
+        )
+        return 0
+    # Untracked files count: a run that saw a file the commit does not hold proves nothing about the commit.
+    if git(tree, "rev-parse", "HEAD") != sha or git(tree, "status", "--porcelain"):
         print(f"ci-local: the tree is not clean at {sha[:9]}, not logged")
         return 0
     line = f"ci-local {sha[:9]} {'pass' if a.rc == 0 else 'fail'}"
@@ -323,6 +346,7 @@ def self_test() -> int:
     assert walked(rows, "aaaaaaaaa") == -1 and walked(rows, "bbbbbbbbb") == -1 and walked(rows, "ccccccccc") == 2
     ci = ["ci-local aaaaaaaaa pass", "ci-local bbbbbbbbb pass", "ci-local bbbbbbbbb fail"]
     assert ci_passed(ci, "aaaaaaaaa") and not ci_passed(ci, "bbbbbbbbb") and not ci_passed(ci, "ccccccccc")
+    assert not covers_develop_diff("/nonexistent-tree", "HEAD", "HEAD"), "no merge base, no proof"
     assert walked(rows, "ddddddddd") == -1, "a later fail undoes an earlier pass"
     assert walked(rows, "eeeeeeeee") == 7, "a later pass restores it"
     assert skipped(rows, "fffffffff") and not skipped(rows, "ccccccccc")
@@ -361,6 +385,7 @@ def main() -> int:
         if name == "ci-log":
             p.add_argument("--rc", type=int, required=True)
             p.add_argument("--partial", action="store_true")
+            p.add_argument("--base", default=DEVELOP, help="the ref make ci-local planned from (BASE)")
         if name == "log":
             p.add_argument("--result", required=True, choices=["pass", "fail"])
             p.add_argument("--journey", required=True)

@@ -189,6 +189,21 @@ def cmd_queue_why(args: list[str]) -> None:
             print("  no failed check run on the queue commit")
 
 
+def ci_local_refusal(full: str) -> str:
+    """Why walks.log holds no passing `make ci-local` of this head ('' when it does): scripts/walk_log.py owns the rule,
+    and `make requeue` asks it the same way."""
+    walk_log = Path(__file__).resolve().parent / "walk_log.py"
+    done = subprocess.run(
+        [sys.executable, str(walk_log), "ci-has", "--sha", full, "--tree", str(ROOT)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode == 0:
+        return ""
+    return (done.stdout or done.stderr).strip() or f"no ci-local pass of {full[:9]} is logged"
+
+
 def cmd_queue(args: list[str]) -> None:
     if len(args) != 2 or not args[1]:
         sys.exit("queue: set PR=<number> SHA=<head sha you reviewed>")
@@ -203,6 +218,8 @@ def cmd_queue(args: list[str]) -> None:
         why = f"head is {pr['headRefOid'][:9]}, not {sha}"
     elif "hold" in labels(pr):
         why = "hold label is set"
+    elif refusal := ci_local_refusal(pr["headRefOid"]):
+        why = refusal
     elif (ok := ci_ok(pr["headRefOid"])) != "success":
         why = f"ci-ok on {sha[:9]} is {ok}"
     elif verdict := review_verdict(n):
