@@ -263,12 +263,11 @@ check-paths.lane-self-test = ^scripts/lane\.sh$$
 check-run.builder-watch-self-test = bash scripts/builder-watch.sh --self-test
 check-paths.builder-watch-self-test = ^scripts/builder-watch\.sh$$
 
-# The runner `make ci-local` calls; a test names a stand-in so the recipe's exit code and walks.log line run for real.
-CI_LOCAL ?= uv run python $(ROOT)/scripts/ci_local.py
-
+# The runner is written out, not a variable: a CI_LOCAL in the environment or on the command line would stand in for
+# it and log a pass without a run. The commit is read once, before the run, and ci-log refuses when HEAD has moved.
 ci-local: db-up ## CI's planned jobs run here in parallel (BASE=origin/develop, JOBS=<cores/2>, JOB=a,b job names or labels, FULL=1, PLAN=1; OUT=<file>.json result; RERUN=<file>.json only its red jobs; SHARDS=n SHARD=i; UCS="uc-1:api uc-2" adds use cases); exit 1 on any failure
-	@$(CI_LOCAL) --base "$${BASE:-origin/develop}" $(if $(JOBS),--jobs $(JOBS)) $(if $(JOB),--job "$(JOB)") $(if $(FULL),--full) $(if $(PLAN),--plan) $(if $(OUT),--out "$(OUT)") $(if $(RERUN),--rerun "$(RERUN)") $(if $(SHARDS),--shards $(SHARDS) --shard $(or $(SHARD),1)) $(if $(UCS),--uc $(UCS)); rc=$$?; \
-	  $(if $(PLAN),:,python3 $(ROOT)/scripts/walk_log.py ci-log --sha HEAD --rc $$rc --base "$${BASE:-origin/develop}" $(if $(or $(JOB),$(RERUN),$(SHARDS)),--partial)); exit $$rc
+	@sha=$$(git -C $(ROOT) rev-parse HEAD); uv run python $(ROOT)/scripts/ci_local.py --base "$${BASE:-origin/develop}" $(if $(JOBS),--jobs $(JOBS)) $(if $(JOB),--job "$(JOB)") $(if $(FULL),--full) $(if $(PLAN),--plan) $(if $(OUT),--out "$(OUT)") $(if $(RERUN),--rerun "$(RERUN)") $(if $(SHARDS),--shards $(SHARDS) --shard $(or $(SHARD),1)) $(if $(UCS),--uc $(UCS)); rc=$$?; \
+	  $(if $(PLAN),:,python3 $(ROOT)/scripts/walk_log.py ci-log --tree $(ROOT) --sha "$$sha" --rc $$rc --base "$${BASE:-origin/develop}" $(if $(or $(JOB),$(RERUN),$(SHARDS)),--partial)); exit $$rc
 
 checks-list: ## Print each check on the list with the command it runs
 	@$(foreach c,$(CHECKS),printf '%s\t%s\n' '$(c)' '$(check-run.$(c))';)

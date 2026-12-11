@@ -28,7 +28,8 @@ be written and read back. A push is counted before it reaches the remote, so a f
 
 `make queue` and `make requeue` call `ci-has`: a head is queued only when its newest ci-local line is a pass. `make
 ci-local` writes that line only for a full run (no JOB, RERUN, SHARDS or PLAN, and a BASE that reaches back to
-develop's merge base) of a tree with no change and no untracked file at the commit it names.
+develop's merge base) of the commit that was HEAD when the run started, with no change and no untracked file at the
+end. The log is per clone: another clone or machine has its own, so a head that passed elsewhere is refused here.
 """
 
 from __future__ import annotations
@@ -170,8 +171,13 @@ def cmd_ci_log(a: argparse.Namespace) -> int:
             f"ci-local: planned from {a.base}, which does not reach back to the merge base with {DEVELOP}; not logged"
         )
         return 0
+    head = git(tree, "rev-parse", "HEAD")
+    if head != sha:
+        # The recipe reads the commit before the run; a commit made while it ran was not tested.
+        print(f"ci-local: HEAD is {head[:9]}, not {sha[:9]}, where the run started; not logged")
+        return 0
     # Untracked files count: a run that saw a file the commit does not hold proves nothing about the commit.
-    if git(tree, "rev-parse", "HEAD") != sha or git(tree, "status", "--porcelain"):
+    if git(tree, "status", "--porcelain"):
         print(f"ci-local: the tree is not clean at {sha[:9]}, not logged")
         return 0
     line = f"ci-local {sha[:9]} {'pass' if a.rc == 0 else 'fail'}"
