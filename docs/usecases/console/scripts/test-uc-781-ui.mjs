@@ -38,7 +38,7 @@ function measure() {
   const saveBtn = main.querySelector('[data-testid=agent-save], [data-testid=definition-save], [data-testid=record-save]');
   const tabsRow = main.querySelector('[data-testid=page-tabs-row]');
   const strips = main.querySelectorAll('[data-slot=tabs-list], nav[aria-label="Page sections"] ul, [data-testid=section-tabs]');
-  const headings = [...main.querySelectorAll('h2, [data-field] [role=heading]')].filter((h) => h.closest('section, [data-testid=instruction-document], .rounded-lg') && h.dataset.testid !== 'page-title' && !h.closest('[data-testid=page-header], [data-testid=agent-test-panel], [role=dialog]') && box(h).width > 0);
+  const headings = [...main.querySelectorAll('h2, [data-field] [role=heading]')].filter((h) => h.closest('section, [data-testid=brief-bands], .rounded-lg') && h.dataset.testid !== 'page-title' && !h.closest('[data-testid=page-header], [data-testid=agent-test-panel], [role=dialog]') && box(h).width > 0);
   // Where a section heading starts: absolute, for the cards that sit directly on the page (a card inside a card is nested one step in).
   const topLevel = headings.filter((h) => { const card = h.closest('.rounded-lg'); return card && !card.parentElement.closest('.rounded-lg'); });
   const headingLefts = topLevel.map((h) => Math.round(box(h).left));
@@ -193,7 +193,7 @@ await withUiStack(
               if (tab === 'instructions') {
                 const gap = await page.evaluate(() => {
                   const b = document.querySelector('[data-testid=agent-view-prompt]');
-                  const card = b?.closest('[data-testid=instruction-document]');
+                  const card = b?.closest('[data-testid=brief-bands]');
                   return b && card ? Math.round(card.getBoundingClientRect().right - b.getBoundingClientRect().right) : null;
                 });
                 if (gap === null || gap > 20) notes.push(`view prompt ${gap}px from the card edge`);
