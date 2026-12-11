@@ -90,6 +90,7 @@ Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
 - A fake agents-service in a test => answer ids in the shape Reviews issues (`TMP-<n>` for a tool module), or a prefix read of seed ids passes against the fake and reopens live reviews
 - Code that drops a module's baseline => drop it only when `_runs_as_published` holds (every field of every operation, minor ones too), or a staged header or timeout reaches calls with no publish
+- A major part of an operation that `REVIEWED` does not list (a code tool's new secret or binding) => compare it with the published copy in `_differs_from_published`, or a minor edit saved after Security returns the version publishes it with no review
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/tools-service -q <tests>` before the push
 
 ## Reference docs

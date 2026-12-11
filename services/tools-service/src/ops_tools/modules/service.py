@@ -793,10 +793,23 @@ _MODE_WORDS: dict[str | None, str] = {
 }
 
 
+def _code_widened(o: Operation, before: StoredOperation) -> bool:
+    """Whether a code operation may now use a tool or secret its published copy could not, the major part of a code
+    edit (_code_changes); a source or limits edit alone is minor."""
+    code = o.get("code")
+    if not code:
+        return False
+    had = before.get("code") or {"bindings": [], "secrets": []}
+    return bool(
+        set(code["bindings"]) - set(had.get("bindings") or []) or set(code["secrets"]) - set(had.get("secrets") or [])
+    )
+
+
 def _differs_from_published(m: Aggregate) -> bool:
     """Whether the operations about to go live differ from the published ones (the baseline) in anything Security
-    reviews. Publish decides major from this, never from the edit history alone, so a change reaches calls without
-    review by no route: an edit, an import, or a declined version's edits left in place."""
+    reviews, a code operation's new tool or secret included. Publish decides major from this, never from the edit
+    history alone, so a change reaches calls without review by no route: an edit, an import, or a declined or
+    returned version's edits left in place, whatever minor edit is staged on top of them."""
     baseline = m["baseline"]
     if baseline is None:
         return False
@@ -806,6 +819,8 @@ def _differs_from_published(m: Aggregate) -> bool:
         if before is None:
             return True
         if any(_reviewed(o, k) != _reviewed(before, k) for k in REVIEWED if k in before):
+            return True
+        if _code_widened(o, before):
             return True
     return False
 
