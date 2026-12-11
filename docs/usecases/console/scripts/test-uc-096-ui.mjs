@@ -100,8 +100,8 @@ await withUiStack(
         check('2 James adds two PDFs from the Sources tab and syncs them', res?.status() === 201 && sent.type === 'file' && sent.fileIds?.length === 2 && sent.sync === true && sent.kbIds?.[0] === kbId && closed, { status: res?.status(), fileIds: sent.fileIds?.length, sync: sent.sync, kbIds: sent.kbIds, closed });
       });
 
-      // 3. Watch ingestion on the base: the manual indexed, the scan failed with its reason; the list counts one document and
-      // shows the base degraded by the failure.
+      // 3. Watch ingestion on the base: the manual indexed, the scan failed with its reason; the list counts both documents
+      // (one indexed, one failed) and shows the base degraded by the failure.
       await step('3 the base shows each document indexed or failed with its reason, and the list counts them', async () => {
         // The scan's reading ends in the background (no text, even by OCR); the page shows it failed once it has.
         let reason = false;
@@ -126,7 +126,7 @@ await withUiStack(
         const cells = (await row.getByRole('cell').allInnerTexts()).map((c) => c.trim());
         const documents = cells[heads.indexOf('Documents')];
         const health = cells[heads.indexOf('Health')];
-        check('3 the base shows each document indexed or failed with its reason, and the list counts them', indexed === 1 && reason && documents === '1' && health === 'Degraded', { indexed, reason, heads, cells });
+        check('3 the base shows each document indexed or failed with its reason, and the list counts them', indexed === 1 && reason && documents === '2' && health === 'Degraded', { indexed, reason, heads, cells });
       });
 
       // 4. Add a page: a titled text written in the console, indexed like a file.
