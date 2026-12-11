@@ -120,6 +120,16 @@ async def test_a_document_still_reading_or_skipped_is_counted_but_does_not_degra
                 "listed": table["pagination"]["total"],
                 "statuses": sorted(d["status"] for d in table["data"]),
             }
+        # Settle the reading: the schedule tests in test_readings.py ask every tenant's waiting items for their file in
+        # their own file store, so a document left reading here fails them with FileMissing.
+        event = {
+            "name": "reading.finished",
+            "key": f"reading.finished:{fid}",
+            "teamId": DEV_TEAM,
+            "payload": {"fileId": fid},
+        }
+        settled = await client.post("/v1/events", json=event, headers=documents(tenant))
+    assert settled.json()["data"]["items"] == 1, settled.text
     # Not yet refreshed, so the reading base says never; the rule held here is that nothing but a failure says degraded.
     assert seen["reading"].pop("health") != "degraded", seen
     assert seen["reading"] == {"documents": 1, "failures": 0, "listed": 1, "statuses": ["processing"]}
