@@ -252,7 +252,7 @@ async function walk(consoleUrl, browser, errors, mode) {
 
   await step('8 a page reached by an old link lights its row in the right section, and the trail draws', async () => {
     const seen = {};
-    const routes = [['/deployments', /^Channels$/, /^Agent Builder$/], ['/prompt-blocks', /^Skills$/, /^Agent Builder$/], ['/sources', /^(Connectors|Apps)$/, /^Data Gateway$/], ['/wiki', /^Knowledge/, /^Data Gateway$/], ['/connect', /^Channels$/, /^Agent Builder$/], ['/reviews/all', /^Reviews$/, /^Governance$/]];
+    const routes = [['/deployments', /^Channels$/, /^Agent Builder$/], ['/prompt-blocks', /^Skills$/, /^Agent Builder$/], ['/sources', /^(Connectors|Connected apps)$/, /^Data Gateway$/], ['/wiki', /^Knowledge/, /^Data Gateway$/], ['/connect', /^Channels$/, /^Agent Builder$/], ['/reviews/all', /^Reviews$/, /^Governance$/]];
     for (const [route] of routes) {
       await priya.goto(`${consoleUrl}${route}`, { waitUntil: 'domcontentloaded' });
       await settle(priya);
@@ -368,9 +368,9 @@ async function walk(consoleUrl, browser, errors, mode) {
       const page = await signedIn(email);
       await page.setViewportSize({ width: 1440, height: 1000 });
       await settle(page);
-      // The first page the sidebar draws in each section. Work's start is Overview, drawn above the Work group beside New chat; Chat is its own entry and My apps is where to go from Chat, so neither is a start.
+      // The first page the sidebar draws in each section. Work's start is Overview, drawn above the Work group beside New chat; Chat is its own entry and My connections is where to go from Chat, so neither is a start.
       const first = await page.evaluate(() => {
-        const start = (links) => links.map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat') && h !== '/work/apps');
+        const start = (links) => links.map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat') && h !== '/work/connections');
         const groups = [...document.querySelectorAll('[data-sidebar=content] [data-nav-group]')];
         const top = [...document.querySelectorAll('[data-sidebar=header] a')];
         return Object.fromEntries(groups.map((g) => [g.getAttribute('data-nav-group'), start(g.getAttribute('data-nav-group') === 'Work' ? [...top, ...g.querySelectorAll('a')] : [...g.querySelectorAll('a')])]));

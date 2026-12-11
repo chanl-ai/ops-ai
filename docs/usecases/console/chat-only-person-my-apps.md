@@ -1,9 +1,9 @@
-# A person who only chats sees My apps in the sidebar and can chat
+# A person who only chats sees My connections in the sidebar and can chat
 
 Status: draft. Id: `uc-767`. Service: `console`. Layers: ui.
 
 A person whose only role is chat user needs their own app sign-ins as much as a builder does. The sidebar offers them
-Chat and My apps, opens My apps on their own sign-ins page, starts a chat and gets an answer, and still offers none of
+Chat and My connections, opens My connections on their own sign-ins page, starts a chat and gets an answer, and still offers none of
 the builder pages.
 
 ## Preconditions
@@ -17,8 +17,8 @@ the builder pages.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Lena opens Chat | The sidebar lists Chat and My apps, and none of Agents, Workflows, Cases, Activity or Settings |
-| 2 | She presses My apps | The page at `/work/apps` opens, titled My apps |
+| 1 | Lena opens Chat | The sidebar lists Chat and My connections, and none of Agents, Workflows, Cases, Activity or Settings |
+| 2 | She presses My connections | The page at `/work/connections` opens, titled My connections |
 | 3 | She asks a question in Chat | A thread opens and the agent answers |
 | 4 | She opens the Agents page by its address | The sidebar still offers no Agents row |
 
@@ -30,5 +30,5 @@ the builder pages.
 
 ## Non-vacuous check
 
-Step 1: before My apps joined the sidebar for chat users, Lena's rows were Chat and New chat only, so the My apps
+Step 1: before My connections joined the sidebar for chat users, Lena's rows were Chat and New chat only, so the My connections
 check fails.
