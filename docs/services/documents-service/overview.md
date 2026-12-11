@@ -11,15 +11,15 @@ never keeps file bytes: it reads them through the files service as the caller's 
 
 | Item | Detail |
 |---|---|
-| Owns | Readings of files (page layout, words and boxes), extractions and their corrections, document types and their immutable versions, samples, test runs, the examples corrections teach, template copies |
+| Owns | Readings of files (page layout, words and boxes), extractions and their corrections, document types and their immutable versions, samples, test runs, the examples corrections teach, template copies, splits of a packet into its documents ([below](#splitting-a-packet-into-its-documents)) |
 | Port | 8760 (`OPS_DOCUMENTS_PORT`) |
 | Code | `services/documents-service` (`ops_documents`), with `ops_extract` (the checks that score a field, the floor, the prompt), `ops_ingest` (parsing and OCR) and `ops_pii` (masking); the client other services use is `packages/ops_documents_client` |
-| Database | Own migration chain (`alembic_version_documents`, `services/documents-service/migrations`). Tables: `documents_readings`, `documents_reading_pages`, `documents_reading_files`, `extractions`, `extraction_corrections`, `document_types`, `document_type_versions`, `document_type_samples`, `document_type_tests`, `document_type_examples`, `documents_template_copies`, `documents_outbox` |
+| Database | Own migration chain (`alembic_version_documents`, `services/documents-service/migrations`). Tables: `documents_readings`, `documents_reading_pages`, `documents_reading_files`, `extractions`, `extraction_corrections`, `document_types`, `document_type_versions`, `document_type_samples`, `document_type_tests`, `document_type_examples`, `documents_template_copies`, `file_splits`, `split_segments`, `split_corrections`, `documents_outbox` |
 | Isolation | Every transaction runs as `ops_documents_tenant` (`services/documents-service/src/ops_documents/store/metadata.py:12`) and the team policy holds all three readings tables; another team never sees a reading. Test: `services/documents-service/tests/test_isolation.py` |
 | Secrets it holds | Its own model key (`OPS_MODELS_KEY`) and its service signing key. No file bytes and no provider credential |
 | Calls out to | files-service for bytes, as the caller's team; models-service for model reads, on its own key (`services/documents-service/src/ops_documents/extraction.py:1261`); platform-service for the `extractionFloor` and `pageImages` policies; tools-service for plugin document type templates (`GET /v1/plugin-templates`, `services/documents-service/src/ops_documents/tools_client.py:57`) |
 | Called by | The console (Document types, the file page's Preview and Extract, the Human Task read check); agents-service (Extract from file steps, chat attachments); kb-service (each source file's reading); tools-service (`read_file`, `read_document`) |
-| Events it sends | Through `documents_outbox` and the `documents_relay` process: `reading.finished` and `reading.failed` to kb-service; `extraction.read`, `extraction.finished` and `extraction.corrected` to agents-service (`services/documents-service/src/ops_documents/store/relay.py:18`) |
+| Events it sends | Through `documents_outbox` and the `documents_relay` process: `reading.finished` and `reading.failed` to kb-service; `extraction.read`, `extraction.finished`, `extraction.corrected` and `split.finished` to agents-service (`services/documents-service/src/ops_documents/store/relay.py:18`) |
 | Events it receives | None; the file-deleted purge arrives as a call from the `file_deleted_purge` workflow |
 | When something is down | Without kb-service configured it sends reading events to agents-service only. Without a tools address or a service signing key, the plugin template routes answer 503. A model alias not cleared for images makes a read go on text only, saying why |
 | Routes | API reference tab, HTTP API › Documents, built from `services/documents-service/openapi.json` |
@@ -100,6 +100,32 @@ documents-service writes `extraction.corrected` to its own outbox (`documents_ou
 never writes to files-service itself. The event waits 5 seconds before it is due, and a newer correction of the same
 extraction marks the waiting one superseded (never sent, never marked sent), so several corrections in a row start one
 Save data run with the final read. Delivered and superseded rows are pruned after 7 days.
+
+## Splitting a packet into its documents
+
+A file holding several documents (a loan packet of statements, pay stubs and a W-2) is split into segments, each a run
+of pages with a team document type, and each segment is read with its own type. Code:
+`services/documents-service/src/ops_documents/splits.py`, store `store/splits.py`, migration `documents_0025`.
+
+| Route | Cell | What it does |
+|---|---|---|
+| `POST /v1/documents/splits` `{fileId, typeIds?}` | `documents.run` | 202; the split runs in the background. Poll the GET |
+| `GET /v1/documents/splits/{id}` | `documents.view` | Status, `revision`, `pageCount` and every segment: `typeId` (null: uncategorized), `pages`, `confidence`, `readState`, `extractionId` |
+| `PUT /v1/documents/splits/{id}/segments` `{revision, segments}` | `documents.edit` | A person's whole partition. 422 naming a page that is in no segment or in two; 409 when `revision` is stale |
+| `POST /v1/documents/splits/{id}/segments/{sid}/read` | `documents.edit` | Reads one segment a person checked (a low one, or one whose read failed) |
+
+| Behaviour | Detail |
+|---|---|
+| How it splits | One model call shown each page's first and last lines and the team's types; code checks every page is in exactly one segment (one re-ask, then the split fails with the reason) |
+| Confidence | Each segment's quote grounded on its first page (`ops_extract.checks.ground`): exact is high, after folding medium, not found low |
+| What is read | High and medium segments with a type are read at once, limited to their pages. Low ones wait for a person; uncategorized ones go to review and are never read for fields |
+| A move | Only the segments it changed are read again; each keeps its earlier read shown (`extractionId`) until the new one finishes. The split's `revision` moves only on a saved partition |
+| Reuse | A segment read's key is the file digest, the type and version and the pages, asked as the split's asker, so moving a page back reuses the earlier read |
+| Size | Over 200 pages the split fails with the reason (`too_many_pages`) until the jobs layer brings progress and cancel |
+| CLI | `opsai documents split <file>`, `opsai documents split show <split>`, `opsai documents split move <split> --revision N --segments JSON` |
+
+Not built yet: the page strip on the file page, describing pages with no text by the vision reader before the split,
+and the team settings (read after split, re-read on move) from the design; they use their stated defaults.
 
 ## What an extraction reads
 

@@ -35,6 +35,8 @@ export interface RichTextEditorHandle {
   insert(text: string): void;
   /** Puts the caret in the nth block (from 1) and scrolls it into view. */
   focusLine(line: number): void;
+  /** Selects the first mention of `ref` and focuses the text, so the next key replaces it; false when the text holds none. */
+  focusMention(ref: Ref): boolean;
 }
 
 export interface RichTextEditorProps {
@@ -53,6 +55,16 @@ export interface RichTextEditorProps {
   placeholder?: string;
   ariaLabel: string;
   controls?: React.Ref<RichTextEditorHandle>;
+  /** False leaves out the button bar: a heading's text is edited with the `@` and `/` menus alone. */
+  bar?: boolean;
+  /** False writes `@` as text: for a field whose reader does not resolve mentions. Left out, mentions are on. */
+  mentions?: boolean;
+  /** Called with an item picked from the `@` menu or the insert dialog, once it is written into the text. */
+  onMention?: (item: ReferenceItem) => void;
+  /** The test id of the editor's text. */
+  testId?: string;
+  /** The id of the editor's text, so a problem's Fix finds it by the field's id. */
+  id?: string;
 }
 
 const SLASH_ROWS: { key: string; label: string; icon: typeof List; trailing: string; run: Pick }[] = [
@@ -70,7 +82,11 @@ const EDITOR_CLASS = cn(
   '[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-6 [&_li_p]:my-0.5 [&_li>ul]:my-0.5 [&_li>ol]:my-0.5',
   '[&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-3 [&_hr]:border-border',
   '[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-xs [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3',
-  '[&_a]:text-primary [&_a]:underline [&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:h-0 [&_.is-editor-empty:first-child]:before:text-muted-foreground [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]',
+  '[&_a]:text-primary [&_a]:underline',
+  // The hint is a float over the empty line, so the caret stays on the line's own break; the cleared ::after makes the
+  // line as tall as the hint, so a hint that wraps at phone width never runs under the next block.
+  '[&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:-mr-[100%] [&_.is-editor-empty:first-child]:before:w-full [&_.is-editor-empty:first-child]:before:text-muted-foreground [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]',
+  '[&_.is-editor-empty:first-child]:after:block [&_.is-editor-empty:first-child]:after:clear-both [&_.is-editor-empty:first-child]:after:content-[""]',
 );
 
 /**
@@ -80,14 +96,14 @@ const EDITOR_CLASS = cn(
  * value the person has not edited is handed back as it came. Free text is always valid; only a mention the team no
  * longer holds is reported, through `onMissingChange`.
  */
-export function RichTextEditor({ value, onChange, readOnly = false, context, labels, labelsError, onMissingChange, placeholder = 'Write the steps. Type @ for a tool, knowledge or skill, / for more.', ariaLabel, controls }: RichTextEditorProps) {
+export function RichTextEditor({ value, onChange, readOnly = false, context, labels, labelsError, onMissingChange, placeholder = 'Write the steps. Type @ for a tool, knowledge or skill, / for more.', ariaLabel, controls, bar = true, mentions = true, onMention, testId = 'rich-text', id }: RichTextEditorProps) {
   const bridge = React.useRef<MenuBridge | null>(null);
   const [extensions] = React.useState(() => richTextExtensions(() => bridge.current, placeholder));
   const search = useReferenceSearch(context);
   // The last text this editor put out; a value that equals it is the page echoing back and must not reload the document.
   const emitted = React.useRef(value);
-  const latest = React.useRef({ onChange, search, onMissingChange });
-  latest.current = { onChange, search, onMissingChange };
+  const latest = React.useRef({ onChange, search, onMissingChange, onMention, mentions });
+  latest.current = { onChange, search, onMissingChange, onMention, mentions };
 
   const editorRef = React.useRef<Editor | null>(null);
   const editor = useEditor({
@@ -116,7 +132,7 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
         editorRef.current?.commands.insertContent(text, { contentType: 'markdown' });
         return true;
       },
-      attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'data-testid': 'rich-text', class: EDITOR_CLASS },
+      attributes: { ...(id ? { id } : {}), role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'data-testid': testId, class: cn(EDITOR_CLASS, !bar && 'min-h-14') },
     },
     onCreate: ({ editor: e }) => {
       editorRef.current = e;
@@ -166,7 +182,10 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
     if (what === 'path') insertPath(editor);
     else setPicking(what);
   };
-  const place = (item: { kind: Ref['kind']; id: string }) => editor?.chain().focus().insertContent([{ type: 'mention', attrs: { kind: item.kind, id: item.id } }, { type: 'text', text: ' ' }]).run();
+  const place = (item: ReferenceItem) => {
+    editor?.chain().focus().insertContent([{ type: 'mention', attrs: { kind: item.kind, id: item.id } }, { type: 'text', text: ' ' }]).run();
+    latest.current.onMention?.(item);
+  };
 
   // ---------- the @ and / menus ----------
   const [open, setOpen] = React.useState<OpenMenu | null>(null);
@@ -205,8 +224,12 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
             label: item.label,
             icon: KIND_ICON[item.kind],
             trailing: item.hint,
+            note: item.adds,
             disabled: item.disabled,
-            pick: (e, range) => e.chain().focus().insertContentAt(range, [{ type: 'mention', attrs: { kind: item.kind, id: item.id } }, { type: 'text', text: ' ' }]).run(),
+            pick: (e, range) => {
+              e.chain().focus().insertContentAt(range, [{ type: 'mention', attrs: { kind: item.kind, id: item.id } }, { type: 'text', text: ' ' }]).run();
+              latest.current.onMention?.(item);
+            },
           }),
         ),
       }));
@@ -224,7 +247,7 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
   const menu = React.useRef({ open, rows, active, status });
   menu.current = { open, rows, active, status };
   bridge.current = {
-    show: (trigger, p) => setOpen({ trigger, ...p }),
+    show: (trigger, p) => (trigger === '@' && !latest.current.mentions ? undefined : setOpen({ trigger, ...p })),
     hide: (trigger) => setOpen((o) => (o?.trigger === trigger ? null : o)),
     key: (event) => {
       const m = menu.current;
@@ -283,6 +306,20 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
         setView('formatted');
         editor.chain().focus().setTextSelection(at).scrollIntoView().run();
       },
+      // The mention is one position wide, so a range over it is selected and a typed `@` or Backspace takes its place.
+      focusMention: (ref) => {
+        if (!editor) return false;
+        let at = -1;
+        editor.state.doc.descendants((node, pos) => {
+          if (at >= 0) return false;
+          if (node.type.name === 'mention' && node.attrs.kind === ref.kind && node.attrs.id === ref.id) at = pos;
+          return true;
+        });
+        if (at < 0) return false;
+        setView('formatted');
+        editor.chain().focus().setTextSelection({ from: at, to: at + 1 }).scrollIntoView().run();
+        return true;
+      },
     }),
     [editor],
   );
@@ -297,7 +334,7 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
           </Button>
         </p>
       )}
-      <RichTextToolbar editor={editor} disabled={readOnly} view={view} onView={setView} onInsert={insert} />
+      {bar && <RichTextToolbar editor={editor} disabled={readOnly} view={view} onView={setView} onInsert={insert} mentions={mentions} />}
       {view === 'formatted' ? (
         <EditorContent editor={editor} />
       ) : (

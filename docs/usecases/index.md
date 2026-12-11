@@ -360,4 +360,8 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |
 | uc-992 | models-service | A rate-limited model call is retried and answered once | none | `models-service/a-rate-limited-model-call-is.md` |
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | `(no doc)` |
+| uc-agents-5 | agents-service | A person sets up a new agent tab by tab and tests it in chat | ui | `(no doc)` |
+| uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | `kb-service/open-one-document-in-the-sheet.md` |
+| uc-994 | kb-service | A document says what it is and what it claims | api, cli | `kb-service/a-document-says-what-it-is.md` |
 | uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |
+| uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |

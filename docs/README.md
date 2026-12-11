@@ -759,3 +759,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/a-document-says-what-it-is.md` | uc-994: A document says what it is and what it claims |
 | `usecases/tools-service/a-team-is-never-offered-another.md` | uc-995: A team is never offered another team's tool |
 | `usecases/tools-service/a-tool-asks-first-at-once.md` | uc-996: A tool asks first at once |
+| `usecases/documents-service/split-a-loan-packet-and-move.md` | uc-997: Split a loan packet and move a page |

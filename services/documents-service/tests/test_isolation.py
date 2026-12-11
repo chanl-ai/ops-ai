@@ -27,7 +27,14 @@ from ops_store.schema import isolation_ddl, isolation_drop_ddl, isolation_kind
 DENIED = "permission (was )?denied"
 TABLES = [t for t in metadata.sorted_tables if isolation_kind(t) in ("team", "tenant")]
 # What the system role reads: the outbox (the relay) and the queued work a restart picks up again.
-SYSTEM_READS = {"documents_outbox", "extractions", "document_type_tests", "documents_readings"}
+SYSTEM_READS = {
+    "documents_outbox",
+    "extractions",
+    "document_type_tests",
+    "documents_readings",
+    "file_splits",
+    "split_segments",
+}
 
 
 def test_every_documents_table_is_marked() -> None:

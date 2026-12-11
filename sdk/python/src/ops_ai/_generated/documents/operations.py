@@ -244,6 +244,24 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["ocr", "language", "page", "pictureSensitivity"],
         "stream": False,
     },
+    "documents_get_split": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/documents/splits/{split_id}",
+        "pathParams": ["split_id"],
+        "query": [],
+        "stream": False,
+    },
+    "documents_move_pages": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/documents/splits/{split_id}/segments",
+        "pathParams": ["split_id"],
+        "query": [],
+        "stream": False,
+    },
     "documents_page_image": {
         "body": None,
         "headers": [],
@@ -262,6 +280,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "documents_read_segment": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/splits/{split_id}/segments/{segment_id}/read",
+        "pathParams": ["split_id", "segment_id"],
+        "query": [],
+        "stream": False,
+    },
     "documents_reading_cost": {
         "body": None,
         "headers": [],
@@ -277,6 +304,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/documents/extractions/{extraction_id}/rows/remove",
         "pathParams": ["extraction_id"],
+        "query": [],
+        "stream": False,
+    },
+    "documents_start_split": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/splits",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -582,6 +618,29 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def documents_start_split(self, body: SplitIn) -> Split:
+        "Start Split"
+        return self._t.call(SERVICE, OPERATIONS["documents_start_split"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def documents_get_split(self, split_id: str) -> Split:
+        "Get Split"
+        return self._t.call(SERVICE, OPERATIONS["documents_get_split"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def documents_move_pages(self, split_id: str, body: SplitMoveIn) -> Split:
+        "Move Pages"
+        return self._t.call(SERVICE, OPERATIONS["documents_move_pages"], {"split_id": split_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def documents_read_segment(self, split_id: str, segment_id: str) -> Split:
+        "Read Segment"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["documents_read_segment"],
+            {"split_id": split_id, "segment_id": segment_id},
+            {},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def resources_copy(self, resource: str, body: InstallInput) -> Installation:
         "Copy"
         return self._t.call(SERVICE, OPERATIONS["resources_copy"], {"resource": resource}, {}, {}, body)  # type: ignore[no-any-return]
@@ -876,6 +935,29 @@ class AsyncOperations:
             OPERATIONS["documents_page_image"],
             {"file_id": file_id, "number": number},
             {"detail": detail},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def documents_start_split(self, body: SplitIn) -> Split:
+        "Start Split"
+        return await self._t.call(SERVICE, OPERATIONS["documents_start_split"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def documents_get_split(self, split_id: str) -> Split:
+        "Get Split"
+        return await self._t.call(SERVICE, OPERATIONS["documents_get_split"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def documents_move_pages(self, split_id: str, body: SplitMoveIn) -> Split:
+        "Move Pages"
+        return await self._t.call(SERVICE, OPERATIONS["documents_move_pages"], {"split_id": split_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def documents_read_segment(self, split_id: str, segment_id: str) -> Split:
+        "Read Segment"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["documents_read_segment"],
+            {"split_id": split_id, "segment_id": segment_id},
+            {},
             {},
             None,
         )  # type: ignore[no-any-return]

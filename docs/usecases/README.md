@@ -455,3 +455,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-994 | kb-service | A document says what it is and what it claims | api | draft |
 | uc-995 | tools-service | A team is never offered another team's tool | api | passing |
 | uc-996 | tools-service | A tool asks first at once | api | draft |
+| uc-997 | documents-service | Split a loan packet and move a page | api | draft |
