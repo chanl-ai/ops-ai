@@ -255,9 +255,10 @@ check-run.ci-ok-self-test = $(PY) scripts/ci_ok.py --self-test
 check-paths.ci-ok-self-test = ^scripts/(ci_ok|ci_usecases|quarantine)\.py$$|^config/quarantine\.json$$
 check-run.pr-flow-self-test = $(PY) scripts/pr_flow.py --self-test
 check-paths.pr-flow-self-test = ^scripts/pr_flow\.py$$
-# The review carry-over and the shared-CI-file warning on real git; make relabel shares the carry-over decision.
+# The review carry-over and the shared-CI-file warning on real git; make relabel shares the carry-over decision. Also that
+# every file .github/CODEOWNERS gives to the gate owners is a strong path in config/review-levels.txt.
 check-run.pr-flow-tests = $(PYTEST) scripts/tests/test_pr_flow.py scripts/tests/test_pr_status.py
-check-paths.pr-flow-tests = ^scripts/(pr_flow|pr_status)\.py$$|^scripts/tests/test_pr_(flow|status)\.py$$|^config/review-levels\.txt$$
+check-paths.pr-flow-tests = ^scripts/(pr_flow|pr_status)\.py$$|^scripts/tests/test_pr_(flow|status)\.py$$|^config/review-levels\.txt$$|^\.github/CODEOWNERS$$
 check-run.lane-self-test = bash scripts/lane.sh --self-test
 check-paths.lane-self-test = ^scripts/lane\.sh$$
 check-run.builder-watch-self-test = bash scripts/builder-watch.sh --self-test

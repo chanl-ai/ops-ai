@@ -5,6 +5,9 @@
 /.githooks/ @chanl-ai/gate-owners
 /.github/ @chanl-ai/gate-owners
 /scripts/ci_ok.py @chanl-ai/gate-owners
+/scripts/ci_usecases.py @chanl-ai/gate-owners
+/scripts/ci-plan.sh @chanl-ai/gate-owners
+/scripts/check_review_approval.py @chanl-ai/gate-owners
 /scripts/pr_flow.py @chanl-ai/gate-owners
 /scripts/walk_log.py @chanl-ai/gate-owners
 /scripts/quarantine.py @chanl-ai/gate-owners
@@ -13,8 +16,10 @@
 /scripts/box-secrets-token.sh @chanl-ai/gate-owners
 /config/review-levels.txt @chanl-ai/gate-owners
 /config/quarantine.json @chanl-ai/gate-owners
+/make/checks.mk @chanl-ai/gate-owners
 /make/gateway.mk @chanl-ai/gate-owners
 /make/box.mk @chanl-ai/gate-owners
+/Makefile @chanl-ai/gate-owners
 /.claude/agents/ @chanl-ai/gate-owners
 /.claude/agent-rules.md @chanl-ai/gate-owners
 /.claude/skills/ @chanl-ai/gate-owners
