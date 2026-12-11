@@ -168,7 +168,10 @@ async def test_a_save_based_on_an_older_revision_is_refused_and_changes_nothing(
         await teach(c, *KINDS)
         sid = await start(c, fid)
         first = await settled(c, sid, all_read)
-        first_mover = await move(c, sid, first["revision"], [("bank_statement", [1, 2, 3, 4, 5]), *INITIAL[1:]])
+        # Page 5 leaves the pay stub for the bank statement, so no page sits in two segments.
+        first_mover = await move(
+            c, sid, first["revision"], [("bank_statement", [1, 2, 3, 4, 5]), ("pay_stub", [6]), INITIAL[2]]
+        )
         kept = await settled(c, sid, all_read)
         # The second reviewer opened the same revision the first did. Their partition is whole, so the revision is
         # the only thing wrong with it.

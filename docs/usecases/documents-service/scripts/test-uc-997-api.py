@@ -31,12 +31,20 @@ def layout(split: dict[str, Any]) -> list[tuple[str | None, list[int]]]:
     return [(s["typeId"], s["pages"]) for s in sorted(split["segments"], key=lambda s: s["pages"][0])]
 
 
-def finished(documents: Any, split_id: str) -> dict[str, Any]:
-    """The split once it is done and every typed segment is read, waited for in the background."""
+def finished(documents: Any, split_id: str, replaced: tuple[int, str | None] | None = None) -> dict[str, Any]:
+    """The split once it is done and every typed segment is read, waited for in the background.
+
+    After a move the old reads keep their extraction id until the new ones finish, so `replaced` names the segment
+    (by first page) and the id it held: the wait ends only when that segment holds another one."""
 
     def ready() -> Any:
         found = data(documents.get(f"/v1/documents/splits/{split_id}")) or {}
         typed = [s for s in found.get("segments") or [] if s["typeId"]]
+        if replaced:
+            page, old = replaced
+            new = next((s["extractionId"] for s in found.get("segments") or [] if s["pages"][0] == page), None)
+            if new in (None, old):
+                return None
         return found if found.get("status") == "done" and typed and all(s["extractionId"] for s in typed) else None
 
     return until(ready, timeout=90) or data(documents.get(f"/v1/documents/splits/{split_id}")) or {}
@@ -94,7 +102,8 @@ def main() -> None:
         put = documents.put(f"/v1/documents/splits/{split_id}/segments", json=body)
         check("3 moving a page into the neighbouring document is accepted", put.status_code == 200, put.text[:300])
 
-        after = finished(documents, split_id) if put.status_code == 200 else {}
+        gaining = docs[at]["pages"][0]
+        after = finished(documents, split_id, (gaining, before.get(gaining))) if put.status_code == 200 else {}
         now = {s["pages"][0]: s["extractionId"] for s in after.get("segments") or []}
         changed = sorted(p for p, e in now.items() if before.get(p) != e)
         check(
