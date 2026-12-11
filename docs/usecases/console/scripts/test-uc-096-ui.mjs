@@ -132,7 +132,10 @@ await withUiStack(
       // 3b. The same base tells the same story where it is read from: the Overview's Passages tile gives the count with
       // no per-document figure (documents include the failed one), and the source page's Used by row says Degraded.
       await step('3b the Overview and the source page tell the same story about the failed document', async () => {
+        // A base opens on its Documents tab, so the person clicks Overview, as the tab strip offers it.
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByRole('tab', { name: 'Overview' }).click({ timeout: 60_000 });
+        await page.waitForURL('**tab=overview**', { timeout: 30_000 });
         const label = page.getByText('Passages', { exact: true }).first();
         await label.waitFor({ timeout: 60_000 });
         const tile = (await label.locator('xpath=..').innerText()).replace(/\s+/g, ' ').trim();
