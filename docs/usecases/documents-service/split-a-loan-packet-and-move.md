@@ -32,9 +32,9 @@ its model from that stack: the scripted fake must answer the split with the trut
 |---|---|---|
 | 0 | Compare the scripted model's loan packet rules with the ones the packet generates | no difference: a packet changed without its rules would be split and read wrongly |
 | 1 | Upload the generated loan packet, make a team type for each kind it holds, and start a split (`POST /v1/documents/splits`) | 202; once done, the segments list the packet's documents in page order, each with the pages and type id `truth.json` gives |
-| 2 | Read each segment's extraction (`GET /v1/documents/extractions/{id}`) | every segment with a type has one, and its document type is the segment's own |
+| 2 | Read each segment's extraction (`GET /v1/documents/extractions/{id}`) | every segment with a type has one, finished, with the segment's own document type and the `<type>_ref` value the scripted model gives that document (its title line) |
 | 3 | Move one page: the second of two neighbouring documents of one kind gives its page to the first (`PUT /v1/documents/splits/{id}/segments` with the revision from step 1) | 200 |
-| 4 | Wait for the reads and compare extraction ids with step 2 | the first document holds both pages and the second is gone; the first has a new extraction and every other document keeps the one it had |
+| 4 | Wait for the reads and compare extraction ids with step 2 | the first document holds both pages and the second is gone; the first has a new extraction holding the same value as before and every other document keeps the one it had |
 
 ## Acceptance layers
 
@@ -55,7 +55,7 @@ the model had no answer for the split, so it ended `failed` and the packet never
     FAIL 3 moving a page into the neighbouring document is accepted: {"success":false,"error":{"code":"conflict","message":"The split is failed; pages move once it is done.","status":409, ...
     FAIL        uc-997 api  3 check(s) failed; 4 passed, 3 failed
 
-Green, with the rules in `script.json` (walk box, stack serving `2e3b79b80`):
+Green, with the rules in `script.json` (walk box):
 
     PASS        uc-997 api  9 checks passed
 

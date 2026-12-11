@@ -11,10 +11,18 @@ import importlib.util
 import sys
 from typing import Any
 
-from loan_packet_rules import TEAM_TYPE, drift
+from loan_packet_rules import TEAM_TYPE, drift, read_answers
 from usecase_harness import ROOT, check, client, data, finish, put_in_files, scratch, until
 
 SCRIPTS = ROOT / "services" / "documents-service" / "scripts"
+
+
+def reading(extraction: dict[str, Any], type_id: str) -> tuple[str | None, Any]:
+    """The type a finished read was made with and the value it holds in that type's `<type>_ref` field."""
+    if extraction.get("status") != "done":
+        return None, extraction.get("status")
+    field = (extraction.get("fields") or {}).get(f"{type_id}_ref") or {}
+    return (extraction.get("documentType") or {}).get("id"), field.get("value")
 
 
 def script(name: str) -> Any:
@@ -53,6 +61,8 @@ def finished(documents: Any, split_id: str, replaced: tuple[int, str | None] | N
 def main() -> None:
     built = script("make_loan_packet").build(small=True)
     docs = built.truth["documents"]
+    # The model's answer for each document, keyed by its first page: its team type id and the value it reads.
+    answers = read_answers()
     wanted = [(TEAM_TYPE.get(d["type"], d["type"]), list(range(d["pages"][0], d["pages"][1] + 1))) for d in docs]
     # The first two neighbours of one kind: the second gives its page to the first.
     at = next((i for i in range(len(docs) - 1) if docs[i]["type"] == docs[i + 1]["type"]), None)
@@ -91,15 +101,17 @@ def main() -> None:
         for seg in first.get("segments") or []:
             if seg.get("extractionId"):
                 reads[seg["id"]] = data(documents.get(f"/v1/documents/extractions/{seg['extractionId']}")) or {}
+        # A read that matched none of the model's rules still has a type and an id; only its value tells them apart.
         wrong = [
-            (seg["typeId"], (reads.get(seg["id"]) or {}).get("documentType", {}).get("id"))
+            (seg["typeId"], seg["pages"][0], got)
             for seg in first.get("segments") or []
-            if seg["typeId"] and (reads.get(seg["id"]) or {}).get("documentType", {}).get("id") != seg["typeId"]
+            if seg["typeId"]
+            and (got := reading(reads.get(seg["id"]) or {}, seg["typeId"])) != answers.get(seg["pages"][0])
         ]
         check(
             "2 each document is read with its own type's fields",
             bool(reads) and not wrong,
-            {"read": len(reads), "wrong": wrong[:5]},
+            {"read": len(reads), "wrong": wrong[:3]},
         )
 
         before = {s["pages"][0]: s["extractionId"] for s in first.get("segments") or []}
@@ -113,10 +125,13 @@ def main() -> None:
         after = finished(documents, split_id, (gaining, before.get(gaining))) if put.status_code == 200 else {}
         now = {s["pages"][0]: s["extractionId"] for s in after.get("segments") or []}
         changed = sorted(p for p, e in now.items() if before.get(p) != e)
+        again = data(documents.get(f"/v1/documents/extractions/{now[gaining]}")) if gaining in now else None
         check(
             "4 only the document that gained the page is read again, and every other keeps its reading",
-            layout(after) == moved and changed == [docs[at]["pages"][0]],
-            {"layout": layout(after)[:4], "changed": changed},
+            layout(after) == moved
+            and changed == [gaining]
+            and reading(again or {}, wanted[at][0]) == answers.get(gaining),
+            {"layout": layout(after)[:4], "changed": changed, "again": reading(again or {}, wanted[at][0])},
         )
 
 

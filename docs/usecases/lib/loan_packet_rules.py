@@ -83,6 +83,16 @@ def rules() -> list[Rule]:
     return [split, *reads]
 
 
+def read_answers() -> dict[int, tuple[str, str]]:
+    """What the scripted model reads from each document: its first page to the team type id and the value it puts in
+    that type's `<type>_ref` field, taken from the generated rules so a use case checks the same answers the model gives."""
+    answers: dict[int, tuple[str, str]] = {}
+    for rule in rules()[1:]:
+        (field, answer), *_ = rule["arguments"].items()
+        answers[answer["page"]] = (field.removesuffix("_ref"), answer["value"])
+    return answers
+
+
 def lines_of(generated: list[Rule]) -> list[str]:
     """Each rule on one line, the way script.json holds them."""
     return [f"  {json.dumps(r, ensure_ascii=False)}," for r in generated]
