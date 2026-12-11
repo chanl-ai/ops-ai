@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 chanl-ai
+"""One documents process's job loop: claims due rows of documents_jobs through ops_store.jobs (the one holder of claim
+and lease), up to `slots` at once, and runs each with the handler registered for its kind, on the lifespan's
+supervisor. While a job runs its lease is renewed; a job whose lease was lost is dropped without a write, a job this
+process stops on is given back with its try returned, and a kind with no handler here is left for a worker that has
+one, its tries unchanged.
+
+Each runner is its own worker (`worker_name`), so two processes, or two apps in one test process, never share a claim.
+`pump` claims at once and starts what it claimed, so the caller knows the work is this process's when it returns;
+`poll` keeps claiming what other servers queued and what lapsed, and `drain` waits until nothing runs here."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from dataclasses import dataclass, field
+
+from ops_service_kit.logging import get_logger
+from ops_store import background
+from ops_store.background import NoSupervisor
+from ops_store.jobs import Job, Jobs, LeaseLost
+
+log = get_logger("ops_documents.job_runner")
+
+Handler = Callable[[Job], Awaitable[None]]
+
+# Jobs run at once in one process.
+SLOTS = 2
+# A claim lasts this long unless renewed, and is renewed this often (the plan's 90 s lease, renewed every 30 s).
+LEASE_S = 90.0
+RENEW_S = 30.0
+# How often an idle process looks for work other servers queued or whose worker was lost.
+POLL_S = 5.0
+# A job whose handler raised is due again after this long, its try used.
+RETRY_S = 30.0
+# The process every reading, extraction and type test reports under on /health/background.
+PROCESS = "document_reading"
+
+
+def worker_name() -> str:
+    """A name no other runner holds, in this process or another."""
+    return f"documents:{uuid.uuid4().hex[:12]}"
+
+
+@dataclass
+class JobRunner:
+    jobs: Jobs
+    slots: int = SLOTS
+    renew_s: float = RENEW_S
+    poll_s: float = POLL_S
+    # How the runner waits between renewals and polls; a test passes its own clock's wait.
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+    handlers: dict[str, Handler] = field(default_factory=dict[str, Handler])
+    _held: set[int] = field(default_factory=set[int])
+    _claiming: asyncio.Lock = field(default_factory=asyncio.Lock)
+    _idle: asyncio.Event = field(default_factory=asyncio.Event)
+    _polling: bool = False
+
+    def register(self, kind: str, handler: Handler) -> None:
+        self.handlers[kind] = handler
+
+    async def pump(self) -> int:
+        """Claims due jobs into this process's free slots and starts each; the number started. Without a lifespan to
+        run them on, a claimed job is given back and nothing more is claimed."""
+        started = 0
+        async with self._claiming:
+            while len(self._held) < self.slots and self.handlers:
+                job = await self.jobs.claim(tuple(self.handlers))
+                if job is None:
+                    break
+                self._held.add(job.id)
+                try:
+                    await background.start(self._one(job), key=PROCESS)
+                except NoSupervisor:
+                    self._held.discard(job.id)
+                    await self.jobs.give_back(job)
+                    break
+                started += 1
+        return started
+
+    async def poll(self) -> None:
+        """Claims every `poll_s` until the process stops (cancelled with the lifespan's supervisor)."""
+        if self._polling:
+            return
+        self._polling = True
+        try:
+            while True:
+                await self.pump()
+                await self.sleep(self.poll_s)
+        finally:
+            self._polling = False
+
+    async def drain(self) -> None:
+        """Waits until no job runs in this process (tests and shutdown)."""
+        while self._held:
+            self._idle.clear()
+            await self._idle.wait()
+
+    async def _one(self, job: Job) -> None:
+        me = asyncio.current_task()
+        assert me is not None
+        lost = asyncio.Event()
+        renewing = asyncio.create_task(self._renew(job, me, lost))
+        stopping = False
+        try:
+            handler = self.handlers.get(job.kind)
+            if handler is None:
+                await self.jobs.snooze(job, self.poll_s)
+            else:
+                await handler(job)
+        except asyncio.CancelledError:
+            if lost.is_set():
+                return  # another worker holds the job; nothing more is written for it here
+            stopping = True
+            # The process stops: the job is due again at once and this try does not count.
+            with suppress(LeaseLost):
+                await self.jobs.give_back(job)
+            raise
+        except LeaseLost:
+            log.info("job_lease_lost", job=job.id, kind=job.kind)
+        except Exception as e:
+            # A handler settles its own job; one that escapes is tried again after RETRY_S, its try used.
+            with suppress(LeaseLost):
+                await self.jobs.retry(job, RETRY_S, error=f"{type(e).__name__}: {e}")
+            raise
+        finally:
+            renewing.cancel()
+            self._held.discard(job.id)
+            if not self._held:
+                self._idle.set()
+            if not stopping:
+                with suppress(NoSupervisor):
+                    await self.pump()
+
+    async def _renew(self, job: Job, task: asyncio.Task[None], lost: asyncio.Event) -> None:
+        while True:
+            await self.sleep(self.renew_s)
+            if not await self.jobs.renew(job):
+                # Another worker took the job: this one stops; its fenced writes would be refused anyway.
+                lost.set()
+                task.cancel()
+                return
+
+
+__all__ = ["LEASE_S", "PROCESS", "SLOTS", "Handler", "JobRunner", "worker_name"]
