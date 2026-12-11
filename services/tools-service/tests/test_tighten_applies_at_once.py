@@ -358,13 +358,28 @@ async def test_undoing_a_staged_loosening_releases_no_other_staged_edit_to_calls
     assert await _served_shape(engine, tenant) == before, "calls run only what was published"
 
 
+# Each refused field as the not-saved sentence must name it: any one of these words will do.
+_PLAIN = {
+    "amountMax": ("amount limit",),
+    "enabled": ("on/off", "switch", "turn"),
+    "description": ("description",),
+    "rateLimitPerMin": ("rate limit",),
+}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{}, {"description": "Moves money between accounts", "rateLimitPerMin": 999}],
+    ids=["two-refused", "four-refused"],
+)
 async def test_a_tightening_saved_with_a_loosening_during_a_review_still_applies(
-    asking: Api, engine: AsyncEngine, tenant: str
+    asking: Api, engine: AsyncEngine, tenant: str, extra: dict[str, Any]
 ) -> None:
-    """Fails when one save that asks for a second approver, raises the amount limit and disables the tool, sent while
-    a version waits for Security, is refused whole, or saves the approver and answers as if it all saved: the second
-    approver reaches calls at once, and the answer names every field it did not save in one short sentence that says
-    who decides the review."""
+    """Fails when one save that asks for a second approver, raises the amount limit and disables the tool (and, in the
+    second case, also edits the description and the rate limit), sent while a version waits for Security, is refused
+    whole, or saves the approver and answers as if it all saved: the second approver reaches calls at once, and the
+    answer names every field it did not save, in plain words, in one sentence under 20 words that says who decides
+    the review."""
     store = ModuleStore(engine)
     stored = await _stored(engine, tenant)
     ops = [{**o, "enabled": True} if o["name"] == "transfer_funds" else o for o in stored["operations"]]
@@ -381,7 +396,7 @@ async def test_a_tightening_saved_with_a_loosening_during_a_review_still_applies
     raised = float(op["amountMax"]) + 1000
 
     mixed = await asking.call(
-        "PATCH", f"{MOD}/operations/{op['id']}", json={"approvers": 2, "amountMax": raised, "enabled": False}
+        "PATCH", f"{MOD}/operations/{op['id']}", json={"approvers": 2, "amountMax": raised, "enabled": False, **extra}
     )
     policy = await asking.client.get("/v1/tools/transfer_funds", headers=await _team_headers(engine, tenant))
     assert policy.json()["data"]["approval"]["approvers"] == 2, f"the tightening applies at once: {mixed.text[:300]}"
@@ -395,10 +410,14 @@ async def test_a_tightening_saved_with_a_loosening_during_a_review_still_applies
     assert mixed.status_code == 200, mixed.text[:300]
     not_saved = mixed.json()["data"].get("notSaved")
     assert not_saved is not None, f"the answer names nothing it refused: {sorted(mixed.json()['data'])}"
-    assert sorted(not_saved["fields"]) == ["amountMax", "enabled"], not_saved
+    refused = sorted(["amountMax", "enabled", *extra])
+    assert sorted(not_saved["fields"]) == refused, not_saved
     sentence = str(not_saved["message"])
     assert "\n" not in sentence and sentence.count(".") == 1 and sentence.endswith("."), sentence
-    assert len(sentence.split()) < 20 and "Security" in sentence and chr(0x2019) in sentence, sentence
+    unnamed = [f for f in refused if not any(w in sentence.lower() for w in _PLAIN[f])]
+    assert unnamed == [], f"the sentence does not name {unnamed}: {sentence}"
+    assert len(sentence.split()) < 20, f"{len(sentence.split())} words: {sentence}"
+    assert "Security" in sentence and chr(0x2019) in sentence, sentence
 
 
 CODE: dict[str, Any] = {
