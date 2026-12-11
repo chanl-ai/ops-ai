@@ -244,7 +244,8 @@ class Splits:
             raise InvalidRequestError("The team has no document types to split the file by.")
         wanted = sorted(type_ids) if type_ids is not None else None
         split_id = f"spl_{uuid.uuid4().hex[:16]}"
-        key = json.dumps([who.team, file.digest or "", wanted])
+        # The file id too: two files of the same bytes are two packets, each with its own moves and reads.
+        key = json.dumps([who.team, file.id, file.digest or "", wanted])
         async with isolation.request_transaction():
             held = await self.store.insert(
                 {
@@ -423,7 +424,10 @@ class Splits:
                     return
                 who = Who(tenant_id=split.tenant_id, team=split.team, actor=split.asked_by)
                 version = (await self.extractor.types.resolve(who, seg.type_id, None))["version"]
-                key = f"split:{split.file_digest}:{seg.type_id}:{version}:{','.join(map(str, seg.pages))}"
+                # The file id is in the read's request hash, so it is in the key too, or a second file of the same
+                # bytes would hold a key whose request differs (an idempotency conflict).
+                pages = ",".join(map(str, seg.pages))
+                key = f"split:{split.file_id}:{split.file_digest}:{seg.type_id}:{version}:{pages}"
                 body: Json = {"documentTypeId": seg.type_id, "version": version, "pages": list(seg.pages)}
                 _, answer = await self.extractor.ask(
                     who, split.file_id, body, idempotency_key=key, inline=True, segment=seg.id

@@ -59,7 +59,7 @@ file_splits = sa.Table(
     sa.Column("finished_at", sa.DateTime(timezone=True)),
     sa.Column("input_tokens", sa.Integer),
     sa.Column("output_tokens", sa.Integer),
-    # SHA-256 of the team, file digest and type ids: one split per file version and type set (idempotency).
+    # SHA-256 of the team, file, its digest and type ids: one split per file version and type set (idempotency).
     sa.Column("key_hash", sa.String(64), nullable=False),
     sa.UniqueConstraint("tenant_id", "key_hash", name="uq_file_splits_key"),
     sa.Index("ix_file_splits_status", "status"),
@@ -385,6 +385,26 @@ class SplitsStore(Store):
                 }
             )
             await c.execute(sa.update(split_segments).where(g.tenant_id == tenant, g.id == segment_id).values(**values))
+
+    async def purge(self, team: str, file_id: str) -> int:
+        """Removes the team's splits of a deleted file, with their documents and corrections (which hold its quotes);
+        the number of splits removed."""
+        tenant = isolation.tenant()
+        s = file_splits.c
+        async with self.tx() as c:
+            ids = [
+                r[0]
+                for r in await c.execute(
+                    sa.select(s.id).where(
+                        s.tenant_id == tenant, s.team == team, s.file_id == file_id, team_visible(file_splits)
+                    )
+                )
+            ]
+            if ids:
+                for table in (split_corrections, split_segments):
+                    await c.execute(sa.delete(table).where(table.c.tenant_id == tenant, table.c.split_id.in_(ids)))
+                await c.execute(sa.delete(file_splits).where(s.tenant_id == tenant, s.id.in_(ids)))
+        return len(ids)
 
     async def pending(self) -> list[SplitRow]:
         """Every queued or running split, across tenants: what a restart picks up again."""

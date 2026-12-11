@@ -613,6 +613,8 @@ def create_documents_app(
         else:
             raise StateError(f"{body.file_id} still exists; only a deleted file is purged")
         removed = await extractor.store.purge(who.team, body.file_id)
+        # A split's documents hold quotes from the file, so they leave with it.
+        await splits.store.purge(who.team, body.file_id)
         samples = await document_types.store.purge_samples(who.team, body.file_id)
         read = await readings.purge(who, body.file_id)
         return ok({"extractions": removed, "samples": samples, "readings": read})
