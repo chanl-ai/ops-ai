@@ -1,0 +1,147 @@
+"""The CI steps that fetch over the network ride out an outage of a few minutes at packages.microsoft.com or Docker Hub.
+
+The stand-ins below replace sudo, apt-get, curl, docker and sleep on PATH, so no test installs, pulls or waits. The 403
+text is what apt printed on a runner on 2026-12-11; the 500 and the timeout are what Docker Hub answered the same day.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+DRIVER = ROOT / "scripts" / "install-sql-server-driver.sh"
+SETUP_ACTION = ROOT / ".github" / "actions" / "setup" / "action.yml"
+
+MICROSOFT = "https://packages.microsoft.com/ubuntu/24.04/prod"
+APT_403_ON_INRELEASE = "\n".join(
+    [
+        f"Err:23 {MICROSOFT} noble InRelease",
+        "  403  Forbidden [IP: 13.107.246.70 443]",
+        f"E: Failed to fetch {MICROSOFT}/dists/noble/InRelease  403  Forbidden [IP: 13.107.246.70 443]",
+        f"E: The repository '{MICROSOFT} noble InRelease' is no longer signed.",
+    ]
+)
+APT_403_ON_THE_DEB = "\n".join(
+    [
+        f"Err:6 {MICROSOFT} noble/main amd64 msodbcsql18 amd64 18.7.2.1-1",
+        "  403  Forbidden [IP: 13.107.253.70 443]",
+        f"E: Failed to fetch {MICROSOFT}/pool/main/m/msodbcsql18/msodbcsql18_18.7.2.1-1_amd64.deb"
+        "  403  Forbidden [IP: 13.107.253.70 443]",
+        "E: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?",
+    ]
+)
+DOCKER_HUB_500 = (
+    ' mailpit Error Head "https://registry-1.docker.io/v2/axllent/mailpit/manifests/v1.27": '
+    "received unexpected HTTP status: 500 Internal Server Error"
+)
+
+
+def stand_in(bin_dir: Path, name: str, body: str) -> None:
+    exe = bin_dir / name
+    exe.write_text("#!/bin/sh\n" + body)
+    exe.chmod(0o755)
+
+
+def stand_ins(tmp_path: Path) -> tuple[dict[str, str], Path, Path]:
+    """sleep logs the seconds it was asked for and returns at once; sudo runs only the apt-get stand-in beside it."""
+    bin_dir, sleeps = tmp_path / "bin", tmp_path / "sleeps"
+    bin_dir.mkdir(parents=True)
+    stand_in(bin_dir, "sleep", f'echo "$1" >> "{sleeps}"\n')
+    # The key step runs where the runner image lacks Microsoft's repository (a laptop); it must reach no network and
+    # write nothing under /usr or /etc. gpg and tee are skipped after their piped input is drained.
+    stand_in(bin_dir, "curl", "echo key\n")
+    stand_in(
+        bin_dir,
+        "sudo",
+        'while [ $# -gt 0 ]; do case "$1" in *=*) shift ;; *) break ;; esac; done\n'
+        'if [ "$1" = apt-get ]; then exec "$@"; fi\n'
+        "cat > /dev/null\n",
+    )
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    return env, bin_dir, sleeps
+
+
+def fake_apt(bin_dir: Path, tmp_path: Path, update_fails: int, install_fails: int) -> None:
+    """apt-get whose first `update_fails` updates and first `install_fails` installs end in the 403 apt printed."""
+    stand_in(
+        bin_dir,
+        "apt-get",
+        f'echo "$*" >> "{tmp_path}/apt-calls"\n'
+        'case " $* " in\n'
+        f'  *" update "*) echo x >> "{tmp_path}/updates"; n=$(wc -l < "{tmp_path}/updates" | tr -d " ")\n'
+        f"    if [ \"$n\" -le {update_fails} ]; then cat <<'EOF'\n{APT_403_ON_INRELEASE}\nEOF\n      exit 100; fi ;;\n"
+        f'  *" install "*) echo x >> "{tmp_path}/installs"; n=$(wc -l < "{tmp_path}/installs" | tr -d " ")\n'
+        f"    if [ \"$n\" -le {install_fails} ]; then cat <<'EOF'\n{APT_403_ON_THE_DEB}\nEOF\n      exit 100; fi ;;\n"
+        "esac\n",
+    )
+
+
+def run_driver(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(DRIVER)], cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+
+def test_a_403_that_clears_on_the_fifth_try_ends_green_and_each_failed_try_names_the_status(tmp_path: Path) -> None:
+    """17:03Z, 18:53Z and 20:07Z: the update answered 403, then the .deb did, for longer than 60 seconds of waiting."""
+    env, bin_dir, sleeps = stand_ins(tmp_path)
+    fake_apt(bin_dir, tmp_path, update_fails=1, install_fails=3)
+
+    out = run_driver(env)
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    failed_tries = [ln for ln in out.stdout.splitlines() if ln.startswith("::warning::") and "retrying" in ln]
+    assert len(failed_tries) == 4 and all("HTTP 403 Forbidden" in ln for ln in failed_tries), failed_tries
+    assert sum(int(s) for s in sleeps.read_text().split()) > 60, "it must wait longer than the 20s and 40s it waited"
+
+
+def test_a_403_that_never_clears_stops_after_all_tries_with_one_line_that_names_the_status(tmp_path: Path) -> None:
+    env, bin_dir, sleeps = stand_ins(tmp_path)
+    fake_apt(bin_dir, tmp_path, update_fails=99, install_fails=0)
+
+    out = run_driver(env)
+
+    assert out.returncode == 1
+    assert (tmp_path / "updates").read_text().count("x") == 6, "six tries"
+    assert sum(int(s) for s in sleeps.read_text().split()) >= 240, "several minutes of waiting in all"
+    last = out.stdout.strip().splitlines()[-1]
+    assert last.startswith("::error::") and "SQL Server driver install" in last, last
+    assert "6 tries" in last and "HTTP 403 Forbidden" in last, last
+
+
+def test_the_compose_pull_of_the_test_servers_is_retried_before_they_start(tmp_path: Path) -> None:
+    """20 jobs died at 20:07Z in `docker compose up`, which pulls once: Docker Hub answered 500 and token timeouts."""
+    env, bin_dir, _ = stand_ins(tmp_path)
+    log = tmp_path / "docker-calls"
+    stand_in(
+        bin_dir,
+        "docker",
+        f'echo "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        "  ps) echo abc123 ;;\n"
+        '  compose) case " $* " in *" pull "*)\n'
+        f'    echo x >> "{tmp_path}/pulls"; n=$(wc -l < "{tmp_path}/pulls" | tr -d " ")\n'
+        f"    if [ \"$n\" -le 2 ]; then echo '{DOCKER_HUB_500}' >&2; exit 1; fi ;; esac ;;\n"
+        "esac\n",
+    )
+    steps = yaml.safe_load(SETUP_ACTION.read_text())["runs"]["steps"]
+    script = next(s["run"] for s in steps if "compose" in s.get("run", ""))
+
+    out = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    calls = log.read_text().splitlines()
+    pulls = [i for i, c in enumerate(calls) if c.startswith("compose") and " pull" in c]
+    ups = [i for i, c in enumerate(calls) if c.startswith("compose") and " up " in c]
+    assert len(pulls) == 3 and len(ups) == 1 and max(pulls) < ups[0], calls
+    # Only the three servers: a bare `pull` would also fetch pgvector, which the job's own service container holds.
+    assert {calls[i] for i in pulls} == {"compose -p ops-ci -f deploy/compose/compose.yaml pull opa greenmail mailpit"}
