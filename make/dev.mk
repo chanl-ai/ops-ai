@@ -161,10 +161,11 @@ docs-baseline: ## Measure extraction on the 20-document short set and 4 look-ali
 		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT)) \
 		$(if $(MODEL_AS),--model-as $(MODEL_AS)) $(if $(SET),--set $(SET)) $(if $(RECORD),--record $(RECORD)) $(if $(REPLAY),--replay $(REPLAY))
 
-docs-load: ## Load the documents job queue and report whether each page was read once: FILES picture PDFs (default 20; FILES=300 for the release run) of PAGES pages; DOCUMENTS=url,url asks two processes in turn; FAKE=<url> points extract at the slow fake first; KILL=<pid> KILL_OWNER=<worker> stops one process mid-reading; PG=<dsn> reads the counts
+docs-load: ## Load the documents job queue and report whether each page was read once: FILES picture PDFs (default 20; FILES=300 for the release run) of PAGES pages; DOCUMENTS=url,url asks two processes in turn; FAKE=<url> points extract at the slow fake first (a host with no path gets /v1; SETUP_AS=platform is the account that sets it up, as the install's Owner); KILL=<pid> KILL_OWNER=<worker> stops one process mid-reading and prints the page its reading resumed from; PG=<dsn> reads the counts, and the run fails when it cannot
 	@uv run --quiet python services/documents-service/scripts/measure_job_load.py --as $(or $(AS),admin) \
 		--files $(or $(FILES),20) --pages $(or $(PAGES),3) $(if $(DOCUMENTS),--documents $(DOCUMENTS)) \
-		$(if $(FAKE),--fake $(FAKE)) $(if $(KILL),--kill $(KILL) --kill-owner $(KILL_OWNER)) $(if $(PG),--pg $(PG))
+		$(if $(FAKE),--fake $(FAKE)) $(if $(SETUP_AS),--setup-as $(SETUP_AS)) \
+		$(if $(KILL),--kill $(KILL) --kill-owner $(KILL_OWNER)) $(if $(PG),--pg $(PG))
 
 docs-load-fake: ## The slow fake model docs-load points extract at (DELAY seconds per call, default 2; FAKE_PORT default 8747); runs until stopped
 	@SLOWFAKE_DELAY=$(or $(DELAY),2) SLOWFAKE_PORT=$(or $(FAKE_PORT),8747) uv run --quiet python services/documents-service/scripts/slow_fake_model.py
