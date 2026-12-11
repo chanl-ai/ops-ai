@@ -24,7 +24,7 @@ goes back to `/ops-docs-write` instead.
 | Aphorism to statement | "Masking is a default, not an option" | "Masking is on for every team. A team admin can turn it off in Governance" |
 | Filler out | "Simply run the following command to easily install" | "Install the command line:" |
 | Prose list to table | "You can set the timeout, which defaults to 30s, and the retries, which default to 3..." | A table: setting, what it does, default |
-| Procedure to steps | "First open Apps, then pick the app and after that press Turn on" | `<!-- site: steps -->` with one action per step |
+| Procedure to steps | "First open Connected apps, then pick the app and after that press Turn on" | `<!-- site: steps -->` with one action per step |
 | Deployment-specific to stated once | "Edit ops-ai.env and restart" in a concept page | Concept page: "An admin sets this"; Deploy page: the file and the restart, per deployment |
 | Unbuilt as built | "Agents are served over MCP" | "Team tools are served over MCP. Agents over MCP are planned" |
 
