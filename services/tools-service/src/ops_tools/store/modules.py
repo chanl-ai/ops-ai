@@ -798,7 +798,7 @@ Aggregate = Module
 _listed_hosts = sa.table("egress_hosts", sa.column("tenant_id"), sa.column("host"))
 
 
-def asks_first(o: Mapping[str, Any]) -> bool | None:
+def asks_first(o: Operation) -> bool | None:
     """The older requiresApproval flag as readers see it. A stored value is what the operation's seed or manifest
     declared; a person who sets the answer clears it, so the flag then follows the answer they set. None is "not set":
     the tool follows its app and team."""

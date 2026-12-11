@@ -9812,6 +9812,29 @@
         "title": "NewAppIn",
         "type": "object"
       },
+      "NotSaved": {
+        "additionalProperties": false,
+        "description": "The fields a save left unsaved, named as the patch sends them, and one sentence that says why.",
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fields",
+          "message"
+        ],
+        "title": "NotSaved",
+        "type": "object"
+      },
       "NoteIn": {
         "additionalProperties": false,
         "properties": {
@@ -14358,6 +14381,16 @@
               }
             ],
             "title": "Nextexpiry"
+          },
+          "notSaved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotSaved"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "operationCount": {
             "title": "Operationcount",

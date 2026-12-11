@@ -5042,6 +5042,16 @@ export interface components {
              */
             signIn: "team" | "person";
         };
+        /**
+         * NotSaved
+         * @description The fields a save left unsaved, named as the patch sends them, and one sentence that says why.
+         */
+        NotSaved: {
+            /** Fields */
+            fields: string[];
+            /** Message */
+            message: string;
+        };
         /** NoteIn */
         NoteIn: {
             /** Note */
@@ -6471,6 +6481,7 @@ export interface components {
             name: string;
             /** Nextexpiry */
             nextExpiry?: string | null;
+            notSaved?: components["schemas"]["NotSaved"] | null;
             /** Operationcount */
             operationCount: number;
             /** Operations */

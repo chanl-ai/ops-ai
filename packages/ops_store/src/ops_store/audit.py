@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from typing import Any
+from typing import TypedDict
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -27,6 +27,17 @@ AUDIT_ROUTE = "/v1/audit-events"
 AUDIT_SCOPE = "audit:create"
 
 
+class AuditEvent(TypedDict):
+    """An audit entry as the keywords of `outbox.add`."""
+
+    tenant_id: str
+    team_id: str
+    name: str
+    key: str
+    actor: str
+    payload: dict[str, JsonValue]
+
+
 def entry(
     *,
     tenant_id: str,
@@ -38,7 +49,7 @@ def entry(
     summary: str,
     detail: Mapping[str, JsonValue],
     request_id: str | None = None,
-) -> dict[str, Any]:
+) -> AuditEvent:
     """The entry as `outbox.add` keywords, for a store that writes its service events with its own change (a module
     save's `events`); its key is the entry's id. `summary` is the one line the Audit page shows, since
     platform-service cannot word another service's action."""

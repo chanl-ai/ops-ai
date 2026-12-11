@@ -281,6 +281,8 @@ export interface ToolModuleDetail extends ToolModule {
   approvals: ModuleApproval[];
   versions: ModuleVersion[];
   runContexts: RunContextOption[];
+  /** Only on a save made while a version waits for Security: the fields it refused and one sentence saying why. */
+  notSaved?: { fields: string[]; message: string };
 }
 
 export interface ModuleActivity {

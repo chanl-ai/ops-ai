@@ -737,6 +737,11 @@ class NewAppIn(TypedDict, closed=True):
     signIn: NotRequired[Literal["team", "person"]]
 
 
+class NotSaved(TypedDict, closed=True):
+    fields: list[str]
+    message: str
+
+
 class NoteIn(TypedDict, closed=True):
     note: str
 
@@ -2150,6 +2155,7 @@ class ToolModuleDetail(TypedDict, closed=True):
     major: int
     name: str
     nextExpiry: NotRequired[str | None]
+    notSaved: NotRequired[NotSaved | None]
     operationCount: int
     operations: list[ModuleOperation]
     ownerContacts: list[str]

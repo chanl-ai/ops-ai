@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -429,6 +429,28 @@ class ModuleDetail(ModuleRow):
     runContexts: list[RunContext]
     canDelete: NotRequired[bool]
     canPublish: NotRequired[bool]
+    # Set only on a save during a review that applied its stricter approval and refused the rest.
+    notSaved: NotRequired[NotSavedView]
+
+
+class NotSavedView(TypedDict):
+    """The fields a save left unsaved, as the patch names them, and one sentence that says why."""
+
+    fields: list[str]
+    message: str
+
+
+# The approval fields a save during a review may still apply; every other field it sends is refused then.
+_APPROVAL_KEYS = frozenset({"approvalMode", "approvers", "requiresApproval"})
+# The wording guide's curly apostrophe, written as an escape so the linter does not read it as a stray quote.
+NOT_SAVED_WHILE_REVIEWED = "Not saved while the version waits for a Security reviewer\u2019s decision."
+
+
+def _not_saved(fields: set[str]) -> NotSavedView:
+    """What a save during a review refused: every key the patch sent other than the approval fields, by the name the
+    caller sent it, whether or not its value differed (none of them was saved)."""
+    sent = {OperationPatchIn.model_fields[f].alias or f if f in OperationPatchIn.model_fields else f for f in fields}
+    return {"fields": sorted(sent - _APPROVAL_KEYS), "message": NOT_SAVED_WHILE_REVIEWED}
 
 
 class SecretSetting(TypedDict):
@@ -788,21 +810,33 @@ def _differs_from_published(m: Aggregate) -> bool:
     return False
 
 
-def _runs_as_published(m: Aggregate) -> bool:
-    """Whether every operation is exactly its baseline copy, so dropping the baseline changes nothing calls run. Every
-    field counts, headers, timeout and transform too: those are minor for Security but still wait for a publish.
-    Both sides go through restored_operation, since the copy is JSON and holds its numbers as text."""
+def _unpublished_fields(m: Aggregate) -> set[str]:
+    """The operation fields that differ from the baseline copy calls run ("operation" when one was added or removed);
+    empty when there is no baseline. Every field counts, headers, timeout and transform too: those are minor for
+    Security but still wait for a publish. Both sides go through restored_operation, since the copy is JSON and holds
+    its numbers as text."""
     baseline = m["baseline"]
     if baseline is None:
-        return True
+        return set()
     published = {o.get("id"): o for o in published_operations(baseline)}
     if set(published) != {o["id"] for o in m["operations"]}:
-        return False
+        return {"operation"}
+    differ: set[str] = set()
     for o in m["operations"]:
         row = restored_operation(json.loads(json.dumps(o, default=str)))
-        if row != restored_operation(published[o["id"]]):
-            return False
-    return True
+        copy = restored_operation(published[o["id"]])
+        differ |= {k for k in row if row.get(k) != copy.get(k)}
+    return differ
+
+
+def _runs_as_published(m: Aggregate) -> bool:
+    """Whether every operation is exactly its baseline copy, so dropping the baseline changes nothing calls run."""
+    return not _unpublished_fields(m)
+
+
+# What a returned version may hold and still publish again without a review: the call settings a publish lists as minor
+# (_shape_changes). A code edit, a new secret or binding, or any reviewed field sends it to Security again.
+_MINOR_LEFTOVERS = frozenset({"headers", "timeout_ms", "response_transform"})
 
 
 def _refuse_during_review(m: Aggregate, what: str) -> None:
@@ -812,34 +846,46 @@ def _refuse_during_review(m: Aggregate, what: str) -> None:
         raise Conflict(f"A version is waiting for Security's review; {what} once it is decided.")
 
 
+class Tightened(TypedDict, total=False):
+    """The approval fields a save applies at once, as the operation row names them."""
+
+    approval_mode: str | None
+    requires_approval: bool | None
+    approvers: int
+
+
+def _count(v: JsonValue) -> int:
+    """An approver count as a baseline copy holds it (JSON, so maybe text); one when unset."""
+    return int(v) if isinstance(v, int | float | str) and str(v).strip() else 1
+
+
 def _tighten_baseline(
-    baseline: list[Any], op_id: str, tightened: Mapping[str, Any], *, keep_stricter: bool = True
+    baseline: list[dict[str, JsonValue]], op_id: str, tightened: Tightened, *, keep_stricter: bool = True
 ) -> None:
     """Writes an at-once tightening into the baseline copy of the operation, which calls run while a change waits for
     Security. Where a looser answer is already staged, the copy keeps the stricter of its answer and the new one, so a
     tightening on top of a staged loosening never loosens what calls see. A copy without the field (written before it
     existed) is left alone: calls read that field from the operation itself, which holds the new answer.
     `keep_stricter` false (a one-person workspace, where a looser answer applies at once too) writes the new answer."""
-    if not keep_stricter:
-        for b in baseline:
-            if isinstance(b, dict) and cast(dict[str, Any], b).get("id") == op_id:
-                copy = cast(dict[str, Any], b)
-                copy.update({k: v for k, v in tightened.items() if k in copy})
-        return
-    for b in baseline:
-        if not isinstance(b, dict):
-            continue
-        copy = cast(dict[str, Any], b)
+    for copy in baseline:
         if copy.get("id") != op_id:
+            continue
+        if not keep_stricter:
+            if "approval_mode" in tightened and "approval_mode" in copy:
+                copy["approval_mode"] = tightened["approval_mode"]
+            if "requires_approval" in tightened and "requires_approval" in copy:
+                copy["requires_approval"] = tightened["requires_approval"]
+            if "approvers" in tightened and "approvers" in copy:
+                copy["approvers"] = tightened["approvers"]
             continue
         if "approval_mode" in tightened and "approval_mode" in copy:
             kept = copy["approval_mode"]
-            copy["approval_mode"] = stricter_answer(kept, tightened["approval_mode"])
+            copy["approval_mode"] = stricter_answer(kept if isinstance(kept, str) else None, tightened["approval_mode"])
             took = copy["approval_mode"] == tightened["approval_mode"]
             if took and "requires_approval" in tightened and "requires_approval" in copy:
                 copy["requires_approval"] = tightened["requires_approval"]
         if "approvers" in tightened and "approvers" in copy:
-            copy["approvers"] = max(int(copy["approvers"] or 1), int(tightened["approvers"]))
+            copy["approvers"] = max(_count(copy["approvers"]), tightened["approvers"])
 
 
 class LiveAnswer(TypedDict):
@@ -847,7 +893,7 @@ class LiveAnswer(TypedDict):
     approvers: int
 
 
-def _answer_of(o: Mapping[str, Any]) -> LiveAnswer:
+def _answer_of(o: Operation) -> LiveAnswer:
     return {"approvalMode": o.get("approval_mode"), "approvers": int(o.get("approvers") or 1)}
 
 
@@ -855,7 +901,7 @@ def _as_json(a: LiveAnswer) -> dict[str, JsonValue]:
     return {"approvalMode": a["approvalMode"], "approvers": a["approvers"]}
 
 
-def _live_answer(baseline: list[Any], o: Mapping[str, Any]) -> LiveAnswer:
+def _live_answer(baseline: list[dict[str, JsonValue]], o: Operation) -> LiveAnswer:
     """The answer calls run for operation `o`: its copy in `baseline` (the published operations calls keep while a
     change waits for Security), field by field, falling back to the row for a field the copy lacks or a copy that is
     missing (an operation added since publishing)."""
@@ -2247,7 +2293,7 @@ class ModuleService:
         loosened = False
         # The at-once part of this save: what it said, and the fields the baseline takes too.
         applied: list[str] = []
-        tightened: dict[str, Any] = {}
+        tightened: Tightened = {}
         changes: list[Change] = self._shape_changes(o, shape)
         name = o["name"]
         if new_input is not None:
@@ -2336,7 +2382,7 @@ class ModuleService:
             if live and (not looser or lone):
                 loosened = loosened or looser
                 applied.append(detail)
-                tightened.update(approval_mode=mode, requires_approval=None)
+                tightened.update({"approval_mode": mode, "requires_approval": None})
             else:
                 changes.append(
                     {
@@ -2426,7 +2472,7 @@ class ModuleService:
                 waits = "Every call waits for an approval"
                 if live:
                     applied.append(waits)
-                    tightened.update(approval_mode="reviewer", requires_approval=None)
+                    tightened.update({"approval_mode": "reviewer", "requires_approval": None})
                 else:
                     changes.append(
                         {
@@ -2550,6 +2596,7 @@ class ModuleService:
                 o["stub"] = stub
         if "code" in fields and patch.code is not None:
             changes.extend(self._code_changes(o, _code_settings(patch.code)))
+        not_saved: NotSavedView | None = None
         if reviewing and (changes or not applied):
             # Names the setting the person tried to save: the first change that carries one, else the first key sent.
             refused = next((f for c in changes if (f := c.get("field"))), None) or next(iter(sorted(fields)), "")
@@ -2564,10 +2611,10 @@ class ModuleService:
             # The stricter part of a mixed save applies at once and the rest is refused: the row goes back to what it
             # was and takes only the tightened fields, so nothing refused rides along when the waiting version is
             # decided.
-            row = cast(dict[str, Any], o)
-            row.clear()
-            row.update(original)
-            row.update(tightened)
+            row: Operation = {**original, **tightened}
+            m["operations"] = [row if x is o else x for x in m["operations"]]
+            o = row
+            not_saved = _not_saved(fields)
             changes = []
         if not changes and not applied:
             raise ValidationFailed("Nothing changed.")
@@ -2612,9 +2659,12 @@ class ModuleService:
                     ),
                 )
             )
-        # A mixed save during a review answers 200 with the row as saved (the refused fields at their old values): a
+        # A mixed save during a review answers 200 with the row as saved and `notSaved` naming what was refused: a
         # request runs in one transaction, so raising the refusal here would roll the tightening back with it.
-        return await self._detail(await self._save(m, events=told), who.team, who, levels=levels)
+        detail = await self._detail(await self._save(m, events=told), who.team, who, levels=levels)
+        if not_saved is not None:
+            detail["notSaved"] = not_saved
+        return detail
 
     @staticmethod
     def _code_changes(o: Operation, code: CodeSettings) -> list[Change]:
@@ -2887,11 +2937,15 @@ class ModuleService:
         _can(who, "tools", "publish", what="tools")
         m = await self._owned(who, module_id)
         _not_a_plugin(m)
+        # Edits a returned version left in place: anything beyond a header, timeout or transform edit (a reviewed field,
+        # code, a new secret) goes to Security again; those three alone publish as minor, since calls keep the
+        # baseline until they are published.
         reviewed_change = _differs_from_published(m)
-        # A minor edit Security returned (a timeout, a header) still waits: calls keep the baseline until it is
-        # published again.
-        if not m["pending"] and not reviewed_change and _runs_as_published(m):
-            raise ValidationFailed("There are no changes to publish.")
+        if not m["pending"]:
+            leftover = _unpublished_fields(m)
+            if not leftover:
+                raise ValidationFailed("There are no changes to publish.")
+            reviewed_change = reviewed_change or bool(leftover - _MINOR_LEFTOVERS)
         if not note.strip():
             raise ValidationFailed("Say what changed.")
         _refuse_during_review(m, "publish another version")

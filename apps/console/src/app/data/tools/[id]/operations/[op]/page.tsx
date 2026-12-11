@@ -83,7 +83,17 @@ export default function OperationWorkbenchPage() {
         const tighter = appliedNowSentence(op, after);
         // Which of the staged lines Security reviews is the service's call (`major`), not a reading of the wording.
         const sent = staged.filter((c) => c.major);
-        if (!newlyStaged)
+        // A save during a review keeps its stricter approval and refuses the rest; the service names what it refused.
+        if (saved.notSaved)
+          toast.warning(`Saved part of ${op.name}`, {
+            description: (
+              <>
+                {tighter && <span className="block">Applies now: {tighter}.</span>}
+                <span className="block">{saved.notSaved.message}</span>
+              </>
+            ),
+          });
+        else if (!newlyStaged)
           toast.success(`Saved ${op.name}`, tighter ? { description: 'Applies now. Agents ask before it runs on their next call.' } : undefined);
         else if (tighter && staged.length > 0)
           toast.success(`Saved ${op.name}`, {
