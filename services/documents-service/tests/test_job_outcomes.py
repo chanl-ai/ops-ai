@@ -1,6 +1,6 @@
 """What a job's outcome does to the reading it carries, by failure mode: a busy model uses up a healthy file's tries, a
 worker that does not know a job's kind fails the job for the workers that do, and a job whose workers were lost past the
-limit leaves its reading waiting for ever.
+limit leaves its reading, or its extraction, waiting for ever.
 
 The seam is the process, as in test_reading_jobs.py: models-service's answer on the wire (a 429, with or without
 Retry-After), the job rows' own clock (`Jobs.now`, a LeaseClock the test moves on, so nothing sleeps), and the
@@ -16,14 +16,16 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_documents import extraction
 from ops_documents.job_runner import JobRunner, worker_name
 from ops_documents.readings import WORKER_LOST
-from ops_documents.store.jobs import READING, documents_jobs, jobs_for, queue_job
+from ops_documents.store.jobs import EXTRACTION, READING, documents_jobs, jobs_for, queue_job
 from ops_store import isolation
 from ops_store.conformance import LeaseClock
 from ops_store.jobs import CLAIMED, DONE, FAILED, MAX_LAPSES, QUEUED, Job
 
-from .conftest import Make
+from .conftest import OPS, Make, Service
+from .test_extractions import NOTICE, Floor, Models, extract
 from .test_reading_jobs import Wire, process, queued, read_back, readings_of
 
 # What models-service says when a model is busy: the provider's limit with its Retry-After, then its own limit and the
@@ -123,16 +125,16 @@ async def test_a_worker_with_no_handler_for_a_kind_leaves_the_job_to_one_that_ha
     assert job["status"] == DONE and handled == [1], (job, handled)
 
 
-async def lose_job(engine: AsyncEngine, tenant: str) -> None:
-    """The tenant's reading job as its sixth lost worker leaves it: claimed, its lease long gone, lapsed as often as the
-    limit allows."""
+async def lose_job(engine: AsyncEngine, tenant: str, kind: str = READING) -> None:
+    """The tenant's job of `kind` as its sixth lost worker leaves it: claimed, its lease long gone, lapsed as often as
+    the limit allows."""
     lost: dict[str, Any] = {
         "status": CLAIMED, "claimed_by": "documents:gone", "lease_expires_at": 0.0, "lapses": MAX_LAPSES, "attempts": 1,
     }  # fmt: skip
     t = documents_jobs
     with isolation.tenant_wide("test: leave a tenant's job to a lost worker", tenant_id=tenant):
         async with isolation.isolated_tx(engine) as conn:
-            await conn.execute(sa.update(t).where(t.c.tenant_id == tenant, t.c.kind == READING).values(**lost))
+            await conn.execute(sa.update(t).where(t.c.tenant_id == tenant, t.c.kind == kind).values(**lost))
 
 
 async def test_a_job_lost_past_the_limit_fails_its_reading_with_the_reason(
@@ -149,6 +151,45 @@ async def test_a_job_lost_past_the_limit_fails_its_reading_with_the_reason(
     assert got["status"] == "failed" and got["error"] == {"code": WORKER_LOST, "message": job["error"]}, (got, job)
     assert job["status"] == FAILED and job["error"], job
     assert wire.calls == [], "a reading whose job ended is not read again"
+
+
+async def never_read(row: Any) -> None:
+    return None
+
+
+async def lost_extraction(make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine) -> tuple[Service, str]:
+    """A large file asked for as an extraction by a process that stops before it reads, with the job its sixth lost
+    worker left lapsed as often as the limit allows. Returns the process and the extraction's id."""
+    monkeypatch.setattr(extraction, "SYNC_BYTES", 10)  # a large file: queued, read by the job loop
+    seed = make(Models(), Floor())
+    monkeypatch.setattr(seed.extractor, "_later", never_read)
+    async with seed.client as c:
+        asked = await extract(c, await seed.stored(NOTICE))
+    assert asked.status_code == 202 and asked.json()["data"]["status"] == "queued", asked.text
+    extraction_id: str = asked.json()["data"]["id"]
+    with isolation.scope(seed.tenant, "team_ops"):
+        async with isolation.isolated_tx(engine) as conn:
+            await queue_job(conn, jobs_for(engine, worker_name()), team="team_ops", kind=EXTRACTION, key=extraction_id)
+    await lose_job(engine, seed.tenant, EXTRACTION)
+    return seed, extraction_id
+
+
+async def test_a_job_lost_past_the_limit_fails_its_extraction_with_the_reason(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
+) -> None:
+    seed, extraction_id = await lost_extraction(make, monkeypatch, engine)
+    model = Models()
+    live = make(model, Floor())
+    live.files.files, live.files.blobs = seed.files.files, seed.files.blobs
+    await live.extractor.jobs.pump()  # a running server's next look for work
+    await live.extractor.drain()
+    async with live.client as c:
+        got = (await c.get(f"/v1/documents/extractions/{extraction_id}", headers=OPS)).json()["data"]
+    job = await job_of(engine, seed.tenant, EXTRACTION)
+    assert job["status"] == FAILED and job["error"], job
+    # The job has ended with its reason; the extraction a person is waiting on has to say so too.
+    assert got["status"] == "failed" and got["error"]["code"] and got["error"]["message"], (got, job)
+    assert model.calls == [], "an extraction whose job ended is not read again"
 
 
 async def test_a_restart_after_a_job_was_lost_past_the_limit_ends_its_reading_failed(
