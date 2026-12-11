@@ -110,11 +110,13 @@ export function NodeSettingsForm({
 }
 
 function FieldControl({ id, spec, schema, value, steps, onChange, testId, promptEditor }: { id: string; spec: NodeFormField; schema: Schema; value: unknown; steps: StepRefs; onChange: (v: unknown) => void; testId?: string; promptEditor?: ReturnType<typeof promptEditorFor> }) {
+  // The step sheet's disabled fieldset locks inputs and textareas but not a contenteditable, so the text editor is told.
+  const { readOnly } = React.useContext(FieldSourceContext);
   switch (spec.widget) {
     case 'text':
       return <Input id={id} value={typeof value === 'string' ? value : ''} placeholder={spec.placeholder ?? (typeof schema.default === 'string' ? `e.g. ${schema.default}` : undefined)} onChange={(e) => onChange(e.target.value || undefined)} data-field={id} />;
     case 'textarea':
-      if (promptEditor) return <div className="overflow-hidden rounded-md border bg-card" data-field={id}><RichTextEditor value={typeof value === 'string' ? value : ''} onChange={(t) => onChange(t || undefined)} context={promptEditor.context} mentions={promptEditor.mentions} ariaLabel={spec.label} placeholder="What the agent is asked to do. Type / for headings and lists." testId={`${id}-text`} id={id} /></div>;
+      if (promptEditor) return <div className="overflow-hidden rounded-md border bg-card" data-field={id}><RichTextEditor value={typeof value === 'string' ? value : ''} onChange={(t) => onChange(t || undefined)} readOnly={readOnly} context={promptEditor.context} mentions={promptEditor.mentions} ariaLabel={spec.label} placeholder="What the agent is asked to do. Type / for headings and lists." testId={`${id}-text`} id={id} /></div>;
       return <Textarea id={id} value={typeof value === 'string' ? value : ''} rows={4} onChange={(e) => onChange(e.target.value || undefined)} data-field={id} />;
     case 'number':
       return <Input id={id} type="number" inputMode="decimal" value={typeof value === 'number' ? String(value) : ''} onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))} data-field={id} />;
