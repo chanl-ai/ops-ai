@@ -129,6 +129,20 @@ await withUiStack(
         check('3 the base shows each document indexed or failed with its reason, and the list counts them', indexed === 1 && reason && documents === '2' && health === 'Degraded', { indexed, reason, heads, cells });
       });
 
+      // 3b. The same base tells the same story where it is read from: the Overview's Passages tile gives the count with
+      // no per-document figure (documents include the failed one), and the source page's Used by row says Degraded.
+      await step('3b the Overview and the source page tell the same story about the failed document', async () => {
+        await page.goto(`${consoleUrl}/data/knowledge/${kbId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const label = page.getByText('Passages', { exact: true }).first();
+        await label.waitFor({ timeout: 60_000 });
+        const tile = (await label.locator('xpath=..').innerText()).replace(/\s+/g, ' ').trim();
+        const passages = /^Passages [1-9][\d,]*$/.test(tile);
+        await page.getByRole('link', { name: new RegExp(`Teller PDFs ${TAG}`) }).first().click({ timeout: 30_000 });
+        await page.waitForURL('**/data/sources/**', { timeout: 60_000 });
+        const degraded = await page.getByRole('link', { name: new RegExp(`${NAME}.*Degraded`) }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        check('3b the Overview and the source page tell the same story about the failed document', passages && degraded, { tile, degraded, url: page.url() });
+      });
+
       // 4. Add a page: a titled text written in the console, indexed like a file.
       clipStart = Date.now();
       await step('4 James writes a page in the console and it indexes', async () => {

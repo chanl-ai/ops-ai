@@ -175,6 +175,7 @@ The console steps run in their own script, since a browser cannot run the code a
 | 1 | Knowledge, New knowledge base: name, description, Start from Fewer, safer answers, Create | The person lands on the base's page |
 | 2 | Sources, Add source, Files: upload the manual and a scanned PDF; Create and sync | One file indexes and one fails |
 | 3 | Documents tab, then the list | The manual is Indexed; the scan says "no text layer"; the list shows 2 documents (one indexed, one failed) and the base Degraded |
+| 3b | The base's Overview, then its source from the Sources list | Passages gives a count with no per-document figure; the source page's Used by row names the base Degraded |
 | 4 | Documents, Add page | The page shows as Indexed |
 | 5 | Playground: "What is the daily ATM withdrawal limit?" | A passage of the manual with its section, version and page |
 | 6a | Settings: Passage size 500, Passages returned 3, a no-answer message; Save, reload; then a question nothing answers | Settings first show the Fewer, safer answers values, 5 passages and a 0.65 keyword floor; Stale after and Offer as an MCP tool are not shown, since nothing reads them yet; every change is kept; the Playground says the base's own no-answer message |
