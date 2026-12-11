@@ -65,7 +65,7 @@ make api GET /v1/templates AS=builder SVC=documents
 
 ## Known traps
 
-- A queue that reads in the background => hold `supervisor()` in the lifespan; without it a queued reading is a 500 outside tests
+- A queue that reads in the background => hold `supervisor()` in the lifespan (without it a queued reading is a 500 outside tests), and release with every old pod stopped first (`stop_first=True` in `deploy/k8s/generate.py`, so `Recreate`): an old pod reads in memory with no job or fence, so beside a new one it reads pages twice
 - A person route reads a file through Files with this service's token => build `Who` with `person=`, so `Files.readable` asks `readable_by` (a knowledge file needs `knowledge.view`)
 - A cancelled or unreadable extraction => settle it as failed so a retry runs; a stuck count blocks the queue
 - A list route that accepts `search` => pass the search columns to `list_page`
@@ -76,7 +76,6 @@ make api GET /v1/templates AS=builder SVC=documents
 - A fixture script that needs byte-stable PDFs => pass `invariant=1` to its `Canvas`; setting `rl_config.invariant` at import makes every later PDF in the test process identical, so two test files share one reading
 - A page a model step skips (a cap, a cut-off reply) => read it another way or name it on the read, or it reads as fields not found; a read of some pages only (a split segment) => mark it limited in `_limited`, or `Readings.markdown` sends the whole file's kept Markdown
 - A new event name in documents_outbox => add its prefix to agents-service `EVENT_OWNERS["documents"]`, or the relay's posts are refused 403 `event_not_owned`
-- A release of this service => every old pod stops before a new one starts (`stop_first=True` in `deploy/k8s/generate.py`, so the Deployment is `Recreate`); an old pod reads readings in memory with no job or fence, so beside a new one it reads the same pages twice and saves over the job's worker
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/documents-service -q <tests>` before the push; a migration that makes SQL Server team functions names the system user (`ops_documents_system`), or background passes read no rows
 
 ## Reference docs

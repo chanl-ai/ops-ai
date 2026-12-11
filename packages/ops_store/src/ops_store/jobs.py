@@ -25,7 +25,7 @@ the two queues share the claim primitive (`dialect.claim`) and the lapse limit, 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, TypedDict, cast
 
@@ -36,6 +36,7 @@ from . import isolation
 from .dialect import claim as claim_rows
 from .dialect import db_epoch, insert_ignore
 from .guarantees import Guarantee
+from .schema import Marking
 
 # A row whose claim lapsed more often than this is not claimed again: its work kills the worker that takes it
 # (the same limit as the workflow queue's MAX_LAPSES).
@@ -80,7 +81,7 @@ class JobRow(TypedDict):
     attempts: int
 
 
-def jobs_table(metadata: sa.MetaData, name: str, *, info: Mapping[str, object] | None = None) -> sa.Table:
+def jobs_table(metadata: sa.MetaData, name: str, *, info: Marking | None = None) -> sa.Table:
     """A service's job rows: one per (tenant_id, kind, key) for the life of the work. Times are Unix seconds on the
     database's clock (`db_epoch`), so a lease is judged by one clock whichever server reads it."""
     epoch = sa.Float(asdecimal=False)
@@ -169,11 +170,12 @@ class Jobs:
         q = t.update().where(t.c.id == job_id, t.c.status.in_(tuple(expect)))
         if below is not None:
             q = q.where(t.c.attempts < below)
-        values: dict[str, object] = {"status": QUEUED, "available_at": self.now(), "claimed_by": None}
-        values["lease_expires_at"] = None
+        q = q.values(
+            status=QUEUED, available_at=self.now(), claimed_by=None, lease_expires_at=None, error=None, finished_at=None
+        )
         if reset:
-            values |= {"attempts": 0, "lapses": 0}
-        done = await conn.execute(q.values(**values, error=None, finished_at=None))
+            q = q.values(attempts=0, lapses=0)
+        done = await conn.execute(q)
         return bool(done.rowcount == 1)
 
     # ── Claiming ────────────────────────────────────────────────────────────
