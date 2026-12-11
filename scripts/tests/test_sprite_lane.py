@@ -237,6 +237,69 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
         assert "restore" not in (log.read_text() if log.exists() else ""), args
 
 
+def start_usecases_on_a_counting_box(
+    tmp_path: Path, branch: str, starts: int
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """Starts a use-case run of `branch` on a box `starts` times, from a repository that holds the branch and has no
+    local green. The sprite stand-in logs its calls, except the run counter: that one runs scripts/box-lock.sh itself
+    and keeps its counts under tmp_path. Returns the last start and the log of the other calls."""
+    repo, bin_dir, log, box = tmp_path / "repo", tmp_path / "bin", tmp_path / "log", tmp_path / "box"
+    repo.mkdir(parents=True)
+    bin_dir.mkdir()
+    # A commit hook exports GIT_DIR and GIT_INDEX_FILE; the temporary repository must not inherit them.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+    for args in (["init", "-q"], [*ident, "commit", "-q", "--allow-empty", "-m", "base"], ["branch", branch]):
+        subprocess.run(["git", "-C", str(repo), *args], env=env, check=True)
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '  list) echo "ops-ai-b-x" ;;\n'
+        '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
+        '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
+        f'    case "$*" in *VERB=runs*) LOCK_FILE="{box}/lock" RUNS_DIR="{box}/runs" "$@" ;;'
+        f' *) echo "exec $*" >>"{log}" ;; esac ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env |= {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "SPRITE_ORG": "chanl",
+        "OWNER": "builder-a",
+        "HOME": str(tmp_path / "home"),  # the gate appends each counted run to a file under ~/.local/state
+        "BOX_RUN_TRIES": "0",  # the stand-in answers no poll of the run, so it is not followed
+    }
+    done = [
+        subprocess.run(
+            ["bash", str(SCRIPT), "usecases", "ops-ai-b-x", branch],
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        for _ in range(starts)
+    ]
+    return done[-1], log.read_text() if log.exists() else ""
+
+
+@pytest.mark.parametrize("branch", ["hotfix/x", "dependabot/x"])
+def test_a_hotfix_or_dependency_bot_branch_is_never_stopped_by_the_box_run_limit(tmp_path: Path, branch: str) -> None:
+    """hotfix/* and dependabot/* pass every gate (decided 2026-12-11), and no card is read for them to raise the limit
+    of 2 counted runs, so their runs are not counted."""
+    last, calls = start_usecases_on_a_counting_box(tmp_path, branch, 3)
+    reached = calls.count(f"env BRANCH={branch} LOCAL=")
+    assert reached == 3, f"{reached} of 3 runs of {branch} reached the box; the last said: {last.stderr.strip()}"
+
+
+def test_a_lookalike_of_a_hotfix_or_dependency_bot_branch_still_needs_its_local_green(tmp_path: Path) -> None:
+    """Only the exact prefixes are exempt; a name that merely contains one is stopped before the box is touched."""
+    for i, branch in enumerate(("feat/hotfix-x", "feat/hotfix/x", "hotfixes/x", "dependabot-x", "feat/dependabot/x")):
+        last, calls = start_usecases_on_a_counting_box(tmp_path / str(i), branch, 1)
+        assert last.returncode == 1 and "no local green" in last.stderr, (branch, last.returncode, last.stderr)
+        assert "env BRANCH=" not in calls, (branch, calls)
+
+
 def flaky_exec_sprite(tmp_path: Path, failures: int, message: str) -> tuple[dict[str, str], Path]:
     """A sprite CLI that knows ops-ai-box-1 and fails its first `failures` exec calls with `message` on stderr."""
     bin_dir, log, count = tmp_path / "bin", tmp_path / "log", tmp_path / "execs"

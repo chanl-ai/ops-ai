@@ -8,8 +8,17 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+
+@pytest.fixture(autouse=True)
+def _no_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A commit hook exports GIT_DIR and GIT_INDEX_FILE; the temporary repositories must not inherit them."""
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
 
 
 def repo_with_card(
@@ -38,7 +47,9 @@ def repo_with_card(
         f"*) {reply.strip()} ;;\nesac\n"
     )
     fake.chmod(0o755)
-    return repo, {**os.environ, **GIT_ENV, "OPS_CL": str(fake), "PUSH_GATE_TEST": "1"}
+    # The gate logs every decision; without OPS_GATE_LOG each run appends to the user's own push-gate.log.
+    log = str(tmp_path / "push-gate.log")
+    return repo, {**os.environ, **GIT_ENV, "OPS_CL": str(fake), "OPS_GATE_LOG": log, "PUSH_GATE_TEST": "1"}
 
 
 def run_gate(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -346,7 +357,9 @@ def test_the_hook_runs_the_gate_on_origin_develop_and_ignores_stand_ins_on_a_rea
 
     blocked = push({})
     assert blocked.returncode == 1 and "push_gate" in blocked.stderr, blocked.stdout + blocked.stderr
-    real = push({"PUSH_GATE_TEST": "0", "OPS_GH": fake_gh(tmp_path, "2020-01-01T00:00:00Z")})
+    # A real push ignores OPS_GATE_LOG too and logs under the home folder, so this one gets a home of its own.
+    home = str(tmp_path / "home")
+    real = push({"PUSH_GATE_TEST": "0", "OPS_GH": fake_gh(tmp_path, "2020-01-01T00:00:00Z"), "HOME": home})
     assert real.returncode == 1, real.stderr  # OPS_GH is ignored without PUSH_GATE_TEST=1
 
 

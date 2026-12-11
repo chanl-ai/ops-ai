@@ -3,9 +3,12 @@ diff is green only when the layout walk ran at 390 wide; non-console source foll
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -69,3 +72,28 @@ def test_only_the_orchestrators_note_raises_the_box_run_limit() -> None:
     }
     assert box_gate.limit_from(story, {"agent-orch"}) == 3
     assert box_gate.limit_from(story, set()) == 2
+
+
+def repo_with_branches(path: Path, *names: str) -> Path:
+    """A repository with one commit and a branch of each name, none of them with a recorded local green."""
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+    path.mkdir()
+    subprocess.run(["git", "-C", str(path), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(path), *ident, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+    for name in names:
+        subprocess.run(["git", "-C", str(path), "branch", name], check=True)
+    return path
+
+
+def test_hotfix_and_dependabot_branches_pass_the_box_gate_with_no_green_but_a_lookalike_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """main() is what scripts/sprite-lane.sh runs before it takes the box. hotfix/* and dependabot/* need no local green
+    and no card (decided 2026-12-11); a name that only contains one of those prefixes is gated like any lane branch."""
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    exempt = ("hotfix/x", "dependabot/x")
+    lookalikes = ("feat/hotfix-x", "feat/hotfix/x", "hotfixes/x", "dependabot-x", "feat/dependabot/x")
+    monkeypatch.chdir(repo_with_branches(tmp_path / "repo", *exempt, *lookalikes))
+    assert {b: box_gate.main(["box_gate.py", b]) for b in exempt} == dict.fromkeys(exempt, 0)
+    assert {b: box_gate.main(["box_gate.py", b]) for b in lookalikes} == dict.fromkeys(lookalikes, 1)
