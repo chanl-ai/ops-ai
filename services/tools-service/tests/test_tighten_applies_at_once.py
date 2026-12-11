@@ -41,6 +41,12 @@ async def _stored(engine: AsyncEngine, tenant: str) -> dict[str, Any]:
     return dict(stored)
 
 
+async def _team_headers(engine: AsyncEngine, tenant: str) -> dict[str, str]:
+    """The calling service's token with the module's team: a read by tool name with no team sees workspace
+    tools only."""
+    return service_headers(tenant, team=(await _stored(engine, tenant))["team_id"])
+
+
 async def _call(api: Api, key: str) -> httpx.Response:
     body = {"tool": "update_address", "input": ADDRESS, "key": key, "runContext": {"act": "test"}}
     return await api.client.post("/v1/calls", json=body, headers=service_headers(api.tenant))
@@ -63,7 +69,7 @@ async def test_making_a_tool_ask_first_is_live_with_nothing_for_security(
     saved = await _set(asking, "update_address", body)
     assert saved["pendingChanges"] == [] and saved["version"] == published, saved["pendingChanges"]
     assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"
-    mine = (await _grantable(asking))["update_address"]
+    mine = (await _grantable(asking, engine))["update_address"]
     assert (mine["answer"], mine["requiresApproval"]) == ("reviewer", True), mine
     assert (await _stored(engine, tenant))["baseline"] is None, "nothing staged, so nothing to keep a baseline for"
     publish = await asking.call("POST", f"{MOD}/versions", json={"note": "Ask first"})
@@ -94,17 +100,17 @@ async def test_making_a_tool_ask_first_is_live_with_nothing_for_security(
     ],
 )
 async def test_only_a_change_that_asks_less_waits_for_security(
-    asking: Api, start: dict[str, Any], after: dict[str, Any], at_once: bool
+    asking: Api, engine: AsyncEngine, start: dict[str, Any], after: dict[str, Any], at_once: bool
 ) -> None:
     if start != REVIEWER:  # the seed's tool already asks a reviewer
         await _published_as(asking, "update_address", start)
-    answer_before = (await _grantable(asking))["update_address"]["answer"]
+    answer_before = (await _grantable(asking, engine))["update_address"]["answer"]
     saved = await _set(asking, "update_address", after)
     if at_once:
         assert saved["pendingChanges"] == [], saved["pendingChanges"]
         return
     assert [c["major"] for c in _changes(saved, "update_address")] == [True], saved["pendingChanges"]
-    assert (await _grantable(asking))["update_address"]["answer"] == answer_before, "calls keep the old answer"
+    assert (await _grantable(asking, engine))["update_address"]["answer"] == answer_before, "calls keep the old answer"
     review = await asking.call("POST", f"{MOD}/versions", json={"note": "Ask less"})
     assert review.json()["data"]["versions"][0]["status"] == "in_review", review.text[:300]
 
@@ -120,7 +126,9 @@ async def test_discarding_returns_the_tool_to_the_stricter_answer_saved_before(a
     assert discarded.json()["data"]["pendingChanges"] == []
 
 
-async def test_one_to_two_approvers_applies_at_once_and_two_to_one_is_reviewed(asking: Api) -> None:
+async def test_one_to_two_approvers_applies_at_once_and_two_to_one_is_reviewed(
+    asking: Api, engine: AsyncEngine, tenant: str
+) -> None:
     saved = await _set(asking, "update_address", {"approvers": 2})
     assert saved["pendingChanges"] == [] and (await _op(asking, "update_address"))["approvers"] == 2
     publish = await asking.call("POST", f"{MOD}/versions", json={"note": "Two approvers"})
@@ -130,7 +138,7 @@ async def test_one_to_two_approvers_applies_at_once_and_two_to_one_is_reviewed(a
     # The console reads which setting is staged and to what, not the detail text.
     assert [(c["field"], c["staged"]) for c in _changes(back, "update_address")] == [("approvers", 1)], back
     # Calls keep needing two approvers until Security approves one.
-    policy = await asking.client.get("/v1/tools/update_address", headers=service_headers(asking.tenant))
+    policy = await asking.client.get("/v1/tools/update_address", headers=await _team_headers(engine, tenant))
     assert policy.json()["data"]["approval"]["approvers"] == 2
 
 
@@ -166,7 +174,7 @@ async def test_one_save_with_a_tightening_and_a_loosening_stages_only_the_loosen
 
 @pytest.mark.parametrize("decision", ["approved", "returned"])
 async def test_a_stricter_answer_applies_while_a_version_waits_and_survives_the_decision(
-    asking: Api, decision: str
+    asking: Api, engine: AsyncEngine, decision: str
 ) -> None:
     await _published_as(asking, "update_address", NONE)
     await _set(asking, "update_address", {"approverTeam": "team_retail"})
@@ -191,7 +199,7 @@ async def test_a_stricter_answer_applies_while_a_version_waits_and_survives_the_
 
     assert (await asking.decide(MOD, decision, "Checked")).status_code == 200
     assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"
-    assert (await _grantable(asking))["update_address"]["answer"] == "reviewer"
+    assert (await _grantable(asking, engine))["update_address"]["answer"] == "reviewer"
 
 
 async def test_only_a_person_who_may_edit_changes_the_answer_and_a_builder_cannot_loosen_it_live(
@@ -256,19 +264,23 @@ async def _audit_entries(engine: AsyncEngine, tenant: str) -> list[dict[str, Any
         return [dict(r) for r in (await conn.execute(q)).mappings()]
 
 
-async def test_a_tightening_never_loosens_what_calls_run_while_a_looser_answer_waits(asking: Api) -> None:
+async def test_a_tightening_never_loosens_what_calls_run_while_a_looser_answer_waits(
+    asking: Api, engine: AsyncEngine
+) -> None:
     # Published: asks a reviewer. Staged: runs without asking. Then "ask the person", stricter than the staged answer
     # but looser than what calls run: calls keep the reviewer.
     await _set(asking, "update_address", NONE)
     await _set(asking, "update_address", {"approvalMode": "person"})
-    assert (await _grantable(asking))["update_address"]["answer"] == "reviewer"
+    assert (await _grantable(asking, engine))["update_address"]["answer"] == "reviewer"
 
 
-async def test_a_second_approver_reaches_calls_while_another_change_waits(asking: Api) -> None:
+async def test_a_second_approver_reaches_calls_while_another_change_waits(
+    asking: Api, engine: AsyncEngine, tenant: str
+) -> None:
     await _set(asking, "update_address", {"approverTeam": "team_retail"})  # staged: gives the module a baseline
     saved = await _set(asking, "update_address", {"approvers": 2})
     assert [c["field"] for c in _changes(saved, "update_address")] == ["approverTeam"], saved["pendingChanges"]
-    policy = await asking.client.get("/v1/tools/update_address", headers=service_headers(asking.tenant))
+    policy = await asking.client.get("/v1/tools/update_address", headers=await _team_headers(engine, tenant))
     assert policy.json()["data"]["approval"]["approvers"] == 2, "calls need two approvers at once"
 
 
