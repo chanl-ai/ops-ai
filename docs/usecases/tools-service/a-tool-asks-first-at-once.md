@@ -41,7 +41,7 @@ The design is [tool lifecycle](../../architecture/tool-lifecycle.md); the rule i
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
 | platform-service's dev seed | James (builder) on Operations, Sam (admin) on Security; password `northfield-demo` |
-| A published module with one write, approval off | api: the roles team builder makes the run's own module on the test bank module's address and Security approves it; the admin deletes it in a finally. sdk and cli: `publish_bank_module(..., approval=False)` in `lib/main_chains.py` |
+| A published module with one write, approval off | every layer: `publish_bank_module(..., approval=False)` on `bank_stack()` in `lib/main_chains.py` makes the run's own module and Security approves it; the api script's admin deletes it in a finally |
 
 ## Steps and expected results
 
