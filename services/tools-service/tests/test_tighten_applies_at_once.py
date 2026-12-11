@@ -458,6 +458,10 @@ async def test_a_returned_version_publishes_again_only_through_the_review_its_ch
         assert newest is None or newest["status"] == "in_review", (
             f"published {newest['version']} without review: {newest}"
         )
+        if newest is not None:
+            # The reviewer reads the version's change list: it names the secret the tool may now use.
+            details = [str(c["detail"]) for c in newest["changes"]]
+            assert any("BANK_KEY" in d for d in details), f"the review hides the added secret: {details}"
     else:
         assert newest is not None and newest["status"] == "published", again.text[:300]
 
