@@ -540,7 +540,7 @@ def _rechecked(answer: Json, request: Json) -> str:
     return result.marked(answer, judged, unsettled)
 
 
-def _sha(text: str) -> str:
+def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -572,7 +572,7 @@ def _check_rules(field: Json) -> None:
 
 
 def _key_hash(who: Who, key: str) -> str:
-    return _sha(f"{who.tenant_id}\n{who.team}\n{who.actor}\n{key}")
+    return sha(f"{who.tenant_id}\n{who.team}\n{who.actor}\n{key}")
 
 
 # What a stored request holds, read as the shapes `request_of` and the version's checks let it be saved as.
@@ -651,7 +651,24 @@ def request_of(body: Json, *, saved: bool = False) -> Json:
     for name in ("hint", "proposePages", "maxPages", "maxTokens"):
         if body.get(name) is not None:
             request[name] = body[name]
+    if body.get("pages") is not None:
+        # A split segment's pages: only these reach the model, applied before maxPages.
+        request["pages"] = list[JsonValue](page_list(body["pages"]))
     return request
+
+
+def page_list(value: JsonValue) -> list[int]:
+    """Page numbers to read, sorted: a list of distinct whole numbers from 1."""
+    if not isinstance(value, list) or not value:
+        raise InvalidRequestError("pages is a list of at least one page number")
+    numbers: list[int] = []
+    for n in cast(list[JsonValue], value):
+        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+            raise InvalidRequestError("pages holds page numbers from 1")
+        numbers.append(n)
+    if len(set(numbers)) != len(numbers):
+        raise InvalidRequestError("pages names a page twice")
+    return sorted(numbers)
 
 
 def _called_tier(body: Json) -> str | None:
@@ -718,6 +735,7 @@ class Extractor:
         *,
         idempotency_key: str | None = None,
         inline: bool = False,
+        segment: str | None = None,
     ) -> tuple[int, Json]:
         """(200, the answer) when it ran now or had already finished, (202, its id and status) when it runs later.
         `inline` runs it now whatever the file's size (a document type's test, already running as a task). A request
@@ -731,6 +749,9 @@ class Extractor:
             if idempotency_key is not None:
                 held = await self.store.held(_key_hash(who, idempotency_key))
                 if held is not None and held.status != "failed":
+                    # The held read's file, not the body's: this branch compares no request hash, so the key alone
+                    # reaches the first answer, which only a person who may still read that file may see again.
+                    await self.files.readable(who, held.file_id)
                     # A retried step reads the first answer; it never pays for a second classification.
                     return (200 if held.status not in ("queued", "running") else 202), answer_of(held)
             file = await self.files.readable(who, file_id)
@@ -771,6 +792,7 @@ class Extractor:
                 **({"pageImages": True} if t.get("pageImages") else {}),
                 **({"instructions": t["instructions"]} if t.get("instructions") else {}),
                 **({"readingTier": called or t.get("readingTier")} if called or t.get("readingTier") else {}),
+                **({"pages": body["pages"]} if body.get("pages") is not None else {}),
             }
         elif called:
             body = {**body, "readingTier": called}
@@ -779,7 +801,7 @@ class Extractor:
         extraction_id = f"ext_{uuid.uuid4().hex[:16]}"
         # The asked tier only; the team's part is resolved when the read runs and kept on its result, so a policy
         # change never makes a retried key a different request.
-        request_hash = _sha(json.dumps({"file": file_id, **request}, sort_keys=True))
+        request_hash = sha(json.dumps({"file": file_id, **request}, sort_keys=True))
         key = idempotency_key if idempotency_key is not None else extraction_id
         # Gate: the row saved, or the one the key holds queued again, committed before the file is read or a task
         # picks it up.
@@ -792,7 +814,7 @@ class Extractor:
                     "file_id": file_id,
                     "file_digest": row.digest or "",
                     "request": request,
-                    "schema_digest": _sha(json.dumps(request["fields"], sort_keys=True)),
+                    "schema_digest": sha(json.dumps(request["fields"], sort_keys=True)),
                     "alias": self.alias,
                     "status": "queued",
                     "attempts": 0,
@@ -801,6 +823,7 @@ class Extractor:
                     "type_id": an_object(request.get("documentType") or {}, "documentType").get("id"),
                     "asked_by": who.actor,
                     "asked_at": self.clock(),
+                    "segment_id": segment,
                 }
             )
             # A retry after the floor or the model was out of reach runs it again; a schema error stays the answer.
@@ -934,12 +957,12 @@ class Extractor:
                     "file_id": file.id,
                     "file_digest": file.digest or "",
                     "request": request,
-                    "schema_digest": _sha("[]"),
+                    "schema_digest": sha("[]"),
                     "alias": self.alias,
                     "status": "queued",
                     "attempts": 0,
                     "key_hash": _key_hash(who, key),
-                    "request_hash": _sha(json.dumps({"file": file.id, **request}, sort_keys=True)),
+                    "request_hash": sha(json.dumps({"file": file.id, **request}, sort_keys=True)),
                     "type_id": None,
                     "asked_by": who.actor,
                     "asked_at": self.clock(),
@@ -952,9 +975,21 @@ class Extractor:
             return answer_of(await self._row(who.tenant_id, extraction_id))
 
     async def get(self, who: Who, extraction_id: str) -> Json | None:
+        row = await self._held(who, extraction_id)
+        return None if row is None else await self._shown(row)
+
+    async def _held(self, who: Who, extraction_id: str) -> ExtractionRow | None:
+        """The team's extraction, once `who` may read its file: an extraction holds the file's fields, so every route
+        that shows or changes one asks Files the same check the read's start asked (403 or 404 from Files), as a
+        split's routes do. The row is read and its transaction closed before Files is asked."""
         row = await self.store.get(extraction_id)
         if row is None or row.team != who.team:
             return None
+        await self.files.readable(who, row.file_id)
+        return row
+
+    async def _shown(self, row: ExtractionRow) -> Json:
+        """The extraction's answer with its corrections; the caller has been through `_held`."""
         corrections: JsonList = [
             {
                 "field": k.field,
@@ -966,7 +1001,7 @@ class Extractor:
                 "correctedBy": k.corrected_by,
                 "correctedAt": k.corrected_at.isoformat(),
             }
-            for k in await self.store.corrections(extraction_id)
+            for k in await self.store.corrections(row.id)
         ]
         out = answer_of(row)
         out["corrections"] = corrections
@@ -1078,11 +1113,11 @@ class Extractor:
         value: JsonValue = None,
     ) -> Json | None:
         """Every correction's one path: the team's done extraction (None for another team's, so it answers 404 before
-        anything else is told), the change made to its answer, the checks and the verdict worked out again with no
-        model call, and the answer, its correction rows and one extraction.corrected event written against
-        `revision` in one transaction."""
-        row = await self.store.get(extraction_id)
-        if row is None or row.team != who.team:
+        anything else is told, and a refusal from Files, as for a read, before it is changed), the change made to its
+        answer, the checks and the verdict worked out again with no model call, and the answer, its correction rows
+        and one extraction.corrected event written against `revision` in one transaction."""
+        row = await self._held(who, extraction_id)
+        if row is None:
             return None
         if row.status != "done" or row.result is None:
             raise StateError(f"{extraction_id} is {row.status}; only a done extraction is corrected")
@@ -1139,7 +1174,7 @@ class Extractor:
             )
         except RevisionChangedError as e:
             raise StateError(str(e)) from e
-        return await self.get(who, extraction_id)
+        return await self._shown(await self._row(who.tenant_id, extraction_id))
 
     def _example(
         self, who: Who, row: ExtractionRow, key: str, original: Json, value: JsonValue, *, record: int | None
@@ -1264,6 +1299,10 @@ class Extractor:
             )  # fmt: skip
             return await self._row(row.tenant_id, row.id)
 
+    async def page_texts(self, who: Who, file: FileInfo, *, ocr: bool = True) -> Pages:
+        """The file's pages as a read sees them, from its stored reading (a split's page digests)."""
+        return await self._pages(who, file, {"ocr": ocr})
+
     async def _pages(self, who: Who, file: FileInfo, request: Json) -> Pages:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
         own, and each OCR'd word's confidence."""
@@ -1303,7 +1342,13 @@ class Extractor:
         if self.models is None:
             return await self._fail(row, "not_configured", "documents-service has no models-service key")
         usage = Usage()
+        wanted = _segment_pages(request)
         pages, tier["pages"], lost = await self._markdown(row, file, pages, pictures, usage, limited=bool(limited))
+        if wanted is not None:
+            # A file with no pages of its own (a Word file read natively) converts whole; a segment still sees only
+            # its pages, so a neighbour's values never reach its read.
+            pages = replace(pages, texts={n: t for n, t in pages.texts.items() if n in wanted})
+            lost = {n: code for n, code in lost.items() if n in wanted}
         if lost:
             # A page the vision model never transcribed, with no text to stand in: its fields would read as not found.
             first = min(lost)
@@ -1810,12 +1855,38 @@ def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     left pages unread."""
     max_pages = _whole(request["maxPages"], "maxPages") if request.get("maxPages") else None
     max_tokens = _whole(request["maxTokens"], "maxTokens") if request.get("maxTokens") else None
-    keep, said = readings_contract.within(list(pages.texts.items()), max_pages, max_tokens)
+    wanted = _segment_pages(request)
+    texts = pages.texts if wanted is None else {n: t for n, t in pages.texts.items() if n in wanted}
+    keep, said = readings_contract.within(list(texts.items()), max_pages, max_tokens)
+    if wanted is not None:
+        # A segment's read is always limited: unlimited, the file's whole Markdown would be read in its place.
+        said = {**said, "readPages": len(keep)}
     if not said:
         return pages, {}
     texts = {n: pages.texts[n] for n in keep}
     confidence = {n: c for n, c in pages.confidence.items() if n in texts}
-    return replace(pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence), dict(said)
+    layout = pages.layout if wanted is None or pages.layout is None else _layout_within(pages.layout, wanted)
+    limited = replace(
+        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout
+    )
+    return limited, dict(said)
+
+
+def _layout_within(layout: shapes.Layout, wanted: set[int]) -> shapes.Layout:
+    """The layout of a segment's pages only, numbered as in the file: a template matched against the whole file finds
+    the packet's first document of its form, so a second document of that form would read the first one's values."""
+    return {
+        "engine": layout["engine"],
+        "pages": [p for p in layout["pages"] if p["number"] in wanted],
+        "blocks": [b for b in layout["blocks"] if b["page"] in wanted],
+        "words": [w for w in layout["words"] if w["page"] in wanted],
+    }
+
+
+def _segment_pages(request: Json) -> set[int] | None:
+    """The pages a split segment's read may see, or None for a read of the whole file."""
+    asked = request.get("pages")
+    return None if asked is None else {_whole(n, "pages") for n in a_list(asked, "pages")}
 
 
 def default_extractor(files: Files, engine: Any, settings: Settings, *, readings: Readings | None = None) -> Extractor:

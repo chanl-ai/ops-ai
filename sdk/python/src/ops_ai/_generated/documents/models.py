@@ -348,6 +348,36 @@ class SampleResult(TypedDict, closed=True):
     templateId: NotRequired[str | None]
 
 
+class SegmentIn(TypedDict, closed=True):
+    pages: list[int]
+    typeId: NotRequired[str | None]
+
+
+class SplitError(TypedDict, closed=True):
+    code: str | None
+    message: str | None
+
+
+class SplitIn(TypedDict, closed=True):
+    fileId: str
+    typeIds: NotRequired[list[str] | None]
+
+
+class SplitMoveIn(TypedDict, closed=True):
+    revision: int
+    segments: list[SegmentIn]
+
+
+class SplitSegment(TypedDict, closed=True):
+    confidence: Literal["high", "medium", "low"]
+    extractionId: str | None
+    id: str
+    pages: list[int]
+    quote: str | None
+    readState: Literal["not_read", "queued", "review", "done", "failed"]
+    typeId: str | None
+
+
 class TemplateMiss(TypedDict, closed=True):
     missingAnchors: list[str]
     score: float
@@ -418,6 +448,7 @@ class TestRun(TypedDict, closed=True):
     askedAt: str
     askedBy: str
     error: NotRequired[str | None]
+    hiddenSamples: int
     id: str
     result: NotRequired[TestResult | None]
     samples: int
@@ -463,6 +494,12 @@ class DocumentTypeExample(TypedDict, closed=True):
     line: str | None
     record: int | None
     value: JsonValue
+
+
+class DocumentTypeExamples(TypedDict, closed=True):
+    data: list[DocumentTypeExample]
+    hiddenExamples: int
+    success: Literal[True]
 
 
 class DocumentTypeList(TypedDict, closed=True):
@@ -526,11 +563,6 @@ class EnvelopeTestEstimate(TypedDict, closed=True):
 
 class EnvelopeTestRun(TypedDict, closed=True):
     data: TestRun
-    success: Literal[True]
-
-
-class EnvelopeListDocumentTypeExample(TypedDict, closed=True):
-    data: list[DocumentTypeExample]
     success: Literal[True]
 
 
@@ -630,6 +662,19 @@ class ReadingTierUsed(TypedDict, closed=True):
     used: Literal["fast", "accurate"]
 
 
+class Split(TypedDict, closed=True):
+    askedAt: str
+    askedBy: str
+    error: SplitError | None
+    fileId: str
+    finishedAt: str | None
+    id: str
+    pageCount: int | None
+    revision: int
+    segments: list[SplitSegment]
+    status: Literal["queued", "running", "done", "failed"]
+
+
 class UpdateReview(TypedDict, closed=True):
     appliesNow: bool
     changes: list[str]
@@ -649,6 +694,7 @@ class DocumentType(TypedDict, closed=True):
     createdAt: str
     createdBy: str
     description: str | None
+    hiddenSamples: int
     id: str
     latestVersion: int
     name: str
@@ -703,6 +749,11 @@ class EnvelopeListResultTemplateView(TypedDict, closed=True):
 
 class EnvelopeReadingCost(TypedDict, closed=True):
     data: ReadingCost
+    success: Literal[True]
+
+
+class EnvelopeSplit(TypedDict, closed=True):
+    data: Split
     success: Literal[True]
 
 

@@ -2,7 +2,8 @@
 
 Status: current. Rows marked planned are designed and not built.
 
-If your agents need to answer from your team's procedures, product sheets and handbooks, a knowledge base holds that content and keeps it in step with the place where it lives. The agent can then search it and name the page and section each answer came from. This page shows how to set one up, search it and keep it current.
+If your agents need to answer from your team's procedures, product sheets and handbooks, a knowledge base holds that content and keeps it in step with the place where it lives. The agent can then search it and name the page and section each answer came from. This page shows how to set one up, search it and keep it current. It also covers how to check an answer against its
+source document and how to add model-written steps to a source.
 
 A model only knows what it learned when it was trained, so an agent that answers from that memory can quote last year's cash limit with full confidence.
 
@@ -55,45 +56,67 @@ without a setup step. On other providers, set the variable or no alias is create
 keywords alone, and the base's **Settings** tab says why under **Search uses keywords only**. See
 [Set the embedding model](../deploy/install.md#set-the-embedding-model).
 
-In the Balanced and Precise presets, an answer without a citation is withheld by default. An agent searches only the
-bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
+In the **Answers with sources** and **Fewer, safer answers** starting points, an answer without a citation is withheld by
+default. An agent searches only the bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
 people and agents outside that team cannot search it.
 
 ## Read an answer and its passages
 
-Bases set to the Balanced or Precise preset write an answer from the passages they find and cite those passages by
-number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
+Bases started from **Answers with sources** or **Fewer, safer answers** write an answer from the passages they find and
+cite those passages by number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
 it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns it in `answer`, with the passages in
 `chunks` and `citations`. If an answer cites nothing, the base shows its no-answer message instead.
 
 When no model can write the answer, you get the passages on their own, and `answerSkipped` gives the reason. The
 knowledge service may have no model service, the model may have taken too long, its answer may have been unreadable,
-or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base set to Search
-only never writes an answer and returns passages alone.
+or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base that gives back
+**Passages only** never writes an answer and returns passages alone.
+
+Three behaviours shape what a search returns and what the base says.
+
+| Behaviour | What the base does | Where you change it |
+|---|---|---|
+| Rerank | A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages follow its order. A new base starts with it on | **Settings › Search › Rerank** |
+| Subject check | A question that names a subject by two or more words before a word such as service, platform, portal, redesign, project, system or team (such as "the clinic scheduling service") gets the base's no-answer message when none of the cited passages mention it, however sure the answer reads | **Settings › Answer › Decline a question about a subject no passage names** |
+| A reply that cannot answer | On a base that gives back an answer, a reply that says the base does not hold the answer, such as "The provided documents do not say", is replaced by the base's no-answer message and cites nothing. In a chat such a reply cites nothing whatever the base's settings. A reply that answers and also names a gap keeps its citations | **Settings › Answer › Gives back** |
+
+Rerank waits 6 seconds for the model. If the model is slower or cannot answer, the passages keep the order the search
+gave them, and the **Test** sheet's trace says why.
+
+Rerank applies to the **Test** sheet, `opsai kb search` and the query route. An agent or a workflow that searches a
+base reads the search order, because those callers wait only about 5 seconds for passages.
+
+The subject check matches English words, so turn it off for a base written in another language.
 
 Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
 `chunkIndex` is the passage's place in the document's reading order, counted from 0. `pieceNumber` is the same
-place counted from 1, which is the number the **Pieces** tab shows, so a passage with `chunkIndex` 4 has `pieceNumber` 5
-and is piece #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
-so a reader can find the cited piece without adding 1. A passage with no position has no piece number, and neither does
-a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
+place counted from 1, which is the number the **Passages** tab shows, so a passage with `chunkIndex` 4 has `pieceNumber` 5
+and is passage #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
+so a reader can find the cited passage without adding 1. A passage with no position has no `pieceNumber`, and neither
+does a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
 open the document at the cited paragraph.
 
 ## Open a cited passage
 
 If you want to check an answer against its source, press the citation in the chat. The popover names the section, page,
-piece and version, and its button opens the document where the passage sits.
+passage and version, and its button opens the document where the passage sits.
 
 <!-- site: steps -->
 1. **Press a citation marker** in the answer, or a document's name in the list of sources under the answer.
-2. **Press the button in the popover.** It reads **Open at piece 5** when the citation names a piece, **Open at p.3**
+2. **Press the button in the popover.** It reads **Open at passage 5** when the citation names a passage, **Open at p.3**
    when it names only a page, and **Open document** otherwise.
-3. **Read the marked passage.** The document opens on its **Pieces** tab at the cited piece, marked **Cited piece**. If
-   the piece is far down the list, press **Show earlier** to load the pieces above it.
+3. **Read the marked passage.** The document opens on its **Passages** tab at the cited passage, marked **Cited passage**. If
+   the passage is far down the list, press **Show earlier** to load the passages above it.
 
-A piece number belongs to one version of a document. If the document has changed since the answer cited it, the piece
-number may now point to a different passage. In that case the document opens at the cited page instead, marked
+A passage number belongs to one version of a document. If the document has changed since the answer cited it, the
+passage number may now point to a different passage. In that case the document opens at the cited page instead, marked
 **Cited page**. A citation of a file attached in the chat shows **Open in Files** instead of these buttons.
+
+The popover shows the open button only to a reader whose role holds **knowledge.view**. A Chat user does not hold it, so
+the popover still names the title, section, page and version and quotes the passage, but it has no button. That role
+also cannot choose which knowledge bases a chat searches, and it is not told which ones the chat uses, because the chat
+uses the agent's own bases without naming them ([Choose the knowledge a chat
+searches](ops-assistant.md#choose-the-knowledge-a-chat-searches)).
 
 An uploaded file is cited by the title stored in the file. When a file has no title, or has a placeholder such as
 "(anonymous)", "Untitled" or "Microsoft Word - fees.docx", it is cited by its file name, extension included. A
@@ -104,20 +127,43 @@ keeps that name.
 
 ## Open a document beside its text
 
-When you open a document from a base's **Documents** tab or a source's **Items** tab, you see the text that was
-indexed. For a PDF, you also see its pages. Choose a paragraph to highlight its lines on the page, or choose a highlight
-to find its paragraph.
+When you check an answer against its source, you can open the document from a base's **Documents** tab or a source's
+**Items** tab. The page shows the original on the left and the text read from the file on the right, split into
+sections under the document's headings. At a phone's width the two are tabs, **Text** and **Original**. The page's
+header shows **Read by** and then who read the file: **Text**, **Text read from the page**, **Text and text read from
+the page** or **A model**.
 
-A page with no text layer, such as a diagram, goes to a model that writes out its words and describes it. This happens
-only when a security admin has turned on **Page images to the model** for your team under **Governance › Policies**
-([Data handling and masking](../security/data-handling-and-masking.md)). Otherwise the page keeps what text recognition
-read. The paragraphs a model wrote are marked **Read by a model**, so check them against the page before you rely on
-them.
+Opening a knowledge base's file needs the same **knowledge.view** permission that searching the base needs
+([Who opens a file](teams-and-access.md#who-opens-a-file)).
+
+You can do three things on this page, in any order:
+
+- **Choose a paragraph** in the text. Its lines are highlighted on the original page, and the original turns to that
+  page. When the original is on another tab, a message says it turned, with a **Show** button that opens it.
+- **Choose a highlight** on the original to find its paragraph in the text.
+- **Turn the pages** with the arrow buttons **Previous page** and **Next page** above the original, on either side of
+  "Page 3 of 12". The left and right arrow keys, Page Up and Page Down do the same unless you are typing in a field. At a
+  phone's width the buttons float near the bottom of the screen.
+
+The address carries the page, as in `?page=3`, so a reload or a link you share opens the same page. A page number
+beyond the last opens the last page.
+
+A page with no text of its own, such as a diagram, goes to a model that writes out its words and describes it. A page
+that text recognition (OCR) read as very little text, such as the labels of a diagram, goes to the model too.
+
+This happens only when a security admin has turned on **Page images to the model** for your team under
+**Governance › Policies** ([Data handling and masking](../security/data-handling-and-masking.md)). A file's first 20
+such pages are described. Otherwise the page keeps what text recognition read, and the text pane says why a page was
+not described. The paragraphs a model wrote are marked **Read by a model**, so check them against the page before you
+rely on them.
 
 Word files and slide decks open as pages as well, when your operator has set up the
 [converter worker](../deploy/converter.md). A slide is a page, and a paragraph of a Word file sits on the page it is
 drawn on. Choosing a paragraph highlights its whole slide or page. Without the converter, a Word file or deck shows its
-text only, and a slide that is only a picture is not described.
+text only, and a slide that is only a picture is not described. A Word file with bold or numbered lines and no heading
+styles is split into sections at those lines.
+
+### Fix an unreadable file
 
 A file that cannot be read stops processing and shows the reason on the document, in plain words:
 
@@ -126,6 +172,90 @@ A file that cannot be read stops processing and shows the reason on the document
 | The file is locked with a password. This covers a PDF that needs a password to open and a Word, Excel or PowerPoint file saved with one | Upload a copy saved without a password |
 | A number of pages have no text that could be read | Upload a PDF with selectable text, or the original document. A scan on a server without OCR gets the same message without a page count |
 | The document has no text to index | Check that the file is the right one |
+
+### Read a document card
+
+Above the original, a document can show a card that a model wrote from the document: what kind of document it is, its
+author and date, a summary, and the claims it makes. Each claim has a link such as **Page 4**, which opens that page
+and selects the paragraph that states it, or **Show in text** when the document has no pages. The card is marked
+**Written by a model**.
+
+The card shows an author or a date only when the document's own text contains those words, so a name or date the model
+guessed is left out. A claim stays only when the words it quotes appear in the document. The card is written again only
+when the document's text changes.
+
+When there is no card, the page says why in one line:
+
+| Line shown | What to do |
+|---|---|
+| Document cards are off for this source, so no card is written | Choose **Document cards** under **Questions and FAQs** on the source's **Settings** tab |
+| The knowledge owner has not approved this source's document cards, so no card is written | Ask a builder or admin of the team to approve the source's AI steps ([Add AI steps to a source](#add-ai-steps-to-a-source)) |
+| No card has been written for this document yet | Approving the source's AI steps starts the cards, so wait for that to finish. A new document gets its card at the next sync |
+| No card has been written for this version of the document yet | The stored card describes older text. Wait for the next sync. A run that reached its spend ceiling or could not reach the model writes none |
+| This document could not be read, so it has no card | Fix the file ([Fix an unreadable file](#fix-an-unreadable-file)) |
+
+### Read the text from code
+
+`opsai kb sources` lists sources and their ids, and `opsai kb items <source-id>` lists a source's items and their ids.
+For one item:
+
+```bash
+opsai kb text <item-id> --page 3
+opsai kb card <item-id>
+```
+
+`kb text` prints the document section by section, under its headings. Each paragraph carries its page and who read it:
+`text` (the file's own text), `ocr` (text recognition) or `model`. It reads every page unless you pass `--page`.
+`kb card` prints the type, author and date on one line, then the summary, then each claim with its page. With `--json`
+both print the whole reply.
+
+From code, `ops` is the client set up on the [Python SDK](../sdk/python.md) and
+[TypeScript SDK](../sdk/typescript.md) pages:
+
+```python
+text = ops.knowledge.text(item_id, page=3)
+card = ops.knowledge.card(item_id)
+```
+
+```typescript
+const text = await ops.knowledge.text(itemId, 3);
+const card = await ops.knowledge.card(itemId);
+```
+
+The service answers one page of text at a time, and the command joins the pages for you. Without a page, `text` of a
+paged file returns only the first page. The reply's `pages` field lists the file's pages, so you can ask for the rest.
+A card reply has `status` set to `none`, with a `reason`, when no card was written for the current text.
+
+## Add AI steps to a source
+
+A source can call a model at each sync to write extra material beside the text it reads. A call costs money, so the
+steps wait for approval, which is given once with the cost in view. The console calls the approver the knowledge owner,
+and any builder or admin of the team that owns the source can give it. If that is not you, ask one of them.
+
+| Step | What the model writes | Review |
+|---|---|---|
+| Likely questions | One to five questions each passage answers. Search matches them, and the passage is returned and cited | None |
+| FAQ drafts | Question and answer pairs, each citing its passage | A person approves each under **Changes** |
+| Document cards | One card for each document, shown above it ([Read a document card](#read-a-document-card)) | None |
+
+<!-- site: steps -->
+1. **Choose the steps.** Open the source, go to its **Settings** tab, find **Questions and FAQs**, switch on the steps
+   you want and save.
+2. **Read the cost estimate.** After you save, the **Settings** tab shows a **Cost estimate**: how many of the source's
+   items it sampled, about how many model calls and tokens the whole source needs, and which model makes them.
+3. **Press Approve AI steps.** Until it is pressed, syncs run without the steps. **Take approval back** stops them
+   again.
+
+A new source starts with **Document cards** chosen. It writes none until someone approves the steps. A card costs one
+model call for each document, and one more each time the document's text changes. Turning cards on or off changes no
+passage.
+
+One sync or rebuild stops asking the model once it has spent the source's ceiling, and the rest of the run goes on
+without the steps. The ceiling is 5 by default in the install's currency, and the source's `aiCeiling` setting changes
+it, from 0.1 to 500. The console has no control for it, so send it in a source update, `PATCH /v1/sources/{id}`. Your
+operator reads the cost from the models service's call log
+([Model calls](../security/model-calls.md)), where likely questions appear under the step `kb:questions` and cards under
+`kb:card`.
 
 ## Delete one document
 
@@ -158,20 +288,46 @@ From code, call `DELETE /v1/items/{id}`, which answers 204, or `ops.raw.kb.items
 
 ## Settings
 
-Each base's settings are grouped into five sections: retrieval, answer, sync, source defaults and enrichment. When you
-pick a preset, it fills in all five sections at once.
+A base's **Settings** tab has six sections:
 
-| Preset | What it does |
+| Section | What it controls |
 |---|---|
-| Balanced (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
-| Precise | Up to 5 passages with higher match floors, an answer with citations, an uncited answer withheld |
-| Search only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
+| **Passages** | Defaults for each new source of the base: how it is split into passages. A source keeps its own copy |
+| **Embedding** | The one embedding model for the whole installation, so every base can be searched together |
+| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, how many passages come back, filters, **Rerank** and rewriting the question |
+| **Answer** | What a search gives back |
+| **Sync** | How the base takes changes from its sources |
+| **Access** | Everyone in the team may search the base, and its builders and admins change it |
+
+A floor is the least a passage must match to be returned: the **Keyword floor** is the share of the question's words it
+must hold, and the **Meaning floor** is how close in meaning it must be.
+
+The starting point you pick when you create the base fills in how many passages come back, the floors and what the base
+gives back. The base does not remember which one it started from, and every value stays editable on **Settings**. Every
+base also starts with **Rerank** and **Decline a question about a subject no passage names** on.
+
+| Starting point | What it does |
+|---|---|
+| Answers with sources (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
+| Fewer, safer answers | Up to 5 passages with higher floors, an answer with citations, an uncited answer withheld |
+| Passages only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
+
+The **Answer** section holds four settings:
+
+| Answer setting | What it does |
+|---|---|
+| Gives back | **An answer with citations**, or **Passages only** |
+| Withhold an answer with no cited passage | An answer that cites nothing from this base is replaced by the no-answer message. Shown only when the base gives back an answer |
+| Decline a question about a subject no passage names | A question naming a service, platform, portal, redesign, project, system or team that no cited passage mentions gets the no-answer message. The check reads English words, so turn it off for a base in another language. Shown only when the base gives back an answer |
+| When nothing is found | The no-answer message, said when no passage passes the floors or an answer is withheld |
+
+The **Sync** section holds three settings:
 
 | Sync setting | What it does |
 |---|---|
-| Hold changes for review | A changed item waits under **Changes** until a person accepts it |
-| Keep removed items | An item removed at the source stays and is flagged instead of deleted |
-| Alert on failure | A failing sync raises an alert; can be turned off |
+| Changes from syncs | **Wait in Changes for review** holds a changed item until a person accepts it, and the version before it stays searchable. **Apply at once** puts it in search when it is indexed |
+| Removed at its source | **Keep and flag it** leaves the last version searchable, marked Removed at source. **Remove it from search** takes it out |
+| Tell the owner when a sync fails | An email and a Human Tasks item go to the base's owner. Can be turned off |
 
 ## Not built yet
 

@@ -36,10 +36,17 @@ def make_repo(tmp_path: Path) -> tuple[Path, str]:
     (repo / ".githooks/pre-push").write_text((ROOT / ".githooks/pre-push").read_text())
     (repo / "pyproject.toml").write_text('[tool.ruff]\nline-length = 100\n[tool.ruff.lint]\nselect = ["E", "I"]\n')
     (repo / "ok.py").write_text("x = 1\n")
+    # The hook runs origin/develop's walk_log.py, and refuses a push when develop has none, so the base commit carries
+    # the script and is origin/develop. The push gate's copy is what the hook falls back to while develop has none.
+    (repo / "scripts").mkdir(exist_ok=True)
+    (repo / "scripts/push_gate.py").write_text((ROOT / "scripts/push_gate.py").read_text())
+    (repo / "scripts/walk_log.py").write_text((ROOT / "scripts/walk_log.py").read_text())
     git(tmp_path, "init", "-q", str(repo))
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
-    return repo, git(repo, "rev-parse", "HEAD")
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    return repo, base
 
 
 def test_first_party_import_next_to_a_third_party_one_in_order_pushes_cleanly(tmp_path: Path) -> None:
@@ -85,7 +92,7 @@ def test_a_real_push_runs_the_trees_hook_and_skips_an_unfinished_change_to_a_pus
     # until someone reinstalled. Installed while the tree's hook is still a stub that refuses every push, then given
     # the real hook: a push of clean commits passes although the same file carries an unfinished lint error.
     repo, _ = make_repo(tmp_path)
-    (repo / "scripts").mkdir()
+    (repo / "scripts").mkdir(exist_ok=True)
     (repo / "scripts/install-hooks.sh").write_text((ROOT / "scripts/install-hooks.sh").read_text())
     real = (repo / ".githooks/pre-push").read_text()
     (repo / ".githooks/pre-push").write_text("#!/bin/sh\n# ops-ai hook: an old copy\necho old hook ran; exit 1\n")
@@ -149,7 +156,6 @@ def console_push(repo: Path, tmp_path: Path, local: str, _since: str) -> tuple[i
 def console_repo(tmp_path: Path, change: str) -> tuple[Path, str, str]:
     """A repo whose origin/develop is the base and whose origin/feat/console holds one console change on top of it."""
     repo, base = make_repo(tmp_path)
-    git(repo, "update-ref", "refs/remotes/origin/develop", base)
     (repo / "apps/console/src").mkdir(parents=True)
     (repo / "apps/console/src/a.ts").write_text("export const a = 1\n")
     (repo / "bad.py").write_text(change)
@@ -195,7 +201,14 @@ def test_a_console_push_from_a_worktree_without_node_modules_names_the_missing_i
 
 def push_to(repo: Path, since: str, to: str, branch: str) -> subprocess.CompletedProcess[str]:
     refs = f"refs/heads/x {to} refs/heads/{branch} {since}\n"
-    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo)}
+    # A card with an approved plan and review, so these cases test the branch name and not the push gate.
+    fake_cl = repo.parent / "cl"
+    fake_cl.write_text(
+        '#!/bin/sh\necho \'{"data": {"plan": {"approvedBy": "a"}, "events": [{"action": "review-approve"}]}}\'\n'
+    )
+    fake_cl.chmod(0o755)
+    git(repo, "config", f"branch.{branch}.card", "c-1")
+    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_CL": str(fake_cl), "PUSH_GATE_TEST": "1"}
     return subprocess.run(
         ["sh", str(repo / ".githooks/pre-push")],
         cwd=repo,
@@ -207,18 +220,64 @@ def push_to(repo: Path, since: str, to: str, branch: str) -> subprocess.Complete
     )
 
 
+def walked(repo: Path, sha: str) -> None:
+    """Logs a clean passing walk of `sha` in the store the hook's walk gate reads (scripts/walk_log.py names the line
+    format), so a test of the branch-name and card checks is not stopped earlier by the walk gate."""
+    common = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    with (common / "walks.log").open("a") as f:
+        f.write(f"walk {sha[:9]} clean pass test\n")
+
+
 def test_a_remote_branch_named_for_the_process_is_refused_and_a_named_change_pushes(tmp_path: Path) -> None:
     repo, base = make_repo(tmp_path)
     refused = [push_to(repo, base, base, b) for b in ("lane/ui", "fix/console-fixes", "feat/Agents-Page", "wip")]
     assert all(r.returncode == 1 and "must be <type>/<scope>" in r.stdout for r in refused), [r.stdout for r in refused]
-    ok = push_to(repo, base, base, "fix/console-slash-skill-chip")
-    assert ok.returncode == 0, ok.stdout
+    # A head equal to origin/develop has an empty diff, which the push gate reads as a stale origin/develop; a document
+    # is a change that needs neither a card nor a walk.
+    (repo / "docs").mkdir()
+    (repo / "docs/note.md").write_text("a note\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "note")
+    ok = push_to(repo, base, git(repo, "rev-parse", "HEAD"), "fix/console-slash-skill-chip")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
 
 
 def test_an_rc_pointer_and_a_hotfix_branch_push_under_their_own_names(tmp_path: Path) -> None:
     # rc/1.2.1, release/1.2.1 and hotfix/<what> do not follow <type>/<scope>-<what>; a hotfix is named for its fix. A
     # release or rc name is only a version: release/next is refused like any other badly named branch.
     repo, base = make_repo(tmp_path)
-    ok = [push_to(repo, base, base, b) for b in ("rc/1.2.1", "release/1.2.1", "hotfix/login-loop", "hotfix/1.2.2")]
-    assert all(r.returncode == 0 for r in ok), [r.stdout for r in ok]
-    assert all(push_to(repo, base, base, b).returncode == 1 for b in ("hotfixes/login", "release/next", "rc/next"))
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    (repo / "ok.py").write_text("x = 2\n")
+    git(repo, "commit", "-qam", "fix")  # a hotfix needs a diff from develop to be judged
+    head = git(repo, "rev-parse", "HEAD")
+    walked(repo, head)  # the walk gate still gates hotfix/* (scripts/walk_log.py); the names are what is tested here
+    ok = [push_to(repo, base, head, b) for b in ("rc/1.2.1", "release/1.2.1", "hotfix/login-loop", "hotfix/1.2.2")]
+    assert all(r.returncode == 0 for r in ok), [r.stdout + r.stderr for r in ok]
+    assert all(push_to(repo, base, head, b).returncode == 1 for b in ("hotfixes/login", "release/next", "rc/next"))
+
+
+def test_a_hotfix_push_with_no_card_and_no_plan_passes_even_on_a_rule_file(tmp_path: Path) -> None:
+    # A rule file keeps the card gate on every other branch; a same-day hotfix is never blocked by it.
+    repo, base = make_repo(tmp_path)
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    (repo / "scripts").mkdir(exist_ok=True)
+    (repo / "scripts/push_gate.py").write_text("x = 1\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "fix")
+    head = git(repo, "rev-parse", "HEAD")
+    walked(repo, head)  # the walk gate still gates hotfix/*; this test is about the card gate
+    no_cl = repo.parent / "cl-none"
+    no_cl.write_text("#!/bin/sh\nexit 1\n")
+    no_cl.chmod(0o755)
+    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_CL": str(no_cl), "PUSH_GATE_TEST": "1"}
+    refs = f"refs/heads/x {head} refs/heads/hotfix/login-loop {base}\n"
+    done = subprocess.run(
+        ["sh", str(repo / ".githooks/pre-push")],
+        cwd=repo,
+        input=refs,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr

@@ -1,6 +1,6 @@
 # The local stack: compose (PostgreSQL, OPA), migrations, then the agents service, tools service and console in the
 # background. scripts/stack.sh is the process manager: logs in .logs/<svc>.log, pids in .run/<svc>.pid.
-.PHONY: offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
+.PHONY: stack-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
 
 ##@ Stack (one per machine)
 
@@ -22,8 +22,11 @@ CONVERTER_NAME := ops-converter-$(OPS_PORT_OFFSET)
 CONVERTER_NET := ops-converter-net-$(OPS_PORT_OFFSET)
 CONVERTER_LOCKDOWN := --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 --pids-limit 256
 
-converter-up: ## Build the converter image once and run it with no network out, reached on 127.0.0.1:OPS_CONVERTER_PORT (8780 + offset) through a relay; make up CONVERTER=1 then gives documents-service pages for Word files and decks
-	@docker image inspect $(CONVERTER_IMAGE) >/dev/null 2>&1 || python3 $(ROOT)/scripts/at-most.py 1 heavy -- docker build --target converter -t $(CONVERTER_IMAGE) -f $(ROOT)/deploy/fly/Dockerfile $(ROOT)
+# The image carries the hash of the server it was built from, so a changed server.py is built again and not kept.
+CONVERTER_SRC := $(shell git -C $(ROOT) hash-object deploy/images/converter/server.py 2>/dev/null)
+
+converter-up: ## Build the converter image when its server changed and run it with no network out, reached on 127.0.0.1:OPS_CONVERTER_PORT (8780 + offset) through a relay; make up CONVERTER=1 then gives documents-service pages for Word files and decks
+	@[ "$$(docker image inspect -f '{{index .Config.Labels "ops.converter.src"}}' $(CONVERTER_IMAGE) 2>/dev/null)" = "$(CONVERTER_SRC)" ] || python3 $(ROOT)/scripts/at-most.py 1 heavy -- docker build --target converter --label ops.converter.src=$(CONVERTER_SRC) -t $(CONVERTER_IMAGE) -f $(ROOT)/deploy/fly/Dockerfile $(ROOT)
 	@docker stop $(CONVERTER_NAME) $(CONVERTER_NAME)-relay >/dev/null 2>&1 || true
 	@docker network inspect $(CONVERTER_NET) >/dev/null 2>&1 || docker network create --internal $(CONVERTER_NET) >/dev/null
 	@docker run -d --rm --name $(CONVERTER_NAME) --network $(CONVERTER_NET) $(CONVERTER_LOCKDOWN) --memory 1g \
@@ -38,7 +41,7 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 	@docker network rm $(CONVERTER_NET) >/dev/null 2>&1 || true
 	@echo "converter down"
 
-up: offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
 	@$(STACK) stop-stale
 	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout
@@ -165,6 +168,9 @@ ports: ## Print the ports this stack uses
 
 port-list: ## Print NAME=port for every port this stack binds at OPS_PORT_OFFSET (what the preview picker and the offset guard read)
 	@$(foreach v,$(sort $(filter OPS_%_PORT,$(.VARIABLES))),printf '%s=%s\n' $(v) '$($(v))';)
+
+stack-guard:
+	@python3 $(ROOT)/scripts/stack_guard.py check --tree $(ROOT) --run-dir $(OPS_RUN_DIR)
 
 offset-guard:
 	@[ "$(OPS_PORT_OFFSET)" = 0 ] || python3 $(ROOT)/scripts/preview.py check-offset --offset $(OPS_PORT_OFFSET) --root $(ROOT) --run-root $(STACK_HOME)/.run --data-root $(STACK_HOME)/.data

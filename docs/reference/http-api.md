@@ -68,7 +68,7 @@ it twice. The table below says how to avoid each.
 | [Tools](https://opsai.chanl.ai/docs/services/tools-service/api/apps/apps_list) | Apps, tools, connections, secrets, the egress list and the MCP addresses |
 | [Knowledge](https://opsai.chanl.ai/docs/services/kb-service/api/knowledge-bases/knowledge_bases_list) | Knowledge bases, sources, items and search |
 | [Files](https://opsai.chanl.ai/docs/services/files-service/api/files/files_list) | Uploads, downloads, storage settings, retention and legal holds |
-| [Documents](https://opsai.chanl.ai/docs/services/documents-service/api/document-types/document_types_list) | Document types, readings and extractions |
+| [Documents](https://opsai.chanl.ai/docs/services/documents-service/api/document-types/document_types_list) | Document types, readings, extractions and splits of one file into its documents |
 
 Each page is generated from the area's published API description, so it matches the release you run.
 

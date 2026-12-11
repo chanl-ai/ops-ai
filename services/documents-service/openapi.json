@@ -418,6 +418,10 @@
             ],
             "title": "Description"
           },
+          "hiddenSamples": {
+            "title": "Hiddensamples",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -459,6 +463,7 @@
           "createdAt",
           "versions",
           "samples",
+          "hiddenSamples",
           "canEdit"
         ],
         "title": "DocumentType",
@@ -526,6 +531,35 @@
           "createdAt"
         ],
         "title": "DocumentTypeExample",
+        "type": "object"
+      },
+      "DocumentTypeExamples": {
+        "additionalProperties": false,
+        "description": "The examples reply: the shared envelope, with the count of examples left out of `data` because they came from\nreads of files the caller may not read, beside it so `data` stays the list callers read.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentTypeExample"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "hiddenExamples": {
+            "title": "Hiddenexamples",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "hiddenExamples"
+        ],
+        "title": "DocumentTypeExamples",
         "type": "object"
       },
       "DocumentTypeIn": {
@@ -1383,6 +1417,25 @@
         "title": "Envelope[Sample]",
         "type": "object"
       },
+      "Envelope_Split_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Split"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[Split]",
+        "type": "object"
+      },
       "Envelope_TemplateSuggestion_": {
         "additionalProperties": false,
         "properties": {
@@ -1483,29 +1536,6 @@
           "data"
         ],
         "title": "Envelope[UpdateReview]",
-        "type": "object"
-      },
-      "Envelope_list_DocumentTypeExample__": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/DocumentTypeExample"
-            },
-            "title": "Data",
-            "type": "array"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[list[DocumentTypeExample]]",
         "type": "object"
       },
       "Envelope_list_TemplateOffer__": {
@@ -4082,6 +4112,302 @@
         "title": "SampleResult",
         "type": "object"
       },
+      "SegmentIn": {
+        "additionalProperties": false,
+        "description": "One document of a partition: its type (null for pages that fit no type) and every page it holds.",
+        "properties": {
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "title": "Pages",
+            "type": "array"
+          },
+          "typeId": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typeid"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "title": "SegmentIn",
+        "type": "object"
+      },
+      "Split": {
+        "additionalProperties": false,
+        "description": "A file split into its documents: its state, the revision a saved partition raises, and each document.",
+        "properties": {
+          "askedAt": {
+            "format": "date-time",
+            "title": "Askedat",
+            "type": "string"
+          },
+          "askedBy": {
+            "title": "Askedby",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fileId": {
+            "title": "Fileid",
+            "type": "string"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pageCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pagecount"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SplitSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fileId",
+          "status",
+          "revision",
+          "pageCount",
+          "segments",
+          "askedBy",
+          "askedAt",
+          "finishedAt",
+          "error"
+        ],
+        "title": "Split",
+        "type": "object"
+      },
+      "SplitError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "SplitError",
+        "type": "object"
+      },
+      "SplitIn": {
+        "additionalProperties": false,
+        "description": "Split a file into the documents it holds, each with a team document type and its pages.",
+        "properties": {
+          "fileId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Fileid",
+            "type": "string"
+          },
+          "typeIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typeids"
+          }
+        },
+        "required": [
+          "fileId"
+        ],
+        "title": "SplitIn",
+        "type": "object"
+      },
+      "SplitMoveIn": {
+        "additionalProperties": false,
+        "description": "The whole new partition, every page in exactly one document, and the split's revision it was made against.",
+        "properties": {
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "segments"
+        ],
+        "title": "SplitMoveIn",
+        "type": "object"
+      },
+      "SplitSegment": {
+        "additionalProperties": false,
+        "description": "One document found in the file. `confidence` is how sure the split is of its first page (high: its quote is\non that page exactly, medium: after folding, low: not found, so it waits for a person). `extractionId` names the\nfinished read shown for it; a new read keeps the earlier one shown until it finishes.",
+        "properties": {
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "extractionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extractionid"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "readState": {
+            "enum": [
+              "not_read",
+              "queued",
+              "review",
+              "done",
+              "failed"
+            ],
+            "title": "Readstate",
+            "type": "string"
+          },
+          "typeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typeid"
+          }
+        },
+        "required": [
+          "id",
+          "typeId",
+          "pages",
+          "confidence",
+          "quote",
+          "readState",
+          "extractionId"
+        ],
+        "title": "SplitSegment",
+        "type": "object"
+      },
       "TemplateMiss": {
         "additionalProperties": false,
         "properties": {
@@ -4464,6 +4790,10 @@
             ],
             "title": "Error"
           },
+          "hiddenSamples": {
+            "title": "Hiddensamples",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4508,7 +4838,8 @@
           "status",
           "samples",
           "askedBy",
-          "askedAt"
+          "askedAt",
+          "hiddenSamples"
         ],
         "title": "TestRun",
         "type": "object"
@@ -5441,6 +5772,7 @@
         "x-ops-public": "sdk"
       },
       "get": {
+        "description": "The type with its versions and samples; a sample from a file the caller may not read is left out and\ncounted in hiddenSamples.",
         "operationId": "document_types_get",
         "parameters": [
           {
@@ -5628,7 +5960,7 @@
     },
     "/v1/document-types/{type_id}/examples": {
       "get": {
-        "description": "The corrections people made on the type's reads, which its later reads are given, newest first.",
+        "description": "The corrections people made on the type's reads, which its later reads are given, newest first. One made on\na read of a file the caller may not read is left out and counted in hiddenExamples, beside `data`, which stays\nthe list.",
         "operationId": "document_types_list_examples",
         "parameters": [
           {
@@ -5710,7 +6042,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_list_DocumentTypeExample__"
+                  "$ref": "#/components/schemas/DocumentTypeExamples"
                 }
               }
             },
@@ -6779,6 +7111,7 @@
     },
     "/v1/document-types/{type_id}/test-runs/{test_id}": {
       "get": {
+        "description": "The run and its results; a sample's result from a file the caller may not read is left out and counted in\nhiddenSamples.",
         "operationId": "document_types_get_test",
         "parameters": [
           {
@@ -10864,6 +11197,778 @@
           }
         },
         "summary": "Page Image",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/documents/splits": {
+      "post": {
+        "description": "Splits a file into the documents it holds, each with a team document type and its pages; poll GET\n/v1/documents/splits/{id}. Each document found with a high or medium confidence is then read with its own type;\na low one and pages that fit no type wait for a person. A file over 200 pages fails with the reason.",
+        "operationId": "documents_start_split",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Split_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such document type in the team"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such file for the team"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Start Split",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/documents/splits/{split_id}": {
+      "get": {
+        "description": "The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person\nwho may not read the split's file is refused as Files refuses them (403 or 404).",
+        "operationId": "documents_get_split",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "split_id",
+            "required": true,
+            "schema": {
+              "title": "Split Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Split_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Split",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/documents/splits/{split_id}/segments": {
+      "put": {
+        "description": "Saves a person's partition in place of the split's: pages moved, a document started, merged or given\nanother type. Only the documents it changes are read again, each keeping its earlier read shown until the new\none finishes. People who can correct fields can fix the split (documents.edit).",
+        "operationId": "documents_move_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "split_id",
+            "required": true,
+            "schema": {
+              "title": "Split Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitMoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Split_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such split for the team"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The split changed since `revision`, or is not done"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "A page is in no document or in two, or a type is not the team's"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Move Pages",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/documents/splits/{split_id}/segments/{segment_id}/read": {
+      "post": {
+        "description": "Reads one document of the split with its type: a low-confidence one a person checked, or one whose read\nfailed.",
+        "operationId": "documents_read_segment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "split_id",
+            "required": true,
+            "schema": {
+              "title": "Split Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Split_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such split or document"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The document has no type"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Read Segment",
         "tags": [
           "documents"
         ],

@@ -102,6 +102,21 @@ await withUiStack(
           for (const id of ids) present.push(await page.getByTestId(id).first().waitFor({ timeout: 15_000 }).then(() => 1, () => 0));
         }
         note(`17 ${who} tools, knowledge and skills are on their own tabs`, present.every((n) => n > 0), present);
+        // The knowledge tab adds through the shared search-and-add dialog: one search, a chosen row, a preview, Add.
+        if (who === 'builder') {
+          await page.getByTestId('agent-knowledge-tab-trigger').first().click().catch(() => undefined);
+          await page.getByTestId('agent-knowledge-picker').first().click({ timeout: 15_000 }).catch(() => undefined);
+          const dialog = page.getByTestId('knowledge-picker');
+          const opened = await dialog.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+          const parts = opened ? [await dialog.getByTestId('knowledge-picker-search').count(), await dialog.getByTestId('knowledge-picker-add').isDisabled()] : [];
+          note('17 builder adds knowledge in the search-and-add dialog, Add off until a row is chosen', opened && parts[0] === 1 && parts[1] === true, parts);
+          await page.keyboard.press('Escape');
+        }
+        // Each brief heading is the skill page's text editor, one per band, and a viewer reads them without a caret.
+        await go(page, `/build/agents/${draft.id}`, 'agent-brief');
+        const editors = page.getByTestId('agent-brief').getByTestId('rich-text');
+        const bands = await editors.evaluateAll((els) => els.map((e) => e.getAttribute('contenteditable')));
+        note(`9 ${who} the brief bands are the shared text editor`, bands.length >= 5 && bands.every((v) => (who === 'builder' ? v === 'true' : v === 'false')), bands);
         note(`19 ${who} no sideways scroll`, !(await sideways(page)), tag);
         // The tabs are addresses: each opens at its own URL.
         const reached = [];

@@ -3,10 +3,12 @@
 # "<owner> <epoch seconds> <kind>" by the box's clock; kind is `run` (taken for one command, given back when it ends)
 # or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex directory, so two
 # takers of a stale lock cannot both win.
-#   VERB=take|renew|put|release|show OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
+#   VERB=take|renew|put|release|show|runs OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
 # take: free or stale (older than BOX_LOCK_STALE, 45 minutes) is taken and prints "box locked"; this owner's `hold`
 # prints "kept" and stays a hold; any fresh run lock, this owner's included, is refused. renew: only the owner's, its kind kept. put: written whatever is there (after a checkpoint restore,
 # which brings back the lock the checkpoint was saved with). release: only by the owner.
+# runs: a pull request's counted box runs, BRANCH= SHA= [LIMIT=2] [RUNS_DIR=~/box/runs]: one line per run in
+# <RUNS_DIR>/<branch>; the run past LIMIT is refused (exit 1) until the caller passes a higher LIMIT (the card's `box-runs: N`).
 set -uo pipefail
 file=${LOCK_FILE:-$HOME/box/lock}
 now=${NOW:-$(date +%s)}
@@ -22,11 +24,15 @@ write() {
 }
 case "${VERB:-}" in
   show)
-    if held_by; then echo "box held by $who ($was) for $(((now - since) / 60)) min"; else echo "box free"; fi
+    if held_by; then
+      mark=
+      ((now - since > stale)) && mark=" STALE (over $((stale / 60)) min, BOX_LOCK_STALE; the next take overrides it)"
+      echo "box held by $who ($was) for $(((now - since) / 60)) min$mark"
+    else echo "box free"; fi
     exit 0
     ;;
-  take | renew | put | release) ;;
-  *) echo "box-lock: VERB=take|renew|put|release|show" >&2; exit 2 ;;
+  take | renew | put | release | runs) ;;
+  *) echo "box-lock: VERB=take|renew|put|release|show|runs" >&2; exit 2 ;;
 esac
 [[ "$owner" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "box-lock: name the owner, e.g. OWNER=builder-roles" >&2; exit 2; }
 mkdir -p "$(dirname "$file")" || { echo "box-lock: could not create $(dirname "$file"); the box is not locked" >&2; exit 1; }
@@ -42,6 +48,23 @@ done
 trap 'rmdir "$mutex" 2>/dev/null' EXIT
 
 case "$VERB" in
+  runs)
+    [[ "${BRANCH:-}" =~ ^[A-Za-z0-9._/-]+$ && "${SHA:-}" =~ ^[0-9a-f]{7,40}$ ]] || { echo "box-lock: runs needs BRANCH= and SHA=" >&2; exit 2; }
+    dir=${RUNS_DIR:-$HOME/box/runs}
+    mkdir -p "$dir"
+    log="$dir/${BRANCH//\//__}"
+    used=0
+    [[ -f "$log" ]] && used=$(wc -l <"$log")
+    used=${used//[[:space:]]/}
+    limit=${LIMIT:-2}
+    if ((used >= limit)); then
+      echo "box-lock: $BRANCH has used $used of $limit box runs; a further run needs the orchestrator's note on the card (box-runs: $((used + 1)))" >&2
+      exit 1
+    fi
+    printf '%s %s %s\n' "$SHA" "$now" "$owner" >>"$log"
+    echo "box run $((used + 1)) of $limit for $BRANCH"
+    exit 0
+    ;;
   release)
     held_by || exit 0
     [[ "$who" == "$owner" ]] || { echo "box-lock: held by $who, not $owner; not released" >&2; exit 1; }

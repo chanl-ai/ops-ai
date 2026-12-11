@@ -2178,6 +2178,7 @@ version = "0.1.0"
 source = { editable = "packages/ops_files_client" }
 dependencies = [
     { name = "httpx" },
+    { name = "ops-access" },
     { name = "ops-identity" },
     { name = "ops-service-kit" },
     { name = "pydantic" },
@@ -2186,6 +2187,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
+    { name = "ops-access", editable = "packages/ops_access" },
     { name = "ops-identity", editable = "packages/ops_identity" },
     { name = "ops-service-kit", editable = "packages/ops_service_kit" },
     { name = "pydantic", specifier = ">=2.7" },

@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- documents-service, stamped at 20261204_0304_structured_extract
+-- documents-service, stamped at documents_0025
 CREATE TABLE document_types (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -115,6 +115,7 @@ CREATE TABLE extractions (
 	input_tokens INTEGER NULL, 
 	output_tokens INTEGER NULL, 
 	layout_fingerprint VARCHAR(32) NULL, 
+	segment_id VARCHAR(64) NULL, 
 	CONSTRAINT extractions_pkey PRIMARY KEY (id), 
 	CONSTRAINT uq_extractions_key UNIQUE (tenant_id, key_hash)
 );
@@ -179,6 +180,9 @@ CREATE TABLE documents_readings (
 	duration_ms INTEGER NULL, 
 	settings_full VARCHAR(200) NULL, 
 	rendition_id VARCHAR(64) NULL, 
+	redraw_tries INTEGER NULL, 
+	redrawn_at DATETIMEOFFSET NULL, 
+	redraw_stopped BIT NULL, 
 	created_at DATETIMEOFFSET NOT NULL, 
 	started_at DATETIMEOFFSET NULL, 
 	finished_at DATETIMEOFFSET NULL, 
@@ -209,6 +213,68 @@ CREATE TABLE documents_reading_files (
 );
 GO
 CREATE INDEX ix_documents_reading_files_digest ON documents_reading_files (tenant_id, file_digest);
+GO
+CREATE TABLE file_splits (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	file_id VARCHAR(64) NOT NULL, 
+	file_digest VARCHAR(64) NOT NULL, 
+	type_ids VARCHAR(max) NULL, 
+	status VARCHAR(16) NOT NULL, 
+	revision INTEGER NOT NULL DEFAULT '0', 
+	alias VARCHAR(64) NOT NULL, 
+	page_count INTEGER NULL, 
+	error_code VARCHAR(64) NULL, 
+	error VARCHAR(max) NULL, 
+	asked_by VARCHAR(320) NOT NULL, 
+	asked_at DATETIMEOFFSET NOT NULL, 
+	finished_at DATETIMEOFFSET NULL, 
+	input_tokens INTEGER NULL, 
+	output_tokens INTEGER NULL, 
+	key_hash VARCHAR(64) NOT NULL, 
+	CONSTRAINT file_splits_pkey PRIMARY KEY (id), 
+	CONSTRAINT uq_file_splits_key UNIQUE (tenant_id, key_hash)
+);
+GO
+CREATE INDEX ix_file_splits_file ON file_splits (tenant_id, file_id);
+GO
+CREATE INDEX ix_file_splits_status ON file_splits (status);
+GO
+CREATE TABLE split_segments (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	split_id VARCHAR(64) NOT NULL, 
+	ordinal INTEGER NOT NULL, 
+	type_id VARCHAR(64) NULL, 
+	pages VARCHAR(max) NOT NULL, 
+	confidence VARCHAR(8) NOT NULL, 
+	quote VARCHAR(max) NULL, 
+	extraction_id VARCHAR(64) NULL, 
+	pending_extraction_id VARCHAR(64) NULL, 
+	read_state VARCHAR(16) NOT NULL, 
+	CONSTRAINT split_segments_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_split_segments_split ON split_segments (tenant_id, split_id);
+GO
+CREATE INDEX ix_split_segments_state ON split_segments (read_state);
+GO
+CREATE TABLE split_corrections (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	split_id VARCHAR(64) NOT NULL, 
+	actor VARCHAR(320) NOT NULL, 
+	at DATETIMEOFFSET NOT NULL, 
+	before VARCHAR(max) NOT NULL, 
+	after VARCHAR(max) NOT NULL, 
+	revision INTEGER NOT NULL, 
+	CONSTRAINT split_corrections_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_split_corrections_split ON split_corrections (tenant_id, split_id);
 GO
 CREATE TABLE documents_template_copies (
 	id VARCHAR(64) NOT NULL, 
@@ -316,6 +382,24 @@ CREATE SECURITY POLICY ops_security.documents_reading_files_isolation
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_reading_files AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.file_splits_isolation
+    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.file_splits,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.file_splits AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.file_splits AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.split_segments_isolation
+    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.split_segments,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.split_segments AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.split_segments AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.split_corrections_isolation
+    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.split_corrections,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.split_corrections AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.split_corrections AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.documents_template_copies_isolation
     ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.documents_template_copies,
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_template_copies AFTER INSERT,
@@ -327,5 +411,5 @@ CREATE TABLE alembic_version_documents (
     CONSTRAINT alembic_version_documents_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_documents (version_num) VALUES ('20261204_0304_structured_extract');
+INSERT INTO alembic_version_documents (version_num) VALUES ('documents_0025');
 GO

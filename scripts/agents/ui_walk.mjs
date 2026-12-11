@@ -118,7 +118,18 @@ export function sharedChecks(opts) {
     const trimmed = [td, ...td.querySelectorAll('*')].some((e) => getComputedStyle(e).textOverflow === 'ellipsis' || getComputedStyle(e).overflow === 'hidden' || getComputedStyle(e).overflowX === 'auto' || /line-clamp/.test(e.className?.toString() ?? ''));
     return !trimmed;
   });
-  if (spilled.length) add('cell-overflow', 'uc-780', `${spilled.length} cells spill their column: ${nameOf(spilled[0]).slice(0, 40)}`);
+  // A spilled cell is often icons only, so it is named by its column header; a cell with no header text says which
+  // column it is by number.
+  const columnOf = (td) => {
+    const th = td.closest('table')?.querySelectorAll('thead th')[td.cellIndex];
+    const head = th ? nameOf(th) : '';
+    return head ? `column "${head.slice(0, 24)}"` : `column ${td.cellIndex + 1}`;
+  };
+  if (spilled.length) {
+    const cols = [...new Set(spilled.map(columnOf))].slice(0, 3).join(', ');
+    const text = nameOf(spilled[0]).slice(0, 30);
+    add('cell-overflow', 'uc-780', `${spilled.length} cells spill their column: ${cols}${text ? ` (first: ${text})` : ''}`);
+  }
   for (const table of document.querySelectorAll('table')) {
     const heads = [...table.querySelectorAll('thead th')];
     heads.forEach((th, i) => {
@@ -208,7 +219,11 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
   const errors = [];
   const consoleErrors = [];
   const failed = [];
-  const onErr = (e) => errors.push(e.message.slice(0, 160));
+  // React's development build times each component with performance.measure, which throws when a redirect unmounts
+  // the component before its start mark (seen on /settings at 390). A production build makes no such call, so it is
+  // no finding about the page.
+  const devTiming = /Failed to execute 'measure' on 'Performance'.*negative time stamp/;
+  const onErr = (e) => devTiming.test(e.message) || errors.push(e.message.slice(0, 160));
   const onConsole = (m) => {
     if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 160));
   };
@@ -239,22 +254,32 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
   const facts = await page
     .evaluate(() => {
       const root = document.scrollingElement ?? document.documentElement;
+      // Every element past the right edge, each with its own edges and its row (the parent's children), so one failing
+      // run shows the whole problem; a list cut short sent builders back to the box for the rest.
+      const name = (el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(/\s+/).slice(0, 2).join('.') : ''}`;
+      const edges = (el) => {
+        const b = el.getBoundingClientRect();
+        return `${name(el)}[${Math.round(b.left)}..${Math.round(b.right)} w${Math.round(b.width)}]`;
+      };
       const overflowing = [...document.querySelectorAll('body *')]
         .filter((el) => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.right > innerWidth + 1 && getComputedStyle(el).position !== 'fixed';
         })
-        .slice(0, 5)
-        .map((el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(/\s+/).slice(0, 2).join('.') : ''}`);
-      const text = (document.querySelector('main') ?? document.body).innerText.replace(/\s+/g, ' ');
+        .map((el) => `${edges(el)} of viewport ${innerWidth} (page ${root.scrollWidth}); row: ${[...(el.parentElement?.children ?? [])].map(edges).join(', ')}`);
+      // A not-found state (data-not-found names the API path it expects to answer 404) says "not found" on purpose.
+      const notFound = [...document.querySelectorAll('[data-not-found]')].filter((el) => el.getClientRects().length);
+      let text = (document.querySelector('main') ?? document.body).innerText;
+      for (const el of notFound) text = text.replace(el.innerText, ' ');
+      text = text.replace(/\s+/g, ' ');
       const errorText = text.match(/(something went wrong|failed to load|could not load|try again|unexpected error|not found)/i)?.[0] ?? '';
       const unnamed = [...document.querySelectorAll('button, a[href], input, select, textarea, [role=button]')].filter((el) => {
         const name = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title') || (el.labels && el.labels.length) || el.textContent.trim() || el.getAttribute('placeholder');
         return !name && el.getClientRects().length;
       }).length;
-      return { scrollsSideways: root.scrollWidth > innerWidth + 1, overflowing, errorText, headings: document.querySelectorAll('h1').length, unnamedControls: unnamed, title: document.title };
+      return { scrollsSideways: root.scrollWidth > innerWidth + 1, overflowing, errorText, headings: document.querySelectorAll('h1').length, unnamedControls: unnamed, title: document.title, notFound: notFound.map((el) => el.getAttribute('data-not-found')) };
     })
-    .catch((e) => ({ scrollsSideways: false, overflowing: [], errorText: `evaluate: ${e.message}`, headings: 0, unnamedControls: 0, title: '' }));
+    .catch((e) => ({ scrollsSideways: false, overflowing: [], errorText: `evaluate: ${e.message}`, headings: 0, unnamedControls: 0, title: '', notFound: [] }));
   const shared = await page.evaluate(sharedChecks, { member, narrow, loading }).catch((e) => [{ check: 'shared', uc: '', detail: `evaluate: ${e.message}` }]);
   page.off('pageerror', onErr);
   page.off('console', onConsole);
@@ -264,8 +289,13 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
     const m = /^401 (.+)$/.exec(entry);
     return m && seen.some((s) => s.path === m[1] && s.status < 400);
   };
-  const real = [...new Set(failed)].filter((f) => !renewed(f));
-  const consoleReal = consoleErrors.filter((e) => !(/status of 401/.test(e) && real.every((f) => !f.startsWith('401'))));
+  // A 404 on the path a shown not-found state names is that state's answer, and the browser's console line for it is too.
+  const expected = (entry) => {
+    const m = /^404 (.+)$/.exec(entry);
+    return m && facts.notFound.some((p) => p && m[1].endsWith(p));
+  };
+  const real = [...new Set(failed)].filter((f) => !renewed(f) && !expected(f));
+  const consoleReal = consoleErrors.filter((e) => !(/status of 401/.test(e) && real.every((f) => !f.startsWith('401'))) && !(/status of 404/.test(e) && failed.some(expected) && real.every((f) => !f.startsWith('404'))));
   const ok = status < 400 && !errors.length && !consoleReal.length && !real.length && !facts.scrollsSideways && !facts.errorText && !shared.length;
   return { url, status, ok, shared, errors, consoleErrors: consoleReal, failed: real, ...facts };
 }
@@ -422,8 +452,9 @@ function runWalk(argv) {
 async function selfTest() {
   const html = `<!doctype html><html><head><title>probe</title></head><body><main><h1>Probe</h1>
   <div id="wide" style="width:3000px;height:10px;background:#ddd"></div>
+  <div id="row" style="display:flex"><span id="c1" style="width:200px;flex:none">a</span><span id="c2" style="width:200px;flex:none">b</span><span id="c3" style="width:200px;flex:none">c</span></div>
   <button aria-label="Close">x</button><button></button>
-  <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);</script></main></body></html>`;
+  <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);setTimeout(()=>{throw new Error("Failed to execute 'measure' on 'Performance': 'x' cannot have a negative time stamp.")},20);</script></main></body></html>`;
   // /broken breaks one rule per shared check; /clean follows every rule. The member and phone passes are switched on.
   const broken = `<!doctype html><html><head><title>broken</title><style>body{background:#fff}input{background:#111;color:#fff}.tabs{width:120px;overflow:visible}.tab{display:inline-block;width:40px;overflow:hidden}</style></head><body>
   <nav data-sidebar="sidebar"><a href="/broken">Broken</a></nav>
@@ -436,10 +467,22 @@ async function selfTest() {
   const clean = '<!doctype html><title>clean</title><nav data-sidebar="sidebar"><a href="/clean" data-active="true">Clean</a></nav><main><div data-testid="page-header"><h1>Clean</h1></div><button>Details</button></main>';
   // A dialog portals outside main: its loose text field is the only breach on this page.
   const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
+  // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
+  const gone = (extra) => `<!doctype html><title>gone</title><nav data-sidebar="sidebar"><a href="/gone" data-active="true">Gone</a></nav><main><div data-testid="page-header"><h1>Document</h1></div><p role="alert" data-not-found="/v1/items/x">This document was not found.</p><script>fetch('/v1/items/x');${extra ? "fetch('/v1/items/x/text');" : ''}</script></main>`;
   const server = createServer((req, res) => {
     if (req.url === '/dialog') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(dialog);
+      return;
+    }
+    if (req.url === '/gone' || req.url === '/gone-extra') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(gone(req.url === '/gone-extra'));
+      return;
+    }
+    if (req.url.startsWith('/v1/items/x')) {
+      res.writeHead(404);
+      res.end('no');
       return;
     }
     if (req.url === '/broken') {
@@ -469,6 +512,8 @@ async function selfTest() {
   const ruled = await inspect(page, `${origin}/broken`, { settleMs: 100, member: true, narrow: true });
   const tidy = await inspect(page, `${origin}/clean`, { settleMs: 100, member: true, narrow: true });
   const dialogRuled = await inspect(page, `${origin}/dialog`, { settleMs: 100, member: true, narrow: true });
+  const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
+  const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
   await browser.close();
   // The walk itself, as a subprocess (the server above lives in this process), against the page set above.
   const dir = mkdtempSync(join(tmpdir(), 'ui-walk-test-'));
@@ -487,6 +532,7 @@ async function selfTest() {
     ['a thrown error on the page is reported', bad.errors.some((e) => e.includes('probe error'))],
     ['a request that fails is reported with its status and path', bad.failed.includes('404 /missing')],
     ['an element wider than the viewport is reported as sideways scroll', bad.scrollsSideways && bad.overflowing.some((o) => o.includes('#wide'))],
+    ['every overflowing element of a row is listed with its edges and its whole row', ['#c2', '#c3'].every((id) => bad.overflowing.some((o) => o.startsWith('span' + id + '[') && ['span#c1[', 'span#c2[', 'span#c3['].every((m) => o.split('row:')[1].includes(m)) && /\.\.\d+ w200\]/.test(o)))],
     ['a control with no accessible name is counted', bad.unnamedControls === 1],
     ['a clean page is OK with nothing listed', good.ok && !good.errors.length && !good.failed.length && !good.scrollsSideways],
     ...['header', 'cell-overflow', 'number-align', 'field-contrast', 'row-tab-stops', 'pager', 'form-enter', 'sample-data', 'stuck-loading', 'sidebar-lit', 'member-write', 'phone-tabs', 'phone-list'].map((c) => [`the shared ${c} check names a page that breaks it`, hit(c)]),
@@ -496,6 +542,10 @@ async function selfTest() {
     ['a local 127.0.0.1 origin is walked as localhost', originOf('http://127.0.0.1:3216', {}, 'x') === 'http://localhost:3216'],
     ['a walk prints only the failing page and one summary line, exits 1, and still writes the full report', quiet.code === 1 && quietLines.length === 2 && quietLines[0].startsWith('FAIL / admin 390 | ') && quietLines[1] === 'walk: 2 pages, 1 failed' && report.includes('/clean')],
     ['--verbose prints every page and the report path', verbose.code === 0 && /^OK {3}\/clean admin 390$/m.test(verbose.stdout) && verbose.stdout.includes('report: ') && verbose.stdout.includes('walk: 1 pages, 0 failed')],
+    ['a 404 on the fetch a shown not-found state names is no finding', notFound.ok],
+    ['a 404 on any other fetch beside a not-found state is still a finding', !notFoundExtra.ok && notFoundExtra.failed.includes('404 /v1/items/x/text')],
+    ['a spilled cell is named by its column header', (ruled.shared ?? []).some((f) => f.check === 'cell-overflow' && f.detail.includes('column "Name"'))],
+    ["React's development timing error is no finding, and the page's own error still is", bad.errors.length === 1 && bad.errors[0].includes('probe error')],
     ['a walk that cannot start says why in one line and exits 2', unready.code === 2 && unready.stdout === '' && unready.stderr.trim().split('\n').length === 1 && unready.stderr.startsWith('ui_walk: ')],
   ];
   for (const [name, ok] of cases) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);

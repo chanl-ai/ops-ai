@@ -425,6 +425,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
+| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
 | uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
 | uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
@@ -449,3 +450,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | draft |
 | uc-992 | models-service | A rate-limited model call is retried and answered once; retired: proven by models-service tests/test_litellm_provider.py, since no person holds a model key on the target | api | retired |
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | passing |
+| uc-agents-5 | agents-service | A person sets up a new agent tab by tab and tests it in chat | ui | passing |
+| uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
+| uc-994 | kb-service | A document says what it is and what it claims | api | draft |
+| uc-995 | tools-service | A team is never offered another team's tool | api | passing |
+| uc-997 | documents-service | Split a loan packet and move a page | api | draft |

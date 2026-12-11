@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "fix",
+  "title": "Cards show only an author and date the document states",
+  "description": "A card leaves out an author or date that no part of the document holds word for word, so a guessed one is never shown."
+}

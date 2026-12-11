@@ -148,6 +148,7 @@ WIDENINGS: dict[str, set[str]] = {
     "FIND_READING": {"services/kb-service/src/ops_kb/schedule.py"},
     # And ends each tenant's runs a stopped process left marked running.
     "FIND_STALE": {"services/kb-service/src/ops_kb/schedule.py"},
+    "PURGE_SCORES": {"services/kb-service/src/ops_kb/schedule.py"},
     "PURGE_WITHDRAWN": {"services/kb-service/src/ops_kb/schedule.py"},
     "FIND_PENDING": {"services/kb-service/src/ops_kb/embedding.py"},
     "RELAY": {"packages/ops_store/src/ops_store/outbox.py"},
@@ -165,6 +166,7 @@ WIDENINGS: dict[str, set[str]] = {
         "services/documents-service/src/ops_documents/store/document_types.py",
         "services/documents-service/src/ops_documents/store/extractions.py",
         "services/documents-service/src/ops_documents/store/readings.py",
+        "services/documents-service/src/ops_documents/store/splits.py",
     },
 }
 # `isolation.enter` / `enter_caller` / `scope`: who sets a team scope that no verified principal set for them.
@@ -198,6 +200,7 @@ ENTRIES: dict[str, set[str]] = {
         "services/files-service/src/ops_files/watches.py",
         # A queued reading is read in the team that asked for it.
         "services/documents-service/src/ops_documents/readings.py",
+        "services/documents-service/src/ops_documents/splits.py",
         # A reading event settles the items of the one team its service token names.
         "services/kb-service/src/ops_kb/app.py",
         "services/agents-service/src/ops_agents/api/publish_reviews.py",

@@ -96,6 +96,46 @@ edit, the page says **Someone else saved this agent** and offers to save your ch
 | Versions | Compare drafts and published versions |
 | Settings | Name, model, limits and memory |
 
+### Discard a draft
+
+When a change you saved turns out wrong, you can drop it and return to what is live.
+
+<!-- site: steps -->
+1. **Open the Versions tab** and choose the newest version. Its badge reads **Draft**.
+2. **Press Discard draft** in the footer of the version list. The button shows only to a person who may change the
+   agent, and only when a version is live to return to.
+3. **Confirm.** The dialog names the draft and the live version, and says the live version is not touched. The draft is
+   deleted for good.
+
+The agent then shows the live version again. Once the draft is gone, you start a new one by editing the agent or
+restoring a published version.
+
+If the newest version is the live one, there is no draft and no **Discard draft** button. The button is also off while
+a publish request for the draft waits for review, and its tooltip says to withdraw the request first. The person who
+sent the request presses **Withdraw** on the request's notice, and then the button works ([Publish an agent](#publish-an-agent)).
+
+## Caller limits
+
+On the **Settings** tab, **Caller limits** set what someone using the agent may change: a person in chat or a service
+calling the API. Limits are saved with the version and approved in its publish review. Ops AI refuses any request
+outside the limits and does not quietly adjust it to fit.
+
+| Limit | What callers may do |
+|---|---|
+| **Models callers may choose** | Switch to any model you tick. The agent's own model is always ticked and is the default |
+| **Callers may set temperature** | Pick a temperature between **Lowest** and **Highest**, from 0 to 2, with a **Default** inside that range. When you switch it on, it starts at 0 to 1 with a default of 0.3. Left off, the model's own default applies |
+| **Budget per run** | Switch it on, then set **Default (USD)**, the budget a run gets, and **Ceiling (USD)**, the most a caller may set. Callers may lower the budget and cannot go above the ceiling |
+| **Knowledge callers may choose from** | Narrow the run to some of the knowledge you allow. The agent's own knowledge is always allowed. In a chat, only a person whose role holds **knowledge.view** may choose. A Chat user gets the agent's own knowledge and is not told which bases that includes ([Choose the knowledge a chat searches](ops-assistant.md#choose-the-knowledge-a-chat-searches)) |
+| **Tools callers may switch off** | Switch off any tool you tick. Callers never add a tool |
+| **Callers may add instructions** | Add instructions after the agent's own, which they never replace |
+| **A public widget key may** | Switch tools off, narrow knowledge, lower the budget, set an output schema or set variables. A public key never sets the model, the temperature or instructions |
+
+With **Callers may set temperature** on, the agent's own model and every model a caller may switch to must accept the
+default temperature. Some models accept none, such as GPT-5 and o3, so a save fails with `model_setting_invalid`, and the message names the
+model and the setting. To fix it, switch the temperature limit off or untick the model. The agent's own model cannot be
+unticked. A save skips models your gateway does not serve yet. A publish checks every model the agent allows and refuses
+one the gateway does not serve with `unknown_model_alias`.
+
 ## Choose a loop
 
 The loop decides how the agent works. Each reply records the mode it used, and the Test panel shows the plan with each

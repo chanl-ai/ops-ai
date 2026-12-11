@@ -16,10 +16,10 @@ qa-preflight: ## Same as pr-gate (PR=)
 queue-why: ## Why a PR left the merge queue: removal reason, queue commit, each failed check run on it with its first error line (PR=)
 	@python3 $(ROOT)/scripts/pr_status.py queue-why "$$PR"
 
-queue: ## Label reviewed and enqueue one PR, once; refuses unless head is SHA, no hold label and ci-ok is green (PR= SHA=)
+queue: ## Label reviewed and enqueue one PR, once; refuses unless head is SHA, no hold label, ci-ok is green and make ci-local passed on SHA (walks.log) (PR= SHA=)
 	@python3 $(ROOT)/scripts/pr_status.py queue "$$PR" "$$SHA"
 
-relabel: ## Remove a stale reviewed label when the head moved after it was set; prints the head (PR=)
+relabel: ## Remove a reviewed label the head moved past, unless only develop was merged in; prints the head (PR=)
 	@python3 $(ROOT)/scripts/pr_status.py relabel "$$PR"
 
 same-patch: ## Print same or different for two commits by git patch-id --stable (A= B=)

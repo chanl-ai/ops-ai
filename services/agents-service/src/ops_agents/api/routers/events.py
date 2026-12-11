@@ -25,7 +25,7 @@ from ops_service_kit.narrow import json_object
 from ...store.events import EventLog
 from .. import chat_frames, hitl_facade
 from ..auth import Principal, principal
-from ..chat_threads import may_read_run_steps, may_read_thread, reply_usage
+from ..chat_threads import may_read_run_steps, may_read_thread, reply_usage, seen_by
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..run_trace import trace_of
@@ -52,7 +52,7 @@ async def run_frames(
             yield {
                 "id": str(e.seq),
                 "event": e.type,
-                "data": json.dumps(hitl_facade.event_as_seen_in(me, team, e.wire()), ensure_ascii=False),
+                "data": json.dumps(seen_by(me, hitl_facade.event_as_seen_in(me, team, e.wire())), ensure_ascii=False),
             }
         if not follow:
             return
@@ -83,7 +83,7 @@ async def team_frames(
             thread_id = e.thread_id
             if not readable[thread_id]:
                 continue
-            wire = hitl_facade.event_as_seen_in(me, team_id, e.wire())
+            wire = seen_by(me, hitl_facade.event_as_seen_in(me, team_id, e.wire()))
             yield {"id": str(position), "event": f"thread.{e.type}", "data": json.dumps(wire, ensure_ascii=False)}
         if not follow:
             return

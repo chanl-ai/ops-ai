@@ -64,6 +64,24 @@ to ask.
 - The server checks access on every request. When an admin changes someone's roles, the change applies on that
   person's next request, so they do not need to sign out.
 
+### Who opens a file
+
+A file has two kinds of access, and a role may hold one without the other. The two cells are **files.view** and
+**knowledge.view**, in the roles grid under **Governance › Access › Roles**.
+
+| What a person does | What it needs |
+|---|---|
+| List, search or pick from the team's files, or see its watched folders | **files.view** in the team |
+| Open or download any other file by its link, such as a chat attachment they sent | Being in the file's team. A Chat user opens their own attachment without being able to list files |
+| Open, download or attach a file that belongs to a knowledge base, including as a chat attachment, a batch's CSV or a test email's attachment | **knowledge.view**, the same cell a knowledge search needs. Without it the action is refused |
+
+A [Chat user](#default-roles) who is given a knowledge file's link from a citation is refused, as a search of that base
+would refuse them. Every built-in role holds both cells or neither. A person sees a knowledge file's name in the file
+list, and the file does not open for them, only when an admin changes a role in the roles grid so that it holds
+**files.view** without **knowledge.view**.
+
+Any member of the team can open a teammate's chat attachment from its link.
+
 ## What each person sees
 
 The sidebar has four sections, **Work**, **Agent Builder**, **Data Gateway** and **Governance**, plus **AI Risk** where
@@ -78,8 +96,8 @@ lands on the chat home when they open **Work**.
 |---|---|
 | Admin | Everything in the team |
 | Builder | Build and run agents, workflows, tools and knowledge, read connections, and add, change and remove their own team's secrets; not manage people or roles |
-| Reviewer | Read the team's work and decide its reviews and Human Tasks |
-| Viewer | Read the team's work and chat with its agents. Every invite starts here |
+| Reviewer | Everything a Viewer may do, plus decide the team's reviews and Human Tasks |
+| Viewer | Read the team's work, chat with its agents, upload files, read files into fields, and open and work cases. Every invite starts here |
 | Chat user | Chat with the team's published agents and read only their own chats. Given on a first single sign-on |
 | Security admin | Egress, any team's secrets, storage settings and security reviews of tool modules. Held by admins of the Security team |
 | Owner | Transfers, closes and restores the workspace. One person holds it, and only a transfer moves it |

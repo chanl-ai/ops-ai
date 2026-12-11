@@ -6,6 +6,7 @@
 # and gigabytes), and the lane is written to <git common dir>/lanes.tsv (time, branch, path), which `git worktree list`
 # cannot tell apart from a review or throwaway tree.
 #   lane.sh <lane> <branch>  create the lane's tree on a new branch, or switch the existing tree to the branch
+#   lane.sh --card <id> <lane> <branch>  the same, and link the branch to its card; --set-card <branch> <id> links an existing branch
 #   lane.sh --link <dir>    link the main checkout's .venv into an existing worktree (verify-staged.sh calls this when a
 #                           worktree has no .venv); it installs nothing, because a pnpm install in a commit hook rewrites
 #                           the shared git hooks while the hook runs
@@ -118,8 +119,23 @@ install_modules() {
   lock_id "$dir" > "$(stamp_file "$dir")"
 }
 
-# The most trees allowed under ops-ai-worktrees; the machine guard's cap is the same number.
-LANE_CAP=${LANE_CAP:-25}
+# The most working copies of this repo, wherever they sit (owner decision 2026-12-08). The main checkout and throwaway
+# copies (a path with /.cl/tmp/ or /scratchpad/) do not count. The machine guard's own cap (25) is a looser backstop.
+LANE_CAP=${LANE_CAP:-6}
+
+LANE_CAP_SINCE=${LANE_CAP_SINCE:-2026-12-08}
+
+# `make lane` marks each copy it creates with lane-created (UTC time) in the copy's git folder. A copy counts only if the
+# marker exists and is dated on or after LANE_CAP_SINCE; older copies and unmarked ones never count. Folder mtimes are not
+# used: any git operation in the admin folder moves them.
+copy_paths() {
+  local p admin made
+  git -C "$1" worktree list --porcelain | awk '/^worktree /{n++; if (n > 1) print substr($0, 10)}' | grep -v -e '/\.cl/tmp/' -e '/scratchpad/' | while IFS= read -r p; do
+    admin=$(git -C "$p" rev-parse --absolute-git-dir 2>/dev/null) || continue
+    made=$(head -c 10 "$admin/lane-created" 2>/dev/null) || continue
+    [ -n "$made" ] && [ "$made" \> "$LANE_CAP_SINCE" -o "$made" = "$LANE_CAP_SINCE" ] && printf '%s\n' "$p"
+  done || true
+}
 
 # Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
 # parse for the gate and for this check). That checkout is named by LANE_PLATFORM or by `git config ops.planning` in this
@@ -167,11 +183,15 @@ create() {
   else
     [ ! -e "$dir" ] || { echo "lane: $dir exists and is not a worktree"; exit 2; }
     # git prints physical paths, so the folder is resolved the same way before matching.
-    n=0; phys=$(cd "${dir%/*}" 2>/dev/null && pwd -P) || phys=
-    [ -z "$phys" ] || n=$(git -C "$main" worktree list --porcelain | grep -c "^worktree $phys/" || true)
-    [ "$n" -lt "$LANE_CAP" ] || { echo "lane: $n trees under ${dir%/*} (limit $LANE_CAP); finish a lane or run scripts/pm/worktree-cleanup.sh --apply"; exit 2; }
+    copies=$(copy_paths "$main"); n=$(printf '%s' "$copies" | grep -c . || true)
+    if [ "$n" -ge "$LANE_CAP" ]; then
+      echo "lane: $n working copies of this repo (limit $LANE_CAP, decided 2026-12-08):"; printf '%s\n' "$copies" | sed 's/^/  /'
+      echo "lane: free one: finish its pull request and run scripts/pm/worktree-cleanup.sh --sweep --apply in the planning checkout (removes only merged or idle, clean, pushed copies), or git worktree remove a copy of yours"
+      exit 2
+    fi
     # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
     git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base"
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-created"
     link_envs "$dir"
   fi
   printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$branch" "$dir" >> "$(git -C "$main" rev-parse --path-format=absolute --git-common-dir)/lanes.tsv"
@@ -267,8 +287,33 @@ EOF
   check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
-  for i in $(seq 1 12); do git -C "$tmp/main" worktree add -q --detach "$tmp/wtcap/fill$i" HEAD; done
-  check "the default limit lets a thirteenth tree in" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
+  # Copies are counted across the whole repo, 6 at most; a throwaway under .cl/tmp or a scratchpad does not count. Five real
+  # copies plus one throwaway of each kind: the new lane is the sixth only if both kinds are left out, so dropping either
+  # exemption makes it the seventh and it is refused. Only a copy with a creation marker counts, so the copies this test makes
+  # by hand are marked as `make lane` marks its own: the file lane-created in the copy's git folder, holding the UTC time of
+  # creation (2026-12-08T17:05:09Z); a copy without one counts as made before 2026-12-08.
+  mark() { date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$1" rev-parse --absolute-git-dir)/lane-created"; }
+  addcopy() { git -C "$tmp/main" worktree add -q --detach "$1" HEAD; [ "${2:-}" = old ] || mark "$1"; }
+  nreal=$(( $(git -C "$tmp/main" worktree list --porcelain | grep -c '^worktree ') - 1 ))
+  for i in $(seq 1 $((5 - nreal))); do addcopy "$tmp/wtcap/fill$i"; done
+  addcopy "$tmp/wtcap/.cl/tmp/throwaway"
+  addcopy "$tmp/wtcap/scratchpad/throwaway2"
+  check "throwaways under .cl/tmp and a scratchpad do not count: with five real copies a sixth lane still starts" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
+  addcopy "$tmp/wtcap/fill9"
+  check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtcap/models" ]'
+  for d in "$tmp"/wtcap/fill* "$tmp/wtcap/console" "$tmp/wtcap/.cl/tmp/throwaway" "$tmp/wtcap/scratchpad/throwaway2"; do git -C "$tmp/main" worktree remove --force "$d" 2>/dev/null || true; done
+  # Copies with no marker (made before 2026-12-08) never count: eight of them, over the limit, and a new lane still starts.
+  # A commit made inside an old copy leaves it old: with all eight committed in, a new lane still starts. Only marked copies
+  # count: with six of them (the first lane's tree, the new lane, four more) the next lane is refused.
+  for i in 1 2 3 4 5 6 7 8; do addcopy "$tmp/wtold/old$i" old; done
+  lanerun() { env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" $1 >/dev/null 2>&1"; }
+  check "with eight copies that have no creation marker, a new lane still starts" 'lanerun "models fix/models-old" && [ -d "$tmp/wtold/models" ]'
+  git -C "$tmp/main" worktree remove --force "$tmp/wtold/models" 2>/dev/null || true
+  for i in 1 2 3 4 5 6 7 8; do git -C "$tmp/wtold/old$i" -c user.name=t -c user.email=t@t commit -q --allow-empty -m edit; done
+  check "an old copy with a fresh commit in it still does not count" 'lanerun "models fix/models-old2" && [ -d "$tmp/wtold/models" ]'
+  for i in 1 2 3 4; do addcopy "$tmp/wtold/new$i"; done
+  check "the limit still counts marked copies: six of them refuse the next lane" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" console fix/console-old 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtold/console" ]'
+  for d in "$tmp"/wtold/*; do git -C "$tmp/main" worktree remove --force "$d"; done
   check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
   check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'
   git -C "$tmp/main" config ops.planning "$tmp/plat"
@@ -278,13 +323,21 @@ EOF
   : > "$tmp/none-names"
   check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
   check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 26 cases passed"
+  [ "$fail" -eq 0 ] && echo "lane self-test: 29 cases passed"
   return "$fail"
 }
 
 case "${1:-}" in
   --self-test) self_test ;;
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
-  "" | -*) echo "usage: lane.sh <lane> <branch> | --link <worktree> | --self-test"; exit 2 ;;
+  # The card behind a branch (git config branch.<branch>.card, in the clone only): scripts/push_gate.py reads it, so a
+  # push needs the card's approved plan and review and no card id reaches a branch name or a pull request.
+  --set-card) git config "branch.${2:?usage: lane.sh --set-card <branch> <card id>}.card" "${3:?usage: lane.sh --set-card <branch> <card id>}" ;;
+  --card)
+    card=${2:?usage: lane.sh --card <card id> <lane> <branch>}
+    create "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
+    git config "branch.$4.card" "$card"
+    ;;
+  "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
   *) create "$1" "${2:?usage: lane.sh <lane> <branch>}" ;;
 esac

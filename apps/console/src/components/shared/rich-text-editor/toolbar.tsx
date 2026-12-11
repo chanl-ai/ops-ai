@@ -42,7 +42,7 @@ const item = cn(toggleVariants({ variant: 'outline', size: 'sm' }));
  * Markdown view. A Radix toolbar, so Tab enters it once and the arrow keys move along it. Below 640px the same actions
  * are one menu.
  */
-export function RichTextToolbar({ editor, disabled, view, onView, onInsert }: { editor: Editor | null; disabled: boolean; view: View; onView: (v: View) => void; onInsert: (kind: InsertableKind | 'path') => void }) {
+export function RichTextToolbar({ editor, disabled, view, onView, onInsert, mentions = true }: { editor: Editor | null; disabled: boolean; view: View; onView: (v: View) => void; mentions?: boolean; onInsert: (kind: InsertableKind | 'path') => void }) {
   const on = useEditorState({
     editor,
     selector: ({ editor: e }) => ({ bold: !!e?.isActive('bold'), heading: !!e?.isActive('heading'), bullets: !!e?.isActive('bulletList'), numbers: !!e?.isActive('orderedList'), canOutdent: !!e?.can().liftListItem('listItem') }),
@@ -73,7 +73,7 @@ export function RichTextToolbar({ editor, disabled, view, onView, onInsert }: { 
           <IndentIncrease aria-hidden />
         </ToolbarPrimitive.Button>
         <ToolbarPrimitive.Separator className="mx-1 h-5 w-px bg-border" />
-        {INSERTS.map((i) => (
+        {mentions && INSERTS.map((i) => (
           <ToolbarPrimitive.Button key={i.kind} disabled={off} onClick={() => onInsert(i.kind)} className={item} data-testid={`rte-insert-${i.kind}`}>
             <i.icon aria-hidden /> {i.label}
           </ToolbarPrimitive.Button>
@@ -113,7 +113,7 @@ export function RichTextToolbar({ editor, disabled, view, onView, onInsert }: { 
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuLabel>Insert</DropdownMenuLabel>
-            {INSERTS.map((i) => (
+            {mentions && INSERTS.map((i) => (
               <DropdownMenuItem key={i.kind} disabled={off} onSelect={() => onInsert(i.kind)} data-testid={`rte-menu-insert-${i.kind}`}>
                 <i.icon aria-hidden /> {i.label}
               </DropdownMenuItem>

@@ -149,6 +149,9 @@ SYSTEM_USERS: dict[str, tuple[str, Grants]] = {
             "extractions": (("SELECT",), ()),
             "document_type_tests": (("SELECT",), ()),
             "documents_readings": (("SELECT",), ()),
+            # The restart's queued splits and the segments whose read was asked (documents_0025).
+            "file_splits": (("SELECT",), ()),
+            "split_segments": (("SELECT",), ()),
         },
     ),
 }

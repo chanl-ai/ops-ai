@@ -1,0 +1,46 @@
+# Which changed paths need a strong code review, read by scripts/pr_flow.py (the merge queue and `make queue`).
+#
+#   strong <Python regex, searched in the path>
+#
+# A pull request whose changed paths match no line needs a standard review; one path that matches needs a strong one. A
+# strong pass covers a standard path, a standard pass does not cover a strong one. A rename counts under both names.
+# The queue reads this file from develop's tip, so a pull request cannot loosen the list it is judged by.
+#
+# Access and sign-in: who may do what, and how a person proves who they are
+strong ^packages/ops_(access|identity|policy|signin)/
+strong ^services/platform-service/
+strong ^packages/ops_store/src/ops_store/(isolation|team_scope|audit)\.py$
+strong ^packages/ops_service_kit/src/ops_service_kit/(tenancy|credentials)\.py$
+strong ^services/[^/]+/src/.*/(auth|tokens|tool_access|approvals?|publish_policy)[/._]
+strong ^apps/console/src/(app|components)/access/
+strong ^apps/console/src/(app/govern/(access|policies)/|lib/api/platform-access)
+strong ^apps/console/src/(app/\(auth\)/|app/settings/(security|sign-in)/|components/(auth|account)/|lib/auth/|lib/session-gate|components/shell/session-end)
+# Sign-in, keys, policies, grants and tenancy by file name, wherever the file sits: services, console pages, hooks,
+# API clients and types. Tests, mocks, experiments and dev-only scripts are left out.
+strong (?i)^(apps|services|packages|sdk)/(?!.*(/(tests?|mock|scripts|experiments)/|\.(test|spec)\.)).*(sign-?in|sign_in|oauth|auth[-_.]|api[-_]key|provider[-_]key|widget[-_](key|session|mint)|keys?[-_.]tab|key[-_]check|header[-_]keys|/keys\.py|polic(y|ies)|rego|tenan(t|cy)|grant)
+# Secrets, keys and credentials
+strong (?i)^(apps|services|packages|sdk|deploy|scripts)/.*(secret|credential)
+# Schema changes and the database's roles and grants
+strong (^|/)migrations/
+strong ^deploy/database/
+strong ^scripts/new_migration\.py$
+# Money: metering, budgets, usage and billing
+strong (?i)^(apps|services|packages|sdk)/.*(metering|budget|billing|usage|invoice|pricing|payment)
+# Deleting data: only the retention, purge and erasure modules. An ordinary delete in a service or a delete button in the
+# console is a standard review, as is a test, a document or sample data that names these words.
+strong (?i)^(apps|services|packages|sdk)/.*(retention|purge|erase|erasure|deletion)
+# The checks and the way to production: workflows, hooks, make, the gate scripts and their ratchets
+strong ^\.(github|githooks)/
+strong ^(Makefile|make/|deploy/)
+strong ^scripts/(ci[-_]|pr_|check[-_]|leak_scan|git-rules|install-hooks|commit-|changelog-|verify|staging_order|release|access-baselines/)
+strong ^scripts/tests/test_(ci|pr|check|leak|git_rules|release|staging|commit|changelog|verify)
+strong ^config/(review-levels|leak-|quarantine|test-ownership)
+# What .github/CODEOWNERS gives to the gate owners (a test fails when the two lists differ): the walk log, the
+# quarantine, the box setup, and the agent rules, skills and root guide that every builder obeys. The hidden folder is
+# written [.]claude so that check-public-paths does not read the pattern as a link to a private path.
+strong ^scripts/(walk_log|quarantine)\.py$
+strong ^scripts/box-(setup\.sh|check\.mjs)$
+strong ^[.]claude/(agents/|agent-rules[.]md|skills/)
+strong ^CLAUDE\.md$
+strong ^(\.importlinter|pyproject\.toml)$
+strong (^|/)[^/]*(baseline|allowlist|waiting)[^/]*\.(txt|json)$

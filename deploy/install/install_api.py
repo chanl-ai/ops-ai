@@ -54,7 +54,13 @@ def secret() -> None:
         if r.status_code != 200:
             sys.exit(f"install: the first admin's sign-in answered {r.status_code}")
         session = r.json()["data"]
-        headers = {"Authorization": f"Bearer {session['token']}", "X-Team-Id": session["principal"]["teamId"]}
+        # A person in several teams signs in with no current team (teamId null) and teamIds lists them; the first is
+        # used, as deploy/fly/stg_deploy.sh does for its signed-in request.
+        principal = session["principal"]
+        team = principal.get("teamId") or next(iter(principal.get("teamIds") or []), None)
+        if team is None:
+            sys.exit("install: the first admin belongs to no team")
+        headers = {"Authorization": f"Bearer {session['token']}", "X-Team-Id": team}
         saved = c.put(f"{models}/v1/provider-keys/{name}", json={"value": value}, headers=headers)
         if saved.status_code != 200:
             sys.exit(f"install: saving model provider key {name} answered {saved.status_code}: {saved.text[:300]}")

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Unknown subjects are declined again",
+  "description": "A question naming a subject the passages never mention is declined unless they write it as a capitalised acronym."
+}

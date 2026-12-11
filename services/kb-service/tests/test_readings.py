@@ -77,7 +77,7 @@ async def test_a_scanned_pdf_is_searchable_and_its_item_says_ocr_read_it(client:
     item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     answer = await ask(client, kb["id"], "What is the late payment fee?")
     assert (run["counts"]["upserted"], item["status"]) == (1, "indexed"), (run, item)
-    assert "Page 1 was read by OCR" in (item["warning"] or ""), item
+    assert "Page 1 was read from the page picture" in (item["warning"] or ""), item
     assert answer["citations"] and answer["citations"][0]["page"] == 1, answer
 
 
