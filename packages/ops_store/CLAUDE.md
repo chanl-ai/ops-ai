@@ -116,6 +116,7 @@ images crash under Docker Desktop's emulation; the pinned 2025 image runs on the
 - A system transaction on SQL Server => revert inside it; reverting after the commit counts two transactions
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test <member> -q <tests>` before the push
 - The relay or a worker loop throws `ProgrammingError` after a stack starts on an empty database without migrating => run `make migrate`, then restart the stack
+- A claim filter that leaves rows out (the `lapses` limit in `jobs.py`) => end every row it leaves out in `_fail_lapsed`, queued as well as lapsed-claimed; a row requeued at the limit (snooze, give_back) is otherwise never claimed or failed
 
 ## Reference docs
 

@@ -53,7 +53,7 @@ CLAIM_JOBS = "claim_jobs"
 QUEUED, CLAIMED, DONE, FAILED = "queued", "claimed", "done", "failed"
 FINISHED = (DONE, FAILED)
 # The reason kept on a job failed by `_fail_lapsed`.
-LAPSED = f"stopped after its worker was lost {MAX_LAPSES + 1} times"
+LAPSED = f"stopped after its worker was lost {MAX_LAPSES} or more times"
 
 
 class LeaseLost(RuntimeError):
@@ -181,17 +181,13 @@ class Jobs:
     # ── Claiming ────────────────────────────────────────────────────────────
 
     async def claim(self, kinds: Sequence[str] | None = None) -> Job | None:
-        """The oldest due row this worker may take, claimed, or None. Due: queued and past `available_at`, or claimed
-        under a lease that lapsed (its worker died), with no more than MAX_LAPSES lapses."""
+        """The oldest due row this worker may take, claimed, or None. Due (`_due`): queued and past `available_at`, or
+        claimed under a lease that lapsed. Only rows under MAX_LAPSES lapses are taken; `_fail_lapsed` ends the rest."""
         t = self.table
         async with self._tx() as c:
             now = self.now()
-            due = sa.or_(
-                sa.and_(t.c.status == QUEUED, t.c.available_at <= now),
-                sa.and_(t.c.status == CLAIMED, t.c.lease_expires_at < now),
-            )
             await self._fail_lapsed(c, now, kinds)
-            q = sa.select(t.c.id).where(due, t.c.lapses < MAX_LAPSES).order_by(t.c.available_at, t.c.id)
+            q = sa.select(t.c.id).where(self._due(now), t.c.lapses < MAX_LAPSES).order_by(t.c.available_at, t.c.id)
             if kinds is not None:
                 q = q.where(t.c.kind.in_(tuple(kinds)))
             full = await self._full_teams(c, now)
@@ -225,12 +221,22 @@ class Jobs:
             row.kind,
         )  # fmt: skip
 
-    async def _fail_lapsed(self, c: AsyncConnection, now: Any, kinds: Sequence[str] | None) -> None:
-        """Fails the rows whose lease lapsed again after MAX_LAPSES lapses: the work kills each worker that takes it.
-        Only rows no other claim holds are read (`dialect.claim`), so this never waits; a poll that finds none writes
-        nothing. The caller sees the failed job by its status and reason, as a failed job."""
+    def _due(self, now: Any) -> sa.ColumnElement[bool]:
+        """Queued and past `available_at`, or claimed under a lease that lapsed (its worker died)."""
         t = self.table
-        q = sa.select(t.c.id).where(t.c.status == CLAIMED, t.c.lease_expires_at < now, t.c.lapses >= MAX_LAPSES)
+        return sa.or_(
+            sa.and_(t.c.status == QUEUED, t.c.available_at <= now),
+            sa.and_(t.c.status == CLAIMED, t.c.lease_expires_at < now),
+        )
+
+    async def _fail_lapsed(self, c: AsyncConnection, now: Any, kinds: Sequence[str] | None) -> None:
+        """Fails the due rows at MAX_LAPSES lapses, the rows the claim filter leaves out: the work kills each worker
+        that takes it. A row at the limit is due when its lease lapsed again, or when it was queued again (snoozed on
+        a busy model, given back at a stop) after the claim that reached the limit; failing both keeps a row at the
+        limit from staying queued for good. Only rows no other claim holds are read (`dialect.claim`), so this never
+        waits; a poll that finds none writes nothing. The caller sees the failed job by its status and reason."""
+        t = self.table
+        q = sa.select(t.c.id).where(self._due(now), t.c.lapses >= MAX_LAPSES)
         if kinds is not None:
             q = q.where(t.c.kind.in_(tuple(kinds)))
         ids = (await c.execute(claim_rows(q.limit(CANDIDATES), t))).scalars().all()

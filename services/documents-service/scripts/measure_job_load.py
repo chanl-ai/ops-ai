@@ -253,14 +253,24 @@ def main(argv: list[str]) -> int:
     # to go missing and leave the readings' status alone to pass the run.
     run_rows = sql(a.pg, RUNS, ids)
     call_rows = sql(a.pg, CALLS, [r[0] for r in run_rows]) if run_rows is not None else None
-    counted = run_rows is not None and call_rows is not None
+    # Each file is read once, one model call per page: a file with more calls read a page twice (the takeover this run
+    # exists to catch), and one with fewer, or with no reading run at all, was not read through the model.
+    exact = False
     if run_rows is None or call_rows is None:
         print("model calls per file: not counted, the database could not be read (--pg, and psql on this machine)")
     else:
         calls = {r[0]: int(r[1]) for r in call_rows}
-        per = [calls.get(r[0], 0) for r in run_rows]
-        print(f"model calls per file: exactly {a.pages}: {per.count(a.pages)}, more: {sum(n > a.pages for n in per)}, "
-              f"fewer: {sum(n < a.pages for n in per)}; {sum(per)} calls for {a.files * a.pages} pages")  # fmt: skip
+        per = [(r[0], calls.get(r[0], 0)) for r in run_rows]
+        unrun = max(a.files - len(run_rows), 0)
+        counts = [n for _, n in per] + [0] * unrun
+        off = [f"{run} ({n})" for run, n in per if n != a.pages]
+        if unrun:
+            off.append(f"{unrun} file(s) with no reading run")
+        exact = not off and len(run_rows) == a.files
+        named = f"; off: {', '.join(off)}" if off else ""
+        print(f"model calls per file: exactly {a.pages}: {counts.count(a.pages)}, "
+              f"more: {sum(n > a.pages for n in counts)}, fewer: {sum(n < a.pages for n in counts)}; "
+              f"{sum(counts)} calls for {a.files * a.pages} pages{named}")  # fmt: skip
     rows = job_rows(a.pg, ids)
     if rows is None:
         print("jobs: not read, the database could not be read")
@@ -280,7 +290,8 @@ def main(argv: list[str]) -> int:
         print(
             f"docs-load: pid {a.kill} was never stopped: no reading of {a.kill_owner!r} was held past its second page"
         )
-    ok = all(s == "done" for s in statuses) and counted and not never_stopped and len(took_over) == len(killed)
+    # `exact` holds only when the database was read and every file had one model call per page.
+    ok = all(s == "done" for s in statuses) and exact and not never_stopped and len(took_over) == len(killed)
     return 0 if ok else 1
 
 
