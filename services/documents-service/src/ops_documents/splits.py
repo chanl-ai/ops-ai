@@ -270,10 +270,17 @@ class Splits:
         return view(held, [])
 
     async def get(self, who: Who, split_id: str) -> Json | None:
+        split = await self._held(who, split_id)
+        return None if split is None else await self._view(split)
+
+    async def _held(self, who: Who, split_id: str) -> SplitRow | None:
+        """The team's split, once `who` may read its file: a split shows the file's pages and each document's fields,
+        so every split route asks Files the same check the split's start asked (403 or 404 from Files)."""
         split = await self.store.get(split_id)
         if split is None or split.team != who.team:
             return None
-        return await self._view(split)
+        await self.files.readable(who, split.file_id)
+        return split
 
     async def _view(self, split: SplitRow) -> Json:
         return view(split, await self.store.segments(split.id))
@@ -441,8 +448,8 @@ class Splits:
 
     async def read_segment(self, who: Who, split_id: str, segment_id: str) -> Json | None:
         """A reviewer's read of one segment (a low one, or one whose read failed); None when no such segment."""
-        split = await self.store.get(split_id)
-        if split is None or split.team != who.team:
+        split = await self._held(who, split_id)
+        if split is None:
             return None
         found = next((s for s in await self.store.segments(split_id) if s.id == segment_id), None)
         if found is None:
@@ -458,8 +465,8 @@ class Splits:
         """A person's partition in place of the split's: every page in exactly one document (422 naming the page),
         each type the team's, saved only while the split still has `revision` (409). Only the documents it changed
         are read again; each keeps the read it had shown until its new one finishes."""
-        split = await self.store.get(split_id)
-        if split is None or split.team != who.team:
+        split = await self._held(who, split_id)
+        if split is None:
             return None
         if split.status != "done" or split.page_count is None:
             raise StateError(f"The split is {split.status}; pages move once it is done.")

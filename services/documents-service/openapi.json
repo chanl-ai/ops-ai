@@ -11376,7 +11376,7 @@
     },
     "/v1/documents/splits/{split_id}": {
       "get": {
-        "description": "The split as it is now: its documents, each with its pages, confidence and the read shown for it.",
+        "description": "The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person\nwho may not read the split's file is refused as Files refuses them (403 or 404).",
         "operationId": "documents_get_split",
         "parameters": [
           {

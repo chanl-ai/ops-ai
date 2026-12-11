@@ -631,7 +631,8 @@ export interface paths {
         };
         /**
          * Get Split
-         * @description The split as it is now: its documents, each with its pages, confidence and the read shown for it.
+         * @description The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person
+         *     who may not read the split's file is refused as Files refuses them (403 or 404).
          */
         get: operations["documents_get_split"];
         put?: never;

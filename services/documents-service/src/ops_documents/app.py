@@ -562,8 +562,9 @@ def create_documents_app(
         return ok(await splits.ask(who, body.file_id, body.type_ids), 202)
 
     @docs.get("/splits/{split_id}", response_model=Envelope[Split], dependencies=[service_scope("view")])
-    async def get_split(split_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """The split as it is now: its documents, each with its pages, confidence and the read shown for it."""
+    async def get_split(split_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person
+        who may not read the split's file is refused as Files refuses them (403 or 404)."""
         return ok(found(await splits.get(who, split_id), "Split"))
 
     @docs.put(
