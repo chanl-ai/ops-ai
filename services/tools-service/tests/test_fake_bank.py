@@ -6,10 +6,15 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from fastapi.testclient import TestClient
 
 APP = Path(__file__).resolve().parents[1] / "scripts" / "fake_bank" / "app.py"
@@ -135,12 +140,57 @@ def test_a_dispute_opens_on_the_coastal_air_charge() -> None:
     assert r.status_code == 201, r.text
 
 
-def test_a_compose_sidecar_listens_on_all_interfaces(monkeypatch: pytest.MonkeyPatch) -> None:
-    """FAKE_BANK_BIND=0.0.0.0 is the compose sidecar; loopback would be refused on egress."""
+def entry_point() -> ModuleType:
+    """`python -m fake_bank`'s module, loaded from the scripts folder."""
     main = Path(__file__).resolve().parents[1] / "scripts" / "fake_bank" / "__main__.py"
     spec = importlib.util.spec_from_file_location("fake_bank_main", main)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_a_compose_sidecar_listens_on_all_interfaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FAKE_BANK_BIND=0.0.0.0 is the compose sidecar; loopback would be refused on egress."""
     monkeypatch.setenv("FAKE_BANK_BIND", "0.0.0.0")
-    assert module.listen_address() == "0.0.0.0"
+    assert entry_point().listen_address() == "0.0.0.0"
+
+
+def write_certificate(folder: Path, *, valid_days: int) -> None:
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "api.bank.test")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=40))
+        .not_valid_after(now + timedelta(days=valid_days))
+        .sign(key, hashes.SHA256())
+    )
+    (folder / "bank.crt").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (folder / "bank.key").write_bytes(
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+
+
+def test_a_certificate_left_from_an_earlier_run_is_replaced_once_it_has_expired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A box keeps .run/fake-bank across resets and the certificate lasts 30 days. The bank went on serving the expired
+    one, tools-service refused it as the CA, and the sample team's bank module failed to import
+    ("api.bank.test could not be reached (ConnectError)")."""
+    module = entry_point()
+    write_certificate(tmp_path, valid_days=-10)
+    monkeypatch.setattr(sys, "argv", ["fake_bank", str(tmp_path)])
+    monkeypatch.setattr(module, "listen_address", lambda: "0.0.0.0")
+
+    def serve(app: str, **settings: object) -> None:
+        """Stands in for uvicorn.run, which would block on the bank's port."""
+
+    monkeypatch.setattr(module.uvicorn, "run", serve)
+    module.main()
+    cert = x509.load_pem_x509_certificate((tmp_path / "bank.crt").read_bytes())
+    assert cert.not_valid_after_utc > datetime.now(UTC) + timedelta(days=7), cert.not_valid_after_utc

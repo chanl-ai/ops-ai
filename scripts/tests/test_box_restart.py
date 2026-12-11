@@ -90,6 +90,48 @@ def test_a_branch_change_stops_the_console_and_clears_its_build(tmp_path: Path) 
     assert re.search(r'CHECKOUT_MOVED=1.*?git checkout.*?\[ "\$CHECKOUT_MOVED" = 1 \] && reset_console', text, re.S)
 
 
+def bank_certificate(folder: Path, days: int) -> None:
+    folder.mkdir(parents=True)
+    subprocess.run(
+        [
+            *("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"),
+            *("-days", str(days), "-subj", "/CN=api.bank.test"),
+            *("-keyout", str(folder / "bank.key"), "-out", str(folder / "bank.crt")),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_a_running_bank_with_a_certificate_near_its_end_is_stopped_and_a_good_one_left_alone(tmp_path: Path) -> None:
+    """The fake bank's certificate lasts 30 days and is kept in .run/fake-bank across resets. define_service leaves a
+    running service alone, so a bank serving an expired certificate was never restarted and tools-service refused it
+    ("api.bank.test could not be reached (ConnectError)"), which left the sample team without its bank module."""
+    text = SETUP.read_text()
+    body = re.search(r"^renew_bank_certificate\(\) \{\n(.*?)^\}\n", text, re.S | re.M)
+    assert body, "box-setup.sh defines no renew_bank_certificate"
+    assert re.search(r"^renew_bank_certificate$.*?^define_service fakebank ", text, re.S | re.M), (
+        "the certificate is checked before the fake bank service is defined"
+    )
+    for days, stopped in ((1, True), (30, False)):
+        case = tmp_path / f"days-{days}"
+        case.mkdir()
+        repo, log = case / "repo", case / "calls"
+        bank_certificate(repo / ".run/fake-bank", days)
+        path = fake_bin(case, {"sprite-env": f'echo "$@" >> {log}'})
+        script = case / "run.sh"
+        script.write_text(
+            f"set -e\nREPO={repo}\nrenew_bank_certificate() {{\n{body.group(1)}}}\nrenew_bank_certificate\n"
+        )
+        out = subprocess.run(
+            ["bash", str(script)], env={**os.environ, "PATH": path}, capture_output=True, text=True, check=False
+        )
+        assert out.returncode == 0, out.stderr
+        calls = log.read_text().splitlines() if log.exists() else []
+        assert calls == (["services stop fakebank"] if stopped else []), (days, calls)
+        assert (repo / ".run/fake-bank/bank.crt").exists() is not stopped, days
+
+
 def test_failed_side_services_are_started_and_running_ones_left_alone(tmp_path: Path) -> None:
     """After a sleep sprite-env leaves opa and fakebank 'failed' (exit 137/143) and nothing restarts them, so `make up`
     died on ConnectionRefused. box-stack.sh's `side` mode (what sprite-lane.sh sends) is the one owner of starting
