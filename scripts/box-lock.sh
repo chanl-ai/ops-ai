@@ -22,7 +22,11 @@ write() {
 }
 case "${VERB:-}" in
   show)
-    if held_by; then echo "box held by $who ($was) for $(((now - since) / 60)) min"; else echo "box free"; fi
+    if held_by; then
+      mark=
+      ((now - since > stale)) && mark=" STALE (over $((stale / 60)) min, BOX_LOCK_STALE; the next take overrides it)"
+      echo "box held by $who ($was) for $(((now - since) / 60)) min$mark"
+    else echo "box free"; fi
     exit 0
     ;;
   take | renew | put | release) ;;

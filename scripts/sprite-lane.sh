@@ -476,7 +476,15 @@ case "${1:-}" in
     if [ "$1" = lock ]; then box_lock "$sprite" take hold; else box_lock "$sprite" release; fi
     ;;
   lock-status)
-    sprite=$(sprite_name "${2:?usage: sprite-lane.sh lock-status <name>}")
+    # With no name, every box (ops-ai-*) is listed with its lock, age and STALE mark.
+    if [ -z "${2:-}" ]; then
+      for b in $("$(sprite_bin)" list -o "$org" --prefix ops-ai- 2>/dev/null | awk '{print $1}'); do
+        printf '%s: ' "$b"
+        box_lock "$b" show
+      done
+      exit 0
+    fi
+    sprite=$(sprite_name "$2")
     box_lock "$sprite" show
     ;;
   setup-key)
