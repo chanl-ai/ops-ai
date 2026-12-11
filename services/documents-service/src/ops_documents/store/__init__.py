@@ -7,6 +7,7 @@ from ops_documents.store.extractions import ExtractionRow, ExtractionsStore
 from ops_documents.store.metadata import engine_for, metadata
 from ops_documents.store.readings import ReadingsStore
 from ops_documents.store.relay import ROUTES, documents_relay
+from ops_documents.store.splits import SegmentRow, SplitRow, SplitsStore
 from ops_documents.store.template_copies import TemplateCopies
 
 __all__ = [
@@ -16,6 +17,9 @@ __all__ = [
     "ExtractionsStore",
     "NameTakenError",
     "ReadingsStore",
+    "SegmentRow",
+    "SplitRow",
+    "SplitsStore",
     "TemplateCopies",
     "documents_relay",
     "engine_for",
