@@ -53,8 +53,11 @@ export interface StepSheetProps {
 function fixField(nodeId: string, field: string) {
   const id = `node-${nodeId}-${field}`;
   const holder = document.getElementById(id) ?? document.querySelector<HTMLElement>(`[data-field="${id}"], [data-mapping="${id}"], [data-testid="${id}-rows"]`);
-  // A list or a picked value has no control of its own with that id: its first control takes the focus.
-  const el = holder?.matches('input, textarea, select, button, [role="combobox"]') ? holder : (holder?.querySelector<HTMLElement>('input, textarea, button, [role="combobox"]') ?? holder);
+  // A list or a picked value has no control of its own with that id: its first control takes the focus. A text editor's
+  // own text comes before its button bar, whose first button would otherwise take it.
+  const el = holder?.matches('input, textarea, select, button, [role="combobox"], [contenteditable="true"]')
+    ? holder
+    : (holder?.querySelector<HTMLElement>('[contenteditable="true"]') ?? holder?.querySelector<HTMLElement>('input, textarea, button, [role="combobox"]') ?? holder);
   // A setting the form does not show (found only under All settings) brings the Settings section into view instead.
   (el ?? document.querySelector<HTMLElement>('[data-testid="step-settings"]'))?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   el?.focus({ preventScroll: true });

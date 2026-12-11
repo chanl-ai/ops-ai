@@ -72,6 +72,13 @@ export function BriefBands({ value, onChange, context, labels, labelsError, miss
     setAsked((a) => ({ ...a, [key]: true }));
     requestAnimationFrame(() => wrappers.current.get(key)?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus());
   };
+  // Replace on a missing mention: the mention is selected, so the next key or an `@` takes its place.
+  const replace = (key: string, ref: Ref) => {
+    setAsked((a) => ({ ...a, [key]: true }));
+    requestAnimationFrame(() => {
+      if (!editors.current.get(key)?.focusMention(ref)) wrappers.current.get(key)?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+    });
+  };
   React.useImperativeHandle(
     controls,
     () => ({
@@ -104,6 +111,7 @@ export function BriefBands({ value, onChange, context, labels, labelsError, miss
             blockers={missing.filter((m) => m.kind === 'missing_reference' && m.position?.field === b.key)}
             asked={!!asked[b.key]}
             onOpen={() => open(b.key)}
+            onReplace={(ref) => replace(b.key, ref)}
             holder={(el) => wrappers.current.set(b.key, el)}
             handle={(h) => editors.current.set(b.key, h)}
             onBlock={(next) => put(index, next)}
@@ -124,7 +132,7 @@ export function BriefBands({ value, onChange, context, labels, labelsError, miss
   );
 }
 
-function MissingRow({ blocker, readOnly, onAddBack, onChoose }: { blocker: PublishBlocker; readOnly: boolean; onAddBack?: (ref: Ref) => void; onChoose?: () => void }) {
+function MissingRow({ blocker, readOnly, onAddBack, onChoose }: { blocker: PublishBlocker; readOnly: boolean; onAddBack?: (ref: Ref) => void; onChoose?: (ref: Ref) => void }) {
   const ref = blocker.id ? toRef(blocker.id) : null;
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-destructive px-3 py-2 text-sm" data-testid="missing-fix">
@@ -135,7 +143,7 @@ function MissingRow({ blocker, readOnly, onAddBack, onChoose }: { blocker: Publi
         </Button>
       )}
       {ref && !readOnly && onChoose && (
-        <Button type="button" variant="outline" size="sm" onClick={onChoose}>
+        <Button type="button" variant="outline" size="sm" onClick={() => onChoose(ref)}>
           <Search /> Replace
         </Button>
       )}
@@ -143,7 +151,7 @@ function MissingRow({ blocker, readOnly, onAddBack, onChoose }: { blocker: Publi
   );
 }
 
-function Band({ block, context, labels, labelsError, readOnly, error, blockers, asked, onOpen, holder, handle, onBlock, onMention, onAddBack, onReport, onRemove, onChip }: {
+function Band({ block, context, labels, labelsError, readOnly, error, blockers, asked, onOpen, onReplace, holder, handle, onBlock, onMention, onAddBack, onReport, onRemove, onChip }: {
   block: FieldBlock | ListBlock;
   context: ReferenceContext;
   labels?: ReferenceItem[];
@@ -153,6 +161,7 @@ function Band({ block, context, labels, labelsError, readOnly, error, blockers, 
   blockers: PublishBlocker[];
   asked: boolean;
   onOpen: () => void;
+  onReplace: (ref: Ref) => void;
   holder: (el: HTMLElement | null) => void;
   handle: (h: RichTextEditorHandle | null) => void;
   onBlock: (next: Block) => void;
@@ -234,7 +243,7 @@ function Band({ block, context, labels, labelsError, readOnly, error, blockers, 
         </p>
       )}
       {blockers.map((m) => (
-        <MissingRow key={`${m.id}/${m.position?.field}`} blocker={m} readOnly={readOnly} onAddBack={onAddBack} onChoose={() => onOpen()} />
+        <MissingRow key={`${m.id}/${m.position?.field}`} blocker={m} readOnly={readOnly} onAddBack={onAddBack} onChoose={onReplace} />
       ))}
     </section>
   );
