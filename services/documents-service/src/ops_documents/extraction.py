@@ -651,7 +651,24 @@ def request_of(body: Json, *, saved: bool = False) -> Json:
     for name in ("hint", "proposePages", "maxPages", "maxTokens"):
         if body.get(name) is not None:
             request[name] = body[name]
+    if body.get("pages") is not None:
+        # A split segment's pages: only these reach the model, applied before maxPages.
+        request["pages"] = list[JsonValue](_page_list(body["pages"]))
     return request
+
+
+def _page_list(value: JsonValue) -> list[int]:
+    """Page numbers to read, sorted: a list of distinct whole numbers from 1."""
+    if not isinstance(value, list) or not value:
+        raise InvalidRequestError("pages is a list of at least one page number")
+    numbers: list[int] = []
+    for n in cast(list[JsonValue], value):
+        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+            raise InvalidRequestError("pages holds page numbers from 1")
+        numbers.append(n)
+    if len(set(numbers)) != len(numbers):
+        raise InvalidRequestError("pages names a page twice")
+    return sorted(numbers)
 
 
 def _called_tier(body: Json) -> str | None:
@@ -718,6 +735,7 @@ class Extractor:
         *,
         idempotency_key: str | None = None,
         inline: bool = False,
+        segment: str | None = None,
     ) -> tuple[int, Json]:
         """(200, the answer) when it ran now or had already finished, (202, its id and status) when it runs later.
         `inline` runs it now whatever the file's size (a document type's test, already running as a task). A request
@@ -771,6 +789,7 @@ class Extractor:
                 **({"pageImages": True} if t.get("pageImages") else {}),
                 **({"instructions": t["instructions"]} if t.get("instructions") else {}),
                 **({"readingTier": called or t.get("readingTier")} if called or t.get("readingTier") else {}),
+                **({"pages": body["pages"]} if body.get("pages") is not None else {}),
             }
         elif called:
             body = {**body, "readingTier": called}
@@ -801,6 +820,7 @@ class Extractor:
                     "type_id": an_object(request.get("documentType") or {}, "documentType").get("id"),
                     "asked_by": who.actor,
                     "asked_at": self.clock(),
+                    "segment_id": segment,
                 }
             )
             # A retry after the floor or the model was out of reach runs it again; a schema error stays the answer.
@@ -1264,6 +1284,10 @@ class Extractor:
             )  # fmt: skip
             return await self._row(row.tenant_id, row.id)
 
+    async def page_texts(self, who: Who, file: FileInfo, *, ocr: bool = True) -> Pages:
+        """The file's pages as a read sees them, from its stored reading (a split's page digests)."""
+        return await self._pages(who, file, {"ocr": ocr})
+
     async def _pages(self, who: Who, file: FileInfo, request: Json) -> Pages:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
         own, and each OCR'd word's confidence."""
@@ -1303,7 +1327,13 @@ class Extractor:
         if self.models is None:
             return await self._fail(row, "not_configured", "documents-service has no models-service key")
         usage = Usage()
+        wanted = _segment_pages(request)
         pages, tier["pages"], lost = await self._markdown(row, file, pages, pictures, usage, limited=bool(limited))
+        if wanted is not None:
+            # A file with no pages of its own (a Word file read natively) converts whole; a segment still sees only
+            # its pages, so a neighbour's values never reach its read.
+            pages = replace(pages, texts={n: t for n, t in pages.texts.items() if n in wanted})
+            lost = {n: code for n, code in lost.items() if n in wanted}
         if lost:
             # A page the vision model never transcribed, with no text to stand in: its fields would read as not found.
             first = min(lost)
@@ -1810,12 +1840,23 @@ def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     left pages unread."""
     max_pages = _whole(request["maxPages"], "maxPages") if request.get("maxPages") else None
     max_tokens = _whole(request["maxTokens"], "maxTokens") if request.get("maxTokens") else None
-    keep, said = readings_contract.within(list(pages.texts.items()), max_pages, max_tokens)
+    wanted = _segment_pages(request)
+    texts = pages.texts if wanted is None else {n: t for n, t in pages.texts.items() if n in wanted}
+    keep, said = readings_contract.within(list(texts.items()), max_pages, max_tokens)
+    if wanted is not None:
+        # A segment's read is always limited: unlimited, the file's whole Markdown would be read in its place.
+        said = {**said, "readPages": len(keep)}
     if not said:
         return pages, {}
     texts = {n: pages.texts[n] for n in keep}
     confidence = {n: c for n, c in pages.confidence.items() if n in texts}
     return replace(pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence), dict(said)
+
+
+def _segment_pages(request: Json) -> set[int] | None:
+    """The pages a split segment's read may see, or None for a read of the whole file."""
+    asked = request.get("pages")
+    return None if asked is None else {_whole(n, "pages") for n in a_list(asked, "pages")}
 
 
 def default_extractor(files: Files, engine: Any, settings: Settings, *, readings: Readings | None = None) -> Extractor:
