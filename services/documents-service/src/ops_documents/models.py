@@ -424,6 +424,15 @@ class DocumentTypeExample(Out):
     created_at: datetime
 
 
+class DocumentTypeExamples(Out):
+    """The examples reply: the shared envelope, with the count of examples left out of `data` because they came from
+    reads of files the caller may not read."""
+
+    success: Literal[True]
+    data: list[DocumentTypeExample]
+    hidden_examples: int
+
+
 class Sample(Out):
     id: str
     file_id: str
@@ -454,6 +463,8 @@ class DocumentType(DocumentTypeRow):
     created_at: datetime
     versions: list[DocumentTypeVersion]
     samples: list[Sample]
+    # Samples left out of `samples` because their file is one the caller may not read.
+    hidden_samples: int
     # Whether the caller may add versions and samples and run tests on this type.
     can_edit: bool
 
@@ -566,6 +577,8 @@ class TestRun(Out):
     samples: int
     asked_by: str
     asked_at: datetime
+    # Sample results left out of `result.samples` because their file is one the caller may not read.
+    hidden_samples: int
     result: TestResult | None = None
     error: str | None = None
 

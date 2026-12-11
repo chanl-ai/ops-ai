@@ -74,7 +74,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get */
+        /**
+         * Get
+         * @description The type with its versions and samples; a sample from a file the caller may not read is left out and
+         *     counted in hiddenSamples.
+         */
         get: operations["document_types_get"];
         put?: never;
         post?: never;
@@ -99,7 +103,9 @@ export interface paths {
         };
         /**
          * List Examples
-         * @description The corrections people made on the type's reads, which its later reads are given, newest first.
+         * @description The corrections people made on the type's reads, which its later reads are given, newest first. One made on
+         *     a read of a file the caller may not read is left out and counted in hiddenExamples, beside `data`, which stays
+         *     the list.
          */
         get: operations["document_types_list_examples"];
         put?: never;
@@ -215,7 +221,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Test */
+        /**
+         * Get Test
+         * @description The run and its results; a sample's result from a file the caller may not read is left out and counted in
+         *     hiddenSamples.
+         */
         get: operations["document_types_get_test"];
         put?: never;
         post?: never;
@@ -922,6 +932,8 @@ export interface components {
             createdBy: string;
             /** Description */
             description: string | null;
+            /** Hiddensamples */
+            hiddenSamples: number;
             /** Id */
             id: string;
             /** Latestversion */
@@ -959,6 +971,22 @@ export interface components {
             /** Record */
             record: number | null;
             value: components["schemas"]["JsonValue"];
+        };
+        /**
+         * DocumentTypeExamples
+         * @description The examples reply: the shared envelope, with the count of examples left out of `data` because they came from
+         *     reads of files the caller may not read.
+         */
+        DocumentTypeExamples: {
+            /** Data */
+            data: components["schemas"]["DocumentTypeExample"][];
+            /** Hiddenexamples */
+            hiddenExamples: number;
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
         };
         /**
          * DocumentTypeIn
@@ -1316,16 +1344,6 @@ export interface components {
         /** Envelope[UpdateReview] */
         Envelope_UpdateReview_: {
             data: components["schemas"]["UpdateReview"];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
-        /** Envelope[list[DocumentTypeExample]] */
-        Envelope_list_DocumentTypeExample__: {
-            /** Data */
-            data: components["schemas"]["DocumentTypeExample"][];
             /**
              * Success
              * @constant
@@ -2432,6 +2450,8 @@ export interface components {
             askedBy: string;
             /** Error */
             error?: string | null;
+            /** Hiddensamples */
+            hiddenSamples: number;
             /** Id */
             id: string;
             result?: components["schemas"]["TestResult"] | null;
@@ -3027,7 +3047,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_list_DocumentTypeExample__"];
+                    "application/json": components["schemas"]["DocumentTypeExamples"];
                 };
             };
             /** @description Invalid request */

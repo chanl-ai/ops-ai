@@ -6,11 +6,14 @@ refused, and a sample's file is kept by a `test_set` reference."""
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from ops_documents.errors import FileMissingError, FileNotReadyError
 from ops_files_client import FileInfo, FileNotFound, FileNotReady, FilesClient, readable_by
 from ops_identity import Principal
+from ops_service_kit.errors import Forbidden
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,23 @@ class Files:
         if info.scan.status != "clean":
             raise FileNotReadyError(f"{file_id} scan is {info.scan.status}")
         return info
+
+    async def unreadable(self, who: Who, file_ids: Iterable[str]) -> set[str]:
+        """The ids among `file_ids` that `who` may not read, by the same check as `readable`: a list of items made
+        from files (a type's samples, examples, test results) leaves these out and counts them. files-service has no
+        route that answers many ids, and only its one-file detail carries the references the knowledge check reads,
+        so each distinct id is asked once, all at once. A refusal hides the item; any other failure is raised."""
+        ids = list(dict.fromkeys(file_ids))
+
+        async def refused(file_id: str) -> bool:
+            try:
+                await self.readable(who, file_id)
+            except (Forbidden, FileMissingError, FileNotReadyError):
+                return True
+            return False
+
+        answers = await asyncio.gather(*(refused(i) for i in ids))
+        return {i for i, no in zip(ids, answers, strict=True) if no}
 
     async def read(self, who: Who, file: FileInfo) -> bytes:
         try:

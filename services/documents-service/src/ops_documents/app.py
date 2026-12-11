@@ -43,7 +43,7 @@ from ops_documents.models import (
     ConfirmIn,
     CorrectionIn,
     DocumentType,
-    DocumentTypeExample,
+    DocumentTypeExamples,
     DocumentTypeIn,
     DocumentTypeList,
     DocumentTypeVersion,
@@ -648,8 +648,10 @@ def create_documents_app(
         return ok(await document_types.page(who, q))
 
     @types.get("/{type_id}", name="get", response_model=Envelope[DocumentType], dependencies=[service_scope("view")])
-    async def get_type(type_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(found(await document_types.get(who, type_id), "Document type"))
+    async def get_type(type_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The type with its versions and samples; a sample from a file the caller may not read is left out and
+        counted in hiddenSamples."""
+        return ok(found(await document_types.shown(who, type_id), "Document type"))
 
     @types.delete(
         "/{type_id}", name="delete", status_code=204, response_class=Response, dependencies=[service_scope("edit")]
@@ -716,12 +718,15 @@ def create_documents_app(
 
     @types.get(
         "/{type_id}/examples",
-        response_model=Envelope[list[DocumentTypeExample]],
+        response_model=DocumentTypeExamples,
         dependencies=[service_scope("view")],
     )
     async def list_examples(type_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """The corrections people made on the type's reads, which its later reads are given, newest first."""
-        return ok(found(await document_types.list_examples(who, type_id), "Document type"))
+        """The corrections people made on the type's reads, which its later reads are given, newest first. One made on
+        a read of a file the caller may not read is left out and counted in hiddenExamples, beside `data`, which stays
+        the list."""
+        rows, hidden = found(await document_types.list_examples(who, type_id), "Document type")
+        return JSONResponse({"success": True, "data": rows, "hiddenExamples": hidden})
 
     @types.delete(
         "/{type_id}/examples/{example_id}",
@@ -771,7 +776,9 @@ def create_documents_app(
         return ok(found(await document_types.start_test(who, type_id, version), "Document type version"), 202)
 
     @types.get("/{type_id}/test-runs/{test_id}", response_model=Envelope[TestRun], dependencies=[service_scope("view")])
-    async def get_test(type_id: str, test_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def get_test(type_id: str, test_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The run and its results; a sample's result from a file the caller may not read is left out and counted in
+        hiddenSamples."""
         return ok(found(await document_types.get_test(who, type_id, test_id), "Test run"))
 
     app.include_router(docs)

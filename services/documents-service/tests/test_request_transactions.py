@@ -84,6 +84,32 @@ async def test_no_file_read_or_model_call_is_made_while_a_transaction_is_open(ma
     assert len(asked) == 5 and all(n >= 1 for _, n in asked), asked
 
 
+async def test_a_type_route_that_shows_items_made_from_files_asks_files_with_no_transaction_open(make: Make) -> None:
+    s = make(HeldModels(), Floor(0.5), Prices())
+    base = "/v1/document-types/invoice_notice"
+    with captured_logging("documents-type-transactions") as stream:
+        async with s.client as c:
+            data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
+            fid = await s.stored(NOTICE)
+            data(await c.post(f"{base}/samples", json={"fileId": fid, "expected": {}}, headers=OPS), 201)
+            read = {"fileId": fid, "documentTypeId": "invoice_notice"}
+            eid = data(await c.post("/v1/documents/extractions", json=read, headers=OPS))["id"]
+            data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json={"value": "2207"}, headers=OPS))
+            run = data(await c.post(f"{base}/versions/1/test-runs", headers=OPS), 202)["id"]
+            await s.types.drain()
+            stream.truncate(0)
+            stream.seek(0)
+            data(await c.get(base, headers=OPS))
+            data(await c.get(f"{base}/test-runs/{run}", headers=OPS))
+            assert (await c.get(f"{base}/examples", headers=OPS)).status_code == 200
+            # The suggestion's answer is irrelevant: the read's file is asked of Files before the read is used.
+            await c.post(f"{base}/templates/suggest", json={"extractionIds": [eid]}, headers=OPS)
+    logged = lines(stream.getvalue())
+    # Each of the four asks Files about the file its items came from; none with a transaction open.
+    asked = [(x["http.route"], x["http.client.calls_in_tx"], x["http.client.call_count"]) for x in logged]
+    assert len(asked) == 4 and all(held == 0 and n >= 1 for _, held, n in asked), asked
+
+
 async def test_a_route_that_reads_or_writes_only_rows_is_one_transaction(make: Make) -> None:
     s = make(HeldModels(), Floor(0.5), Prices())
     base = "/v1/document-types/invoice_notice"

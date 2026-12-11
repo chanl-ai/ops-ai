@@ -418,6 +418,10 @@
             ],
             "title": "Description"
           },
+          "hiddenSamples": {
+            "title": "Hiddensamples",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -459,6 +463,7 @@
           "createdAt",
           "versions",
           "samples",
+          "hiddenSamples",
           "canEdit"
         ],
         "title": "DocumentType",
@@ -526,6 +531,35 @@
           "createdAt"
         ],
         "title": "DocumentTypeExample",
+        "type": "object"
+      },
+      "DocumentTypeExamples": {
+        "additionalProperties": false,
+        "description": "The examples reply: the shared envelope, with the count of examples left out of `data` because they came from\nreads of files the caller may not read.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentTypeExample"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "hiddenExamples": {
+            "title": "Hiddenexamples",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "hiddenExamples"
+        ],
+        "title": "DocumentTypeExamples",
         "type": "object"
       },
       "DocumentTypeIn": {
@@ -1502,29 +1536,6 @@
           "data"
         ],
         "title": "Envelope[UpdateReview]",
-        "type": "object"
-      },
-      "Envelope_list_DocumentTypeExample__": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/DocumentTypeExample"
-            },
-            "title": "Data",
-            "type": "array"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[list[DocumentTypeExample]]",
         "type": "object"
       },
       "Envelope_list_TemplateOffer__": {
@@ -4779,6 +4790,10 @@
             ],
             "title": "Error"
           },
+          "hiddenSamples": {
+            "title": "Hiddensamples",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4823,7 +4838,8 @@
           "status",
           "samples",
           "askedBy",
-          "askedAt"
+          "askedAt",
+          "hiddenSamples"
         ],
         "title": "TestRun",
         "type": "object"
@@ -5756,6 +5772,7 @@
         "x-ops-public": "sdk"
       },
       "get": {
+        "description": "The type with its versions and samples; a sample from a file the caller may not read is left out and\ncounted in hiddenSamples.",
         "operationId": "document_types_get",
         "parameters": [
           {
@@ -5943,7 +5960,7 @@
     },
     "/v1/document-types/{type_id}/examples": {
       "get": {
-        "description": "The corrections people made on the type's reads, which its later reads are given, newest first.",
+        "description": "The corrections people made on the type's reads, which its later reads are given, newest first. One made on\na read of a file the caller may not read is left out and counted in hiddenExamples, beside `data`, which stays\nthe list.",
         "operationId": "document_types_list_examples",
         "parameters": [
           {
@@ -6025,7 +6042,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_list_DocumentTypeExample__"
+                  "$ref": "#/components/schemas/DocumentTypeExamples"
                 }
               }
             },
@@ -7094,6 +7111,7 @@
     },
     "/v1/document-types/{type_id}/test-runs/{test_id}": {
       "get": {
+        "description": "The run and its results; a sample's result from a file the caller may not read is left out and counted in\nhiddenSamples.",
         "operationId": "document_types_get_test",
         "parameters": [
           {

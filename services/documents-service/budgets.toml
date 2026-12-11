@@ -47,12 +47,15 @@ queries = 3
 ["GET /v1/document-types/{type_id}/versions/{version}"]
 queries = 2
 
+# The type, the run, the type's samples and, for a sample removed since the run, its read, in one transaction: closed
+# before files-service is asked whether the caller may read each sample's file.
 ["GET /v1/document-types/{type_id}/test-runs/{test_id}"]
-queries = 2
+queries = 4
 
-# The type and its examples in one transaction, closed before platform-service says whether the team masks them.
+# The type, its examples and the file of each example's read in one transaction, closed before files-service is asked
+# whether the caller may read those files and platform-service whether the team masks them.
 ["GET /v1/document-types/{type_id}/examples"]
-queries = 2
+queries = 3
 
 # Listed: the type, its version and its reads in one transaction, closed before each offered group's layout is read,
 # which reads files-service when the layout is not stored; a stored one is a second transaction of its own.

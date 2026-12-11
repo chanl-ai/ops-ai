@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
@@ -282,6 +283,21 @@ class ExtractionsStore(Store):
     async def get(self, extraction_id: str) -> ExtractionRow | None:
         tenant = isolation.tenant()
         return await self._one(extractions.c.tenant_id == tenant, extractions.c.id == extraction_id)
+
+    async def files_of(self, team: str, extraction_ids: Sequence[str]) -> dict[str, str]:
+        """{extraction id: its file id} for the team's extractions among `extraction_ids`, in one query: what a list
+        of items made from reads (a type's examples, a test run's samples) asks Files about. A purged read is absent."""
+        if not extraction_ids:
+            return {}
+        e = extractions.c
+        q = sa.select(e.id, e.file_id).where(
+            e.tenant_id == isolation.tenant(),
+            e.team == team,
+            e.id.in_(list(dict.fromkeys(extraction_ids))),
+            team_visible(extractions),
+        )
+        async with self.tx() as c:
+            return {str(i): str(f) for i, f in (await c.execute(q)).all()}
 
     async def _one(self, *where: Any) -> ExtractionRow | None:
         async with self.tx() as c:

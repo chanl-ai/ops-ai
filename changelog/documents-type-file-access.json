@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-11",
+  "title": "Document type samples follow file access",
+  "description": "A document type's samples, test results and examples leave out anything from a file you cannot open, and say how many were left out.",
+  "tag": "fix"
+}
