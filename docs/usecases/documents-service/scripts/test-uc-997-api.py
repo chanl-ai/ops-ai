@@ -20,7 +20,8 @@ SCRIPTS = ROOT / "services" / "documents-service" / "scripts"
 def reading(extraction: dict[str, Any], type_id: str) -> tuple[str | None, Any]:
     """The type a finished read was made with and the value it holds in that type's `<type>_ref` field."""
     if extraction.get("status") != "done":
-        return None, extraction.get("status")
+        # A read that did not finish says why; the check's message carries it.
+        return None, {k: extraction.get(k) for k in ("status", "error", "reason") if extraction.get(k)}
     field = (extraction.get("fields") or {}).get(f"{type_id}_ref") or {}
     return (extraction.get("documentType") or {}).get("id"), field.get("value")
 
