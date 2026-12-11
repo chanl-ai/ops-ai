@@ -11,7 +11,6 @@ import importlib.util
 import sys
 from typing import Any
 
-from loan_packet_rules import TEAM_TYPE, drift, read_answers
 from usecase_harness import ROOT, check, client, data, finish, put_in_files, scratch, until
 
 SCRIPTS = ROOT / "services" / "documents-service" / "scripts"
@@ -61,17 +60,20 @@ def finished(documents: Any, split_id: str, replaced: tuple[int, str | None] | N
 
 def main() -> None:
     built = script("make_loan_packet").build(small=True)
+    rules = script("loan_packet_rules")
     docs = built.truth["documents"]
     # The model's answer for each document, keyed by its first page: its team type id and the value it reads.
-    answers = read_answers()
-    wanted = [(TEAM_TYPE.get(d["type"], d["type"]), list(range(d["pages"][0], d["pages"][1] + 1))) for d in docs]
+    answers = rules.read_answers()
+    wanted = [(rules.TEAM_TYPE.get(d["type"], d["type"]), list(range(d["pages"][0], d["pages"][1] + 1))) for d in docs]
     # The first two neighbours of one kind: the second gives its page to the first.
     at = next((i for i in range(len(docs) - 1) if docs[i]["type"] == docs[i + 1]["type"]), None)
     if at is None:
         check("0 the packet holds two neighbouring documents of one kind", False, [d["type"] for d in docs])
         return
-    # The scripted model answers this packet from rules generated beside it; a packet changed without them reads wrong.
-    check("0 the scripted model's loan packet rules are the ones the packet generates", drift() is None, drift())
+    # The scripted model answers this packet from rules generated beside it and committed in script.json; a packet
+    # changed without regenerating them reads wrong. This only compares: a run does not write repo files.
+    drift = rules.drift()
+    check("0 the scripted model's loan packet rules are the ones the packet generates", drift is None, drift)
     with (
         scratch() as run,
         client("files", "builder", run) as files,

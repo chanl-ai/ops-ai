@@ -6,8 +6,13 @@ the truth's documents (pages, team type and the title line as the quote), and ea
 (`FROM: Harborline Community Bank LOAN OPS FAX 503-555-0170 PAGE 0NN`), which no other document in the demo carries, so
 no other use case's prompt can reach them.
 
-    .venv/bin/python -I docs/usecases/lib/loan_packet_rules.py --check   # exits 1 when script.json differs
-    .venv/bin/python -I docs/usecases/lib/loan_packet_rules.py --write   # puts the generated rules into script.json
+script.json holds the generated rules, committed. `--write` is run by hand after the packet changes and is the only
+place that writes the file; uc-997 only compares (`drift`), because a use case run must not change repo files.
+
+    .venv/bin/python -I services/documents-service/scripts/loan_packet_rules.py --check
+    .venv/bin/python -I services/documents-service/scripts/loan_packet_rules.py --write
+
+--check exits 1 when script.json differs from the generated rules; --write puts them into script.json.
 """
 
 from __future__ import annotations
@@ -28,7 +33,8 @@ PACKET = ROOT / "services" / "documents-service" / "scripts" / "make_loan_packet
 TEAM_TYPE = {"w2": "w2_form"}
 
 Rule = dict[str, Any]
-# The line documents-service puts before a page's text when the reader is not the vision model ("<!-- read: text layer -->").
+# The line documents-service puts before a page's text when the vision model did not read it
+# ("<!-- read: text layer -->").
 MARKER = r"(?:<!-- read: [a-z ]+ -->\n)?"
 
 
@@ -57,7 +63,10 @@ def rules() -> list[Rule]:
     first_line = literal(header[1])
     ends_line = literal(header[last])
     split: Rule = {
-        "when": f"^Document types:[\\s\\S]*\\n\\nPages \\({last}\\):\\nPage 1:\\n{first_line}\\n[\\s\\S]*\\nPage {last}:\\n{ends_line}\\n",
+        "when": (
+            f"^Document types:[\\s\\S]*\\n\\nPages \\({last}\\):\\nPage 1:\\n{first_line}\\n"
+            f"[\\s\\S]*\\nPage {last}:\\n{ends_line}\\n"
+        ),
         "tool": "final_result",
         "arguments": {
             "segments": [
@@ -78,7 +87,10 @@ def rules() -> list[Rule]:
             {
                 # The read's first page is the document's first page, also after a move gives it another page. A page
                 # the vision model did not transcribe opens with a marker line (markdown.TEXT_LAYER) before its text.
-                "when": f"^Fields:\\n- {kind}_ref \\([\\s\\S]*\\n\\nDocument:\\nPage {at}:\\n{MARKER}{literal(header[at])}\\n",
+                "when": (
+                    f"^Fields:\\n- {kind}_ref \\([\\s\\S]*\\n\\nDocument:\\nPage {at}:\\n"
+                    f"{MARKER}{literal(header[at])}\\n"
+                ),
                 "tool": "final_result",
                 "arguments": {f"{kind}_ref": {"value": title[at], "quote": title[at], "page": at}},
             }
@@ -88,7 +100,7 @@ def rules() -> list[Rule]:
 
 def read_answers() -> dict[int, tuple[str, str]]:
     """What the scripted model reads from each document: its first page to the team type id and the value it puts in
-    that type's `<type>_ref` field, taken from the generated rules so a use case checks the same answers the model gives."""
+    that type's `<type>_ref` field, taken from the generated rules so a use case checks the answers the model gives."""
     answers: dict[int, tuple[str, str]] = {}
     for rule in rules()[1:]:
         (field, answer), *_ = rule["arguments"].items()
@@ -109,7 +121,10 @@ def drift() -> str | None:
         return f"a generated answer holds a brace: {bad[0][:120]}"
     held = [r for r in json.loads(SCRIPT.read_text(encoding="utf-8"))["rules"] if is_loan_packet_rule(r)]
     if held != generated:
-        return f"{SCRIPT.relative_to(ROOT)} holds {len(held)} loan packet rules, the generator makes {len(generated)}"
+        return (
+            f"{SCRIPT.relative_to(ROOT)} holds {len(held)} loan packet rules that differ from the {len(generated)} the"
+            f" packet generates; run {Path(__file__).resolve().relative_to(ROOT)} --write and commit the result"
+        )
     return None
 
 
@@ -161,5 +176,5 @@ if __name__ == "__main__":
     if mode == "--write":
         write()
     if problem := drift():
-        sys.exit(f"loan_packet_rules: {problem}; run it with --write")
+        sys.exit(f"loan_packet_rules: {problem}")
     print("loan_packet_rules: script.json holds the generated rules")
