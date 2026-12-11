@@ -1,6 +1,7 @@
 """The four lists on the shared list contract, each through its route, by failure mode: another tenant's or another
 team's row shown; the total counting rows the caller cannot see; a page asked past the end answering empty instead
-of the last page; rows that share a sort value repeated or skipped between pages."""
+of the last page; rows that share a sort value repeated or skipped between pages; a health facet counting a base under
+one health while its row says another."""
 
 from __future__ import annotations
 
@@ -265,6 +266,24 @@ async def test_bases_list_only_the_teams_rows_with_health_counted_and_ids_answer
     assert ([r["id"] for r in theirs["data"]], theirs["pagination"]["total"]) == ([lending["id"]], 1)
     another = await kb.get("/v1/knowledge-bases", headers=person(elsewhere, "james@harborpine.example", "builder"))
     assert [r["id"] for r in another.json()["data"]["data"]] == [other["id"]]
+
+
+async def test_the_health_facet_counts_a_base_whose_only_document_failed_as_its_row_does(
+    kb: httpx.AsyncClient,  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+) -> None:
+    """fails-when: a base never refreshed whose one document failed is counted under "never" in the Health facet
+    while its row says "degraded", so the facet and the rows give two answers for one base."""
+    [scans] = await _seed_sources(engine, tenant, "team_ops", "Scans")
+    await insert_rows(engine, tenant, "team_ops", kb_items, item_row(scans, "Scanned notice", "failed"))
+    teller = base_row(tenant, "team_ops", "Teller", refreshed=False)
+    with isolation.scope(tenant, "team_ops"):
+        await KnowledgeStore(engine).create_base(teller, [scans])
+
+    page = await _page(kb, "/v1/knowledge-bases")
+    assert [(r["name"], r["health"]) for r in page["data"]] == [("Teller", "degraded")]
+    assert page["facets"]["health"] == {"degraded": 1}
 
 
 # The store's own team predicate, with the row policy widened to every team of the tenant: only the query's

@@ -1,7 +1,8 @@
 """A base whose only document failed, by failure mode: the base header saying "Never indexed" beside a failed document,
 the Documents badge counting 0 while the table lists the failed document, and a reading that fails in the background
-leaving the base header and counts out of step with the document row that shows the reason. The reason itself is
-held by test_sync.py and test_readings.py; these tests hold that the base says the same thing as the document."""
+leaving the base header and counts out of step with the document row that shows the reason, and the source page
+judging the base's health without its counts. The reason itself is held by test_sync.py and test_readings.py; these
+tests hold that the base says the same thing as the document."""
 
 from __future__ import annotations
 
@@ -44,6 +45,17 @@ async def test_the_documents_badge_counts_what_the_documents_table_lists(client:
     table = data(await client.get(f"/v1/knowledge-bases/{kb_id}/documents"))
     kb = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
     assert kb["stats"]["documents"] == table["pagination"]["total"] == 1, (kb["stats"], table["pagination"])
+
+
+async def test_the_source_page_gives_a_base_with_a_failed_document_the_health_the_base_gives(
+    client: httpx.AsyncClient,
+) -> None:
+    """fails-when: the source page's Used by row judges the base without its counts and says "never" for a base
+    whose only document failed, while the base itself says "degraded"."""
+    kb = data(await client.get(f"/v1/knowledge-bases/{await base_with_a_failed_scan(client)}"))
+    source = data(await client.get(f"/v1/sources/{kb['sources'][0]['sourceId']}"))
+    assert kb["health"] == "degraded", kb["health"]
+    assert [(r["id"], r["health"]) for r in source["readers"]] == [(kb["id"], "degraded")], source["readers"]
 
 
 async def test_a_reading_that_fails_later_shows_one_reason_in_the_row_the_header_and_the_counts(
