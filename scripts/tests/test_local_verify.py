@@ -3,6 +3,7 @@ diff is green only when the layout walk ran at 390 wide; non-console source foll
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import box_gate  # noqa: E402
 import local_verify  # noqa: E402
+import pr_flow  # noqa: E402
 
 A = "a" * 40
 B = "b" * 40
@@ -97,3 +99,51 @@ def test_hotfix_and_dependabot_branches_pass_the_box_gate_with_no_green_but_a_lo
     monkeypatch.chdir(repo_with_branches(tmp_path / "repo", *exempt, *lookalikes))
     assert {b: box_gate.main(["box_gate.py", b]) for b in exempt} == dict.fromkeys(exempt, 0)
     assert {b: box_gate.main(["box_gate.py", b]) for b in lookalikes} == dict.fromkeys(lookalikes, 1)
+
+
+def qa(number: int, verdict: str, sha: str, login: str = "owner") -> dict:
+    """A pull request comment as `make qa-batch` writes it (scripts/qa_batch.py pass_comment), as gh prints it."""
+    return {"body": f"qa #{number} {verdict} @{sha[:9]} (qa batch on develop {'d' * 9})", "author": {"login": login}}
+
+
+def box_gate_with_comments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, comments) -> int:
+    """box_gate.main for a lane branch that has a card, no local green and a pull request holding comments(head sha)."""
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    repo = repo_with_branches(tmp_path / "repo", "feat/x-thing")
+    subprocess.run(["git", "-C", str(repo), "config", "branch.feat/x-thing.card", "c-1"], check=True)
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "feat/x-thing"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    pulls = json.dumps([{"number": 7, "comments": comments(head)}])
+    for name, reply in (("gh", pulls), ("cl", json.dumps({"data": {"events": []}}))):
+        (tmp_path / name).write_text(f"#!/bin/sh\necho '{reply}'\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PUSH_GATE_TEST", "1")
+    monkeypatch.setenv("OPS_GH", str(tmp_path / "gh"))
+    monkeypatch.setenv("OPS_CL", str(tmp_path / "cl"))
+    monkeypatch.setattr(pr_flow, "permission_of", lambda who: "admin" if who == "owner" else "read")
+    monkeypatch.chdir(repo)
+    return box_gate.main(["box_gate.py", "feat/x-thing"])
+
+
+def test_a_box_runs_green_for_the_exact_commit_opens_the_box_like_a_local_green(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # make local-verify cannot run on the Mac (no uv, no stack), so the green a box run left on the pull request counts.
+    assert box_gate_with_comments(tmp_path, monkeypatch, lambda head: [qa(7, "PASS", head)]) == 0
+
+
+def test_a_green_for_another_commit_a_red_or_a_stranger_keeps_the_box_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cases = {
+        "another-commit": lambda head: [qa(7, "PASS", "c" * 40)],
+        "red": lambda head: [qa(7, "FAIL", head)],
+        "red-after-green": lambda head: [qa(7, "PASS", head), qa(7, "FAIL", head)],
+        "stranger": lambda head: [qa(7, "PASS", head, login="stranger")],
+        "none": lambda head: [],
+    }
+    got = {name: box_gate_with_comments(tmp_path / name, monkeypatch, make) for name, make in cases.items()}
+    assert got == dict.fromkeys(cases, 1)

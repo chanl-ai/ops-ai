@@ -73,10 +73,15 @@ def test_an_unapproved_plan_refuses_the_push(tmp_path: Path) -> None:
 
 
 def test_a_plan_with_no_approving_architecture_review_refuses_the_push(tmp_path: Path) -> None:
-    story = {"plan": {"approvedBy": "agent-1"}, "events": [{"action": "review-approve"}, {"action": "review-changes"}]}
-    repo, env = repo_with_card(tmp_path, story)
+    # A design reviewer's changes verdict blocks until a later approval; a card that never had one is allowed.
+    reviewers = {"agent-dr": "design-reviewer-c-1 (abc123)"}
+    changes = {"action": "review-changes", "actor": "agent-dr"}
+    story = {"plan": {"approvedBy": "agent-1"}, "events": [{"action": "review-approve"}, changes]}
+    repo, env = repo_with_card(tmp_path, story, agents=reviewers)
     done = run_gate(repo, env)
     assert done.returncode == 1 and "architecture review" in done.stderr, done.stderr
+    later = {**story, "events": [*story["events"], {"action": "review-approve"}]}
+    assert run_gate(*repo_with_card(tmp_path / "later", later, agents=reviewers)).returncode == 0
     assert run_gate(*repo_with_card(tmp_path / "ok", APPROVED)).returncode == 0
     assert run_gate(*repo_with_card(tmp_path / "down", None)).returncode == 1  # cl unreachable fails closed
 
@@ -378,6 +383,16 @@ def test_the_builders_own_note_is_no_architecture_review(tmp_path: Path) -> None
     story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, own]}
     done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
     assert done.returncode == 1 and "no architecture review" in done.stderr, done.stderr
+
+
+def test_a_code_reviewers_changes_verdict_does_not_block_the_push_of_its_fix(tmp_path: Path) -> None:
+    # cl writes review-changes only for the evidence review after a hand-back, so it is the code review's verdict. The
+    # branch must be able to push the fix for it: only a design reviewer's verdict feeds the architecture review.
+    code = {"action": "review-changes", "actor": "agent-cr", "note": "Changes at 656687152"}
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE, code]}
+    names = {**NAMES, "agent-cr": "ops-reviewer-590"}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=names, me="templates-builder"))
+    assert done.returncode == 0, done.stderr
 
 
 def test_a_design_reviewer_name_on_the_pusher_does_not_review_its_own_card(tmp_path: Path) -> None:
