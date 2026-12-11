@@ -254,13 +254,19 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
   const facts = await page
     .evaluate(() => {
       const root = document.scrollingElement ?? document.documentElement;
+      // Every element past the right edge, each with its own edges and its row (the parent's children), so one failing
+      // run shows the whole problem; a list cut short sent builders back to the box for the rest.
+      const name = (el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(/\s+/).slice(0, 2).join('.') : ''}`;
+      const edges = (el) => {
+        const b = el.getBoundingClientRect();
+        return `${name(el)}[${Math.round(b.left)}..${Math.round(b.right)} w${Math.round(b.width)}]`;
+      };
       const overflowing = [...document.querySelectorAll('body *')]
         .filter((el) => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.right > innerWidth + 1 && getComputedStyle(el).position !== 'fixed';
         })
-        .slice(0, 5)
-        .map((el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(/\s+/).slice(0, 2).join('.') : ''}`);
+        .map((el) => `${edges(el)} of viewport ${innerWidth} (page ${root.scrollWidth}); row: ${[...(el.parentElement?.children ?? [])].map(edges).join(', ')}`);
       // A not-found state (data-not-found names the API path it expects to answer 404) says "not found" on purpose.
       const notFound = [...document.querySelectorAll('[data-not-found]')].filter((el) => el.getClientRects().length);
       let text = (document.querySelector('main') ?? document.body).innerText;
@@ -446,6 +452,7 @@ function runWalk(argv) {
 async function selfTest() {
   const html = `<!doctype html><html><head><title>probe</title></head><body><main><h1>Probe</h1>
   <div id="wide" style="width:3000px;height:10px;background:#ddd"></div>
+  <div id="row" style="display:flex"><span id="c1" style="width:200px;flex:none">a</span><span id="c2" style="width:200px;flex:none">b</span><span id="c3" style="width:200px;flex:none">c</span></div>
   <button aria-label="Close">x</button><button></button>
   <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);setTimeout(()=>{throw new Error("Failed to execute 'measure' on 'Performance': 'x' cannot have a negative time stamp.")},20);</script></main></body></html>`;
   // /broken breaks one rule per shared check; /clean follows every rule. The member and phone passes are switched on.
@@ -525,6 +532,7 @@ async function selfTest() {
     ['a thrown error on the page is reported', bad.errors.some((e) => e.includes('probe error'))],
     ['a request that fails is reported with its status and path', bad.failed.includes('404 /missing')],
     ['an element wider than the viewport is reported as sideways scroll', bad.scrollsSideways && bad.overflowing.some((o) => o.includes('#wide'))],
+    ['every overflowing element of a row is listed with its edges and its whole row', ['#c2', '#c3'].every((id) => bad.overflowing.some((o) => o.startsWith('span' + id + '[') && ['span#c1[', 'span#c2[', 'span#c3['].every((m) => o.split('row:')[1].includes(m)) && /\.\.\d+ w200\]/.test(o)))],
     ['a control with no accessible name is counted', bad.unnamedControls === 1],
     ['a clean page is OK with nothing listed', good.ok && !good.errors.length && !good.failed.length && !good.scrollsSideways],
     ...['header', 'cell-overflow', 'number-align', 'field-contrast', 'row-tab-stops', 'pager', 'form-enter', 'sample-data', 'stuck-loading', 'sidebar-lit', 'member-write', 'phone-tabs', 'phone-list'].map((c) => [`the shared ${c} check names a page that breaks it`, hit(c)]),

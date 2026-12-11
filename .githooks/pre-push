@@ -15,6 +15,11 @@ remote=${1:-}
 # OPS_RUFF names another ruff (scripts/tests/test_pre_push.py); by default the workspace's.
 ruff=${OPS_RUFF:-"uv run --quiet --project $root ruff"}
 refs=$(cat)
+# The gate runs from the copy on origin/develop, so an edit in this tree cannot switch it off; the tree's own copy runs
+# only while origin/develop has none (the push that adds the gate).
+gate=$(mktemp "${TMPDIR:-/tmp}/push-gate.XXXXXX") || exit 1
+trap 'rm -f "$gate"' EXIT
+git show origin/develop:scripts/push_gate.py >"$gate" 2>/dev/null || cp "$root/scripts/push_gate.py" "$gate"
 d=$(git rev-parse --git-common-dir) || exit 1
 if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-push.local" "$@" || exit $?; fi
 zero=0000000000000000000000000000000000000000
@@ -22,7 +27,8 @@ zero=0000000000000000000000000000000000000000
 # the lane it is meant to check. Only while develop carries no such script yet (the change that adds it) does the tree's
 # copy run. With neither, or without origin/develop to read, the push is refused.
 walklog=$(mktemp "${TMPDIR:-/tmp}/ops-walk-log.XXXXXX") || exit 1
-trap 'rm -f "$walklog"' EXIT
+# One trap for both temp files: a second trap replaces the first, which would leave the push-gate copy behind.
+trap 'rm -f "$gate" "$walklog"' EXIT
 # A push that only deletes refs sends no commits, so it needs no script.
 if printf '%s\n' "$refs" | awk -v z="$zero" 'NF && $2 != z { found = 1 } END { exit !found }'; then
   if ! git rev-parse --verify -q 'refs/remotes/origin/develop^{commit}' >/dev/null 2>&1; then
@@ -48,7 +54,7 @@ walk_gate() {
   done
 }
 walk_gate || exit 1
-printf '%s\n' "$refs" | while read -r _local_ref local_sha remote_ref remote_sha; do
+printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   [ -n "$local_sha" ] || continue
   [ "$local_sha" = "$zero" ] && continue  # a delete sends no commits
   # A remote branch name says what changed, as <type>/<scope>-<what>: local lane branches may be named anything, and
@@ -56,13 +62,18 @@ printf '%s\n' "$refs" | while read -r _local_ref local_sha remote_ref remote_sha
   branch=${remote_ref#refs/heads/}
   if [ "$branch" != "$remote_ref" ]; then
     case "$branch" in
-      main | develop | rc/[0-9]*.[0-9]*.[0-9]* | release/[0-9]*.[0-9]*.[0-9]* | hotfix/* | dependabot/*) ;;
+      # A hotfix skips the card and plan check entirely: a same-day fix is never blocked. The dependency bot's branch goes
+      # to push_gate.py, which exempts dependabot/* itself, so that rule is written once.
+      main | develop | rc/[0-9]*.[0-9]*.[0-9]* | release/[0-9]*.[0-9]*.[0-9]* | hotfix/*) ;;
+      dependabot/*) python3 "$gate" --no-card "$branch" "${local_ref#refs/heads/}" "$local_sha" || exit 1 ;;
       *)
         if ! printf '%s\n' "$branch" | grep -qE '^(feat|fix|chore|docs|refactor|perf|test|ci)/[a-z0-9]+(-[a-z0-9]+)+$' ||
           printf '%s\n' "${branch#*/}" | grep -qE '(^|-)(wip|tmp|temp|new|old|final|v[0-9]+|misc|stuff|fixes|updates|changes|improvements|cleanup|feedback|lane)(-|$)'; then
           echo "pre-push: remote branch '$branch' must be <type>/<scope>-<what-changed>: type one of feat fix chore docs refactor perf test ci, lowercase words joined by '-', naming the change (not wip, tmp, new, v2, fixes, updates, changes, cleanup, feedback, lane). Push under another name: git push origin HEAD:<type>/<scope>-<what>"
           exit 1
         fi
+        # The card behind the branch must have an approved plan and an architecture review (scripts/push_gate.py reads cl).
+        python3 "$gate" "$branch" "${local_ref#refs/heads/}" "$local_sha" || exit 1
         ;;
     esac
   fi

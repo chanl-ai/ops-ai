@@ -6,6 +6,7 @@
 # and gigabytes), and the lane is written to <git common dir>/lanes.tsv (time, branch, path), which `git worktree list`
 # cannot tell apart from a review or throwaway tree.
 #   lane.sh <lane> <branch>  create the lane's tree on a new branch, or switch the existing tree to the branch
+#   lane.sh --card <id> <lane> <branch>  the same, and link the branch to its card; --set-card <branch> <id> links an existing branch
 #   lane.sh --link <dir>    link the main checkout's .venv into an existing worktree (verify-staged.sh calls this when a
 #                           worktree has no .venv); it installs nothing, because a pnpm install in a commit hook rewrites
 #                           the shared git hooks while the hook runs
@@ -329,6 +330,14 @@ EOF
 case "${1:-}" in
   --self-test) self_test ;;
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
-  "" | -*) echo "usage: lane.sh <lane> <branch> | --link <worktree> | --self-test"; exit 2 ;;
+  # The card behind a branch (git config branch.<branch>.card, in the clone only): scripts/push_gate.py reads it, so a
+  # push needs the card's approved plan and review and no card id reaches a branch name or a pull request.
+  --set-card) git config "branch.${2:?usage: lane.sh --set-card <branch> <card id>}.card" "${3:?usage: lane.sh --set-card <branch> <card id>}" ;;
+  --card)
+    card=${2:?usage: lane.sh --card <card id> <lane> <branch>}
+    create "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
+    git config "branch.$4.card" "$card"
+    ;;
+  "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
   *) create "$1" "${2:?usage: lane.sh <lane> <branch>}" ;;
 esac
