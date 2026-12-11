@@ -344,11 +344,13 @@ def retention(table: sa.Table, at: sa.Column[float], keep_s: float, *, key: str,
 LOOPS: dict[str, str] = {
     "ops_engine.worker.Worker.run_forever": "workflow_worker",
     "ops_agents.api.email_trigger.EmailTriggers.run_forever": "mail_listener",
+    "ops_documents.job_runner.JobRunner.poll": "document_reading",
 }
 
 # Functions that wait in a loop but are not background processes: `test_background_registry.py` lets these through.
 EXEMPT: dict[str, str] = {
     "ops_store.background.run": "the one runner every listed process loops through",
+    "ops_documents.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
     "ops_agents.api.routers.events.*": "a request's event stream, polled while the caller listens",
     "ops_agents.api.routers.tasks.*": "a request waiting up to OPEN_WAIT for its task to open",
     "ops_agents.api.routers.engine.*": "a request's run stream, polled while the caller listens",
