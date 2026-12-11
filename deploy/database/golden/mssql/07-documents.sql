@@ -89,6 +89,28 @@ CREATE TABLE document_type_examples (
 GO
 CREATE INDEX ix_document_type_examples_type ON document_type_examples (tenant_id, team, type_id, created_at);
 GO
+CREATE TABLE documents_jobs (
+	id BIGINT NOT NULL IDENTITY, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	kind VARCHAR(32) NOT NULL, 
+	[key] VARCHAR(255) NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	claimed_by VARCHAR(200) NULL, 
+	lease_expires_at FLOAT NULL, 
+	available_at FLOAT NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	lapses INTEGER NOT NULL, 
+	generation INTEGER NOT NULL, 
+	error VARCHAR(2000) NULL, 
+	created_at FLOAT NOT NULL, 
+	finished_at FLOAT NULL, 
+	CONSTRAINT documents_jobs_pkey PRIMARY KEY (id), 
+	CONSTRAINT uq_documents_jobs_key UNIQUE (tenant_id, kind, [key])
+);
+GO
+CREATE INDEX ix_documents_jobs_due ON documents_jobs (status, available_at);
+GO
 CREATE TABLE extractions (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -235,28 +257,6 @@ CREATE TABLE documents_template_copies (
 GO
 CREATE UNIQUE INDEX uq_documents_template_copies_live ON documents_template_copies (tenant_id, team, source, template_id) WHERE removed_at IS NULL AND detached_at IS NULL;
 GO
-CREATE TABLE documents_jobs (
-	id BIGINT NOT NULL IDENTITY, 
-	tenant_id VARCHAR(64) NOT NULL, 
-	team VARCHAR(64) NOT NULL, 
-	kind VARCHAR(32) NOT NULL, 
-	[key] VARCHAR(255) NOT NULL, 
-	status VARCHAR(16) NOT NULL, 
-	claimed_by VARCHAR(200) NULL, 
-	lease_expires_at FLOAT NULL, 
-	available_at FLOAT NOT NULL, 
-	attempts INTEGER NOT NULL, 
-	lapses INTEGER NOT NULL, 
-	generation INTEGER NOT NULL, 
-	error VARCHAR(2000) NULL, 
-	created_at FLOAT NOT NULL, 
-	finished_at FLOAT NULL, 
-	CONSTRAINT documents_jobs_pkey PRIMARY KEY (id), 
-	CONSTRAINT uq_documents_jobs_key UNIQUE (tenant_id, kind, [key])
-);
-GO
-CREATE INDEX ix_documents_jobs_due ON documents_jobs (status, available_at);
-GO
 CREATE TABLE documents_heartbeats (
 	process VARCHAR(64) NOT NULL, 
 	instance VARCHAR(200) NOT NULL, 
@@ -319,6 +319,12 @@ CREATE SECURITY POLICY ops_security.document_type_examples_isolation
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.document_type_examples AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.documents_jobs_isolation
+    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.documents_jobs,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_jobs AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_jobs AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.extractions_isolation
     ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.extractions,
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.extractions AFTER INSERT,
@@ -359,12 +365,6 @@ CREATE SECURITY POLICY ops_security.documents_template_copies_isolation
     ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.documents_template_copies,
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_template_copies AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_template_copies AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
-CREATE SECURITY POLICY ops_security.documents_jobs_isolation
-    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.documents_jobs,
-    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_jobs AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_jobs AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE TABLE alembic_version_documents (

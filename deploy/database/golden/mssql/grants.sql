@@ -313,6 +313,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_versions TO ops_docume
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_samples TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_tests TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_examples TO ops_documents_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.documents_jobs TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.extractions TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.documents_outbox TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.extraction_corrections TO ops_documents_runtime;
@@ -321,7 +322,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.documents_reading_pages TO ops_docum
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.documents_reading_files TO ops_documents_runtime;
 REVOKE DELETE ON dbo.documents_template_copies FROM ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.documents_template_copies TO ops_documents_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.documents_jobs TO ops_documents_runtime;
 REVOKE SELECT, INSERT, UPDATE, DELETE ON dbo.documents_heartbeats FROM ops_documents_runtime;
 GRANT SELECT ON dbo.alembic_version_documents TO ops_documents_runtime;
 GO
