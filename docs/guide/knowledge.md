@@ -112,10 +112,11 @@ A passage number belongs to one version of a document. If the document has chang
 passage number may now point to a different passage. In that case the document opens at the cited page instead, marked
 **Cited page**. A citation of a file attached in the chat shows **Open in Files** instead of these buttons.
 
-The popover offers the open button only to a reader whose role holds **knowledge.view**. A Chat user does not, so the
-popover still names the title, section, page and version and quotes the passage, and has no button. The same role
-neither chooses nor is shown which knowledge bases a chat searches, because the agent's own bases are used and left
-unnamed ([Choose the knowledge a chat searches](ops-assistant.md#choose-the-knowledge-a-chat-searches)).
+The popover shows the open button only to a reader whose role holds **knowledge.view**. A Chat user does not hold it, so
+the popover still names the title, section, page and version and quotes the passage, but it has no button. That role
+also cannot choose which knowledge bases a chat searches, and it is not told which ones the chat uses, because the chat
+uses the agent's own bases without naming them ([Choose the knowledge a chat
+searches](ops-assistant.md#choose-the-knowledge-a-chat-searches)).
 
 An uploaded file is cited by the title stored in the file. When a file has no title, or has a placeholder such as
 "(anonymous)", "Untitled" or "Microsoft Word - fees.docx", it is cited by its file name, extension included. A

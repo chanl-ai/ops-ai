@@ -243,7 +243,7 @@ edit documents in that read's team.
 | Limit | Value |
 |---|---|
 | Pages read from one file | At most 2,000 |
-| Pages split into documents at once | At most 200 ([Split a document packet](use-cases/split-a-document-packet.md)) |
+| Pages in one split | At most 200 ([Split a document packet](use-cases/split-a-document-packet.md)) |
 | Pages the vision model reads in one read | The first 50 |
 | Fields in a document type | 150, nested up to 3 levels, with at most 30 columns in a list |
 | Checks in a version | 20 |

@@ -11,9 +11,9 @@ without writing a path or knowing a step type. This page follows one step from o
 2. Click a step. A sheet opens beside the canvas and the canvas stays usable; clicking another step moves the sheet to it.
 3. Use the arrows at the bottom of the sheet to walk to the previous or next step in the order they run.
 
-A person who may only view workflows can open every step and read it. Their fields are greyed out and the sheet has no
-Delete step button. That includes the text editor on an agent step's **Prompt**: a viewer can read the text and
-cannot type in it.
+A person who may only view workflows can open and read every step. The fields are greyed out, the sheet has no
+**Delete step** button, and the text editor on an agent step's **Prompt** is read-only, so a viewer can read the text
+but cannot type in it.
 
 ## Read the step sheet
 
@@ -57,9 +57,12 @@ review steps.
 
 ## Write an agent step's prompt
 
-Pick the agent on an agent step, and its **Prompt** becomes a text editor. Until an agent is picked, **Prompt** is a plain
-box. Type `/` for headings and lists. Tools, knowledge and skills cannot be inserted with `@` here: the step sends your
-text to the agent exactly as you wrote it.
+**Prompt** is the message an agent step sends to its agent each time the step runs. Once you pick the agent, **Prompt**
+becomes a text editor where you type `/` to add headings and lists. Until then it is a plain box.
+
+The agent's tools, knowledge and skills are set on the agent, so `@` mentions do nothing in this editor. The step
+fills in any `{$.…}` field references from the run, sends your text to the agent, and adds the step's input values
+after it.
 
 ## Fix a problem
 

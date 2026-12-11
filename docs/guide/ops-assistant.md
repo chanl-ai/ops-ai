@@ -111,15 +111,18 @@ could not read it. A Chat user can always open the files they attached themselve
 
 ### Choose the knowledge a chat searches
 
-If your role holds **knowledge.view**, the chat's header shows an **Add knowledge** button (**Knowledge** once a base is
-chosen). It opens the bases the agent was given, and the bases you tick are the ones the next answer searches.
+If your role holds **knowledge.view**, the chat's header shows an **Add knowledge** button (**Knowledge** once a
+knowledge base is chosen). It opens the bases the agent was given, and the bases you tick are the ones the next answer
+searches.
 
-If your role does not hold **knowledge.view**, such as a Chat user, the button is not there and the chat searches the
-bases its agent holds. You cannot choose bases, and you are never shown which ones they are. Their ids and names are
-left out of the chat, its settings, its filters, its run details and its events, though the agent still searches them.
-A request that names a base is refused with the message that your role cannot view knowledge bases, so it cannot choose
-which ones the chat searches. A request that names none is allowed. A chat opened from a widget with a public key is
-not checked this way. The widget's own key decides what it may use.
+If your role does not hold **knowledge.view**, such as a Chat user, the button is not there. The chat searches the
+bases its agent holds, and you cannot choose among them or see which ones they are. Their ids and names are left out of
+the chat, its settings, its filters, its run details and its events, although the agent still searches them.
+
+A request that names a knowledge base is refused with the message that your role cannot view knowledge bases, so a
+person without the permission cannot steer which bases the chat searches. A request that names none is allowed. A chat
+opened from an [embedded widget](../console/embedding-the-chat.md) with a public key is not checked this way, because
+the widget's own key decides what it may use.
 
 ### Roles that cannot chat
 
