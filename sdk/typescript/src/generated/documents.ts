@@ -975,7 +975,7 @@ export interface components {
         /**
          * DocumentTypeExamples
          * @description The examples reply: the shared envelope, with the count of examples left out of `data` because they came from
-         *     reads of files the caller may not read.
+         *     reads of files the caller may not read, beside it so `data` stays the list callers read.
          */
         DocumentTypeExamples: {
             /** Data */

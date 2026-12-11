@@ -12,7 +12,6 @@ test spends a model call per sample, so its estimate (calls and cost from the al
 
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 from collections.abc import Callable
@@ -558,8 +557,7 @@ class DocumentTypes:
         for r, i in zip(rows, ids, strict=True):
             if r is None or r.team != who.team:
                 raise DocumentTypeMissingError(f"extraction {i}")
-        files = dict.fromkeys(r.file_id for r in rows if r is not None)
-        await asyncio.gather(*(self.files.readable(who, f) for f in files))
+        await self.files.readable_all(who, (r.file_id for r in rows if r is not None))
         reads = [await self._read_of(who, type_id, r, i) for r, i in zip(rows, ids, strict=True)]
         tid = f"tpl_{uuid.uuid4().hex[:10]}"
         draft = templates.suggest(reads, template_id=tid)
@@ -770,7 +768,8 @@ class DocumentTypes:
         """The test run as `who` sees it: each sample's result from a file they may not read (its name and the values
         read from it) left out whole and counted in hiddenSamples. A sample's file is the sample's own, or, for a
         sample removed since the run, its extraction's; one whose file is unknown is hidden. The rows are read in one
-        transaction, closed before Files is asked."""
+        transaction, closed before Files is asked. A failed run's error names the sample file it failed on; it is left
+        out when Files refuses that file to `who`; a file that is gone keeps it, as its id is why the run failed."""
         async with isolation.request_transaction():
             if await self._own(who, type_id) is None:
                 return None
@@ -779,17 +778,23 @@ class DocumentTypes:
                 return None
             listed = (found.result or {}).get("samples") or []
             results = [an_object(r, "a sample's result") for r in a_list(listed, "a test's samples")]
-            if not results:
+            if not results and not found.error:
                 return _test_view(found)
             of_sample = {s.id: s.file_id for s in await self.store.samples(type_id)}
             gone = [r.get("extractionId") for r in results if r.get("sampleId") not in of_sample]
             of_read = await self.extractor.store.files_of(who.team, [str(g) for g in gone if g])
         file_of = [of_sample.get(str(r.get("sampleId"))) or of_read.get(str(r.get("extractionId"))) for r in results]
-        hidden = await self.files.unreadable(who, (f for f in file_of if f is not None))
-        kept: list[JsonValue] = [r for r, f in zip(results, file_of, strict=True) if f is not None and f not in hidden]
         out = _test_view(found)
-        out["result"] = {**an_object(out["result"], "a test's result"), "samples": kept}
-        out["hiddenSamples"] = len(results) - len(kept)
+        named = [f for f in of_sample.values() if found.error and f in found.error]
+        if named and await self.files.unreadable(who, named, refused_only=True):
+            del out["error"]
+        hidden = await self.files.unreadable(who, (f for f in file_of if f is not None))
+        if results:
+            kept: list[JsonValue] = [
+                r for r, f in zip(results, file_of, strict=True) if f is not None and f not in hidden
+            ]
+            out["result"] = {**an_object(out["result"], "a test's result"), "samples": kept}
+            out["hiddenSamples"] = len(results) - len(kept)
         return out
 
     async def resume(self) -> int:

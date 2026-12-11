@@ -726,7 +726,7 @@ def create_documents_app(
         a read of a file the caller may not read is left out and counted in hiddenExamples, beside `data`, which stays
         the list."""
         rows, hidden = found(await document_types.list_examples(who, type_id), "Document type")
-        return JSONResponse({"success": True, "data": rows, "hiddenExamples": hidden})
+        return ok(rows, beside={"hiddenExamples": hidden})
 
     @types.delete(
         "/{type_id}/examples/{example_id}",
