@@ -161,6 +161,14 @@ docs-baseline: ## Measure extraction on the 20-document short set and 4 look-ali
 		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT)) \
 		$(if $(MODEL_AS),--model-as $(MODEL_AS)) $(if $(SET),--set $(SET)) $(if $(RECORD),--record $(RECORD)) $(if $(REPLAY),--replay $(REPLAY))
 
+docs-load: ## Load the documents job queue and report whether each page was read once: FILES picture PDFs (default 20; FILES=300 for the release run) of PAGES pages; DOCUMENTS=url,url asks two processes in turn; FAKE=<url> points extract at the slow fake first; KILL=<pid> KILL_OWNER=<worker> stops one process mid-reading; PG=<dsn> reads the counts
+	@uv run --quiet python services/documents-service/scripts/measure_job_load.py --as $(or $(AS),admin) \
+		--files $(or $(FILES),20) --pages $(or $(PAGES),3) $(if $(DOCUMENTS),--documents $(DOCUMENTS)) \
+		$(if $(FAKE),--fake $(FAKE)) $(if $(KILL),--kill $(KILL) --kill-owner $(KILL_OWNER)) $(if $(PG),--pg $(PG))
+
+docs-load-fake: ## The slow fake model docs-load points extract at (DELAY seconds per call, default 2; FAKE_PORT default 8747); runs until stopped
+	@SLOWFAKE_DELAY=$(or $(DELAY),2) SLOWFAKE_PORT=$(or $(FAKE_PORT),8747) uv run --quiet python services/documents-service/scripts/slow_fake_model.py
+
 ports: ## Print the ports this stack uses
 	@printf '  offset %s, compose project %s, state in %s\n' "$(OPS_PORT_OFFSET)" "$(OPS_COMPOSE_PROJECT)" "$(OPS_RUN_DIR)"
 	@printf '  console %s (runtime %s), agents %s, tools %s, opa %s, postgres %s\n' $(OPS_CONSOLE_PORT) \
