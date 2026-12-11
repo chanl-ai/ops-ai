@@ -453,7 +453,7 @@ def create_documents_app(
         return ok(_page_of(found, page) if page is not None else found)
 
     @docs.get("/extractions/{extraction_id}", response_model=Envelope[Extraction], dependencies=[service_scope("view")])
-    async def get_extraction(extraction_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def get_extraction(extraction_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(found(await extractor.get(who, extraction_id), "Extraction"))
 
     @docs.patch(
@@ -468,7 +468,7 @@ def create_documents_app(
             }
         ),
     )
-    async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A checker's value for one field, or for the leaf or cell `path` names under it; the original value and
         confidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction
         changed since `revision`."""
@@ -490,7 +490,7 @@ def create_documents_app(
         ),
         dependencies=[service_scope("edit")],
     )
-    async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
         verdict worked out again. 409 when the extraction changed since `revision`."""
         may_correct(who)
@@ -509,7 +509,7 @@ def create_documents_app(
         ),
         dependencies=[service_scope("edit")],
     )
-    async def add_row(extraction_id: str, body: RowAddIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def add_row(extraction_id: str, body: RowAddIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when
         the extraction changed since `revision`, so a repeated add with the same revision adds nothing."""
         may_correct(who)
@@ -530,7 +530,7 @@ def create_documents_app(
         ),
         dependencies=[service_scope("edit")],
     )
-    async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A row that is not on the document, removed from its list and kept as the correction's original; the checks
         and the verdict are worked out again. 409 when the extraction changed since `revision`."""
         may_correct(who)

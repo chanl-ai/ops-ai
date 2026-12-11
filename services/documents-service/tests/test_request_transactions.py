@@ -68,6 +68,8 @@ async def test_no_file_read_or_model_call_is_made_while_a_transaction_is_open(ma
             data(await c.get(f"/v1/documents/layout/{fid}", headers=OPS))
             data(await c.get("/v1/documents/extractions", params={"fileId": fid}, headers=OPS))
             data(await c.get(f"/v1/documents/extractions/{eid}", headers=OPS))
+            # Asked once the row is read, to learn whether the caller may read its file: two transactions, none open.
+            data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json={"value": "2207"}, headers=OPS))
     held = [(x["http.route"], x["http.client.calls_in_tx"]) for x in lines(stream.getvalue())]
     assert models.open and set(models.open) == {0}, models.open
     assert all(n == 0 for _, n in held), held
@@ -79,19 +81,14 @@ async def test_a_route_that_reads_or_writes_only_rows_is_one_transaction(make: M
     with captured_logging("documents-transactions") as stream:
         async with s.client as c:
             data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
-            fid = await s.stored(NOTICE)
-            read = {"fileId": fid, "documentTypeId": "invoice_notice"}
-            eid = data(await c.post("/v1/documents/extractions", json=read, headers=OPS))["id"]
             stream.truncate(0)
             stream.seek(0)
             data(await c.get("/v1/document-types", headers=OPS))
             data(await c.get(base, headers=OPS))
             data(await c.post(f"{base}/versions", json={"fields": FIELDS, "note": "again"}, headers=OPS), 201)
             data(await c.get(f"{base}/versions/2", headers=OPS))
-            data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json={"value": "2207"}, headers=OPS))
-            data(await c.get(f"/v1/documents/extractions/{eid}", headers=OPS))
     seen = {(x["http.request.method"], x["http.route"]): x["db.tx_count"] for x in lines(stream.getvalue())}
-    assert len(seen) == 6 and set(seen.values()) == {1}, seen
+    assert len(seen) == 4 and set(seen.values()) == {1}, seen
 
 
 class HeldUses:
