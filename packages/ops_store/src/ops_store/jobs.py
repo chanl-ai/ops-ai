@@ -51,6 +51,8 @@ CLAIM_JOBS = "claim_jobs"
 
 QUEUED, CLAIMED, DONE, FAILED = "queued", "claimed", "done", "failed"
 FINISHED = (DONE, FAILED)
+# The reason kept on a job failed by `_fail_lapsed`.
+LAPSED = f"stopped after its worker was lost {MAX_LAPSES + 1} times"
 
 
 class LeaseLost(RuntimeError):
@@ -140,15 +142,26 @@ class Jobs:
         return row, bool(cast(Any, added).rowcount == 1)
 
     async def reopen(
-        self, conn: AsyncConnection, job_id: int, *, expect: Sequence[str] = FINISHED, below: int | None = None
+        self,
+        conn: AsyncConnection,
+        job_id: int,
+        *,
+        expect: Sequence[str] = FINISHED,
+        below: int | None = None,
+        reset: bool = False,
     ) -> bool:
-        """Queues a finished row again on the caller's connection, its tries kept: a repeated ask of work that failed.
-        Only from a status in `expect`, and only while its tries are under `below`; False when it was not reopened."""
+        """Queues a finished row again on the caller's connection: a repeated ask of work that ended. Only from a
+        status in `expect`, and only while its tries are under `below`; False when it was not reopened. Tries and
+        lapses are kept (a workflow asking again for an extraction it cannot get), or with `reset` start again (a
+        failed reading asked for afresh, which reads the file from its first page)."""
         t = self.table
         q = t.update().where(t.c.id == job_id, t.c.status.in_(tuple(expect)))
         if below is not None:
             q = q.where(t.c.attempts < below)
-        values = {"status": QUEUED, "available_at": self.now(), "claimed_by": None, "lease_expires_at": None}
+        values: dict[str, Any] = {"status": QUEUED, "available_at": self.now(), "claimed_by": None}
+        values["lease_expires_at"] = None
+        if reset:
+            values |= {"attempts": 0, "lapses": 0}
         done = await conn.execute(q.values(**values, error=None, finished_at=None))
         return bool(done.rowcount == 1)
 
@@ -164,7 +177,8 @@ class Jobs:
                 sa.and_(t.c.status == QUEUED, t.c.available_at <= now),
                 sa.and_(t.c.status == CLAIMED, t.c.lease_expires_at < now),
             )
-            q = sa.select(t.c.id).where(due, t.c.lapses <= MAX_LAPSES).order_by(t.c.available_at, t.c.id)
+            await self._fail_lapsed(c, now, kinds)
+            q = sa.select(t.c.id).where(due, t.c.lapses < MAX_LAPSES).order_by(t.c.available_at, t.c.id)
             if kinds is not None:
                 q = q.where(t.c.kind.in_(tuple(kinds)))
             full = await self._full_teams(c, now)
@@ -197,6 +211,22 @@ class Jobs:
             int(row.id), row.team, row.key, int(row.attempts), int(row.lapses), int(row.generation), row.tenant_id,
             row.kind,
         )  # fmt: skip
+
+    async def _fail_lapsed(self, c: AsyncConnection, now: Any, kinds: Sequence[str] | None) -> None:
+        """Fails the rows whose lease lapsed again after MAX_LAPSES lapses: the work kills each worker that takes it.
+        Only rows no other claim holds are read (`dialect.claim`), so this never waits; a poll that finds none writes
+        nothing. The caller sees the failed job by its status and reason, as a failed job."""
+        t = self.table
+        q = sa.select(t.c.id).where(t.c.status == CLAIMED, t.c.lease_expires_at < now, t.c.lapses >= MAX_LAPSES)
+        if kinds is not None:
+            q = q.where(t.c.kind.in_(tuple(kinds)))
+        ids = (await c.execute(claim_rows(q.limit(CANDIDATES), t))).scalars().all()
+        if ids:
+            await c.execute(
+                t.update()
+                .where(t.c.id.in_(ids))
+                .values(status=FAILED, error=LAPSED, claimed_by=None, lease_expires_at=None, finished_at=now)
+            )
 
     async def _full_teams(self, c: AsyncConnection, now: Any) -> list[tuple[str, str]]:
         """Teams holding at least half of this worker's slots under live leases: left out while another team waits."""
