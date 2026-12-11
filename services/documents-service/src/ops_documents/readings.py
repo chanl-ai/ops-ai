@@ -37,7 +37,7 @@ from ops_documents.picture_reading import (
     wants_picture,
 )
 from ops_documents.renditions import DRAWN, Renditions, RenditionWaiting, on_pages, page_texts, undrawn
-from ops_documents.store.jobs import READING, Held, jobs_for
+from ops_documents.store.jobs import READING, Held, heartbeats, jobs_for
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore, reading_of_job
 from ops_extract.pages import Pages
 from ops_files_client import FileInfo
@@ -262,7 +262,8 @@ class Readings:
 
     def __post_init__(self) -> None:
         if self.runner is None:
-            self.runner = JobRunner(jobs_for(self.store.engine, worker_name(), slots=self.slots), slots=self.slots)
+            jobs = jobs_for(self.store.engine, worker_name(), slots=self.slots)
+            self.runner = JobRunner(jobs, slots=self.slots, beats=heartbeats(self.store.engine))
         self.runner.register(READING, self._job)
 
     @property

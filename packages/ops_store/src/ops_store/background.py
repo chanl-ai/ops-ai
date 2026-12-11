@@ -74,6 +74,9 @@ class Process:
     sweep: Sweep | None = None
     # A pass that opens its own transactions; `run_sweep` runs it instead of `sweep` when set.
     cycle: Cycle | None = None
+    # Judged by each instance's own newest beat, so one server that stopped shows while another still runs. Its
+    # instances remove their row when they stop cleanly, so a restart under a new pid shows nothing stopped.
+    per_instance: bool = False
 
 
 @cache
@@ -221,6 +224,15 @@ PROCESSES: list[Process] = [
         "Reads queued files and runs document type tests.",
         None,
         "Reads queued before a restart are resumed for every team, each in its own team.",
+    ),
+    Process(
+        "document_jobs",
+        "documents",
+        "Document job claims",
+        "Claims queued readings and extractions for this server and retakes those whose server was lost.",
+        5.0,
+        "Claims every team's queued jobs, each then run in its own team.",
+        per_instance=True,
     ),
     Process(
         "agents_relay",
@@ -502,6 +514,12 @@ class DbHeartbeats:
             rows = (await conn.execute(sa.select(self.table))).mappings()
             return [Heartbeat(**dict(r)) for r in rows]
 
+    async def forget(self, process: str, instance: str) -> None:
+        """Drops one instance's row: it stopped cleanly, so it is not reported as a server that stopped."""
+        t = self.table
+        async with isolation.system_tx(self.engine, HEARTBEAT, role=self.role) as conn:
+            await conn.execute(t.delete().where(t.c.process == process, t.c.instance == instance))
+
     async def forget_older_than(self, cutoff: float) -> None:
         """Drops rows of instances that have not run since `cutoff` (a process restarted under a new pid)."""
         t = self.table
@@ -743,6 +761,9 @@ class ProcessReport(TypedDict):
     lastErrorAt: float | None
 
 
+_WORST: tuple[State, ...] = ("not_reported", "running", "late", "stopped")
+
+
 def report(beats: list[Heartbeat], service: str, now: float, *, detail: bool = False) -> list[ProcessReport]:
     """One entry per listed process of `service`, with its instances' heartbeats and a state. Without `detail` an
     error is its type only, so an unauthenticated health check carries no record's data."""
@@ -756,6 +777,13 @@ def report(beats: list[Heartbeat], service: str, now: float, *, detail: bool = F
         error, error_at = (newest.last_error, newest.last_error_at) if newest else (None, None)
         if p.every_s is None and error_at is not None and now - error_at >= FAILURE_SHOWN_S:
             error = error_at = None
+        judged: State = state(newest, p, now)
+        if p.per_instance and mine:
+            # The worst instance seen within FAILURE_SHOWN_S: another server's stopped loop is not hidden behind this
+            # one's fresh beat. A clean stop removes its row, so what stays stopped is a server that died.
+            recent = [b for b in mine if now - (b.last_run_at or b.started_at) < FAILURE_SHOWN_S] or mine
+            seen: list[State] = [state(b, p, now) for b in recent]
+            judged = max(seen, key=_WORST.index)
         out.append(
             {
                 "key": p.key,
@@ -763,7 +791,7 @@ def report(beats: list[Heartbeat], service: str, now: float, *, detail: bool = F
                 "title": p.title,
                 "does": p.does,
                 "everySeconds": p.every_s,
-                "state": state(newest, p, now),
+                "state": judged,
                 "instances": len(live),
                 "lastRunAt": newest.last_run_at if newest else None,
                 "nextRunAt": newest.next_run_at if newest else None,

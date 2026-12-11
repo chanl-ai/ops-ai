@@ -13,6 +13,7 @@ Each runner is its own worker (`worker_name`), so two processes, or two apps in 
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 
 from ops_service_kit.logging import get_logger
 from ops_store import background
-from ops_store.background import NoSupervisor
+from ops_store.background import DbHeartbeats, NoSupervisor
 from ops_store.jobs import Job, Jobs, LeaseLost
 
 log = get_logger("ops_documents.job_runner")
@@ -38,6 +39,8 @@ POLL_S = 5.0
 RETRY_S = 30.0
 # The process every reading, extraction and type test reports under on /health/background.
 PROCESS = "document_reading"
+# The claim loop of each server, judged per server on /health/background.
+JOBS_PROCESS = "document_jobs"
 
 
 def worker_name() -> str:
@@ -53,6 +56,9 @@ class JobRunner:
     poll_s: float = POLL_S
     # How the runner waits between renewals and polls; a test passes its own clock's wait.
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+    # Where the poll loop beats (the service's heartbeat table), and the clock its beats are timed by.
+    beats: DbHeartbeats | None = None
+    clock: Callable[[], float] = time.time
     handlers: dict[str, Handler] = field(default_factory=dict[str, Handler])
     _held: set[int] = field(default_factory=set[int])
     _claiming: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -92,16 +98,26 @@ class JobRunner:
         return started
 
     async def poll(self) -> None:
-        """Claims every `poll_s` until the process stops (cancelled with the lifespan's supervisor)."""
+        """Claims every `poll_s` until the process stops (cancelled with the lifespan's supervisor), beating to
+        `beats` under JOBS_PROCESS as this worker, so /health/background on any server shows this one stopping. A
+        clean stop removes the beat: only a server that died is reported stopped."""
         if self._polling:
             return
         self._polling = True
         try:
-            while True:
-                await self.pump()
-                await self.sleep(self.poll_s)
+            if self.beats is None:
+                while True:
+                    await self.pump()
+                    await self.sleep(self.poll_s)
+            await background.run(
+                JOBS_PROCESS, self.pump, stop=asyncio.Event(), store=self.beats, every_s=self.poll_s,
+                clock=self.clock, instance=self.jobs.owner,
+            )  # fmt: skip
         finally:
             self._polling = False
+            if self.beats is not None:
+                with suppress(Exception):
+                    await self.beats.forget(JOBS_PROCESS, self.jobs.owner)
 
     async def drain(self) -> None:
         """Waits until no job runs in this process (tests and shutdown)."""
