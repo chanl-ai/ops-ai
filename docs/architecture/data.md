@@ -74,6 +74,7 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | agents-service | `ops_agents.store.workflow_registry` | `WorkflowRegistry` | CAS | `registry_validations`, `registry_workflow_versions`, `registry_workflows` |
 | documents-service | `ops_documents.store.document_types` | none: no repository class | | `document_type_examples`, `document_type_samples`, `document_type_tests`, `document_type_versions`, `document_types` |
 | documents-service | `ops_documents.store.extractions` | none: no repository class | | `documents_outbox`, `extraction_corrections`, `extractions` |
+| documents-service | `ops_documents.store.jobs` | none: no repository class | | `documents_heartbeats`, `documents_jobs` |
 | documents-service | `ops_documents.store.readings` | none: no repository class | | `documents_reading_files`, `documents_reading_pages`, `documents_readings` |
 | documents-service | `ops_documents.store.splits` | none: no repository class | | `file_splits`, `split_corrections`, `split_segments` |
 | documents-service | `ops_documents.store.template_copies` | none: no repository class | | `documents_template_copies` |

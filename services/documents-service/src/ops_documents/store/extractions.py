@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.document_types import EXAMPLES_KEPT_PER_FIELD, document_type_examples
+from ops_documents.store.jobs import EXTRACTION, documents_jobs, drop_jobs, fence_held, jobs_for, queue_job
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
@@ -291,6 +292,7 @@ class ExtractionsStore(Store):
         """Marks a queued or running row running and counts the attempt; False when it is already finished."""
         tenant = isolation.tenant()
         async with self.tx() as c:
+            await fence_held(c)  # a worker that lost the extraction's job writes nothing (LeaseLost)
             done = await c.execute(
                 sa.update(extractions)
                 .where(
@@ -302,10 +304,23 @@ class ExtractionsStore(Store):
             )
         return done.rowcount == 1
 
+    async def queue_job(self, row: ExtractionRow) -> None:
+        """The extraction's job queued to be run in the background, or its finished job queued again, tries kept."""
+        async with self.tx() as c:
+            await queue_job(c, jobs_for(self.engine, "documents:asker"), team=row.team, kind=EXTRACTION, key=row.id)
+
+    async def tries_used(self, row: ExtractionRow) -> int:
+        """How often the extraction's job was claimed; 0 when it never ran in the background."""
+        t = documents_jobs
+        q = sa.select(t.c.attempts).where(t.c.tenant_id == row.tenant_id, t.c.kind == EXTRACTION, t.c.key == row.id)
+        async with self.tx() as c:
+            return int((await c.execute(q)).scalar_one_or_none() or 0)
+
     async def requeue(self, extraction_id: str) -> ExtractionRow:
         """A failed extraction queued again, its error cleared, for a retry under the same Idempotency-Key."""
         tenant = isolation.tenant()
         async with self.tx() as c:
+            await fence_held(c)
             await c.execute(
                 sa.update(extractions)
                 .where(extractions.c.tenant_id == tenant, extractions.c.id == extraction_id)
@@ -356,6 +371,7 @@ class ExtractionsStore(Store):
         if fingerprint is not None:
             change = change.values(layout_fingerprint=fingerprint)
         async with self.tx() as c:
+            await fence_held(c)
             await c.execute(change)
             e = extractions
             q = sa.select(e.c.team, e.c.file_id, e.c.type_id, e.c.asked_by, e.c.request).where(
@@ -563,6 +579,7 @@ class ExtractionsStore(Store):
                 await c.execute(
                     sa.delete(extractions).where(extractions.c.tenant_id == tenant, extractions.c.id.in_(ids))
                 )
+                await drop_jobs(c, EXTRACTION, documents_jobs.c.key.in_(ids))
         return len(ids)
 
 

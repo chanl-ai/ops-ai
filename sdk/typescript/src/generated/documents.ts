@@ -30,7 +30,8 @@ export interface paths {
         };
         /**
          * Background
-         * @description This service's background processes and their state; counts and error types only, no record's data.
+         * @description This service's background processes and their state; counts and error types only, no record's data. The
+         *     job claim loops beat to the database, so this answer covers every server's.
          */
         get: operations["health_background"];
         put?: never;

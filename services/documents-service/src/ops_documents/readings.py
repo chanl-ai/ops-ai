@@ -24,6 +24,7 @@ from typing import Any, Literal
 from ops_documents import markdown as md
 from ops_documents.errors import FileMissingError, FileNotReadyError, PolicyUnreadError
 from ops_documents.files import Files, Who
+from ops_documents.job_runner import PROCESS, Busy, JobRunner, worker_name
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.picture_reading import (
@@ -36,7 +37,8 @@ from ops_documents.picture_reading import (
     wants_picture,
 )
 from ops_documents.renditions import DRAWN, Renditions, RenditionWaiting, on_pages, page_texts, undrawn
-from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore
+from ops_documents.store.jobs import READING, Held, heartbeats, jobs_for
+from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore, reading_of_job
 from ops_extract.pages import Pages
 from ops_files_client import FileInfo
 from ops_ingest.reading import (
@@ -55,6 +57,7 @@ from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
 from ops_store import background, isolation
+from ops_store.jobs import DONE, FAILED, Job, LeaseLost
 
 log = get_logger("ops_documents.readings")
 # A reason can name the file or its place on disk, which logs must not carry.
@@ -67,7 +70,9 @@ SYNC_BYTES = 5 * 1024 * 1024
 # Files read at once in one process.
 SLOTS = 2
 # The process every background reading, extraction and type test reports under on /health/background.
-READING_PROCESS = "document_reading"
+READING_PROCESS = PROCESS
+# Why a reading whose worker was lost too often ended (ops_store.jobs fails its job).
+WORKER_LOST = "worker_lost"
 # A page that takes longer is listed as unread with the reason, and the read goes on with the next page.
 PAGE_TIMEOUT_S = 60.0
 # A reading that failed for an unexpected reason this many times is given up, with the reason.
@@ -251,6 +256,22 @@ class Readings:
     _pending: Pending = field(default_factory=Pending)
     # Rows queued to be drawn again (`_redraw`) rather than read or have pictures retried.
     _redraws: set[tuple[str, ...]] = field(default_factory=set[tuple[str, ...]])
+    # This process's job loop: queued readings (and extractions, `Extractor`) are claimed from documents_jobs and run
+    # here; picture retries and drawings again stay on `_queued`, each already taken by one process in the database.
+    runner: JobRunner | None = None
+
+    def __post_init__(self) -> None:
+        if self.runner is None:
+            jobs = jobs_for(self.store.engine, worker_name(), slots=self.slots)
+            self.runner = JobRunner(jobs, slots=self.slots, beats=heartbeats(self.store.engine))
+        self.runner.register(READING, self._job)
+
+    @property
+    def jobs(self) -> JobRunner:
+        assert self.runner is not None
+        # `slots` may be set after construction (a test reading one file at a time).
+        self.runner.slots = self.runner.jobs.slots = self.slots
+        return self.runner
 
     # ── Asking ────────────────────────────────────────────────────────────
 
@@ -272,7 +293,7 @@ class Readings:
             # Gate: the file's link and its stored reading in one transaction, closed before the bytes are read.
             async with isolation.request_transaction():
                 await self.store.link(file.id, who.team, digest, self.clock())
-                row = await self.store.get(who.team, digest, READER_VERSION, key)
+                row = await self._carried(await self.store.get(who.team, digest, READER_VERSION, key))
                 done = row is not None and row.status == "done"
                 pages = await self.store.pages(who.team, digest, READER_VERSION, key) if done else None
             if row is not None and pages is not None:
@@ -323,7 +344,7 @@ class Readings:
         key = await self._key(who, settings, level, drawn=self._draws(file))
         if key is None:
             return await self._without_policy(who, file, settings, level, page=page)
-        row = await self.store.get(who.team, digest, READER_VERSION, key)
+        row = await self._carried(await self.store.get(who.team, digest, READER_VERSION, key))
         if row is not None and row.status == "done":
             await self._retry_if_due(who, file, row)
         if row is None:
@@ -574,7 +595,7 @@ class Readings:
             claimed = await self.store.claim_redraw(row, at=now, due_before=now - r.redraw_after, tries=r.redraw_tries)
         if claimed:
             self._redraws.add(key)
-            await self._later(row.model_copy(update={"file_id": file.id, "actor": who.actor}))
+            await self._later_local(row.model_copy(update={"file_id": file.id, "actor": who.actor}))
         return claimed
 
     async def _redraw(self, row: ReadingRow) -> ReadingRow | None:
@@ -611,7 +632,7 @@ class Readings:
         async with isolation.request_transaction():
             claimed = await self.store.claim_retry(row, code=row.error_code, at=now, due_before=due_before)
         if claimed:
-            await self._later(row.model_copy(update={"file_id": file.id, "actor": who.actor}))
+            await self._later_local(row.model_copy(update={"file_id": file.id, "actor": who.actor}))
 
     async def _keep(self, who: Who, file: FileInfo, made: Reading, key: str | None = None) -> None:
         await self.store.put_done(
@@ -630,7 +651,7 @@ class Readings:
     async def _failed_now(self, who: Who, file: FileInfo, key: str, e: ReadingError) -> ReadingRow:
         digest = self._digest(file)
         row = await self.store.queue(
-            digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock()
+            digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock(), job=False
         )
         await self.store.start(row, at=self.clock())
         await self._fail(row, e.code, str(e), name=file.name)
@@ -641,17 +662,53 @@ class Readings:
     # ── The queue ─────────────────────────────────────────────────────────
 
     async def resume(self) -> int:
-        """Queues every unfinished reading again after a restart; the number queued."""
+        """After a start: every unfinished reading has a job (one queued by an older build gets one), this process
+        claims what is due, and keeps claiming what other servers queue or lose. The number of unfinished readings."""
         pending = await self.store.pending()
         for row in pending:
-            await self._later(row)
+            with isolation.scope(row.tenant_id, row.team):
+                # A job that failed (its workers lost past the limit) is never reopened here: its reading ends failed
+                # with the reason, and only an ask for it again reads it afresh.
+                carried = await self._carried(row)
+                if carried is not None and carried.status in PENDING:
+                    await self.store.ensure_job(carried)
+        await self.jobs.pump()
+        await background.start(self.jobs.poll(), key=READING_PROCESS)
         return len(pending)
 
     async def drain(self) -> None:
-        """Waits until no reading is queued or running in this process (tests and shutdown)."""
-        await self._pending.none()
+        """Waits until no reading, extraction or picture retry runs in this process (tests and shutdown)."""
+        while True:
+            await self._pending.none()
+            await self.jobs.drain()
+            if not self._queued and not self._running and not self.jobs.busy:
+                return
 
     async def _later(self, row: ReadingRow) -> None:
+        """A reading queued with its job: this process claims it now if it has a free slot."""
+        await self.jobs.pump()
+
+    async def _carried(self, row: ReadingRow | None) -> ReadingRow | None:
+        """A reading still waiting whose job failed (its worker was lost too often) ends failed with the job's reason,
+        so the item shows why and the next ask reads it afresh."""
+        if row is None or row.status not in PENDING or (why := await self.store.job_failed(row)) is None:
+            return row
+        await self.store.finish(row, status="failed", at=self.clock(), error_code=WORKER_LOST, error=why)
+        return await self.store.get(row.team, row.digest, row.version, row.key)
+
+    async def _job(self, job: Job) -> None:
+        """One claimed reading, in its tenant and team. A reading that ended or went meanwhile ends its job."""
+        digest, version, key = reading_of_job(job.key)
+        held = Held(self.jobs.jobs, job)
+        with isolation.scope(job.tenant_id, job.team):
+            row = await self.store.get(job.team, digest, version, key)
+            if row is None or row.status not in PENDING:
+                ended = row is not None and row.status == "done"
+                await held.jobs.finish(job, DONE if ended else FAILED, None if ended else "the reading was removed")
+                return
+            await self._run(row, held)
+
+    async def _later_local(self, row: ReadingRow) -> None:
         key = _identity(row)
         if key in self._running or any(_identity(q) == key for q in self._queued):
             return
@@ -679,7 +736,7 @@ class Readings:
                     self._redraws.discard(_identity(row))
                     queued = await self._redraw(row)
                 else:
-                    await (self._retry(row) if row.status == "done" else self._run(row))
+                    await self._retry(row)
         except asyncio.CancelledError:
             self._running.pop(_identity(row), None)
             self._pending.done(1 + len(self._queued))
@@ -697,17 +754,21 @@ class Readings:
         self._pending.done()
         await self._pump()
 
-    async def _run(self, row: ReadingRow) -> None:
-        tries = await self.store.start(row, at=self.clock())
+    async def _run(self, row: ReadingRow, held: Held) -> None:
+        """Reads the reading from its next page as the worker holding its job: every page and the end are saved only
+        while the job is still held, and the job's claims, not the process's starts, count its tries (a stop gives
+        its try back)."""
+        await self.store.start(row, at=self.clock())
+        tries = held.job.attempts
         if tries > MAX_TRIES:
-            await self._fail(row, "too_many_tries", TOO_MANY_TRIES)
+            await self._fail(row, "too_many_tries", TOO_MANY_TRIES, held=held)
             return
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.actor)
         try:
             file = await self.files.readable(who, row.file_id)
             data = await self.files.read(who, file)
         except (FileMissingError, FileNotReadyError) as e:
-            await self._fail(row, "file_unavailable", str(e))
+            await self._fail(row, "file_unavailable", str(e), held=held)
             return
         settings, wanted, sensitivity = key_parts(row.key)
         started = time.perf_counter()
@@ -752,14 +813,18 @@ class Readings:
                         sends = on is True
                     if not sends:
                         await self.store.finish(
-                            row, status="failed", at=self.clock(), error_code=POLICY_CHANGED, error=POLICY_CHANGED_SAID
-                        )
+                            row, status="failed", at=self.clock(), error_code=POLICY_CHANGED,
+                            error=POLICY_CHANGED_SAID, held=held,
+                        )  # fmt: skip
                         return
                     try:
+                        # One key per job and page, so a worker that retakes the job is answered from the call
+                        # models-service already recorded, and pays for no page twice.
                         page, wait = await asyncio.wait_for(
                             self.pictures.describe(
                                 page, data=seen[0], mime=seen[1], used=described, sensitivity=sensitivity,
                                 tenant=row.tenant_id, run=f"reading:{row.digest[:24]}",
+                                replay_key=f"documents:job:{held.job.id}:page:{number}", busy_raises=True,
                             ),
                             self.page_timeout_s,
                         )  # fmt: skip
@@ -768,7 +833,9 @@ class Readings:
                     described += page.source == "model"
                     waits |= {wait} if wait else set()
                 retries = next_tries(wait, 0)
-                await self.store.save_page(row, number, page.model_dump(mode="json", by_alias=True), retries=retries)
+                await self.store.save_page(
+                    row, number, page.model_dump(mode="json", by_alias=True), retries=retries, held=held
+                )
             took = round((time.perf_counter() - started) * 1000)
             done = await self.store.get(row.team, row.digest, row.version, row.key)
             await self.store.finish(
@@ -777,9 +844,16 @@ class Readings:
                 at=self.clock(),
                 duration_ms=took,
                 error_code=retry_code(waits),
+                held=held,
             )
+        except LeaseLost:
+            raise  # another worker holds the reading: nothing more is written here
+        except Busy:
+            # Nothing failed: the runner makes the job wait as long as models-service asked, its try given back, and
+            # it carries on from the page it was on.
+            raise
         except ReadingError as e:
-            await self._fail(row, e.code, str(e), name=file.name)
+            await self._fail(row, e.code, str(e), name=file.name, held=held)
         except RenditionWaiting as e:
             # Still reading to its asker; tried again for the scan's verdict, up to MAX_TRIES, drawing nothing new.
             if tries >= MAX_TRIES:
@@ -792,16 +866,16 @@ class Readings:
                     at=self.clock(),
                     error_code="rendition_waiting",
                     error=TOO_MANY_TRIES,
+                    held=held,
                 )
-            elif (again := await self.store.get(row.team, row.digest, row.version, row.key)) is not None:
-                self._queued.append(again)
+            else:
+                await held.jobs.retry(held.job, 0.0)
         except Exception as e:
             if tries >= MAX_TRIES:
-                await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}")
+                await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}", held=held)
             else:
-                again = await self.store.get(row.team, row.digest, row.version, row.key)
-                if again is not None:
-                    self._queued.append(again)
+                # Due again at once with this try used; the pages saved so far are kept.
+                await held.jobs.retry(held.job, 0.0, error=f"{type(e).__name__}: {e}")
             raise
         finally:
             stack.close()
@@ -888,10 +962,14 @@ class Readings:
         pages = await self.store.pages(row.team, row.digest, row.version, row.key)
         return sum(p.source == "model" for p in pages)
 
-    async def _fail(self, row: ReadingRow, code: str, error: str, *, name: str | None = None) -> None:
+    async def _fail(
+        self, row: ReadingRow, code: str, error: str, *, name: str | None = None, held: Held | None = None
+    ) -> None:
         """A reading ended failed: kept with the fixed words for its code, and logged with the reader's own detail,
         with the file's name and any path in it replaced, so an operator sees why without the file named."""
-        await self.store.finish(row, status="failed", at=self.clock(), error_code=code, error=reading_words(code))
+        await self.store.finish(
+            row, status="failed", at=self.clock(), error_code=code, error=reading_words(code), held=held
+        )
         log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code, error=_scrubbed(error, name))
 
     @staticmethod

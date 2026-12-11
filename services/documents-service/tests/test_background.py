@@ -34,7 +34,7 @@ async def test_health_background_lists_each_process_with_its_state(make: Make) -
     body = answer.json()
     assert set(body) == {"processes"}, body
     rows = {p["key"]: p for p in body["processes"]}
-    assert set(rows) == {"documents_relay", "document_reading"}, rows
+    assert set(rows) == {"documents_relay", "document_reading", "document_jobs"}, rows
     assert set(rows["documents_relay"]) == {
         "key", "service", "title", "does", "everySeconds", "state", "instances", "lastRunAt", "nextRunAt",
         "doneHour", "waiting", "lastError", "lastErrorAt",

@@ -65,7 +65,7 @@ make api GET /v1/templates AS=builder SVC=documents
 
 ## Known traps
 
-- A queue that reads in the background => hold `supervisor()` in the lifespan; without it a queued reading is a 500 outside tests
+- A queue that reads in the background => hold `supervisor()` in the lifespan (without it a queued reading is a 500 outside tests), and release with every old pod stopped first (`stop_first=True` in `deploy/k8s/generate.py`, so `Recreate`): an old pod reads in memory with no job or fence, so beside a new one it reads pages twice
 - A person route reads a file through Files with this service's token => build `Who` with `person=`, so `Files.readable` asks `readable_by` (a knowledge file needs `knowledge.view`)
 - A cancelled or unreadable extraction => settle it as failed so a retry runs; a stuck count blocks the queue
 - A list route that accepts `search` => pass the search columns to `list_page`

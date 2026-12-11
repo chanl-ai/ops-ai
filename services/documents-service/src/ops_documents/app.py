@@ -81,6 +81,7 @@ from ops_documents.store import (
     SplitsStore,
     TemplateCopies,
 )
+from ops_documents.store.jobs import heartbeats as job_beats
 from ops_documents.store.metadata import reachable
 from ops_documents.templates import templates_router
 from ops_documents.tools_client import PluginTemplates
@@ -308,10 +309,10 @@ def create_documents_app(
 
     @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
-        """This service's background processes and their state; counts and error types only, no record's data."""
-        return BackgroundHealthOut.model_validate(
-            {"processes": background_report(await LOCAL_BEATS.read(), "documents", time.time())}
-        )
+        """This service's background processes and their state; counts and error types only, no record's data. The
+        job claim loops beat to the database, so this answer covers every server's."""
+        beats = [*await LOCAL_BEATS.read(), *await job_beats(engine).read()]
+        return BackgroundHealthOut.model_validate({"processes": background_report(beats, "documents", time.time())})
 
     def found(value: Any, what: str) -> Any:
         if value is None:

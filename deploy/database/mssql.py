@@ -152,6 +152,9 @@ SYSTEM_USERS: dict[str, tuple[str, Grants]] = {
             # The restart's queued splits and the segments whose read was asked (documents_0025).
             "file_splits": (("SELECT",), ()),
             "split_segments": (("SELECT",), ()),
+            # A worker claims, renews and gives back every tenant's jobs (documents_0026).
+            "documents_jobs": (("SELECT", "UPDATE"), ()),
+            "documents_heartbeats": (("SELECT", "INSERT", "UPDATE", "DELETE"), ()),
         },
     ),
 }
@@ -231,7 +234,7 @@ RUNTIME_GRANTS: dict[str, Grants] = {
         "widget_mint_key_audit": (_SI, ()),
         "widget_mint_keys": (_SIU, ()),
     },
-    "documents": {"documents_template_copies": (_SIU, ())},
+    "documents": {"documents_template_copies": (_SIU, ()), "documents_heartbeats": ((), ())},
     "models": {
         "model_call_log": (_SI, ()),
         "model_key_tenants": (_SIU, ()),
