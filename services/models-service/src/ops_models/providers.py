@@ -92,6 +92,10 @@ PROVIDER_FAILURES: dict[str, tuple[int, str]] = {
         "The model provider is limiting calls on the account's key. Wait a minute and retry; if it keeps happening, an "
         "account admin raises the limit with the provider.",
     ),
+    "model_unavailable": (
+        502,
+        "The model provider does not have the model this alias names, or the account's key cannot use it. " + ADMIN_FIX,
+    ),
     "provider_bad_request": (
         502,
         "The model provider refused the request: the model or deployment name, or a setting, may be wrong. "
@@ -99,6 +103,8 @@ PROVIDER_FAILURES: dict[str, tuple[int, str]] = {
     ),
     "provider_error": (502, "The model provider failed to answer. Retry in a moment."),
 }
+# The error code OpenAI sends when it has no such model, on a 404 or a 400 (Azure answers an unknown deployment 404).
+MODEL_NOT_FOUND = "model_not_found"
 
 
 class ProviderError(Exception):
@@ -113,13 +119,27 @@ class ProviderError(Exception):
         super().__init__(why or self.message)
 
 
-def answered(status: int) -> str:
-    """The code for a provider's HTTP answer of `status` (400 or more)."""
+def answered(status: int, *, missing: bool = False) -> str:
+    """The code for a provider's HTTP answer of `status` (400 or more); `missing` when the provider named the model as
+    one it does not have (`MODEL_NOT_FOUND`, which can come on a 400). Any other 4xx is a request refused as sent."""
     if status in (401, 403):
         return "provider_auth_failed"
     if status == 429:
         return "provider_rate_limited"
-    return "provider_error" if status >= 500 else "provider_bad_request"
+    if status >= 500:
+        return "provider_error"
+    return "model_unavailable" if status == 404 or missing else "provider_bad_request"
+
+
+def refused_code(r: httpx.Response) -> str | None:
+    """A refusal body's OpenAI-style `error.code`, or None for a body in any other shape."""
+    try:
+        body = r.json()
+    except ValueError:
+        return None
+    error = cast(Json, body).get("error") if isinstance(body, dict) else None
+    code = cast(Json, error).get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) else None
 
 
 def refusal_reason(r: httpx.Response) -> str:
@@ -401,6 +421,7 @@ class OpenAICompatibleProvider:
             why = f"provider answered {r.status_code}"
             if code != "provider_auth_failed":
                 await r.aread()
+                code = answered(r.status_code, missing=refused_code(r) == MODEL_NOT_FOUND)
                 why = f"{why}: {refusal_reason(r)}"
             raise ProviderError(code, why=why, retry_after=r.headers.get("retry-after"))
 
@@ -488,7 +509,9 @@ def _failure(e: BaseException) -> tuple[str, str | None]:
     on models-service's own client), and the provider's Retry-After. Only an exception that carries the provider's
     headers was answered: LiteLLM reads a 504 as a timeout and a dropped connection as a 500, so its classes alone
     would misname both. Its message is never read: on a 401 or 403 it quotes the provider's body, which can echo the
-    key."""
+    key. A provider that has no such model is read from the exception's class and `code`: LiteLLM raises its
+    `NotFoundError` for a 404 and for a 400 that names `model_not_found`, with no `code` and the 400 kept as its
+    status, and a 400 whose body has no `type` stays a `BadRequestError` carrying the provider's `code`."""
     headers = getattr(e, "litellm_response_headers", None)
     status = getattr(e, "status_code", None)
     if isinstance(e, litellm_module().Timeout) and headers is None:
@@ -498,7 +521,8 @@ def _failure(e: BaseException) -> tuple[str, str | None]:
     if headers is None or not isinstance(status, int) or status < 400:
         return "provider_unreachable", None
     found = headers.get("retry-after")
-    return answered(status), str(found) if found else None
+    missing = isinstance(e, litellm_module().NotFoundError) or getattr(e, "code", None) == MODEL_NOT_FOUND
+    return answered(status, missing=missing), str(found) if found else None
 
 
 def _this_attempt(e: BaseException) -> Iterator[BaseException]:

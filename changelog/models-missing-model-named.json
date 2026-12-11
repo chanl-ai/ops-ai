@@ -1,0 +1,1 @@
+{"date": "2026-12-11", "title": "A missing model is reported as unavailable", "description": "A model the provider does not have is now reported as unavailable, and an admin is sent to the connection and its key.", "tag": "fix"}
