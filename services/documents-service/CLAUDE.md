@@ -66,7 +66,7 @@ make api GET /v1/templates AS=builder SVC=documents
 ## Known traps
 
 - A queue that reads in the background => hold `supervisor()` in the lifespan; without it a queued reading is a 500 outside tests
-- A person route reads a file through Files with this service's token => build `Who` with `person=`, so `Files.readable` asks `readable_by` (a knowledge file needs `knowledge.view`)
+- A person route reads a file through Files with this service's token => build `Who` with `person=`, so `Files.readable` asks `readable_by` (a knowledge file needs `knowledge.view`); a route that shows or changes a read by its id (extraction, split) or replays a held read by Idempotency-Key reads the row through `_held` (or checks `held.file_id`) and takes no `Tx`, so no transaction is open over that call
 - A cancelled or unreadable extraction => settle it as failed so a retry runs; a stuck count blocks the queue
 - A list route that accepts `search` => pass the search columns to `list_page`
 - A reply that gains a field => update `tests/fixtures/reply-pins.json` and read the diff
