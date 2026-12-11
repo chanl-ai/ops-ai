@@ -1,0 +1,189 @@
+"""Readings that survive restarts and run once across servers, by failure mode: two processes read one file twice, a
+stop counts a try against the reading until a deploy fails it, a worker that lost its claim saves over the one that took
+the reading over, and a retaken reading pays the model again for a page it already paid for.
+
+The seam is the process: two apps over one database and one set of files, each with its own model edge.
+`Readings.resume()` starts a process's reading of what is queued and `drain()` waits for it, as today. A claim's
+lease is the `lease_expires_at` column (float epoch seconds) of the `documents_jobs` row; a test lapses it with an
+update, since no clock reaches a process from outside.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_documents.picture_reading import PictureReading
+from ops_documents.readings import Readings
+from ops_service_kit.model_calls import ModelCalls
+from ops_store import isolation
+
+from .conftest import OPS, Make, Service
+from .test_extractions import Floor, Models
+from .test_picture_reading import PICTURES, Policy, pdf
+
+# More than readings.SYNC_PAGES (5): a file this long is queued by the ask, not read inside it.
+PAGES = 6
+JOBS = sa.table("documents_jobs", sa.column("tenant_id", sa.String), sa.column("lease_expires_at", sa.Float))
+
+
+class Wire:
+    """models-service as a process sees it: answers each page with `says`, and records the page asked and the
+    X-Replay-Key sent. With `hold`, the first call waits until `release`, so the process is mid-read when the test
+    acts."""
+
+    def __init__(self, says: str, *, hold: bool = False) -> None:
+        self.says, self.hold = says, hold
+        self.calls: list[tuple[int, str | None]] = []
+        self.asked, self.release = asyncio.Event(), asyncio.Event()
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        asked = json.loads(request.content)["messages"][1]["content"][0]["text"]  # "Page 2 of the document."
+        self.calls.append((int(asked.split()[1]), request.headers.get("x-replay-key")))
+        if self.hold and not self.asked.is_set():
+            self.asked.set()
+            await self.release.wait()
+        answer = json.dumps({"text": "", "description": self.says})
+        call = {"function": {"name": "final_result", "arguments": answer}}
+        return httpx.Response(200, json={"choices": [{"message": {"content": None, "tool_calls": [call]}}]})
+
+    def models(self) -> ModelCalls:
+        return ModelCalls(httpx.AsyncClient(base_url="http://models", transport=httpx.MockTransport(self)), "key")
+
+
+async def _stopped(row: Any) -> None:
+    return None
+
+
+async def queued(make: Make, monkeypatch: pytest.MonkeyPatch, pages: int) -> tuple[Service, str]:
+    """A file of `pages` picture pages asked to be read by a process that stops before it reads: queued, none read."""
+    # Built with the picture reader, as the processes are: a reading asked of a service with none has no picture key.
+    seed = make(Models(), Floor(), pictures=PictureReading(Wire("seed").models(), Policy()))
+    monkeypatch.setattr(seed.extractor.readings, "_later", _stopped)
+    async with seed.client as c:
+        fid = await seed.stored(pdf(*["picture"] * pages), name="slides.pdf", mime="application/pdf")
+        asked = await c.post("/v1/documents/readings", json={"fileId": fid, **PICTURES}, headers=OPS)
+    assert asked.status_code == 202 and asked.json()["data"]["status"] == "queued", asked.text
+    return seed, fid
+
+
+def process(make: Make, seed: Service, wire: Wire) -> Service:
+    """Another documents process over the seed's database and files, reading pictures through `wire`."""
+    p = make(Models(), Floor(), pictures=PictureReading(wire.models(), Policy()))
+    p.files.files, p.files.blobs = seed.files.files, seed.files.blobs
+    return p
+
+
+def readings_of(p: Service) -> Readings:
+    assert p.extractor.readings is not None
+    return p.extractor.readings
+
+
+async def read_back(p: Service, fid: str) -> dict[str, Any]:
+    async with p.client as c:
+        got = await c.get(f"/v1/documents/readings/{fid}", params=PICTURES, headers=OPS)
+    return got.json()["data"]
+
+
+async def lapse_leases(engine: AsyncEngine, tenant: str) -> None:
+    """A worker that went quiet is one whose lease ran out. Where there is no jobs table there is no lease to lapse."""
+    async with engine.connect() as c:
+        has = await c.run_sync(lambda sync: sa.inspect(sync).has_table("documents_jobs"))
+    if not has:
+        return
+    with isolation.tenant_wide("test: lapse a tenant's job leases", tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as conn:
+            await conn.execute(sa.update(JOBS).where(JOBS.c.tenant_id == tenant).values(lease_expires_at=0.0))
+
+
+@dataclass
+class Takeover:
+    """Process A starts a reading and goes quiet mid page 1; process B takes the reading over and finishes it; then A
+    wakes and answers."""
+
+    first: Wire
+    second: Wire
+    body: dict[str, Any]
+
+
+async def took_over(make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine) -> Takeover:
+    seed, fid = await queued(make, monkeypatch, pages=PAGES)
+    first, second = Wire("from A", hold=True), Wire("from B")
+    a, b = process(make, seed, first), process(make, seed, second)
+    await readings_of(a).resume()
+    await asyncio.wait_for(first.asked.wait(), 10)
+    await lapse_leases(engine, seed.tenant)
+    await readings_of(b).resume()
+    await readings_of(b).drain()
+    first.release.set()
+    await readings_of(a).drain()
+    return Takeover(first, second, await read_back(b, fid))
+
+
+async def test_two_processes_resuming_one_queued_reading_read_each_page_once(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed, _ = await queued(make, monkeypatch, pages=PAGES)
+    wire = Wire("a diagram", hold=True)
+    first, second = process(make, seed, wire), process(make, seed, wire)
+    # The first process is held mid page 1 when the second starts, so the reading is unfinished when the second looks.
+    # They never render a page at the same moment: two PDF renders in one Python process abort it (pdfium).
+    await readings_of(first).resume()
+    await asyncio.wait_for(wire.asked.wait(), 10)
+    await readings_of(second).resume()
+    await readings_of(second).drain()
+    wire.release.set()
+    await readings_of(first).drain()
+    pages = sorted(page for page, _ in wire.calls)
+    assert pages == list(range(1, PAGES + 1)), (
+        f"the model was asked for pages {pages}: each page is read once across both processes"
+    )
+
+
+@pytest.mark.lifespan_supervisor
+async def test_a_reading_stopped_by_restarts_loses_no_try_and_finishes_when_a_process_stays_up(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed, fid = await queued(make, monkeypatch, pages=PAGES)
+    # The reading's try limit is 3 (readings.MAX_TRIES): each stop below used to count one, so a fourth start failed it.
+    for _ in range(3):
+        wire = Wire("a diagram", hold=True)
+        p = process(make, seed, wire)
+        async with p.client, p.app.router.lifespan_context(p.app):
+            await asyncio.wait_for(wire.asked.wait(), 10)
+        await asyncio.wait_for(readings_of(p).drain(), 10)
+    last = process(make, seed, Wire("a diagram"))
+    async with last.client as c, last.app.router.lifespan_context(last.app):
+        await readings_of(last).drain()
+        body = (await c.get(f"/v1/documents/readings/{fid}", params=PICTURES, headers=OPS)).json()["data"]
+    assert body["status"] == "done" and body["pagesDone"] == PAGES, body
+
+
+async def test_a_worker_that_lost_its_reading_cannot_save_over_the_worker_that_took_it(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
+) -> None:
+    t = await took_over(make, monkeypatch, engine)
+    texts = [p["text"] for p in t.body["pages"]]
+    assert t.body["status"] == "done", t.body
+    assert texts and all("from B" in x and "from A" not in x for x in texts), (
+        f"the pages carry the worker that lost the reading, not the one that finished it: {texts}"
+    )
+
+
+async def test_a_retaken_reading_asks_the_model_for_a_page_under_the_key_it_already_used(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
+) -> None:
+    t = await took_over(make, monkeypatch, engine)
+    first_key, retaken = dict(t.first.calls), dict(t.second.calls)
+    assert all(key for _, key in [*t.first.calls, *t.second.calls]), (
+        f"every model call carries a replay key; sent: {t.first.calls + t.second.calls}"
+    )
+    assert retaken[1] == first_key[1], "the retaken page 1 repeats the key models-service has the answer under"
+    assert retaken[1] != retaken[2], "two pages of one reading never share a key"
