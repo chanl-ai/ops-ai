@@ -387,8 +387,11 @@ def page_rows(
     return paged(listed[offset : offset + params.page_size], len(listed), page, params.page_size, facets=facets)
 
 
-def ok(data: Any, status: int = 200) -> JSONResponse:
-    return JSONResponse({"success": True, "data": data}, status_code=status)
+def ok(data: Any, status: int = 200, *, beside: Json | None = None) -> JSONResponse:
+    """The success envelope. `beside` holds keys sent next to `data` (a count of what `data` leaves out) where `data`
+    must stay the bare list callers already read; the route's response_model is an `Envelope[T]` subclass naming
+    them."""
+    return JSONResponse({"success": True, "data": data, **(beside or {})}, status_code=status)
 
 
 class ErrorJSON(TypedDict):

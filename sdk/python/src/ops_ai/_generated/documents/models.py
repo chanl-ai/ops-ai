@@ -448,6 +448,7 @@ class TestRun(TypedDict, closed=True):
     askedAt: str
     askedBy: str
     error: NotRequired[str | None]
+    hiddenSamples: int
     id: str
     result: NotRequired[TestResult | None]
     samples: int
@@ -493,6 +494,12 @@ class DocumentTypeExample(TypedDict, closed=True):
     line: str | None
     record: int | None
     value: JsonValue
+
+
+class DocumentTypeExamples(TypedDict, closed=True):
+    data: list[DocumentTypeExample]
+    hiddenExamples: int
+    success: Literal[True]
 
 
 class DocumentTypeList(TypedDict, closed=True):
@@ -556,11 +563,6 @@ class EnvelopeTestEstimate(TypedDict, closed=True):
 
 class EnvelopeTestRun(TypedDict, closed=True):
     data: TestRun
-    success: Literal[True]
-
-
-class EnvelopeListDocumentTypeExample(TypedDict, closed=True):
-    data: list[DocumentTypeExample]
     success: Literal[True]
 
 
@@ -692,6 +694,7 @@ class DocumentType(TypedDict, closed=True):
     createdAt: str
     createdBy: str
     description: str | None
+    hiddenSamples: int
     id: str
     latestVersion: int
     name: str

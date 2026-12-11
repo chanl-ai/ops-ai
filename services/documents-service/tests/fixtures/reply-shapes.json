@@ -150,6 +150,7 @@
     "askedAt": "<time+00:00>",
     "askedBy": "j.richardson@harborpine.example",
     "error": "fil_0001",
+    "hiddenSamples": 0,
     "id": "<dtt>",
     "samples": 1,
     "status": "failed",
