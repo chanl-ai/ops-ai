@@ -443,30 +443,31 @@ class NotSavedView(TypedDict):
 # The approval fields a save during a review may still apply; every other field it sends is refused then.
 _APPROVAL_KEYS = frozenset({"approvalMode", "approvers", "requiresApproval"})
 # The wording guide's curly apostrophe, written as an escape so the linter does not read it as a stray quote.
-NOT_SAVED_WHILE_REVIEWED = "while the version waits for a Security reviewer\u2019s decision."
-# Each patch key as a person reads it, for the not-saved sentence the console, CLI and SDK print as sent.
+NOT_SAVED_WHILE_REVIEWED = "Not saved until Security\u2019s review ends"
+# Each patch key as a person reads it, kept short so the not-saved sentence the console, CLI and SDK print as sent stays
+# under 20 words for as many fields as a save is likely to send.
 _FIELD_WORDS: dict[str, str] = {
-    "method": "the method",
-    "path": "the path",
-    "headers": "the headers",
-    "body": "the body",
-    "bodyEncoding": "the body encoding",
-    "responseTransform": "the response transform",
-    "timeoutMs": "the timeout",
-    "enabled": "the on/off switch",
-    "reviewerRole": "the reviewer role",
-    "rateLimitPerMin": "the rate limit",
-    "binding": "the record binding",
-    "amountMax": "the amount limit",
-    "description": "the description",
-    "approverTeam": "the approver team",
-    "stepUp": "the step-up",
-    "needsPerson": "the person check",
-    "scopes": "the scopes",
-    "access": "the access",
-    "input": "the inputs",
-    "stub": "the mock response",
-    "code": "the function",
+    "method": "method",
+    "path": "path",
+    "headers": "headers",
+    "body": "body",
+    "bodyEncoding": "body encoding",
+    "responseTransform": "response transform",
+    "timeoutMs": "timeout",
+    "enabled": "on/off switch",
+    "reviewerRole": "reviewer role",
+    "rateLimitPerMin": "rate limit",
+    "binding": "record binding",
+    "amountMax": "amount limit",
+    "description": "description",
+    "approverTeam": "approver team",
+    "stepUp": "step-up",
+    "needsPerson": "person check",
+    "scopes": "scopes",
+    "access": "access",
+    "input": "inputs",
+    "stub": "mock response",
+    "code": "function",
 }
 
 
@@ -475,9 +476,8 @@ def _not_saved(fields: set[str]) -> NotSavedView:
     caller sent it, whether or not its value differed (none of them was saved), and one sentence naming them."""
     sent = {OperationPatchIn.model_fields[f].alias or f if f in OperationPatchIn.model_fields else f for f in fields}
     refused = sorted(sent - _APPROVAL_KEYS)
-    words = [_FIELD_WORDS.get(f, f) for f in refused]
-    named = ", ".join(words[:-1]) + f" and {words[-1]}" if len(words) > 1 else "".join(words) or "the rest"
-    return {"fields": refused, "message": f"Not saved: {named}, {NOT_SAVED_WHILE_REVIEWED}"}
+    named = ", ".join(_FIELD_WORDS.get(f, f) for f in refused) or "the rest"
+    return {"fields": refused, "message": f"{NOT_SAVED_WHILE_REVIEWED}: {named}."}
 
 
 class SecretSetting(TypedDict):
