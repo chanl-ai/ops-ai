@@ -243,6 +243,7 @@ edit documents in that read's team.
 | Limit | Value |
 |---|---|
 | Pages read from one file | At most 2,000 |
+| Pages split into documents at once | At most 200 ([Split a document packet](use-cases/split-a-document-packet.md)) |
 | Pages the vision model reads in one read | The first 50 |
 | Fields in a document type | 150, nested up to 3 levels, with at most 30 columns in a list |
 | Checks in a version | 20 |
@@ -258,6 +259,7 @@ of it.
 
 ## Next
 
+- [Split a document packet](use-cases/split-a-document-packet.md) cuts one file that holds several documents and reads each with its own type.
 - [Answer from your documents](use-cases/answer-from-documents.md) puts files into a knowledge base for questions.
 - [Workflows](workflows.md) holds the Extract from file step and its error port.
 - [Data handling and masking](../security/data-handling-and-masking.md) explains what leaves for a model provider.

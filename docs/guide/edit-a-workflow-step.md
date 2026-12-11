@@ -12,7 +12,8 @@ without writing a path or knowing a step type. This page follows one step from o
 3. Use the arrows at the bottom of the sheet to walk to the previous or next step in the order they run.
 
 A person who may only view workflows can open every step and read it. Their fields are greyed out and the sheet has no
-Delete step button.
+Delete step button. That includes the text editor on an agent step's **Prompt**: a viewer can read the text and
+cannot type in it.
 
 ## Read the step sheet
 
@@ -53,6 +54,12 @@ here. Pick another one to replace it.
 Some settings ask for another step, for example the review a payment waits for. The list shows steps by their names, and
 offers only the kinds that fit: a review step lists the steps that make a change in an app, and an app step lists the
 review steps.
+
+## Write an agent step's prompt
+
+Pick the agent on an agent step, and its **Prompt** becomes a text editor. Until an agent is picked, **Prompt** is a plain
+box. Type `/` for headings and lists. Tools, knowledge and skills cannot be inserted with `@` here: the step sends your
+text to the agent exactly as you wrote it.
 
 ## Fix a problem
 

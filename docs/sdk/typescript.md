@@ -175,6 +175,31 @@ console.log(read.summary.checksFailed, read.corrections.map((c: any) => [c.field
 A path that names nothing, a column the list does not have, or a row index past the end throws `BadRequest`; another
 team's extraction throws `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
 
+## Split a document packet
+
+A file that holds several documents is split into them with `documents_start_split`. The call answers at once with a
+queued split, so read it with `documents_get_split` until its `status` is `done` or `failed`. `documents_move_pages`
+saves a whole new layout against the `revision` you read, and a stale revision throws `Conflict` (409) and writes
+nothing. `documents_read_segment` reads one document again.
+
+```ts
+const docs = ops.raw.documents;
+let split: any = await docs.documents_start_split({ body: { fileId, typeIds: ['bank_statement', 'pay_stub', 'w2'] } });
+while (['queued', 'running'].includes(split.status)) {
+  await new Promise((r) => setTimeout(r, 2000));
+  split = await docs.documents_get_split({ path: { split_id: split.id } });
+}
+split = await docs.documents_move_pages({
+  path: { split_id: split.id },
+  body: { revision: split.revision, segments: [{ typeId: 'bank_statement', pages: [1, 2, 3] }, { typeId: 'pay_stub', pages: [4, 5, 6] }, { typeId: 'w2', pages: [7] }] },
+});
+console.log(split.segments.map((s: any) => [s.typeId, s.pages, s.readState]));
+```
+
+Starting needs `documents.run`, showing needs `documents.view`, and moving or reading a document needs `documents.edit`,
+each in the file's team. [Split a document packet](../guide/use-cases/split-a-document-packet.md) has the fields of a
+row, the `split.finished` event and the limits.
+
 ## When a call is refused
 
 A refused call rejects with a subclass of `OpsError` carrying `status`, `code`, `message`, `requestId`, `details`, `kind`

@@ -17,7 +17,7 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | Files | Reads bytes through files-service as the caller's team; a file the team cannot see is 404, an unscanned one refused | `CLAUDE.md:10-12`; `docs/architecture/service-map.md:48` |
 | Models | Classify, extract and the one re-read of failed fields through models-service on its own key | `docs/architecture/service-map.md:49` |
 | Platform | Reads the workspace floor and the team's `pageImages` policy live; unreadable counts as off | `docs/architecture/service-map.md:50` |
-| Events out | `extraction.corrected`, `extraction.read`, `reading.finished`, `reading.failed` | `docs/architecture/service-map.md` (events table) |
+| Events out | `extraction.corrected`, `extraction.read`, `reading.finished`, `reading.failed`, `split.finished` | `docs/architecture/service-map.md` (events table) |
 | Events in | `file.deleted` removes the derived layout, extractions and samples | `docs/architecture/service-map.md:51` |
 
 ## Invariants that must hold

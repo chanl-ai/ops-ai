@@ -197,6 +197,32 @@ print(read["summary"]["checksFailed"], [(c["field"], c["action"]) for c in read[
 A path that names nothing, a column the list does not have, or a row index past the end raises `BadRequest`; another
 team's extraction raises `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
 
+## Split a document packet
+
+A file that holds several documents is split into them with `documents_start_split`. The call answers at once with a
+queued split, so read it with `documents_get_split` until its `status` is `done` or `failed`. `documents_move_pages`
+saves a whole new layout against the `revision` you read, and a stale revision raises `Conflict` (409) and writes
+nothing. `documents_read_segment` reads one document again.
+
+```python
+import time
+
+docs = ops.raw.documents
+split = docs.documents_start_split({"fileId": file_id, "typeIds": ["bank_statement", "pay_stub", "w2"]})
+while split["status"] in ("queued", "running"):
+    time.sleep(2)
+    split = docs.documents_get_split(split["id"])
+split = docs.documents_move_pages(split["id"], {
+    "revision": split["revision"],
+    "segments": [{"typeId": "bank_statement", "pages": [1, 2, 3]}, {"typeId": "pay_stub", "pages": [4, 5, 6]}, {"typeId": "w2", "pages": [7]}],
+})
+print([(s["typeId"], s["pages"], s["readState"]) for s in split["segments"]])
+```
+
+Starting needs `documents.run`, showing needs `documents.view`, and moving or reading a document needs `documents.edit`,
+each in the file's team. [Split a document packet](../guide/use-cases/split-a-document-packet.md) has the fields of a
+row, the `split.finished` event and the limits.
+
 ## The command line
 
 `opsai` ships with this package and uses the same saved sign-in as `OpsAI(profile=...)`. Every area and verb is on

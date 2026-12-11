@@ -68,6 +68,7 @@ export const SITE = [
           { page: 'guide/use-cases/card-disputes.md', title: 'Card disputes', icon: 'credit-card' },
           { page: 'guide/use-cases/chat-and-human-tasks.md', title: 'Start the day from chat', icon: 'message-square' },
           { page: 'guide/use-cases/answer-from-documents.md', title: 'Answer from your documents', icon: 'library' },
+          { page: 'guide/use-cases/split-a-document-packet.md', title: 'Split a document packet', icon: 'scissors' },
           { page: 'guide/use-cases/approve-a-write.md', title: 'Hold a write for approval', icon: 'hand' },
           { page: 'guide/use-cases/connect-an-app.md', title: 'Connect an app to an agent', icon: 'plug-zap' },
           { page: 'guide/use-cases/workflow-with-agent-and-review.md', title: 'Build a workflow with a review', icon: 'workflow' },
