@@ -1,8 +1,8 @@
 """How a provider's failure reaches the caller, by failure mode: an unreachable provider, one that does not answer in
-time, one that refuses the account's key, one that limits calls, one that refuses the request as sent, and one that
-fails on its side, each answered with its own code and a sentence saying what to do; a refused stream answered the
-same way before it starts; a stream that drops part-way logged by its own code; and a provider body that echoes the
-key never reaching the answer or the call log."""
+time, one that refuses the account's key, one that limits calls, one that does not have the model, one that refuses
+the request as sent, and one that fails on its side, each answered with its own code and a sentence saying what to do;
+a refused stream answered the same way before it starts; a stream that drops part-way logged by its own code; and a
+provider body that echoes the key never reaching the answer or the call log."""
 
 from __future__ import annotations
 
@@ -130,12 +130,29 @@ async def test_a_provider_rate_limit_is_a_429_with_its_wait(models: Models) -> N
     assert reasons == [("error", "provider_rate_limited")]
 
 
-@pytest.mark.parametrize("status", [400, 404, 422])
+@pytest.mark.parametrize("status", [400, 422])
 async def test_a_request_the_provider_refuses_as_sent_is_a_bad_request(models: Models, status: int) -> None:
     r, _ = await _refusal(models, _answers(status))
     error = r.json()["error"]
     assert (r.status_code, error["code"]) == (502, "provider_bad_request"), r.text
     assert ADMIN_FIX in error["message"]
+
+
+async def test_a_model_the_provider_does_not_have_is_named_as_unavailable(models: Models) -> None:
+    # OpenAI's own 404 for a model it does not have; LiteLLM raises it as its NotFoundError.
+    missing = {
+        "error": {
+            "message": "The model `gpt-up` does not exist or you do not have access to it.",
+            "type": "invalid_request_error",
+            "param": None,
+            "code": "model_not_found",
+        }
+    }
+    r, reasons = await _refusal(models, _answers(404, missing))
+    error = r.json()["error"]
+    assert (r.status_code, error["code"]) == (502, "model_unavailable"), r.text
+    assert ADMIN_FIX in error["message"]
+    assert reasons == [("error", "model_unavailable")]
 
 
 @pytest.mark.parametrize("status", [500, 503])
