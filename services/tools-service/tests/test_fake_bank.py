@@ -176,15 +176,10 @@ def write_certificate(folder: Path, *, valid_days: int) -> None:
     )
 
 
-def test_a_certificate_left_from_an_earlier_run_is_replaced_once_it_has_expired(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A box keeps .run/fake-bank across resets and the certificate lasts 30 days. The bank went on serving the expired
-    one, tools-service refused it as the CA, and the sample team's bank module failed to import
-    ("api.bank.test could not be reached (ConnectError)")."""
+def start_bank(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`python -m fake_bank <folder>` up to the point where it would serve."""
     module = entry_point()
-    write_certificate(tmp_path, valid_days=-10)
-    monkeypatch.setattr(sys, "argv", ["fake_bank", str(tmp_path)])
+    monkeypatch.setattr(sys, "argv", ["fake_bank", str(folder)])
     monkeypatch.setattr(module, "listen_address", lambda: "0.0.0.0")
 
     def serve(app: str, **settings: object) -> None:
@@ -192,5 +187,27 @@ def test_a_certificate_left_from_an_earlier_run_is_replaced_once_it_has_expired(
 
     monkeypatch.setattr(module.uvicorn, "run", serve)
     module.main()
+
+
+def test_a_certificate_left_from_an_earlier_run_is_replaced_once_it_has_expired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A box keeps .run/fake-bank across resets and the certificate lasts 30 days. The bank went on serving the expired
+    one, tools-service refused it as the CA, and the sample team's bank module failed to import
+    ("api.bank.test could not be reached (ConnectError)")."""
+    write_certificate(tmp_path, valid_days=-10)
+    start_bank(tmp_path, monkeypatch)
     cert = x509.load_pem_x509_certificate((tmp_path / "bank.crt").read_bytes())
     assert cert.not_valid_after_utc > datetime.now(UTC) + timedelta(days=7), cert.not_valid_after_utc
+
+
+def test_a_certificate_still_in_date_is_left_for_the_stack_that_trusts_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """tools-service reads the CA file once, at boot. A bank started on its own (after a sleep, a lone restart, the
+    devcontainer) that swapped a certificate with days left would serve one that the running tools-service rejects.
+    Renewing ahead of the end is box-setup.sh's job, which restarts the stack with it."""
+    write_certificate(tmp_path, valid_days=3)
+    before = (tmp_path / "bank.crt").read_bytes()
+    start_bank(tmp_path, monkeypatch)
+    assert (tmp_path / "bank.crt").read_bytes() == before

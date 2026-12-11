@@ -103,33 +103,94 @@ def bank_certificate(folder: Path, days: int) -> None:
     )
 
 
+RUNNING = '{"status":"running"}'
+STOPPED = '{"status":"failed"}'  # what sprite-env leaves a stopped service as
+
+
+def sprite_env(log: Path, *, status: str, stop_exit: int) -> str:
+    """A fake sprite-env: `services get` reports `status`, every other call is logged and exits with `stop_exit`."""
+    return f"""[ "$2" = get ] && {{ echo '{status}'; exit 0; }}
+echo "$@" >> {log}
+exit {stop_exit}"""
+
+
+def run_renewal(case: Path, days: int, tools: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Runs box-setup.sh's renew_bank_certificate on a folder holding a bank certificate with `days` left."""
+    body = re.search(r"^renew_bank_certificate\(\) \{\n(.*?)^\}\n", SETUP.read_text(), re.S | re.M)
+    assert body, "box-setup.sh defines no renew_bank_certificate"
+    repo = case / "repo"
+    bank_certificate(repo / ".run/fake-bank", days)
+    script = case / "run.sh"
+    script.write_text(
+        f'set -e\nREPO={repo}\ndie() {{ echo "$*" >&2; exit 1; }}\n'
+        f"renew_bank_certificate() {{\n{body.group(1)}}}\nrenew_bank_certificate\n"
+    )
+    out = subprocess.run(
+        ["bash", str(script)],
+        env={**os.environ, "PATH": fake_bin(case, {"sprite-env": tools})},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return out, repo / ".run/fake-bank"
+
+
 def test_a_running_bank_with_a_certificate_near_its_end_is_stopped_and_a_good_one_left_alone(tmp_path: Path) -> None:
     """The fake bank's certificate lasts 30 days and is kept in .run/fake-bank across resets. define_service leaves a
     running service alone, so a bank serving an expired certificate was never restarted and tools-service refused it
     ("api.bank.test could not be reached (ConnectError)"), which left the sample team without its bank module."""
-    text = SETUP.read_text()
-    body = re.search(r"^renew_bank_certificate\(\) \{\n(.*?)^\}\n", text, re.S | re.M)
-    assert body, "box-setup.sh defines no renew_bank_certificate"
-    assert re.search(r"^renew_bank_certificate$.*?^define_service fakebank ", text, re.S | re.M), (
+    assert re.search(r"^renew_bank_certificate$.*?^define_service fakebank ", SETUP.read_text(), re.S | re.M), (
         "the certificate is checked before the fake bank service is defined"
     )
     for days, stopped in ((1, True), (30, False)):
         case = tmp_path / f"days-{days}"
         case.mkdir()
-        repo, log = case / "repo", case / "calls"
-        bank_certificate(repo / ".run/fake-bank", days)
-        path = fake_bin(case, {"sprite-env": f'echo "$@" >> {log}'})
-        script = case / "run.sh"
-        script.write_text(
-            f"set -e\nREPO={repo}\nrenew_bank_certificate() {{\n{body.group(1)}}}\nrenew_bank_certificate\n"
-        )
-        out = subprocess.run(
-            ["bash", str(script)], env={**os.environ, "PATH": path}, capture_output=True, text=True, check=False
-        )
+        log = case / "calls"
+        out, folder = run_renewal(case, days, sprite_env(log, status=STOPPED, stop_exit=0))
         assert out.returncode == 0, out.stderr
         calls = log.read_text().splitlines() if log.exists() else []
         assert calls == (["services stop fakebank"] if stopped else []), (days, calls)
-        assert (repo / ".run/fake-bank/bank.crt").exists() is not stopped, days
+        assert (folder / "bank.crt").exists() is not stopped, days
+
+
+def test_the_certificate_files_go_only_once_the_bank_is_no_longer_running(tmp_path: Path) -> None:
+    """A stop that did not work leaves the bank serving the old certificate from memory. Deleting its files then makes
+    define_service see a running, unchanged service and skip it, and the stack that restarts trusts a CA file that is
+    gone. A bank that was already down (sprite-env stop may refuse it) has nothing left to stop, so its files can go."""
+    for name, status, removed in (("still-running", RUNNING, False), ("already-down", STOPPED, True)):
+        case = tmp_path / name
+        case.mkdir()
+        out, folder = run_renewal(case, 1, sprite_env(case / "calls", status=status, stop_exit=1))
+        assert (out.returncode == 0) is removed, (name, out.returncode, out.stderr)
+        assert (folder / "bank.crt").exists() is not removed, name
+        assert (folder / "bank.key").exists() is not removed, name
+        assert removed or "fake bank" in out.stderr, (name, out.stderr)
+
+
+def test_postgres_gets_minutes_to_answer_after_a_restore(tmp_path: Path) -> None:
+    """A box restored from a checkpoint replays postgres's log before it accepts connections, which took longer than
+    the 40 s the wait allowed (a branch reset failed twice on "postgres did not become ready")."""
+    wait = re.search(r'max_connections=300"\n(.*?)^  PGPASSWORD=ops psql', SETUP.read_text(), re.S | re.M)
+    assert wait, "box-setup.sh has no wait between defining postgres and creating its database"
+    for name, ready_on_check, ok in (("restore", 100, True), ("never", 10**9, False)):
+        case = tmp_path / name
+        case.mkdir()
+        checks = case / "checks"
+        path = fake_bin(
+            case,
+            {
+                "pg_isready": f"n=$(cat {checks} 2>/dev/null || echo 0); echo $((n + 1)) > {checks}\n"
+                f"[ $((n + 1)) -ge {ready_on_check} ]",
+                "sleep": "exit 0",
+            },
+        )
+        script = case / "run.sh"
+        script.write_text(f'set -e\ndie() {{ echo "$*" >&2; exit 1; }}\n{wait.group(1)}')
+        out = subprocess.run(
+            ["bash", str(script)], env={**os.environ, "PATH": path}, capture_output=True, text=True, check=False
+        )
+        assert (out.returncode == 0) is ok, (name, out.stderr)
+        assert ok or "postgres did not become ready" in out.stderr, (name, out.stderr)
 
 
 def test_failed_side_services_are_started_and_running_ones_left_alone(tmp_path: Path) -> None:
