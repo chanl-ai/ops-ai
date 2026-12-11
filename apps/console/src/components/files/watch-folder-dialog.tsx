@@ -212,7 +212,7 @@ export function WatchFolderDialog({ open, onOpenChange, watch }: { open: boolean
               <Alert data-testid="watch-no-connection">
                 <AlertTitle>No connection can list files</AlertTitle>
                 <AlertDescription className="flex flex-col items-start gap-2">
-                  <span>Connect an app that holds files, such as SharePoint, on the Apps page first. Next stays disabled until one is connected.</span>
+                  <span>Connect an app that holds files, such as SharePoint, on the Connected apps page first. Next stays disabled until one is connected.</span>
                   {toConnect.map((k) => (
                     <Link key={kindKey(k)} href={appPageHref(`plugin:${k.plugin}`)} className="inline-flex items-center gap-1 text-foreground underline underline-offset-4" data-testid="watch-connect-link">
                       Connect {k.title} on its app page <ExternalLink className="size-3" />
@@ -220,7 +220,7 @@ export function WatchFolderDialog({ open, onOpenChange, watch }: { open: boolean
                   ))}
                   {!toConnect.length && (
                     <Link href="/data/connectors" className="inline-flex items-center gap-1 text-foreground underline underline-offset-4" data-testid="watch-connect-link">
-                      Open Apps <ExternalLink className="size-3" />
+                      Open Connected apps <ExternalLink className="size-3" />
                     </Link>
                   )}
                 </AlertDescription>

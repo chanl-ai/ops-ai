@@ -45,7 +45,7 @@ import { useSession, useSignOut } from "@/hooks/auth-queries"
 import { clearChatDrafts } from "@/components/chat/composer"
 import { noteChosenSignOut } from "@/components/shell/session-end"
 import { initials } from "@/lib/format"
-import { MY_APPS } from '@/lib/nav';
+import { MY_CONNECTIONS } from '@/lib/nav';
 import { useFlag } from '@/hooks/flag-queries';
 import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 
@@ -129,9 +129,9 @@ export function NavUser({
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem asChild>
-                <Link href="/work/apps" data-testid="nav-connections">
+                <Link href="/work/connections" data-testid="nav-connections">
                   <IconPlug />
-                  {MY_APPS}
+                  {MY_CONNECTIONS}
                 </Link>
               </DropdownMenuItem>
               {sampleSettings && (

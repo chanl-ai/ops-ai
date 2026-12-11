@@ -284,7 +284,7 @@ export default function ModulePage() {
                   <AlertDescription className="flex flex-col items-start gap-2">
                     <p>
                       {m.connection && m.connection.status !== 'healthy' && m.connection.status !== 'expiring'
-                        ? `Its app ${m.connection.name} is ${m.connection.status === 'revoked' ? 'revoked' : m.connection.status === 'error' ? 'failing to sign in' : 'expired'}. Calls fail into the workflow’s human step until it is fixed in Apps.`
+                        ? `Its app ${m.connection.name} is ${m.connection.status === 'revoked' ? 'revoked' : m.connection.status === 'error' ? 'failing to sign in' : 'expired'}. Calls fail into the workflow’s human step until it is fixed in Connected apps.`
                         : 'Calls fail into the workflow’s human step until the app responds.'}
                     </p>
                     {m.connection && (

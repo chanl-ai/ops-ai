@@ -15,14 +15,18 @@ test('an admin sees every section, each holding every row of its area exactly on
   const offered = AREAS.flatMap((a) => rowsOfArea(a, everything).map((i) => i.url));
   assert.deepEqual([...listed].sort(), [...offered].sort());
   assert.equal(new Set(listed).size, listed.length);
-  // Decided 2026-12-04: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My apps last.
-  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'My apps']);
+  // Decided 2026-12-04: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My connections last.
+  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'My connections']);
+  assert.equal(NAV[0].items.at(-1)?.url, '/work/connections');
+  // The name Apps is kept for the team's own apps, so the connected systems read Connected apps.
+  assert.deepEqual(NAV[2].items.filter((i) => i.url === '/data/connectors').map((i) => i.title), ['Connected apps']);
+  assert.ok(!sections.flatMap((s) => s.items).some((i) => i.title === 'Apps' || i.title === 'My apps'));
 });
 
-// A person who only chats sees My apps under Work and nothing else, so no empty heading is drawn above nothing.
+// A person who only chats sees My connections under Work and nothing else, so no empty heading is drawn above nothing.
 test('a section with no row the person may open is left out', () => {
   const chatOnly = (needs?: NavGate) => !!needs && 'area' in needs && needs.area === 'chat';
-  assert.deepEqual(sidebarSections(chatOnly).map((s) => [s.label, s.items.map((i) => i.title)]), [['Work', ['My apps']]]);
+  assert.deepEqual(sidebarSections(chatOnly).map((s) => [s.label, s.items.map((i) => i.title)]), [['Work', ['My connections']]]);
 });
 
 // One short link per page: a child page is a tab on its parent, so no sidebar row carries sub-rows.
@@ -32,8 +36,8 @@ test('no sidebar row carries child pages, and a title repeating its section is s
   assert.ok(items.some((i) => i.title === 'Knowledge') && !items.some((i) => i.title === 'Knowledge bases'));
 });
 
-// My apps is not a person's home: someone who only chats opens on Chat.
-test('a person who only chats opens Work on Chat, not on My apps', () => {
+// My connections is not a person's home: someone who only chats opens on Chat.
+test('a person who only chats opens Work on Chat, not on My connections', () => {
   const chatOnly = (needs?: NavGate) => !!needs && 'area' in needs && needs.area === 'chat';
   assert.equal(firstPageOf('Work', chatOnly), '/chat');
 });

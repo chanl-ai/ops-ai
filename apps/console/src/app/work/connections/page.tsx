@@ -20,8 +20,8 @@ import { facetFilterFn } from '@/hooks/use-list-params';
 import { useTeam } from '@/hooks/use-team';
 import { ENDED_BY_AN_ADMIN, labelFor } from '@/lib/app-state';
 import { plural, shortDate } from '@/lib/format';
-import { myAppHref } from '@/lib/app-links';
-import { MY_APPS } from '@/lib/nav';
+import { myConnectionHref } from '@/lib/app-links';
+import { MY_CONNECTIONS } from '@/lib/nav';
 
 /** Whom it signs in as: the primary account, with the other connected ones as a count. */
 function SignedInAs({ c }: { c: MyConnector }) {
@@ -55,7 +55,7 @@ function AppsCard({ c, controls }: { c: MyConnector; controls: MyAppControls }) 
       state={c.appState}
       name={c.name}
       logo={c.logo}
-      href={myAppHref(c.appId)}
+      href={myConnectionHref(c.appId)}
       linkTestId={`connector-open-${c.appId}`}
       footState={<AppStateBadge card={c} manages={c.mayManage} testId={`connector-state-${c.appId}`} />}
       action={c.appGroup === 'on' ? <MyAppMenu c={c} controls={controls} /> : <MyAppAction c={c} controls={controls} />}
@@ -97,11 +97,11 @@ function NoApps() {
 }
 
 /**
- * My apps (the last row of Work in the sidebar): one card per app that acts as the person, with what it can do as
+ * My connections (the last row of Work in the sidebar): one card per app that acts as the person, with what it can do as
  * them, whom it signs in as, its state and its one action. Rows, states and counts come joined from tools-service
- * (GET /v1/me/connections). The team's setup is Apps under Data, for admins.
+ * (GET /v1/me/connections). The team's setup is Connected apps under Data, for admins.
  */
-export default function MyAppsPage() {
+export default function MyConnectionsPage() {
   const { team } = useTeam();
   const mine = useMyConnectors();
   const columns: ColumnDef<MyConnector>[] = [
@@ -114,7 +114,7 @@ export default function MyAppsPage() {
   return (
     <PageLayout
       icon={UserRound}
-      title={MY_APPS}
+      title={MY_CONNECTIONS}
       description={`Apps that act as you in chat and in agents working for you, in ${team?.name ?? 'this team'}. Sign in once per team; disconnect here any time.`}
     >
       <MyAppActions>
