@@ -4,13 +4,16 @@ uploaded PDF or one huge image, asked for by any viewer, exhausts the service's 
 from __future__ import annotations
 
 import io
+import threading
 
+import pdfplumber.display
 import pytest
 from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 
 from ops_extract import page_images
-from ops_ingest.reading import MAX_RENDER_PIXELS
+from ops_ingest.parsers.ocr import OcrWord
+from ops_ingest.reading import MAX_RENDER_PIXELS, ReadingSettings, read
 
 
 def _pdf(width_pt: float, height_pt: float) -> bytes:
@@ -38,6 +41,50 @@ def test_an_image_past_the_readers_pixel_limit_is_not_decoded() -> None:
     buf = io.BytesIO()
     Image.new("1", (8000, 7000)).save(buf, format="PNG")  # 56 million pixels, a few kilobytes as a file
     assert page_images.render(buf.getvalue(), "image/png", [1]) == {}
+
+
+def test_pdfium_draws_one_page_at_a_time_across_extraction_and_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pdfium is not thread-safe: two jobs drawing at once (an extraction's page image and a reading's OCR render,
+    # as resumed jobs do at start) abort the process inside FPDF_LoadPage. The probe stands in for pdfplumber's pdfium
+    # call; the first draw waits for a second one to arrive, so any overlap is seen, not left to timing.
+    guard = threading.Lock()
+    second = threading.Event()
+    inside = 0
+    seen: list[int] = []
+
+    def probe(*_args: object, **_kwargs: object) -> Image.Image:
+        nonlocal inside
+        with guard:
+            inside += 1
+            seen.append(inside)
+            if inside > 1:
+                second.set()
+        second.wait(timeout=1.0)
+        with guard:
+            inside -= 1
+        return Image.new("RGB", (8, 8), "white")
+
+    monkeypatch.setattr(pdfplumber.display, "get_page_image", probe)
+
+    class NoWords:
+        def image_to_words(self, image: object) -> list[OcrWord]:
+            return []
+
+    pdf = _pdf(612, 792)
+    jobs = [
+        threading.Thread(target=page_images.render, args=(pdf, "application/pdf", [1])),
+        threading.Thread(
+            target=read,
+            args=(pdf,),
+            kwargs={"filename": "scan.pdf", "settings": ReadingSettings(ocr="always"), "ocr_engine": NoWords()},
+        ),
+    ]
+    for job in jobs:
+        job.start()
+    for job in jobs:
+        job.join(timeout=10)
+    assert len(seen) == 2, f"both draws reach pdfium: {seen}"
+    assert max(seen) == 1, f"two pdfium draws ran at once: {seen}"
 
 
 def test_an_image_past_pillows_own_limit_is_refused_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:

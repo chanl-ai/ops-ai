@@ -28,6 +28,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from pdfplumber.utils.text import WordExtractor
 from PIL import Image
 
+from ops_ingest.reading.drawing import draw
 from ops_ingest.reading.forms import page_fields
 from ops_ingest.reading.images import (
     NOTHING_FOUND,
@@ -395,7 +396,7 @@ class PdfFile:
         """The page drawn for OCR at `OCR_RESOLUTION`, or lower when that would pass `MAX_RENDER_PIXELS`."""
         inches = float(page.width) * float(page.height) / (72 * 72)
         resolution = min(float(OCR_RESOLUTION), math.sqrt(MAX_RENDER_PIXELS / inches)) if inches > 0 else OCR_RESOLUTION
-        return cast(Image.Image, page.to_image(resolution=math.floor(resolution)).original)
+        return draw(page, math.floor(resolution))
 
     def _text_page(
         self, page: Any, number: int, *, width: float, height: float, rects: list[Rect], share: float
