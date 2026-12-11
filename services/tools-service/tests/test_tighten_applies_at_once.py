@@ -361,8 +361,10 @@ async def test_undoing_a_staged_loosening_releases_no_other_staged_edit_to_calls
 async def test_a_tightening_saved_with_a_loosening_during_a_review_still_applies(
     asking: Api, engine: AsyncEngine, tenant: str
 ) -> None:
-    """Fails when one save that asks for a second approver and raises the amount limit, sent while a version waits
-    for Security, is refused whole: the second approver must reach calls at once, the raised limit must not."""
+    """Fails when one save that asks for a second approver, raises the amount limit and disables the tool, sent while
+    a version waits for Security, is refused whole, or saves the approver and answers as if it all saved: the second
+    approver reaches calls at once, and the answer names every field it did not save in one short sentence that says
+    who decides the review."""
     await _published_as(asking, "transfer_funds", {"approvers": 1, "approvalMode": None})
     await _set(asking, "update_address", {"approverTeam": "team_retail"})
     opened = await asking.call("POST", f"{MOD}/versions", json={"note": "Another approving team"})
@@ -370,11 +372,74 @@ async def test_a_tightening_saved_with_a_loosening_during_a_review_still_applies
     op = await _op(asking, "transfer_funds")
     raised = float(op["amountMax"]) + 1000
 
-    mixed = await asking.call("PATCH", f"{MOD}/operations/{op['id']}", json={"approvers": 2, "amountMax": raised})
+    mixed = await asking.call(
+        "PATCH", f"{MOD}/operations/{op['id']}", json={"approvers": 2, "amountMax": raised, "enabled": False}
+    )
     policy = await asking.client.get("/v1/tools/transfer_funds", headers=await _team_headers(engine, tenant))
     assert policy.json()["data"]["approval"]["approvers"] == 2, f"the tightening applies at once: {mixed.text[:300]}"
-    assert float((await _op(asking, "transfer_funds"))["amountMax"]) == float(op["amountMax"]), "the raise is refused"
+    after = await _op(asking, "transfer_funds")
+    assert float(after["amountMax"]) == float(op["amountMax"]), "the raise is refused"
+    assert after["enabled"] == op["enabled"], "the disable is refused"
     assert any(v["status"] == "in_review" for v in (await _detail(asking))["versions"]), "the review keeps waiting"
+
+    # The caller is told what was not saved: every refused field, and one sentence under 20 words that names
+    # Security, with a curly apostrophe (the console shows it; a 409 would roll the tightening back).
+    assert mixed.status_code == 200, mixed.text[:300]
+    not_saved = mixed.json()["data"].get("notSaved")
+    assert not_saved is not None, f"the answer names nothing it refused: {sorted(mixed.json()['data'])}"
+    assert sorted(not_saved["fields"]) == ["amountMax", "enabled"], not_saved
+    sentence = str(not_saved["message"])
+    assert "\n" not in sentence and sentence.count(".") == 1 and sentence.endswith("."), sentence
+    assert len(sentence.split()) < 20 and "Security" in sentence and chr(0x2019) in sentence, sentence
+
+
+CODE: dict[str, Any] = {
+    "source": "def main(args):\n    return {}\n",
+    "entry": "main",
+    "bindings": [],
+    "secrets": [],
+    "limits": {"memoryMb": 256, "timeS": 10, "calls": 20},
+}
+
+
+@pytest.mark.parametrize(
+    ("executor", "steps", "waits"),
+    [
+        ("code", [{"code": {"source": CODE["source"], "secrets": ["BANK_KEY"]}}], True),
+        ("http", [{"timeoutMs": 4321}, NONE], False),
+    ],
+    ids=["added-secret", "timeout"],
+)
+async def test_a_returned_version_publishes_again_only_through_the_review_its_changes_need(
+    asking: Api, engine: AsyncEngine, tenant: str, *, executor: str, steps: list[dict[str, Any]], waits: bool
+) -> None:
+    """Fails when a version Security returned, holding a major change outside the approval fields (a code tool that
+    may now use a secret), is published again as a minor version with no review; or when a returned minor edit (a
+    timeout) can never ship once the loosening beside it is undone."""
+    store = ModuleStore(engine)
+    stored = await _stored(engine, tenant)
+    extra: dict[str, Any] = {"code": CODE} if executor == "code" else {}
+    ops = [{**o, "executor": executor, **extra} if o["name"] == "update_address" else o for o in stored["operations"]]
+    await store.put(
+        {**stored, "operations": ops},  # pyright: ignore[reportArgumentType]
+        expected_revision=stored["revision"],
+    )
+    for body in steps:
+        await _set(asking, "update_address", body)
+    opened = await asking.call("POST", f"{MOD}/versions", json={"note": "First try"})
+    assert opened.json()["data"]["versions"][0]["status"] == "in_review", opened.text[:300]
+    assert (await asking.decide(MOD, "returned", "Not this one")).status_code == 200
+    if not waits:
+        await _set(asking, "update_address", REVIEWER)  # the loosening undone; the timeout edit is left
+
+    again = await asking.call("POST", f"{MOD}/versions", json={"note": "Second try"})
+    newest = again.json()["data"]["versions"][0] if again.status_code == 200 else None
+    if waits:
+        assert newest is None or newest["status"] == "in_review", (
+            f"published {newest['version']} without review: {newest}"
+        )
+    else:
+        assert newest is not None and newest["status"] == "published", again.text[:300]
 
 
 @pytest.mark.parametrize(
