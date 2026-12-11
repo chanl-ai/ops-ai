@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.document_types import EXAMPLES_KEPT_PER_FIELD, document_type_examples
-from ops_documents.store.jobs import EXTRACTION, documents_jobs, fence_held, jobs_for, queue_job
+from ops_documents.store.jobs import EXTRACTION, documents_jobs, drop_jobs, fence_held, jobs_for, queue_job
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
@@ -579,6 +579,7 @@ class ExtractionsStore(Store):
                 await c.execute(
                     sa.delete(extractions).where(extractions.c.tenant_id == tenant, extractions.c.id.in_(ids))
                 )
+                await drop_jobs(c, EXTRACTION, documents_jobs.c.key.in_(ids))
         return len(ids)
 
 

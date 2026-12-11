@@ -49,6 +49,14 @@ async def queue_job(
     return await jobs.reopen(conn, int(row["id"]), reset=reset, below=below)
 
 
+async def drop_jobs(conn: AsyncConnection, kind: str, which: sa.ColumnElement[bool]) -> None:
+    """The tenant's jobs of `kind` matching `which` removed on `conn`, with the work they ran for (a purge): a job
+    outliving its work would carry its tries into the next work of the same key. A worker still holding one writes
+    nothing more for it (its fence finds no row)."""
+    t = documents_jobs
+    await conn.execute(sa.delete(t).where(t.c.tenant_id == isolation.tenant(), t.c.kind == kind, which))
+
+
 async def job_state(conn: AsyncConnection, *, kind: str, key: str) -> tuple[str, str | None] | None:
     """The status and reason of the tenant's job for `key`, or None when it has none."""
     t = documents_jobs

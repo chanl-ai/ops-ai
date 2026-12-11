@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from ops_contracts import readings as readings_contract
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.extractions import service_outbox
-from ops_documents.store.jobs import READING, Held, job_state, jobs_for, queue_job
+from ops_documents.store.jobs import READING, Held, documents_jobs, drop_jobs, job_state, jobs_for, queue_job
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_ingest.reading import Page
 from ops_service_kit.http import Json, Out
@@ -332,7 +332,8 @@ class ReadingsStore(Store):
                 async with self.attempt(c):
                     await c.execute(sa.insert(t).values(**values))
                 if job:
-                    await self._job_queued(c, team, digest, version, key)
+                    # A new reading is a new life: a job left by an earlier reading of the key starts its tries again.
+                    await self._job_queued(c, team, digest, version, key, reset=True)
             except IntegrityError:
                 found = await self.get(team, digest, version, key)
                 assert found is not None
@@ -665,4 +666,6 @@ class ReadingsStore(Store):
                 )
             )
             removed = await c.execute(sa.delete(t).where(*bytes_of))
+            # The readings' jobs leave with them (job_key starts with the team and the digest).
+            await drop_jobs(c, READING, documents_jobs.c.key.startswith(f"{team}:{digest}:", autoescape=True))
         return int(removed.rowcount or 0)
