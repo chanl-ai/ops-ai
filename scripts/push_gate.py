@@ -14,7 +14,9 @@ no card id appears in a branch name, a pull request or a commit. cl's own state 
   owner: cl's own claim rule;
 - architecture review, before the build: a note (`cl note`) on the card from an agent named design-reviewer or
   design-reviewer-<card> (the cl-design-reviewer agent records the acceptance criteria that way), or a `review-approve`
-  event. A later `review-changes` verdict refuses. The writer of the plan, or the pusher, never counts as the reviewer.
+  event. A later `review-changes` verdict from a design-reviewer refuses; one from a code reviewer does not (it is
+  the review of the built branch, and the branch must be able to push its fix). The writer of the plan, or the pusher,
+  never counts as the reviewer.
 - plan approver: `plan.approvedBy` is not the plan's own author and not the identity that pushes.
 Notes and events carry an agent id only; the id-to-name map is the board's `agents` list (one 8.6MB read, made only
 when a note or an approver has to be named).
@@ -157,7 +159,20 @@ def problems(story: dict[str, Any], names: Names | None = None, pushers: bool | 
         # cl stamps approvedBy with the author on a plan that touches no shared part, so only a plan that waited for the
         # owner can be approved by the wrong identity.
         out.append("the plan was approved by the identity that wrote or pushes it (the owner or orchestrator approves)")
-    verdicts = [e.get("action") for e in events if e.get("action") in ("review-approve", "review-changes")]
+    # cl writes review-changes only after a hand-back, for the evidence review of the built branch (a design review
+    # before the build is a note), and the event carries only the actor. A review-changes counts as an architecture
+    # review when its actor is named design-reviewer; a code reviewer's verdict must not stop the push of its own fix.
+    # When the board cannot be read the actor cannot be told, so every review-changes counts.
+
+    def design_changes(e: dict[str, Any]) -> bool:
+        name = names.of(e.get("actor") or "")
+        return names.failed or bool(DESIGN_REVIEWER.match(name))
+
+    verdicts = [
+        e.get("action")
+        for e in events
+        if e.get("action") == "review-approve" or (e.get("action") == "review-changes" and design_changes(e))
+    ]
     if verdicts and verdicts[-1] == "review-changes":
         out.append(
             "the last architecture review asked for changes "
