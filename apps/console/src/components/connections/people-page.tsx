@@ -78,7 +78,7 @@ const columns: ColumnDef<Row>[] = [
     id: 'app',
     accessorFn: (p) => p.apps.map((a) => a.appId).join(' '),
     enableSorting: false,
-    header: 'Apps',
+    header: 'Connected apps',
     cell: ({ row }) => (
       <div className="flex flex-wrap items-center gap-1">
         {row.original.apps.map((a) => (
