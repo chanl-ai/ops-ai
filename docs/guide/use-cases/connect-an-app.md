@@ -29,7 +29,7 @@ logged with who it ran as. Any action that changes data can also wait for a pers
 ## Try it
 
 <!-- site: steps -->
-1. **Turn Salesforce on.** A team admin opens **Data Gateway › Apps**, presses **Turn on** on Salesforce, picks whether everyone uses the team's login or each person signs in, and keeps **Give the team's assistant this app's read tools** ticked.
+1. **Turn Salesforce on.** A team admin opens **Data Gateway › Connected apps**, presses **Turn on** on Salesforce, picks whether everyone uses the team's login or each person signs in, and keeps **Give the team's assistant this app's read tools** ticked.
    The window reads **Saved. Salesforce is on for** your team and how many read tools were added.
 2. **Connect.** Press **Sign in the team login** and allow access on Salesforce's page. The app reads **Connected**.
 3. **Try a tool.** On the app's **Tools** tab, open Run a SOQL query, enter `SELECT Id, CaseNumber, Status FROM Case LIMIT 1`

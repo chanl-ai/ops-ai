@@ -154,7 +154,7 @@ cannot answer is shortened to what is missing.
   The one you pick becomes the default for any call that does not name an account.
 - If your team has turned an app off, you see a card with **Ask an admin**.
 
-You manage your sign-ins on **Apps › Mine** ([Apps](apps.md#your-own-sign-ins)).
+You manage your sign-ins on **My connections** ([Apps](apps.md#your-own-sign-ins)).
 
 ## Expected result
 

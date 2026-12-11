@@ -207,7 +207,7 @@ try {
         await step('14 My connectors, from the person menu, lists his Salesforce sign-in', async () => {
           await page.getByTestId('nav-user').click();
           await page.getByTestId('nav-connections').click();
-          await page.waitForURL(/\/work\/apps$/, { timeout: 60_000 });
+          await page.waitForURL(/\/work\/connections$/, { timeout: 60_000 });
           const row = card(conn.appId);
           await row.waitFor({ timeout: 30_000 });
           const text = (await row.textContent()) ?? '';
@@ -231,7 +231,7 @@ try {
 
         await step('16 Disconnect removes his sign-in, and the system is asked to end it', async () => {
           // The card stays and offers Connect again, as the app still lets him connect his own.
-          await page.goto(`${consoleUrl}/work/apps`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await page.goto(`${consoleUrl}/work/connections`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await page.getByTestId(`connector-menu-${conn.appId}`).click();
           await page.getByTestId(`connector-disconnect-${conn.appId}`).click();
           await page.getByTestId('delete-my-connection-confirm-btn').click();
@@ -266,7 +266,7 @@ try {
         }, admin);
 
         await step('18 she connects her own account from My connectors', async () => {
-          await admin.goto(`${consoleUrl}/work/apps`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await admin.goto(`${consoleUrl}/work/connections`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           const button = admin.getByTestId(`connector-action-${conn.appId}`);
           await button.waitFor({ timeout: 30_000 });
           const [popup] = await Promise.all([admin.waitForEvent('popup', { timeout: 60_000 }), button.click()]);

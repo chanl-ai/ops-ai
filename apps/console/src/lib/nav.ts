@@ -57,10 +57,10 @@ export const ACTIVITY: NavNeed = { area: 'activity', action: 'view' };
 /** agents-service answers GET /v1/background only for an account admin: access.manage in every team. */
 export const BACKGROUND: NavNeed = { area: 'access', action: 'manage', everyTeam: true };
 
-/** The team's apps, where an admin turns them on (Data). */
-export const CONNECTORS = 'Apps';
-/** Each person's own sign-ins: a page of its own in Work, never a view of the team's Apps (owner, 22 November). */
-export const MY_APPS = 'My apps';
+/** The systems the team connects, where an admin turns them on (Data). The name Apps is the team's own apps. */
+export const CONNECTED_APPS = 'Connected apps';
+/** Each person's own sign-ins: a page of its own in Work, never a view of the team's Connected apps (owner, 22 November). */
+export const MY_CONNECTIONS = 'My connections';
 
 /** The four areas the sidebar shows one at a time, in the order the header offers them and ⌘1 to ⌘4 reach them. */
 export const AREAS = ['Work', 'Build', 'Data', 'Govern', 'Risk'] as const;
@@ -91,7 +91,7 @@ export const NAV: NavGroup[] = [
       // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
       { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
       // A person's own app sign-ins, for everyone who can chat: last in Work, below every other row.
-      { title: MY_APPS, url: '/work/apps', icon: IconPlugConnected, needs: cell('chat', 'run') },
+      { title: MY_CONNECTIONS, url: '/work/connections', icon: IconPlugConnected, needs: cell('chat', 'run') },
     ],
   },
   {
@@ -111,8 +111,8 @@ export const NAV: NavGroup[] = [
     items: [
       // Knowledge bases decide what an agent searches and how; each KB page has its own tabs, so the row is flat.
       { title: 'Knowledge bases', url: '/data/knowledge', icon: IconDatabase, needs: cell('knowledge', 'view'), also: ['/sources', '/data/wiki'] },
-      // Connectors, Team setup (the catalog); an app's auth configs are on its own page.
-      { title: CONNECTORS, url: '/data/connectors', icon: IconPlugConnected, needs: cell('connections', 'view'), also: ['/data/tools/connections'] },
+      // Connected apps, Team setup (the catalog); an app's auth configs are on its own page.
+      { title: CONNECTED_APPS, url: '/data/connectors', icon: IconPlugConnected, needs: cell('connections', 'view'), also: ['/data/tools/connections'] },
       // Every tool the team can use (owner, 12 November: tools sit with the data and apps they reach).
       { title: 'Tools', url: '/data/tools', icon: IconTool, needs: cell('tools', 'view') },
       { title: 'Secrets', url: '/data/secrets', icon: IconKey, needs: cell('secrets_egress', 'view') },
@@ -200,11 +200,11 @@ export function offeredAreas(allows: Allows): AreaName[] {
 }
 
 /**
- * The page an area opens when the person has not been in it: its first row, or New chat for the chat-only. My apps
- * leads the sidebar for everyone who can chat but is somewhere to go from Chat, not where a person starts.
+ * The page an area opens when the person has not been in it: its first row, or New chat for the chat-only. My
+ * connections leads the sidebar for everyone who can chat but is somewhere to go from Chat, not where a person starts.
  */
 export function firstPageOf(area: AreaName, allows: Allows): string {
-  const first = rowsOfArea(area, allows).find((i) => i.title !== MY_APPS);
+  const first = rowsOfArea(area, allows).find((i) => i.title !== MY_CONNECTIONS);
   if (!first) return '/chat';
   return ownOffered(allows, first) ? first.url : (childrenOffered(allows, first)[0]?.url ?? first.url);
 }

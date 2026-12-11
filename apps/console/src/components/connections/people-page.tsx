@@ -19,13 +19,14 @@ import { useCan } from '@/hooks/me-queries';
 import { type AppPerson, type PeopleFilters, type PersonSignIn, useAppPeople, useEndSignIn } from '@/hooks/systems-queries';
 import { useListParams } from '@/hooks/use-list-params';
 import { initials, relativeTime } from '@/lib/format';
+import { CONNECTED_APPS } from '@/lib/nav';
 
 import { AppsTabs } from './apps-tabs';
 
 const MANAGE = { area: 'connections', action: 'manage' } as const;
 const ENDED_BY_ADMIN = 'ended_by_admin';
 
-/** A sign-in's state in the words My apps uses, with how it looks. */
+/** A sign-in's state in the words My connections uses, with how it looks. */
 const STATE_WORDS: Record<PersonSignIn['state'], { label: string; className: string; icon: typeof CircleCheck }> = {
   connected: { label: 'Connected', className: 'border-success/40 bg-success/10 text-success-text', icon: CircleCheck },
   expired: { label: 'Sign-in ended', className: 'border-warning/40 bg-warning/10 text-warning-text', icon: Clock },
@@ -77,7 +78,7 @@ const columns: ColumnDef<Row>[] = [
     id: 'app',
     accessorFn: (p) => p.apps.map((a) => a.appId).join(' '),
     enableSorting: false,
-    header: 'Apps',
+    header: 'Connected apps',
     cell: ({ row }) => (
       <div className="flex flex-wrap items-center gap-1">
         {row.original.apps.map((a) => (
@@ -155,7 +156,7 @@ function PersonSheet({ person, onClose, navigation }: { person: AppPerson | null
           onOpenChange={(o) => !o && setEnding(null)}
           title={`End ${person.name}’s ${ending.appName} sign-in?`}
           consequence={`Agents stop acting as ${person.name} in ${ending.appName}. Their next call asks them to connect again, and the audit log records that you ended it.`}
-          note={`${person.name} can connect again from My apps unless the app is turned off.`}
+          note={`${person.name} can connect again from My connections unless the app is turned off.`}
           runsNow
           destructive
           confirmLabel="End sign-in"
@@ -171,7 +172,7 @@ function PersonSheet({ person, onClose, navigation }: { person: AppPerson | null
 }
 
 /**
- * Apps › People: one row per person who signed in to the team's apps, with their apps, counts that work, ended and
+ * Connected apps › People: one row per person who signed in to the team's apps, with their apps, counts that work, ended and
  * failed, and when any was last used, searched, filtered and paged on the server (GET /v1/apps/people). A row opens
  * the person's sign-ins, each with End sign-in. Only for people who may manage the team's apps; anyone else is told
  * which permission the page needs and no request is made.
@@ -193,7 +194,7 @@ export function PeoplePage() {
   const appOptions = Object.entries(data?.facets.app ?? {}).map(([value, count]) => ({ value, label: appLabels[value] ?? value, count }));
   const stateOptions = (['connected', 'expired', 'refused'] as const).map((value) => ({ value, label: STATE_WORDS[value].label, count: data?.facets.state?.[value] ?? 0 }));
   return (
-    <PageLayout icon={Plug} title="Apps" switcher description="Who signed in to the team’s apps, which sign-ins work, and which need attention." tabs={<AppsTabs />} contentClassName="flex flex-col gap-4">
+    <PageLayout icon={Plug} title={CONNECTED_APPS} switcher description="Who signed in to the team’s apps, which sign-ins work, and which need attention." tabs={<AppsTabs />} contentClassName="flex flex-col gap-4">
       {may === false ? (
         <NoAccess what="who signed in to the team’s apps" needs={MANAGE} />
       ) : !data && (people.isError || people.failureCount > 0) ? (
@@ -231,7 +232,7 @@ export function PeoplePage() {
                 noun="sign-ins"
                 filtered={list.isFiltered}
                 onClear={() => setFilterResetKey((k) => k + 1)}
-                description="Nobody has signed in to the team’s apps yet. People connect from My apps, or the first time an agent needs their account."
+                description="Nobody has signed in to the team’s apps yet. People connect from My connections, or the first time an agent needs their account."
               />
             }
           />

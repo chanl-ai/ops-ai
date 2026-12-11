@@ -27,5 +27,6 @@ export const config = {
     '/reviews/:path*', '/tools/:path*', '/model-risk/:path*', '/guardrails/:path*', '/assurance/:path*',
     '/channels/:path*', '/activity/:path*', '/policies/:path*', '/widgets/:path*', '/agents/:path*', '/access/:path*',
     '/skills/:path*', '/files/:path*', '/cases/:path*', '/wiki/:path*', '/settings/account/connectors/:path*',
+    '/work/apps/:path*',
   ],
 };

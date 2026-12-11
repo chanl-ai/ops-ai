@@ -830,7 +830,7 @@
           },
           "params": {
             "title": "Sign in {$.input.app}'s team login again",
-            "said": "{$.input.reason} Reconnect it on the app's page under Apps; runs that use it fail until then.",
+            "said": "{$.input.reason} Reconnect it on the app's page under Connected apps; runs that use it fail until then.",
             "facts": [
               {
                 "label": "App",

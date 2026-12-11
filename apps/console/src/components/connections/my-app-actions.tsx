@@ -47,7 +47,7 @@ export interface MyAppControls {
 }
 
 /**
- * The person's sign-in actions for My apps, shared by the list and an app's page: the sign-in window as from the chat
+ * The person's sign-in actions for My connections, shared by the list and an app's page: the sign-in window as from the chat
  * (opened in the click, so a pop-up blocker lets it through), the key form for a key kind, Add another account and
  * Disconnect, with their dialogs. A refused sign-in is kept per app, so its card says Couldn’t connect and why.
  */

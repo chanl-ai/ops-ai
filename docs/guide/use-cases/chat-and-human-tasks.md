@@ -13,7 +13,7 @@ nobody knows they are waiting, and the chat home lists them first.
 
 <!-- site: steps -->
 1. **Sign in and open the chat home.** You'll find **New chat** in the **Work** section of the sidebar, below
-   **Overview**, with your recent chats under it. **Human Tasks**, **Cases** and **My apps** come next. If your role only
+   **Overview**, with your recent chats under it. **Human Tasks**, **Cases** and **My connections** come next. If your role only
    lets you chat, **Work** opens on the chat home. The home has four starting points under the message box: **What needs me today**,
    **Find a case**, **Start a workflow** (shown to people who may run workflows) and **What happened to a run**. When
    something is waiting for you, up to three hints from your own work take their place. They point to your

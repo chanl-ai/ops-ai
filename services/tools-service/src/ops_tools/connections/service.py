@@ -647,7 +647,7 @@ class ConnectionService:
     ) -> list[Account]:
         """The caller's team's accounts as stored, with the modules that use them, for the Apps grid to join;
         secrets stay names, never values. `app_ids`: only the accounts of those apps, one page of the grid. `action`
-        `OWN`: read for the person's own connectors (My apps), under the rule their own sign-ins take."""
+        `OWN`: read for the person's own connectors (My connections), under the rule their own sign-ins take."""
         self._can(who, action)
         if app_ids is not None:
             return await self.store.of_apps(who.tenant_id, who.team.id, app_ids)
@@ -2017,9 +2017,9 @@ class ConnectionService:
 
     async def end_sign_in(self, who: Caller, connection_id: str, person: str) -> Json:
         """End sign-in: an admin ends another person's own sign-in on the account. Their row is kept, refused with
-        ENDED_BY_ADMIN and the admin's name, so their next call asks them to connect and My apps says an admin ended
-        it; one audit row names who ended whose. A second End changes nothing and writes nothing. Only whoever manages
-        the team's apps (connections.manage)."""
+        ENDED_BY_ADMIN and the admin's name, so their next call asks them to connect and My connections says an admin
+        ended it; one audit row names who ended whose. A second End changes nothing and writes nothing. Only whoever
+        manages the team's apps (connections.manage)."""
         self._can(who, "manage", what="another person's sign-in")
         conn = await self._get(who, connection_id)
         event = self._event(who, "sign_in_ended", {"person": person})

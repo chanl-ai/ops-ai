@@ -30,7 +30,7 @@ and its place in the app.
 - **A file removed from the folder** is marked as removed at the source. Files keeps it and its versions.
 - **Each check reads from the app on your team's connection.** If the app refuses the sign-in or cannot be reached, the
   check stops, nothing is lost, and the page says why and what to do. Reconnecting the app is on its page under
-  **Data Gateway › Apps**.
+  **Data Gateway › Connected apps**.
 - **Everyone on the team can read the files that arrive,** whatever access they have in the app. Files records who may
   see each file in the app but does not apply it yet. Pick folders the whole team may see.
 

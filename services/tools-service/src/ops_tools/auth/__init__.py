@@ -426,7 +426,8 @@ class Authenticator:
             event: AuditEvent = {"action": "refresh_failed", "actor": actor, "at": at}
             await self.connections.note(tenant_id, connection_id, {**event, "detail": {"code": e.code}})
         message = (
-            f"{name} needs reconnecting: {why} An admin signs its team login in again under Apps, then runs it again."
+            f"{name} needs reconnecting: {why} "
+            "An admin signs its team login in again under Connected apps, then runs it again."
         )
         details: Json = {
             "connectionId": connection_id, "appId": str(conn.app_id), "app": name, "connection": name,

@@ -122,7 +122,7 @@ function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy
           onChange={setPicked}
           addLabel="Add app"
           searchPlaceholder="Search apps"
-          emptyText="No app matches. Apps your team connected are listed on Apps."
+          emptyText="No app matches. Apps your team connected are listed on Connected apps."
           disabled={common.locked}
           testId={`policy-${policy.key}-apps`}
         />

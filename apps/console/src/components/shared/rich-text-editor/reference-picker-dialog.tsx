@@ -31,7 +31,7 @@ export function ReferencePickerDialog({ kind, context, open, onOpenChange, onPic
       search={search}
       onSearchChange={setSearch}
       query={query}
-      empty={`This team has no ${noun}s yet. A builder can add one in Apps.`}
+      empty={`This team has no ${noun}s yet. A builder can add one in Connected apps.`}
       rowKey={(i) => `${i.kind}:${i.id}`}
       rowTitle={(i) => i.label}
       rowDescription={(i) => i.hint}

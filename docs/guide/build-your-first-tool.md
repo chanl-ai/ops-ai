@@ -8,7 +8,7 @@ an agent. It covers REST tools only. Code tools, which are functions an agent ca
 A tool lets an agent act on one of your apps. Without one, the agent can describe what it would do but can't actually
 do it, and teams are tempted to paste API keys into prompts to make it work. This page takes you from nothing to a REST tool an agent uses, in the order an API client works. You add an app that
 signs in, write a request, run it in Mock, run it for real, and then hand it to the agent. The example is a payments
-API that takes a new customer as a form body and expects a Bearer key. [Apps](apps.md) explains the Apps menu that
+API that takes a new customer as a form body and expects a Bearer key. [Apps](apps.md) explains the Connected apps menu that
 these steps start from.
 
 ## The plan
@@ -30,7 +30,7 @@ these steps start from.
 ## Try it
 
 <!-- site: steps -->
-1. **Add the app.** An Admin opens **Data Gateway › Apps**, presses **Add custom app**, enters the app's address and
+1. **Add the app.** An Admin opens **Data Gateway › Connected apps**, presses **Add custom app**, enters the app's address and
    its Bearer key, and tests the connection. The key is never shown again, and the test result comes back from the app
    itself.
 2. **Make the tool.** Open **Data Gateway › Tools** and press **New tool**. Give the tool a name and pick the app. Then

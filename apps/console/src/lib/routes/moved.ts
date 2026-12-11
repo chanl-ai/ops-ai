@@ -5,8 +5,11 @@
  * /tools.
  */
 export const MOVED: readonly (readonly [string, string])[] = [
-  ['/settings/account/connectors', '/work/apps'],
-  ['/integrations/my-accounts', '/work/apps'],
+  // My connections was My apps at /work/apps. The name Apps now belongs to the team's own apps, so that address is
+  // given up and every older My apps address goes straight to the new one in one hop.
+  ['/settings/account/connectors', '/work/connections'],
+  ['/integrations/my-accounts', '/work/connections'],
+  ['/work/apps', '/work/connections'],
   ['/integrations/credentials', '/data/secrets'],
   ['/integrations/sources', '/data/sources'],
   ['/integrations/apps', '/data/connectors'],

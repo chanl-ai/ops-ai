@@ -592,7 +592,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `services/kb-service/experiments/sample-base.md` | Sample project base: 48 documents, 40 questions (10 unanswerable) and today's score on a real model |
 | `services/models-service/overview.md` | models-service: aliases, keys with budgets, admission and OpenAI-compatible egress with a metadata-only call log |
 | `services/platform-service/overview.md` | platform-service: sign-in, sessions, members, invites, API keys and audit; the only token issuer, verified elsewhere through ops_identity |
-| `services/tools-service/design.md` | tools-service design: the flow, the API, the data and the sequences; the console's screens are the Apps menu (guide/apps.md) |
+| `services/tools-service/design.md` | tools-service design: the flow, the API, the data and the sequences; the console's screens are the Connected apps menu (guide/apps.md) |
 | `services/documents-service/design.md` | documents-service design: the flow, six screens as wireframes, the API, the data, the sequences, the workflows that use it and the sample documents |
 | `services/tools-service/overview.md` | Tools service: what it owns, isolation, secrets, calls and events, its coupling to agents-service code; the registry, egress, accounts, the gateway, executors, catalogue events and the call log |
 | `services/files-service/overview.md` | files-service on :8750: uploads, proxy routes, dedupe, downloads, scan hook, retention and legal holds over local, S3 and Azure Blob stores; its client |
@@ -716,9 +716,9 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/console/agent-page-settings-and-channels.md` | uc-764: An agent page shows its save state, its model, knowledge, tools and skills on the main page, and a channels tab |
 | `usecases/console/agent-versions-side-by-side.md` | uc-765: A builder asks two versions of an agent one question and reads the replies side by side |
 | `usecases/console/role-for-a-group-and-approvals.md` | uc-766: A role given to a group, and the approvals cell on the role's page |
-| `usecases/console/chat-only-person-my-apps.md` | uc-767: A person who only chats sees My apps in the sidebar and can chat |
+| `usecases/console/chat-only-person-my-apps.md` | uc-767: A person who only chats sees My connections in the sidebar and can chat |
 | `usecases/console/name-limits-on-a-form.md` | uc-768: One create form holds a name to the same rule the server keeps |
-| `usecases/console/my-apps-page.md` | uc-769: My apps is a page of its own, the same for an admin and a member |
+| `usecases/console/my-apps-page.md` | uc-769: My connections is a page of its own, the same for an admin and a member |
 | `usecases/console/editor-page-layout.md` | uc-781: Record editors and list pages share one header, one tab strip and one section style |
 | `usecases/console/long-values-in-tables.md` | uc-780: A long list or text in a table cell stays inside its column |
 | `usecases/tools-service/admins-see-people-s-app-sign.md` | uc-770: Admins see people's app sign-ins and end one |

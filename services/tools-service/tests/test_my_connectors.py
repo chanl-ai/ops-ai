@@ -225,7 +225,7 @@ async def test_a_chat_only_person_reads_their_own_connectors(
     desk_rig: tuple[Any, TokenDesk],  # noqa: F811
     tenant: str,
 ) -> None:
-    # The avatar menu links My apps for everyone signed in: a chat user holds no connections cell, only chat.
+    # The avatar menu links My connections for everyone signed in: a chat user holds no connections cell, only chat.
     (c, _, _, _), _ = desk_rig
     await _sites_on(c, tenant)
     rows = await _mine(c, person(tenant, "Lena Brandt", {TEAM: "chat_user"}))
