@@ -149,7 +149,10 @@ SYSTEM_USERS: dict[str, tuple[str, Grants]] = {
             "extractions": (("SELECT",), ()),
             "document_type_tests": (("SELECT",), ()),
             "documents_readings": (("SELECT",), ()),
-            # A worker claims, renews and gives back every tenant's jobs (documents_0025).
+            # The restart's queued splits and the segments whose read was asked (documents_0025).
+            "file_splits": (("SELECT",), ()),
+            "split_segments": (("SELECT",), ()),
+            # A worker claims, renews and gives back every tenant's jobs (documents_0026).
             "documents_jobs": (("SELECT", "UPDATE"), ()),
             "documents_heartbeats": (("SELECT", "INSERT", "UPDATE", "DELETE"), ()),
         },

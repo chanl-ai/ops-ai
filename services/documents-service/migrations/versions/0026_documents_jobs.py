@@ -9,8 +9,8 @@ instance (no tenant data, the system role alone), so /health/background on one s
 Every reading still queued or being read gets one queued job, its tries copied, so the next worker resumes it at its
 last page. Runs on PostgreSQL and SQL Server.
 
-Revision ID: documents_0025
-Revises: documents_0024
+Revision ID: documents_0026
+Revises: documents_0025
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ from sqlalchemy.dialects import mssql
 
 from ops_store.schema import TENANT_SCOPED, isolation_ddl, isolation_drop_ddl, mssql_predicates_ddl, team_owned
 
-revision = "documents_0025"
-down_revision = "documents_0024"
+revision = "documents_0026"
+down_revision = "documents_0025"
 branch_labels = None
 depends_on = None
 

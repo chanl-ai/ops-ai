@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import datetime
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
@@ -71,6 +71,9 @@ extractions = sa.Table(
     # A model read's layout without its values (ops_extract.templates.fingerprint), so template offers group stored
     # values instead of reading every file's layout again.
     sa.Column("layout_fingerprint", sa.String(32)),
+    # The split segment that first asked for this read (ops_documents.splits); a later segment with the same pages and
+    # type reuses the read by its key, so this names the first asker only.
+    sa.Column("segment_id", sa.String(64)),
     sa.UniqueConstraint("tenant_id", "key_hash", name="uq_extractions_key"),
     sa.Index("ix_extractions_status", "status"),
     sa.Index("ix_extractions_file", "tenant_id", "file_id"),
@@ -140,6 +143,7 @@ class NewExtraction(TypedDict):
     type_id: JsonValue
     asked_by: str
     asked_at: datetime
+    segment_id: NotRequired[str | None]
 
 
 class NewCorrection(TypedDict):

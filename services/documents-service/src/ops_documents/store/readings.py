@@ -131,7 +131,7 @@ def full_key(key: str) -> str | None:
 
 def job_key(team: str, digest: str, version: str, key: str) -> str:
     """The reading's documents_jobs key within its tenant: the reading's own key, team first, since two teams holding
-    the same bytes each have a reading (documents_0025 backfills the same string)."""
+    the same bytes each have a reading (documents_0026 backfills the same string)."""
     return f"{team}:{digest}:{version}:{stored_key(key)}"
 
 
