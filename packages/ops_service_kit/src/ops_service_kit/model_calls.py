@@ -62,6 +62,8 @@ class ModelCallError(Exception):
         self.alias = alias
         # The model's own words when it declined (`reply_declined`), cut to REFUSAL_CHARS.
         self.refusal = refusal
+        # Seconds models-service's Retry-After asked a busy caller (429) to wait; None when it named none.
+        self.retry_after: float | None = None
 
 
 def _unreached(e: httpx.HTTPError) -> ModelCallError:
@@ -186,7 +188,13 @@ def refusal(r: httpx.Response) -> ModelCallError:
         error = _Error()
     code = str(error.get("code") or f"http_{r.status_code}")
     message = str(error.get("message") or r.text[:300])
-    return ModelCallError(f"models-service answered {r.status_code} {code}: {message}", code=code, status=r.status_code)
+    said = f"models-service answered {r.status_code} {code}: {message}"
+    refused = ModelCallError(said, code=code, status=r.status_code)
+    try:
+        refused.retry_after = max(0.0, float(r.headers.get("Retry-After", "")))
+    except ValueError:
+        refused.retry_after = None  # absent, or an HTTP date: the caller picks its own wait
+    return refused
 
 
 class _ChatOptions(TypedDict, total=False):

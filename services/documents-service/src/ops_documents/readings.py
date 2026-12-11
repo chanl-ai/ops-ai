@@ -30,6 +30,7 @@ from ops_documents.pending import Pending
 from ops_documents.picture_reading import (
     BUDGET,
     PICTURE_RETRIES,
+    ModelBusy,
     PictureReading,
     as_read,
     not_described,
@@ -73,6 +74,8 @@ SLOTS = 2
 READING_PROCESS = PROCESS
 # Why a reading whose worker was lost too often ended (ops_store.jobs fails its job).
 WORKER_LOST = "worker_lost"
+# How long a reading job waits when the model was busy and models-service named no time.
+BUSY_WAIT_S = 30.0
 # A page that takes longer is listed as unread with the reason, and the read goes on with the next page.
 PAGE_TIMEOUT_S = 60.0
 # A reading that failed for an unexpected reason this many times is given up, with the reason.
@@ -667,7 +670,11 @@ class Readings:
         pending = await self.store.pending()
         for row in pending:
             with isolation.scope(row.tenant_id, row.team):
-                await self.store.ensure_job(row)
+                # A job that failed (its workers lost past the limit) is never reopened here: its reading ends failed
+                # with the reason, and only an ask for it again reads it afresh.
+                carried = await self._carried(row)
+                if carried is not None and carried.status in PENDING:
+                    await self.store.ensure_job(carried)
         await self.jobs.pump()
         await background.start(self.jobs.poll(), key=READING_PROCESS)
         return len(pending)
@@ -820,7 +827,7 @@ class Readings:
                             self.pictures.describe(
                                 page, data=seen[0], mime=seen[1], used=described, sensitivity=sensitivity,
                                 tenant=row.tenant_id, run=f"reading:{row.digest[:24]}",
-                                replay_key=f"documents:job:{held.job.id}:page:{number}",
+                                replay_key=f"documents:job:{held.job.id}:page:{number}", busy_raises=True,
                             ),
                             self.page_timeout_s,
                         )  # fmt: skip
@@ -844,6 +851,10 @@ class Readings:
             )
         except LeaseLost:
             raise  # another worker holds the reading: nothing more is written here
+        except ModelBusy as e:
+            # Nothing failed: the job waits as long as models-service asked (BUSY_WAIT_S when it named no time), its
+            # try given back, and carries on from the page it was on.
+            await held.jobs.snooze(held.job, e.wait if e.wait is not None else BUSY_WAIT_S)
         except ReadingError as e:
             await self._fail(row, e.code, str(e), name=file.name, held=held)
         except RenditionWaiting as e:
