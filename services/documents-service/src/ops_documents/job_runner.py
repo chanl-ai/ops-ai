@@ -62,6 +62,11 @@ class JobRunner:
     def register(self, kind: str, handler: Handler) -> None:
         self.handlers[kind] = handler
 
+    @property
+    def busy(self) -> bool:
+        """Whether a job runs in this process."""
+        return bool(self._held)
+
     async def pump(self) -> int:
         """Claims due jobs into this process's free slots and starts each; the number started. Without a lifespan to
         run them on, a claimed job is given back and nothing more is claimed."""
@@ -74,10 +79,15 @@ class JobRunner:
                 self._held.add(job.id)
                 try:
                     await background.start(self._one(job), key=PROCESS)
-                except NoSupervisor:
+                except BaseException as e:
+                    # Never started: the job is due again with its try returned, and no slot stays taken by it.
                     self._held.discard(job.id)
+                    if not self._held:
+                        self._idle.set()
                     await self.jobs.give_back(job)
-                    break
+                    if isinstance(e, NoSupervisor):
+                        break
+                    raise
                 started += 1
         return started
 
@@ -129,11 +139,14 @@ class JobRunner:
         finally:
             renewing.cancel()
             self._held.discard(job.id)
-            if not self._held:
-                self._idle.set()
-            if not stopping:
-                with suppress(NoSupervisor):
-                    await self.pump()
+            try:
+                if not stopping:
+                    # The next due job is claimed before this process counts as idle, so a drain waits for it too.
+                    with suppress(NoSupervisor):
+                        await self.pump()
+            finally:
+                if not self._held:
+                    self._idle.set()
 
     async def _renew(self, job: Job, task: asyncio.Task[None], lost: asyncio.Event) -> None:
         while True:

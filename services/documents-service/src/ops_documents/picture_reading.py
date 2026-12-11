@@ -100,6 +100,7 @@ class SeeingModel(Protocol):
         sensitivity: str = "internal",
         run: str | None = None,
         parts: Sequence[Json] = (),
+        replay_key: str | None = None,
     ) -> Any: ...
 
 
@@ -149,7 +150,16 @@ class PictureReading:
         return found, False
 
     async def describe(
-        self, page: Page, *, data: bytes, mime: str, used: int, sensitivity: str | None, tenant: str, run: str
+        self,
+        page: Page,
+        *,
+        data: bytes,
+        mime: str,
+        used: int,
+        sensitivity: str | None,
+        tenant: str,
+        run: str,
+        replay_key: str | None = None,
     ) -> tuple[Page, str | None]:
         """The page with its description, or unchanged but for the reason it was not described; and the refusal's
         code when it passes with time (PASSING), so the page is worth describing again. `sensitivity` is the file's,
@@ -165,7 +175,7 @@ class PictureReading:
         try:
             answer = await self.models.structured(
                 SYSTEM, f"Page {page.number} of the document.", SCHEMA, tenant=tenant, step=STEP,
-                sensitivity=sensitivity, run=run, parts=[part],
+                sensitivity=sensitivity, run=run, parts=[part], **({"replay_key": replay_key} if replay_key else {}),
             )  # fmt: skip
         except ModelCallError as e:
             log.info("picture_not_described", extra={"code": e.code, "page": page.number})

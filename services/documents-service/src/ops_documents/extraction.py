@@ -32,12 +32,12 @@ from ops_contracts.field_values import FIELD_TYPES
 from ops_documents import markdown, second_read
 from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, PolicyUnreadError, StateError
 from ops_documents.files import Files, Who
+from ops_documents.job_runner import JobRunner, worker_name
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.readings import (
     MARKDOWN_PAGES,
     PAST_LIMIT,
-    READING_PROCESS,
     SYNC_BYTES,
     SYNC_PAGES,
     Readings,
@@ -46,6 +46,7 @@ from ops_documents.readings import (
 from ops_documents.store import ExtractionRow, ExtractionsStore
 from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, RevisionChangedError, file_read
+from ops_documents.store.jobs import EXTRACTION, jobs_for
 from ops_extract import boxes, classify, page_images, prompt, result, rules, shapes, templates
 from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, in_quote, threshold
 from ops_extract.floor import FloorUnreadError, PlatformFloor
@@ -64,8 +65,9 @@ from ops_service_kit.model_calls import ENDINGS, ModelCallError, ModelCalls
 from ops_service_kit.model_calls import Usage as CallUsage
 from ops_service_kit.narrow import Malformed, a_list, an_object, entries, json_object, required
 from ops_service_kit.settings import Settings
-from ops_store import background, isolation
+from ops_store import isolation
 from ops_store.documents import stored
+from ops_store.jobs import DONE, FAILED, Job
 from ops_store.listing import ListPage
 
 log = get_logger("ops_documents.extraction")
@@ -425,6 +427,10 @@ class CheckRejected(Exception):
 
 # Settled answers a retry with the same key reads instead of running again: the same read gives the same failure.
 FINAL_ERRORS = ("schema_error", "check_rejected")
+# A background read is run at most this often under one Idempotency-Key; asked again after that, its failure stands.
+MAX_TRIES = 5
+TOO_MANY_TRIES_CODE = "too_many_tries"
+TOO_MANY_TRIES = f"stopped after {MAX_TRIES} tries"
 
 
 class UnfitReply(Exception):
@@ -704,11 +710,27 @@ class Extractor:
     second_opinion: bool = True
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     _pending: Pending = field(default_factory=Pending)
+    # The process's job loop, the readings' own when there are readings, so one set of slots serves both.
+    runner: JobRunner | None = None
 
     def __post_init__(self) -> None:
         # The readings transcribe pages with this extractor's model client, so one key pays for every model call.
         if self.readings is not None and self.readings.models is None:
             self.readings.models = self.models
+        if self.runner is None:
+            self.runner = (
+                self.readings.jobs
+                if self.readings is not None
+                else JobRunner(jobs_for(self.store.engine, worker_name()))
+            )
+        self.runner.register(EXTRACTION, self._job)
+
+    @property
+    def jobs(self) -> JobRunner:
+        if self.readings is not None:
+            return self.readings.jobs
+        assert self.runner is not None
+        return self.runner
 
     async def ask(
         self,
@@ -810,6 +832,15 @@ class Extractor:
                 and held.status == "failed"
                 and held.error_code not in FINAL_ERRORS
             )
+            # A read run in the background is tried at most MAX_TRIES times however often it is asked for: its job
+            # counts the tries, and once they are used the failure is the answer, with that reason saved.
+            if again and held.error_code != TOO_MANY_TRIES_CODE and await self.store.tries_used(held) >= MAX_TRIES:
+                await self.store.finish(
+                    held.id, status="failed", at=self.clock(), error_code=TOO_MANY_TRIES_CODE, error=TOO_MANY_TRIES
+                )
+                held, again = await self._row(who.tenant_id, held.id), False
+            elif again and held.error_code == TOO_MANY_TRIES_CODE:
+                again = False
             if again:
                 held = await self.store.requeue(held.id)
         if held.id != extraction_id and not again:
@@ -1213,34 +1244,37 @@ class Extractor:
         }
 
     async def resume(self) -> int:
-        """Starts every queued or running extraction again, after a restart; the number started."""
+        """After a start: every queued or running extraction has a job (one queued by an older build gets one), and
+        this process claims what is due; the number unfinished."""
         pending = await self.store.pending()
         for row in pending:
-            await self._later(row)
+            with isolation.scope(row.tenant_id, row.team):
+                await self.store.queue_job(row)
+        await self.jobs.pump()
         return len(pending)
 
     async def drain(self) -> None:
-        """Waits until no extraction is running in this process (tests and shutdown)."""
-        await self._pending.none()
+        """Waits until no extraction (or reading) runs in this process (tests and shutdown)."""
+        if self.readings is not None:
+            await self.readings.drain()
+        else:
+            await self.jobs.drain()
 
     async def _later(self, row: ExtractionRow) -> None:
-        # Counted before the start, as the task may finish first; uncounted when it never starts, or drain would wait
-        # on it forever.
-        self._pending.add()
-        try:
-            await background.start(self._background(row), key=READING_PROCESS)
-        except BaseException:
-            self._pending.done()
-            raise
+        """Queues the extraction's job, run by whichever process claims it; this one claims now if a slot is free."""
+        await self.store.queue_job(row)
+        await self.jobs.pump()
 
-    async def _background(self, row: ExtractionRow) -> None:
-        """The read as the extraction's own tenant and team: a restart picks reads up with no request behind them. It
-        runs on the supervisor, which counts each finished read and shows a failure on /health/background."""
-        try:
-            with isolation.scope(row.tenant_id, row.team):
+    async def _job(self, job: Job) -> None:
+        """One claimed extraction, as its own tenant and team: a restart picks reads up with no request behind them.
+        A failure is the extraction's answer and ends the job failed; an extraction that ended or went ends its job."""
+        with isolation.scope(job.tenant_id, job.team):
+            row = await self.store.get(job.key)
+            if row is not None and row.status in ("queued", "running"):
                 await self._read(row)
-        finally:
-            self._pending.done()
+                row = await self.store.get(job.key)
+            ended = row is not None and row.status not in ("failed", "queued", "running")
+            await self.jobs.jobs.finish(job, DONE if ended else FAILED, None if ended else "the extraction failed")
 
     async def _read(self, row: ExtractionRow) -> None:
         try:

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.document_types import EXAMPLES_KEPT_PER_FIELD, document_type_examples
+from ops_documents.store.jobs import EXTRACTION, documents_jobs, jobs_for, queue_job
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
@@ -297,6 +298,18 @@ class ExtractionsStore(Store):
                 .values(status="running", attempts=extractions.c.attempts + 1, started_at=at)
             )
         return done.rowcount == 1
+
+    async def queue_job(self, row: ExtractionRow) -> None:
+        """The extraction's job queued to be run in the background, or its finished job queued again, tries kept."""
+        async with self.tx() as c:
+            await queue_job(c, jobs_for(self.engine, "documents:asker"), team=row.team, kind=EXTRACTION, key=row.id)
+
+    async def tries_used(self, row: ExtractionRow) -> int:
+        """How often the extraction's job was claimed; 0 when it never ran in the background."""
+        t = documents_jobs
+        q = sa.select(t.c.attempts).where(t.c.tenant_id == row.tenant_id, t.c.kind == EXTRACTION, t.c.key == row.id)
+        async with self.tx() as c:
+            return int((await c.execute(q)).scalar_one_or_none() or 0)
 
     async def requeue(self, extraction_id: str) -> ExtractionRow:
         """A failed extraction queued again, its error cleared, for a retry under the same Idempotency-Key."""

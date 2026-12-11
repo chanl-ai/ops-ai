@@ -97,13 +97,13 @@ def upgrade() -> None:
     if dialect == "postgresql":
         # The migrating role may own documents_readings; with FORCE on, row security would hide its rows.
         op.execute("SET LOCAL row_security = off")
-    # The job key is the reading's (ops_documents.store.readings.job_key): digest, reader version, settings key.
+    # The job key is the reading's (ops_documents.store.readings.job_key): team, digest, reader version, settings key.
     now = _now(dialect)
     op.execute(
         f"INSERT INTO {JOBS} (tenant_id, team, kind, {'[key]' if dialect == 'mssql' else 'key'}, status, "
         "available_at, attempts, lapses, generation, created_at) "
-        "SELECT tenant_id, team, 'reading', CONCAT(file_digest, ':', reader_version, ':', settings_key), 'queued', "
-        f"{now}, attempts, 0, 0, {now} FROM documents_readings WHERE status IN ('queued', 'reading')"
+        "SELECT tenant_id, team, 'reading', CONCAT(team, ':', file_digest, ':', reader_version, ':', settings_key), "
+        f"'queued', {now}, attempts, 0, 0, {now} FROM documents_readings WHERE status IN ('queued', 'reading')"
     )
     if dialect == "mssql":
         for statement in mssql_predicates_ddl(CHAIN, [_marked()], column_type=_column_type, system_user=SYSTEM_ROLE):
