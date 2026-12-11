@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Rules about documents keep their citation",
+  "description": "Only provided or given documents, sources and text count as the source itself, and the writer saying it does not have something is an answer."
+}

@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import time
+import tomllib
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, Response
@@ -38,6 +40,7 @@ from ops_documents.files import Who
 from ops_documents.models import (
     Classification,
     ClassifyIn,
+    ConfirmIn,
     CorrectionIn,
     DocumentType,
     DocumentTypeExample,
@@ -52,9 +55,15 @@ from ops_documents.models import (
     LayoutIn,
     Purged,
     PurgeIn,
+    ReadingCost,
     ReadingIn,
+    RowAddIn,
+    RowRemoveIn,
     Sample,
     SampleIn,
+    Split,
+    SplitIn,
+    SplitMoveIn,
     TemplateOffer,
     TemplateSuggestIn,
     TemplateSuggestion,
@@ -63,7 +72,15 @@ from ops_documents.models import (
 )
 from ops_documents.readings import Readings, settings_of
 from ops_documents.renditions import DRAWN
-from ops_documents.store import DocumentTypesStore, ExtractionsStore, NameTakenError, ReadingsStore, TemplateCopies
+from ops_documents.splits import Splits
+from ops_documents.store import (
+    DocumentTypesStore,
+    ExtractionsStore,
+    NameTakenError,
+    ReadingsStore,
+    SplitsStore,
+    TemplateCopies,
+)
 from ops_documents.store.metadata import reachable
 from ops_documents.templates import templates_router
 from ops_documents.tools_client import PluginTemplates
@@ -96,6 +113,12 @@ log = get_logger(__name__)
 
 # The longest side of a page image asked for at low detail.
 LOW_DETAIL_SIDE = 512
+
+
+def may_correct(who: Who) -> None:
+    """Every correction route's one refusal: documents.edit in the extraction's team, read from can() into `edits`."""
+    if not who.edits:
+        raise CreateNotAllowedError("Your role in this team cannot correct documents.")
 
 
 class Health(Out):
@@ -164,6 +187,7 @@ async def who(p: CurrentCaller, request: Request) -> Who:
         creates=_holds(p, "create"),
         edits=_holds(p, "edit"),
         manages=_holds(p, "manage"),
+        person=p,
     )
 
 
@@ -181,6 +205,17 @@ IdempotencyKey = Annotated[
 ]
 
 
+# The service's budgets.toml: its GET statement budgets, and the per-page reading estimate rows.
+BUDGETS = Path(__file__).resolve().parents[2] / "budgets.toml"
+
+
+def reading_costs() -> list[tuple[str, str]]:
+    """(tier, per-page estimate) for fast and accurate, from budgets.toml's reading-cost rows; read once at startup, so
+    a missing row stops the service at boot rather than on the first ask."""
+    rows = tomllib.loads(BUDGETS.read_text())
+    return [(tier, str(rows[f"reading-cost {tier}"]["per_page"])) for tier in ("fast", "accurate")]
+
+
 def create_documents_app(
     *,
     engine: Any,
@@ -191,14 +226,20 @@ def create_documents_app(
     plugin_templates: PluginTemplates | None = None,
     type_uses: TypeUses | None = None,
     background: Sequence[Callable[[], Coroutine[Any, Any, None]]] = (),
+    splits: Splits | None = None,
 ) -> FastAPI:
     """`extractor` and `document_types` read bytes through files-service as the caller's team; `auth` resolves
     callers through ops_identity, by default from Settings for audience "documents". `readings` serves the reading
     and layout routes, by default the extractor's own, else a store on `engine`. `plugin_templates` reads the team's
     plugin templates from tools-service for /v1/templates; without it those routes answer 503. `type_uses` asks
-    agents-service which workflows read a type before it is deleted; without it (a test app) the delete does not ask."""
+    agents-service which workflows read a type before it is deleted; without it (a test app) the delete does not ask.
+    `splits` splits packets into their documents, by default on `engine` with `extractor` reading each."""
     config = Settings()
-    readings = readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine))
+    reading_cost_rows = reading_costs()
+    readings = (
+        readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine), models=extractor.models)
+    )
+    splits = splits or Splits(SplitsStore(engine), extractor)
 
     async def kept(start: Callable[[], Coroutine[Any, Any, None]]) -> None:
         # Each process reports its own failures on /health/background; one that still escapes is logged here, so it
@@ -216,6 +257,7 @@ def create_documents_app(
             await readings.resume()
             await extractor.resume()
             await document_types.resume()
+            await splits.resume()
             # Work that runs beside the server, such as the service event relay, on one TaskGroup: leaving it cancels
             # each process and waits for it, so none outlives the server.
             async with asyncio.TaskGroup() as group:
@@ -235,7 +277,7 @@ def create_documents_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(config.cors_origins),
-            allow_methods=["GET", "POST", "PATCH", "DELETE"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Content-Type", "Accept", "Authorization", "X-API-Key", "X-Team-Id", "Idempotency-Key"],
             max_age=600,
         )
@@ -418,12 +460,145 @@ def create_documents_app(
         "/extractions/{extraction_id}/fields/{key}",
         response_model=Envelope[Extraction],
         dependencies=[service_scope("edit")],
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
     )
     async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """A checker's value for one field; the original value and confidence are kept beside it."""
-        if not who.edits:
-            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
-        return ok(found(await extractor.correct(who, extraction_id, key, body.value, record=body.record), "Extraction"))
+        """A checker's value for one field, or for the leaf or cell `path` names under it; the original value and
+        confidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction
+        changed since `revision`."""
+        may_correct(who)
+        changed = await extractor.correct(
+            who, extraction_id, key, body.value, record=body.record, path=body.path, revision=body.revision
+        )
+        return ok(found(changed, "Extraction"))
+
+    @docs.post(
+        "/extractions/{extraction_id}/confirm",
+        response_model=Envelope[Extraction],
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
+        dependencies=[service_scope("edit")],
+    )
+    async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
+        verdict worked out again. 409 when the extraction changed since `revision`."""
+        may_correct(who)
+        changed = await extractor.confirm(who, extraction_id, body.paths, revision=body.revision, record=body.record)
+        return ok(found(changed, "Extraction"))
+
+    @docs.post(
+        "/extractions/{extraction_id}/rows",
+        response_model=Envelope[Extraction],
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
+        dependencies=[service_scope("edit")],
+    )
+    async def add_row(extraction_id: str, body: RowAddIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when
+        the extraction changed since `revision`, so a repeated add with the same revision adds nothing."""
+        may_correct(who)
+        changed = await extractor.add_row(
+            who, extraction_id, body.list_path, body.index, body.cells, revision=body.revision, record=body.record
+        )
+        return ok(found(changed, "Extraction"))
+
+    @docs.post(
+        "/extractions/{extraction_id}/rows/remove",
+        response_model=Envelope[Extraction],
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
+        dependencies=[service_scope("edit")],
+    )
+    async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """A row that is not on the document, removed from its list and kept as the correction's original; the checks
+        and the verdict are worked out again. 409 when the extraction changed since `revision`."""
+        may_correct(who)
+        changed = await extractor.remove_row(
+            who, extraction_id, body.list_path, body.index, revision=body.revision, record=body.record
+        )
+        return ok(found(changed, "Extraction"))
+
+    @docs.get(
+        "/reading-cost",
+        response_model=Envelope[ReadingCost],
+        dependencies=[service_scope("view")],
+    )
+    async def reading_cost(who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml."""
+        return ok({"tiers": [{"tier": t, "perPage": cost, "label": "Estimate"} for t, cost in reading_cost_rows]})
+
+    @docs.post(
+        "/splits",
+        status_code=202,
+        response_model=Envelope[Split],
+        responses=error_responses({404: "No such file for the team", 400: "No such document type in the team"}),
+        dependencies=[service_scope("run")],
+    )
+    async def start_split(body: SplitIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Splits a file into the documents it holds, each with a team document type and its pages; poll GET
+        /v1/documents/splits/{id}. Each document found with a high or medium confidence is then read with its own type;
+        a low one and pages that fit no type wait for a person. A file over 200 pages fails with the reason."""
+        return ok(await splits.ask(who, body.file_id, body.type_ids), 202)
+
+    @docs.get("/splits/{split_id}", response_model=Envelope[Split], dependencies=[service_scope("view")])
+    async def get_split(split_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person
+        who may not read the split's file is refused as Files refuses them (403 or 404)."""
+        return ok(found(await splits.get(who, split_id), "Split"))
+
+    @docs.put(
+        "/splits/{split_id}/segments",
+        response_model=Envelope[Split],
+        responses=error_responses(
+            {
+                404: "No such split for the team",
+                409: "The split changed since `revision`, or is not done",
+                422: "A page is in no document or in two, or a type is not the team's",
+            }
+        ),
+        dependencies=[service_scope("edit")],
+    )
+    async def move_pages(split_id: str, body: SplitMoveIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Saves a person's partition in place of the split's: pages moved, a document started, merged or given
+        another type. Only the documents it changes are read again, each keeping its earlier read shown until the new
+        one finishes. People who can correct fields can fix the split (documents.edit)."""
+        may_correct(who)
+        asked = [s.model_dump(mode="json", by_alias=True) for s in body.segments]
+        return ok(found(await splits.move(who, split_id, body.revision, asked), "Split"))
+
+    @docs.post(
+        "/splits/{split_id}/segments/{segment_id}/read",
+        status_code=202,
+        response_model=Envelope[Split],
+        responses=error_responses({404: "No such split or document", 422: "The document has no type"}),
+        dependencies=[service_scope("edit")],
+    )
+    async def read_segment(split_id: str, segment_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Reads one document of the split with its type: a low-confidence one a person checked, or one whose read
+        failed."""
+        may_correct(who)
+        return ok(found(await splits.read_segment(who, split_id, segment_id), "Split document"), 202)
 
     @docs.post("/purge", response_model=Envelope[Purged], dependencies=[service_scope("delete", services_only=True)])
     async def purge(body: PurgeIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -439,6 +614,8 @@ def create_documents_app(
         else:
             raise StateError(f"{body.file_id} still exists; only a deleted file is purged")
         removed = await extractor.store.purge(who.team, body.file_id)
+        # A split's documents hold quotes from the file, so they leave with it.
+        await splits.store.purge(who.team, body.file_id)
         samples = await document_types.store.purge_samples(who.team, body.file_id)
         read = await readings.purge(who, body.file_id)
         return ok({"extractions": removed, "samples": samples, "readings": read})

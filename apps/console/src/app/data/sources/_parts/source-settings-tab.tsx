@@ -51,6 +51,12 @@ const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
 
 const OCR: Record<OcrMode, string> = { off: 'Off', auto: 'Auto', always: 'Always' };
+const AI_STEPS: { value: IngestStrategy; label: string }[] = [
+  { value: 'faq', label: 'likely questions' },
+  { value: 'faq_pairs', label: 'FAQ drafts' },
+  { value: 'card', label: 'document cards' },
+];
+
 const SPLITTERS: { value: IngestStrategy; label: string; hint: string }[] = [
   { value: 'structure', label: 'At headings', hint: 'Sections split at headings; a long one splits at sentences.' },
   { value: 'fixed', label: 'Fixed size', hint: 'Equal windows of tokens with overlap, ignoring headings.' },
@@ -58,9 +64,9 @@ const SPLITTERS: { value: IngestStrategy; label: string; hint: string }[] = [
 
 /** What the backend refuses in a split, said before the save is sent. */
 function splitError(i: IngestSettings) {
-  if (!Number.isInteger(i.size) || i.size < MIN_SIZE || i.size > MAX_SIZE) return { size: `Piece size is ${MIN_SIZE} to ${count(MAX_SIZE)} tokens.` };
-  if (!Number.isInteger(i.overlap) || i.overlap < 0 || i.overlap >= i.size) return { overlap: 'Overlap is zero or more and smaller than the piece size.' };
-  if (i.strategies.includes('parent_child') && !(i.childSize > 0 && i.childSize < i.size)) return { childSize: 'Child pieces are smaller than the piece size.' };
+  if (!Number.isInteger(i.size) || i.size < MIN_SIZE || i.size > MAX_SIZE) return { size: `Passage size is ${MIN_SIZE} to ${count(MAX_SIZE)} tokens.` };
+  if (!Number.isInteger(i.overlap) || i.overlap < 0 || i.overlap >= i.size) return { overlap: 'Overlap is zero or more and smaller than the passage size.' };
+  if (i.strategies.includes('parent_child') && !(i.childSize > 0 && i.childSize < i.size)) return { childSize: 'Child passages are smaller than the passage size.' };
   return {};
 }
 
@@ -102,7 +108,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   const kind = cfg ? kinds.data?.find((k) => k.plugin === cfg.plugin && k.source === cfg.source) : undefined;
   const ruleInputs = Object.fromEntries(Object.entries(kind?.inputs ?? {}).filter(([n]) => RULE_INPUTS.includes(n)));
   const web = source.kind === 'web';
-  const savedAi = saved.ingest.strategies.some((x) => x === 'faq' || x === 'faq_pairs');
+  const savedAi = AI_STEPS.some((s) => saved.ingest.strategies.includes(s.value));
   const estimate = useAiEstimate(source.id, savedAi);
   const approval = source.ingest.approval;
 
@@ -148,10 +154,13 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   };
   const decideSteps = (decision: 'approve' | 'revoke') =>
     decide.mutate(decision, {
-      onSuccess: () => toast.success(decision === 'approve' ? 'AI steps approved' : 'Approval taken back', { description: decision === 'approve' ? 'The pieces are rebuilt with them in the background.' : 'Syncs run without them until they are approved again.' }),
+      onSuccess: () => toast.success(decision === 'approve' ? 'AI steps approved' : 'Approval taken back', { description: decision === 'approve' ? 'The passages are rebuilt with them in the background.' : 'Syncs run without them until they are approved again.' }),
       onError: (e) => toast.error('Couldn’t record the decision', { description: e.message }),
     });
-  const shownRebuild = rebuild ?? (source.rebuild?.status === 'running' ? source.rebuild : null);
+  // Named from the saved settings: the approval covers what is saved, not unsaved edits.
+  const aiSteps = AI_STEPS.filter((s) => saved.ingest.strategies.includes(s.value)).map((s) => s.label);
+  const aiStepNames = aiSteps.length ? new Intl.ListFormat('en', { type: 'conjunction' }).format(aiSteps).replace(/^./, (c) => c.toUpperCase()) : 'AI steps';
+  const shownRebuild = rebuild ??(source.rebuild?.status === 'running' ? source.rebuild : null);
 
   return (
     <div className="flex max-w-4xl flex-col gap-4">
@@ -160,7 +169,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
           <Layers className="size-4" />
           <AlertTitle>Saving rebuilds {plural(shownRebuild.counts.total ?? source.itemCount, 'item')} in the background</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
-            <p>Pieces are cut again from the stored readings, and questions are written for changed pieces only. Nothing is fetched again. You can cancel it from Sync history.</p>
+            <p>Passages are cut again from the stored readings, and questions are written for changed passages only. Nothing is fetched again. You can cancel it from Sync history.</p>
             <Button size="sm" variant="outline" asChild>
               <Link href={`/data/sources/${source.id}?tab=history&run=${shownRebuild.id}`}>Open Sync history</Link>
             </Button>
@@ -231,9 +240,9 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Splitting" description={`How items become pieces. Preset: ${PRESET_LABEL[saved.ingest.preset] ?? saved.ingest.preset}.`}>
+      <SettingsSection title="Splitting" description={`How items become passages. Preset: ${PRESET_LABEL[saved.ingest.preset] ?? saved.ingest.preset}.`}>
         <div className="flex flex-col gap-4">
-          <FormField id="set-split" label="Split" hint={SPLITTERS.find((x) => x.value === splitter)?.hint ?? (has('table_rows') ? 'One piece per table row.' : undefined)}>
+          <FormField id="set-split" label="Split" hint={SPLITTERS.find((x) => x.value === splitter)?.hint ?? (has('table_rows') ? 'One passage per table row.' : undefined)}>
             {has('table_rows') ? (
               <p id="set-split" className="text-sm">
                 Table rows
@@ -254,16 +263,16 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
             )}
           </FormField>
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField id="set-size" label="Piece size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
+            <FormField id="set-size" label="Passage size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
               <Input id="set-size" type="number" className="w-32 bg-background tabular-nums" value={d.ingest.size} aria-invalid={!!sizeErrors.size} onChange={(e) => setIngest({ size: Number(e.target.value) })} />
             </FormField>
-            <FormField id="set-overlap" label="Overlap (tokens)" hint="Smaller than the piece size." error={sizeErrors.overlap}>
+            <FormField id="set-overlap" label="Overlap (tokens)" hint="Smaller than the passage size." error={sizeErrors.overlap}>
               <Input id="set-overlap" type="number" className="w-32 bg-background tabular-nums" value={d.ingest.overlap} aria-invalid={!!sizeErrors.overlap} onChange={(e) => setIngest({ overlap: Number(e.target.value) })} />
             </FormField>
           </div>
-          <SwitchRow id="set-headers" label="Context headers" hint="Each piece starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
+          <SwitchRow id="set-headers" label="Context headers" hint="Each passage starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
           {splitter !== 'fixed' && (
-            <SwitchRow id="set-parent" label="Parent and child" hint="Small child pieces are searched; a match returns and cites the whole parent piece." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
+            <SwitchRow id="set-parent" label="Parent and child" hint="Small child passages are searched; a match returns and cites the whole parent passage." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
               {has('parent_child') && (
                 <FormField id="set-child" label="Child size (tokens)" error={sizeErrors.childSize} className="mt-2">
                   <Input id="set-child" type="number" className="w-32 bg-background tabular-nums" value={d.ingest.childSize} aria-invalid={!!sizeErrors.childSize} onChange={(e) => setIngest({ childSize: Number(e.target.value) })} />
@@ -274,13 +283,13 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Questions and FAQs" description={`AI steps call ${d.ingest.model} at each sync, for changed pieces only.`}>
+      <SettingsSection title="Questions and FAQs" description={`AI steps call ${d.ingest.model} at each sync, for changed passages only.`}>
         <div className="flex flex-col gap-4">
-          <SwitchRow id="set-faq" label="Likely questions" hint="A model writes questions each piece answers. They are searched; the piece is returned and cited. No review needed." checked={has('faq')} onChange={(v) => toggle('faq', v)}>
+          <SwitchRow id="set-faq" label="Likely questions" hint="A model writes questions each passage answers. They are searched; the passage is returned and cited. No review needed." checked={has('faq')} onChange={(v) => toggle('faq', v)}>
             {has('faq') && (
               <div className="mt-2 flex items-center gap-2 text-sm">
                 <Select value={String(d.ingest.questionsPerSection)} onValueChange={(v) => setIngest({ questionsPerSection: Number(v) })}>
-                  <SelectTrigger className="h-8 w-20 bg-background" aria-label="Questions per piece">
+                  <SelectTrigger className="h-8 w-20 bg-background" aria-label="Questions per passage">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -291,11 +300,12 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
                     ))}
                   </SelectContent>
                 </Select>
-                <span className="text-muted-foreground">a piece</span>
+                <span className="text-muted-foreground">a passage</span>
               </div>
             )}
           </SwitchRow>
           <SwitchRow id="set-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve, and cites its passage." checked={has('faq_pairs')} onChange={(v) => toggle('faq_pairs', v)} />
+          <SwitchRow id="set-card" label="Document cards" hint="A model writes one card per document: what it is, its author and date, a summary and the claims it makes, each tied to its passage. It costs one model call per document, and one more each time a document changes. Turning it on or off changes no passage." checked={has('card')} onChange={(v) => toggle('card', v)} />
 
           {savedAi && (
             <div className="rounded-md border bg-background p-3" data-testid="ai-estimate">
@@ -321,7 +331,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
               <ShieldCheck className="size-4" />
               <AlertTitle>Approve AI steps</AlertTitle>
               <AlertDescription className="flex flex-col items-start gap-2">
-                <p>Likely questions and FAQ drafts call a model at each sync. The knowledge owner approves them once, with this estimate in view. Until then syncs run without them.</p>
+                <p>{aiStepNames} call a model at each sync. The knowledge owner approves them once, with this estimate in view. Until then syncs run without them.</p>
                 <LoadingButton size="sm" isLoading={decide.isPending} onClick={() => decideSteps('approve')} data-testid="approve-ai-steps">
                   Approve AI steps
                 </LoadingButton>
@@ -394,7 +404,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
         </p>
       </SettingsSection>
 
-      <DangerZone items={[{ title: 'Delete this source', description: `Removes ${plural(source.itemCount, 'item')}, the sync history and their pieces from every knowledge base that reads it.`, action: 'Delete source', onClick: onDelete, destructive: true }]} />
+      <DangerZone items={[{ title: 'Delete this source', description: `Removes ${plural(source.itemCount, 'item')}, the sync history and their passages from every knowledge base that reads it.`, action: 'Delete source', onClick: onDelete, destructive: true }]} />
 
       <PageSaveActions dirty={dirty} saving={update.isPending} invalid={invalid} onSave={save} onDiscard={discard} testId="save-source-settings" />
     </div>

@@ -5,9 +5,11 @@ import { toast } from 'sonner';
 
 import type { OpenDocument } from '@/components/chat/citation-popover';
 
+import { documentCore } from '@/components/knowledge/document-core';
 import { DocumentSheet } from '@/components/knowledge/document-sheet';
 import type { DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { useItem, useKnowledgeLookups, useDeleteItem, useSetItemOwner, useVerifyItem } from '@/hooks/knowledge-queries';
+import { ApiError } from '@/lib/api/contract';
 import type { CitedPiece } from '@/lib/types/knowledge';
 
 /** The document a citation opened, and where in it: `open` goes to a citation's `onOpenDocument`, `panel` to `DocumentPanel`. */
@@ -21,7 +23,7 @@ export function useOpenDocument() {
 /** `page` and `piece`: open on the cited piece, or the passages of the cited page, as a citation names them. */
 export function DocumentPanel({ itemId, page, piece, onClose, navigation, onOpenItem }: { itemId: string | null; page?: number; piece?: CitedPiece; onClose: () => void; navigation?: DetailSheetNavigation; onOpenItem?: (id: string) => void }) {
   const item = useItem(itemId);
-  const lookups = useKnowledgeLookups();
+  const lookups = useKnowledgeLookups(itemId !== null);
   const verify = useVerifyItem();
   const owner = useSetItemOwner();
   const remove = useDeleteItem();
@@ -37,7 +39,7 @@ export function DocumentPanel({ itemId, page, piece, onClose, navigation, onOpen
       page={page}
       piece={piece}
       loading={item.isPending}
-      error={item.isError ? item.error.message : undefined}
+      error={item.isError ? documentCore.refusal(item.error instanceof ApiError ? item.error.status : 0) : undefined}
       navigation={navigation}
       owners={lookups.data?.owners ?? []}
       busy={busy}

@@ -15,7 +15,7 @@ HEAD = "a" * 40
 ENQUEUED = '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":1,"state":"QUEUED"}}}}'
 
 
-def fake(monkeypatch, labels=()):
+def fake(monkeypatch, labels=(), verdict=""):
     calls = []
     pr = {
         "state": "OPEN",
@@ -27,13 +27,21 @@ def fake(monkeypatch, labels=()):
     }
     monkeypatch.setattr(pr_status, "prs", lambda nums: {nums[0]: pr})
     monkeypatch.setattr(pr_status, "ci_ok", lambda sha: "success")
+    monkeypatch.setattr(pr_status, "review_verdict", lambda n: verdict)
     monkeypatch.setattr(pr_status, "run", lambda *cmd, **kw: calls.append(cmd) or ENQUEUED)
     return calls
 
 
-@pytest.mark.parametrize(("sha", "labels", "why"), [("b" * 7, (), "head is"), ("a" * 7, ("hold",), "hold label")])
-def test_queue_refuses_before_any_write(monkeypatch, sha, labels, why):
-    calls = fake(monkeypatch, labels)
+@pytest.mark.parametrize(
+    ("sha", "labels", "verdict", "why"),
+    [
+        ("b" * 7, (), "", "head is"),
+        ("a" * 7, ("hold",), "", "hold label"),
+        ("a" * 7, (), "it has no review verdict on its head", "no review verdict"),
+    ],
+)
+def test_queue_refuses_before_any_write(monkeypatch, sha, labels, verdict, why):
+    calls = fake(monkeypatch, labels, verdict)
     with pytest.raises(SystemExit, match=why):
         pr_status.cmd_queue(["5", sha])
     assert calls == []

@@ -33,6 +33,8 @@ def main(argv: list[str]) -> int:
     text = sub.add_parser("text", parents=common, help="what was read from an item's file, by section")
     text.add_argument("item")
     text.add_argument("--page", type=int, help="only this page of a paged file (default: every page)")
+    card = sub.add_parser("card", parents=common, help="what a document is and the claims it makes, each with its page")
+    card.add_argument("item")
     create = sub.add_parser("create", parents=common, help="a knowledge base")
     create.add_argument("name")
     create.add_argument("--owner", help="the person who answers for it")
@@ -112,6 +114,9 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
             rest = [ops.knowledge.text(ns.item, page=n) for n in range(2, len(found.get("pages", [])) + 1)]
             found["sections"] = [s for t in (found, *rest) for s in t.get("sections", [])]
         return emit(ns, found, text=_text(found))
+    if ns.verb == "card":
+        card = ops.knowledge.card(ns.item)
+        return emit(ns, card, text=_card(card))
     if ns.verb == "create":
         return emit(ns, ops.knowledge.add_base(ns.name, owner=ns.owner))
     if ns.verb == "add-source":
@@ -159,6 +164,15 @@ def _text(found: Any) -> str:
             at = f"p{block['page']} " if block.get("page") else ""
             out.append(f"  [{at}{block.get('readBy', 'text')}] {block.get('text', '')}")
     return "\n".join([*out, *found.get("notes", [])]) or found.get("status", "")
+
+
+def _card(card: Any) -> str:
+    """The card's facts on one line, its summary, then each claim with the page that states it."""
+    if card.get("status") != "done":
+        return str(card.get("reason") or "no card")
+    facts = ", ".join(str(card[k]) for k in ("type", "author", "date") if card.get(k))
+    claims = [f"  - {c['text']}" + (f" (page {c['page']})" if c.get("page") else "") for c in card.get("claims", [])]
+    return "\n".join([facts, str(card.get("summary", "")), *claims])
 
 
 def _rows_of(found: Any, key: str) -> list[Any]:

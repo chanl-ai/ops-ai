@@ -55,11 +55,13 @@ class RetrievalSettings(_Section):
 
 class AnswerSettings(_Section):
     """What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer
-    citing none of its pieces is withheld, and what is said when nothing is found. The model, temperature, length and
-    instructions are the agent's."""
+    citing none of its pieces is withheld, whether a question naming a subject no cited piece mentions is declined
+    (the check reads English nouns, so a base in another language turns it off), and what is said when nothing is
+    found. The model, temperature, length and instructions are the agent's."""
 
     shape: Literal["answer_with_citations", "chunks"]
     withhold_uncited: bool
+    decline_other_subjects: bool = True
     no_answer_message: str = Field(min_length=1, max_length=500)
 
 
@@ -738,6 +740,30 @@ class TextPage(Out):
     warnings: list[str]
 
 
+class CardClaim(Out):
+    """One fact a document states, with the piece (and page) that states it."""
+
+    text: str
+    piece_id: str
+    page: int | None
+    quote: str = ""
+
+
+class ItemCard(Out):
+    """What a document is, written by the model under the source's approved AI steps: its type, author and date as the
+    document gives them, a summary, and the claims it makes, each tied to its piece. `status` is done, or none with the
+    `reason` in plain words (the AI steps are not approved, the document could not be read, no card was written yet)."""
+
+    item_id: str
+    status: Literal["done", "none"]
+    reason: str | None
+    type: str
+    author: str
+    date: str
+    summary: str
+    claims: list[CardClaim]
+
+
 class ItemText(Out):
     """What was read from an item's file, section by section after the source's cleaning, with each block's place on
     its page, for the document view beside the original. `status` is done, reading (documents-service has not
@@ -908,6 +934,9 @@ class PlaygroundCitation(Out):
     page: int | None = None
     # The piece's number as the document's pieces tab shows it, when the passage has a position.
     piece_number: int | None = None
+    # How the page was read: text (its own text layer), ocr (text read from the page picture) or model (a model
+    # described the picture); None when the reading is not at hand.
+    read_by: str | None = None
     version: str
     snippet: str
 
@@ -924,6 +953,7 @@ class PlaygroundChunk(Out):
     location: str
     text: str
     rejected: bool
+    read_by: str | None = None
     version: str
 
 

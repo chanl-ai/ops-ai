@@ -145,6 +145,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "documents_add_row": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/extractions/{extraction_id}/rows",
+        "pathParams": ["extraction_id"],
+        "query": [],
+        "stream": False,
+    },
     "documents_ask_reading": {
         "body": "json",
         "headers": [],
@@ -169,6 +178,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/documents/layout",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "documents_confirm_fields": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/extractions/{extraction_id}/confirm",
+        "pathParams": ["extraction_id"],
         "query": [],
         "stream": False,
     },
@@ -226,6 +244,24 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["ocr", "language", "page", "pictureSensitivity"],
         "stream": False,
     },
+    "documents_get_split": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/documents/splits/{split_id}",
+        "pathParams": ["split_id"],
+        "query": [],
+        "stream": False,
+    },
+    "documents_move_pages": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/documents/splits/{split_id}/segments",
+        "pathParams": ["split_id"],
+        "query": [],
+        "stream": False,
+    },
     "documents_page_image": {
         "body": None,
         "headers": [],
@@ -240,6 +276,42 @@ OPERATIONS: dict[str, Operation] = {
         "headers": [],
         "method": "POST",
         "path": "/v1/documents/purge",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "documents_read_segment": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/splits/{split_id}/segments/{segment_id}/read",
+        "pathParams": ["split_id", "segment_id"],
+        "query": [],
+        "stream": False,
+    },
+    "documents_reading_cost": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/documents/reading-cost",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "documents_remove_row": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/extractions/{extraction_id}/rows/remove",
+        "pathParams": ["extraction_id"],
+        "query": [],
+        "stream": False,
+    },
+    "documents_start_split": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/documents/splits",
         "pathParams": [],
         "query": [],
         "stream": False,
@@ -474,11 +546,25 @@ class Operations:
             SERVICE, OPERATIONS["documents_get_extraction"], {"extraction_id": extraction_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    def documents_confirm_fields(self, extraction_id: str, body: ConfirmIn) -> Extraction:
+        "Confirm Fields"
+        return self._t.call(
+            SERVICE, OPERATIONS["documents_confirm_fields"], {"extraction_id": extraction_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
     def documents_correct_field(self, extraction_id: str, key: str, body: CorrectionIn) -> Extraction:
         "Correct Field"
         return self._t.call(
             SERVICE, OPERATIONS["documents_correct_field"], {"extraction_id": extraction_id, "key": key}, {}, {}, body
         )  # type: ignore[no-any-return]
+
+    def documents_add_row(self, extraction_id: str, body: RowAddIn) -> Extraction:
+        "Add Row"
+        return self._t.call(SERVICE, OPERATIONS["documents_add_row"], {"extraction_id": extraction_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def documents_remove_row(self, extraction_id: str, body: RowRemoveIn) -> Extraction:
+        "Remove Row"
+        return self._t.call(SERVICE, OPERATIONS["documents_remove_row"], {"extraction_id": extraction_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def documents_compute_layout(self, body: LayoutIn) -> Layout:
         "Compute Layout"
@@ -493,6 +579,10 @@ class Operations:
     def documents_purge(self, body: PurgeIn) -> Purged:
         "Purge"
         return self._t.call(SERVICE, OPERATIONS["documents_purge"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def documents_reading_cost(self) -> ReadingCost:
+        "Reading Cost"
+        return self._t.call(SERVICE, OPERATIONS["documents_reading_cost"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def documents_ask_reading(self, body: ReadingIn) -> FileReading:
         "Ask Reading"
@@ -524,6 +614,29 @@ class Operations:
             OPERATIONS["documents_page_image"],
             {"file_id": file_id, "number": number},
             {"detail": detail},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def documents_start_split(self, body: SplitIn) -> Split:
+        "Start Split"
+        return self._t.call(SERVICE, OPERATIONS["documents_start_split"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def documents_get_split(self, split_id: str) -> Split:
+        "Get Split"
+        return self._t.call(SERVICE, OPERATIONS["documents_get_split"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def documents_move_pages(self, split_id: str, body: SplitMoveIn) -> Split:
+        "Move Pages"
+        return self._t.call(SERVICE, OPERATIONS["documents_move_pages"], {"split_id": split_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def documents_read_segment(self, split_id: str, segment_id: str) -> Split:
+        "Read Segment"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["documents_read_segment"],
+            {"split_id": split_id, "segment_id": segment_id},
+            {},
             {},
             None,
         )  # type: ignore[no-any-return]
@@ -750,10 +863,28 @@ class AsyncOperations:
             SERVICE, OPERATIONS["documents_get_extraction"], {"extraction_id": extraction_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    async def documents_confirm_fields(self, extraction_id: str, body: ConfirmIn) -> Extraction:
+        "Confirm Fields"
+        return await self._t.call(
+            SERVICE, OPERATIONS["documents_confirm_fields"], {"extraction_id": extraction_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
     async def documents_correct_field(self, extraction_id: str, key: str, body: CorrectionIn) -> Extraction:
         "Correct Field"
         return await self._t.call(
             SERVICE, OPERATIONS["documents_correct_field"], {"extraction_id": extraction_id, "key": key}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def documents_add_row(self, extraction_id: str, body: RowAddIn) -> Extraction:
+        "Add Row"
+        return await self._t.call(
+            SERVICE, OPERATIONS["documents_add_row"], {"extraction_id": extraction_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def documents_remove_row(self, extraction_id: str, body: RowRemoveIn) -> Extraction:
+        "Remove Row"
+        return await self._t.call(
+            SERVICE, OPERATIONS["documents_remove_row"], {"extraction_id": extraction_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     async def documents_compute_layout(self, body: LayoutIn) -> Layout:
@@ -769,6 +900,10 @@ class AsyncOperations:
     async def documents_purge(self, body: PurgeIn) -> Purged:
         "Purge"
         return await self._t.call(SERVICE, OPERATIONS["documents_purge"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def documents_reading_cost(self) -> ReadingCost:
+        "Reading Cost"
+        return await self._t.call(SERVICE, OPERATIONS["documents_reading_cost"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def documents_ask_reading(self, body: ReadingIn) -> FileReading:
         "Ask Reading"
@@ -800,6 +935,29 @@ class AsyncOperations:
             OPERATIONS["documents_page_image"],
             {"file_id": file_id, "number": number},
             {"detail": detail},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def documents_start_split(self, body: SplitIn) -> Split:
+        "Start Split"
+        return await self._t.call(SERVICE, OPERATIONS["documents_start_split"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def documents_get_split(self, split_id: str) -> Split:
+        "Get Split"
+        return await self._t.call(SERVICE, OPERATIONS["documents_get_split"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def documents_move_pages(self, split_id: str, body: SplitMoveIn) -> Split:
+        "Move Pages"
+        return await self._t.call(SERVICE, OPERATIONS["documents_move_pages"], {"split_id": split_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def documents_read_segment(self, split_id: str, segment_id: str) -> Split:
+        "Read Segment"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["documents_read_segment"],
+            {"split_id": split_id, "segment_id": segment_id},
+            {},
             {},
             None,
         )  # type: ignore[no-any-return]

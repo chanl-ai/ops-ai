@@ -139,8 +139,13 @@
       },
       "AnswerSettings": {
         "additionalProperties": false,
-        "description": "What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer\nciting none of its pieces is withheld, and what is said when nothing is found. The model, temperature, length and\ninstructions are the agent's.",
+        "description": "What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer\nciting none of its pieces is withheld, whether a question naming a subject no cited piece mentions is declined\n(the check reads English nouns, so a base in another language turns it off), and what is said when nothing is\nfound. The model, temperature, length and instructions are the agent's.",
         "properties": {
+          "declineOtherSubjects": {
+            "default": true,
+            "title": "Declineothersubjects",
+            "type": "boolean"
+          },
           "noAnswerMessage": {
             "maxLength": 500,
             "minLength": 1,
@@ -322,6 +327,43 @@
           "lastErrorAt"
         ],
         "title": "BackgroundProcessOut",
+        "type": "object"
+      },
+      "CardClaim": {
+        "additionalProperties": false,
+        "description": "One fact a document states, with the piece (and page) that states it.",
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "pieceId": {
+            "title": "Pieceid",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "pieceId",
+          "page"
+        ],
+        "title": "CardClaim",
         "type": "object"
       },
       "ChangeCitation": {
@@ -889,6 +931,25 @@
           "data"
         ],
         "title": "Envelope[EventOut]",
+        "type": "object"
+      },
+      "Envelope_ItemCard_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ItemCard"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ItemCard]",
         "type": "object"
       },
       "Envelope_ItemText_": {
@@ -2243,6 +2304,70 @@
           "versionStatus"
         ],
         "title": "Item",
+        "type": "object"
+      },
+      "ItemCard": {
+        "additionalProperties": false,
+        "description": "What a document is, written by the model under the source's approved AI steps: its type, author and date as the\ndocument gives them, a summary, and the claims it makes, each tied to its piece. `status` is done, or none with the\n`reason` in plain words (the AI steps are not approved, the document could not be read, no card was written yet).",
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/CardClaim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "itemId": {
+            "title": "Itemid",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "done",
+              "none"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "status",
+          "reason",
+          "type",
+          "author",
+          "date",
+          "summary",
+          "claims"
+        ],
+        "title": "ItemCard",
         "type": "object"
       },
       "ItemChunk": {
@@ -5037,6 +5162,17 @@
             "title": "Location",
             "type": "string"
           },
+          "readBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readby"
+          },
           "rejected": {
             "title": "Rejected",
             "type": "boolean"
@@ -5106,6 +5242,17 @@
               }
             ],
             "title": "Piecenumber"
+          },
+          "readBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readby"
           },
           "section": {
             "title": "Section",
@@ -9105,6 +9252,194 @@
           }
         },
         "summary": "Get",
+        "tags": [
+          "items"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/items/{item_id}/card": {
+      "get": {
+        "description": "What the document is, its author and date, a summary and the claims it makes, each tied to its piece; or why\nit has no card (the source's AI steps are not approved, the document failed, none written yet).",
+        "operationId": "items_get_card",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ItemCard_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Card",
         "tags": [
           "items"
         ],

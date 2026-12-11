@@ -1,0 +1,70 @@
+spec: proposal/1
+title: Term loan proposal for {{ borrower.name }}
+brand: forest
+data:
+  customer: data/customer.json
+  policy: data/policy.yaml
+outputs: [deck, letter, workbook]
+
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} term loan"
+    text: Prepared for {{ borrower.name }} on {{ proposal.date | date }}
+    items:
+      - "{{ facility.term_months }} month term"
+      - "{{ facility.rate | percent }} {{ facility.rate_type }} rate"
+      - "Ref {{ proposal.reference }}"
+
+  - type: stat
+    title: Estimated monthly payment
+    figure: "{{ calc.payment | money }}"
+    text: "per month over {{ facility.term_months }} months at a {{ facility.rate_type }} {{ facility.rate | percent }}"
+
+  - type: terms
+    title: Loan terms
+    rows:
+      - label: Borrower
+        value: "{{ borrower.name }}"
+      - label: Loan amount
+        value: "{{ facility.amount | money }}"
+        name: Amount
+      - label: Interest rate
+        value: "{{ facility.rate | percent }}"
+        name: Rate
+      - label: Term
+        value: "{{ facility.term_months }} months"
+        name: TermMonths
+      - label: Monthly payment
+        value: "{{ calc.payment | money }}"
+      - label: Origination fee
+        value: "{{ facility.origination_fee | percent }}"
+      - label: Purpose
+        value: "{{ facility.purpose }}"
+
+  - type: schedule
+    title: Repayment schedule
+    text: "Equal monthly payments of {{ calc.payment | money }} over {{ facility.term_months }} months."
+
+  - type: covenants
+    title: Financial covenants
+    text: Tested {{ covenants[0].frequency }} from the borrower's financial statements.
+    items: [dscr, leverage, liquidity]
+    source: Pro forma on {{ financials.year }} financial statements
+
+  - type: clause
+    clause: collateral.standard
+
+  - repeat: covenants
+    as: cov
+    type: clause
+    clause: covenant.{{ cov.metric }}
+
+  - type: clause
+    clause: guaranty.personal
+    when: guarantor
+
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"

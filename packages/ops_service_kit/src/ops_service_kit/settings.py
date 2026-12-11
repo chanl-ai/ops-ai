@@ -103,6 +103,10 @@ class ConverterEndpoint(Endpoint):
     stops its own conversion at 90, so one call waits longer than that."""
 
     timeout_s: float = Field(default=120.0, gt=0)
+    # A file read as text because its drawing failed is drawn again on an ask once its last try is this old, at most
+    # this many times (OPS_DOCUMENTS_CONVERTER__REDRAW_AFTER_S, __REDRAW_TRIES).
+    redraw_after_s: float = Field(default=86400.0, gt=0)
+    redraw_tries: int = Field(default=3, ge=0)
 
 
 class RunnerWaits(BaseModel):
@@ -114,6 +118,17 @@ class RunnerWaits(BaseModel):
     grace_s: float = Field(default=2.0, gt=0)
     open_poll_s: float = Field(default=0.005, gt=0)
     read_poll_s: float = Field(default=0.01, gt=0)
+
+
+class CardLimits(BaseModel):
+    """What kb-service's model reads to write a document's card (OPS_KB_CARD__*): its first `pieces` pieces cut to
+    `chars` characters, at most `claims` claims kept, and `max_tokens` of room for a reasoning model's thinking as well
+    as the card (at 900 a model that thinks first is cut off and refused)."""
+
+    pieces: int = Field(default=12, ge=1)
+    chars: int = Field(default=6000, ge=500)
+    claims: int = Field(default=8, ge=1)
+    max_tokens: int = Field(default=4000, ge=500)
 
 
 class PoolSettings(BaseModel):
@@ -371,6 +386,10 @@ class Settings(BaseSettings):
     documents_url: str | None = None
     # The converter worker that draws Word files and decks as PDF (deploy/images/converter); unset reads them as text.
     documents_converter_url: str | None = None
+    # How long pandoc may take on one Word, HTML or other text file, and Tesseract's orientation check on one page
+    # picture, before documents-service gives up on that file or page.
+    documents_pandoc_timeout_s: float = Field(default=60.0, gt=0)
+    documents_upright_timeout_s: float = Field(default=20.0, gt=0)
     # The OCR mode files are read with for a knowledge source and for a chat attachment or read_file: "auto" reads
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
@@ -432,6 +451,17 @@ class Settings(BaseSettings):
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
     kb_search_wait_s: float = Field(default=4.0, gt=0)
+    # The time the query route waits for a chat model to write an answer from the passages; past it the passages come
+    # back with the reason. Longer than the search wait because writing takes seconds; only the console's query route
+    # (the Playground) waits this long, never the search route that tools-service and agents-service call.
+    kb_answer_wait_s: float = Field(default=15.0, gt=0)
+    # The time the reranker has to score the fused pieces; past it the fused order stands and the answer says so.
+    kb_rerank_wait_s: float = Field(default=6.0, gt=0)
+    # Rerank scores less than this below the best are one fit, ordered by their fused score (ops_kb.service).
+    kb_rerank_tie: float = Field(default=0.5, ge=0)
+    # How many days a cached rerank score is kept before the knowledge schedule deletes it.
+    kb_scores_kept_days: int = Field(default=30, ge=1)
+    kb_card: CardLimits = CardLimits()
     embedding_width: int = 1536
     # The share of saved eval cases a version must pass before a publish check passes (0-1); the check blocks the
     # publish at the risk tiers whose steps are blocking (agents-service domain.evals).
@@ -904,6 +934,12 @@ def _package_of(folder: Path) -> str:
 def endpoint_env(name: str) -> str:
     """The environment name that sets an endpoint's address."""
     return f"OPS_{name.upper()}_URL"
+
+
+def named_env_value(name: str | None) -> str | None:
+    """The trimmed value of the environment variable another setting names (a secret whose name varies by deploy, as
+    OPS_PROVIDER_KEY_ENV names OPENAI_API_KEY); None when no name is given or the variable is unset or blank."""
+    return os.environ.get(name, "").strip() or None if name else None
 
 
 SESSION_TOKEN_KEY_MIN = 32

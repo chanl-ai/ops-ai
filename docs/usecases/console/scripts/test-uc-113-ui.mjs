@@ -41,16 +41,18 @@ await withUiStack(
       const savedSpec = () => armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 }));
       await tab('knowledge');
 
-      // Steps 1-2: the 118th base, found by a server search and picked.
-      const knowledge = page.getByTestId('agent-knowledge-picker');
-      await knowledge.getByRole('button', { name: 'Add', exact: true }).click({ timeout: 120_000 });
-      await page.getByPlaceholder('Search knowledge bases…').fill(name(117));
-      const offered = page.getByRole('option', { name: new RegExp(name(117)) });
+      // Steps 1-2: the 118th base, found by a server search in the Add knowledge dialog, chosen and added.
+      await page.getByTestId('agent-knowledge-picker').first().click({ timeout: 120_000 });
+      const dialog = page.getByTestId('knowledge-picker');
+      await dialog.getByTestId('knowledge-picker-search').fill(name(117));
+      const offered = dialog.getByTestId('knowledge-picker-row').filter({ hasText: name(117) });
       await offered.waitFor({ timeout: 30_000 }).catch(() => undefined);
       check('the knowledge picker finds the 118th base through kb-service', (await offered.count()) === 1 && asked.some((u) => u.startsWith(kb) && u.includes('knowledge-bases/options') && new URL(u).searchParams.get('search') === name(117)), { asked: asked.slice(-3) });
       const baseSaved = savedSpec();
       await offered.click();
-      await page.keyboard.press('Escape');
+      await dialog.getByTestId('knowledge-picker-add').click();
+      // The dialog closes itself once the base is added.
+      await dialog.waitFor({ state: 'hidden', timeout: 30_000 }).catch(() => undefined);
       // The chip's name comes from the options route by id, so it lands a moment after the pick.
       await page.getByTestId('agent-knowledge-rows').getByText(name(117)).waitFor({ timeout: 15_000 }).catch(() => undefined);
       check('the picked base shows as a chip with its name', (await page.getByTestId('agent-knowledge-rows').getByText(name(117)).count()) === 1);

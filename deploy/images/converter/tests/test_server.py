@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import socket
 import threading
 import time
@@ -35,3 +36,17 @@ def test_a_client_that_stops_sending_is_answered_408_and_dropped() -> None:
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_a_helper_left_exited_under_the_server_is_reaped_so_the_process_limit_is_not_used_up() -> None:
+    server_module = load()
+    pid = os.fork()
+    if pid == 0:
+        os._exit(0)
+    time.sleep(0.1)  # exited, not yet waited for: a zombie
+    server_module.reap_orphans()
+    try:
+        os.waitpid(pid, os.WNOHANG)
+        raise AssertionError("the exited child was still waiting to be collected")
+    except ChildProcessError:
+        pass

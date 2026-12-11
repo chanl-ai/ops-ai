@@ -119,8 +119,8 @@ await withUiStack(
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 15_000 }).catch(() => undefined);
       const popover = await page.getByRole('dialog').innerText().catch(() => '');
       const citedPage = popover.match(/p\.\s?(\d+)/)?.[1];
-      const citedPiece = popover.match(/piece (\d+)/)?.[1];
-      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at piece \d+)$/ }).click().catch(() => undefined);
+      const citedPiece = popover.match(/passage (\d+)/)?.[1];
+      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at passage \d+)$/ }).click().catch(() => undefined);
       // The document opens on the cited piece, numbered as the citation names it, marked and scrolled into view.
       const landed = page.getByTestId('cited-piece').first();
       const shown = await landed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
@@ -129,7 +129,7 @@ await withUiStack(
       const panel = await page.getByRole('dialog').last().innerText().catch(() => '');
       check(
         'the citation shows the PDF passage with page, piece, section and version and opens the document on that piece',
-        /Branch Operations Manual/.test(popover) && !!citedPage && !!citedPiece && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && where.startsWith(`#${citedPiece}\n`) && /Cited piece/.test(where) && inView,
+        /Branch Operations Manual/.test(popover) && !!citedPage && !!citedPiece && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && where.startsWith(`#${citedPiece}\n`) && /Cited passage/.test(where) && inView,
         { popover: popover.slice(0, 240), citedPage, citedPiece, where: where.slice(0, 160), inView },
       );
 
@@ -161,7 +161,7 @@ await withUiStack(
       // The answer cited v1; its piece number may name other text in v2, so the citation now opens on the cited page.
       await page.goto(`${consoleUrl}/chat/${thread.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 60_000 }).catch(() => undefined);
-      await page.getByRole('button', { name: /^Open at piece \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Open at passage \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const sheet = page.getByRole('dialog').last();
       const pieces = await sheet.getByTestId('item-pieces').waitFor({ timeout: 30_000 }).then(() => true, () => false);
       await page.waitForTimeout(1_000);

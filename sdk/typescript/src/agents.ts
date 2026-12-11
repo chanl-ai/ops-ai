@@ -42,8 +42,8 @@ const BRIEF_SECTIONS = [
   ['success', 'success', 'Success checks'],
 ] as const;
 
-/** An agent's brief (one field per heading, lists one item a line) as the spec's sections, as the service converts a stored brief. */
-function briefSections(brief: Record<string, unknown>) {
+/** An agent's brief (one field per heading, lists one item a line) as the spec's sections, as the service converts a stored brief. A section with no name is headed by its label in the workspace's list (`labels`, id to label), as the brief editor heads it. */
+function briefSections(brief: Record<string, unknown>, labels: Record<string, string> = {}) {
   const sections: { kind: string; heading: string; text: string }[] = [];
   for (const [field, kind, heading] of BRIEF_SECTIONS) {
     const value = brief[field];
@@ -52,7 +52,7 @@ function briefSections(brief: Record<string, unknown>) {
   }
   for (const added of (brief.sections as Record<string, unknown>[] | undefined) ?? []) {
     const kind = String(added.kind ?? 'custom');
-    sections.push({ kind, heading: String(added.name ?? kind), text: String(added.text ?? '') });
+    sections.push({ kind, heading: String(added.name || labels[kind] || kind), text: String(added.text ?? '') });
   }
   return { sections };
 }
@@ -99,7 +99,12 @@ export class Agents {
     const view = await this.spec(id);
     const brief = change.brief as Record<string, unknown> | undefined;
     const spec: Record<string, unknown> = { ...view.spec, ...change };
-    if (brief && typeof brief === 'object' && BRIEF_SECTIONS.some(([field]) => field in brief)) spec.brief = briefSections(brief);
+    if (brief && typeof brief === 'object' && BRIEF_SECTIONS.some(([field]) => field in brief)) {
+      const unnamed = ((brief.sections as Record<string, unknown>[] | undefined) ?? []).some((s) => !s.name && s.kind && s.kind !== 'custom');
+      const listing = unnamed ? await this.instructionSections() : undefined;
+      const labels = Object.fromEntries(((listing?.sections as { id?: string; label?: string }[] | undefined) ?? []).filter((s) => s.id && s.label).map((s) => [s.id, s.label]));
+      spec.brief = briefSections(brief, labels);
+    }
     if (brief && !('instructions' in change)) {
       // A spec holds instructions or a brief; a brief given writes the instructions from it.
       delete spec.instructions;

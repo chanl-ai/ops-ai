@@ -21,6 +21,7 @@ Libraries: `packages/ops_extract` (field checks, the confidence floor, the promp
 | `src/ops_documents/app.py` | The HTTP API: `/v1/documents` (readings, extractions, corrections, layouts), document types, `/v1/templates` |
 | `src/ops_documents/readings.py`, `store/readings.py` | The reading step: stored readings per digest and settings, the background queue (2 per process, one per team while another waits, resumed page by page), `reading.finished`/`reading.failed` to kb-service |
 | `src/ops_documents/extraction.py` | Reading a clean file against a schema, from its reading |
+| `src/ops_documents/splits.py`, `store/splits.py` | Splitting a packet into its documents, each read with its own type; a person's moved pages |
 | `src/ops_documents/document_types.py`, `templates.py` | Document types and their versions and tests; templates from plugins |
 | `src/ops_documents/files.py`, `agents_client.py`, `tools_client.py` | Bytes from files-service; which workflows read a type (agents-service); plugin templates (tools-service) |
 | `src/ops_documents/errors.py`, `models.py` | Refusals, each mapped to one HTTP answer; request and response shapes |
@@ -37,7 +38,7 @@ From this folder (`make help` lists every target):
 |---|---|
 | Serve in the foreground on :8760 | `make stop` (the `make up` copy), then `make run` |
 | Its tests | `make test`, or from the root `make test PKG=services/documents-service` |
-| One test file | `PYTEST_ADDOPTS=tests/test_readings.py make test`: this Makefile ignores `T=` |
+| One test file | `make test T=tests/test_readings.py` |
 | Lint, types, OpenAPI | `make lint`, `make typecheck`, `make openapi-check` (`make openapi` to regenerate) |
 | Apply the chain | `make migrate` |
 | Regenerate the fake model's answers after a fixture change | `uv run python scripts/make_fake_reads.py` |
@@ -64,14 +65,18 @@ make api GET /v1/templates AS=builder SVC=documents
 
 ## Known traps
 
-- A migration that makes SQL Server team functions => name the service's system user (`ops_documents_system`), or its background passes read no rows
 - A queue that reads in the background => hold `supervisor()` in the lifespan; without it a queued reading is a 500 outside tests
+- A person route reads a file through Files with this service's token => build `Who` with `person=`, so `Files.readable` asks `readable_by` (a knowledge file needs `knowledge.view`)
 - A cancelled or unreadable extraction => settle it as failed so a retry runs; a stuck count blocks the queue
 - A list route that accepts `search` => pass the search columns to `list_page`
 - A reply that gains a field => update `tests/fixtures/reply-pins.json` and read the diff
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
+- Pages drawn at once (the vision transcription) => draw them under `Pictures._drawing`; PDFium is not thread-safe and two `to_thread` renders abort the process
+- A suite that scripts the first reader's answers call by call => keep `second_opinion=False` (the conftest default); only `tests/test_vision_reader.py` runs the second reader and the judge
 - A fixture script that needs byte-stable PDFs => pass `invariant=1` to its `Canvas`; setting `rl_config.invariant` at import makes every later PDF in the test process identical, so two test files share one reading
-- A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/documents-service -q <tests>` before the push
+- A page a model step skips (a cap, a cut-off reply) => read it another way or name it on the read, or it reads as fields not found; a read of some pages only (a split segment) => mark it limited in `_limited`, or `Readings.markdown` sends the whole file's kept Markdown
+- A new event name in documents_outbox => add its prefix to agents-service `EVENT_OWNERS["documents"]`, or the relay's posts are refused 403 `event_not_owned`
+- A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/documents-service -q <tests>` before the push; a migration that makes SQL Server team functions names the system user (`ops_documents_system`), or background passes read no rows
 
 ## Reference docs
 

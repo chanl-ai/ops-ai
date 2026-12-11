@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, BookOpen, LayoutTemplate } from 'lucide-react';
+import { ArrowUpRight, BookOpen, LayoutTemplate, Plus } from 'lucide-react';
 
 import { EvalSummaryLine } from '@/components/evals/eval-meta';
 import { AccountSelect } from '@/components/connections/account-select';
 import { AgentToolsByApp } from '@/components/agents/agent-tools-by-app';
 import { EntityPicker } from '@/components/shared/entity-picker';
+import { OptionAddDialog } from '@/components/shared/option-add-dialog';
 import { FormField } from '@/components/shared/form-field';
 import { SettingsSection } from '@/components/shared/settings-section';
 import { LiveBadge } from '@/components/status-badges';
@@ -28,7 +29,6 @@ import { relativeTime } from '@/lib/format';
 import type { WidgetPin, WidgetSettings } from '@/lib/types/widgets';
 import type { Agent, AgentControls, AgentGuardrails, AgentLimits, AgentPatterns, AgentPublicKeyOverride, AgentRun, Channel, GrantableTool, MemorySettings, ModelAlias, ModelSettings, SkillMenu } from '@/lib/types/domain';
 
-import { listChange } from '@/lib/agent-tools';
 
 /**
  * Everything one save of the agent page can change. The tool list is not here: a grant, an @ insert and a skill
@@ -182,10 +182,23 @@ export function KnowledgeSection({ collections, onChange }: { collections: strin
       title="Knowledge"
       count={collections.length}
       description="Knowledge bases the agent may search and cite."
-      add={<EntityPicker source={knowledgeBaseOptions} value={collections} onChange={(ids) => onChange(listChange(collections, ids))} showChosen={false} addLabel="Add" searchPlaceholder="Search knowledge bases…" emptyText="No knowledge base matches." testId="agent-knowledge-picker" />}
+      add={<KnowledgeAdd collections={collections} onAdd={(id) => onChange({ add: [id], remove: [] })} />}
       rows={collections.map((id) => ({ id, title: labels.get(id)?.label ?? id, description: labels.get(id)?.hint ?? undefined, remove: { label: `Remove ${labels.get(id)?.label ?? id}`, onClick: () => onChange({ add: [], remove: [id] }) } }))}
       empty="No knowledge bases. The agent cannot cite policy or product documents."
     />
+  );
+}
+
+/** Add opens the shared search-and-add dialog over the team's knowledge bases; the one chosen is its own save. */
+function KnowledgeAdd({ collections, onAdd }: { collections: string[]; onAdd: (id: string) => void }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="agent-knowledge-picker">
+        <Plus /> Add
+      </Button>
+      <OptionAddDialog source={knowledgeBaseOptions} held={collections} open={open} onOpenChange={setOpen} title="Add knowledge" description="The agent may search and cite what it holds." what="knowledge bases" empty="This team has no knowledge bases yet. A builder can add one in Knowledge." onAdd={onAdd} testId="knowledge-picker" />
+    </>
   );
 }
 

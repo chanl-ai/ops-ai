@@ -158,7 +158,8 @@ EVENT_OWNERS: dict[str, tuple[str, ...]] = {
     "tools": ("tool_access.", "tool_module.", "module_review.", "app_account.", "tool.module.", "tool.team_state."),
     # watch.checked: a watched folder's check ended; the Files changed trigger reads its events after it.
     "files": ("file.", "watch."),
-    "documents": ("extraction.", "reading."),
+    # split.finished: a packet split into its documents ended (documents-service, ops_documents.splits).
+    "documents": ("extraction.", "reading.", "split."),
     "kb": ("kb.", "knowledge."),
     # The task API records a posted task as its own event, so the task runs as the api_task workflow.
     "agents": ("task.",),

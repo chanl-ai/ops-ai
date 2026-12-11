@@ -72,6 +72,7 @@ packages/ops_access/src/ops_access/policies.py policy-default memoryRetentionDay
 packages/ops_access/src/ops_access/policies.py policy-default mcpConnectionHours=8 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default pageImages={} 1 E03  # keep platform: holds something back by decision, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default publishReview={} 1 E01  # keep platform: holds something back by decision, read through policy()
+packages/ops_access/src/ops_access/policies.py policy-default readingTier={} 1 open  # keep platform: an open default, read through policy(); no team default, so reads follow pageImages
 packages/ops_access/src/ops_access/policies.py policy-default requesterMayDecide=true 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default reviewSlaHours=8 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default securityTeamAddsSecrets=false 1 open  # keep platform: an open default, read through policy()
@@ -144,7 +145,9 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict mailbox_in_use 0 state
 * conflict name_taken 0 state
 * conflict needs_reconnect 0 state
+* conflict never_published 0 state
 * conflict no_default_agent 0 state
+* conflict no_draft 0 state
 * conflict no_security_team 0 state
 * conflict no_sla_waiting 0 state
 * conflict no_team_account 0 state
@@ -178,6 +181,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict run_active 0 state
 * conflict run_finished 0 state
 * conflict run_not_redrivable 0 state
+* conflict step_not_in_version 0 state
 * conflict run_not_running 0 state
 * conflict run_not_stuck 0 state
 * conflict run_not_waiting 0 state

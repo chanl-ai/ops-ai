@@ -15,9 +15,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import sqlalchemy as sa
 from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_agents.store.agent_registry import registry_agent_versions as versions
 from tests.engine.test_lifecycle_rights import (
     ADMIN,
     BUILDER,
@@ -174,6 +176,26 @@ async def test_the_list_is_changed_only_by_a_person_who_holds_settings_manage(st
     assert tone["hint"] == "Formal, no slang."
     assert (await c.delete(ROUTE, headers=ADMIN)).status_code == 200
     assert await listed(c, VIEWER) == default
+
+
+async def test_a_section_stored_without_a_name_is_read_back_under_the_label_the_workspace_list_gives_it(
+    stack: Stack,  # noqa: F811
+) -> None:
+    c, engine = stack
+    aid, saved = await saved_agent(c, "Voice desk", [{"kind": "tone", "text": "Calm."}])
+    assert saved.status_code == 200, saved.text
+    default = await listed(c, ADMIN)
+    renamed = [{**s, "label": "Voice"} if s["id"] == "tone" else s for s in in_order(default)]
+    assert (await c.put(ROUTE, json=numbered(renamed, default), headers=ADMIN)).status_code == 200
+    # A save names its sections, so an older save's unnamed one is written straight into the version.
+    async with engine.begin() as conn:
+        row = (await conn.execute(sa.select(versions.c.spec).where(versions.c.agent_id == aid))).scalar_one()
+        for section in row["brief"]["sections"]:
+            section["name"] = ""
+        await conn.execute(sa.update(versions).where(versions.c.agent_id == aid).values(spec=row))
+    spec = (await c.get(f"/v1/agents/{aid}/spec", headers=BUILDER)).json()["data"]["spec"]
+    tone = [s["heading"] for s in spec["brief"]["sections"] if s["kind"] == "tone"]
+    assert tone == ["Voice"], spec["brief"]
 
 
 def preset(n: int) -> dict[str, str]:

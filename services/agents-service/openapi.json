@@ -8222,6 +8222,18 @@
             "default": null,
             "title": "Inforceon"
           },
+          "mayOpenDocument": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mayopendocument"
+          },
           "n": {
             "title": "N",
             "type": "integer"
@@ -8330,7 +8342,8 @@
           "stale",
           "connectionRevoked",
           "inForceOn",
-          "supersededToday"
+          "supersededToday",
+          "mayOpenDocument"
         ],
         "title": "Citation",
         "type": "object"
@@ -23209,6 +23222,23 @@
           "href"
         ],
         "title": "RecordWidget",
+        "type": "object"
+      },
+      "RedriveRequest": {
+        "additionalProperties": false,
+        "description": "`version: live` moves the run onto the workflow's live version before it runs again, so an item that failed\non a version since fixed runs on the fix; left out, the run stays on the version it pinned.",
+        "properties": {
+          "version": {
+            "default": "pinned",
+            "enum": [
+              "pinned",
+              "live"
+            ],
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "RedriveRequest",
         "type": "object"
       },
       "Ref": {
@@ -43762,6 +43792,194 @@
           }
         },
         "summary": "Update",
+        "tags": [
+          "agents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/agents/{agent_id}/draft": {
+      "delete": {
+        "description": "Drops the draft and returns the agent as its live version. 409 `never_published` when no version is live (the\ndraft is the only copy), `no_draft` when there is nothing newer than the live version, and `review_open` while\na publish request for the draft is pending.",
+        "operationId": "agents_discard_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Agent_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Discard Draft",
         "tags": [
           "agents"
         ],
@@ -68974,7 +69192,7 @@
     },
     "/v1/runs/{run_id}/redrive": {
       "post": {
-        "description": "Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are\nnot run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing\n(refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may\ncancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).\nNo request transaction: the masking policy (platform-service) is asked after the write, with none open.",
+        "description": "Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are\nnot run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing\n(refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may\ncancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).\nWith `version: live` the run moves to the live version first: steps of nodes the live version changed (and every\nnode after one) run again, a write among them reconciled by its key; a workflow with no live version is refused\n(409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).\nNo request transaction: the masking policy (platform-service) is asked after the write, with none open.",
         "operationId": "runs_redrive_engine",
         "parameters": [
           {
@@ -69051,6 +69269,18 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedriveRequest",
+                "default": {
+                  "version": "pinned"
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
