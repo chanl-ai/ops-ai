@@ -179,6 +179,18 @@ exec mailpit"
 define_service greenmail "exec java -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -jar $BIN/greenmail.jar"
 # The fake bank runs from the repo's Python (the box's own lacks uvicorn) and writes the certificate tools-service trusts.
 mkdir -p "$REPO/.run/fake-bank"
+# The certificate lasts 30 days and .run/fake-bank outlives resets. A bank serving an expired one is refused by
+# tools-service ("api.bank.test could not be reached (ConnectError)") and the sample team gets no bank module. define_service
+# leaves a running service alone, so the service is stopped here; it starts again below and makes a new certificate.
+# 604800 is fake_bank's RENEW_BEFORE_S (7 days).
+renew_bank_certificate() {
+  local cert=$REPO/.run/fake-bank/bank.crt
+  [ -f "$cert" ] || return 0
+  openssl x509 -noout -checkend 604800 -in "$cert" >/dev/null 2>&1 && return 0
+  sprite-env services stop fakebank >/dev/null 2>&1 || true
+  rm -f "$cert" "$REPO/.run/fake-bank/bank.key"
+}
+renew_bank_certificate
 define_service fakebank "cd $REPO/services/tools-service/scripts
 export FAKE_BANK_BIND=0.0.0.0 FAKE_BANK_PORT=8745 FAKE_BANK_KEY=dev-bank-key FAKE_BANK_WEBHOOK_SECRET=dev-webhook-secret
 exec $REPO/.venv/bin/python -m fake_bank $REPO/.run/fake-bank"

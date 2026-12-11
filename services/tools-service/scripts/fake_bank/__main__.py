@@ -19,6 +19,8 @@ import uvicorn
 
 HOST = "api.bank.test"
 PORT = int(os.environ.get("FAKE_BANK_PORT", "8745"))
+# The certificate lasts 30 days; one with less than this left is replaced (scripts/box-setup.sh uses the same margin).
+RENEW_BEFORE_S = 7 * 24 * 3600
 
 
 def private_address() -> str:
@@ -42,11 +44,25 @@ def listen_address() -> str:
     return private_address()
 
 
+def needs_certificate(cert: Path) -> bool:
+    """True when there is no certificate in the folder or it ends within RENEW_BEFORE_S. A folder outlives the process
+    (a box's .run/fake-bank is kept across resets), and an expired certificate makes tools-service refuse the bank as
+    "could not be reached (ConnectError)"."""
+    if not cert.exists():
+        return True
+    checked = subprocess.run(
+        ["openssl", "x509", "-noout", "-checkend", str(RENEW_BEFORE_S), "-in", str(cert)],
+        check=False,
+        capture_output=True,
+    )
+    return checked.returncode != 0
+
+
 def main() -> None:
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".run/fake-bank").resolve()
     folder.mkdir(parents=True, exist_ok=True)
     cert, key = folder / "bank.crt", folder / "bank.key"
-    if not cert.exists():
+    if needs_certificate(cert):
         subprocess.run(
             [
                 "openssl",
