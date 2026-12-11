@@ -59,7 +59,7 @@ Why: separation of duties for change management (SOC 2 CC8.1).
 
 Today: branch protection requires zero reviews on both trunks.
 
-Check: `pr_flow.py` (the queue's `ready` job) refuses a pull request whose newest review verdict on its head is `changes`, whose newest pass is weaker than its paths need (`config/review-levels.txt`), or that has none (`scripts/tests/test_pr_flow.py`). Not checked: that the verdict's author is not the change's author, and branch protection still requires zero reviews.
+Check: `pr_flow.py` (the queue's `ready` job) refuses a pull request whose newest review verdict on its head is `changes`, whose newest pass is weaker than its paths need (`config/review-levels.txt`), or that has none (`scripts/tests/test_pr_flow.py`, which also fails when a file that `.github/CODEOWNERS` gives to the gate owners is not a strong path). Not checked: that the verdict's author is not the change's author, and branch protection still requires zero reviews.
 
 ## DL4 Every merge reaches staging under the real migrations
 

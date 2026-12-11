@@ -547,6 +547,56 @@ def test_every_line_of_the_list_still_matches_a_tracked_file() -> None:
     assert dead == [], f"these lines point at nothing, after a folder was renamed or never existed: {dead}"
 
 
+CODEOWNERS = ".github/CODEOWNERS"
+
+
+def code_owner_entries(text: str) -> list[str]:
+    """The paths of a CODEOWNERS file: `/dir/` for a folder and `/file` for one file, each from the repository root.
+    GitHub reads more forms (globs, a name with no leading slash), and a form this reader skips would be an owned path
+    it never checks, so any other form raises."""
+    found = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        entry = line.split()[0]
+        if not entry.startswith("/") or any(c in entry for c in "*?[]!\\"):
+            raise ValueError(f"CODEOWNERS entry {entry!r} is not `/dir/` or `/file`")
+        found.append(entry)
+    return found
+
+
+def code_owner_gaps(text: str, files: list[str], strong: list[re.Pattern[str]]) -> tuple[list[str], list[str]]:
+    """(entries that name no tracked file, owned files that need only a standard review): the two ways the owners and
+    config/review-levels.txt drift apart."""
+    dead, standard = [], []
+    for entry in code_owner_entries(text):
+        owned = [f for f in files if (f.startswith(entry[1:]) if entry.endswith("/") else f == entry[1:])]
+        if not owned:
+            dead.append(entry)
+        standard += [
+            f for f in owned if pr_flow.level_needed({"files": [f], "changed_files": 1}, strong)[0] != "strong"
+        ]
+    return dead, sorted(set(standard))
+
+
+def test_every_file_a_code_owner_must_approve_needs_a_strong_review() -> None:
+    strong = pr_flow.read_levels((REPO / pr_flow.LEVELS_FILE).read_text())
+    dead, standard = code_owner_gaps((REPO / CODEOWNERS).read_text(), tracked_files(), strong)
+    assert dead == [], f"these CODEOWNERS entries name no tracked file: {dead}"
+    assert standard == [], f"owned by the gate owners but a standard review in {pr_flow.LEVELS_FILE}: {standard}"
+
+
+def test_a_code_owner_path_left_standard_and_a_dead_entry_are_both_found() -> None:
+    text = "/scripts/gate.py @t/o\n/docs/\n/gone.txt @t/o\n"
+    files = ["scripts/gate.py", "docs/a.md", "docs/b.md", "other.py"]
+    dead, standard = code_owner_gaps(text, files, [re.compile(r"^scripts/")])
+    assert (dead, standard) == (["/gone.txt"], ["docs/a.md", "docs/b.md"])
+    for odd in ("scripts/gate.py @t/o", "/scripts/*.py @t/o", "!/docs/ @t/o"):
+        with pytest.raises(ValueError):
+            code_owner_entries(odd)
+
+
 def test_ordinary_paths_stay_standard() -> None:
     strong = pr_flow.read_levels((REPO / pr_flow.LEVELS_FILE).read_text())
     got = {p: pr_flow.level_needed({"files": [p], "changed_files": 1}, strong)[0] for p in STANDARD_PATHS}
