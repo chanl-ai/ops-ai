@@ -395,8 +395,11 @@ jobs:
           echo "::add-mask::$pw"
           echo "MSSQL_SA_PASSWORD=$pw" >> "$GITHUB_ENV"
           echo "OPS_MSSQL_SERVER=127.0.0.1,1433" >> "$GITHUB_ENV"
+          # Pulled first, retried like the driver below: `docker run` pulls once and a registry outage fails the job.
+          image=mcr.microsoft.com/mssql/server:2025-latest@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b
+          scripts/retry-network.sh -l "docker pull mssql" -- docker pull "$image"
           docker run -d --name ops-mssql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$pw" \
-            -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2025-latest@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b
+            -p 127.0.0.1:1433:1433 "$image"
           scripts/install-sql-server-driver.sh
           odbcinst -q -d | grep -q "ODBC Driver 18 for SQL Server" || { odbcinst -q -d; echo "::error::ODBC Driver 18 is not registered"; exit 1; }
           for _ in $(seq 60); do docker logs ops-mssql 2>&1 | grep -q "ready for client" && break; sleep 2; done

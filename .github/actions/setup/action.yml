@@ -69,6 +69,10 @@ runs:
         done
         docker restart "$pg" >/dev/null
         until docker exec "$pg" pg_isready -U ops -d ops_runtime -q; do sleep 1; done
+        # `up` pulls each image once. Docker Hub answered 500 and token timeouts for minutes on 2026-12-11 and took 20 jobs
+        # down, so the pull comes first and is retried (scripts/retry-network.sh: 6 tries, 5 minutes of waiting in all).
+        # Only these three: the PostgreSQL service container is pulled by the runner, which retries it 3 times itself.
+        scripts/retry-network.sh -l "docker compose pull" -- docker compose -p ops-ci -f deploy/compose/compose.yaml pull opa greenmail mailpit
         docker compose -p ops-ci -f deploy/compose/compose.yaml up -d --wait opa greenmail mailpit
     - if: inputs.usecase_tools == 'true'
       shell: bash
