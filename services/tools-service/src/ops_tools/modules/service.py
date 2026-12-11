@@ -2329,6 +2329,9 @@ class ModuleService:
         elif flag_changed:
             # The stored flag moved but the answer did not (a tool already following its app, told false): still an
             # edit, so a script that re-sends it is not refused as "Nothing changed". No effect on calls, so minor.
+            # A true is not stored, so it never reads as a seed's declared wait (maker_asks); asks_first gives it back.
+            if "approval_mode" in fields:
+                o["requires_approval"] = None if flag else False
             detail = f"Approval {_MODE_WORDS[o.get('approval_mode')]}"
             changes.append({"operation": name, "kind": "settings", "detail": detail, "major": False})
         if "reviewer_role" in fields and patch.reviewer_role != o.get("reviewer_role"):
