@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -109,24 +110,83 @@ def test_a_base_that_does_not_reach_back_to_develop_writes_nothing(tmp_path: Pat
     assert lines(repo) == [f"ci-local {head[:9]} pass"] * 2
 
 
-@pytest.mark.parametrize(
-    ("runner", "base", "logged"),
-    [("false", "", "fail"), ("true", "", "pass"), ("true", "HEAD", "")],
-    ids=["a red run", "a green run", "a green run planned from HEAD"],
-)
-def test_make_ci_local_exits_with_the_runs_code_and_logs_what_the_run_found(
-    tmp_path: Path, runner: str, base: str, logged: str
-) -> None:
-    """Drives the recipe in make/checks.mk with a stand-in runner: `false` is a red run, `true` a green one."""
+def test_a_head_that_moved_since_the_run_started_writes_nothing(tmp_path: Path) -> None:
+    repo, started = make_repo(tmp_path)
+    commit_ahead(repo)
+    out = walk_log(repo, "ci-log", "--sha", started, "--rc", "0")
+    assert out.returncode == 0 and "HEAD is" in out.stdout and lines(repo) == [], out.stdout
+
+
+# Stands in for scripts/ci_local.py: records that it ran, may commit while it runs, exits with STUB_RC.
+STUB_RUNNER = """\
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+Path(os.environ["STUB_MARK"]).write_text(" ".join(sys.argv[1:]))
+if os.environ.get("STUB_COMMIT"):
+    subprocess.run(["git", "commit", "--allow-empty", "-qm", "made while the run was going"], check=True)
+sys.exit(int(os.environ.get("STUB_RC", "0")))
+"""
+
+
+def make_ci_local(
+    tmp_path: Path, args: list[str], env: dict[str, str]
+) -> tuple[Path, str, subprocess.CompletedProcess[str], Path]:
+    """Runs `make ci-local` through the recipe in make/checks.mk. ROOT is a throwaway repository that holds the pull
+    request's own walk_log.py and a stub in place of scripts/ci_local.py; a uv shim on PATH runs `uv run python X` as
+    X. The stub reads STUB_RC and STUB_COMMIT from env. Returns the repository, the commit the run started at, make's
+    result, and the file the stub writes when it runs."""
     repo, _ = make_repo(tmp_path)
     (repo / "scripts").mkdir()
     shutil.copy(ROOT / "scripts/walk_log.py", repo / "scripts/walk_log.py")
-    # The recipe's own file, with ROOT in the throwaway repository and the database target stubbed.
+    (repo / "scripts/ci_local.py").write_text(STUB_RUNNER)
     (repo / "Makefile").write_text(f"ROOT := $(CURDIR)\ndb-up: ;\ninclude {ROOT}/make/checks.mk\n")
     git(repo, "add", ".")
-    git(repo, "commit", "-qm", "the pull request: its own walk_log.py and Makefile, ahead of develop")
-    head = git(repo, "rev-parse", "HEAD")
-    args = ["make", "ci-local", f"CI_LOCAL={runner}", *([f"BASE={base}"] if base else [])]
-    done = subprocess.run(args, cwd=repo, capture_output=True, text=True, check=False, env=ENV)
-    assert (done.returncode != 0) == (runner == "false"), done.stdout + done.stderr
-    assert lines(repo) == ([f"ci-local {head[:9]} {logged}"] if logged else []), done.stdout + done.stderr
+    git(repo, "commit", "-qm", "the pull request: its own walk_log.py, a stub runner and a Makefile")
+    started = git(repo, "rev-parse", "HEAD")
+    shim = tmp_path / "bin/uv"
+    shim.parent.mkdir()
+    shim.write_text(f'#!/bin/sh\nshift 2\nexec {sys.executable} "$@"\n')
+    shim.chmod(0o755)
+    mark = tmp_path / "ran"
+    run_env = {
+        **ENV,
+        "PATH": f"{shim.parent}{os.pathsep}{ENV['PATH']}",
+        "STUB_MARK": str(mark),
+        **env,
+    }
+    done = subprocess.run(
+        ["make", "ci-local", *args], cwd=repo, capture_output=True, text=True, check=False, env=run_env
+    )
+    return repo, started, done, mark
+
+
+@pytest.mark.parametrize(
+    ("args", "env", "logged"),
+    [
+        ([], {"STUB_RC": "1"}, "fail"),
+        ([], {"STUB_RC": "0"}, "pass"),
+        (["BASE=HEAD"], {"STUB_RC": "0"}, ""),
+        ([], {"STUB_RC": "0", "STUB_COMMIT": "1"}, ""),
+        ([], {"STUB_RC": "1", "CI_LOCAL": "true"}, "fail"),
+        (["CI_LOCAL=true"], {"STUB_RC": "1"}, "fail"),
+    ],
+    ids=[
+        "a red run",
+        "a green run",
+        "a green run planned from HEAD",
+        "a commit made while the run was going",
+        "CI_LOCAL in the environment cannot replace the runner",
+        "CI_LOCAL on the command line cannot replace the runner",
+    ],
+)
+def test_make_ci_local_runs_the_runner_and_logs_what_it_found(
+    tmp_path: Path, args: list[str], env: dict[str, str], logged: str
+) -> None:
+    repo, started, done, mark = make_ci_local(tmp_path, args, env)
+    out = done.stdout + done.stderr
+    assert mark.exists(), f"the runner did not run: {out}"
+    assert (done.returncode != 0) == (env["STUB_RC"] != "0"), out
+    assert lines(repo) == ([f"ci-local {started[:9]} {logged}"] if logged else []), out
