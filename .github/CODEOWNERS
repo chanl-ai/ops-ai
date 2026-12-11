@@ -1,13 +1,21 @@
-# Changes to the rules that gate every builder need the gate owners' approval (decided 2026-12-04; a team owns the
-# gates, decided 2026-12-09). Takes effect when the develop branch protection requires code owner review and the team
-# exists with write access; see the builder controls plan. Branch rulesets live in GitHub settings, not in this repo,
+# Changes to the files that gate every builder (hooks, CI, the queue's review and quarantine rules, the walk log, and
+# the agent rules) need approval from the gate-owners team. This takes effect when develop's branch protection requires
+# code owner review and the team exists with write access. Branch rulesets live in GitHub settings, not in this repo,
 # and the scripts behind make/gateway.mk live in the shared hub checkout, so neither has a line here.
 /.githooks/ @chanl-ai/gate-owners
-/.github/workflows/ @chanl-ai/gate-owners
-/.github/CODEOWNERS @chanl-ai/gate-owners
+/.github/ @chanl-ai/gate-owners
 /scripts/ci_ok.py @chanl-ai/gate-owners
-/make/gateway.mk @chanl-ai/gate-owners
+/scripts/pr_flow.py @chanl-ai/gate-owners
+/scripts/walk_log.py @chanl-ai/gate-owners
+/scripts/quarantine.py @chanl-ai/gate-owners
 /scripts/box-setup.sh @chanl-ai/gate-owners
 /scripts/box-check.mjs @chanl-ai/gate-owners
+/scripts/box-secrets-token.sh @chanl-ai/gate-owners
+/config/review-levels.txt @chanl-ai/gate-owners
+/config/quarantine.json @chanl-ai/gate-owners
+/make/gateway.mk @chanl-ai/gate-owners
+/make/box.mk @chanl-ai/gate-owners
 /.claude/agents/ @chanl-ai/gate-owners
+/.claude/agent-rules.md @chanl-ai/gate-owners
+/.claude/skills/ @chanl-ai/gate-owners
 /CLAUDE.md @chanl-ai/gate-owners
