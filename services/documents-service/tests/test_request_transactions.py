@@ -68,11 +68,20 @@ async def test_no_file_read_or_model_call_is_made_while_a_transaction_is_open(ma
             data(await c.get(f"/v1/documents/layout/{fid}", headers=OPS))
             data(await c.get("/v1/documents/extractions", params={"fileId": fid}, headers=OPS))
             data(await c.get(f"/v1/documents/extractions/{eid}", headers=OPS))
-            # Asked once the row is read, to learn whether the caller may read its file: two transactions, none open.
-            data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json={"value": "2207"}, headers=OPS))
-    held = [(x["http.route"], x["http.client.calls_in_tx"]) for x in lines(stream.getvalue())]
+            # Every route that changes an extraction asks Files whether the caller may read its file, after the row is
+            # read. The bodies below are refused or stale: the answer is irrelevant, the Files call comes before it.
+            base = f"/v1/documents/extractions/{eid}"
+            data(await c.patch(f"{base}/fields/invoice", json={"value": "2207"}, headers=OPS))
+            await c.post(f"{base}/confirm", json={"paths": ["invoice"], "revision": 0}, headers=OPS)
+            await c.post(f"{base}/rows", json={"list": "invoice", "index": 0, "cells": {}, "revision": 0}, headers=OPS)
+            await c.post(f"{base}/rows/remove", json={"list": "invoice", "index": 0, "revision": 0}, headers=OPS)
+    logged = lines(stream.getvalue())
+    held = [(x["http.route"], x["http.client.calls_in_tx"]) for x in logged]
     assert models.open and set(models.open) == {0}, models.open
     assert all(n == 0 for _, n in held), held
+    # A route that stopped asking Files would hold zero calls trivially, so each of the five must have made one.
+    asked = [(x["http.route"], x["http.client.call_count"]) for x in logged if "{extraction_id}" in x["http.route"]]
+    assert len(asked) == 5 and all(n >= 1 for _, n in asked), asked
 
 
 async def test_a_route_that_reads_or_writes_only_rows_is_one_transaction(make: Make) -> None:
