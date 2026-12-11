@@ -220,12 +220,26 @@ def push_to(repo: Path, since: str, to: str, branch: str) -> subprocess.Complete
     )
 
 
+def walked(repo: Path, sha: str) -> None:
+    """Logs a clean passing walk of `sha` in the store the hook's walk gate reads (scripts/walk_log.py names the line
+    format), so a test of the branch-name and card checks is not stopped earlier by the walk gate."""
+    common = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    with (common / "walks.log").open("a") as f:
+        f.write(f"walk {sha[:9]} clean pass test\n")
+
+
 def test_a_remote_branch_named_for_the_process_is_refused_and_a_named_change_pushes(tmp_path: Path) -> None:
     repo, base = make_repo(tmp_path)
     refused = [push_to(repo, base, base, b) for b in ("lane/ui", "fix/console-fixes", "feat/Agents-Page", "wip")]
     assert all(r.returncode == 1 and "must be <type>/<scope>" in r.stdout for r in refused), [r.stdout for r in refused]
-    ok = push_to(repo, base, base, "fix/console-slash-skill-chip")
-    assert ok.returncode == 0, ok.stdout
+    # A head equal to origin/develop has an empty diff, which the push gate reads as a stale origin/develop; a document
+    # is a change that needs neither a card nor a walk.
+    (repo / "docs").mkdir()
+    (repo / "docs/note.md").write_text("a note\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "note")
+    ok = push_to(repo, base, git(repo, "rev-parse", "HEAD"), "fix/console-slash-skill-chip")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
 
 
 def test_an_rc_pointer_and_a_hotfix_branch_push_under_their_own_names(tmp_path: Path) -> None:
@@ -236,6 +250,7 @@ def test_an_rc_pointer_and_a_hotfix_branch_push_under_their_own_names(tmp_path: 
     (repo / "ok.py").write_text("x = 2\n")
     git(repo, "commit", "-qam", "fix")  # a hotfix needs a diff from develop to be judged
     head = git(repo, "rev-parse", "HEAD")
+    walked(repo, head)  # the walk gate still gates hotfix/* (scripts/walk_log.py); the names are what is tested here
     ok = [push_to(repo, base, head, b) for b in ("rc/1.2.1", "release/1.2.1", "hotfix/login-loop", "hotfix/1.2.2")]
     assert all(r.returncode == 0 for r in ok), [r.stdout + r.stderr for r in ok]
     assert all(push_to(repo, base, head, b).returncode == 1 for b in ("hotfixes/login", "release/next", "rc/next"))
@@ -250,6 +265,7 @@ def test_a_hotfix_push_with_no_card_and_no_plan_passes_even_on_a_rule_file(tmp_p
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "fix")
     head = git(repo, "rev-parse", "HEAD")
+    walked(repo, head)  # the walk gate still gates hotfix/*; this test is about the card gate
     no_cl = repo.parent / "cl-none"
     no_cl.write_text("#!/bin/sh\nexit 1\n")
     no_cl.chmod(0o755)

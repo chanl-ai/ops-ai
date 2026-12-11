@@ -4,8 +4,9 @@
   push_gate.py [--no-card] <branch> [<local-branch> [<head sha>]]     exit 0 allow, 1 refuse (one line naming the fix)
   push_gate.py card <branch>                 print the card id the branch is linked to
 
-Called by .githooks/pre-push for every branch that is not main, develop, release/* or hotfix/*
-(dependabot/* passes --no-card). The
+Called by .githooks/pre-push for every branch that is not main, develop, rc/*, release/* or hotfix/*. hotfix/* and
+dependabot/* are exempt here too, whoever calls: no card, plan or review, even with a rule file in the diff (decided
+2026-12-11). `--no-card` is for any other dependency branch: no card, but rule files keep the gate. The
 link from branch to card is `git config branch.<branch>.card <id>` in the clone (scripts/lane.sh --card writes it), so
 no card id appears in a branch name, a pull request or a commit. cl's own state decides:
 - plan approved: `plan.approvedBy` is set, or the plan touches no shared part (`gated` empty) and is not waiting for the
@@ -314,7 +315,15 @@ def stale(head: str) -> bool:
     return sha.returncode == 0 and sha.stdout.strip() == head
 
 
+# Never gated: a same-day hotfix and the branches the dependency bot opens (decided 2026-12-11). Exact prefixes only,
+# so a name that merely contains one is gated like any lane branch.
+EXEMPT_PREFIXES = ("hotfix/", "dependabot/")
+
+
 def gate(remote_branch: str, local_branch: str = "", head: str = "", no_card: bool = False) -> tuple[int, str]:
+    if remote_branch.startswith(EXEMPT_PREFIXES):
+        log_decision(remote_branch, "", "exempt-branch")
+        return 0, ""
     files = own_changes(head) if head else None
     if files == [] and stale(head):
         return 1, "push_gate: origin/develop is stale; run git fetch, then push again"
@@ -364,7 +373,7 @@ def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2
-    no_card = argv[1] == "--no-card"  # dependency branches: no card, but rule files keep the gate
+    no_card = argv[1] == "--no-card"  # a dependency branch not named dependabot/: no card, but rule files keep the gate
     args = argv[2:] if no_card else argv[1:]
     code, msg = gate(args[0], args[1] if len(args) > 1 else "", args[2] if len(args) > 2 else "", no_card)
     if msg:

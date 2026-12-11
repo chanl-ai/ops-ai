@@ -26,6 +26,8 @@ def repo_with_card(
     (repo / "scripts").mkdir()
     (repo / ".githooks/pre-push").write_text((ROOT / ".githooks/pre-push").read_text())
     (repo / "scripts/push_gate.py").write_text((ROOT / "scripts/push_gate.py").read_text())
+    # The hook runs the walk gate (scripts/walk_log.py) before this gate, and refuses a push without that script.
+    (repo / "scripts/walk_log.py").write_text((ROOT / "scripts/walk_log.py").read_text())
     fake = tmp_path / "cl"
     board = {"data": {"agents": [{"id": i, "name": n} for i, n in (agents or {}).items()]}}
     reply = f"echo '{json.dumps({'data': story})}'\n" if story is not None else "exit 1\n"
@@ -68,10 +70,19 @@ def test_a_plan_with_no_approving_architecture_review_refuses_the_push(tmp_path:
     assert run_gate(*repo_with_card(tmp_path / "down", None)).returncode == 1  # cl unreachable fails closed
 
 
+def walked(repo: Path, sha: str) -> None:
+    """Logs a clean passing walk of `sha` in the store the hook's walk gate reads (scripts/walk_log.py names the line
+    format), so these tests reach the card gate they are about."""
+    common = Path(git_in(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    with (common / "walks.log").open("a") as f:
+        f.write(f"walk {sha[:9]} clean pass test\n")
+
+
 def test_the_hook_gates_a_feature_branch_and_lets_develop_through(tmp_path: Path) -> None:
-    repo, env = repo_with_card(tmp_path, {"plan": {}, "events": []})
+    repo, env = repo_on_develop(tmp_path, {"plan": {}, "events": []})
     sha = "1" * 40
     zero = "0" * 40
+    walked(repo, sha)
 
     def push(ref: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -271,13 +282,30 @@ def test_the_gates_rule_files_keep_the_gate_whatever_else_is_pushed(tmp_path: Pa
     repo, env = repo_on_develop(tmp_path / "hotfix", card)
     commit_files(repo, {"scripts/push_gate.py": (repo / "scripts/push_gate.py").read_text() + "# x\n"})
     head = git_in(repo, "rev-parse", "HEAD")
-    args = ["python3", "scripts/push_gate.py", "--no-card", "hotfix/x", "feat/x-thing", head]
+    args = ["python3", "scripts/push_gate.py", "--no-card", "chore/deps-bump", "feat/x-thing", head]
     assert subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True, check=False).returncode == 1
     commit_files(repo, {"svc.py": "x\n"})  # a hotfix with no rule file needs no card
     repo2, env2 = repo_on_develop(tmp_path / "hotfix2")
     commit_files(repo2, {"svc.py": "x\n"})
     args = ["python3", "scripts/push_gate.py", "--no-card", "hotfix/x", "hotfix/x", git_in(repo2, "rev-parse", "HEAD")]
     assert subprocess.run(args, cwd=repo2, env=env2, capture_output=True, text=True, check=False).returncode == 0
+
+
+def test_a_hotfix_and_a_dependency_bot_branch_are_never_gated_but_a_lookalike_name_is(tmp_path: Path) -> None:
+    # A same-day hotfix and the dependency bot's branches need no card, even with a gate file in the diff (decided
+    # 2026-12-11). Only the exact prefixes count: a name that merely contains one is gated like any lane branch.
+    repo, env = repo_on_develop(tmp_path, {"plan": {}, "events": []})
+    commit_files(repo, {"scripts/push_gate.py": (repo / "scripts/push_gate.py").read_text() + "# x\n"})
+    head = git_in(repo, "rev-parse", "HEAD")
+
+    def pushed_as(branch: str, *flags: str) -> int:
+        args = ["python3", "scripts/push_gate.py", *flags, branch, "feat/x-thing", head]
+        return subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True, check=False).returncode
+
+    for name in ("hotfix/login-loop", "hotfix/1.2.2", "dependabot/npm_and_yarn/vite-7.1.0", "dependabot/uv/ruff-0.9.0"):
+        assert pushed_as(name) == 0 and pushed_as(name, "--no-card") == 0, name
+    for name in ("hotfixes/login", "feat/hotfix-login", "dependabot-bump", "feat/dependabot-bump"):
+        assert pushed_as(name) == 1, name
 
 
 def test_a_closed_card_a_stale_base_and_an_unknown_pusher_refuse(tmp_path: Path) -> None:
@@ -302,6 +330,7 @@ def test_the_hook_runs_the_gate_on_origin_develop_and_ignores_stand_ins_on_a_rea
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "code")
     sha = git_in(repo, "rev-parse", "HEAD")
+    walked(repo, sha)
     refs = f"refs/heads/x {sha} refs/heads/feat/x-thing {'0' * 40}\n"
 
     def push(extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
