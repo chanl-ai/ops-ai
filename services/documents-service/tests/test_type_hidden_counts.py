@@ -14,11 +14,11 @@ import httpx
 from ops_files_client import FilesClient
 from ops_identity import ServiceClient, dev_service_signer
 
-from .conftest import OPS, Make
+from .conftest import OPS, Make, Service
 from .test_extractions import Floor
 from .test_knowledge_file_rights import unticked_knowledge
 from .test_template_suggestions import INVOICES, Reader, read_invoice
-from .test_templates import INVOICE_TYPE, STATEMENT_LABELS, form
+from .test_templates import INVOICE_LABELS, INVOICE_TYPE, STATEMENT_LABELS, form
 from .test_type_examples import TYPE, Model, data, page
 from .test_type_file_access import BILL, INVOICE, KB, OWN, build, knowledge_file, leaked, seen
 
@@ -91,23 +91,33 @@ async def test_a_person_who_lost_some_samples_files_gets_a_test_runs_figures_fro
     assert claimed(result) in [({}, None), shown_in(result["samples"])], (claimed(result), result["samples"])
 
 
-async def test_template_offers_leave_out_reads_of_files_the_caller_lost_and_answer_with_the_rest(make: Make) -> None:
+async def read_lost(
+    s: Service, c: httpx.AsyncClient, model: Reader, values: dict[str, str], labels: list[tuple[str, str]]
+) -> str:
+    """A read of a knowledge-base file, which the person is later refused: its extraction id."""
+    fid = await knowledge_file(s, form(values, labels), "board-pack.pdf", "application/pdf")
+    model.queue.append(values)
+    asked = {"fileId": fid, "documentTypeId": "supplier_invoice"}
+    return str(data(await c.post("/v1/documents/extractions", json=asked, headers=OPS))["id"])
+
+
+async def test_template_offers_leave_out_each_read_of_a_file_the_caller_lost_and_keep_the_rest_of_its_group(
+    make: Make,
+) -> None:
     model = Reader()
     s = make(model, Floor())
     async with s.client as c:
         data(await c.post("/v1/document-types", json={**INVOICE_TYPE, "offerAt": 3}, headers=OPS), 201)
         own = [await read_invoice(s, c, model, v) for v in INVOICES[:3]]
-        lost: list[str] = []
-        for values in INVOICES[3:6]:
-            fid = await knowledge_file(s, form(values, STATEMENT_LABELS), "board-statement.pdf", "application/pdf")
-            model.queue.append(values)
-            asked = {"fileId": fid, "documentTypeId": "supplier_invoice"}
-            lost.append(str(data(await c.post("/v1/documents/extractions", json=asked, headers=OPS))["id"]))
+        # One layout holds the three reads of the team's own files and, newest, one read of a file the person lost;
+        # the other layout is read only from files they lost.
+        lost = [await read_lost(s, c, model, INVOICES[4], INVOICE_LABELS)]
+        lost += [await read_lost(s, c, model, v, STATEMENT_LABELS) for v in INVOICES[3:6]]
         unticked_knowledge(s)
         offers = await c.get(f"{INVOICE}/template-offers", headers=OPS)
-    listed = [sorted(o["extractionIds"]) for o in data(offers)] if offers.status_code == 200 else None
-    # One layout is read from files the person may read, the other from files they lost.
-    assert (offers.status_code, leaked(offers, lost), listed) == (200, [], [sorted(own)]), offers.text[:300]
+    listed = [(o["count"], sorted(o["extractionIds"])) for o in data(offers)] if offers.status_code == 200 else None
+    # The group keeps its three readable reads and the count of them; the group of lost reads is not offered.
+    assert (offers.status_code, leaked(offers, lost), listed) == (200, [], [(3, sorted(own))]), offers.text[:300]
 
 
 async def test_a_failed_runs_error_naming_a_file_the_caller_lost_stays_out_of_the_run_after_the_sample_is_removed(
@@ -131,13 +141,20 @@ async def test_a_failed_runs_error_naming_a_file_the_caller_lost_stays_out_of_th
         refused = await c.get(url, headers=OPS)
         data(await c.delete(f"{BILL}/samples/{sample['id']}", headers=OPS), 204)
         removed = await c.get(url, headers=OPS)
-    named = (
-        reader["status"] == "failed" and fid in str(reader.get("error")),
-        refused.status_code == 200 and fid in refused.text,
-        removed.status_code == 200 and fid in removed.text,
-    )
-    # A person who may read the file sees the error; one who lost it sees none, with the sample there or removed.
-    assert named == (True, False, False), (named, refused.text[:200], removed.text[:200])
+        # Files no longer finds the file: it is not refused to the person, and its id is why the run failed.
+        s.files.files.pop(fid)
+        gone = await c.get(url, headers=OPS)
+
+    def view(r: httpx.Response) -> tuple[int, bool, bool]:
+        """The status, whether the reply has an `error` and whether the file's id shows anywhere in it."""
+        body: dict[str, Any] = r.json()["data"] if r.status_code == 200 else {}
+        return r.status_code, "error" in body, fid in r.text
+
+    assert reader["status"] == "failed", reader
+    # A person who may read the file sees the error; one who lost it sees none, with the sample there or removed;
+    # once Files cannot find the file, the error is shown again.
+    assert [view(r) for r in (refused, removed, gone)] == [(200, False, False), (200, False, False), (200, True, True)]
+    assert fid in str(reader.get("error")), reader
 
 
 async def test_a_files_timeout_makes_the_type_routes_answer_an_error_and_neither_hides_nor_shows_items(
@@ -147,8 +164,8 @@ async def test_a_files_timeout_makes_the_type_routes_answer_an_error_and_neither
     async with s.client as c:
         built = await build(s, c, KB)
         s.types.files.client = timing_out()
-        shown = await seen(c, built.run)
+        shown = [*await seen(c, built.run), await c.get(f"{BILL}/template-offers", headers=OPS)]
     numbers = [f"INV-{n:04d}" for n in (*KB, OWN)]
     items = [[v for v in numbers if v in r.text] for r in shown]
     errors = [r.status_code >= 500 for r in shown]
-    assert (errors, items) == ([True] * 3, [[]] * 3), [(r.status_code, r.text[:200]) for r in shown]
+    assert (errors, items) == ([True] * 4, [[]] * 4), [(r.status_code, r.text[:200]) for r in shown]
