@@ -739,3 +739,63 @@ class Purged(Out):
     extractions: int
     samples: int
     readings: int = 0
+
+
+# A packet is split into at most this many documents; the partition a person saves is held to it too.
+MAX_SEGMENTS = 500
+
+
+class SplitIn(In):
+    """Split a file into the documents it holds, each with a team document type and its pages."""
+
+    file_id: str = Field(min_length=1, max_length=64)
+    # The team types the split may name; every type of the team when left out.
+    type_ids: list[str] | None = Field(default=None, min_length=1, max_length=50)
+
+
+class SegmentIn(In):
+    """One document of a partition: its type (null for pages that fit no type) and every page it holds."""
+
+    type_id: str | None = Field(default=None, max_length=64)
+    pages: list[int] = Field(min_length=1, max_length=2000)
+
+
+class SplitMoveIn(In):
+    """The whole new partition, every page in exactly one document, and the split's revision it was made against."""
+
+    revision: int = Field(ge=0)
+    segments: list[SegmentIn] = Field(min_length=1, max_length=MAX_SEGMENTS)
+
+
+class SplitSegment(Reply):
+    """One document found in the file. `confidence` is how sure the split is of its first page (high: its quote is
+    on that page exactly, medium: after folding, low: not found, so it waits for a person). `extractionId` names the
+    finished read shown for it; a new read keeps the earlier one shown until it finishes."""
+
+    id: str
+    type_id: str | None
+    pages: list[int]
+    confidence: Literal["high", "medium", "low"]
+    quote: str | None
+    read_state: Literal["not_read", "queued", "review", "done", "failed"]
+    extraction_id: str | None
+
+
+class SplitError(Out):
+    code: str | None
+    message: str | None
+
+
+class Split(Reply):
+    """A file split into its documents: its state, the revision a saved partition raises, and each document."""
+
+    id: str
+    file_id: str
+    status: Literal["queued", "running", "done", "failed"]
+    revision: int
+    page_count: int | None
+    segments: list[SplitSegment]
+    asked_by: str
+    asked_at: datetime
+    finished_at: datetime | None
+    error: SplitError | None

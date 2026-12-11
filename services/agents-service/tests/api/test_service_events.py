@@ -236,6 +236,14 @@ async def test_kb_service_reports_its_knowledge_events_and_no_other_service_can(
     assert got == {"kb.changed": (202, 403), "knowledge.source.failing": (202, 403)}, got
 
 
+async def test_documents_service_reports_a_split_s_end_and_no_other_service_can(stack: Stack) -> None:
+    c, _ = stack
+    body: dict[str, Any] = {"name": "split.finished", "key": "spl_1", "teamId": "team_ops", "payload": {}}
+    documents = await c.post("/v1/events", json=body, headers=service(name="documents"))
+    files = await c.post("/v1/events", json={**body, "key": "spl_2"}, headers=service())
+    assert (documents.status_code, files.status_code) == (202, 403), (documents.text, files.text)
+
+
 async def test_a_reading_that_failed_wakes_the_full_text_step_parked_on_its_end(stack: Stack) -> None:
     """A Full text read parks on reading.finished; a reading that could not be read is reported as reading.failed
     alone, so the step slept until its time limit. Either wakes the step, and neither is kept."""

@@ -758,3 +758,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/open-one-document-in-the-sheet.md` | uc-993: Open one document in the sheet and on its page and read it the same |
 | `usecases/kb-service/a-document-says-what-it-is.md` | uc-994: A document says what it is and what it claims |
 | `usecases/tools-service/a-team-is-never-offered-another.md` | uc-995: A team is never offered another team's tool |
+| `usecases/documents-service/split-a-loan-packet-and-move.md` | uc-997: Split a loan packet and move a page |

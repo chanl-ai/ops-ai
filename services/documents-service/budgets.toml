@@ -16,6 +16,13 @@ queries = 2
 ["GET /v1/documents/extractions/{extraction_id}"]
 queries = 2
 
+# The split, then its segments joined to each pending read's status, each in its own transaction: between them
+# files-service is asked whether the caller may read the split's file, with no transaction held over the call.
+["GET /v1/documents/splits/{split_id}"]
+queries = 2
+transactions = 2
+connections = 2
+
 ["GET /v1/documents/readings/{file_id}"]
 queries = 1
 

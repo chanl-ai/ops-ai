@@ -304,6 +304,28 @@ export const documentsOperations = {
     ],
     "stream": false
   },
+  "documents_get_split": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/documents/splits/{split_id}",
+    "pathParams": [
+      "split_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "documents_move_pages": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/documents/splits/{split_id}/segments",
+    "pathParams": [
+      "split_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "documents_page_image": {
     "body": null,
     "headers": [],
@@ -327,6 +349,18 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "documents_read_segment": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/splits/{split_id}/segments/{segment_id}/read",
+    "pathParams": [
+      "split_id",
+      "segment_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "documents_reading_cost": {
     "body": null,
     "headers": [],
@@ -344,6 +378,15 @@ export const documentsOperations = {
     "pathParams": [
       "extraction_id"
     ],
+    "query": [],
+    "stream": false
+  },
+  "documents_start_split": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/splits",
+    "pathParams": [],
     "query": [],
     "stream": false
   },
