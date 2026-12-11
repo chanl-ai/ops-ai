@@ -9,6 +9,7 @@ Called by scripts/sprite-lane.sh before it takes the box. Two rules, both from d
 - a pull request gets 2 counted runs; the limit rises to N when the branch's card has a comment `box-runs: N` written
   by the agent named cl-orch or the owner (a builder's own note counts for nothing). A branch with no card is refused.
   The count itself is kept on the box by scripts/box-lock.sh, which sprite-lane.sh calls next.
+develop, main, hotfix/* and dependabot/* need neither the green nor the card (prefixes: push_gate.EXEMPT_PREFIXES).
 """
 
 from __future__ import annotations
@@ -71,7 +72,8 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     branch = argv[1]
-    if branch in ("develop", "main"):
+    # hotfix/* and dependabot/* pass every gate; push_gate.py names the prefixes, so the rule is written once.
+    if branch in ("develop", "main") or branch.startswith(push_gate.EXEMPT_PREFIXES):
         print(DEFAULT_LIMIT)
         return 0
     sha = sha_of(branch)
