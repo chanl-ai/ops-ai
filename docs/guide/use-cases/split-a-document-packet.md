@@ -85,7 +85,7 @@ again under the same id.
 | Field of a split | What it tells you |
 |---|---|
 | `status` | `queued`, `running`, `done` or `failed` |
-| `revision` | 1 once the split is done, then 1 higher each time you save a changed layout |
+| `revision` | 1 once the split is done, then 1 higher each time you save a layout |
 | `pageCount` | The pages in the file, once they are counted |
 | `error` | The `code` and `message` of a failed split, empty otherwise |
 | `segments` | One row per document |
@@ -181,8 +181,8 @@ CLI can start a split. No workflow step or agent tool can.
 
 The event reports the end of the split, not of each read, and it is reported before the reads start. To know a
 document's read is finished, read the split again and check its `readState`. Asking again for a failed split reuses its
-id, and an event whose key is already recorded is kept as first recorded, so the event for a retry can still carry the
-earlier failed result. After a retry, read the split itself.
+id, and an event whose key is already recorded keeps its first payload, so a step woken by the event for a retry
+receives the earlier failed result. After a retry, read the split itself.
 
 ## Who can do what
 
