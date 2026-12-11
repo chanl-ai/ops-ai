@@ -1,8 +1,9 @@
 """A base whose only document failed, by failure mode: the base header saying "Never indexed" beside a failed document,
 the Documents badge counting 0 while the table lists the failed document, and a reading that fails in the background
 leaving the base header and counts out of step with the document row that shows the reason, and the source page
-judging the base's health without its counts. The reason itself is held by test_sync.py and test_readings.py; these
-tests hold that the base says the same thing as the document."""
+judging the base's health without its counts; and the same rules misfiring on a document that has not failed (one still
+reading, one skipped as a copy). The reason itself is held by test_sync.py and test_readings.py; these tests hold that
+the base says the same thing as the document."""
 
 from __future__ import annotations
 
@@ -15,10 +16,11 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
 
 from .conftest import kb_client
-from .pdfs import blank_scan_pdf
+from .pdfs import RATES, blank_scan_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
-from .test_readings import documents, waiting_scan
+from .test_cleaning import PAGE, html_file, source_in
+from .test_readings import base_with, documents, waiting_scan
 from .test_sync import file_source, upload
 
 
@@ -82,3 +84,49 @@ async def test_a_reading_that_fails_later_shows_one_reason_in_the_row_the_header
     assert row["status"] == "failed" and "no text" in row["error"], row
     assert kb["health"] != "never" and any("failed" in r for r in kb["healthReasons"]), kb["healthReasons"]
     assert kb["stats"]["documents"] == table["pagination"]["total"] == 1, (kb["stats"], table["pagination"])
+
+
+async def test_a_document_still_reading_or_skipped_is_counted_but_does_not_degrade_the_base(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """fails-when: a document still being read, or skipped as a copy of another, makes its base Degraded as a failed
+    one does, or is left out of the document count. The count is every document the table lists, whatever its
+    status; only a failed document counts as a failure and degrades the base."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        rates, reading = await base_with(client, ("rates.pdf", RATES))
+        fid = next(iter(data(await client.get(f"/v1/sources/{rates['id']}"))["config"]["fileIds"]))
+        readings.pending[fid] = 1
+        data(await client.post(f"/v1/sources/{rates['id']}/sync"))
+
+        claims = data(
+            await client.post("/v1/knowledge-bases", json={"name": "Claims", "owner": "james@harborpine.example"}), 201
+        )
+        first = await source_in(client, [claims["id"]], "Help centre")
+        copy = await source_in(client, [claims["id"]], "Policy pages", cleaning={"duplicates": "skip"})
+        for source, name in ((first, "late.html"), (copy, "late-notice.html")):
+            await html_file(client, source["id"], name, PAGE)
+            data(await client.post(f"/v1/sources/{source['id']}/sync"))
+
+        seen: dict[str, Any] = {}
+        for label, kb_id in (("reading", reading["id"]), ("skipped", claims["id"])):
+            kb = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
+            table = data(await client.get(f"/v1/knowledge-bases/{kb_id}/documents"))
+            seen[label] = {
+                "health": kb["health"],
+                "documents": kb["stats"]["documents"],
+                "failures": kb["stats"]["failures"],
+                "listed": table["pagination"]["total"],
+                "statuses": sorted(d["status"] for d in table["data"]),
+            }
+    # Not yet refreshed, so the reading base says never; the rule held here is that nothing but a failure says degraded.
+    assert seen["reading"].pop("health") != "degraded", seen
+    assert seen["reading"] == {"documents": 1, "failures": 0, "listed": 1, "statuses": ["processing"]}
+    assert seen["skipped"] == {
+        "health": "healthy",
+        "documents": 2,
+        "failures": 0,
+        "listed": 2,
+        "statuses": ["indexed", "skipped"],
+    }
