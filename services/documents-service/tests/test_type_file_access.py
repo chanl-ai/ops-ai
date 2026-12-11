@@ -2,8 +2,9 @@
 failure mode: a person refused a knowledge base's file (knowledge.view taken off their role) still read the sample
 made from it on the type, what a test read from it, and the line and corrected value a correction of its read taught
 in the examples; a suggestion drawn from a read by its id used that read's values the same way; the items such a person
-is not shown must be counted, with the rest of the answer kept; and a person who may read every file must lose nothing
-and see none counted."""
+is not shown must be counted, with the rest of the answer kept; a person who may read every file must lose nothing
+and see none counted; an item whose file Files cannot find, or has not scanned clean, is hidden and counted the same
+way, never shown; and a Files outage must answer an error, never hide or show items as if it had refused them."""
 
 from __future__ import annotations
 
@@ -33,6 +34,16 @@ class Built(NamedTuple):
 
 def leaked(r: httpx.Response, held: list[str]) -> list[str]:
     return [v for v in held if v in r.text]
+
+
+def counted(r: httpx.Response, key: str, *, in_data: bool = False) -> int | None:
+    """What a 200 answer counts under `key`, in `data` or beside it. None for any other answer, so a refused route
+    fails on its status and not on a missing key."""
+    if r.status_code != 200:
+        return None
+    body: dict[str, Any] = r.json()
+    holder: dict[str, Any] = body["data"] if in_data else body
+    return holder.get(key)
 
 
 async def knowledge_file(s: Service, body: bytes, name: str, mime: str = "text/plain") -> str:
@@ -167,3 +178,43 @@ async def test_a_person_who_can_read_every_file_loses_nothing_and_sees_none_coun
     )
     lost = [[v for v in numbers if v not in r.text] for r in (on_type, on_run, on_examples)]
     assert (lost, counts) == ([[], [], []], (0, 0, 0))
+
+
+async def test_a_sample_whose_file_files_cannot_find_or_has_not_scanned_is_hidden_and_counted_never_shown(
+    make: Make,
+) -> None:
+    s = make(Model(), Floor(0.5))
+    async with s.client as c:
+        built = await build(s, c, KB)
+        # The person may read both knowledge-base files, so a refusal of knowledge is not what hides them: Files no
+        # longer finds the first and has not scanned the second. Both change only after the samples were attached,
+        # which needs a clean file.
+        s.files.files.pop(built.held[2])
+        s.files.files[built.held[5]]["scan"] = {"status": "pending"}
+        shown = await seen(c, built.run)
+    counts = (
+        counted(shown[0], "hiddenSamples", in_data=True),
+        counted(shown[1], "hiddenSamples", in_data=True),
+        counted(shown[2], "hiddenExamples"),
+    )
+    statuses = [r.status_code for r in shown]
+    kept = [f"INV-{OWN:04d}" in r.text for r in shown]
+    seen_held = [leaked(r, built.held) for r in shown]
+    assert (statuses, kept, seen_held, counts) == ([200] * 3, [True] * 3, [[]] * 3, (2, 2, 2)), (
+        [r.text[:200] for r in shown],
+        counts,
+    )
+
+
+async def test_a_files_outage_makes_the_type_routes_answer_an_error_and_neither_hides_nor_shows_items(
+    make: Make,
+) -> None:
+    s = make(Model(), Floor(0.5))
+    async with s.client as c:
+        built = await build(s, c, KB)
+        s.files.refuse = 503
+        shown = await seen(c, built.run)
+    numbers = [f"INV-{n:04d}" for n in (*KB, OWN)]
+    items = [[v for v in numbers if v in r.text] for r in shown]
+    errors = [r.status_code >= 500 for r in shown]
+    assert (errors, items) == ([True] * 3, [[]] * 3), [(r.status_code, r.text[:200]) for r in shown]
