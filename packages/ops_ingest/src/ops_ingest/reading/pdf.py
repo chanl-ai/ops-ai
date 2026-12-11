@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import math
 import re
+import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -57,6 +58,9 @@ OCR_RESOLUTION = 200
 #: The most pixels a page is drawn at for OCR: 4,000 x 4,000, a letter page at about 450 DPI. A larger page is drawn
 #: at a lower resolution, so a poster-sized page cannot exhaust memory.
 MAX_RENDER_PIXELS = 16_000_000
+#: Held around every page drawing in the process (pdfplumber's `to_image` draws through PDFium): PDFium is not
+#: thread-safe, and two drawings at once from two `to_thread` reads (two job slots) abort the whole process.
+RENDER_LOCK = threading.Lock()
 #: Under `auto`, a page with a text layer whose pictures cover at least this share of it has its picture areas OCR'd.
 #: Set from one sample (a half-scanned form at 25%) so a logo does not start OCR; each page records its share so the
 #: line can be checked on real files.
@@ -395,7 +399,8 @@ class PdfFile:
         """The page drawn for OCR at `OCR_RESOLUTION`, or lower when that would pass `MAX_RENDER_PIXELS`."""
         inches = float(page.width) * float(page.height) / (72 * 72)
         resolution = min(float(OCR_RESOLUTION), math.sqrt(MAX_RENDER_PIXELS / inches)) if inches > 0 else OCR_RESOLUTION
-        return cast(Image.Image, page.to_image(resolution=math.floor(resolution)).original)
+        with RENDER_LOCK:
+            return cast(Image.Image, page.to_image(resolution=math.floor(resolution)).original)
 
     def _text_page(
         self, page: Any, number: int, *, width: float, height: float, rects: list[Rect], share: float

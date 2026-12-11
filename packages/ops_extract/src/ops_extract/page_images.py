@@ -20,6 +20,7 @@ from PIL import Image, ImageOps
 from ops_extract.shapes import Box
 from ops_ingest.reading import MAX_RENDER_PIXELS
 from ops_ingest.reading.images import MAX_IMAGE_PIXELS
+from ops_ingest.reading.pdf import RENDER_LOCK
 from ops_service_kit.http import Json
 
 # The resolution a page is drawn at, and the longest side it is sent at: enough for the model to read small print, a
@@ -68,7 +69,8 @@ def render(data: bytes, mime: str, pages: Iterable[int]) -> dict[int, Image.Imag
         for n in wanted:
             if 1 <= n <= len(pdf.pages):
                 page = pdf.pages[n - 1]
-                drawn = page.to_image(resolution=_resolution(float(page.width), float(page.height))).original
+                with RENDER_LOCK:  # PDFium draws one page at a time per process
+                    drawn = page.to_image(resolution=_resolution(float(page.width), float(page.height))).original
                 out[n] = ImageOps.grayscale(drawn)
     return out
 
