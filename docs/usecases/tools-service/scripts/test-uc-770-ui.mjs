@@ -77,7 +77,9 @@ await withUiStack(async (consoleUrl) => {
       await row.waitFor({ timeout: 120_000 });
       const health = (await priya.getByTestId(`app-${app}-sign-ins`).innerText()).replace(/\s+/g, ' ');
       const table = await priya.getByTestId('view-toggle-table').getAttribute('aria-pressed');
-      const how = await priya.getByText('Each person', { exact: true }).count();
+      // The sign-in column says what the Turn on window says (login-words.ts signInChoiceWords), and only in Claims desk's own row.
+      // app-row-<id> sits in the App cell, so the sign-in cell is read from the table row that holds it.
+      const how = await priya.getByRole('row').filter({ has: row }).getByText('Each person signs in', { exact: true }).count();
       const pack = await priya.getByTestId(`app-row-${CORE}`).count();
       const tab = await priya.getByTestId('apps-tab-people').count();
       await priya.screenshot({ path: join(SHOTS, 'apps-priya-1440.png'), fullPage: true });
@@ -208,7 +210,9 @@ await withUiStack(async (consoleUrl) => {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
         // The real list is never empty (a starter skill copies whether or not its pack is on), so the empty state is
         // reached by answering the templates list with none, as a team whose plugins bring no skill templates reads it.
-        await page.route(/\/v1\/templates(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true,"data":[]}' }));
+        // The list is a server-paged one (useServerList reads data and pagination), so the empty reply is an empty page.
+        const emptyPage = { success: true, data: { data: [], pagination: { page: 1, pageSize: 25, total: 0, totalPages: 0, hasNext: false, hasPrev: false } } };
+        await page.route(/\/v1\/templates(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(emptyPage) }));
         await page.goto(`${CONSOLE}/build/skills`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('templates-gallery-button').click();
         const link = page.getByTestId('templates-gallery-pack');

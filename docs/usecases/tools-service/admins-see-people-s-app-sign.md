@@ -44,7 +44,7 @@ sheet; James's My connections card then says an admin ended it. It runs on the u
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Priya opens Apps (`/data/connectors`) at 1440 | A table by default; Claims desk reads "Each person" and "2 connected"; no Core case and task types row; an Apps and a People tab |
+| 1 | Priya opens Apps (`/data/connectors`) at 1440 | A table by default; Claims desk's row reads "Each person signs in" and "2 connected"; no Core case and task types row; an Apps and a People tab |
 | 2 | Priya opens People | James and Ravi, one row each, Connected counts equal to `GET /v1/apps/people` |
 | 3 | Priya opens James's row and ends his Claims desk sign-in | The sheet's badge reads Ended by an admin with no End sign-in left; his row's Couldn't connect reads 1; the server counts connected 0, refused 1 |
 | 4 | Priya opens Apps and People at 390 | Neither page scrolls sideways |
