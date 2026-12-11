@@ -103,9 +103,12 @@ await withUiStack(
         check('2 an edit lands in the draft and a click on another step moves the open sheet', overlay === 0 && moved === 'Look up the customer' && kept === 'Assess this wire carefully.', { overlay, moved, kept });
       });
 
-      // 3. The trigger's sheet says how a run starts and lists the run input from its schema.
+      // 3. The trigger's sheet says how a run starts and lists the run input from its schema. The call and the tool name
+      // sit behind "Technical details", closed until a builder opens it, so the check opens it first.
       await step('3 the trigger sheet shows how a run starts and the run input', async () => {
         await canvas.locator('[data-node-id="start"]').click();
+        await page.getByTestId('trigger-technical-toggle').click();
+        await page.getByTestId('trigger-technical').getByText('POST /v1/runs').waitFor({ timeout: 10_000 });
         const how = await page.getByTestId('trigger-how-it-starts').innerText();
         const input = await page.getByTestId('trigger-run-input').innerText();
         check('3 the trigger sheet shows how a run starts and the run input', /POST \/v1\/runs/.test(how) && how.includes(`workflow__${def.id}`) && /wire_id/i.test(input) && /customer_id/i.test(input) && /required/.test(input), { how, input });
@@ -119,7 +122,8 @@ await withUiStack(
         await page.getByTestId('definition-node-parameters').fill(JSON.stringify({ input: { wire_id: '$.input.wire_id' }, approvedBy: 'review' }));
         await page.getByTestId('step-sheet-errors').waitFor({ timeout: 30_000 });
         const under = await page.locator('[data-field="node-hold-operation"]').locator('xpath=ancestor::div[1]').innerText();
-        check('4 a refused field shows at the top of the sheet and under its field', /operation/.test(under) && /required/.test(under), { under });
+        // The field's label reads "Operation", so the match ignores case.
+        check('4 a refused field shows at the top of the sheet and under its field', /operation/i.test(under) && /required/.test(under), { under });
       });
 
       // 5. Escape closes the sheet.
