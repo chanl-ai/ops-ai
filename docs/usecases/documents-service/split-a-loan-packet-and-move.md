@@ -55,7 +55,16 @@ the model had no answer for the split, so it ended `failed` and the packet never
     FAIL 3 moving a page into the neighbouring document is accepted: {"success":false,"error":{"code":"conflict","message":"The split is failed; pages move once it is done.","status":409, ...
     FAIL        uc-997 api  3 check(s) failed; 4 passed, 3 failed
 
-Green, with the rules in `script.json` (walk box):
+Red, with the split rule and a read rule that did not match the page text (walk box, stack serving `51e16b841`): the
+split was answered, every read ended `failed` with `schema_error`, and steps 2 and 4 went red on the read's status and
+value, not on the segment layout, which was right.
+
+    FAIL 2 each document is read with its own type's fields: {'read': 14, 'wrong': [('promissory_note', 1, (None, {'status': 'failed', 'error': {'code': 'schema_error', ...
+    FAIL 4 only the document that gained the page is read again, and every other keeps its reading: {'layout': [...], 'changed': [11], 'again': (None, {'status': 'failed', ...
+    FAIL        uc-997 api  2 check(s) failed; 7 passed, 2 failed
+
+Green, with the rules in `script.json` (walk box, stack serving `2d6323fe7`): all 14 reads are `done` with the
+generated answer, and exactly the document that gained the page has a new extraction.
 
     PASS        uc-997 api  9 checks passed
 
