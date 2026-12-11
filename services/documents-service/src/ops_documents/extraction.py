@@ -32,7 +32,7 @@ from ops_contracts.field_values import FIELD_TYPES
 from ops_documents import markdown, second_read
 from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, PolicyUnreadError, StateError
 from ops_documents.files import Files, Who
-from ops_documents.job_runner import JobRunner, worker_name
+from ops_documents.job_runner import Busy, JobRunner, busy, worker_name
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.readings import (
@@ -1300,9 +1300,11 @@ class Extractor:
         try:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
-            await self._run(row, file, await self._pages(who, file, row.request))
+            await self._run(row, file, await self._pages(who, file, row.request), as_job=True)
         except ReadingError as e:
             await self._unreadable(row, e)
+        except Busy:
+            raise  # the runner makes the job wait, its try given back
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
             await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=FAILED_WORDS)
@@ -1334,7 +1336,7 @@ class Extractor:
         data = await self.files.read(who, file)
         return await asyncio.to_thread(read, data, filename=file.name, mime_type=file.mime, settings=settings)
 
-    async def _run(self, row: ExtractionRow, file: FileInfo, pages: Pages) -> ExtractionRow:
+    async def _run(self, row: ExtractionRow, file: FileInfo, pages: Pages, *, as_job: bool = False) -> ExtractionRow:
         tenant, eid = row.tenant_id, row.id
         # Gate: the row marked running and committed before anything is asked, so a read cut off part-way shows it
         # ran. Each settle below saves the answer and reads it back in one transaction, after the last outside call.
@@ -1392,7 +1394,7 @@ class Extractor:
             try:
                 proposal = await self._propose(row, pages, usage)
             except ModelCallError as e:
-                return await self._refused(row, e, usage)
+                return await self._refused(row, e, usage, as_job=as_job)
             except UnfitReply as e:
                 return await self._fail(row, "schema_error", e.said, {"details": e.errors}, usage=usage)
             fields = [FIELD(f) for f in entries(proposal["fields"])]
@@ -1445,7 +1447,7 @@ class Extractor:
         except FloorUnreadError as e:
             return await self._fail(row, "floor_unread", str(e), usage=usage)
         except ModelCallError as e:
-            return await self._refused(row, e, usage)
+            return await self._refused(row, e, usage, as_job=as_job)
         outcome, out = result.scored(
             fields,
             answer,
@@ -1832,7 +1834,14 @@ class Extractor:
             kept.append(named | {"type": kind})
         return {"name": str(raw.get("name") or ""), "fields": [*kept]}
 
-    async def _refused(self, row: ExtractionRow, e: ModelCallError, usage: Usage | None = None) -> ExtractionRow:
+    async def _refused(
+        self, row: ExtractionRow, e: ModelCallError, usage: Usage | None = None, *, as_job: bool = False
+    ) -> ExtractionRow:
+        if as_job and (wait := busy(e)) is not None:
+            # A busy model failed nothing: the extraction is queued again and its job waits as a reading's does. A
+            # read inside its request has no job to wait, so it fails with model_rate_limited as before.
+            await self.store.requeue(row.id)
+            raise wait from e
         # An answer the table has no words for says only that the model failed; its own text names the upstream.
         code, message = REFUSALS.get(e.code or "", ("model_unavailable", "The model could not answer. Try again."))
         log.info("extraction refused", extra={"extraction": row.id, "code": e.code, "detail": str(e)})

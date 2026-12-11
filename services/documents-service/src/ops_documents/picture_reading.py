@@ -21,6 +21,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from ops_documents.job_runner import busy
 from ops_extract import page_images
 from ops_ingest.reading import Block, Page
 from ops_service_kit.http import Json
@@ -79,16 +80,6 @@ POLICY_FRESH_S = 30.0
 # A file's sensitivity, least to most strict. A level outside this list counts as the strictest.
 LEVELS = ("public", "internal", "confidential", "restricted")
 NOT_DESCRIBED = "Not described: "
-# models-service's answer when a model or provider is busy (rate_limited, provider_rate_limited).
-BUSY_STATUS = 429
-
-
-class ModelBusy(Exception):
-    """The model was busy; `wait` is the seconds models-service asked for, None when it named none."""
-
-    def __init__(self, wait: float | None) -> None:
-        super().__init__(f"the model was busy; wait {wait} s")
-        self.wait = wait
 
 
 def stricter(*levels: str) -> str:
@@ -175,7 +166,7 @@ class PictureReading:
         """The page with its description, or unchanged but for the reason it was not described; and the refusal's
         code when it passes with time (PASSING), so the page is worth describing again. `sensitivity` is the file's,
         which the model must be cleared for; None when the team's policy does not send pictures. With `busy_raises`
-        (a reading run as a job) a busy model (429) raises ModelBusy, so the job waits rather than keep a note."""
+        (a reading run as a job) a busy model (429) raises Busy, so the job waits rather than keep a note."""
         if used >= self.per_file:
             return not_described(page, f"this file reached its limit of {self.per_file} pages read by a model"), None
         if sensitivity is None:
@@ -190,8 +181,8 @@ class PictureReading:
                 sensitivity=sensitivity, run=run, parts=[part], **({"replay_key": replay_key} if replay_key else {}),
             )  # fmt: skip
         except ModelCallError as e:
-            if busy_raises and e.status == BUSY_STATUS:
-                raise ModelBusy(e.retry_after) from e
+            if busy_raises and (wait := busy(e)) is not None:
+                raise wait from e
             log.info("picture_not_described", extra={"code": e.code, "page": page.number})
             return not_described(page, REASONS.get(e.code, UNREACHABLE)), e.code if e.code in PASSING else None
         said = cast(Json, answer) if isinstance(answer, dict) else {}

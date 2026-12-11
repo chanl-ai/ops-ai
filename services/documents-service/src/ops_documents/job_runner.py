@@ -20,6 +20,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 
 from ops_service_kit.logging import get_logger
+from ops_service_kit.model_calls import ModelCallError
 from ops_store import background
 from ops_store.background import DbHeartbeats, NoSupervisor
 from ops_store.jobs import Job, Jobs, LeaseLost
@@ -37,10 +38,30 @@ RENEW_S = 30.0
 POLL_S = 5.0
 # A job whose handler raised is due again after this long, its try used.
 RETRY_S = 30.0
+# models-service's answer when a model or provider is busy, and how long a job waits when it named no time. A spent
+# budget is a 429 too, with its own code; it waits for a reset no retry gets past, so it is not busy.
+BUSY_STATUS = 429
+BUSY_CODES = frozenset({"rate_limited", "provider_rate_limited"})
+BUSY_WAIT_S = 30.0
 # The process every reading, extraction and type test reports under on /health/background.
 PROCESS = "document_reading"
 # The claim loop of each server, judged per server on /health/background.
 JOBS_PROCESS = "document_jobs"
+
+
+class Busy(Exception):
+    """Raised by a handler whose model answered busy (429): nothing failed, so the job waits `wait` seconds (or
+    BUSY_WAIT_S) and its try is given back."""
+
+    def __init__(self, wait: float | None) -> None:
+        super().__init__(f"the model is busy; wait {wait if wait is not None else BUSY_WAIT_S:.0f} s")
+        self.wait = wait
+
+
+def busy(e: ModelCallError) -> Busy | None:
+    """The Busy a job handler raises for models-service's busy answer (429, rate_limited or provider_rate_limited);
+    None for any other refusal, which is the handler's to settle."""
+    return Busy(e.retry_after) if e.status == BUSY_STATUS and e.code in BUSY_CODES else None
 
 
 def worker_name() -> str:
@@ -147,6 +168,9 @@ class JobRunner:
             raise
         except LeaseLost:
             log.info("job_lease_lost", job=job.id, kind=job.kind)
+        except Busy as e:
+            with suppress(LeaseLost):
+                await self.jobs.snooze(job, e.wait if e.wait is not None else BUSY_WAIT_S)
         except Exception as e:
             # A handler settles its own job; one that escapes is tried again after RETRY_S, its try used.
             with suppress(LeaseLost):
@@ -174,4 +198,6 @@ class JobRunner:
                 return
 
 
-__all__ = ["LEASE_S", "PROCESS", "SLOTS", "Handler", "JobRunner", "worker_name"]
+__all__ = [
+    "BUSY_STATUS", "BUSY_WAIT_S", "LEASE_S", "PROCESS", "SLOTS", "Busy", "Handler", "JobRunner", "busy", "worker_name",
+]  # fmt: skip

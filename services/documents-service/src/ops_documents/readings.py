@@ -24,13 +24,12 @@ from typing import Any, Literal
 from ops_documents import markdown as md
 from ops_documents.errors import FileMissingError, FileNotReadyError, PolicyUnreadError
 from ops_documents.files import Files, Who
-from ops_documents.job_runner import PROCESS, JobRunner, worker_name
+from ops_documents.job_runner import PROCESS, Busy, JobRunner, worker_name
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.picture_reading import (
     BUDGET,
     PICTURE_RETRIES,
-    ModelBusy,
     PictureReading,
     as_read,
     not_described,
@@ -74,8 +73,6 @@ SLOTS = 2
 READING_PROCESS = PROCESS
 # Why a reading whose worker was lost too often ended (ops_store.jobs fails its job).
 WORKER_LOST = "worker_lost"
-# How long a reading job waits when the model was busy and models-service named no time.
-BUSY_WAIT_S = 30.0
 # A page that takes longer is listed as unread with the reason, and the read goes on with the next page.
 PAGE_TIMEOUT_S = 60.0
 # A reading that failed for an unexpected reason this many times is given up, with the reason.
@@ -851,10 +848,10 @@ class Readings:
             )
         except LeaseLost:
             raise  # another worker holds the reading: nothing more is written here
-        except ModelBusy as e:
-            # Nothing failed: the job waits as long as models-service asked (BUSY_WAIT_S when it named no time), its
-            # try given back, and carries on from the page it was on.
-            await held.jobs.snooze(held.job, e.wait if e.wait is not None else BUSY_WAIT_S)
+        except Busy:
+            # Nothing failed: the runner makes the job wait as long as models-service asked, its try given back, and
+            # it carries on from the page it was on.
+            raise
         except ReadingError as e:
             await self._fail(row, e.code, str(e), name=file.name, held=held)
         except RenditionWaiting as e:
