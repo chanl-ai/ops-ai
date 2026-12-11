@@ -849,3 +849,28 @@ def test_key_check_carries_the_region_a_bedrock_connection_needs() -> None:
     ops.models.key_models("aws", "bedrock", region="eu-west-1")
     assert json.loads(seen[0].content)["region"] == "eu-west-1"
     assert seen[1].url.params["region"] == "eu-west-1"
+
+
+def test_split_starts_shows_and_moves_pages_on_the_split_routes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    segment = {"id": "seg_1", "typeId": None, "pages": [3], "confidence": "low", "quote": None}
+    split = {
+        "id": "spl_1", "fileId": "fil_1", "status": "done", "revision": 2, "pageCount": 3, "askedBy": "j@x",
+        "askedAt": "2026-12-11T00:00:00Z", "finishedAt": None, "error": None,
+        "segments": [{**segment, "readState": "review", "extractionId": None}],
+    }  # fmt: skip
+    _use(monkeypatch, "records", _client(seen, lambda r: _ok(split, 202 if r.method == "POST" else 200)))
+    moved = '[{"typeId":"bank_statement","pages":[1,2,3]}]'
+    assert main(["documents", "split", "fil_1", "--types", "bank_statement"]) == 0
+    assert main(["documents", "split", "show", "spl_1"]) == 0
+    assert main(["documents", "split", "move", "spl_1", "--revision", "2", "--segments", moved]) == 0
+    calls = [(r.method, r.url.path, json.loads(r.content) if r.content else None) for r in seen]
+    route = "/api/documents/v1/documents/splits"
+    assert calls == [
+        ("POST", route, {"fileId": "fil_1", "typeIds": ["bank_statement"]}),
+        ("GET", f"{route}/spl_1", None),
+        ("PUT", f"{route}/spl_1/segments", {"revision": 2, "segments": json.loads(moved)}),
+    ]
+    assert "uncategorized  pages 3  low  review" in capsys.readouterr().out
