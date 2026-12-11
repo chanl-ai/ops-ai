@@ -21,7 +21,15 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.document_types import EXAMPLES_KEPT_PER_FIELD, document_type_examples
-from ops_documents.store.jobs import EXTRACTION, documents_jobs, drop_jobs, fence_held, jobs_for, queue_job
+from ops_documents.store.jobs import (
+    EXTRACTION,
+    documents_jobs,
+    drop_jobs,
+    fence_held,
+    job_state,
+    jobs_for,
+    queue_job,
+)
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
@@ -329,6 +337,14 @@ class ExtractionsStore(Store):
         """The extraction's job queued to be run in the background, or its finished job queued again, tries kept."""
         async with self.tx() as c:
             await queue_job(c, jobs_for(self.engine, "documents:asker"), team=row.team, kind=EXTRACTION, key=row.id)
+
+    async def job_failed(self, row: ExtractionRow) -> str | None:
+        """Why the extraction's job failed while the extraction still waits (its worker lost too often), else None."""
+        async with self.tx() as c:
+            state = await job_state(c, kind=EXTRACTION, key=row.id)
+        if state is None or state[0] != "failed":
+            return None
+        return state[1] or "failed"
 
     async def tries_used(self, row: ExtractionRow) -> int:
         """How often the extraction's job was claimed; 0 when it never ran in the background."""

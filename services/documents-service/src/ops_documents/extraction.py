@@ -40,6 +40,7 @@ from ops_documents.readings import (
     PAST_LIMIT,
     SYNC_BYTES,
     SYNC_PAGES,
+    WORKER_LOST,
     Readings,
     ocr_of,
 )
@@ -1017,7 +1018,15 @@ class Extractor:
         if row is None or row.team != who.team:
             return None
         await self.files.readable(who, row.file_id)
-        return row
+        return await self._carried(row)
+
+    async def _carried(self, row: ExtractionRow) -> ExtractionRow:
+        """An extraction still waiting whose job failed (its worker was lost too often) ends failed with the job's
+        reason, as a reading does (`Readings._carried`), so the person and the workflow step waiting on it see why."""
+        if row.status not in ("queued", "running") or (why := await self.store.job_failed(row)) is None:
+            return row
+        await self.store.finish(row.id, status="failed", at=self.clock(), error_code=WORKER_LOST, error=why)
+        return await self._row(row.tenant_id, row.id)
 
     async def _shown(self, row: ExtractionRow) -> Json:
         """The extraction's answer with its corrections; the caller has been through `_held`."""
