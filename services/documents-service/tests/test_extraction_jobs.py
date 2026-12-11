@@ -19,22 +19,26 @@ from .test_extractions import NOTICE, Floor, Models, extract
 
 FILES = 30
 SLOTS = 2
-# The job's try limit (readings.MAX_TRIES); a workflow asking more often than this must not read the file more often.
-TRIES = 3
-PASSES = 6
+# The plan names no number for the job's try limit (readings use 3, readings.MAX_TRIES). A workflow step asks again
+# after each failed answer; by the SETTLED-th ask the file must have been read as often as it ever will be.
+PASSES = 8
+SETTLED = 5
 
 
 class Holding(Models):
-    """A model whose calls wait until released, counting how many are open at once."""
+    """A model whose calls wait until released, counting how many are open at once. `full` is set when `SLOTS` are
+    open, so the test releases only after the job loop has started the work it is going to start."""
 
     def __init__(self) -> None:
         super().__init__()
         self.open = self.most = 0
-        self.release = asyncio.Event()
+        self.release, self.full = asyncio.Event(), asyncio.Event()
 
     async def structured(self, *args: Any, **kwargs: Any) -> Any:
         self.open += 1
         self.most = max(self.most, self.open)
+        if self.open >= SLOTS:
+            self.full.set()
         try:
             await self.release.wait()
             return await super().structured(*args, **kwargs)
@@ -62,6 +66,7 @@ async def test_thirty_files_asked_at_once_are_read_two_at_a_time_and_all_finish(
             (await extract(c, await s.stored(NOTICE + str(i).encode(), name=f"notice-{i}.txt"))).json()["data"]["id"]
             for i in range(FILES)
         ]
+        await asyncio.wait_for(model.full.wait(), 10)  # a loop that starts nothing until released would pass trivially
         model.release.set()
         await s.extractor.drain()
         states = [(await c.get(f"/v1/documents/extractions/{i}", headers=OPS)).json()["data"]["status"] for i in ids]
@@ -80,10 +85,14 @@ async def test_a_file_that_cannot_be_read_is_tried_no_more_than_the_job_limit_ho
     async with s.client as c, s.app.router.lifespan_context(s.app):
         fid = await s.stored(NOTICE)
         asked = (await extract(c, fid, headers=key)).json()["data"]["id"]
-        await s.extractor.drain()
-        for _ in range(PASSES - 1):  # a workflow step that keeps asking after each failed answer
-            await extract(c, fid, headers=key)
+        reads: list[int] = []  # model calls so far, after each ask has been read
+        for _ in range(PASSES):
             await s.extractor.drain()
+            reads.append(len(model.calls))
+            await extract(c, fid, headers=key)
+        await s.extractor.drain()
         last = (await c.get(f"/v1/documents/extractions/{asked}", headers=OPS)).json()["data"]
-    assert len(model.calls) <= TRIES, f"{PASSES} asks read the file {len(model.calls)} times; the limit is {TRIES}"
+    assert len(model.calls) == reads[SETTLED - 1], (
+        f"model calls after each ask: {reads}; still growing past ask {SETTLED}"
+    )
     assert last["status"] == "failed" and last["error"]["code"], last

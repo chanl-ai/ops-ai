@@ -1,18 +1,22 @@
 """Background jobs on the database, by failure mode: two workers take one job, a worker that lost its lease
-finishes over the one that took the job, a busy model's snooze uses up a try, and a second ask for an open key
-ends the caller's transaction.
+finishes over the one that took the job, a busy model's snooze uses up a try, a second ask for an open key ends the
+caller's transaction, and one team's bulk upload takes every slot while another team waits.
 
 `ops_store.jobs` is not built yet; these tests fix the names a service builds on, kept to what a claim needs:
 
   jobs_table(metadata, name) -> Table       one row per (tenant_id, kind, key) for the life of the work; columns id,
                                             tenant_id, team, kind, key, status, claimed_by, lease_expires_at,
                                             available_at, attempts, lapses, generation
-  Jobs(engine, table, owner, ttl, *, now=)  `now` is the SQL expression a lease is judged by (the database's clock by
+  Jobs(engine, table, owner, ttl, *, now=, slots=)
+                                            `now` is the SQL expression a lease is judged by (the database's clock by
                                             default; a test passes `LeaseClock.sql`), and the one `enqueue` stamps
-                                            `available_at` from, so a frozen clock sees a new job as due
+                                            `available_at` from, so a frozen clock sees a new job as due. `slots` is
+                                            how many jobs this worker runs at once: a claim first leaves out a team
+                                            holding half of them while another team has a job due, and takes any due
+                                            job when that finds none
     await enqueue(conn, tenant_id=, team=, kind=, key=) -> (row, created)    on the caller's connection, one row per key
-    await claim() -> Job | None            Job has id, attempts, lapses, generation; a claim raises generation and,
-                                           when the lease had lapsed, lapses; attempts counts the claim
+    await claim() -> Job | None            Job has id, team, key, attempts, lapses, generation; a claim raises
+                                           generation and, when the lease had lapsed, lapses; attempts counts the claim
     await snooze(job, seconds)             queued again, due `seconds` on, the claim's try given back
     await finish(job, status, error=None)  raises LeaseLost unless the row still names this owner and generation
   LeaseLost
@@ -40,6 +44,7 @@ from ops_store.database import open_database
 SQL_SERVER = (os.environ.get("OPS_MSSQL_SERVER"), os.environ.get("MSSQL_SA_PASSWORD"))
 TTL = 90
 CONTENDERS = 6
+SLOTS = 2
 
 
 @pytest.fixture(params=["postgresql", "mssql"])
@@ -78,7 +83,7 @@ class Rig:
         return module, table, notes
 
     def queue(self, module: ModuleType, table: sa.Table, owner: str) -> Any:
-        return module.Jobs(self.engine, table, owner, TTL, now=self.clock.sql)
+        return module.Jobs(self.engine, table, owner, TTL, now=self.clock.sql, slots=SLOTS)
 
     async def row(self, table: sa.Table, job_id: int) -> Any:
         async with self.engine.begin() as c:
@@ -93,9 +98,9 @@ async def rig(engine: AsyncEngine) -> AsyncIterator[Rig]:
         await c.run_sync(r.meta.drop_all)
 
 
-async def enqueue(queue: Any, engine: AsyncEngine, key: str = "file-1") -> Any:
+async def enqueue(queue: Any, engine: AsyncEngine, key: str = "file-1", team: str = "team_a") -> Any:
     async with engine.begin() as conn:
-        row, created = await queue.enqueue(conn, tenant_id="t1", team="team_a", kind="reading", key=key)
+        row, created = await queue.enqueue(conn, tenant_id="t1", team=team, kind="reading", key=key)
     assert created, "a key with no open job gets a new one"
     return row
 
@@ -156,3 +161,19 @@ async def test_asking_for_a_key_with_an_open_job_returns_it_and_keeps_the_caller
     async with rig.engine.begin() as c:
         assert (await c.execute(sa.select(sa.func.count()).select_from(notes))).scalar_one() == 1
         assert (await c.execute(sa.select(sa.func.count()).select_from(table))).scalar_one() == 1
+
+
+async def test_a_team_holding_its_share_of_the_slots_is_skipped_while_another_team_waits(rig: Rig) -> None:
+    jobs, table, _ = await rig.build(5)
+    q = rig.queue(jobs, table, "w1")
+    for key in ("a-1", "a-2", "a-3"):  # team A's bulk upload, oldest first
+        await enqueue(q, rig.engine, key, team="team_a")
+        rig.clock.advance(1)
+    await enqueue(q, rig.engine, "b-1", team="team_b")
+    first, second = await q.claim(), await q.claim()
+    assert first is not None and second is not None
+    claimed = (first.key, second.key)
+    assert claimed == ("a-1", "b-1"), f"claimed {claimed}: team B's job goes next while team A holds half the slots"
+    await q.finish(second, "done")
+    third = await q.claim()
+    assert third is not None and third.key == "a-2", "with no other team waiting, team A takes the free slot"
