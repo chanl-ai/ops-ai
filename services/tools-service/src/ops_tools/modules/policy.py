@@ -170,13 +170,14 @@ def tool_mode(op: Operation) -> str | None:
     return None
 
 
-def asks_less(before: str | None, after: str | None) -> bool:
-    """Whether moving a tool's own answer (none, person, reviewer, or None to follow its app) from `before` to `after`
-    lets any call run with less asking, so Security reviews it. Read from the row alone, never a team's answer: the
-    row applies in every team, and a team's own entry for the tool would hide a loosening elsewhere. Only asking a
-    reviewer, or leaving "runs without asking", is stricter everywhere; following the app and asking the person are
-    each looser than the other, since the app may ask a reviewer in one team and nobody in another."""
-    return after not in (before, "reviewer") and before != "none"
+def asks_less(before_answer: str | None, after_answer: str | None) -> bool:
+    """Whether moving a tool's own answer (none, person, reviewer, or None to follow its app) from `before_answer` to
+    `after_answer` lets any call run with less asking, so Security reviews it. "reviewer" here is a value of the
+    approval answer, not a role. Read from the row alone, never a team's answer: the row applies in every team, and a
+    team's own entry for the tool would hide a loosening elsewhere. Only asking a reviewer, or leaving "runs without
+    asking", is stricter everywhere; following the app and asking the person are each looser than the other, since the
+    app may ask a reviewer in one team and nobody in another."""
+    return after_answer not in (before_answer, "reviewer") and before_answer != "none"
 
 
 def stricter_answer(kept: str | None, new: str | None) -> str | None:
