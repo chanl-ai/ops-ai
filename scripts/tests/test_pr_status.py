@@ -1,6 +1,9 @@
-"""`make queue` refuses a moved head and a hold label before it enqueues or labels anything (gh faked)."""
+"""`make queue` refuses a moved head, a hold label and a head with no ci-local pass before it enqueues or labels
+anything (gh faked; the ci-local line is read from a throwaway tree's walks.log by the real scripts/walk_log.py)."""
 
 import importlib.util
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -13,6 +16,18 @@ spec.loader.exec_module(pr_status)
 
 HEAD = "a" * 40
 ENQUEUED = '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":1,"state":"QUEUED"}}}}'
+
+
+@pytest.fixture(autouse=True)
+def tree(tmp_path, monkeypatch):
+    """The tree `make queue` reads walks.log from: a throwaway repo whose log holds a ci-local pass of HEAD."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    for key in set(os.environ) - set(env):
+        monkeypatch.delenv(key)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, env=env)
+    (tmp_path / ".git/walks.log").write_text(f"ci-local {HEAD[:9]} pass\n")
+    monkeypatch.setattr(pr_status, "ROOT", tmp_path)
+    return tmp_path
 
 
 def fake(monkeypatch, labels=(), verdict=""):
@@ -44,6 +59,17 @@ def test_queue_refuses_before_any_write(monkeypatch, sha, labels, verdict, why):
     calls = fake(monkeypatch, labels, verdict)
     with pytest.raises(SystemExit, match=why):
         pr_status.cmd_queue(["5", sha])
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "log", ["", f"ci-local {HEAD[:9]} pass\nci-local {HEAD[:9]} fail\n", "ci-local bbbbbbbbb pass\n"]
+)
+def test_queue_refuses_a_head_whose_newest_ci_local_line_is_not_a_pass(monkeypatch, tree, log):
+    calls = fake(monkeypatch)
+    (tree / ".git/walks.log").write_text(log)
+    with pytest.raises(SystemExit, match="no ci-local pass of aaaaaaaaa"):
+        pr_status.cmd_queue(["5", "a" * 7])
     assert calls == []
 
 
