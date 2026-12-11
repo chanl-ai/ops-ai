@@ -151,18 +151,19 @@ class JobRunner:
         assert me is not None
         lost = asyncio.Event()
         caught: BaseException | None = None
-        # The renewal is a child of the job's own TaskGroup. The handler's outcome is caught inside the group and
-        # settled after it, so a failure reaches the branches below as itself, not wrapped in an exception group.
-        async with asyncio.TaskGroup() as group:
-            renewing = group.create_task(self._renew(job, me, lost))
-            try:
-                await self._handle(job)
-            except BaseException as e:
-                caught = e
-            finally:
-                renewing.cancel()
         stopping = False
         try:
+            # The renewal is a child of the job's own TaskGroup. The handler's outcome is caught inside the group and
+            # settled after it, so a failure reaches the branches below as itself, not wrapped in an exception group;
+            # anything the group itself raises still reaches them, and the finally below frees the slot either way.
+            async with asyncio.TaskGroup() as group:
+                renewing = group.create_task(self._renew(job, me, lost))
+                try:
+                    await self._handle(job)
+                except BaseException as e:
+                    caught = e
+                finally:
+                    renewing.cancel()
             if caught is not None:
                 raise caught
         except asyncio.CancelledError:
@@ -204,7 +205,14 @@ class JobRunner:
     async def _renew(self, job: Job, task: asyncio.Task[None], lost: asyncio.Event) -> None:
         while True:
             await self.sleep(self.renew_s)
-            if not await self.jobs.renew(job):
+            try:
+                held = await self.jobs.renew(job)
+            except Exception as e:
+                # One missed renewal (the database blinked): the job runs on. Missed until the lease runs out, another
+                # worker may take it; the next renewal that reaches the database then finds it lost, as below.
+                log.warning("job_renew_failed", job=job.id, kind=job.kind, error=type(e).__name__)
+                continue
+            if not held:
                 # Another worker took the job: this one stops; its fenced writes would be refused anyway.
                 lost.set()
                 task.cancel()
