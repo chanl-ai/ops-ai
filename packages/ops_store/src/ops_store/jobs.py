@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, TypedDict, cast
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -72,7 +72,15 @@ class Job:
     kind: str = ""
 
 
-def jobs_table(metadata: sa.MetaData, name: str, *, info: Mapping[str, Any] | None = None) -> sa.Table:
+class JobRow(TypedDict):
+    """The row `enqueue` found or made for a key: what a caller decides on (whether to `reopen` it)."""
+
+    id: int
+    status: str
+    attempts: int
+
+
+def jobs_table(metadata: sa.MetaData, name: str, *, info: Mapping[str, object] | None = None) -> sa.Table:
     """A service's job rows: one per (tenant_id, kind, key) for the life of the work. Times are Unix seconds on the
     database's clock (`db_epoch`), so a lease is judged by one clock whichever server reads it."""
     epoch = sa.Float(asdecimal=False)
@@ -127,7 +135,7 @@ class Jobs:
 
     async def enqueue(
         self, conn: AsyncConnection, *, tenant_id: str, team: str, kind: str, key: str
-    ) -> tuple[Mapping[str, Any], bool]:
+    ) -> tuple[JobRow, bool]:
         """The open row for `key`, or a new queued one, on the caller's connection, so the job commits with the change
         that asks for it. Returns (row, created). A row already there is returned as it is, whatever its status; the
         caller decides whether to `reopen` it. A duplicate never ends the caller's transaction (`insert_ignore`)."""
@@ -137,8 +145,11 @@ class Jobs:
             "attempts": 0, "lapses": 0, "generation": 0, "created_at": now,
         }  # fmt: skip
         added = await conn.execute(insert_ignore(conn, t, values, keys=("tenant_id", "kind", "key")))
-        q = sa.select(t).where(t.c.tenant_id == tenant_id, t.c.kind == kind, t.c.key == key)
-        row = dict((await conn.execute(q)).mappings().one())
+        q = sa.select(t.c.id, t.c.status, t.c.attempts).where(
+            t.c.tenant_id == tenant_id, t.c.kind == kind, t.c.key == key
+        )
+        found = (await conn.execute(q)).one()
+        row = JobRow(id=int(found.id), status=str(found.status), attempts=int(found.attempts))
         return row, bool(cast(Any, added).rowcount == 1)
 
     async def reopen(
@@ -158,7 +169,7 @@ class Jobs:
         q = t.update().where(t.c.id == job_id, t.c.status.in_(tuple(expect)))
         if below is not None:
             q = q.where(t.c.attempts < below)
-        values: dict[str, Any] = {"status": QUEUED, "available_at": self.now(), "claimed_by": None}
+        values: dict[str, object] = {"status": QUEUED, "available_at": self.now(), "claimed_by": None}
         values["lease_expires_at"] = None
         if reset:
             values |= {"attempts": 0, "lapses": 0}
@@ -326,4 +337,4 @@ class Jobs:
         )  # fmt: skip
 
 
-__all__ = ["CLAIM_JOBS", "MAX_LAPSES", "Job", "Jobs", "LeaseLost", "jobs_table"]
+__all__ = ["CLAIM_JOBS", "MAX_LAPSES", "Job", "JobRow", "Jobs", "LeaseLost", "jobs_table"]

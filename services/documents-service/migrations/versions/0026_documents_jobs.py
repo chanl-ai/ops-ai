@@ -21,7 +21,14 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import mssql
 
-from ops_store.schema import TENANT_SCOPED, isolation_ddl, isolation_drop_ddl, mssql_predicates_ddl, team_owned
+from ops_store.schema import (
+    TENANT_SCOPED,
+    backfill_ddl,
+    isolation_ddl,
+    isolation_drop_ddl,
+    mssql_predicates_ddl,
+    team_owned,
+)
 
 revision = "documents_0026"
 down_revision = "documents_0025"
@@ -35,9 +42,9 @@ JOBS = "documents_jobs"
 HEARTBEATS = "documents_heartbeats"
 
 
-def _marked() -> sa.Table:
+def _marked(name: str = JOBS) -> sa.Table:
     return sa.Table(
-        JOBS,
+        name,
         sa.MetaData(),
         sa.Column("tenant_id", sa.String(64)),
         sa.Column("team", sa.String(64)),
@@ -94,17 +101,19 @@ def upgrade() -> None:
     )
     if dialect not in ("postgresql", "mssql"):
         return
-    if dialect == "postgresql":
-        # The migrating role may own documents_readings; with FORCE on, row security would hide its rows.
-        op.execute("SET LOCAL row_security = off")
     # The job key is the reading's (ops_documents.store.readings.job_key): team, digest, reader version, settings key.
+    # Every tenant's readings are read as the owner, their policy set aside for the backfill alone (backfill_ddl);
+    # the jobs table has no policy yet.
     now = _now(dialect)
-    op.execute(
+    backfill = (
         f"INSERT INTO {JOBS} (tenant_id, team, kind, {'[key]' if dialect == 'mssql' else 'key'}, status, "
         "available_at, attempts, lapses, generation, created_at) "
         "SELECT tenant_id, team, 'reading', CONCAT(team, ':', file_digest, ':', reader_version, ':', settings_key), "
         f"'queued', {now}, attempts, 0, 0, {now} FROM documents_readings WHERE status IN ('queued', 'reading')"
     )
+    before, after = backfill_ddl([_marked("documents_readings")], dialect, chain=CHAIN)
+    for statement in [*before, backfill, *after]:
+        op.execute(statement)
     if dialect == "mssql":
         for statement in mssql_predicates_ddl(CHAIN, [_marked()], column_type=_column_type, system_user=SYSTEM_ROLE):
             op.execute(statement)

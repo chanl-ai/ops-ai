@@ -150,14 +150,21 @@ class JobRunner:
         me = asyncio.current_task()
         assert me is not None
         lost = asyncio.Event()
-        renewing = asyncio.create_task(self._renew(job, me, lost))
+        caught: BaseException | None = None
+        # The renewal is a child of the job's own TaskGroup. The handler's outcome is caught inside the group and
+        # settled after it, so a failure reaches the branches below as itself, not wrapped in an exception group.
+        async with asyncio.TaskGroup() as group:
+            renewing = group.create_task(self._renew(job, me, lost))
+            try:
+                await self._handle(job)
+            except BaseException as e:
+                caught = e
+            finally:
+                renewing.cancel()
         stopping = False
         try:
-            handler = self.handlers.get(job.kind)
-            if handler is None:
-                await self.jobs.snooze(job, self.poll_s)
-            else:
-                await handler(job)
+            if caught is not None:
+                raise caught
         except asyncio.CancelledError:
             if lost.is_set():
                 return  # another worker holds the job; nothing more is written for it here
@@ -177,7 +184,6 @@ class JobRunner:
                 await self.jobs.retry(job, RETRY_S, error=f"{type(e).__name__}: {e}")
             raise
         finally:
-            renewing.cancel()
             self._held.discard(job.id)
             try:
                 if not stopping:
@@ -187,6 +193,13 @@ class JobRunner:
             finally:
                 if not self._held:
                     self._idle.set()
+
+    async def _handle(self, job: Job) -> None:
+        handler = self.handlers.get(job.kind)
+        if handler is None:
+            await self.jobs.snooze(job, self.poll_s)
+        else:
+            await handler(job)
 
     async def _renew(self, job: Job, task: asyncio.Task[None], lost: asyncio.Event) -> None:
         while True:
