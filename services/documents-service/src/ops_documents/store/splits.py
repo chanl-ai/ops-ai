@@ -239,7 +239,8 @@ class SplitsStore(Store):
             sa.select(*SEGMENT_COLUMNS, e.status.label("pending_status"))
             .select_from(
                 split_segments.outerjoin(
-                    extractions, sa.and_(e.tenant_id == g.tenant_id, e.id == g.pending_extraction_id)
+                    extractions,
+                    sa.and_(e.tenant_id == g.tenant_id, e.id == g.pending_extraction_id, team_visible(extractions)),
                 )
             )
             .where(g.tenant_id == isolation.tenant(), g.split_id == split_id, team_visible(split_segments))
@@ -346,7 +347,8 @@ class SplitsStore(Store):
             await c.execute(
                 sa.delete(split_segments).where(g.tenant_id == tenant, g.split_id == split.id, g.id.not_in(kept))
             )
-            have = {r[0] for r in await c.execute(sa.select(g.id).where(g.tenant_id == tenant, g.split_id == split.id))}
+            mine = sa.select(g.id).where(g.tenant_id == tenant, g.split_id == split.id, team_visible(split_segments))
+            have = {r[0] for r in await c.execute(mine)}
             for seg in segments:
                 if seg["id"] in have:
                     await c.execute(
@@ -386,7 +388,8 @@ class SplitsStore(Store):
         g, e = split_segments.c, extractions.c
         tenant = isolation.tenant()
         async with self.tx() as c:
-            status = (await c.execute(sa.select(e.status).where(e.tenant_id == tenant, e.id == extraction_id))).scalar()
+            read = sa.select(e.status).where(e.tenant_id == tenant, e.id == extraction_id, team_visible(extractions))
+            status = (await c.execute(read)).scalar()
             values: Json = (
                 {"pending_extraction_id": extraction_id, "read_state": "queued"}
                 if status in PENDING
