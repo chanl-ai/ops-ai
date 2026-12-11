@@ -138,8 +138,10 @@ async def test_a_request_the_provider_refuses_as_sent_is_a_bad_request(models: M
     assert ADMIN_FIX in error["message"]
 
 
-async def test_a_model_the_provider_does_not_have_is_named_as_unavailable(models: Models) -> None:
-    # OpenAI's own 404 for a model it does not have; LiteLLM raises it as its NotFoundError.
+@pytest.mark.parametrize("status", [404, 400])
+async def test_a_model_the_provider_does_not_have_is_named_as_not_found(models: Models, status: int) -> None:
+    # OpenAI's body for a model it does not have, on the 404 it sends and on the 400 it also sends; a caller never
+    # retries it, since the same model is missing the next time too.
     missing = {
         "error": {
             "message": "The model `gpt-up` does not exist or you do not have access to it.",
@@ -148,11 +150,11 @@ async def test_a_model_the_provider_does_not_have_is_named_as_unavailable(models
             "code": "model_not_found",
         }
     }
-    r, reasons = await _refusal(models, _answers(404, missing))
+    r, reasons = await _refusal(models, _answers(status, missing))
     error = r.json()["error"]
-    assert (r.status_code, error["code"]) == (502, "model_unavailable"), r.text
+    assert (r.status_code, error["code"], error["retryable"]) == (502, "model_not_found", False), r.text
     assert ADMIN_FIX in error["message"]
-    assert reasons == [("error", "model_unavailable")]
+    assert reasons == [("error", "model_not_found")]
 
 
 @pytest.mark.parametrize("status", [500, 503])
