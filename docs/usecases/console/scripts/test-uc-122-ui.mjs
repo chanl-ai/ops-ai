@@ -92,11 +92,14 @@ await withUiStack(
         await canvas.locator('[data-node-id="assess"]').dblclick();
         await sheet.waitFor({ timeout: 10_000 });
         const overlay = await page.locator('[data-slot="sheet-overlay"]').count();
-        await page.locator('[data-field="node-assess-prompt"]').fill('Assess this wire carefully.');
+        // The prompt is the shared text editor: the field is a wrapper, and only the editor's own text box takes typing.
+        const prompt = page.getByTestId('node-assess-prompt-text');
+        await prompt.fill('Assess this wire carefully.');
         await canvas.locator('[data-node-id="customer"]').click();
         const moved = await title();
         await canvas.locator('[data-node-id="assess"]').click();
-        const kept = await page.locator('[data-field="node-assess-prompt"]').inputValue();
+        await prompt.waitFor({ timeout: 10_000 });
+        const kept = (await prompt.innerText()).trim();
         check('2 an edit lands in the draft and a click on another step moves the open sheet', overlay === 0 && moved === 'Look up the customer' && kept === 'Assess this wire carefully.', { overlay, moved, kept });
       });
 

@@ -270,7 +270,8 @@ await withUiStack(
       await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('agent-uses-link').waitFor({ timeout: 60_000 });
       const how = brief.getByRole('group', { name: 'How to answer' });
-      await how.click();
+      // The block's own text box takes the caret; the group's middle can fall on its heading, which takes none.
+      await how.getByTestId('rich-text').click();
       await page.keyboard.press('End');
       await page.keyboard.type(' Start with @');
       const menu = page.getByTestId('caret-menu');
@@ -312,8 +313,8 @@ await withUiStack(
       await page.getByTestId('agent-instructions-tab-trigger').click();
       // The brief's editor draws after the tab opens; text typed before it is ready goes nowhere.
       await brief.locator('[contenteditable="true"]').first().waitFor({ timeout: 30_000 });
-      // The Job text itself: the group's middle can fall on its locked heading, which takes no cursor.
-      await brief.getByRole('group', { name: 'Job' }).locator('[data-node-view-content]').first().click();
+      // The Job's own text box: the group's middle can fall on its heading, which takes no cursor.
+      await brief.getByRole('group', { name: 'Job' }).getByTestId('rich-text').click();
       await page.keyboard.press('End');
       await page.keyboard.insertText(' By phone or chat.');
       const typed = await brief.getByText('By phone or chat.').first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
@@ -446,8 +447,8 @@ await withUiStack(
       const write = async (name, text) => {
         const group = sectionOf(page, name);
         if (!(await tried(group.waitFor({ timeout: 10_000 })))) return false;
-        // The section's text itself: the group's middle can fall on its locked heading, which takes no cursor.
-        await group.locator('[data-node-view-content]').first().click({ timeout: 5_000 }).catch(() => group.click({ timeout: 5_000 }).catch(() => undefined));
+        // The section's own text box: the group's middle can fall on its heading, which takes no cursor.
+        await group.getByTestId('rich-text').click({ timeout: 5_000 }).catch(() => group.click({ timeout: 5_000 }).catch(() => undefined));
         await page.keyboard.insertText(text);
         return true;
       };
