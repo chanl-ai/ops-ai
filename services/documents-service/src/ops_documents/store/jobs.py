@@ -6,6 +6,9 @@ are one row per process instance, so /health/background on one server reports th
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 import sqlalchemy as sa
@@ -66,6 +69,28 @@ class Held:
 
     async def finish(self, conn: AsyncConnection, status: str, error: str | None = None) -> None:
         await self.jobs.finish(self.job, status, error, conn=conn)
+
+
+# The job the running task holds, for stores whose writes are many and deep in a run (an extraction's start, finish
+# and requeue): set once by the job's handler, and every such write fences on it in its own transaction.
+_HOLDING: ContextVar[Held | None] = ContextVar("documents_holding", default=None)
+
+
+@contextmanager
+def holding(held: Held) -> Generator[None]:
+    """Every fenced write made inside lands only while `held` is still this worker's (else LeaseLost)."""
+    token = _HOLDING.set(held)
+    try:
+        yield
+    finally:
+        _HOLDING.reset(token)
+
+
+async def fence_held(conn: AsyncConnection) -> None:
+    """Fences `conn`'s transaction on the job the task holds; a write outside a job (inside a request) is not fenced."""
+    held = _HOLDING.get()
+    if held is not None:
+        await held.fence(conn)
 
 
 def heartbeats(engine: AsyncEngine) -> DbHeartbeats:

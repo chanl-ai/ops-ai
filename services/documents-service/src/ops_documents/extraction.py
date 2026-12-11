@@ -46,7 +46,7 @@ from ops_documents.readings import (
 from ops_documents.store import ExtractionRow, ExtractionsStore
 from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, RevisionChangedError, file_read
-from ops_documents.store.jobs import EXTRACTION, jobs_for
+from ops_documents.store.jobs import EXTRACTION, Held, holding, jobs_for
 from ops_extract import boxes, classify, page_images, prompt, result, rules, shapes, templates
 from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, in_quote, threshold
 from ops_extract.floor import FloorUnreadError, PlatformFloor
@@ -67,7 +67,7 @@ from ops_service_kit.narrow import Malformed, a_list, an_object, entries, json_o
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 from ops_store.documents import stored
-from ops_store.jobs import DONE, FAILED, Job
+from ops_store.jobs import DONE, FAILED, Job, LeaseLost
 from ops_store.listing import ListPage
 
 log = get_logger("ops_documents.extraction")
@@ -1291,7 +1291,9 @@ class Extractor:
         with isolation.scope(job.tenant_id, job.team):
             row = await self.store.get(job.key)
             if row is not None and row.status in ("queued", "running"):
-                await self._read(row)
+                # Every write of the read is fenced on the job: a worker that lost it saves nothing (LeaseLost).
+                with holding(Held(self.jobs.jobs, job)):
+                    await self._read(row)
                 row = await self.store.get(job.key)
             ended = row is not None and row.status not in ("failed", "queued", "running")
             await self.jobs.jobs.finish(job, DONE if ended else FAILED, None if ended else "the extraction failed")
@@ -1303,8 +1305,8 @@ class Extractor:
             await self._run(row, file, await self._pages(who, file, row.request), as_job=True)
         except ReadingError as e:
             await self._unreadable(row, e)
-        except Busy:
-            raise  # the runner makes the job wait, its try given back
+        except (Busy, LeaseLost):
+            raise  # the runner makes the job wait, or drops a job another worker holds
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
             await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=FAILED_WORDS)
