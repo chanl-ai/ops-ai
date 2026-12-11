@@ -443,14 +443,41 @@ class NotSavedView(TypedDict):
 # The approval fields a save during a review may still apply; every other field it sends is refused then.
 _APPROVAL_KEYS = frozenset({"approvalMode", "approvers", "requiresApproval"})
 # The wording guide's curly apostrophe, written as an escape so the linter does not read it as a stray quote.
-NOT_SAVED_WHILE_REVIEWED = "Not saved while the version waits for a Security reviewer\u2019s decision."
+NOT_SAVED_WHILE_REVIEWED = "while the version waits for a Security reviewer\u2019s decision."
+# Each patch key as a person reads it, for the not-saved sentence the console, CLI and SDK print as sent.
+_FIELD_WORDS: dict[str, str] = {
+    "method": "the method",
+    "path": "the path",
+    "headers": "the headers",
+    "body": "the body",
+    "bodyEncoding": "the body encoding",
+    "responseTransform": "the response transform",
+    "timeoutMs": "the timeout",
+    "enabled": "the on/off switch",
+    "reviewerRole": "the reviewer role",
+    "rateLimitPerMin": "the rate limit",
+    "binding": "the record binding",
+    "amountMax": "the amount limit",
+    "description": "the description",
+    "approverTeam": "the approver team",
+    "stepUp": "the step-up",
+    "needsPerson": "the person check",
+    "scopes": "the scopes",
+    "access": "the access",
+    "input": "the inputs",
+    "stub": "the mock response",
+    "code": "the function",
+}
 
 
 def _not_saved(fields: set[str]) -> NotSavedView:
     """What a save during a review refused: every key the patch sent other than the approval fields, by the name the
-    caller sent it, whether or not its value differed (none of them was saved)."""
+    caller sent it, whether or not its value differed (none of them was saved), and one sentence naming them."""
     sent = {OperationPatchIn.model_fields[f].alias or f if f in OperationPatchIn.model_fields else f for f in fields}
-    return {"fields": sorted(sent - _APPROVAL_KEYS), "message": NOT_SAVED_WHILE_REVIEWED}
+    refused = sorted(sent - _APPROVAL_KEYS)
+    words = [_FIELD_WORDS.get(f, f) for f in refused]
+    named = ", ".join(words[:-1]) + f" and {words[-1]}" if len(words) > 1 else "".join(words) or "the rest"
+    return {"fields": refused, "message": f"Not saved: {named}, {NOT_SAVED_WHILE_REVIEWED}"}
 
 
 class SecretSetting(TypedDict):
