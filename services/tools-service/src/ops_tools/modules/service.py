@@ -793,36 +793,89 @@ _MODE_WORDS: dict[str | None, str] = {
 }
 
 
-def _code_widened(o: Operation, before: StoredOperation) -> bool:
-    """Whether a code operation may now use a tool or secret its published copy could not, the major part of a code
+def _code_added(o: Operation, before: StoredOperation) -> list[str]:
+    """The tools and secrets a code operation may now use that its published copy could not, the major part of a code
     edit (_code_changes); a source or limits edit alone is minor."""
     code = o.get("code")
     if not code:
-        return False
+        return []
     had = before.get("code") or {"bindings": [], "secrets": []}
-    return bool(
-        set(code["bindings"]) - set(had.get("bindings") or []) or set(code["secrets"]) - set(had.get("secrets") or [])
-    )
+    tools = set(code["bindings"]) - set(had.get("bindings") or [])
+    return sorted(tools | (set(code["secrets"]) - set(had.get("secrets") or [])))
 
 
-def _differs_from_published(m: Aggregate) -> bool:
-    """Whether the operations about to go live differ from the published ones (the baseline) in anything Security
-    reviews, a code operation's new tool or secret included. Publish decides major from this, never from the edit
-    history alone, so a change reaches calls without review by no route: an edit, an import, or a declined or
-    returned version's edits left in place, whatever minor edit is staged on top of them."""
+# Each reviewed field in the words a change line uses, and the staged lines that already name it: a staged line's
+# field, else its kind (a call or input edit is one schema_changed line; an access change resets the approval fields).
+_REVIEWED_WORDS: dict[str, tuple[str, frozenset[str]]] = {
+    "method": ("Call", frozenset({"schema_changed"})),
+    "path": ("Call", frozenset({"schema_changed"})),
+    "body": ("Call body", frozenset({"schema_changed"})),
+    "body_encoding": ("Call body", frozenset({"schema_changed"})),
+    "input": ("Input", frozenset({"schema_changed"})),
+    "access": ("Access", frozenset({"access"})),
+    "requires_approval": ("Approval", frozenset({"approvalMode", "access"})),
+    "approval_mode": ("Approval", frozenset({"approvalMode", "access"})),
+    "reviewer_role": ("Reviewer role", frozenset({"reviewerRole", "approvalMode"})),
+    "enabled": ("Exposure to workflows", frozenset({"enabled"})),
+    "binding": ("Record binding", frozenset({"binding"})),
+    "amount_max": ("Amount limit", frozenset({"amountMax", "access"})),
+    "needs_person": ("Needs a person", frozenset({"needsPerson"})),
+    "approvers": ("Approver count", frozenset({"approvers"})),
+    "approver_team": ("Approver team", frozenset({"approverTeam"})),
+    "step_up": ("Step-up", frozenset({"stepUp"})),
+}
+
+
+def _differs_from_published(m: Aggregate) -> list[Change]:
+    """The major changes between the operations about to go live and the published ones (the baseline): anything
+    Security reviews, a code operation's new tool or secret included; empty when there is none. Publish decides major
+    from this, never from the edit history alone, so a change reaches calls without review by no route: an edit, an
+    import, or a declined or returned version's edits left in place, whatever minor edit is staged on top of them. The
+    lines are what the reviewer reads for changes no staged line names (_unnamed)."""
     baseline = m["baseline"]
     if baseline is None:
-        return False
+        return []
     published = {o.get("id"): o for o in published_operations(baseline)}
+    out: list[Change] = []
     for o in m["operations"]:
+        name = o["name"]
         before = published.get(o["id"])
         if before is None:
-            return True
-        if any(_reviewed(o, k) != _reviewed(before, k) for k in REVIEWED if k in before):
-            return True
-        if _code_widened(o, before):
-            return True
-    return False
+            out.append({"operation": name, "kind": "added", "detail": f"New {o['access']} operation", "major": True})
+            continue
+        said: set[str] = set()
+        for k in REVIEWED:
+            if k in before and _reviewed(o, k) != _reviewed(before, k):
+                words, _ = _REVIEWED_WORDS.get(k, (k, frozenset()))
+                if words not in said:
+                    said.add(words)
+                    out.append(
+                        {"operation": name, "kind": "settings", "detail": f"{words} changed", "major": True, "field": k}
+                    )
+        if added := _code_added(o, before):
+            detail = f"May now use {', '.join(added)}"
+            out.append({"operation": name, "kind": "binding_changed", "detail": detail, "major": True, "field": "code"})
+    return out
+
+
+def _unnamed(found: list[Change], staged: list[Change]) -> list[Change]:
+    """The major changes found against the published copy that no staged line names, so a version sent to Security
+    lists every one: a returned version's secret is not hidden behind the minor edit saved after it."""
+    names: dict[str, set[str]] = {}
+    for c in staged:
+        names.setdefault(c["operation"], set()).update({c["kind"], c.get("field") or c["kind"]})
+    out: list[Change] = []
+    for c in found:
+        k = c.get("field") or ""
+        if k == "code":
+            # A staged code line names the tools and secrets it added to the row; the same words name the same ones.
+            named = any(s["operation"] == c["operation"] and s["detail"] == c["detail"] for s in staged)
+        else:
+            covers = frozenset({"added"}) if c["kind"] == "added" else _REVIEWED_WORDS.get(k, ("", frozenset()))[1]
+            named = bool(covers & names.get(c["operation"], set()))
+        if not named:
+            out.append(c)
+    return out
 
 
 def _unpublished_fields(m: Aggregate) -> set[str]:
@@ -2955,7 +3008,8 @@ class ModuleService:
         # Edits a returned version left in place: anything beyond a header, timeout or transform edit (a reviewed field,
         # code, a new secret) goes to Security again; those three alone publish as minor, since calls keep the
         # baseline until they are published.
-        reviewed_change = _differs_from_published(m)
+        found = _differs_from_published(m)
+        reviewed_change = bool(found)
         if not m["pending"]:
             leftover = _unpublished_fields(m)
             if not leftover:
@@ -2983,6 +3037,9 @@ class ModuleService:
                     "major": reviewed_change,
                 }
             ]
+        # The reviewer reads the version's change list, so it names every major change since the published copy, not
+        # only the lines staged since the last return.
+        m["pending"] = [*m["pending"], *_unnamed(found, m["pending"])]
         a, b = (int(x) for x in m["version"].split(".")[:2])
         version = f"{a + 1}.0.0" if major else f"{a}.{b + 1}.0"
         now = self.clock()
