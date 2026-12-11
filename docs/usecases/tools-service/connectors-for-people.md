@@ -7,8 +7,8 @@ the app can do as them (built from the tools the team switched on, a write marke
 signs in as (named by the sign-in itself), its state, and where it is used. An app the team has off is listed so the
 person can ask for it, and a call on it is refused as `APP_OFF_FOR_TEAM` naming the app and team, which chat draws as a
 card. Every connected connector is on in a new chat; the composer's picker narrows one chat, stored as that thread's
-`toolsOff`, and never adds a tool. Apps under Data is the admin's view of the same apps (the Apps page,
-unchanged in content), read only for a member.
+`toolsOff`, and never adds a tool. Connected apps under Data is the admin's view of the same apps (the Connected
+apps page, unchanged in content), read only for a member.
 
 ## Stories
 
@@ -43,7 +43,7 @@ unchanged in content), read only for a member.
 | 9 | She opens a card | The app's own page: what it can do with Read, Write and Reviewed; the accounts; Test now and Disconnect |
 | 10 | At 390 in dark | The state and action sit inside the card and inside the viewport; My connections never says My accounts |
 | 11 | Priya opens the composer's connector picker in a chat, and on Chat's home before a first message, and unchecks Salesforce | It was checked; apps needing a sign-in or off for the team are listed in their groups; Salesforce's tools leave that chat only, and a chat started from the home takes the choice before its first message |
-| 12 | Ravi opens the Apps page under Data and an app's page; Sam asks chat for his Salesforce cases | Ravi sees no Add custom app and no Connect; Sam's reply shows the off-for-team card |
+| 12 | Ravi opens Connected apps under Data and an app's page; Sam asks chat for his Salesforce cases | Ravi sees no Add custom app and no Connect; Sam's reply shows the off-for-team card |
 | 13 | Priya, with two GitHub accounts and no default, asks chat for open issues, then opens GitHub on My connections | The chat asks which account with a card; the app's page says chat asks which until she chooses, and Use in chats makes one her default |
 
 Chat scripts: `make chat-script FILE=docs/usecases/chat/salesforce-off-for-team.yaml AS=sam`,

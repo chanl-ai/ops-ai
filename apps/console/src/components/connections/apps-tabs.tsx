@@ -5,7 +5,7 @@ import { useCan } from '@/hooks/me-queries';
 import { CONNECTED_APPS } from '@/lib/nav';
 
 /**
-* The Connected apps area's two pages: the apps the team turned on, and the people who signed in to them. People needs
+ * The Connected apps area's two pages: the apps the team turned on, and the people who signed in to them. People needs
  * permission to manage the team's apps, so nobody else is offered the tabs.
  */
 export function AppsTabs() {
