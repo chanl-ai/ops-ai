@@ -11,11 +11,10 @@ import importlib.util
 import sys
 from typing import Any
 
+from loan_packet_rules import TEAM_TYPE, drift
 from usecase_harness import ROOT, check, client, data, finish, put_in_files, scratch, until
 
 SCRIPTS = ROOT / "services" / "documents-service" / "scripts"
-# A team type id is three or more characters; the packet's two-character "w2" is the team's "w2_form".
-TEAM_TYPE = {"w2": "w2_form"}
 
 
 def script(name: str) -> Any:
@@ -28,7 +27,8 @@ def script(name: str) -> Any:
 
 
 def layout(split: dict[str, Any]) -> list[tuple[str | None, list[int]]]:
-    return [(s["typeId"], s["pages"]) for s in sorted(split["segments"], key=lambda s: s["pages"][0])]
+    segments = split.get("segments") or []
+    return [(s["typeId"], s["pages"]) for s in sorted(segments, key=lambda s: s["pages"][0])]
 
 
 def finished(documents: Any, split_id: str, replaced: tuple[int, str | None] | None = None) -> dict[str, Any]:
@@ -59,6 +59,8 @@ def main() -> None:
     if at is None:
         check("0 the packet holds two neighbouring documents of one kind", False, [d["type"] for d in docs])
         return
+    # The scripted model answers this packet from rules generated beside it; a packet changed without them reads wrong.
+    check("0 the scripted model's loan packet rules are the ones the packet generates", drift() is None, drift())
     with (
         scratch() as run,
         client("files", "builder", run) as files,
@@ -68,7 +70,12 @@ def main() -> None:
         for kind in dict.fromkeys(k for k, _ in wanted):
             field = {"key": f"{kind}_ref", "type": "text"}
             made = documents.post("/v1/document-types", json={"id": kind, "name": kind, "fields": [field]})
-            if made.status_code not in (201, 409):
+            if made.status_code == 201:
+                continue
+            # A type the team already holds is the one the scripted model reads only when it has the `<kind>_ref` field.
+            held = documents.get(f"/v1/document-types/{kind}") if made.status_code == 409 else made
+            keys = [f["key"] for f in (data(held) or {}).get("fields", [])] if held.status_code == 200 else []
+            if f"{kind}_ref" not in keys:
                 check(f"0 the team type {kind} is made", False, made.text[:200])
 
         asked = documents.post("/v1/documents/splits", json={"fileId": file_id})

@@ -1,0 +1,152 @@
+"""The demo fake OpenAI's rules for the generated loan packet (services/documents-service/scripts/make_loan_packet.py).
+
+The packet's pages and truth come from the generator, and so do these rules: a split of the packet is answered with
+the truth's documents (pages, team type and the title line as the quote), and each document's read with its type's
+`<type>_ref` field, so the rules cannot drift from the packet. Every rule is keyed on the packet's fax header
+(`FROM: Harborline Community Bank LOAN OPS FAX 503-555-0170 PAGE 0NN`), which no other document in the demo carries, so
+no other use case's prompt can reach them.
+
+    .venv/bin/python -I docs/usecases/lib/loan_packet_rules.py --check   # exits 1 when script.json differs
+    .venv/bin/python -I docs/usecases/lib/loan_packet_rules.py --write   # puts the generated rules into script.json
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, cast
+
+from ops_extract.layout import build_layout, page_text
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / "services" / "models-service" / "seed" / "demo-fake-openai" / "script.json"
+PACKET = ROOT / "services" / "documents-service" / "scripts" / "make_loan_packet.py"
+# A team type id is three or more characters; the packet's two-character "w2" is the team's "w2_form".
+TEAM_TYPE = {"w2": "w2_form"}
+
+Rule = dict[str, Any]
+
+
+def literal(text: str) -> str:
+    """The text as a regular expression that matches itself; unlike re.escape it leaves spaces and hyphens readable."""
+    return re.sub(r"([.^$*+?{}\[\]\\|()])", r"\\\1", text)
+
+
+def built_packet() -> Any:
+    spec = importlib.util.spec_from_file_location("make_loan_packet", PACKET)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["make_loan_packet"] = module
+    spec.loader.exec_module(module)
+    return module.build(small=True)
+
+
+def rules() -> list[Rule]:
+    """One rule for the split, then one per document for its read, from the packet's truth and page text."""
+    built = built_packet()
+    pages = page_text(build_layout(built.pdf, filename="loan-packet.pdf", ocr=False)).texts
+    header = {n: pages[n].splitlines()[0] for n in pages}
+    # Page text is "<fax header>\n<title>\n...": the title is the line the first page of a document opens with.
+    title = {n: pages[n].splitlines()[1] for n in pages}
+    last = max(pages)
+    first_line = literal(header[1])
+    ends_line = literal(header[last])
+    split: Rule = {
+        "when": f"^Document types:[\\s\\S]*\\n\\nPages \\({last}\\):\\nPage 1:\\n{first_line}\\n[\\s\\S]*\\nPage {last}:\\n{ends_line}\\n",
+        "tool": "final_result",
+        "arguments": {
+            "segments": [
+                {
+                    "typeId": TEAM_TYPE.get(d["type"], d["type"]),
+                    "pages": list(range(d["pages"][0], d["pages"][1] + 1)),
+                    "quote": title[d["pages"][0]],
+                }
+                for d in built.truth["documents"]
+            ]
+        },
+    }
+    reads: list[Rule] = []
+    for d in built.truth["documents"]:
+        kind = TEAM_TYPE.get(d["type"], d["type"])
+        at = d["pages"][0]
+        reads.append(
+            {
+                # The read's first page is the document's first page, also after a move gives it another page.
+                "when": f"^Fields:\\n- {kind}_ref \\([\\s\\S]*\\n\\nDocument:\\nPage {at}:\\n{literal(header[at])}\\n",
+                "tool": "final_result",
+                "arguments": {f"{kind}_ref": {"value": title[at], "quote": title[at], "page": at}},
+            }
+        )
+    return [split, *reads]
+
+
+def lines_of(generated: list[Rule]) -> list[str]:
+    """Each rule on one line, the way script.json holds them."""
+    return [f"  {json.dumps(r, ensure_ascii=False)}," for r in generated]
+
+
+def drift() -> str | None:
+    """Why script.json does not hold the generated rules, or None when it does."""
+    generated = rules()
+    # The fake fills `{name}` in every string of a rule's arguments; a brace in a quote would be read as a capture.
+    if bad := [s for r in generated for s in strings(r["arguments"]) if "{" in s or "}" in s]:
+        return f"a generated answer holds a brace: {bad[0][:120]}"
+    held = [r for r in json.loads(SCRIPT.read_text(encoding="utf-8"))["rules"] if is_loan_packet_rule(r)]
+    if held != generated:
+        return f"{SCRIPT.relative_to(ROOT)} holds {len(held)} loan packet rules, the generator makes {len(generated)}"
+    return None
+
+
+def strings(value: object) -> list[str]:
+    """Every string a JSON value holds, at any depth."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        items = cast("list[object]", value)
+        return [s for v in items for s in strings(v)]
+    if isinstance(value, dict):
+        values = cast("dict[str, object]", value).values()
+        return [s for v in values for s in strings(v)]
+    return []
+
+
+def parsed(line: str) -> Rule | None:
+    """The rule a script.json line holds on its own, or None for any other line."""
+    if not line.startswith("  {"):
+        return None
+    try:
+        return json.loads(line.strip().rstrip(","))
+    except ValueError:
+        return None
+
+
+def is_loan_packet_rule(rule: Rule) -> bool:
+    return "LOAN OPS FAX" in str(rule.get("when", ""))
+
+
+def write() -> None:
+    """Replaces the loan packet rules in script.json, or puts them before the first document rule; every other line
+    stays as it is."""
+    lines = SCRIPT.read_text(encoding="utf-8").splitlines()
+    # A few rules span several lines; only a rule held on one line is read here, and those are all that is replaced.
+    one_line = {i: r for i, ln in enumerate(lines) if (r := parsed(ln)) is not None}
+    ours = [i for i, r in one_line.items() if is_loan_packet_rule(r)]
+    if ours:
+        at = ours[0]
+        lines = [ln for i, ln in enumerate(lines) if i not in ours]
+    else:
+        at = next(i for i, r in one_line.items() if str(r.get("when", "")).startswith("Document types:"))
+    lines[at:at] = lines_of(rules())
+    SCRIPT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
+    if mode == "--write":
+        write()
+    if problem := drift():
+        sys.exit(f"loan_packet_rules: {problem}; run it with --write")
+    print("loan_packet_rules: script.json holds the generated rules")
