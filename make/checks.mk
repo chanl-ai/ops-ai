@@ -30,11 +30,11 @@ CHECKS = \
   console-baselines console-baselines-commits \
   tests-typecheck-self-test tests-typecheck-commits \
   isolation-markings isolation-sites \
-  store-inventory roles-matrix sbom k8s-base \
+  store-inventory roles-matrix sbom k8s-base caddyfile \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
-  staging-hold-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test usecase-runner
+  staging-hold-tests staging-order-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -128,6 +128,16 @@ check-paths.console-standards = ^apps/console/
 check-run.known-traps = node scripts/check-known-traps.mjs && node scripts/check-known-traps.mjs --self-test
 check-paths.known-traps = (^|/)CLAUDE\.md$$|^scripts/check-known-traps\.mjs$$
 
+# The staging Caddyfile, validated by the Caddy the image runs (stg_deploy.sh runs the same check before building).
+check-run.caddyfile = bash deploy/fly/check_caddyfile.sh && bash deploy/fly/check_caddyfile.sh --self-test
+check-paths.caddyfile = ^deploy/fly/(Caddyfile|risk-lab\.caddy|env\.sh|Dockerfile|check_caddyfile\.sh)$$
+
+# The risk lab's password gate, input checks and job limits (experiments/risk-team/lab). The proposal sample prints
+# through Chromium, so that one case is left out where CHROMIUM_PATH is unset (CI); the others need no browser.
+RISK_LAB_TESTS = experiments/risk-team/lab/tests/test_lab.py
+check-run.risk-lab = $(PYTEST) $(RISK_LAB_TESTS) $(if $(CHROMIUM_PATH),,--deselect "$(RISK_LAB_TESTS)::test_each_shipped_sample_generates_files[proposal]")
+check-paths.risk-lab = ^experiments/(risk-team|documents-split-view)/
+
 # A migration whose downgrade() does nothing, beyond scripts/downgrades-waiting.txt, which only shrinks.
 check-run.downgrades = $(PY) scripts/check_downgrades.py --all
 check-paths.downgrades = /migrations/versions/.*\.py$$|^scripts/(check_downgrades\.py|downgrades-waiting\.txt)$$
@@ -218,6 +228,8 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 # The jobs CI would run for this change (scripts/ci-plan.sh + ci.yml), side by side, each on its own database and ports.
 check-run.staging-hold-tests = $(PYTEST) scripts/tests/test_staging_hold.py
 check-paths.staging-hold-tests = ^scripts/(staging_hold\.py|tests/test_staging_hold\.py)$$|^\.github/workflows/deploy-staging\.yml$$
+check-run.staging-order-tests = $(PYTEST) scripts/tests/test_staging_order.py
+check-paths.staging-order-tests = ^scripts/(staging_order\.py|tests/test_staging_order\.py)$$|^\.github/workflows/deploy-staging\.yml$$
 check-run.staging-batch-tests = $(PYTEST) scripts/tests/test_staging_batch.py
 check-paths.staging-batch-tests = ^scripts/(staging_batch\.py|tests/test_staging_batch\.py)$$
 check-run.ci-run-cap-tests = $(PYTEST) scripts/tests/test_ci_run_cap.py
@@ -243,6 +255,9 @@ check-run.ci-ok-self-test = $(PY) scripts/ci_ok.py --self-test
 check-paths.ci-ok-self-test = ^scripts/(ci_ok|ci_usecases|quarantine)\.py$$|^config/quarantine\.json$$
 check-run.pr-flow-self-test = $(PY) scripts/pr_flow.py --self-test
 check-paths.pr-flow-self-test = ^scripts/pr_flow\.py$$
+# The review carry-over and the shared-CI-file warning on real git; make relabel shares the carry-over decision.
+check-run.pr-flow-tests = $(PYTEST) scripts/tests/test_pr_flow.py scripts/tests/test_pr_status.py
+check-paths.pr-flow-tests = ^scripts/(pr_flow|pr_status)\.py$$|^scripts/tests/test_pr_(flow|status)\.py$$|^config/review-levels\.txt$$
 check-run.lane-self-test = bash scripts/lane.sh --self-test
 check-paths.lane-self-test = ^scripts/lane\.sh$$
 check-run.builder-watch-self-test = bash scripts/builder-watch.sh --self-test

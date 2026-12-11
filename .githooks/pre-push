@@ -3,7 +3,8 @@
 # pushed commits change the console or embed app (the commit hook runs only the tests next to the staged files). A
 # checkpoint push reports a red suite and goes on: the head commit's message holds "[skip ci]", or OPS_CHECKPOINT_PUSH=1.
 # A lane branch is pushed only after a local walk of that exact commit is logged (scripts/walk_log.py; WALK_SKIP="<reason>"
-# overrides, logged), and a third push without a new walk is refused. develop, main and release branches are not gated.
+# overrides, logged), and a third push without a new walk is refused. scripts/walk_log.py alone says which refs are gated;
+# this hook keeps no list of its own.
 # A push is counted when the hook lets it through, before it reaches the remote, so a failed network push spends a slot.
 # The other tests run in CI. A ref whose commits all exist on the remote already (an rc pointer at a develop commit,
 # a tag on a merged commit) skips the console suite: those commits were tested before they reached the remote, and a
@@ -17,20 +18,33 @@ refs=$(cat)
 d=$(git rev-parse --git-common-dir) || exit 1
 if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-push.local" "$@" || exit $?; fi
 zero=0000000000000000000000000000000000000000
-walklog=$root/scripts/walk_log.py
-walk_gate() {
-  if [ ! -f "$walklog" ]; then
-    echo "pre-push: walk gate skipped, no scripts/walk_log.py in $root (this branch predates it; merge origin/develop)" >&2
-    return 0
+# The gate runs origin/develop's copy of walk_log.py: the pushed tree's own copy could be deleted, edited or replaced by
+# the lane it is meant to check. Only while develop carries no such script yet (the change that adds it) does the tree's
+# copy run. With neither, or without origin/develop to read, the push is refused.
+walklog=$(mktemp "${TMPDIR:-/tmp}/ops-walk-log.XXXXXX") || exit 1
+trap 'rm -f "$walklog"' EXIT
+# A push that only deletes refs sends no commits, so it needs no script.
+if printf '%s\n' "$refs" | awk -v z="$zero" 'NF && $2 != z { found = 1 } END { exit !found }'; then
+  if ! git rev-parse --verify -q 'refs/remotes/origin/develop^{commit}' >/dev/null 2>&1; then
+    echo "pre-push: origin/develop is not here, so the walk gate has no script to run; git fetch origin develop, then push again" >&2
+    exit 1
+  elif git show refs/remotes/origin/develop:scripts/walk_log.py >"$walklog" 2>/dev/null && [ -s "$walklog" ]; then
+    :
+  elif [ -f "$root/scripts/walk_log.py" ]; then
+    cp "$root/scripts/walk_log.py" "$walklog"
+  else
+    echo "pre-push: no scripts/walk_log.py on origin/develop or in $root, so the walk gate cannot run; merge origin/develop, then push again" >&2
+    exit 1
   fi
+fi
+walk_gate() {
   printf '%s\n' "$refs" | while read -r _l lsha rref rsha; do
     [ -n "$lsha" ] && [ "$lsha" != "$zero" ] || continue
-    case "$rref" in refs/heads/*) ;; *) continue ;; esac
-    case "${rref#refs/heads/}" in main | develop | rc/* | release/* | hotfix/*) continue ;; esac
+    # Every ref goes to the gate, which passes a tag, develop, main, rc/*, release/* and dependabot/* itself.
     # The exempt diff is the whole branch against develop; a diff against the remote sha would let a docs-only commit
     # on top of pushed, unwalked code through. With no merge base the branch is gated.
     since=$(git merge-base "$lsha" origin/develop 2>/dev/null || true)
-    python3 "$walklog" gate --branch "$rref" --sha "$lsha" --since "$since" --tree "$root" || exit 1
+    python3 -I "$walklog" gate --ref "$rref" --sha "$lsha" --since "$since" --tree "$root" || exit 1
   done
 }
 walk_gate || exit 1
@@ -108,11 +122,9 @@ printf '%s\n' "$refs" | while read -r _local_ref local_sha remote_ref remote_sha
 done
 rc=$?
 # Count each push that went through, so a third push without a new walk is refused.
-if [ "$rc" -eq 0 ] && [ -f "$walklog" ]; then
+if [ "$rc" -eq 0 ]; then
   printf '%s\n' "$refs" | while read -r _l lsha rref _r; do
-    case "$rref" in refs/heads/*) ;; *) continue ;; esac
-    case "${rref#refs/heads/}" in main | develop | rc/* | release/* | hotfix/*) continue ;; esac
-    [ -n "$lsha" ] && [ "$lsha" != "$zero" ] && python3 "$walklog" record --branch "$rref" --sha "$lsha" --tree "$root"
+    [ -n "$lsha" ] && [ "$lsha" != "$zero" ] && python3 -I "$walklog" record --ref "$rref" --sha "$lsha" --tree "$root"
   done
 fi
 exit "$rc"

@@ -7,26 +7,33 @@ committed. Four kinds of line, in time order:
 
   walk <sha9> clean|dirty pass|fail <journey>     written by `make walk-log`, by the builder's lane-walker and by pm
   ci-local <sha9> pass|fail                       written by `make ci-local` after a full run of a clean tree
-  push <branch> <sha9>                          written by the pre-push hook for each push it let through
+  push <branch> <sha9>                            written by the pre-push hook for each push it let through
   skip <branch> <sha9> <reason>                   written for each WALK_SKIP override
 
   walk_log.py log --sha S --result pass|fail --journey J [--tree DIR]   append a walk line
   walk_log.py has --sha S [--tree DIR]                                  exit 0 when S has a clean pass line
-  walk_log.py ci-log --sha S --rc N [--partial] [--tree DIR]   append a ci-local line (none: partial run, dirty tree)
-  walk_log.py ci-has --sha S [--tree DIR]                      exit 0 when S's latest ci-local line is pass
-  walk_log.py gate --branch B --sha S --since X [--tree DIR]            the pre-push check; exit 1 refuses
-  walk_log.py record --branch B --sha S [--tree DIR]                    count one allowed push
+  walk_log.py ci-log --sha S --rc N [--partial] [--tree DIR]            append a ci-local line (not if partial/dirty)
+  walk_log.py ci-has --sha S [--tree DIR]                               exit 0 when S's newest ci-local line is a pass
+  walk_log.py gate --ref R --sha S [--since X] [--tree DIR]             the pre-push check; exit 1 refuses
+  walk_log.py record --ref R --sha S [--tree DIR]                       count one allowed push
+  walk_log.py ship --sha S --branch B [--tree DIR]                      pr-ship check (paths on stdin if S is not local)
   walk_log.py --self-test
 
-Exempt from the gate: dependabot branches, and a diff that touches only .github/, docs/ or *.md. The one override is
-WALK_SKIP="<reason>" git push; it writes a catch line to pm's log (WALK_PM_LOG names another command, for tests).
+The newest walk line of a sha decides: a later fail or dirty line undoes an earlier pass. Not gated: main, develop,
+rc/*, release/*, dependabot/*, tags and deletes. hotfix/* is gated like any lane branch. Exempt: a diff against the
+develop merge base that touches only .github/, docs/ or *.md (a rename counts by its source path too). This file owns
+that rule; pr-ship calls `ship`. The one override is WALK_SKIP="<reason>" make push: the catch line goes to pm's log
+first (LANE_PLATFORM or git config ops.planning names the planning checkout) and the push is refused when it cannot
+be written and read back. A push is counted before it reaches the remote, so a failed network push spends a slot.
+
+`make queue` calls `ci-has`: a head is queued only when its newest ci-local line is a pass. `make ci-local` writes that
+line only for a full run (no JOB, RERUN, SHARDS or PLAN) of a clean tree at the commit it names.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -60,16 +67,43 @@ def append(tree: str, line: str) -> None:
 
 
 def walked(rows: list[str], sha9: str) -> int:
-    """Index of the last clean passing walk line of sha9, or -1."""
-    prefix = f"walk {sha9} clean pass"
-    hits = [i for i, row in enumerate(rows) if row == prefix or row.startswith(prefix + " ")]
-    return hits[-1] if hits else -1
+    """Index of sha9's newest walk line if it is a clean pass, else -1: a later fail or dirty line undoes a pass."""
+    last = -1
+    for i, row in enumerate(rows):
+        if row.startswith(f"walk {sha9} "):
+            last = i
+    if last < 0:
+        return -1
+    row = rows[last]
+    return last if row == f"walk {sha9} clean pass" or row.startswith(f"walk {sha9} clean pass ") else -1
+
+
+def skipped(rows: list[str], sha9: str) -> bool:
+    return any(row.startswith("skip ") and row.split(" ", 3)[2:3] == [sha9] for row in rows)
 
 
 def exempt(branch: str, files: list[str]) -> bool:
+    """The one exempt rule: dependabot, or a diff of only .github/, docs/ and markdown."""
     if branch.startswith("dependabot/"):
         return True
     return all(f.startswith((".github/", "docs/")) or f.endswith(".md") for f in files)
+
+
+UNGATED = ("main", "master", "develop")
+UNGATED_PREFIXES = ("rc/", "release/", "dependabot/")
+
+
+def gated_ref(ref: str) -> bool:
+    """Only a lane branch is gated: tags, main, develop, rc, release and dependabot refs are not. hotfix/* is gated."""
+    if ref.startswith("refs/") and not ref.startswith("refs/heads/"):
+        return False
+    name = ref.removeprefix("refs/heads/")
+    return not (name in UNGATED or name.startswith(UNGATED_PREFIXES))
+
+
+def changed_files(tree: str, since: str, sha: str) -> list[str]:
+    # --no-renames lists the source path of a move too, so code renamed into docs/ still counts as code.
+    return [f for f in git(tree, "diff", "--name-only", "--no-renames", since, sha).splitlines() if f]
 
 
 def refusal(sha9: str, branch: str, why: str) -> str:
@@ -78,8 +112,8 @@ def refusal(sha9: str, branch: str, why: str) -> str:
         f"  Walk this exact commit, then log it, then push once:\n"
         f'    1. make agent-ui-walk ROUTES="<changed routes>" STATES=1   (and the card\'s use cases) on {sha9}\n'
         f"    2. make walk-log SHA={sha9} RESULT=pass JOURNEY=<journey>\n"
-        f"    3. git push\n"
-        f'  Skipping is logged and counted: WALK_SKIP="<reason>" git push  ({branch})'
+        f"    3. make push\n"
+        f'  Skipping is logged and counted: WALK_SKIP="<reason>" make push  ({branch})'
     )
 
 
@@ -98,6 +132,11 @@ def cmd_log(a: argparse.Namespace) -> int:
     append(tree, line)
     print(line)
     return 0
+
+
+def cmd_has(a: argparse.Namespace) -> int:
+    sha9 = git(a.tree, "rev-parse", a.sha)[:9] or a.sha[:9]
+    return 0 if walked(lines(a.tree), sha9) >= 0 else 1
 
 
 def cmd_ci_log(a: argparse.Namespace) -> int:
@@ -119,6 +158,7 @@ def cmd_ci_log(a: argparse.Namespace) -> int:
 
 
 def ci_passed(rows: list[str], sha9: str) -> bool:
+    """True when the newest ci-local line of sha9 is a pass: a later red run undoes an earlier green one."""
     mine = [row for row in rows if row.startswith(f"ci-local {sha9} ")]
     return bool(mine) and mine[-1] == f"ci-local {sha9} pass"
 
@@ -134,43 +174,94 @@ def cmd_ci_has(a: argparse.Namespace) -> int:
     return 1
 
 
-def cmd_has(a: argparse.Namespace) -> int:
-    sha9 = git(a.tree, "rev-parse", a.sha)[:9] or a.sha[:9]
-    return 0 if walked(lines(a.tree), sha9) >= 0 else 1
-
-
 def pm_log(tree: str, text: str) -> bool:
-    override = os.environ.get("WALK_PM_LOG")
-    if override:
-        cmd = [*shlex.split(override), "--product", "ops-ai", "--kind", "catch", text]
-    else:
-        plat = os.environ.get("LANE_PLATFORM") or git(tree, "config", "--get", "ops.planning")
-        script = Path(plat) / "scripts/pm/pm-log.py" if plat else None
-        if not script or not script.exists():
-            return False
-        cmd = ["python3", str(script), "--product", "ops-ai", "--kind", "catch", text]
-    return subprocess.run(cmd, capture_output=True, check=False).returncode == 0
+    """Write one catch line to pm's log and read the receipt back: exit 0 and pm-log.py's own "logged: catch" line."""
+    plat = os.environ.get("LANE_PLATFORM") or git(tree, "config", "--get", "ops.planning")
+    script = Path(plat) / "scripts/pm/pm-log.py" if plat else None
+    if not script or not script.exists():
+        return False
+    cmd = ["python3", str(script), "--product", "ops-ai", "--kind", "catch", text]
+    done = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return done.returncode == 0 and "logged: catch" in done.stdout
+
+
+def base_of(tree: str, sha: str, since: str) -> str:
+    """The develop merge base: the exempt diff is the whole branch, never only what the remote has not seen."""
+    for ref in (since, "origin/develop"):
+        if not ref:
+            continue
+        found = git(tree, "merge-base", sha, ref) if ref == "origin/develop" else ref
+        if found and git(tree, "rev-parse", "--verify", "-q", f"{found}^{{commit}}"):
+            return found
+    return ""
+
+
+def only_brings_in_parents(tree: str, sha: str) -> bool:
+    """A merge whose combined diff is empty adds no change of its own: every line matches one parent, so those
+    changes were walked (or exempt) where they were made. An evil merge shows its own hunks and is not exempt."""
+    if not sha or len(git(tree, "rev-list", "--parents", "-n", "1", sha).split()) < 3:
+        return False
+    return not git(tree, "diff-tree", "--cc", "--no-commit-id", "-r", sha).strip()
+
+
+def parents_of(tree: str, sha: str) -> list[str]:
+    return git(tree, "rev-list", "--parents", "-n", "1", sha).split()[1:]
+
+
+def holds(tree: str, ref: str, sha: str) -> bool:
+    """True when ref holds sha. A missing ref or any git error is False."""
+    cmd = ["git", "-C", tree, "merge-base", "--is-ancestor", sha, ref]
+    return subprocess.run(cmd, capture_output=True, text=True, check=False).returncode == 0
+
+
+def on_remote(tree: str, sha: str, branch: str) -> bool:
+    """True when origin/develop or this branch's own remote ref holds sha. Every other remote-tracking ref can hold
+    unwalked code: rc/*, release/* and dependabot/* pushes are not gated, and a ref can be made by hand."""
+    return holds(tree, "refs/remotes/origin/develop", sha) or holds(tree, f"refs/remotes/origin/{branch}", sha)
+
+
+def covered(tree: str, sha: str, rows: list[str], branch: str) -> bool:
+    """A commit the gate already judged: walked, skipped or pushed, or a merge of such commits that adds nothing."""
+    sha9 = sha[:9]
+    if walked(rows, sha9) >= 0 or skipped(rows, sha9) or on_remote(tree, sha, branch):
+        return True
+    return only_brings_in_parents(tree, sha) and all(covered(tree, p, rows, branch) for p in parents_of(tree, sha))
+
+
+def merge_needs_no_walk(tree: str, sha: str, branch: str) -> bool:
+    """A develop merge needs no walk of its own only when every commit it merges is covered. The branch-side parent of
+    a merge made on top of unpushed, unwalked commits is still unwalked code, so the head alone is not enough."""
+    if not only_brings_in_parents(tree, sha):
+        return False
+    rows = lines(tree)
+    return all(covered(tree, p, rows, branch) for p in parents_of(tree, sha))
 
 
 def cmd_gate(a: argparse.Namespace) -> int:
-    branch = a.branch.removeprefix("refs/heads/")
+    if not gated_ref(a.ref):
+        return 0
+    branch = a.ref.removeprefix("refs/heads/")
     sha = a.sha
     sha9 = sha[:9]
+    if merge_needs_no_walk(a.tree, sha, branch):
+        print(f"pre-push: {sha9} is a merge that only brings in its parents' changes; no walk needed")
+        return 0
     files: list[str] = []
-    known_base = bool(a.since) and bool(git(a.tree, "rev-parse", "--verify", "-q", f"{a.since}^{{commit}}"))
-    if known_base:
-        files = [f for f in git(a.tree, "diff", "--name-only", a.since, sha).splitlines() if f]
-    if branch.startswith("dependabot/") or (known_base and exempt(branch, files)):
+    base = base_of(a.tree, sha, a.since)
+    if base:
+        files = changed_files(a.tree, base, sha)
+    if branch.startswith("dependabot/") or (base and exempt(branch, files)):
         return 0
     reason = os.environ.get("WALK_SKIP", "").strip()
     if reason:
-        append(a.tree, f"skip {branch} {sha9} {reason}")
+        # The catch comes first and is read back; a skip nobody can see later is refused, not warned about.
         if not pm_log(a.tree, f"walk skipped on {branch} {sha9}: {reason}"):
             print(
-                "pre-push: WALK_SKIP went through, but the catch line could not be written to pm's log "
-                "(set LANE_PLATFORM or git config ops.planning); tell pm",
-                file=sys.stderr,
+                f"pre-push: WALK_SKIP refused: the catch line for pm's log could not be written and read back "
+                f"(set LANE_PLATFORM or git config ops.planning). Walk {sha9} instead, then make push."
             )
+            return 1
+        append(a.tree, f"skip {branch} {sha9} {reason}")
         print(f"pre-push: walk skipped on {branch} {sha9}: {reason} (logged)")
         return 0
     rows = lines(a.tree)
@@ -188,8 +279,30 @@ def cmd_gate(a: argparse.Namespace) -> int:
 
 
 def cmd_record(a: argparse.Namespace) -> int:
-    append(a.tree, f"push {a.branch.removeprefix('refs/heads/')} {a.sha[:9]}")
+    if gated_ref(a.ref):
+        append(a.tree, f"push {a.ref.removeprefix('refs/heads/')} {a.sha[:9]}")
     return 0
+
+
+def cmd_ship(a: argparse.Namespace) -> int:
+    """pr-ship's check: exit 0 when the head needs no walk or has a clean pass or a logged skip, 1 otherwise.
+
+    The changed files come from the local diff against the develop merge base when the head commit is in this tree
+    (renames count by their source path), else from stdin, one path per line (gh pr diff --name-only).
+    """
+    sha9 = a.sha[:9]
+    full = git(a.tree, "rev-parse", "--verify", "-q", f"{a.sha}^{{commit}}")
+    if merge_needs_no_walk(a.tree, full, a.branch):
+        return 0
+    base = base_of(a.tree, full, "") if full else ""
+    files = changed_files(a.tree, base, full) if base else [f for f in sys.stdin.read().splitlines() if f]
+    if exempt(a.branch, files):
+        return 0
+    rows = lines(a.tree)
+    if walked(rows, sha9) >= 0 or skipped(rows, sha9):
+        return 0
+    print(f"pr-ship: no clean passing walk or logged skip of {sha9}")
+    return 1
 
 
 def self_test() -> int:
@@ -201,10 +314,29 @@ def self_test() -> int:
         "walk bbbbbbbbb clean fail j",
         "walk ccccccccc clean pass j1",
         "push b ccccccccc",
+        "walk ddddddddd clean pass j",
+        "walk ddddddddd clean fail j",
+        "walk eeeeeeeee clean fail j",
+        "walk eeeeeeeee clean pass j",
+        "skip feat/x fffffffff reason",
     ]
     assert walked(rows, "aaaaaaaaa") == -1 and walked(rows, "bbbbbbbbb") == -1 and walked(rows, "ccccccccc") == 2
     ci = ["ci-local aaaaaaaaa pass", "ci-local bbbbbbbbb pass", "ci-local bbbbbbbbb fail"]
     assert ci_passed(ci, "aaaaaaaaa") and not ci_passed(ci, "bbbbbbbbb") and not ci_passed(ci, "ccccccccc")
+    assert walked(rows, "ddddddddd") == -1, "a later fail undoes an earlier pass"
+    assert walked(rows, "eeeeeeeee") == 7, "a later pass restores it"
+    assert skipped(rows, "fffffffff") and not skipped(rows, "ccccccccc")
+    assert all(gated_ref(r) for r in ("refs/heads/feat/x", "refs/heads/hotfix/1.2.4", "feat/x"))
+    assert not any(
+        gated_ref(r)
+        for r in (
+            "refs/heads/main",
+            "refs/heads/develop",
+            "refs/heads/rc/1.2.3",
+            "release/1.2.3",
+            "refs/tags/v1",
+        )
+    )
     print("walk_log self-test: ok")
     return 0
 
@@ -214,15 +346,15 @@ def main() -> int:
         return self_test()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    kinds = (
+    for name, fn in (
         ("log", cmd_log),
         ("has", cmd_has),
         ("ci-log", cmd_ci_log),
         ("ci-has", cmd_ci_has),
         ("gate", cmd_gate),
         ("record", cmd_record),
-    )
-    for name, fn in kinds:
+        ("ship", cmd_ship),
+    ):
         p = sub.add_parser(name)
         p.add_argument("--tree", default=".")
         p.add_argument("--sha", required=True)
@@ -233,6 +365,9 @@ def main() -> int:
             p.add_argument("--result", required=True, choices=["pass", "fail"])
             p.add_argument("--journey", required=True)
         if name in ("gate", "record"):
+            # --branch is the older spelling of --ref; a bare branch name counts as refs/heads/<name>.
+            p.add_argument("--ref", "--branch", dest="ref", required=True)
+        if name == "ship":
             p.add_argument("--branch", required=True)
         if name == "gate":
             p.add_argument("--since", default="")

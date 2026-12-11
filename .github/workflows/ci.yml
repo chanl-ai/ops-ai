@@ -17,7 +17,8 @@ on:
   # as a pull request, planned from the queue's base, so ci-ok reports on it and the queue merges only on green.
   merge_group:
     types: [checks_requested]
-  # develop and main run the same checks after a merge; the staging job at the end deploys develop and a hotfix branch.
+  # A push to develop runs every job whatever changed; a push to main runs the jobs its paths pick, from the last green
+  # commit. The staging job at the end deploys develop and a hotfix branch.
   # A push of rc/X.Y.Z (make release-rc moves it to the candidate's tag) runs every job and release-proof on that
   # develop commit (docs/deploy/release.md).
   push:
@@ -44,7 +45,8 @@ env:
   OPS_MAILPIT_HOST: 127.0.0.1
   # What the changed-files plan compares against: the pull request's or merge group's base, or the branch tip before a push. A branch's
   # first push has no tip before it (an all-zero sha), so the whole difference from main is checked. The plan step
-  # replaces it for develop and main (below).
+  # replaces it for a push to main (the last green commit) and a pull request (the test merge's first parent); a push
+  # to develop is a full plan and compares nothing.
   BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
 
 jobs:
@@ -72,6 +74,7 @@ jobs:
       code: ${{ steps.plan.outputs.code }}
       mssql: ${{ steps.plan.outputs.mssql }}
       mssql_jobs: ${{ steps.plan.outputs.mssql_jobs }}
+      store: ${{ steps.plan.outputs.store }}
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
@@ -90,6 +93,15 @@ jobs:
           BRANCH: ${{ github.head_ref }}
           RUN_ID: ${{ github.run_id }}
         run: python3 scripts/ci_run_cap.py
+      - if: ${{ github.event_name == 'pull_request' }}
+        name: Warn when an older pull request edits the same CI file
+        # Names the older open pull request that changes a workflow, scripts/ci-plan.sh, make/checks.mk or
+        # scripts/pr_flow.py this one changes (scripts/pr_flow.py overlap). It informs only: it never fails the run.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 scripts/pr_flow.py overlap --pr "$PR"
       - uses: ./.github/actions/setup
       - id: plan
         name: Plan the jobs
@@ -98,16 +110,10 @@ jobs:
           CI_FULL: ${{ contains(github.event.pull_request.title, '[ci full]') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The queue fast-forwards develop to the commit a merge_group run of this workflow tested, so a push to develop of
-          # a commit with a green merge_group run plans nothing (ci-ok and staging still run). Anything else pushed to
-          # develop, and main, is planned from the last commit whose run passed ci-ok, so a merge whose run was lost or
-          # failed is checked with the next one. With no such commit the plan is a full run.
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/develop ]; then
-            tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$GITHUB_SHA&per_page=20" \
-              | scripts/ci-tested.sh "$GITHUB_SHA" || echo false)
-            if [ "$tested" = true ]; then export CI_TESTED=true; fi
-          fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "${CI_TESTED:-}" != true ] && { [ "$GITHUB_REF" = refs/heads/develop ] || [ "$GITHUB_REF" = refs/heads/main ]; }; then
+          # A push to develop is a full plan whatever changed (scripts/ci-plan.sh), so it needs no base. A push to main is
+          # planned from the last commit whose run passed ci-ok, so a merge whose run was lost or failed is checked with
+          # the next one. With no such commit the plan is a full run.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=${GITHUB_REF#refs/heads/}&event=push&status=success&per_page=50" \
               | scripts/ci-last-green.sh "$GITHUB_SHA" || true)
             if [ -n "$green" ]; then BASE_SHA=$green; else export CI_FULL=true; fi
@@ -166,6 +172,25 @@ jobs:
         # The slowest check here; it runs whenever scripts/ or a workflow changed, so a pull request sees what the queue will.
         if: needs.plan.outputs.scripts == 'true'
         run: uv run pytest -q -n auto --dist loadfile scripts/tests
+
+  golden-ddl:
+    # The SQL Server DDL the store models compile to equals the reviewed golden files under deploy/database/golden/mssql.
+    # It needs no server and takes about 75 seconds, so it runs on every plan whose `store` key is true (scripts/ci-plan.sh:
+    # a service's store/ or migrations/, packages/ops_store, deploy/database, the engine's store and the checkpointer's
+    # tables that a chain hosts, deploy/images/chains): on a pull request, so the change that
+    # drifts the golden is the one that goes red, and in the merge queue and on a develop push. Not behind `full` or
+    # `heavy`: a pull request that also edits a Makefile plans the full suite and still runs this. `repo pool-deploy`
+    # runs the same test on a full plan.
+    needs: plan
+    if: needs.plan.outputs.store == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - name: The golden SQL Server DDL is what the models compile to
+        # A red run names the chain's file; review the new DDL and run `make db-ddl-golden`.
+        run: uv run pytest -q deploy/database/tests/test_mssql_ddl.py
 
   service:
     # One job per service; the long suites as test shards beside one job for their lint, types and gates. The services
@@ -318,8 +343,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.part == 'checks' || matrix.part == 'sdk' || matrix.part == 'scripts' }}
-          # The check list's usecase-runner check drives Chromium (as in the checks job).
-          browser: ${{ matrix.part == 'checks' }}
+          # The check list's usecase-runner check and the script tests' walk self-test (test_agents_scripts.py) drive
+          # Chromium, as in the checks job; the setup action caches the browser by the lockfile.
+          browser: ${{ matrix.part == 'checks' || matrix.part == 'scripts' }}
           infra: "true"
       - env:
           PART: ${{ matrix.part }}
@@ -685,14 +711,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The base revision's copy of the gate
         # The queue's run judges the review with scripts/pr_flow.py; the pull request being merged must not be able to
-        # edit the check that judges it, so the queue run uses develop's copy (as maintainer-review does for its gate).
+        # edit the check that judges it, so the queue run uses develop's copy (as maintainer-review does for its gate),
+        # kept outside the checkout. pr_flow.py imports only the standard library (scripts/tests/test_pr_flow.py), so
+        # that one file is the whole gate; the step below runs it isolated, so no file of the pull request is imported.
         if: github.event_name == 'merge_group'
         env:
           BASE: ${{ github.event.merge_group.base_sha }}
         run: |
+          gate="$RUNNER_TEMP/gate"
+          mkdir -p "$gate"
           git fetch -q --depth=1 origin "$BASE"
-          git show "$BASE:scripts/pr_flow.py" > scripts/pr_flow.py
-          echo "scripts/pr_flow.py taken from $BASE"
+          git show "$BASE:scripts/pr_flow.py" > "$gate/pr_flow.py"
+          echo "GATE=$gate" >> "$GITHUB_ENV"
+          echo "pr_flow.py taken from $BASE"
       - name: Ready for the queue
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -700,9 +731,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # A pull request that changes no file runs no CodeQL; only then does ready not wait for it.
           TRIVIAL: ${{ needs.plan.outputs.trivial }}
-          # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems).
+          # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems)
+          # and a review verdict comment that clears its paths (pr_flow.py verdict_reasons, config/review-levels.txt).
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
-        run: python3 scripts/pr_flow.py ready
+          # Develop's tip under the entry: a review given before a push that only merged develop in still holds when the
+          # head's files are exactly what `git merge-tree` (git 2.38; the runner has it) makes of the reviewed commit
+          # and develop (pr_flow.py carried_over).
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        # -I: no script folder, no working folder and no PYTHON* variable on the import path, so a scripts/json.py of the
+        # pull request is not the gate's json.
+        run: python3 -I "${GATE:-scripts}/pr_flow.py" ready
 
   ci-ok:
     # The one required check: it always runs, waits for every other job, and fails when any of them failed or was
@@ -711,7 +749,7 @@ jobs:
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
     if: always()
-    needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
+    needs: [plan, checks, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
     # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
     timeout-minutes: 15

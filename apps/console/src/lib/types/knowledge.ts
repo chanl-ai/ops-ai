@@ -419,6 +419,8 @@ export interface Citation {
   /** As-of answers: the date the cited version was in force, and whether a later version has replaced it since. */
   inForceOn?: string;
   supersededToday?: boolean;
+  /** False when the reader may not open the cited document (no knowledge.view, as a chat user): Open document is hidden. */
+  mayOpenDocument?: boolean | null;
 }
 
 export interface ScoredChunk {

@@ -36,10 +36,16 @@ def make_repo(tmp_path: Path) -> tuple[Path, str]:
     (repo / ".githooks/pre-push").write_text((ROOT / ".githooks/pre-push").read_text())
     (repo / "pyproject.toml").write_text('[tool.ruff]\nline-length = 100\n[tool.ruff.lint]\nselect = ["E", "I"]\n')
     (repo / "ok.py").write_text("x = 1\n")
+    # The hook runs origin/develop's walk_log.py, and refuses a push when develop has none, so the base commit carries
+    # the script and is origin/develop.
+    (repo / "scripts").mkdir(exist_ok=True)
+    (repo / "scripts/walk_log.py").write_text((ROOT / "scripts/walk_log.py").read_text())
     git(tmp_path, "init", "-q", str(repo))
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
-    return repo, git(repo, "rev-parse", "HEAD")
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    return repo, base
 
 
 def test_first_party_import_next_to_a_third_party_one_in_order_pushes_cleanly(tmp_path: Path) -> None:
@@ -85,7 +91,7 @@ def test_a_real_push_runs_the_trees_hook_and_skips_an_unfinished_change_to_a_pus
     # until someone reinstalled. Installed while the tree's hook is still a stub that refuses every push, then given
     # the real hook: a push of clean commits passes although the same file carries an unfinished lint error.
     repo, _ = make_repo(tmp_path)
-    (repo / "scripts").mkdir()
+    (repo / "scripts").mkdir(exist_ok=True)
     (repo / "scripts/install-hooks.sh").write_text((ROOT / "scripts/install-hooks.sh").read_text())
     real = (repo / ".githooks/pre-push").read_text()
     (repo / ".githooks/pre-push").write_text("#!/bin/sh\n# ops-ai hook: an old copy\necho old hook ran; exit 1\n")
@@ -149,7 +155,6 @@ def console_push(repo: Path, tmp_path: Path, local: str, _since: str) -> tuple[i
 def console_repo(tmp_path: Path, change: str) -> tuple[Path, str, str]:
     """A repo whose origin/develop is the base and whose origin/feat/console holds one console change on top of it."""
     repo, base = make_repo(tmp_path)
-    git(repo, "update-ref", "refs/remotes/origin/develop", base)
     (repo / "apps/console/src").mkdir(parents=True)
     (repo / "apps/console/src/a.ts").write_text("export const a = 1\n")
     (repo / "bad.py").write_text(change)

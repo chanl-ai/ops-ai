@@ -20,9 +20,30 @@ agent-ui-walk: ## Screenshots and findings per route, role and width on any cons
 	@$(if $(ORIGIN),:,bash $(STACK) head-fresh)
 	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) --as $(WALK_AS) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
 
+# make expands a command-line variable when it builds a recipe's environment, so SHA='x$(shell ...)' would run the shell
+# before the recipe starts. `$(value ...)` is not scanned again, so each input is stored as literal text and exported
+# (git.mk has the same block). Each is exported only when given: an empty TREE in every other recipe's environment would
+# reach the scripts that read it.
+ifneq ($(origin SHA),undefined)
+override SHA := $(value SHA)
+export SHA
+endif
+ifneq ($(origin RESULT),undefined)
+override RESULT := $(value RESULT)
+export RESULT
+endif
+ifneq ($(origin JOURNEY),undefined)
+override JOURNEY := $(value JOURNEY)
+export JOURNEY
+endif
+ifneq ($(origin TREE),undefined)
+override TREE := $(value TREE)
+export TREE
+endif
+
 walk-log: ## Log one walk line (walk <sha9> clean|dirty pass|fail <journey>) in the shared store the pre-push hook and pr-ship read: make walk-log SHA=<commit> RESULT=pass|fail JOURNEY=<id> [TREE=<dir at that commit>]
-	@[ -n "$(SHA)" ] && [ -n "$(RESULT)" ] && [ -n "$(JOURNEY)" ] || { echo "make walk-log: name SHA, RESULT (pass|fail) and JOURNEY, e.g. make walk-log SHA=<commit> RESULT=pass JOURNEY=agents-build" >&2; exit 2; }
-	@python3 scripts/walk_log.py log --sha $(SHA) --result $(RESULT) --journey "$(JOURNEY)" $(if $(TREE),--tree $(TREE))
+	@[ -n "$${SHA:-}" ] && [ -n "$${RESULT:-}" ] && [ -n "$${JOURNEY:-}" ] || { echo "make walk-log: name SHA, RESULT (pass|fail) and JOURNEY, e.g. make walk-log SHA=<commit> RESULT=pass JOURNEY=agents-build" >&2; exit 2; }
+	@env -u BASH_ENV -u ENV python3 -I scripts/walk_log.py log --sha "$$SHA" --result "$$RESULT" --journey "$$JOURNEY" $${TREE:+--tree "$$TREE"}
 
 agent-affected-usecases: ## The use cases to run for a change, with layers, and the changed files none covers: make agent-affected-usecases [BASE=origin/develop] [HEAD=HEAD]
 	@python3 scripts/agents/affected_usecases.py "$${BASE:-origin/develop}" $(or $(HEAD),HEAD)

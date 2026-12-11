@@ -118,7 +118,18 @@ export function sharedChecks(opts) {
     const trimmed = [td, ...td.querySelectorAll('*')].some((e) => getComputedStyle(e).textOverflow === 'ellipsis' || getComputedStyle(e).overflow === 'hidden' || getComputedStyle(e).overflowX === 'auto' || /line-clamp/.test(e.className?.toString() ?? ''));
     return !trimmed;
   });
-  if (spilled.length) add('cell-overflow', 'uc-780', `${spilled.length} cells spill their column: ${nameOf(spilled[0]).slice(0, 40)}`);
+  // A spilled cell is often icons only, so it is named by its column header; a cell with no header text says which
+  // column it is by number.
+  const columnOf = (td) => {
+    const th = td.closest('table')?.querySelectorAll('thead th')[td.cellIndex];
+    const head = th ? nameOf(th) : '';
+    return head ? `column "${head.slice(0, 24)}"` : `column ${td.cellIndex + 1}`;
+  };
+  if (spilled.length) {
+    const cols = [...new Set(spilled.map(columnOf))].slice(0, 3).join(', ');
+    const text = nameOf(spilled[0]).slice(0, 30);
+    add('cell-overflow', 'uc-780', `${spilled.length} cells spill their column: ${cols}${text ? ` (first: ${text})` : ''}`);
+  }
   for (const table of document.querySelectorAll('table')) {
     const heads = [...table.querySelectorAll('thead th')];
     heads.forEach((th, i) => {
@@ -208,7 +219,11 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
   const errors = [];
   const consoleErrors = [];
   const failed = [];
-  const onErr = (e) => errors.push(e.message.slice(0, 160));
+  // React's development build times each component with performance.measure, which throws when a redirect unmounts
+  // the component before its start mark (seen on /settings at 390). A production build makes no such call, so it is
+  // no finding about the page.
+  const devTiming = /Failed to execute 'measure' on 'Performance'.*negative time stamp/;
+  const onErr = (e) => devTiming.test(e.message) || errors.push(e.message.slice(0, 160));
   const onConsole = (m) => {
     if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 160));
   };
@@ -432,7 +447,7 @@ async function selfTest() {
   const html = `<!doctype html><html><head><title>probe</title></head><body><main><h1>Probe</h1>
   <div id="wide" style="width:3000px;height:10px;background:#ddd"></div>
   <button aria-label="Close">x</button><button></button>
-  <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);</script></main></body></html>`;
+  <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);setTimeout(()=>{throw new Error("Failed to execute 'measure' on 'Performance': 'x' cannot have a negative time stamp.")},20);</script></main></body></html>`;
   // /broken breaks one rule per shared check; /clean follows every rule. The member and phone passes are switched on.
   const broken = `<!doctype html><html><head><title>broken</title><style>body{background:#fff}input{background:#111;color:#fff}.tabs{width:120px;overflow:visible}.tab{display:inline-block;width:40px;overflow:hidden}</style></head><body>
   <nav data-sidebar="sidebar"><a href="/broken">Broken</a></nav>
@@ -521,6 +536,8 @@ async function selfTest() {
     ['--verbose prints every page and the report path', verbose.code === 0 && /^OK {3}\/clean admin 390$/m.test(verbose.stdout) && verbose.stdout.includes('report: ') && verbose.stdout.includes('walk: 1 pages, 0 failed')],
     ['a 404 on the fetch a shown not-found state names is no finding', notFound.ok],
     ['a 404 on any other fetch beside a not-found state is still a finding', !notFoundExtra.ok && notFoundExtra.failed.includes('404 /v1/items/x/text')],
+    ['a spilled cell is named by its column header', (ruled.shared ?? []).some((f) => f.check === 'cell-overflow' && f.detail.includes('column "Name"'))],
+    ["React's development timing error is no finding, and the page's own error still is", bad.errors.length === 1 && bad.errors[0].includes('probe error')],
     ['a walk that cannot start says why in one line and exits 2', unready.code === 2 && unready.stdout === '' && unready.stderr.trim().split('\n').length === 1 && unready.stderr.startsWith('ui_walk: ')],
   ];
   for (const [name, ok] of cases) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);
