@@ -601,16 +601,29 @@ def documents(
         yield c
 
 
-def put_in_files(files_url: str, name: str, body: bytes, *, mime: str = "application/pdf", headers: Any = None) -> str:
-    """The console's upload to files-service (a ticket, the bytes, complete) as the dev user unless `headers` say
-    otherwise; returns the file id, which a knowledge source then adds."""
-    with httpx.Client(base_url=files_url, headers=headers or {}, timeout=60) as f:
-        meta = {"name": name, "size": len(body), "mime": mime, "purpose": "knowledge_source"}
+def put_in_files(
+    files: str | httpx.Client, name: str, body: bytes, *, mime: str = "application/pdf", headers: Any = None, purpose: str = "knowledge_source"
+) -> str:
+    """The console's upload to files-service (a ticket, the bytes, complete); returns the file id, which a knowledge
+    source then adds. `files` is the service URL (sent as the dev user unless `headers` say otherwise) or a
+    `client("files", ..)`, whose run then deletes the file: it is tracked as soon as the ticket exists, so a failed
+    upload still deletes what was made. Files keeps one copy per team: the same bytes uploaded again come back as the
+    file already held."""
+    own = isinstance(files, str)
+    f = httpx.Client(base_url=files, headers=headers or {}, timeout=60) if own else files
+    try:
+        meta = {"name": name, "size": len(body), "mime": mime, "purpose": purpose}
         ticket = data(f.post("/v1/files/uploads", json={**meta, "digest": hashlib.sha256(body).hexdigest()}))
-        put = f.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body)
+        run = getattr(f, "run", None)
+        if run is not None:
+            run.track(f, f"/v1/files/{ticket['fileId']}")
+        put = f.put(ticket["uploadUrl"], headers={"Content-Type": mime, **(ticket.get("headers") or {})}, content=body)
         if put.status_code >= 300:
             raise SystemExit(f"FAIL put {name} in Files: {put.status_code} {put.text[:300]}")
         return str(data(f.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
+    finally:
+        if own:
+            f.close()
 
 
 def seed_fixture_knowledge(kb_url: str, files_url: str, platform_url: str | None = None) -> None:
@@ -927,6 +940,19 @@ def assistant_sign_in(
     }
 
 
+def _local_email(role: str) -> str | None:
+    """The role's seeded dev person: the one dev-roles.json names, else the first person who holds only that role
+    (role_accounts.dev_account), so a role the seed adds, such as chat_user, needs no entry here."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from api_as import roles  # scripts/ is on the path only from here
+
+    named = roles().get(role)
+    if named:
+        return named
+    who = role_accounts().dev_account(role, 1)
+    return who.email if who else None
+
+
 def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team: int = 1) -> dict[str, str]:
     """A standard dev user's headers: the role's seeded person (services/platform-service/seed/dev-roles.json:
     admin, builder, approver, viewer, security, platform) signed in through the password sign-in, acting in the team the
@@ -940,9 +966,12 @@ def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team
             raise SystemExit(f"FAIL the dev seed has no {role} in the second roles team's stand-in (people.json)")
         return bearer(signed_in(api, who.email), team or who.team)
     sys.path.insert(0, str(ROOT / "scripts"))
-    from api_as import roles, team_of  # scripts/ is on the path only from here
+    from api_as import team_of  # scripts/ is on the path only from here
 
-    session = signed_in(api, roles()[role])
+    email = _local_email(role)
+    if email is None:
+        raise SystemExit(f"FAIL no dev person for the {role} role (services/platform-service/seed)")
+    session = signed_in(api, email)
     return bearer(session, team or team_of(session.get("principal", {})))
 
 
@@ -1541,10 +1570,10 @@ def client(
 def person(role: str) -> str:
     """The email of the person `client(.., role)` acts as, for a field that names an owner."""
     if OPS_ENV == "local":
-        sys.path.insert(0, str(ROOT / "scripts"))
-        from api_as import roles
-
-        return roles()[role]
+        email = _local_email(role)
+        if email is None:
+            raise SystemExit(f"FAIL no dev person for the {role} role (services/platform-service/seed)")
+        return email
     accounts = role_accounts()
     who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), role)
     if who is None:

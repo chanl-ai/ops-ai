@@ -514,6 +514,13 @@ class RunStore:
                     .where(w.c.run_id == run_id, w.c.tenant_id == self.tx.tenant(), w.c.status == "queued")
                     .values(status="done", error=f"run cancelled ({reason})")
                 )
+                # A step parked on a person has nothing left to wait for; the run page prints the status as stored.
+                s = engine_steps
+                await c.execute(
+                    s.update()
+                    .where(s.c.run_id == run_id, s.c.tenant_id == self.tx.tenant(), s.c.status == "waiting")
+                    .values(status="withdrawn", finished_at=at)
+                )
         return await self.row(run_id), changed
 
     async def retry(

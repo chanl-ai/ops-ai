@@ -79,7 +79,7 @@ on its own, and `ops.with_team("team_lending")` returns a client for the same cr
 | `skills` | `list`, `get`, `create`, `save_draft(id, fields, note=, base=)`, `publish(id, note=)`, `references(search, for_skill=)` |
 | `threads` | `list`, `get` (the thread's state), `create`, `inbox(thread_id)` |
 | `teams` | `list` |
-| `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel`, `retry` (a stuck run, from its last step), `redrive` (a failed or stuck run, from its failed step), `bulk(action, **filter)` (redrive or cancel every run a filter matches) |
+| `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel`, `retry` (a stuck run, from its last step), `redrive` (a failed or stuck run, from its failed step; it raises `TypeError` today, so call `ops.raw.agents.runs_redrive_engine(run_id, {"version": "pinned"})` or `"live"` instead), `bulk(action, **filter)` (redrive or cancel every run a filter matches) |
 | `tasks` | `list`, `get`, `decide`, `approve(task, decision=, password=)` (a held chat write is the chat's thread id; it asks the approver to confirm first) |
 | `chat` | `agents()`, `start(agent)`, `say(thread, text)` (streams the reply), `get`, `threads`, `remove`: the chat screen's calls |
 | `models` | `aliases()`, `providers()`, `keys()` and the other model-setup calls an account admin uses (the TypeScript SDK has none) |
@@ -138,7 +138,7 @@ custom app's connection id), and an account is a connection id.
 
 | Attribute | Verbs |
 |---|---|
-| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=)` (the same name and text again answers `unchanged`) |
+| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=)` (the same name and text again answers `unchanged`), `text(item_id, *, page=None)` (an item's text, section by section), `card(item_id)` (what the document is and its claims). See [Read the text from code](../guide/knowledge.md#read-the-text-from-code) |
 | `templates` | `list(kind=, source=)`, `install(template, kind=, **fields)`: the team's own copy of a template |
 | `me.connectors` | `list()`, `connect(app, link=, account=, team=)` (returns `authorizeUrl`), `finish(state, code, error=)`, `accounts()`, `disconnect(app, account=)` |
 

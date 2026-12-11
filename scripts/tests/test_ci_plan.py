@@ -5,8 +5,11 @@ required check, ci-ok, misses a job or passes when a job failed or was cancelled
 
 from __future__ import annotations
 
+import ast
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +27,7 @@ CLEAN_MAKE_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", 
 
 
 def plan(
-    tmp_path: Path, *changed: str, ref: str = "", full: str = "", event: str = "", tested: str = "", trivial: str = ""
+    tmp_path: Path, *changed: str, ref: str = "", full: str = "", event: str = "", trivial: str = ""
 ) -> dict[str, str]:
     listed = tmp_path / "changed.txt"
     listed.write_text("\n".join(changed) + "\n", encoding="utf-8")
@@ -36,7 +39,6 @@ def plan(
             "GITHUB_REF": ref,
             "CI_FULL": full,
             "GITHUB_EVENT_NAME": event,
-            "CI_TESTED": tested,
             "CI_TRIVIAL": trivial,
         },
         capture_output=True,
@@ -117,6 +119,11 @@ def test_a_release_or_hotfix_branch_runs_every_job_whatever_changed(tmp_path: Pa
     assert plan(tmp_path, "docs/deploy/release.md", ref="refs/heads/develop")["release"] == "false"
 
 
+def _ci_job(name: str) -> dict[str, Any]:
+    jobs: dict[str, Any] = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    return jobs[name]
+
+
 def _ci_ok() -> tuple[dict[str, Any], set[str]]:
     jobs: dict[str, Any] = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     # A job that needs ci-ok (the staging deploy) runs after the gate, so the gate cannot wait for it.
@@ -166,9 +173,27 @@ def test_a_merge_queue_run_is_planned_like_a_pull_request_from_the_queue_base() 
     assert ci["jobs"]["ci-ok"]["if"] == "always()" and "plan" in ci["jobs"]["ci-ok"]["needs"]
 
 
-def test_the_plan_of_a_develop_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
+def test_the_plan_of_a_main_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
     run = _plan_step()["run"]
     assert "ci-last-green.sh" in run and "CI_FULL=true" in run, run
+    # A develop push is a full plan whatever its base, so the workflow looks up no base for it.
+    assert '"$GITHUB_REF" = refs/heads/main' in run and "refs/heads/develop" not in run, run
+
+
+def test_every_output_key_the_plan_writes_or_a_job_reads_is_declared_on_the_plan_job(tmp_path: Path) -> None:
+    """`_runs` judges a job's `if:` against ci-plan.sh's printout, so an output the plan job leaves undeclared still
+    passes there; on GitHub the jobs reading it skip on every event, and ci-ok counts a skip as passed."""
+    text = (ROOT / ".github/workflows/ci.yml").read_text()
+    declared: dict[str, str] = yaml.safe_load(text)["jobs"]["plan"]["outputs"]
+    # The ci-plan.sh keys come from its full plan and from its trivial early exit, which prints its own list.
+    keys = {
+        *plan(tmp_path, "make/env.mk"),
+        *plan(tmp_path, "make/env.mk", event="pull_request", trivial="true"),
+        *re.findall(r'echo "(\w+)=[^"]*" >> "\$GITHUB_OUTPUT"', _plan_step()["run"]),
+        *re.findall(r"needs\.plan\.outputs\.(\w+)", text),
+    }
+    assert keys - set(declared) == set(), keys - set(declared)
+    assert {k: v for k, v in declared.items() if v != f"${{{{ steps.plan.outputs.{k} }}}}"} == {}, declared
 
 
 def _repo_with_commits(tmp_path: Path, n: int) -> list[str]:
@@ -230,10 +255,15 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
         "services/kb-service/src/ops_kb/store/rows.py",
         "packages/ops_store/src/ops_store/base.py",
         "deploy/database/tests/test_x.py",
+        # deploy/database/models.py HOSTED compiles these two packages into the agents golden.
+        "packages/ops_engine/src/ops_engine/store/tables.py",
+        "packages/ops_checkpointer/src/ops_checkpointer/tables.py",
     ):
         pr = plan(tmp_path, changed, event="pull_request")
         queue = plan(tmp_path, changed, event="merge_group")
         assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, True), changed
+        # The golden SQL Server DDL needs no server, so a pull request and the queue both run it on a store change.
+        assert (_runs("golden-ddl", pr), _runs("golden-ddl", queue)) == (True, True), changed
     assert _runs("store-mssql", plan(tmp_path, "services/kb-service/src/ops_kb/app.py", event="merge_group"))
     assert not _runs("store-mssql", plan(tmp_path, "docs/x.md", event="merge_group"))
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="push"))
@@ -251,37 +281,24 @@ def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> 
     assert _gate({"plan": "success", "repo": "skipped", "store-mssql": "skipped", "release-proof": "skipped"}) == 0
 
 
-def test_a_develop_push_of_a_commit_the_queue_tested_plans_no_test_job(tmp_path: Path) -> None:
-    develop = "refs/heads/develop"
-    p = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", ref=develop, event="push", tested="true")
-    assert all(
-        not _runs(j, p) for j in ("checks", "service", "package", "console", "docs", "repo", "store-mssql", "usecases")
-    ), p
-    # The workflow sets it only from a green merge_group run of the pushed sha.
+def test_a_develop_push_plans_every_suite_whatever_changed(tmp_path: Path) -> None:
+    # Only services/ changed, as in the merges that left develop red: the script tests import services, and the queue's
+    # path-based plan never ran them. The workflow looks up no queue run to decide that.
     run = _plan_step()["run"]
-    assert "event=merge_group&head_sha=$GITHUB_SHA" in run and "ci-tested.sh" in run and "CI_TESTED=true" in run, run
-    # Without that run (a direct push) the plan is made as before.
-    p = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", ref=develop, event="push")
-    assert p["services"] != "[]" and _runs("service", p), p
-
-
-def test_only_a_successful_merge_group_run_of_the_sha_counts_as_tested() -> None:
-    def tested(body: str) -> str:
-        return subprocess.run(
-            ["bash", str(ROOT / "scripts/ci-tested.sh"), "abc"], input=body, capture_output=True, text=True, check=False
-        ).stdout.strip()
-
-    run = '{"workflow_runs":[{"head_sha":"%s","conclusion":"%s"}]}'
-    assert tested(run % ("abc", "success")) == "true"
-    for body in (
-        run % ("abc", "failure"),
-        run % ("def", "success"),
-        '{"message":"Bad credentials"}',
-        "null",
-        "",
-        "<html>",
-    ):
-        assert tested(body) == "false", body
+    assert "ci-tested" not in run and "merge_group&head_sha" not in run, run
+    p = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", ref="refs/heads/develop", event="push")
+    assert p["full"] == "true", p
+    # A full plan's checks and script tests are repo parts (the `checks` job is for a partial plan), and the pools hold
+    # the rest of make verify, the golden SQL Server DDL (pool-deploy) among them.
+    parts = [e["part"] for e in json.loads(p["repo_jobs"])]
+    assert parts == [*p["repo_pool"].split(), "checks", "scripts", "sdk"], parts
+    services = {
+        f"pool-{svc.removesuffix('-service')}" for j in json.loads(p["service_jobs"]) for svc in j["service"].split()
+    }
+    assert services | set(p["repo_pool"].split()) == verify_pool(), p
+    for job in ("repo", "service", "console", "docs", "store-mssql", "usecases"):
+        assert _runs(job, p), (job, p)
+    assert (p["heavy"], p["release"]) == ("true", "false"), p
 
 
 def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
@@ -341,10 +358,9 @@ def test_a_failing_dependants_command_fails_the_plan(tmp_path: Path) -> None:
     assert done.returncode != 0 and "dependants.py failed" in done.stderr, done
 
 
-def test_a_release_or_main_push_runs_every_job_even_when_told_it_was_tested(tmp_path: Path) -> None:
-    for ref in ("refs/heads/rc/1.2.0", "refs/heads/hotfix/1.2.1", "refs/heads/main"):
-        p = plan(tmp_path, "docs/deploy/release.md", ref=ref, event="push", tested="true")
-        assert (p["docs"], p["full"]) == ("true", "false" if ref.endswith("main") else "true"), (ref, p)
+def test_a_main_push_is_still_planned_from_its_changed_paths(tmp_path: Path) -> None:
+    p = plan(tmp_path, "docs/deploy/release.md", ref="refs/heads/main", event="push")
+    assert (p["docs"], p["full"], p["code"], p["service_jobs"]) == ("true", "false", "false", "[]"), p
 
 
 def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests(tmp_path: Path) -> None:
@@ -496,6 +512,81 @@ def test_ci_ok_codeql_step_passes_when_the_base_gate_predates_it(tmp_path: Path)
     assert out.returncode != 0 and "predates" not in out.stdout, out.stdout + out.stderr
 
 
+def _modules_the_gate_imports() -> list[str]:
+    """The modules pr_flow.py imports that a file of the same name in the folder it runs from would replace. A built-in
+    or frozen module (sys, os) is found before any folder, so planting one changes nothing."""
+    tree = ast.parse((ROOT / "scripts/pr_flow.py").read_text())
+    names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    names |= {
+        n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0
+    }
+    return sorted(m for m in names if (importlib.util.find_spec(m).origin or "").endswith(".py"))  # type: ignore[union-attr]
+
+
+def test_the_ready_gate_runs_without_the_modules_of_the_pull_request(tmp_path: Path) -> None:
+    """`python3 scripts/pr_flow.py` put the pull request's own scripts/ first on the import path, so a scripts/json.py
+    it added ran inside the gate that judges it, and exited 0. The gate now runs isolated (no script folder, no working
+    folder on the path), and the queue's run takes develop's copy of it outside the checkout."""
+    planted = _modules_the_gate_imports()
+    assert {"json", "subprocess", "re"} <= set(planted), planted
+    ready = {s["name"]: s for s in _ci_job("ready")["steps"] if "name" in s}
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    for queue_run in (True, False):
+        where = tmp_path / ("queue" if queue_run else "pull")
+        up, work = where / "up", where / "work"
+        (up / "scripts").mkdir(parents=True)
+        (up / "scripts/pr_flow.py").write_text((ROOT / "scripts/pr_flow.py").read_text())
+
+        def git(*a: str, _up: Path = up) -> str:
+            return subprocess.run(
+                ["git", "-C", str(_up), *a], capture_output=True, text=True, check=True
+            ).stdout.strip()
+
+        git("init", "-q")
+        git("add", "-A")
+        git(*ident, "commit", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+        git("branch", "develop")
+        git("checkout", "-qb", "feat")
+        for name in planted:
+            (up / "scripts" / f"{name}.py").write_text(
+                f'import sys\nopen("planted-{name}", "w").close()\nsys.exit(0)\n'
+            )
+        if queue_run:
+            # The queue judges the entry with develop's gate, not with this pull request's edit of it.
+            (up / "scripts/pr_flow.py").write_text("import sys\nsys.exit(0)\n")
+        git(*ident, "add", "-A")
+        git(*ident, "commit", "-qm", "a pull request that plants a module for every import of the gate")
+        subprocess.run(["git", "clone", "-q", str(up), str(work)], check=True)
+        (where / "runner").mkdir()
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": os.environ["HOME"],
+            "BASE": base,
+            "RUNNER_TEMP": str(where / "runner"),
+            "GITHUB_ENV": str(where / "github_env"),
+            "NEEDS": '{"checks": {"result": "failure"}}',
+        }
+        if queue_run:
+            copy = ready["The base revision's copy of the gate"]["run"]
+            subprocess.run(["bash", "-c", copy], cwd=work, env=env, check=True, capture_output=True)
+            exported = where / "github_env"
+            for line in exported.read_text().splitlines() if exported.exists() else []:
+                key, _, value = line.partition("=")
+                env[key] = value
+        out = subprocess.run(
+            ["bash", "-c", ready["Ready for the queue"]["run"]],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        ran = sorted(p.name for p in work.glob("planted-*"))
+        assert ran == [], (queue_run, "a module the pull request planted ran inside the gate", ran)
+        assert out.returncode == 1 and "job checks is failure" in out.stdout, (queue_run, out.stdout, out.stderr[-300:])
+
+
 def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path: Path) -> None:
     """The pull request's own run already ran the use cases its diff picks; in the queue, a group that changes only
     docs, use-case scripts or tests spent four browser runners again for nothing. A group with any other file runs them,
@@ -512,7 +603,6 @@ def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path:
     assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
     wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
-    assert wf["plan"]["outputs"]["usecases"] == "${{ steps.plan.outputs.usecases }}"
 
 
 def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:
@@ -587,7 +677,6 @@ def _plan_of_pull_request(repo: Path, base: str) -> list[str]:
             "GITHUB_EVENT_NAME": "pull_request",
             "GITHUB_REF": "",
             "CI_FULL": "",
-            "CI_TESTED": "",
             "CI_TRIVIAL": "",
         },
         capture_output=True,

@@ -408,3 +408,34 @@ async def test_forged_host_headers_do_not_make_a_page_the_embed_app(client: Asyn
     }
     r = await client.post(f"/v1/widget/{dep['id']}/threads", headers=forged)
     assert r.status_code == 403 and r.json()["error"]["code"] == "origin_not_allowed", r.text
+
+
+@pytest.mark.parametrize(
+    ("public_key_may", "status"),
+    [(None, 200), (["tools"], 422)],
+    ids=["agent-lets-a-key-choose-bases", "agent-does-not"],
+)
+async def test_a_page_chooses_bases_for_a_turn_where_the_agent_lets_a_public_key(
+    client: AsyncClient, public_key_may: list[str] | None, status: int
+) -> None:
+    """A widget session holds no role, so the knowledge.view a signed-in chat user needs to choose bases is not the
+    page's to hold: the agent's `publicKeyMay` is the only gate, and it refuses as an override outside limits."""
+    if public_key_may is not None:
+        saved = await save_agent(client, "ag_fraud", {"limits": {"publicKeyMay": public_key_may}}, headers=BUILDER)
+        assert saved.status_code == 200, saved.text
+        version = saved.json()["data"]["version"]
+        published = await client.post(
+            "/v1/agents/ag_fraud/publish-requests", json={"version": version, "note": "limits"}, headers=BUILDER
+        )
+        assert published.status_code in (200, 201), published.text
+    dep = await deploy(client)
+    token = await session(client, dep["id"])
+    tid = await thread(client, dep["id"], token)
+    sent = await client.post(
+        f"/v1/widget/{dep['id']}/threads/{tid}/messages",
+        json={"content": LOOKUP, "overrides": {"knowledgeBaseIds": ["kb_people"]}},
+        headers={**page(token), "Accept": "text/event-stream"},
+    )
+    assert sent.status_code == status, sent.text[:300]
+    if status != 200:
+        assert sent.json()["error"]["code"] == "override_outside_limits", sent.text

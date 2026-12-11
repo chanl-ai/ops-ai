@@ -82,6 +82,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "items_get_card": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/items/{item_id}/card",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_get_text": {
         "body": None,
         "headers": [],
@@ -505,6 +514,10 @@ class Operations:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["items_delete"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def items_get_card(self, item_id: str) -> ItemCard:
+        "Get Card"
+        return self._t.call(SERVICE, OPERATIONS["items_get_card"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def items_list_chunks(
         self,
         item_id: str,
@@ -897,6 +910,10 @@ class AsyncOperations:
     async def items_delete(self, item_id: str) -> Any:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["items_delete"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def items_get_card(self, item_id: str) -> ItemCard:
+        "Get Card"
+        return await self._t.call(SERVICE, OPERATIONS["items_get_card"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def items_list_chunks(
         self,

@@ -166,6 +166,7 @@ export const useGrantToolToAgent = () =>
 export const useDeleteAgent = () => useWrite((id: string) => api.agents.remove(id), ['agents', 'overview']);
 export const useAgentVersions = (id: string) => useTeamQuery({ queryKey: qk.agentVersions(id), queryFn: () => api.agents.versions(id) });
 export const useAgentRuns = (id: string) => useTeamQuery({ queryKey: qk.agentRuns(id), queryFn: () => api.agents.runs(id) });
+export const useDiscardAgentDraft = (id: string) => useWrite(() => api.agents.discardDraft(id), ['agents', 'agent']);
 export const useRestoreAgent = (id: string) => useWrite((v: number) => api.agents.restore(id, v), ['agents', 'agent']);
 /** Opens an `agent_publish` review, so Reviews, Overview and Assurance refresh too. */
 export const useRequestAgentPublish = (id: string) =>

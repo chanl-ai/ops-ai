@@ -1,0 +1,487 @@
+"""Scores the knowledge base query route on the sample base: loads the sample files into a new knowledge base on a
+running stack, asks the questions in questions.json (35 the base answers, 11 it does not) and counts
+
+  first piece right    the first piece returned holds the passage that answers
+  right document       every document the answer rests on is cited, at its page when the question names one
+  written answer       the answer written by the answer model holds the expected words
+  correct declines     an unanswerable question that got a declined answer
+  confident wrong      an unanswerable question that got an answer; it scores below a decline
+
+then prints the median and slowest seconds per question. The set runs twice on the same base; two runs more than 2
+points apart are a failed run, reported as such. A stack whose answer model or embedder is scripted, or whose answer
+step is skipped on any query, records no score.
+
+    make up OPS_PORT_OFFSET=N OPS_INFRA=shared        (with a real OPENAI_API_KEY in .env)
+    make kb-proof OPS_PORT_OFFSET=N [AS=james]
+
+`proof.py --check [BASE_DIR]` needs no stack: it finds each question's passage in the text of the document it names, the
+expected words in that passage and each unanswerable question's `absent` term in no document of its project, so a wrong
+expected answer cannot enter the set. Write-up: docs/services/kb-service/experiments/sample-base.md."""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import io
+import json
+import mimetypes
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+import pdfplumber
+from docx import Document
+from openpyxl import load_workbook
+from ops_ai import OpsAI
+from ops_ai._transport import every_page
+from pptx import Presentation
+
+QUESTIONS = Path(__file__).with_name("questions.json")
+NO_ANSWER = "I could not find that in the knowledge base."
+ROOT = Path(__file__).resolve().parents[4]
+WAIT_S = 600
+ALLOWED_SWING = 2
+ADD_LIMIT = 50
+MAX_CENTS_PER_DOCUMENT = 5
+SCRIPTED_MODELS = ("fake", "scripted")
+PRIVATE_PREFIXES = ("127.", "10.", "192.168.", "localhost", "0.0.0.0")
+
+
+@dataclass(frozen=True)
+class Row:
+    id: str
+    kind: str  # "answer" for a question the base answers, "decline" for one it does not
+    answered: bool
+    answer_ok: bool
+    cite_ok: bool
+    seconds: float
+    top_ok: bool = True  # the first piece returned holds the expected passage
+    skipped: str = ""  # why the answer step did not run, when it did not
+    said: str = ""  # the written answer, for a miss to print
+    top: str = ""  # the first piece returned, for a miss to print
+    cites: str = ""  # the documents the answer cited, for a miss to print
+
+
+def points(rows: list[Row]) -> int:
+    """One point for each answer that is right and cited right and each decline; a cited answer to a question the base
+    cannot answer costs one, so a confident wrong answer ranks below saying nothing."""
+    total = 0
+    for r in rows:
+        if r.kind == "answer":
+            total += int(r.answer_ok and r.cite_ok)
+        else:
+            total += -1 if r.answered else 1
+    return total
+
+
+def unstable(first: int, second: int, allowed: int = ALLOWED_SWING) -> str | None:
+    swing = abs(first - second)
+    if swing <= allowed:
+        return None
+    return f"the same questions scored {first} and then {second}: {swing} points apart, more than {allowed} allowed"
+
+
+def verdict(first: list[Row], second: list[Row], *, spent: float, documents: int) -> tuple[int, str]:
+    """The exit code and the line that says why: 2 when the answer step was skipped (no score), 1 for a swing, a miss or
+    a cost above MAX_CENTS_PER_DOCUMENT, else 0. The best passage must come first on every question of every run."""
+    if skipped := [r for r in first + second if r.skipped]:
+        return 2, f"NOT MEASURABLE: the answer step was skipped on {len(skipped)} queries ({skipped[0].skipped})"
+    if swing := unstable(points(first), points(second)):
+        return 1, f"FAILED: {swing}"
+    if misses := _misses([], first + second):
+        return 1, f"FAILED: {misses} question results missed; a flaky miss counts"
+    cents = spent * 100 / max(documents, 1)
+    if cents > MAX_CENTS_PER_DOCUMENT:
+        return 1, f"FAILED: the call cost {cents:.1f} cents per document, more than {MAX_CENTS_PER_DOCUMENT} allowed"
+    return 0, f"passed: {cents:.1f} cents per document"
+
+
+def refusal(models: list[dict[str, str]]) -> str | None:
+    """Why a stack's models cannot give a score, or None when they are real. A scripted model cannot answer or
+    decline, so a score from it says nothing about the knowledge; a base with no embedder searches by words alone."""
+    for m in models:
+        model = m.get("modelId", "")
+        host = urlparse(m.get("baseUrl", "")).hostname or ""
+        if m["role"] == "embedding" and model in ("", "none"):
+            return (
+                f"no score recorded: the knowledge base has no embedding model on alias {m['alias']}; "
+                "a score needs a real embedder"
+            )
+        # A scripted alias is served by the fake provider under the alias's own name, at a private address.
+        if model.startswith(SCRIPTED_MODELS) or model == m["alias"] or host.startswith(PRIVATE_PREFIXES):
+            return (
+                f"no score recorded: the {m['role']} model on alias {m['alias']} is scripted "
+                f"({model} at {m.get('baseUrl') or 'a private address'}); "
+                "a score needs a real answer model and embedder"
+            )
+    return None
+
+
+def _text_of(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix in (".md", ".txt"):
+        return path.read_text()
+    if suffix == ".docx":
+        doc = Document(str(path))
+        cells = [" | ".join(c.text for c in row.cells) for t in doc.tables for row in t.rows]
+        return "\n".join([p.text for p in doc.paragraphs] + cells)
+    if suffix == ".xlsx":
+        book = load_workbook(path)
+        # A sheet is one piece with a row to a line and cells joined by " | ", which is how a question quotes it.
+        return "\n".join(
+            " | ".join(str(c.value) for c in row if c.value is not None) for sheet in book for row in sheet.iter_rows()
+        )
+    if suffix == ".pptx":
+        deck = Presentation(str(path))
+        shapes: list[Any] = [shape for slide in deck.slides for shape in slide.shapes]
+        return "\n".join(str(shape.text_frame.text) for shape in shapes if shape.has_text_frame)
+    if suffix == ".pdf":
+        with pdfplumber.open(io.BytesIO(path.read_bytes())) as pdf:
+            return "\n".join(page.extract_text() or "" for page in pdf.pages)
+    return ""  # a picture has no text layer; its questions are checked against the facts the picture is drawn from
+
+
+def _picture_facts(project: str) -> str:
+    """What make_base draws into a project's pictures, for the questions a text check cannot reach."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    made = importlib.import_module("make_base")
+    row = next(p for p in made.PROJECTS if p["slug"] == project)
+    a, b, c = row["parts"]
+    return f"{a} {b} {c}"
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+def check(base: Path, questions: list[dict[str, Any]] | None = None) -> list[str]:
+    """Problems in the question set against the files in `base`: a passage missing from the text of every document the
+    question names, an expected answer word the passage does not hold, a term a decline relies on that a document of
+    its project holds."""
+    asked = questions if questions is not None else json.loads(QUESTIONS.read_text())["questions"]
+    texts = {f.name: _flat(_text_of(f)) for f in sorted(base.iterdir())}
+    problems: list[str] = []
+    for q in asked:
+        for a in q.get("absent", []):
+            held = [
+                n
+                for n, t in texts.items()
+                if (a["within"] == "*" or n.startswith(a["within"])) and _flat(a["term"]) in t
+            ]
+            if held:
+                problems.append(f"{q['id']}: the term {a['term']!r} is in {held[0]}, so the question is answerable")
+        for fact in q["facts"]:
+            missing = [n for n in fact["docs"] if n not in texts]
+            if missing:
+                problems.append(f"{q['id']}: {missing[0]} is not in the base")
+                continue
+            passage = _flat(fact["piece_has"])
+            found = any(passage in texts[n] for n in fact["docs"])
+            if not found and fact.get("page"):
+                found = passage in _flat(_picture_facts(q["project"]))
+            if not found:
+                problems.append(f"{q['id']}: {fact['piece_has']!r} is in none of {', '.join(fact['docs'])}")
+                continue
+            for group in fact["answer_has"]:
+                if not any(_flat(alt) in passage for alt in group):
+                    problems.append(f"{q['id']}: none of {group} is in the passage {fact['piece_has']!r}")
+    return problems
+
+
+_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)?")
+# Words a sentence adds to a sheet row's measure and figure ("... target is 80 percent" against "... | 80 percent").
+_FILLER = frozenset({"the", "is", "a", "an", "of", "and", "to", "target"})
+
+
+def _key_words(text: str) -> frozenset[str]:
+    return frozenset(w for w in _WORD.findall(text.lower()) if w not in _FILLER)
+
+
+def _states(passage: str, text: str) -> bool:
+    """Whether some one line of `text` (a paragraph, a sheet row, a sentence) states the fact `passage` words another
+    way, such as a table row against a sentence of meeting notes: it holds every figure of the passage and at least
+    70 percent of its other words."""
+    need = _key_words(passage)
+    figures = {w for w in need if any(c.isdigit() for c in w)}
+    return len(need) >= 4 and any(
+        figures <= (words := _key_words(line)) and len(need & words) >= 0.7 * len(need) for line in text.splitlines()
+    )
+
+
+def _graded(
+    q: dict[str, Any],
+    resp: dict[str, Any],
+    names: dict[str, str],
+    seconds: float,
+    held: dict[str, str] | None = None,
+) -> Row:
+    """One question's result from the query route's answer: the first piece, the documents and pages cited, the
+    written answer, and whether the answer step ran. `held` is each file's text by name: a cited document that states
+    a fact in other words than the named one (the service-levels sheet against the meeting notes) supports it, and so
+    does a first piece that states it so."""
+    skipped = str(resp.get("answerSkipped") or "")
+    if not q["facts"]:
+        declined = bool(resp.get("noAnswer")) or _flat(str(resp.get("answer"))) == _flat(NO_ANSWER)
+        said = _flat(str(resp.get("answer")))[:200]
+        return Row(q["id"], "decline", not declined, False, False, seconds, skipped=skipped, said=said)
+    # Only the passages the written answer names with [n]: the route returns every passage it retrieved as a citation.
+    named = {int(n) for n in re.findall(r"\[(\d+)\]", str(resp.get("answer")))}
+    cited = [(names.get(c["documentId"]), c.get("page")) for c in resp.get("citations", []) if c.get("n") in named]
+    chunks: list[dict[str, Any]] = resp.get("chunks") or []
+    first = _flat(str(chunks[0]["text"])) if chunks else ""
+    answer = _flat(str(resp.get("answer")))
+    facts = q["facts"]
+    chunk_text = str(chunks[0]["text"]) if chunks else ""
+    top_ok = any(_flat(f["piece_has"]) in first or _states(f["piece_has"], chunk_text) for f in facts)
+    cited_names = {n for n, _ in cited}
+    cite_ok = all(
+        any(d in cited_names and (not f.get("page") or (d, f["page"]) in cited) for d in f["docs"])
+        # A page the question names is a picture's; only the named document can say it.
+        or (not f.get("page") and any(_states(f["piece_has"], (held or {}).get(str(n), "")) for n in cited_names if n))
+        for f in facts
+    )
+    answer_ok = all(any(_flat(alt) in answer for alt in g) for f in facts for g in f["answer_has"]) and not any(
+        _flat(w) in answer for f in facts for w in f.get("answer_lacks", [])
+    )
+    names_cited = ", ".join(sorted({str(n) for n, _ in cited}))
+    return Row(
+        q["id"], "answer", bool(cited), answer_ok, cite_ok, seconds,
+        top_ok=top_ok, skipped=skipped, said=answer[:200], top=first[:160], cites=names_cited,
+    )  # fmt: skip
+
+
+def _answer_model(models_url: str, token: str, team: str, alias: str) -> dict[str, str]:
+    """The answer alias as models-service serves it: the model id and where it is called. Only a person who may see
+    provider connections (Security admin, Admin) is shown the model id, so `--inspect-as` names one."""
+    m = httpx.Client(base_url=models_url, headers={"Authorization": f"Bearer {token}", "X-Team-Id": team}, timeout=30)
+    rows = m.get("/v1/models/aliases", params={"ids": alias}).raise_for_status().json()["data"]["data"]
+    if not rows:
+        raise SystemExit(f"the stack has no model alias {alias}")
+    row = rows[0]
+    base = ""
+    if row.get("providerId"):
+        found = (
+            m.get("/v1/models/providers", params={"ids": row["providerId"]}).raise_for_status().json()["data"]["data"]
+        )
+        base = str(found[0]["baseUrl"]) if found else ""
+    if not base:
+        shared = m.get("/v1/models/providers/shared")
+        base = str(shared.json()["data"].get("baseUrl") or "") if shared.status_code == 200 else ""
+    return {"role": "answer", "alias": alias, "modelId": str(row["modelId"]), "baseUrl": base}
+
+
+def _spent(models_url: str, reader: dict[str, str]) -> float:
+    """What the tenant's models have cost so far, summed over every key, as models-service lists it."""
+    m = httpx.Client(
+        base_url=models_url,
+        headers={"Authorization": f"Bearer {reader['token']}", "X-Team-Id": reader["team"]},
+        timeout=30,
+    )
+    page = m.get("/v1/models/calls", params={"pageSize": 1}).raise_for_status().json()["data"]
+    return sum(float(k["cost"]) for k in page["byKey"])
+
+
+def _score_store(offset: str, running: list[str]) -> tuple[str, str]:
+    """The database container and name holding the offset stack's cached scores: its own container's `ops_runtime`
+    when one runs, else `ops_runtime_<offset>` in the shared container."""
+    own = f"ops-runtime-{offset}-postgres-1"
+    return (own, "ops_runtime") if own in running else ("ops-runtime-postgres-1", f"ops_runtime_{offset}")
+
+
+def _clear_scores() -> int:
+    """Empties the stack's cached rerank scores so the first call after it asks the model for every one; the number
+    cleared."""
+    offset = os.environ.get("OPS_PORT_OFFSET", "")
+    if not offset:
+        # Without an offset the database is the shared one, whose scores belong to every other tenant and stack.
+        raise SystemExit("kb-proof --cold needs OPS_PORT_OFFSET: it empties the cached scores of that stack's database")
+    listed = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True, check=True)
+    container, db = _score_store(offset, listed.stdout.split())
+    sql = "WITH d AS (DELETE FROM kb_rerank_scores RETURNING 1) SELECT count(*) FROM d"
+    out = subprocess.run(
+        ["docker", "exec", container, "psql", "-U", "ops", "-d", db, "-Atc", sql],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return int(out.stdout.strip().splitlines()[-1])
+
+
+def _embedder(ops: Any, kb_id: str) -> dict[str, str]:
+    """The embedding model the base's units were made with, as the base reports it once indexed."""
+    held = ops.raw.kb.knowledge_bases_get(kb_id)["embedding"]
+    model = held["model"] if held["embedded"] else ""
+    return {"role": "embedding", "alias": "kb-service", "modelId": model or "none", "baseUrl": ""}
+
+
+def _drop(signed_in: Callable[[], OpsAI], kb_id: str) -> None:
+    """Removes the base a run made, so repeated runs leave nothing behind."""
+    with signed_in() as ops:
+        ops.raw.kb.knowledge_bases_remove(kb_id)
+
+
+def _wait_indexed(ops: Any, kb_id: str, expected: int) -> dict[str, str]:
+    """Each indexed document's id to its file name, once every document has left processing."""
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        rows = every_page(partial(ops.raw.kb.knowledge_bases_list_documents, kb_id))  # a page holds 50 at most
+        settled = [r for r in rows if r["status"] not in ("pending", "processing")]
+        if len(settled) >= expected or time.monotonic() > deadline:
+            not_indexed = [r["path"] for r in rows if r["status"] != "indexed"]
+            if not_indexed:
+                print(f"not indexed: {', '.join(not_indexed)}")
+            return {r["id"]: r["path"] for r in rows}
+        time.sleep(3)
+
+
+# A saved session lasts minutes and a run of the set can outlast it: the questions are asked in batches, each signed in.
+BATCH = 10
+
+
+def _ask_all(
+    signed_in: Callable[[], OpsAI], kb: str, asked: list[dict[str, Any]], names: dict[str, str], held: dict[str, str]
+) -> list[Row]:
+    rows: list[Row] = []
+    for start in range(0, len(asked), BATCH):
+        with signed_in() as signed:
+            ops: Any = signed
+            for q in asked[start : start + BATCH]:
+                started = time.monotonic()
+                resp = ops.raw.kb.knowledge_bases_query(kb, {"question": q["question"]})
+                rows.append(_graded(q, resp, names, time.monotonic() - started, held))
+    return rows
+
+
+def _misses(asked: list[dict[str, Any]], rows: list[Row]) -> int:
+    """How many results across the runs missed: a wrong first piece, answer or citation, or an answered decline."""
+    return sum(_missed(r) for r in rows)
+
+
+def _missed(r: Row) -> bool:
+    if r.kind == "answer":
+        return not (r.answer_ok and r.cite_ok and r.top_ok)
+    return r.answered
+
+
+def _report(label: str, asked: list[dict[str, Any]], rows: list[Row]) -> None:
+    by = {q["id"]: q for q in asked}
+    answers = [r for r in rows if r.kind == "answer"]
+    declines = [r for r in rows if r.kind == "decline"]
+    secs = [r.seconds for r in rows]
+    print(f"{label}: {points(rows)} points")
+    print(
+        f"  first piece right {sum(r.top_ok for r in answers)} of {len(answers)}, "
+        f"right document cited {sum(r.cite_ok for r in answers)} of {len(answers)}, "
+        f"written answer right {sum(r.answer_ok for r in answers)} of {len(answers)}, "
+        f"correct declines {sum(not r.answered for r in declines)} of {len(declines)}, "
+        f"confident wrong {sum(r.answered for r in declines)}"
+    )
+    print(f"  seconds per question: median {statistics.median(secs):.1f}, slowest {max(secs):.1f}")
+    notes = [r for r in answers if by[r.id].get("false_decline")]
+    # Questions that name their subject in other words than the document do; each must be answered, never declined.
+    print(f"  false declines {sum(not r.answered for r in notes)} of {len(notes)}")
+    for r in rows:
+        if _missed(r):
+            why = (
+                "answered"
+                if r.kind == "decline"
+                else f"first piece {'ok' if r.top_ok else 'wrong'}, cite {'ok' if r.cite_ok else 'wrong'}, "
+                f"answer {'ok' if r.answer_ok else 'wrong'}"
+            )
+            print(f"  miss {r.id} {by[r.id]['kind']}: {by[r.id]['question']} ({why})")
+            print(f"    said: {r.said}")
+            if r.top:
+                print(f"    top piece: {r.top}")
+                print(f"    cited: {r.cites}; wanted: {', '.join(d for f in by[r.id]['facts'] for d in f['docs'])}")
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("base", nargs="?", default=str(ROOT / ".run" / "sample-base"))
+    ap.add_argument("--as", dest="who", default="james")
+    ap.add_argument("--cold", action="store_true", help="empty the cached rerank scores before the first run")
+    ap.add_argument("--check", action="store_true", help="check the question set against the files; no stack")
+    ap.add_argument("--inspect-as", default="security", help="who reads the models (a Security admin or Admin)")
+    ap.add_argument(
+        "--alias", default="default", help="the model alias kb-service writes answers on (its OPS_KB_QUERY_ALIAS)"
+    )
+    a = ap.parse_args(argv[1:])
+    if a.check:
+        problems = check(Path(a.base))
+        print("\n".join(problems) or "every question's quote and answer is in its document's text")
+        return 1 if problems else 0
+    sys.path.insert(0, str(ROOT / "scripts"))
+    api_as: Any = importlib.import_module("api_as")
+    urls: dict[str, str] = api_as.addresses("local")
+    session: dict[str, str] = api_as.token("local", a.who, urls)
+    if a.cold:
+        print(f"score cache rows cleared: {_clear_scores()}")
+    asked = json.loads(QUESTIONS.read_text())["questions"]
+    files = sorted(Path(a.base).iterdir())
+    problems = check(Path(a.base))
+    if problems:
+        print("the question set does not match the files:\n" + "\n".join(problems))
+        return 1
+    reader: dict[str, str] = api_as.token("local", a.inspect_as, urls)
+    models = [_answer_model(urls["models"], reader["token"], reader["team"], a.alias)]
+    spent_before = _spent(urls["models"], reader)
+    if why := refusal(models):
+        print(why)
+        return 2
+    with OpsAI(base_url=urls["platform"], services=urls, access_token=session["token"], team=session["team"]) as ops:
+        kb = ops.knowledge.add_base(f"Sample project base {time.strftime('%Y-%m-%d %H:%M:%S')}", owner=session["email"])
+        ids = [
+            str(
+                (
+                    made := ops.upload(
+                        f.name,
+                        f.read_bytes(),
+                        mime=mimetypes.guess_type(f.name)[0] or "application/octet-stream",
+                        purpose="knowledge_source",
+                    )
+                ).get("id")
+                or made.get("fileId")
+            )
+            for f in files
+        ]
+        for start in range(0, len(ids), ADD_LIMIT):  # the route takes at most 50 files at a time
+            ops.raw.kb.knowledge_bases_add_documents(kb["id"], {"fileIds": ids[start : start + ADD_LIMIT]})
+        names = _wait_indexed(ops, kb["id"], len(files))
+        models.append(_embedder(ops, kb["id"]))
+        if why := refusal(models):
+            print(why)
+            ops.raw.kb.knowledge_bases_remove(kb["id"])
+            return 2
+        print(f"base {kb['id']}: {len(files)} documents; " + "; ".join(f"{m['role']} {m['modelId']}" for m in models))
+
+    def signed_in() -> OpsAI:
+        # A saved session lasts minutes, and indexing can outlast it: each phase signs in again.
+        who: dict[str, str] = api_as.token("local", a.who, urls)
+        return OpsAI(base_url=urls["platform"], services=urls, access_token=who["token"], team=who["team"])
+
+    held = {f.name: _text_of(f) for f in files}
+    runs: list[list[Row]] = []
+    try:
+        for _ in range(2):
+            runs.append(_ask_all(signed_in, kb["id"], asked, names, held))
+    finally:
+        _drop(signed_in, kb["id"])
+    first, second = runs
+    _report("run 1", asked, first)
+    _report("run 2", asked, second)
+    reader = api_as.token("local", a.inspect_as, urls)  # the first session has expired by now
+    code, line = verdict(first, second, spent=_spent(urls["models"], reader) - spent_before, documents=len(files))
+    print(line)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

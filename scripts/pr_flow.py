@@ -4,21 +4,33 @@
   verify --branch B     `make gha-verify`: start verify-full.yml on B, watch it, print each failed job's first error
   failures --run ID     each failed job of a run with its first error line
   ready                 ci.yml job `ready`: fails when CodeQL or a job is red; in the merge queue also when a pull
-                        request of the group has no valid `reviewed` label (review_problems)
+                        request of the group has no valid `reviewed` label (review_problems), or its newest review
+                        verdict (a comment line `Code review at <sha>, level <standard|strong>: pass`) is missing,
+                        malformed, says changes or is weaker than its paths need (verdict_problems; the paths that
+                        need strong are in config/review-levels.txt). A label older than the head's push still holds
+                        when the push only merged develop in: head's files are exactly what merging develop into the
+                        reviewed commit gives (carried_over; needs git 2.38, so every call runs the newest git found on
+                        PATH and in GIT_DIRS, and with none that new the label is dropped)
   queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
-                        comments each failed job and its first error line; a green rerun queues the request again
+                        comments each failed job and its first error line; a green rerun queues the request again.
+                        A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
+  overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
+                        shared CI file (SHARED_CI); never fails
   --self-test           every decision below on planted input
 
-The decisions are pure functions (first_error, ready_reasons, queue_step); the commands around them only read
-and write GitHub. `--dry-run` on queue-failure prints what would be done and changes nothing.
+The decisions are pure functions (first_error, ready_reasons, queue_step, develop_push_step, overlap_warnings); the
+commands around them only read and write GitHub. `--dry-run` on queue-failure prints what would be done and changes
+nothing.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -29,6 +41,28 @@ RED = ("failure", "cancelled", "timed_out")
 STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 WRITERS = ("admin", "maintain", "write")
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/[^/]+(?:/.+)?/pr-(\d+)-[0-9a-f]+$")
+# The files every pull request's checks run through: two pull requests that change one of them conflict late.
+SHARED_CI = re.compile(r"^(\.github/workflows/[^/]+|scripts/ci-plan\.sh|make/checks\.mk|scripts/pr_flow\.py)$")
+# The review verdict: the first line of a comment from someone with write access. The paths that need a strong review
+# are listed in LEVELS_FILE, which the queue reads from develop's tip so a pull request cannot loosen the list it is
+# judged by.
+LEVELS_FILE = "config/review-levels.txt"
+REVIEW_LEVELS = ("standard", "strong")  # weakest first
+VERDICT_START = "code review at"
+# `Code review at <sha>, level <word>: pass|changes` in any case, then whatever follows the result (a full stop, or
+# `, looks fine`). The level word is checked against REVIEW_LEVELS afterwards. A line from before the levels has no
+# `, level X` and is a standard verdict, so pull requests reviewed then keep it.
+VERDICT_LINE = re.compile(
+    rf"{VERDICT_START}\s+([0-9a-f]{{7,40}})(?:\s*,\s*level\s+(\w+))?\s*:\s*(pass|changes)\b", re.IGNORECASE
+)
+FILE_LIST_CAP = 3000  # GitHub lists at most this many files of a pull request
+# The timeline events the gate reads, as gh prints them (one array per page): label changes and comments. A comment's
+# author is `user` on a comment and `actor` on a label change.
+TIMELINE_JQ = (
+    '[.[] | select(.event | IN("labeled","unlabeled","commented"))'
+    ' | {event, label: (.label.name // ""), actor: (.actor.login // .user.login // ""),'
+    ' at: (.created_at // ""), body: (.body // "")}]'
+)
 
 
 def first_error(log: str) -> str:
@@ -68,6 +102,14 @@ def queue_step(attempt: int, conclusion: str) -> str:
     if conclusion in ("failure", "timed_out"):
         return "rerun" if attempt <= 1 else "comment"
     return "requeue" if conclusion == "success" and attempt > 1 else "nothing"
+
+
+def develop_push_step(branch: str, attempt: int, conclusion: str) -> str:
+    """What a finished push run on develop asks for: rerun (its first failure), or nothing. Every push to develop runs
+    every job, so a flaky job fails it more often than it failed the path-planned run. There is no pull request to
+    comment on or queue; a second failure is for whoever watches develop."""
+    failed = conclusion in ("failure", "timed_out")
+    return "rerun" if branch == "develop" and attempt <= 1 and failed else "nothing"
 
 
 def queue_pr(branch: str) -> int | None:
@@ -174,10 +216,116 @@ def cmd_verify(branch: str) -> int:
     return 1
 
 
-def review_problems(pr: dict, events: list[dict], pushed_at: str, permission: Callable[[str], str]) -> list[str]:
+# Folders searched for a git besides PATH: a Mac's PATH can lead to an old git (2.33) while a newer one is installed.
+GIT_DIRS = ("/usr/bin", "/opt/homebrew/bin", "/usr/local/bin")
+
+
+def git_version(binary: str) -> tuple[int, ...]:
+    """What `binary --version` says as numbers, such as (2, 54, 0); empty when it cannot be run or says nothing."""
+    try:
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    return tuple(int(n) for n in re.findall(r"\d+", out)[:3])
+
+
+@functools.cache
+def newest_git(path: str, extra: tuple[str, ...]) -> str:
+    """The newest git among those found along `path` and in the folders `extra`; the earlier one when two are alike,
+    so a machine with one git is unchanged. `make relabel` runs on a person's machine and the queue on a runner, and
+    both judge the carry-over (carried_over) with whatever git this names, so neither is held to an old one."""
+    found: dict[str, tuple[int, ...]] = {}
+    for folder in [*path.split(os.pathsep), *extra]:
+        # A relative folder (`.`, `bin`, an empty entry) is a folder of the checkout the gate runs in, and a git there
+        # would be the pull request's own file.
+        binary = shutil.which("git", path=folder) if os.path.isabs(folder) else None
+        if binary and binary not in found:
+            found[binary] = git_version(binary)
+    return max(found, key=lambda b: found[b], default="git")
+
+
+def git_cmd(*args: str) -> list[str]:
+    """A git command line, run by the newest git on the machine."""
+    return [newest_git(os.environ.get("PATH", ""), GIT_DIRS), *args]
+
+
+def git(*args: str, cwd: str | None = None) -> str:
+    done = subprocess.run(git_cmd(*args), capture_output=True, text=True, errors="replace", cwd=cwd, check=True)
+    return done.stdout
+
+
+def has_commit(sha: str, cwd: str | None) -> bool:
+    found = subprocess.run(git_cmd("cat-file", "-e", f"{sha}^{{commit}}"), capture_output=True, cwd=cwd, check=False)
+    return found.returncode == 0
+
+
+def fetch_missing(shas: list[str], cwd: str | None) -> None:
+    """Fetch what the carry-over compares when the checkout lacks it: a queue run starts from a checkout of depth 1.
+    A shallow checkout holds a commit without its parents, so a merge base cannot be found even when every sha is
+    there; history is fetched whenever the checkout is shallow."""
+    shallow = git("rev-parse", "--is-shallow-repository", cwd=cwd).strip() == "true"
+    missing = [sha for sha in shas if not has_commit(sha, cwd)]
+    if not missing and not shallow:
+        return
+    git("fetch", "--quiet", "--no-tags", *(["--unshallow"] if shallow else []), "origin", *missing, cwd=cwd)
+
+
+MERGE_TREE_GIT = (2, 38)
+
+
+def merged_tree(reviewed: str, develop: str, cwd: str | None = None) -> str | None:
+    """The tree git makes by merging the develop commit `develop` into `reviewed`, or None when the merge conflicts.
+    `git merge-tree --write-tree` is a real three-way merge from the two commits' merge base, so a hunk lands where
+    the merge puts it; applying develop's patch does not, because `git apply` takes the nearest matching context and a
+    function moved in the pull request can take a hunk meant for another. Nothing in the checkout moves."""
+    done = subprocess.run(
+        git_cmd("merge-tree", "--write-tree", reviewed, develop), capture_output=True, text=True, cwd=cwd, check=False
+    )
+    if done.returncode == 1:
+        return None
+    if done.returncode:
+        raise subprocess.CalledProcessError(done.returncode, done.args, done.stdout, done.stderr)
+    return done.stdout.splitlines()[0].strip()
+
+
+def carried_over(reviewed: str, head: str, develop: str, cwd: str | None = None) -> tuple[bool, str]:
+    """Whether a review given while the branch was at `reviewed` still covers `head`, a later head of the same pull
+    request: head's files are exactly what merging develop (the develop commit head last merged) into the reviewed
+    commit gives, nothing else. That holds when develop was merged in cleanly, and not when a commit changed the pull
+    request, a conflict fix rewrote a line of it, or a changed line moved. Anything that cannot be compared says no, and
+    git older than 2.38 cannot merge this way: it says no and never compares another way. The second value is why."""
+    try:
+        version = tuple(int(n) for n in re.findall(r"\d+", git("version", cwd=cwd))[:2])
+        if version < MERGE_TREE_GIT:
+            return False, f"git {version[0]}.{version[1]} is older than 2.38, which the carry-over needs; review again"
+        fetch_missing([reviewed, head, develop], cwd)
+        merged = merged_tree(reviewed, git("merge-base", head, develop, cwd=cwd).strip(), cwd)
+        same = merged is not None and merged == git("rev-parse", f"{head}^{{tree}}", cwd=cwd).strip()
+    except (subprocess.CalledProcessError, OSError) as err:
+        detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
+        return False, f"the diffs could not be compared: {detail[0] if detail else err.__class__.__name__}"
+    return (True, "") if same else (False, "the pull request's own diff changed since the review")
+
+
+def reviewed_head(log: list[dict], label_at: str) -> str | None:
+    """The sha the branch pointed at when the label was given: `after` of the newest push strictly before the label
+    (a push in the same second as the label counts as after it, as in review_problems)."""
+    before = [e for e in log if e["timestamp"] < label_at]
+    return max(before, key=lambda e: e["timestamp"])["after"] if before else None
+
+
+def review_problems(
+    pr: dict,
+    events: list[dict],
+    pushed_at: str,
+    permission: Callable[[str], str],
+    carried: Callable[[str], tuple[bool, str]] | None = None,
+) -> list[str]:
     """Why a pull request into develop may not enter the merge queue; empty when it may. It needs a `reviewed` label
     that was given after its head was pushed (the last `labeled` or `unlabeled` event of that label decides), by
-    someone with write access, and no `hold`. Times are the API's UTC `...Z` strings, which sort as text."""
+    someone with write access, and no `hold`. A label older than the head's push still counts when `carried(label time)`
+    says the review covers this head (only develop was merged in). Times are the API's UTC `...Z` strings, which sort
+    as text."""
     if "hold" in pr["labels"]:
         return ["it carries `hold`"]
     marks = sorted(
@@ -189,11 +337,124 @@ def review_problems(pr: dict, events: list[dict], pushed_at: str, permission: Ca
         return ["it has no `reviewed` label given by a person (or the label was taken off)"]
     out = []
     if last["at"] <= pushed_at:
-        out.append(f"`reviewed` was given at {last['at']}, not after the head was pushed at {pushed_at}")
+        kept, why = carried(last["at"]) if carried else (False, "")
+        if not kept:
+            out.append(
+                f"`reviewed` was given at {last['at']}, not after the head was pushed at {pushed_at}"
+                + (f" ({why})" if why else "")
+            )
     access = permission(last["actor"])
     if access not in WRITERS:
         out.append(f"{last['actor']} gave `reviewed` with {access or 'no'} access, not write")
     return out
+
+
+def read_levels(text: str) -> list[re.Pattern[str]]:
+    """The strong-path patterns of config/review-levels.txt: lines `strong <regex>`, blank lines and `#` comments
+    skipped. A line of any other shape, a regex that does not compile or a file with no pattern raises, so a damaged
+    list refuses the queue; an empty one would make every pull request standard."""
+    found = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        level, _, pattern = line.partition(" ")
+        if level != "strong" or not pattern.strip():
+            raise ValueError(f"{LEVELS_FILE} line {number} is not `strong <regex>`")
+        try:
+            found.append(re.compile(pattern.strip()))
+        except re.error as err:
+            raise ValueError(f"{LEVELS_FILE} line {number}: {err}") from err
+    if not found:
+        raise ValueError(f"{LEVELS_FILE} lists no path")
+    return found
+
+
+def level_needed(pr: dict, strong: list[re.Pattern[str]]) -> tuple[str, str]:
+    """The review level a pull request's changed paths need, and what sets it: the first path a strong pattern matches.
+    GitHub lists at most FILE_LIST_CAP files, so a pull request with that many may hide a strong path and needs one."""
+    if pr["changed_files"] >= FILE_LIST_CAP:
+        return "strong", f"it changes {pr['changed_files']} files and GitHub lists at most {FILE_LIST_CAP}"
+    hit = next((f for f in pr["files"] if any(p.search(f) for p in strong)), None)
+    return ("strong", hit) if hit else ("standard", "")
+
+
+def first_line(body: str) -> str:
+    """The first line of a comment, without the blank space around it; empty for a comment with no text."""
+    return next(iter(body.strip().splitlines()), "").strip()
+
+
+def verdict_problems(
+    pr: dict,
+    events: list[dict],
+    permission: Callable[[str], str],
+    strong: list[re.Pattern[str]],
+    covers: Callable[[str], tuple[bool, str]],
+) -> list[str]:
+    """Why a pull request's review verdicts do not clear it for the queue; empty when they do. A verdict is the first
+    line of a comment, `Code review at <sha>, level <standard|strong>: pass|changes` in any case with anything after
+    the result, from someone with write access; later lines of a comment are not read. It speaks for the head when
+    `covers(sha)` says so (the sha is the head, or a pushed commit whose review carried over). The newest such line
+    decides: `changes` refuses; `pass` refuses when its level is below what the changed paths need (level_needed),
+    and a strong pass clears a standard path; a line without `, level X` (written before the levels) is a standard
+    verdict; a first line that starts `Code review at` but does not read that way (an unknown level, a result that is
+    neither word) refuses; no verdict refuses. A comment from anyone without write access is not read."""
+    need, because = level_needed(pr, strong)
+    lines = [
+        (e, first)
+        for e in sorted((x for x in events if x["event"] == "commented"), key=lambda x: x["at"])
+        if (first := first_line(e["body"])).lower().startswith(VERDICT_START)
+    ]
+    writes: dict[str, bool] = {}
+    elsewhere = ""
+    for e, line in reversed(lines):
+        who = e["actor"]
+        if who not in writes:
+            writes[who] = permission(who) in WRITERS
+        if not writes[who]:
+            continue
+        found = VERDICT_LINE.match(line)
+        level = ((found.group(2) if found else "") or "standard").lower()
+        if not found or level not in REVIEW_LEVELS:
+            shape = "`Code review at <sha>, level <standard|strong>: pass`"
+            return [f"the newest review verdict line is malformed ({line[:80]!r}); it reads {shape}"]
+        sha, result = found.group(1).lower(), found.group(3).lower()
+        covered, why = covers(sha)
+        if not covered:
+            elsewhere = elsewhere or f"the newest verdict is for {sha}, not the head: {why}"
+            continue
+        if result == "changes":
+            return [f"the newest review verdict on its head says changes ({who} at {e['at']})"]
+        if REVIEW_LEVELS.index(level) < REVIEW_LEVELS.index(need):
+            return [f"its paths need a {need} review ({because}); the newest pass is {level} ({who} at {e['at']})"]
+        return []
+    shape = "a comment line `Code review at <sha>, level <standard|strong>: pass` from someone with write access"
+    return [f"it has no review verdict on its head ({shape})" + (f"; {elsewhere}" if elsewhere else "")]
+
+
+def verdict_covers(pr: dict, develop: str, cwd: str | None = None) -> Callable[[str], tuple[bool, str]]:
+    """The `covers` of verdict_problems: a sha speaks for the head when it is the head's, or when it names one commit
+    pushed to the branch and carried_over keeps that review (only develop was merged in since)."""
+
+    def covers(sha: str) -> tuple[bool, str]:
+        if pr["head_sha"].startswith(sha):
+            return True, ""
+        pushed = {p["after"] for p in pr["pushes"] if p["after"].startswith(sha)}
+        if len(pushed) != 1:
+            return False, f"{sha} is not one commit pushed to the branch"
+        return carried_over(pushed.pop(), pr["head_sha"], develop, cwd)
+
+    return covers
+
+
+def verdict_reasons(pr: dict, events: list[dict], develop: str, cwd: str | None = None) -> list[str]:
+    """verdict_problems with its inputs read: the strong paths from `develop`'s copy of the list, git for the
+    carry-over and GitHub for who may write. Used by the queue run and by `make queue`, so they never disagree."""
+    try:
+        text = git("show", f"{develop}:{LEVELS_FILE}", cwd=cwd)
+    except (subprocess.CalledProcessError, OSError) as err:
+        raise ValueError(f"{LEVELS_FILE} could not be read from {develop}") from err
+    return verdict_problems(pr, events, permission_of, read_levels(text), verdict_covers(pr, develop, cwd))
 
 
 def permission_of(actor: str) -> str:
@@ -206,40 +467,44 @@ def permission_of(actor: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def pushed_at(branch: str, sha: str) -> str:
-    """When `sha` was pushed to `branch`: the timestamp of the newest repository activity entry for that branch whose
-    `after` is the sha (GET /repos/{owner}/{repo}/activity lists pushes newest first, force pushes included). A commit
-    first pushed to a side branch counts from its push to this one. No entry for the sha, or any API error, raises."""
+def pushes(branch: str) -> list[dict]:
+    """The pushes to `branch`, newest first, each `{after, timestamp}`: GET /repos/{owner}/{repo}/activity, force
+    pushes included. Any API error raises."""
     raw = gh(
         "api", f"repos/{repo()}/activity?ref=refs/heads/{branch}&per_page=100", "--jq", "[.[] | {after, timestamp}]"
     )
-    for entry in json.loads(raw):
+    return json.loads(raw)
+
+
+def pushed_at(log: list[dict], sha: str) -> str:
+    """When `sha` was pushed: the timestamp of the newest push in `log` whose `after` is the sha. A commit first pushed
+    to a side branch counts from its push to this one. No entry for the sha raises."""
+    for entry in log:
         if entry["after"] == sha:
             return str(entry["timestamp"])
-    raise ValueError(f"no push of {sha[:8]} to {branch} among its latest 100")
+    raise ValueError(f"no push of {sha[:8]} among the latest {len(log)}")
 
 
 def review_facts(number: int) -> tuple[dict, list[dict], str]:
-    """One pull request's facts: the pull request, the timeline events of the `reviewed` label, and when its head was
-    pushed to its branch."""
+    """One pull request's facts: the pull request (with its head sha, the pushes to its branch and the paths it
+    changes), the timeline events of the `reviewed` label and the comments (each with its text, for the review
+    verdict), and when its head was pushed to its branch."""
     info = json.loads(gh("api", f"repos/{repo()}/pulls/{number}"))
-    raw = gh(
-        "api",
-        "--paginate",
-        f"repos/{repo()}/issues/{number}/timeline?per_page=100",
-        "--jq",
-        '[.[] | select(.event | IN("labeled","unlabeled"))'
-        ' | {event, label: (.label.name // ""), actor: (.actor.login // ""), at: .created_at}]',
-    )
+    raw = gh("api", "--paginate", f"repos/{repo()}/issues/{number}/timeline?per_page=100", "--jq", TIMELINE_JQ)
     events = [e for line in raw.splitlines() if line.strip() for e in json.loads(line)]
+    log = pushes(info["head"]["ref"])
     pr = {
         "base": info["base"]["ref"],
         "labels": [x["name"] for x in info["labels"]],
         "head": info["head"]["ref"],
         "author": info["user"]["login"],
         "fork": info["head"]["repo"] is None or info["head"]["repo"]["full_name"] != info["base"]["repo"]["full_name"],
+        "head_sha": info["head"]["sha"],
+        "pushes": log,
+        "files": changed_files(number),
+        "changed_files": info["changed_files"],
     }
-    return pr, events, pushed_at(info["head"]["ref"], info["head"]["sha"])
+    return pr, events, pushed_at(log, info["head"]["sha"])
 
 
 def queue_review_reasons() -> list[str]:
@@ -252,8 +517,17 @@ def queue_review_reasons() -> list[str]:
         if number is None:
             return ["the queue branch names no pull request"]
         pr, events, pushed = review_facts(number)
+        develop = os.environ.get("QUEUE_BASE") or "origin/develop"
+
+        def carried(label_at: str) -> tuple[bool, str]:
+            reviewed = reviewed_head(pr["pushes"], label_at)
+            if reviewed is None:
+                return False, "no push of the branch is known from before the label"
+            return carried_over(reviewed, pr["head_sha"], develop)
+
         reasons = [] if pr["base"] == "develop" else [f"its base is {pr['base']}, not develop"]
-        reasons += review_problems(pr, events, pushed, permission_of)
+        reasons += review_problems(pr, events, pushed, permission_of, carried)
+        reasons += verdict_reasons(pr, events, develop)
         return [f"#{number}: {why}" for why in reasons]
     except (SystemExit, KeyError, ValueError, TypeError) as err:
         return [f"the review could not be checked ({err}); the queue run fails closed"]
@@ -296,7 +570,70 @@ def cmd_ready() -> int:
     return 1 if reasons else 0
 
 
+def changed_files(number: int) -> list[str]:
+    """The paths a pull request changes, one per line (a path may hold a space); a renamed file under its old name too,
+    so moving a file out of a strong path is seen. GitHub lists at most FILE_LIST_CAP."""
+    raw = gh(
+        "api",
+        "--paginate",
+        f"repos/{repo()}/pulls/{number}/files?per_page=100",
+        "--jq",
+        ".[] | .filename, (.previous_filename // empty)",
+    )
+    return raw.splitlines()
+
+
+def overlap_warnings(number: int, shared: list[str], older: dict[int, list[str]]) -> list[str]:
+    """One warning per older open pull request that changes a shared CI file this one changes."""
+    both = ((other, sorted(set(shared) & set(files))) for other, files in sorted(older.items()))
+    return [
+        f"#{number} and #{other} both change {', '.join(common)}; the one merged second may have to resolve a conflict"
+        for other, common in both
+        if common
+    ]
+
+
+def cmd_overlap(number: int) -> int:
+    """ci.yml job `plan`, pull requests only: warn on this pull request when an older open one into develop changes
+    the same shared CI file (SHARED_CI). The newer pull request carries the warning, so each pair is named once. It
+    informs and never blocks: it returns 0 whatever it finds, and when GitHub cannot be read."""
+    try:
+        shared = [f for f in changed_files(number) if SHARED_CI.match(f)]
+        if not shared:
+            print("overlap: this pull request changes no shared CI file")
+            return 0
+        listing = gh(
+            "pr",
+            "list",
+            "--state",
+            "open",
+            "--base",
+            "develop",
+            "--limit",
+            "200",
+            "--json",
+            "number",
+            "--jq",
+            ".[].number",
+        )
+        older = {n: changed_files(n) for n in sorted(int(x) for x in listing.split()) if n < number}
+    except (SystemExit, ValueError) as err:
+        print(f"overlap: could not be checked ({err}); nothing is blocked")
+        return 0
+    warnings = overlap_warnings(number, shared, older)
+    for w in warnings:
+        print(f"::warning title=Shared CI file::{w}")
+    print(f"overlap: {len(warnings)} older open pull request(s) change a shared CI file this one changes")
+    return 0
+
+
 def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, url: str, dry: bool) -> int:
+    if branch == "develop":
+        step = develop_push_step(branch, attempt, conclusion)
+        print(f"develop push run {run} attempt {attempt}: {conclusion}, so {step}")
+        if step == "rerun" and not dry:
+            gh("run", "rerun", run, "--failed")
+        return 0
     pr, step = queue_pr(branch), queue_step(attempt, conclusion)
     print(f"queue run {run} attempt {attempt} on {branch}: {conclusion}, so {step}" + (f" (#{pr})" if pr else ""))
     if dry or step == "nothing" or pr is None:
@@ -337,7 +674,80 @@ def self_test() -> int:
         "j\ts\t2026-11-26T10:00:00Z ##[error]  raise RuntimeError('x')\nj\ts\t2026-11-26T10:00:01Z FAILED a.py::t - no"
     )
     green = {"checks": {"result": "success"}, "docs": {"result": "skipped"}}
+    head = "a" * 40
+    strong = read_levels("# a comment\n\nstrong ^secure/\n")
+
+    def say(body: str, at: str = "10:05", who: str = "rev") -> dict:
+        return {"event": "commented", "actor": who, "at": f"2026-12-10T{at}:00Z", "body": body}
+
+    def pass_at(level: str, at: str = "10:05", who: str = "rev") -> dict:
+        return say(f"Code review at {head[:9]}, level {level}: pass", at, who)
+
+    def refused(events: list[dict], files: tuple[str, ...] = ("app.py",), cap: int = 1) -> bool:
+        pr = {"files": list(files), "changed_files": cap}
+        who_writes = {"rev": "write", "dev": "write", "stranger": "read"}
+
+        def covers(sha: str) -> tuple[bool, str]:
+            return head.startswith(sha), ""
+
+        return bool(verdict_problems(pr, events, lambda who: who_writes.get(who, ""), strong, covers))
+
+    def damaged(text: str) -> bool:
+        try:
+            read_levels(text)
+        except ValueError:
+            return True
+        return False
+
     cases = [
+        ("a standard pass clears a standard path", refused([pass_at("standard")]), False),
+        ("a strong pass clears a standard path", refused([pass_at("strong")]), False),
+        ("a strong pass clears a strong path", refused([pass_at("strong")], files=("secure/k.py",)), False),
+        ("a standard pass does not clear a strong path", refused([pass_at("standard")], files=("secure/k.py",)), True),
+        (
+            "a changes line newer than a pass refuses",
+            refused([pass_at("strong", "10:05"), say(f"Code review at {head[:9]}, level strong: changes", "10:20")]),
+            True,
+        ),
+        (
+            "a pass newer than a changes line clears",
+            refused([say(f"Code review at {head[:9]}, level strong: changes", "10:05"), pass_at("standard", "10:20")]),
+            False,
+        ),
+        ("no verdict refuses", refused([say("looks fine to me")]), True),
+        ("a line with a typo refuses", refused([say(f"Code review at {head[:9]}, level strong: passs")]), True),
+        (
+            "a pass in capitals with a full stop clears",
+            refused([say(f"CODE REVIEW AT {head[:9].upper()}: PASS.")]),
+            False,
+        ),
+        ("an unknown level refuses", refused([say(f"Code review at {head[:9]}, level medium: pass")]), True),
+        (
+            "a verdict below the first line is not read",
+            refused([say(f"Thanks.\nCode review at {head[:9]}: pass")]),
+            True,
+        ),
+        ("a pass with no level clears a standard path", refused([say(f"Code review at {head[:9]}: pass")]), False),
+        (
+            "a pass with no level does not clear a strong path",
+            refused([say(f"Code review at {head[:9]}: pass")], files=("secure/k.py",)),
+            True,
+        ),
+        (
+            "a verdict for another commit does not speak for the head",
+            refused([say("Code review at bbbbbbb, level strong: pass")]),
+            True,
+        ),
+        ("a pass from someone without write access does not count", refused([pass_at("strong", who="stranger")]), True),
+        (
+            "one strong path among others needs strong",
+            refused([pass_at("standard")], files=("a.py", "secure/b.py")),
+            True,
+        ),
+        ("a list cut short at the cap needs strong", refused([pass_at("standard")], cap=FILE_LIST_CAP), True),
+        ("an empty list of strong paths is refused", damaged("# nothing\n"), True),
+        ("a line that is not `strong <regex>` is refused", damaged("weak ^x/\n"), True),
+        ("a regex that does not compile is refused", damaged("strong (\n"), True),
         (
             "the failed check is named, not a self-test's planted failure or the runner's exit line",
             first_error(log),
@@ -384,12 +794,43 @@ def self_test() -> int:
         ("a second queue failure comments", queue_step(2, "failure"), "comment"),
         ("a green rerun queues the pull request again", queue_step(2, "success"), "requeue"),
         ("a green first run does nothing", queue_step(1, "success"), "nothing"),
+        (
+            "a first failure of a develop push reruns the failed jobs",
+            develop_push_step("develop", 1, "failure"),
+            "rerun",
+        ),
+        ("a second failure of a develop push does not", develop_push_step("develop", 2, "failure"), "nothing"),
+        ("a green rerun of a develop push queues nothing", develop_push_step("develop", 2, "success"), "nothing"),
+        ("another branch is never rerun as develop", develop_push_step("rc/1.2.0", 1, "failure"), "nothing"),
         ("the queue branch names its pull request", queue_pr("gh-readonly-queue/develop/pr-266-0a1b2c3d"), 266),
         ("any other branch names none", queue_pr("fix/console-chat-card-links"), None),
         (
             "the comment lists each failed job with its line",
             "- `checks`: boom" in failure_comment([("checks", "boom")], "u"),
             True,
+        ),
+        (
+            "the review is the push before the label, not the one in the same second",
+            reviewed_head(
+                [
+                    {"after": "c", "timestamp": "2026-12-10T10:00:00Z"},
+                    {"after": "b", "timestamp": "2026-12-10T09:00:00Z"},
+                ],
+                "2026-12-10T10:00:00Z",
+            ),
+            "b",
+        ),
+        ("no push before the label is no reviewed head", reviewed_head([], "2026-12-10T10:00:00Z"), None),
+        (
+            "an older pull request on the same CI file is named",
+            overlap_warnings(12, ["make/checks.mk"], {5: ["make/checks.mk"], 9: ["README.md"]}),
+            ["#12 and #5 both change make/checks.mk; the one merged second may have to resolve a conflict"],
+        ),
+        (
+            "a workflow, the plan script, the check list and this gate are shared CI files, a sibling script is not",
+            [bool(SHARED_CI.match(f)) for f in (".github/workflows/ci.yml", "scripts/ci-plan.sh", "make/checks.mk")]
+            + [bool(SHARED_CI.match(f)) for f in ("scripts/pr_flow.py", "scripts/pr_status.py", "make/pr.mk")],
+            [True, True, True, True, False, False],
         ),
     ]
     bad = [f"{name}: got {got!r}, expected {want!r}" for name, got, want in cases if got != want]
@@ -402,8 +843,9 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure"])
+    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure", "overlap"])
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--pr", type=int, default=0)
     ap.add_argument("--branch", default="")
     ap.add_argument("--run", default="")
     ap.add_argument("--attempt", type=int, default=1)
@@ -419,6 +861,8 @@ def main() -> int:
         return 1 if print_failures(a.run or sys.exit("usage: pr_flow.py failures --run <id>")) else 0
     if a.command == "ready":
         return cmd_ready()
+    if a.command == "overlap":
+        return cmd_overlap(a.pr or sys.exit("usage: pr_flow.py overlap --pr <number>"))
     if a.command == "queue-failure":
         return cmd_queue_failure(a.run, a.attempt, a.conclusion, branch=a.branch, url=a.url, dry=a.dry_run)
     ap.print_help()

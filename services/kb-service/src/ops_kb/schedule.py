@@ -29,6 +29,7 @@ FIND_STALE = "background process: the knowledge schedule ends each tenant's runs
 PURGE_WITHDRAWN = (
     "background process: the knowledge schedule deletes each tenant's pieces withdrawn past their retention"
 )
+PURGE_SCORES = "background process: the knowledge schedule deletes each tenant's cached rerank scores past their age"
 # How long a withdrawn piece is kept after a newer version replaced it, as a knowledge snapshot is.
 WITHDRAWN_KEPT = timedelta(days=30)
 
@@ -104,6 +105,16 @@ async def purge_withdrawn(service: KnowledgeService, now: datetime) -> int:
     return deleted
 
 
+async def purge_scores(service: KnowledgeService, now: datetime) -> int:
+    """Deletes the cached rerank scores older than the service's scores_kept (settings.kb_scores_kept_days); the number
+    deleted."""
+    deleted = 0
+    for tenant in await service.store.tenants():
+        with isolation.tenant_wide(PURGE_SCORES, tenant_id=tenant):
+            deleted += await service.store.purge_scores(tenant, before=now - service.scores_kept)
+    return deleted
+
+
 async def keep_syncing(service: KnowledgeService, stop: asyncio.Event) -> None:
     """The listed `knowledge_schedule` process: one pass a minute through the shared runner, which reports it on
     /health/background and backs off after a failed pass."""
@@ -112,6 +123,6 @@ async def keep_syncing(service: KnowledgeService, stop: asyncio.Event) -> None:
         now = datetime.now(UTC)
         synced = len(await run_due(service, now))
         settled = await finish_readings(service) + await end_stale_runs(service, now)
-        return synced + settled + await purge_withdrawn(service, now)
+        return synced + settled + await purge_withdrawn(service, now) + await purge_scores(service, now)
 
     await background.run("knowledge_schedule", once, stop=stop, store=background.LOCAL)

@@ -144,6 +144,7 @@ target docs/usecases/kb-service/scripts/test-uc-677-api.py: not on the runner's 
 target docs/usecases/kb-service/scripts/test-uc-678-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-956-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-957-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/kb-service/scripts/test-uc-994-api.py: not on the runner's target yet (client and scratch); it starts its own models-service with a fake model that writes the card; moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-060-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-605-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-791-api.py: not on the runner's target yet (client and scratch); moves in its section's batch

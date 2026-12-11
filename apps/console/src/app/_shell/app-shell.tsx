@@ -127,9 +127,23 @@ function Guarded({ children }: { children: React.ReactNode }) {
     );
   return (
     <SidebarProvider defaultOpen={sidebarWasOpen} style={{ '--header-height': 'calc(var(--spacing) * 14)', '--sidebar-width': '14rem' } as React.CSSProperties}>
+      {/* The first Tab stop: it skips the sidebar's links to the page itself. */}
+      <a
+        href="#main-content"
+        data-testid="skip-link"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md focus:ring-2 focus:ring-ring"
+        onClick={(e) => {
+          e.preventDefault();
+          const main = document.getElementById('main-content');
+          main?.focus();
+          main?.scrollIntoView();
+        }}
+      >
+        Skip to the page
+      </a>
       {/* Inside settings the app sidebar is replaced by the settings sidebar. */}
       {inSettings(pathname) ? <SettingsSidebar variant="inset" tree={LIVE_TREE} /> : <AppSidebar variant="inset" />}
-      <SidebarInset className="h-[calc(100svh-1rem)] min-w-0 overflow-hidden">
+      <SidebarInset id="main-content" tabIndex={-1} className="h-[calc(100svh-1rem)] min-w-0 overflow-hidden outline-none">
         <SiteHeader
           actions={
             <>
