@@ -38,8 +38,8 @@ from .dialect import db_epoch, insert_ignore
 from .guarantees import Guarantee
 from .schema import Marking
 
-# A row whose claim lapsed more often than this is not claimed again: its work kills the worker that takes it
-# (the same limit as the workflow queue's MAX_LAPSES).
+# A row whose claim lapsed more often than this is not claimed again: its work kills the worker that takes it. The one
+# limit for every queue; the workflow queue (ops_engine.store.work) imports it.
 MAX_LAPSES = 5
 # Rows a claim reads before it locks one: SQL Server keeps an update lock on every row a locking read touches, so one
 # claim reading every due row would hold them all and a second claim (READPAST) would find none.
