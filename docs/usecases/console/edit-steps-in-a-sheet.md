@@ -15,7 +15,7 @@ the canvas usable, and steps are added from a floating panel with a tab per grou
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Press N, open the Tools tab, then search "review" and pick Human review | Tools lists only tool steps; the search finds Human review from another tab; the step is added and its sheet opens |
+| 1 | Press N, open the Tools tab, then search "review" and pick Human review | Tools lists exactly the action group's steps in the step catalog (tools, workflows, case steps, files, documents); the search finds Human review from another tab; the step is added and its sheet opens |
 | 2 | Open Assess the wire, change its prompt, click Look up the customer, then Assess the wire again | No overlay; the sheet moves to each step clicked; the prompt edit is kept |
 | 3 | Click the trigger and open Technical details | The call (`POST /v1/runs`) and the workflow's tool name sit behind Technical details; Run input lists wire_id and customer_id as required |
 | 4 | Clear the hold step's operation in its JSON | The message shows at the top of the sheet and under Operation |
@@ -27,4 +27,4 @@ the canvas usable, and steps are added from a floating panel with a tab per grou
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-122-ui.mjs` | steps 2 to 7 passing; step 1 red: a mouse pick from a searched list adds no step, because the canvas's mousedown handler (`definition-editor.tsx:437`) takes focus from the open panel, which closes and clears the search before the click lands |
+| ui | `console/scripts/test-uc-122-ui.mjs` | passing |

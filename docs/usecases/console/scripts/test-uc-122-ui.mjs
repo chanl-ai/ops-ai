@@ -1,7 +1,13 @@
 // uc-122 a builder edits steps in a side sheet and adds them from a tabbed panel, ui layer:
 // docs/usecases/console/edit-steps-in-a-sheet.md. withUiStack's demo stack, signed in through platform-service as
 // James. A ten-step wire review is saved as a draft through the API, then edited in the canvas. Each step is checked on its own.
+import { readFileSync } from 'node:fs';
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+
+// The Tools tab is meant to hold every step type of the "action" group. The committed catalog export names them (a test
+// keeps it equal to what the server serves), so a type added to or moved out of the group changes what the tab must show.
+const catalog = JSON.parse(readFileSync(new URL('../../../../apps/console/src/components/workflows/layout/node-types.json', import.meta.url), 'utf8'));
+const ACTION_STEPS = [...new Set(catalog.filter((t) => t.group === 'action').map((t) => t.id))].sort();
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
@@ -69,7 +75,7 @@ await withUiStack(
       const sheet = page.getByTestId('step-sheet');
       const title = () => page.getByTestId('detail-sheet-title').innerText();
 
-      // 1. Add a step: the Actions tab lists only action steps (tools, workflows, case steps); a search finds a step outside the open tab.
+      // 1. Add a step: the Tools tab lists exactly the action group's steps; a search finds a step outside the open tab.
       await step('1 the panel filters by tab and searches every tab; a pick opens its sheet', async () => {
         await page.keyboard.press('n');
         const panel = page.getByTestId('step-list');
@@ -83,7 +89,7 @@ await withUiStack(
         const opened = await title();
         const before = def.nodes.length;
         const now = await canvas.locator('[data-testid="definition-node"]').count();
-        check('1 the panel filters by tab and searches every tab; a pick opens its sheet', tools.includes('ops.action.tool') && tools.every((t) => t.startsWith('ops.action.')) && found.includes('ops.flow.humanReview') && opened === 'Human review' && now === before + 1, { tools, found, opened, now });
+        check('1 the panel filters by tab and searches every tab; a pick opens its sheet', ACTION_STEPS.includes('ops.action.tool') && !ACTION_STEPS.includes('ops.flow.humanReview') && JSON.stringify([...tools].sort()) === JSON.stringify(ACTION_STEPS) && found.includes('ops.flow.humanReview') && opened === 'Human review' && now === before + 1, { tools, expected: ACTION_STEPS, found, opened, now });
         await page.getByTestId('definition-node-delete').click();
       });
 
