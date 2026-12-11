@@ -5,7 +5,8 @@ sign-in came before the change (and a session cached by an earlier run is as sta
 team admin, who cannot set a provider (403 admin_only), and the policy it must set is its own team's. L3: a FAKE host
 with no /v1 makes every page call a bad request while the run still ends done. L4: the model calls line vanishes when
 the database cannot be read, so a run that counted nothing reads as a pass. L5: a kill run that does not say the page
-its takeover resumed from, or says the page the new worker had already reached."""
+its takeover resumed from, or says the page the new worker had already reached. L6: a run that read a page twice, or
+counted no model call for a file, ends done and exits 0 although it prints the counts that say it did not."""
 
 from __future__ import annotations
 
@@ -101,7 +102,8 @@ class Stack:
 
 class World:
     """One test's stack: the services, a clock that only sleeping moves, `psql`, and a documents process that can be
-    stopped. `database` is up, "no psql" (not installed here) or "refused" (installed, nothing answers)."""
+    stopped. `database` is up, "no psql" (not installed here) or "refused" (installed, nothing answers). `calls` is the
+    model calls the call log holds for the file: one per page unless given, and none leaves the file with no row."""
 
     def __init__(
         self,
@@ -111,10 +113,11 @@ class World:
         pages: int = 1,
         database: str = "up",
         held: bool = False,
+        calls: int | None = None,
     ) -> None:
         self.stack = Stack(self.reading_status)
         self.now = 1_800_000_000.0
-        self.pages, self.database, self.held = pages, database, held
+        self.pages, self.database, self.held, self.calls = pages, database, held, calls
         self.killed_at: float | None = None
         self.signalled: list[int] = []
         stack = self.stack
@@ -163,7 +166,8 @@ class World:
             return subprocess.CompletedProcess(cmd, 2, "", "connection refused")
         query = cmd[-1]
         if "model_call_log" in query:
-            rows = [f"reading:abc|{self.pages}"]
+            made = self.pages if self.calls is None else self.calls
+            rows = [f"reading:abc|{made}"] if made else []  # grouped by run: a run with no call has no row
         elif "documents_reading_files" in query:
             rows = ["reading:abc"]
         else:
@@ -231,3 +235,18 @@ def test_l5_a_killed_reading_says_the_page_it_resumed_from(
     # Two pages were read when it stopped, so the reading goes on from page 3. By the poll that saw the takeover the new
     # worker had read page 3 itself, which a count taken then would turn into page 4.
     assert re.search(r"\bpage 3\b", line) and "page 4" not in line, line
+
+
+@pytest.mark.parametrize(
+    ("calls", "counted"), [(2, "more: 1, fewer: 0"), (0, "more: 0, fewer: 1")], ids=["read-twice", "none-counted"]
+)
+def test_l6_a_page_read_twice_or_a_file_with_no_model_call_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], calls: int, counted: str
+) -> None:
+    world = World(monkeypatch, tmp_path, calls=calls)
+    world.stack.stale_tokens = False
+    status = job_load.main(ARGS)
+    out = capsys.readouterr().out
+    # The counts are printed either way; the run has to act on them, since `make docs-load` is read by its exit status.
+    assert f"exactly 1: 0, {counted}" in out, out
+    assert status != 0, out
