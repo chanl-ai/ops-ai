@@ -294,14 +294,19 @@ class WorkspacePeople:
         self.platform = platform
 
     async def count(self, tenant_id: str) -> int:
-        """How many people the workspace has; 2 when it cannot be read."""
+        """How many people the workspace has; 2 when it cannot be read. Only a whole number of at least one is a count:
+        a workspace has its first person, so a 0, a negative, a fraction or a flag is an answer nobody can trust, and
+        reading it as one person would drop the review."""
         if self.platform is None:
             return 2
         try:
             data = await self.platform.get(PEOPLE_COUNT_PATH, tenant=tenant_id)
-            return int(data["count"])
+            count = data["count"]
         except (ServiceCallError, ServiceUnreachable, KeyError, TypeError, ValueError, AttributeError):
             return 2
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+            return 2
+        return count
 
     async def opted_in(self, tenant_id: str) -> bool:
         """Whether an admin keeps security steps on with one person; true when it cannot be read."""

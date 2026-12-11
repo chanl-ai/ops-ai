@@ -19,6 +19,7 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NotRequired, TypedDict, cast
@@ -785,6 +786,23 @@ def _differs_from_published(m: Aggregate) -> bool:
         if any(_reviewed(o, k) != _reviewed(before, k) for k in REVIEWED if k in before):
             return True
     return False
+
+
+def _runs_as_published(m: Aggregate) -> bool:
+    """Whether every operation is exactly its baseline copy, so dropping the baseline changes nothing calls run. Every
+    field counts, headers, timeout and transform too: those are minor for Security but still wait for a publish.
+    Both sides go through restored_operation, since the copy is JSON and holds its numbers as text."""
+    baseline = m["baseline"]
+    if baseline is None:
+        return True
+    published = {o.get("id"): o for o in published_operations(baseline)}
+    if set(published) != {o["id"] for o in m["operations"]}:
+        return False
+    for o in m["operations"]:
+        row = restored_operation(json.loads(json.dumps(o, default=str)))
+        if row != restored_operation(published[o["id"]]):
+            return False
+    return True
 
 
 def _refuse_during_review(m: Aggregate, what: str) -> None:
@@ -1997,9 +2015,10 @@ class ModuleService:
     def _stage(self, m: Aggregate, changes: list[Change]) -> None:
         pending: list[Change] = list(m["pending"])
         for c in changes:
-            i = next(
-                (n for n, p in enumerate(pending) if p["operation"] == c["operation"] and p["kind"] == c["kind"]), -1
-            )
+            # Keyed by field as well: an approval change and a header edit are both "settings", and one must not
+            # replace the other, or the header edit leaves the list while it still waits.
+            key = (c["operation"], c["kind"], c.get("field"))
+            i = next((n for n, p in enumerate(pending) if (p["operation"], p["kind"], p.get("field")) == key), -1)
             if i >= 0:
                 pending[i] = c
             else:
@@ -2009,8 +2028,9 @@ class ModuleService:
     @staticmethod
     def _drop_undone(m: Aggregate, o: Operation) -> None:
         """Drops this operation's staged answer or approver count once the row is back at what calls run (a tightening
-        that undoes a staged loosening), and the baseline with it when nothing else waits, so Security is not asked
-        to review a change that changes nothing."""
+        that undoes a staged loosening), and the baseline with it only when no operation differs from it in any field,
+        so Security is not asked to review a change that changes nothing and no other staged edit (a header, a timeout,
+        a returned version's edits) reaches calls without a publish."""
         live = _live_answer(m["baseline"] or [], o)
         row = _answer_of(o)
         same = {
@@ -2020,7 +2040,7 @@ class ModuleService:
         m["pending"] = [
             p for p in m["pending"] if not (p["operation"] == o["name"] and same.get(str(p.get("field")), False))
         ]
-        if not m["pending"] and not _differs_from_published(m):
+        if not m["pending"] and _runs_as_published(m):
             m["baseline"] = None
 
     @staticmethod
@@ -2151,6 +2171,9 @@ class ModuleService:
             raise NotFound("Operation")
         # While a version waits for Security only a stricter answer is saved (below); anything else is refused then.
         reviewing = any(v["status"] == "in_review" for v in m["versions"])
+        # The row before this save: a save during a review that also carries a refused edit goes back to it and keeps
+        # only its stricter answer.
+        original = deepcopy(o)
         # Read through the dump: the attribute is deprecated, and reading it warns on every edit.
         flag = patch.model_dump(include={"requires_approval"})["requires_approval"]
         two = int(o.get("approvers") or 1) > 1 and patch.approvers != 1
@@ -2531,10 +2554,21 @@ class ModuleService:
             # Names the setting the person tried to save: the first change that carries one, else the first key sent.
             refused = next((f for c in changes if (f := c.get("field"))), None) or next(iter(sorted(fields)), "")
             # A stricter answer still applies while a version waits, so the refusal says so and names the field.
-            raise Conflict(
+            refusal = (
                 "Only a stricter approval can be saved until a Security reviewer decides the version in review."
                 f"\nNot saved: {refused}."
             )
+            # An approval answer on a tool made a write in the same save rests on the refused access change.
+            if not applied or any(c.get("field") == "access" for c in changes):
+                raise Conflict(refusal)
+            # The stricter part of a mixed save applies at once and the rest is refused: the row goes back to what it
+            # was and takes only the tightened fields, so nothing refused rides along when the waiting version is
+            # decided.
+            row = cast(dict[str, Any], o)
+            row.clear()
+            row.update(original)
+            row.update(tightened)
+            changes = []
         if not changes and not applied:
             raise ValidationFailed("Nothing changed.")
         # What calls ran before this save: the baseline while a change waits for Security, else the row as published.
@@ -2578,6 +2612,8 @@ class ModuleService:
                     ),
                 )
             )
+        # A mixed save during a review answers 200 with the row as saved (the refused fields at their old values): a
+        # request runs in one transaction, so raising the refusal here would roll the tightening back with it.
         return await self._detail(await self._save(m, events=told), who.team, who, levels=levels)
 
     @staticmethod
@@ -2852,7 +2888,9 @@ class ModuleService:
         m = await self._owned(who, module_id)
         _not_a_plugin(m)
         reviewed_change = _differs_from_published(m)
-        if not m["pending"] and not reviewed_change:
+        # A minor edit Security returned (a timeout, a header) still waits: calls keep the baseline until it is
+        # published again.
+        if not m["pending"] and not reviewed_change and _runs_as_published(m):
             raise ValidationFailed("There are no changes to publish.")
         if not note.strip():
             raise ValidationFailed("Say what changed.")
@@ -2869,7 +2907,12 @@ class ModuleService:
         if not m["pending"]:
             # Edits a declined version left in place: sent to Security again as they stand.
             m["pending"] = [
-                {"operation": "*", "kind": "settings", "detail": "Changes Security declined, sent again", "major": True}
+                {
+                    "operation": "*",
+                    "kind": "settings",
+                    "detail": "Changes Security declined, sent again",
+                    "major": reviewed_change,
+                }
             ]
         a, b = (int(x) for x in m["version"].split(".")[:2])
         version = f"{a + 1}.0.0" if major else f"{a}.{b + 1}.0"
