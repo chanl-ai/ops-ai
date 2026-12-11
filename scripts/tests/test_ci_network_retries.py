@@ -145,3 +145,34 @@ def test_the_compose_pull_of_the_test_servers_is_retried_before_they_start(tmp_p
     assert len(pulls) == 3 and len(ups) == 1 and max(pulls) < ups[0], calls
     # Only the three servers: a bare `pull` would also fetch pgvector, which the job's own service container holds.
     assert {calls[i] for i in pulls} == {"compose -p ops-ci -f deploy/compose/compose.yaml pull opa greenmail mailpit"}
+
+
+# Seconds one try may run before it is killed and counted as failed; the number a step passes as `-t` is this variable's
+# default, and the test sets it here so the limit is one second instead of minutes.
+TRY_LIMIT_ENV = "OPS_RETRY_TRY_TIMEOUT_S"
+
+
+def test_a_try_that_hangs_is_killed_at_the_limit_and_the_step_ends_in_one_error_line(tmp_path: Path) -> None:
+    """A stalled apt or a Docker Hub token timeout never exits. With no per-try limit one hang holds the job until its
+    own timeout cancels it, and a cancelled job prints no ::error:: line for the queue to show."""
+    env, bin_dir, _ = stand_ins(tmp_path)
+    # /bin/sleep by path, since the sleep stand-in on PATH returns at once. Three seconds tells a kill at one second
+    # from a finish, and is short enough that a child the kill leaves behind cannot stall the test.
+    stand_in(bin_dir, "hang", f'echo x >> "{tmp_path}/starts"\n/bin/sleep 3\necho x >> "{tmp_path}/survived"\n')
+
+    out = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "retry-network.sh"), "-n", "2", "-s", "1", "-l", "hung fetch", "--", "hang"],
+        cwd=ROOT,
+        env={**env, TRY_LIMIT_ENV: "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert out.returncode == 1, "a try that outlasted the limit was not killed: " + out.stdout + out.stderr
+    assert (tmp_path / "starts").read_text().count("x") == 2, "a killed try is a failed try and is retried"
+    assert not (tmp_path / "survived").exists(), "the hung command ran to its end"
+    errors = [ln for ln in out.stdout.splitlines() if ln.startswith("::error::")]
+    assert len(errors) == 1 and out.stdout.strip().splitlines()[-1] == errors[0], out.stdout
+    assert "timed out after 1s" in errors[0] and "2 tries" in errors[0], errors[0]
