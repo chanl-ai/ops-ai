@@ -278,8 +278,8 @@ class CheckBeforeSend:
             return True
 
 
-# Where platform-service answers how many people the workspace has, and the admin opt-in that keeps security steps on
-# for a one-person workspace. Neither is served yet: until they are, the reader fails strict (two people, opted in).
+# Where platform-service answers how many people the workspace has, and the admin opt-in (a policy, off by default)
+# that keeps security steps on for a one-person workspace. A read that fails counts two people, opted in.
 PEOPLE_COUNT_PATH = "/v1/workspace/people-count"
 OPT_IN_KEY = "securityStepsAlways"
 

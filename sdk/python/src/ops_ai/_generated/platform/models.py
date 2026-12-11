@@ -503,6 +503,10 @@ class Pagination(TypedDict, closed=True):
     totalPages: int
 
 
+class PeopleCountOut(TypedDict, closed=True):
+    count: int
+
+
 class PermissionOut(TypedDict, closed=True):
     action: str
     area: str
@@ -1105,6 +1109,11 @@ class EnvelopeMetadataOut(TypedDict, closed=True):
 
 class EnvelopeOptionsPage(TypedDict, closed=True):
     data: OptionsPage
+    success: Literal[True]
+
+
+class EnvelopePeopleCountOut(TypedDict, closed=True):
+    data: PeopleCountOut
     success: Literal[True]
 
 

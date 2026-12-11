@@ -96,6 +96,7 @@ from ..store.modules import (
     StoredOperation,
     TitleOf,
     Version,
+    asks_first,
     grant_views,
     operation_defaults,
     restored_operation,
@@ -793,11 +794,20 @@ def _refuse_during_review(m: Aggregate, what: str) -> None:
         raise Conflict(f"A version is waiting for Security's review; {what} once it is decided.")
 
 
-def _tighten_baseline(baseline: list[Any], op_id: str, tightened: Mapping[str, Any]) -> None:
+def _tighten_baseline(
+    baseline: list[Any], op_id: str, tightened: Mapping[str, Any], *, keep_stricter: bool = True
+) -> None:
     """Writes an at-once tightening into the baseline copy of the operation, which calls run while a change waits for
     Security. Where a looser answer is already staged, the copy keeps the stricter of its answer and the new one, so a
     tightening on top of a staged loosening never loosens what calls see. A copy without the field (written before it
-    existed) is left alone: calls read that field from the operation itself, which holds the new answer."""
+    existed) is left alone: calls read that field from the operation itself, which holds the new answer.
+    `keep_stricter` false (a one-person workspace, where a looser answer applies at once too) writes the new answer."""
+    if not keep_stricter:
+        for b in baseline:
+            if isinstance(b, dict) and cast(dict[str, Any], b).get("id") == op_id:
+                copy = cast(dict[str, Any], b)
+                copy.update({k: v for k, v in tightened.items() if k in copy})
+        return
     for b in baseline:
         if not isinstance(b, dict):
             continue
@@ -1115,7 +1125,7 @@ class ModuleService:
             "maskedOutput": o["masked_output"],
             "binding": o["binding"],
             "rateLimitPerMin": o["rate_limit_per_min"],
-            "requiresApproval": o["requires_approval"],
+            "requiresApproval": asks_first(o),
             "approvalMode": o.get("approval_mode"),
             "reviewerRole": o.get("reviewer_role"),
             "approvers": policy["approvers"],
@@ -2208,6 +2218,10 @@ class ModuleService:
         # A published module's stricter answer reaches calls at once: Security reviews only a change that asks less.
         # A module never published runs no call, so its edits are staged for the first version as before.
         live = self._ever_published(m)
+        # A one-person workspace meets no security step (R-ACCESS-4): there a looser answer applies at once as well,
+        # since nobody else could review it. Read only for a published module; a failed read keeps the review.
+        lone = live and not await self.people.security_steps(who.tenant_id)
+        loosened = False
         # The at-once part of this save: what it said, and the fields the baseline takes too.
         applied: list[str] = []
         tightened: dict[str, Any] = {}
@@ -2282,21 +2296,24 @@ class ModuleService:
                     }
                 )
             o["enabled"] = patch.enabled
-        flag_changed = flag is not None and flag != o.get("requires_approval")
-        if flag is not None:
-            # Kept as sent for older readers; the approval_mode change below is what is logged and enforced.
+        flag_changed = flag is not None and flag != asks_first(o)
+        if flag is not None and "approval_mode" not in fields:
+            # A read's flag, kept as sent; on a write the flag became approval_mode above.
             o["requires_approval"] = flag
         if "approval_mode" in fields and mode != o.get("approval_mode"):
+            # The answer is now a person's. A stored requires_approval true says its seed declared the wait, which a
+            # workspace with makers' asks off drops (maker_asks), so it is cleared; older readers get the flag back
+            # from approval_mode (asks_first).
+            o["requires_approval"] = None
             before_mode = o.get("approval_mode")
             # Asking less, or handing the answer back to an app that may ask less in some team, widens what runs
             # unattended: Security reviews it. A stricter answer applies at once (asks_less holds the rule).
             detail = f"Approval {_MODE_WORDS[before_mode]} → {_MODE_WORDS[mode]}"
             looser = asks_less(before_mode, mode)
-            if live and not looser:
+            if live and (not looser or lone):
+                loosened = loosened or looser
                 applied.append(detail)
-                tightened["approval_mode"] = mode
-                if flag is not None:
-                    tightened["requires_approval"] = flag
+                tightened.update(approval_mode=mode, requires_approval=None)
             else:
                 changes.append(
                     {
@@ -2360,7 +2377,8 @@ class ModuleService:
         # at once.
         if approvers is not None and approvers != approvers_before:
             detail = f"Approvers {approvers_before} → {approvers}"
-            if live and approvers > approvers_before:
+            if live and (approvers > approvers_before or lone):
+                loosened = loosened or approvers < approvers_before
                 applied.append(detail)
                 tightened["approvers"] = approvers
             else:
@@ -2382,7 +2400,7 @@ class ModuleService:
                 waits = "Every call waits for an approval"
                 if live:
                     applied.append(waits)
-                    tightened.update(approval_mode="reviewer", requires_approval=True)
+                    tightened.update(approval_mode="reviewer", requires_approval=None)
                 else:
                     changes.append(
                         {
@@ -2394,7 +2412,8 @@ class ModuleService:
                             "staged": "reviewer",
                         }
                     )
-                o["requires_approval"] = True
+                # A person's answer, so no declared wait is left for maker_asks to drop.
+                o["requires_approval"] = None
                 o["approval_mode"] = "reviewer"
         if team is not None and team != o.get("approver_team"):
             detail = f"Approved by {team}"
@@ -2521,7 +2540,7 @@ class ModuleService:
             m["baseline"] = published_copy
         if applied and m["baseline"] is not None:
             # Calls run the baseline while a change waits for Security, so the stricter answer goes there too.
-            _tighten_baseline(m["baseline"], o["id"], tightened)
+            _tighten_baseline(m["baseline"], o["id"], tightened, keep_stricter=not lone)
         answer_changed = o.get("approval_mode") != answer_before
         if changes:
             self._stage(m, changes)
@@ -2543,7 +2562,7 @@ class ModuleService:
                         tenant_id=who.tenant_id,
                         team_id=who.team.id,
                         actor=_person(who),
-                        action="tool.approval.tightened",
+                        action="tool.approval.changed" if loosened else "tool.approval.tightened",
                         target_kind="tool",
                         target_id=f"{m['id']}/{name}",
                         summary=f"{name} in {m['display_name']}: {'; '.join(applied)}. Applies now.",

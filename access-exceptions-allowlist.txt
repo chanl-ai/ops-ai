@@ -75,6 +75,7 @@ packages/ops_access/src/ops_access/policies.py policy-default publishReview={} 1
 packages/ops_access/src/ops_access/policies.py policy-default readingTier={} 1 open  # keep platform: an open default, read through policy(); no team default, so reads follow pageImages
 packages/ops_access/src/ops_access/policies.py policy-default requesterMayDecide=true 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default reviewSlaHours=8 1 open  # keep platform: an open default, read through policy()
+packages/ops_access/src/ops_access/policies.py policy-default securityStepsAlways=false 1 open  # keep platform: an open default (a lone first user meets no security step), read live by tools-service
 packages/ops_access/src/ops_access/policies.py policy-default securityTeamAddsSecrets=false 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default skillPublishStrict={} 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default evalsRequired={} 1 open  # keep platform: off by default; a failed blocking eval step still stops a publish

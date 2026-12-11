@@ -798,6 +798,15 @@ Aggregate = Module
 _listed_hosts = sa.table("egress_hosts", sa.column("tenant_id"), sa.column("host"))
 
 
+def asks_first(o: Mapping[str, Any]) -> bool:
+    """The older requiresApproval flag as readers see it. A stored value is what the operation's seed or manifest
+    declared; a person who sets the answer clears it, so the flag then follows the answer they set."""
+    stored = o.get("requires_approval")
+    if stored is not None:
+        return bool(stored)
+    return o.get("access") == "write" and o.get("approval_mode") == "reviewer"
+
+
 def served_operations(agg: Module) -> list[Operation]:
     """The module's operations as calls see them. While edits are staged (a baseline exists), that is the published
     operations: an operation added since is not served, and every reviewed field (and the call shape) comes from the
@@ -866,7 +875,7 @@ def catalog_of(agg: Aggregate, *, deleted: bool = False, titles: TitleOf | None 
                 title=titles(agg, str(o["name"])) if titles is not None else None,
                 description=_cut(o.get("description")),
                 access=str(o["access"]),
-                requires_approval=bool(o.get("requires_approval")),
+                requires_approval=asks_first(o),
                 enabled=bool(o.get("enabled", True)),
             )
             for o in ops
