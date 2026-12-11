@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-11",
+  "title": "Document reads survive restarts and run once across servers",
+  "description": "A queued reading or extraction keeps its place through a restart, runs on one server only, and stops after its tries with the reason shown.",
+  "tag": "improved"
+}
