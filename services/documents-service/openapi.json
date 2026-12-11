@@ -5094,7 +5094,7 @@
     },
     "/health/background": {
       "get": {
-        "description": "This service's background processes and their state; counts and error types only, no record's data.",
+        "description": "This service's background processes and their state; counts and error types only, no record's data. The\njob claim loops beat to the database, so this answer covers every server's.",
         "operationId": "health_background",
         "responses": {
           "200": {
