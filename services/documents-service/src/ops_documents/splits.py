@@ -22,7 +22,6 @@ that layer brings progress and cancel."""
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import io
 import json
 import uuid
@@ -35,7 +34,7 @@ from typing import Any, Protocol, cast
 import pdfplumber
 
 from ops_documents.errors import InvalidRequestError, StateError
-from ops_documents.extraction import ALIAS, REFUSALS, Extractor, Usage
+from ops_documents.extraction import ALIAS, REFUSALS, Extractor, Usage, page_list, sha
 from ops_documents.files import Files, Who
 from ops_documents.pending import Pending
 from ops_documents.readings import READING_PROCESS
@@ -76,6 +75,7 @@ SYSTEM = (
     "for the schema."
 )
 FAILED = "The split did not finish. Try it again."
+UNSPLIT = "The model could not split the file into whole documents. Try again, or read the file whole."
 
 
 class SplitRunner(Protocol):
@@ -108,10 +108,6 @@ class InterimRunner:
 
     async def drain(self) -> None:
         await self.pending.none()
-
-
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def schema(type_ids: Sequence[str], count: int) -> Json:
@@ -259,7 +255,7 @@ class Splits:
                     "alias": ALIAS,
                     "asked_by": who.actor,
                     "asked_at": self.clock(),
-                    "key_hash": _sha(key),
+                    "key_hash": sha(key),
                 }
             )
             if held.id != split_id and held.status == "failed":
@@ -343,7 +339,9 @@ class Splits:
                 problem = self._problem(answer, asked, pages.count)
             tokens = (usage.input_tokens, usage.output_tokens)
             if problem is not None:
-                await self._fail(split, "partition_invalid", f"The file could not be split: {problem}", tokens=tokens)
+                # The model's own text stays in the log: a stored error is shown to people and is one line per code.
+                log.warning("split answer refused", extra={"split": split.id, "problem": problem[:300]})
+                await self._fail(split, "partition_invalid", UNSPLIT, tokens=tokens)
                 return
         except ModelCallError as e:
             code, message = REFUSALS.get(e.code or "", ("model_unavailable", "The model could not answer. Try again."))
@@ -549,12 +547,8 @@ def _closest(current: Sequence[SegmentRow], type_id: str | None, pages: list[int
 
 
 def _numbers(segment: Json) -> list[int]:
-    pages = segment.get("pages")
-    if not isinstance(pages, list) or not pages:
-        raise Unprocessable("Every document holds at least one page.", code="partition_invalid")
-    out: list[int] = []
-    for n in cast(list[JsonValue], pages):
-        if isinstance(n, bool) or not isinstance(n, int):
-            raise Unprocessable("Pages are page numbers.", code="partition_invalid")
-        out.append(n)
-    return out
+    """A document's pages as a read takes them (page_list), refused as a partition problem (422)."""
+    try:
+        return page_list(segment.get("pages"))
+    except InvalidRequestError as e:
+        raise Unprocessable(f"A document's {e}.", code="partition_invalid") from e
