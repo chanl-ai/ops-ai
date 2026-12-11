@@ -356,6 +356,7 @@ export const SITE = [
         ],
       },
       { group: 'Agent skills', icon: 'sparkles', entries: [{ rest: 'guide/skills' }] },
+      { group: 'Prototypes', icon: 'flask-conical', entries: [{ rest: 'background' }] },
       {
         group: 'Release process',
         icon: 'tag',
