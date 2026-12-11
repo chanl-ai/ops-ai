@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import ConfigDict, Field, model_validator
 
 from ops_ingest.reading import OcrMode
-from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
+from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
 # How a file is read for its fields. fast: the text layer and OCR words, no page image leaves the service. accurate:
@@ -424,6 +424,13 @@ class DocumentTypeExample(Out):
     created_at: datetime
 
 
+class DocumentTypeExamples(Envelope[list[DocumentTypeExample]]):
+    """The examples reply: the shared envelope, with the count of examples left out of `data` because they came from
+    reads of files the caller may not read, beside it so `data` stays the list callers read."""
+
+    hidden_examples: int
+
+
 class Sample(Out):
     id: str
     file_id: str
@@ -454,6 +461,8 @@ class DocumentType(DocumentTypeRow):
     created_at: datetime
     versions: list[DocumentTypeVersion]
     samples: list[Sample]
+    # Samples left out of `samples` because their file is one the caller may not read.
+    hidden_samples: int
     # Whether the caller may add versions and samples and run tests on this type.
     can_edit: bool
 
@@ -566,6 +575,8 @@ class TestRun(Out):
     samples: int
     asked_by: str
     asked_at: datetime
+    # Sample results left out of `result.samples` because their file is one the caller may not read.
+    hidden_samples: int
     result: TestResult | None = None
     error: str | None = None
 

@@ -771,6 +771,9 @@ class Extractor:
             if idempotency_key is not None:
                 held = await self.store.held(_key_hash(who, idempotency_key))
                 if held is not None and held.status != "failed":
+                    # The held read's file, not the body's: this branch compares no request hash, so the key alone
+                    # reaches the first answer, which only a person who may still read that file may see again.
+                    await self.files.readable(who, held.file_id)
                     # A retried step reads the first answer; it never pays for a second classification.
                     return (200 if held.status not in ("queued", "running") else 202), answer_of(held)
             file = await self.files.readable(who, file_id)
@@ -1003,9 +1006,21 @@ class Extractor:
             return answer_of(await self._row(who.tenant_id, extraction_id))
 
     async def get(self, who: Who, extraction_id: str) -> Json | None:
+        row = await self._held(who, extraction_id)
+        return None if row is None else await self._shown(row)
+
+    async def _held(self, who: Who, extraction_id: str) -> ExtractionRow | None:
+        """The team's extraction, once `who` may read its file: an extraction holds the file's fields, so every route
+        that shows or changes one asks Files the same check the read's start asked (403 or 404 from Files), as a
+        split's routes do. The row is read and its transaction closed before Files is asked."""
         row = await self.store.get(extraction_id)
         if row is None or row.team != who.team:
             return None
+        await self.files.readable(who, row.file_id)
+        return row
+
+    async def _shown(self, row: ExtractionRow) -> Json:
+        """The extraction's answer with its corrections; the caller has been through `_held`."""
         corrections: JsonList = [
             {
                 "field": k.field,
@@ -1017,7 +1032,7 @@ class Extractor:
                 "correctedBy": k.corrected_by,
                 "correctedAt": k.corrected_at.isoformat(),
             }
-            for k in await self.store.corrections(extraction_id)
+            for k in await self.store.corrections(row.id)
         ]
         out = answer_of(row)
         out["corrections"] = corrections
@@ -1129,11 +1144,11 @@ class Extractor:
         value: JsonValue = None,
     ) -> Json | None:
         """Every correction's one path: the team's done extraction (None for another team's, so it answers 404 before
-        anything else is told), the change made to its answer, the checks and the verdict worked out again with no
-        model call, and the answer, its correction rows and one extraction.corrected event written against
-        `revision` in one transaction."""
-        row = await self.store.get(extraction_id)
-        if row is None or row.team != who.team:
+        anything else is told, and a refusal from Files, as for a read, before it is changed), the change made to its
+        answer, the checks and the verdict worked out again with no model call, and the answer, its correction rows
+        and one extraction.corrected event written against `revision` in one transaction."""
+        row = await self._held(who, extraction_id)
+        if row is None:
             return None
         if row.status != "done" or row.result is None:
             raise StateError(f"{extraction_id} is {row.status}; only a done extraction is corrected")
@@ -1190,7 +1205,7 @@ class Extractor:
             )
         except RevisionChangedError as e:
             raise StateError(str(e)) from e
-        return await self.get(who, extraction_id)
+        return await self._shown(await self._row(who.tenant_id, extraction_id))
 
     def _example(
         self, who: Who, row: ExtractionRow, key: str, original: Json, value: JsonValue, *, record: int | None

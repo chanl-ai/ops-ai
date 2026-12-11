@@ -80,7 +80,7 @@ Exit 1 means the command rejected a value before calling the API. Exit 2 means t
 | `egress` | `list`, `allow-host`, `allow-range`, `remove-host`, `remove-range` | The hosts and ranges tools may reach (Security admins) |
 | `policies` | `get`, `set` | The team's policies |
 | `kb` | `bases`, `show`, `documents`, `sources`, `source`, `items`, `text`, `card`, `create`, `add-source`, `scopes`, `delete`, `set`, `push`, `add-file`, `add-text`, `sync`, `search`, `changes`, `change` | Knowledge bases and what is in them. `text` and `card` read a document ([Read the text from code](../guide/knowledge.md#read-the-text-from-code)) |
-| `files`, `documents` | `list`, `show`, `upload`, `limits`, `watch`; `types`, `type`, `extractions`, `extraction` | Files, watched folders and what is read from files |
+| `files`, `documents` | `list`, `show`, `upload`, `limits`, `watch`; `types`, `type`, `extractions`, `extraction`, `split` | Files, watched folders and what is read from files. `documents split` cuts a file into its documents, `split show` lists them and `split move` saves a new layout ([Split a document packet](../guide/use-cases/split-a-document-packet.md)) |
 | `resources`, `templates` | `list`, `plan`, `add`, `update`, `remove`; `list`, `install` | Copy an app's agents, skills and workflows, or a template, into the team |
 | `skills` | `list`, `show`, `versions`, `apply`, `export`, `publish`, `references` | Keep a skill as a file, publish it and read its versions; see [Skill examples](../guide/examples/skills.md#manage-skills) |
 | `guardrails`, `widgets` | `list`, `show` | Read the team's guardrails and widget templates |

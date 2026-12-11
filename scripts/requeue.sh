@@ -11,6 +11,11 @@ state() {
 }
 IFS=$'\t' read -r id queued draft open < <(state)
 [ "$open" = OPEN ] || { echo "requeue: #$pr is $open"; exit 1; }
+# The same gate as `make queue` (scripts/walk_log.py ci-has), asked before the pull request leaves the queue: a refusal
+# changes nothing. The head is whatever the branch holds now, the commit a fix was pushed as.
+root=$(cd "$(dirname "$0")/.." && pwd)
+head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
+python3 "$root/scripts/walk_log.py" ci-has --sha "$head" --tree "$root" || { echo "requeue: refused #$pr: see above"; exit 1; }
 if [ "$queued" = true ]; then
   gh api graphql -f id="$id" -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){mergeQueueEntry{id}}}' >/dev/null
   for _ in $(seq 30); do

@@ -255,16 +255,20 @@ check-run.ci-ok-self-test = $(PY) scripts/ci_ok.py --self-test
 check-paths.ci-ok-self-test = ^scripts/(ci_ok|ci_usecases|quarantine)\.py$$|^config/quarantine\.json$$
 check-run.pr-flow-self-test = $(PY) scripts/pr_flow.py --self-test
 check-paths.pr-flow-self-test = ^scripts/pr_flow\.py$$
-# The review carry-over and the shared-CI-file warning on real git; make relabel shares the carry-over decision.
+# The review carry-over and the shared-CI-file warning on real git; make relabel shares the carry-over decision. Also that
+# every file .github/CODEOWNERS gives to the gate owners is a strong path in config/review-levels.txt.
 check-run.pr-flow-tests = $(PYTEST) scripts/tests/test_pr_flow.py scripts/tests/test_pr_status.py
-check-paths.pr-flow-tests = ^scripts/(pr_flow|pr_status)\.py$$|^scripts/tests/test_pr_(flow|status)\.py$$|^config/review-levels\.txt$$
+check-paths.pr-flow-tests = ^scripts/(pr_flow|pr_status)\.py$$|^scripts/tests/test_pr_(flow|status)\.py$$|^config/review-levels\.txt$$|^\.github/CODEOWNERS$$
 check-run.lane-self-test = bash scripts/lane.sh --self-test
 check-paths.lane-self-test = ^scripts/lane\.sh$$
 check-run.builder-watch-self-test = bash scripts/builder-watch.sh --self-test
 check-paths.builder-watch-self-test = ^scripts/builder-watch\.sh$$
 
+# The runner is written out, not a variable: a CI_LOCAL in the environment or on the command line would stand in for
+# it and log a pass without a run. The commit is read once, before the run, and ci-log refuses when HEAD has moved.
 ci-local: db-up ## CI's planned jobs run here in parallel (BASE=origin/develop, JOBS=<cores/2>, JOB=a,b job names or labels, FULL=1, PLAN=1; OUT=<file>.json result; RERUN=<file>.json only its red jobs; SHARDS=n SHARD=i; UCS="uc-1:api uc-2" adds use cases); exit 1 on any failure
-	@uv run python scripts/ci_local.py --base "$${BASE:-origin/develop}" $(if $(JOBS),--jobs $(JOBS)) $(if $(JOB),--job "$(JOB)") $(if $(FULL),--full) $(if $(PLAN),--plan) $(if $(OUT),--out "$(OUT)") $(if $(RERUN),--rerun "$(RERUN)") $(if $(SHARDS),--shards $(SHARDS) --shard $(or $(SHARD),1)) $(if $(UCS),--uc $(UCS))
+	@sha=$$(git -C $(ROOT) rev-parse HEAD); uv run python $(ROOT)/scripts/ci_local.py --base "$${BASE:-origin/develop}" $(if $(JOBS),--jobs $(JOBS)) $(if $(JOB),--job "$(JOB)") $(if $(FULL),--full) $(if $(PLAN),--plan) $(if $(OUT),--out "$(OUT)") $(if $(RERUN),--rerun "$(RERUN)") $(if $(SHARDS),--shards $(SHARDS) --shard $(or $(SHARD),1)) $(if $(UCS),--uc $(UCS)); rc=$$?; \
+	  $(if $(PLAN),:,python3 $(ROOT)/scripts/walk_log.py ci-log --tree $(ROOT) --sha "$$sha" --rc $$rc --base "$${BASE:-origin/develop}" $(if $(or $(JOB),$(RERUN),$(SHARDS)),--partial)); exit $$rc
 
 checks-list: ## Print each check on the list with the command it runs
 	@$(foreach c,$(CHECKS),printf '%s\t%s\n' '$(c)' '$(check-run.$(c))';)

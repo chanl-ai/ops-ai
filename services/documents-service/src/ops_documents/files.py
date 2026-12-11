@@ -6,11 +6,36 @@ refused, and a sample's file is kept by a `test_set` reference."""
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 
 from ops_documents.errors import FileMissingError, FileNotReadyError
 from ops_files_client import FileInfo, FileNotFound, FileNotReady, FilesClient, readable_by
 from ops_identity import Principal
+from ops_service_kit.errors import Forbidden
+
+# files-service has no route that answers many ids, and only its one-file detail carries the references the knowledge
+# check reads, so a list of items asks one call per distinct file; this many run at once, so a type with thousands of
+# corrected reads does not open thousands of calls on every view.
+FILE_CHECKS_AT_ONCE = 8
+
+
+async def _each[T, R](items: list[T], call: Callable[[T], Awaitable[R]]) -> list[R]:
+    """`call` on every item, at most FILE_CHECKS_AT_ONCE at a time, answers in order; the first failure is raised as
+    itself (the group cancels the rest)."""
+    slots = asyncio.Semaphore(FILE_CHECKS_AT_ONCE)
+
+    async def one(item: T) -> R:
+        async with slots:
+            return await call(item)
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            sent = [group.create_task(one(i)) for i in items]
+    except ExceptionGroup as failed:
+        raise failed.exceptions[0] from None
+    return [t.result() for t in sent]
 
 
 @dataclass(frozen=True)
@@ -44,6 +69,35 @@ class Files:
         if info.scan.status != "clean":
             raise FileNotReadyError(f"{file_id} scan is {info.scan.status}")
         return info
+
+    async def unreadable(self, who: Who, file_ids: Iterable[str], *, refused_only: bool = False) -> set[str]:
+        """The ids among `file_ids` that `who` may not read, by the same check as `readable`: a list of items made
+        from files (a type's samples, examples, test results) leaves these out and counts them. A refusal, a missing
+        file or one not scanned clean hides the item; with `refused_only`, only a refusal of `who` does (a text that
+        names a file that is gone tells nothing it holds); any other failure is raised."""
+        hides = (Forbidden,) if refused_only else (Forbidden, FileMissingError, FileNotReadyError)
+
+        async def refused(file_id: str) -> bool:
+            try:
+                await self.readable(who, file_id)
+            except hides:
+                return True
+            except (FileMissingError, FileNotReadyError):
+                return False
+            return False
+
+        ids = list(dict.fromkeys(file_ids))
+        answers = await _each(ids, refused)
+        return {i for i, no in zip(ids, answers, strict=True) if no}
+
+    async def readable_all(self, who: Who, file_ids: Iterable[str]) -> None:
+        """Raises `readable`'s refusal for the first of `file_ids` that `who` may not read; for a request that uses
+        every one of them (a template suggested from several reads), so one refused file refuses it whole."""
+
+        async def check(file_id: str) -> None:
+            await self.readable(who, file_id)
+
+        await _each(list(dict.fromkeys(file_ids)), check)
 
     async def read(self, who: Who, file: FileInfo) -> bytes:
         try:

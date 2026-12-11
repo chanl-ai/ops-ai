@@ -246,6 +246,8 @@ def _test_view(t: TestRow) -> Json:
         "samples": t.samples,
         "askedBy": t.asked_by,
         "askedAt": t.asked_at.isoformat(),
+        # The results left out of result.samples because their file is one the caller may not read (get_test).
+        "hiddenSamples": 0,
     }
     if t.result is not None:
         out["result"] = t.result
@@ -448,8 +450,22 @@ class DocumentTypes:
             "createdAt": row.created_at.isoformat(),
             "versions": [_version_view(v) for v in versions],
             "samples": [_sample_view(s) for s in samples],
+            "hiddenSamples": 0,
             "canEdit": who.edits,
         }
+
+    async def shown(self, who: Who, type_id: str) -> Json | None:
+        """The type as `who` sees it: each sample from a file they may not read left out whole (its file name, id and
+        expected values come from that file) and counted in hiddenSamples. The rows are read in one transaction,
+        closed before Files is asked."""
+        async with isolation.request_transaction():
+            found = await self.get(who, type_id)
+        if found is None:
+            return None
+        samples = [an_object(s, "a sample") for s in a_list(found["samples"], "samples")]
+        hidden = await self.files.unreadable(who, (str(s["fileId"]) for s in samples))
+        kept: list[JsonValue] = [s for s in samples if s["fileId"] not in hidden]
+        return {**found, "samples": kept, "hiddenSamples": len(samples) - len(kept)}
 
     async def list(self, who: Who) -> list[TypeSummary]:
         return [
@@ -536,6 +552,12 @@ class DocumentTypes:
                 raise InvalidRequestError(f"extractionIds lists 1 to {MAX_SUGGEST_READS} reads")
             rows = [await self.extractor.store.get(i) for i in ids]
             version = await self.resolve(who, type_id, None)
+        # Another team's read is not found before anything else is told; then each read's file is asked of Files as
+        # reading it by id asks (403 or 404 from Files), so a read of a file the caller lost lends no value or check.
+        for r, i in zip(rows, ids, strict=True):
+            if r is None or r.team != who.team:
+                raise DocumentTypeMissingError(f"extraction {i}")
+        await self.files.readable_all(who, (r.file_id for r in rows if r is not None))
         reads = [await self._read_of(who, type_id, r, i) for r, i in zip(rows, ids, strict=True)]
         tid = f"tpl_{uuid.uuid4().hex[:10]}"
         draft = templates.suggest(reads, template_id=tid)
@@ -657,16 +679,23 @@ class DocumentTypes:
         )
         return [example_view(e) for e in found]
 
-    async def list_examples(self, who: Who, type_id: str) -> list[Json] | None:
+    async def list_examples(self, who: Who, type_id: str) -> tuple[list[Json], int] | None:
         """The type's examples in the caller's team, newest first, each printed line masked as the team masks personal
-        data in what people see, and its corrected value too; the stored example, which reads are given, stays real."""
+        data in what people see, and its corrected value too; the stored example, which reads are given, stays real.
+        An example from a read of a file `who` may not read (or whose read is gone with its file) is left out, as the
+        line and value are that file's, and counted: (examples, hidden). The rows are read in one transaction, closed
+        before Files is asked."""
         async with isolation.request_transaction():
             if await self._own(who, type_id) is None:
                 return None
-            rows = [example_view(e) for e in await self.store.examples(who.team, type_id)]
+            found = await self.store.examples(who.team, type_id)
+            files = await self.extractor.store.files_of(who.team, [e.extraction_id for e in found])
+        hidden = await self.files.unreadable(who, files.values())
+        kept = [e for e in found if e.extraction_id in files and files[e.extraction_id] not in hidden]
+        rows = [example_view(e) for e in kept]
         if await self.extractor.masks(who):
             rows = [{**r, "line": masked(r["line"]), "value": masked(r["value"])} for r in rows]
-        return rows
+        return rows, len(found) - len(kept)
 
     async def remove_example(self, who: Who, type_id: str, example_id: str) -> bool:
         self._may_write(who)
@@ -736,10 +765,37 @@ class DocumentTypes:
         return _test_view(test)
 
     async def get_test(self, who: Who, type_id: str, test_id: str) -> Json | None:
-        if await self._own(who, type_id) is None:
-            return None
-        found = await self.store.test(test_id)
-        return _test_view(found) if found is not None and found.type_id == type_id else None
+        """The test run as `who` sees it: each sample's result from a file they may not read (its name and the values
+        read from it) left out whole and counted in hiddenSamples. A sample's file is the sample's own, or, for a
+        sample removed since the run, its extraction's; one whose file is unknown is hidden. The rows are read in one
+        transaction, closed before Files is asked. A failed run's error names the sample file it failed on; it is left
+        out when Files refuses that file to `who`; a file that is gone keeps it, as its id is why the run failed."""
+        async with isolation.request_transaction():
+            if await self._own(who, type_id) is None:
+                return None
+            found = await self.store.test(test_id)
+            if found is None or found.type_id != type_id:
+                return None
+            listed = (found.result or {}).get("samples") or []
+            results = [an_object(r, "a sample's result") for r in a_list(listed, "a test's samples")]
+            if not results and not found.error:
+                return _test_view(found)
+            of_sample = {s.id: s.file_id for s in await self.store.samples(type_id)}
+            gone = [r.get("extractionId") for r in results if r.get("sampleId") not in of_sample]
+            of_read = await self.extractor.store.files_of(who.team, [str(g) for g in gone if g])
+        file_of = [of_sample.get(str(r.get("sampleId"))) or of_read.get(str(r.get("extractionId"))) for r in results]
+        out = _test_view(found)
+        named = [f for f in of_sample.values() if found.error and f in found.error]
+        if named and await self.files.unreadable(who, named, refused_only=True):
+            del out["error"]
+        hidden = await self.files.unreadable(who, (f for f in file_of if f is not None))
+        if results:
+            kept: list[JsonValue] = [
+                r for r, f in zip(results, file_of, strict=True) if f is not None and f not in hidden
+            ]
+            out["result"] = {**an_object(out["result"], "a test's result"), "samples": kept}
+            out["hiddenSamples"] = len(results) - len(kept)
+        return out
 
     async def resume(self) -> int:
         pending = await self.store.pending_tests()

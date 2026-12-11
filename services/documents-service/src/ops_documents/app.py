@@ -43,7 +43,7 @@ from ops_documents.models import (
     ConfirmIn,
     CorrectionIn,
     DocumentType,
-    DocumentTypeExample,
+    DocumentTypeExamples,
     DocumentTypeIn,
     DocumentTypeList,
     DocumentTypeVersion,
@@ -454,7 +454,7 @@ def create_documents_app(
         return ok(_page_of(found, page) if page is not None else found)
 
     @docs.get("/extractions/{extraction_id}", response_model=Envelope[Extraction], dependencies=[service_scope("view")])
-    async def get_extraction(extraction_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def get_extraction(extraction_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(found(await extractor.get(who, extraction_id), "Extraction"))
 
     @docs.patch(
@@ -469,7 +469,7 @@ def create_documents_app(
             }
         ),
     )
-    async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A checker's value for one field, or for the leaf or cell `path` names under it; the original value and
         confidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction
         changed since `revision`."""
@@ -491,7 +491,7 @@ def create_documents_app(
         ),
         dependencies=[service_scope("edit")],
     )
-    async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
         verdict worked out again. 409 when the extraction changed since `revision`."""
         may_correct(who)
@@ -510,7 +510,7 @@ def create_documents_app(
         ),
         dependencies=[service_scope("edit")],
     )
-    async def add_row(extraction_id: str, body: RowAddIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def add_row(extraction_id: str, body: RowAddIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when
         the extraction changed since `revision`, so a repeated add with the same revision adds nothing."""
         may_correct(who)
@@ -531,7 +531,7 @@ def create_documents_app(
         ),
         dependencies=[service_scope("edit")],
     )
-    async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A row that is not on the document, removed from its list and kept as the correction's original; the checks
         and the verdict are worked out again. 409 when the extraction changed since `revision`."""
         may_correct(who)
@@ -649,8 +649,10 @@ def create_documents_app(
         return ok(await document_types.page(who, q))
 
     @types.get("/{type_id}", name="get", response_model=Envelope[DocumentType], dependencies=[service_scope("view")])
-    async def get_type(type_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(found(await document_types.get(who, type_id), "Document type"))
+    async def get_type(type_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The type with its versions and samples; a sample from a file the caller may not read is left out and
+        counted in hiddenSamples."""
+        return ok(found(await document_types.shown(who, type_id), "Document type"))
 
     @types.delete(
         "/{type_id}", name="delete", status_code=204, response_class=Response, dependencies=[service_scope("edit")]
@@ -717,12 +719,15 @@ def create_documents_app(
 
     @types.get(
         "/{type_id}/examples",
-        response_model=Envelope[list[DocumentTypeExample]],
+        response_model=DocumentTypeExamples,
         dependencies=[service_scope("view")],
     )
     async def list_examples(type_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """The corrections people made on the type's reads, which its later reads are given, newest first."""
-        return ok(found(await document_types.list_examples(who, type_id), "Document type"))
+        """The corrections people made on the type's reads, which its later reads are given, newest first. One made on
+        a read of a file the caller may not read is left out and counted in hiddenExamples, beside `data`, which stays
+        the list."""
+        rows, hidden = found(await document_types.list_examples(who, type_id), "Document type")
+        return ok(rows, beside={"hiddenExamples": hidden})
 
     @types.delete(
         "/{type_id}/examples/{example_id}",
@@ -772,7 +777,9 @@ def create_documents_app(
         return ok(found(await document_types.start_test(who, type_id, version), "Document type version"), 202)
 
     @types.get("/{type_id}/test-runs/{test_id}", response_model=Envelope[TestRun], dependencies=[service_scope("view")])
-    async def get_test(type_id: str, test_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def get_test(type_id: str, test_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The run and its results; a sample's result from a file the caller may not read is left out and counted in
+        hiddenSamples."""
         return ok(found(await document_types.get_test(who, type_id, test_id), "Test run"))
 
     app.include_router(docs)

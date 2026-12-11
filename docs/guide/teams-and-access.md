@@ -96,8 +96,8 @@ lands on the chat home when they open **Work**.
 |---|---|
 | Admin | Everything in the team |
 | Builder | Build and run agents, workflows, tools and knowledge, read connections, and add, change and remove their own team's secrets; not manage people or roles |
-| Reviewer | Read the team's work and decide its reviews and Human Tasks |
-| Viewer | Read the team's work and chat with its agents. Every invite starts here |
+| Reviewer | Everything a Viewer may do, plus decide the team's reviews and Human Tasks |
+| Viewer | Read the team's work, chat with its agents, upload files, read files into fields, and open and work cases. Every invite starts here |
 | Chat user | Chat with the team's published agents and read only their own chats. Given on a first single sign-on |
 | Security admin | Egress, any team's secrets, storage settings and security reviews of tool modules. Held by admins of the Security team |
 | Owner | Transfers, closes and restores the workspace. One person holds it, and only a transfer moves it |

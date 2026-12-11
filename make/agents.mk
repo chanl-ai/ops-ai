@@ -1,6 +1,6 @@
 # The agent scripts (scripts/agents/): the repeatable part of a review, a test audit, a browser walk and the finder
 # scorecard, run before an agent reads anything. Every path and command they use comes from .claude/project-profile.md.
-.PHONY: agent-affected-usecases agent-review-context agent-test-audit agent-ui-walk agent-canary agent-canary-score agent-scripts-test agent-handback-check lane-review lane-review-status walk-log
+.PHONY: agent-affected-usecases agent-review-context agent-test-audit agent-ui-walk agent-canary agent-canary-score agent-scripts-test agent-handback-check local-verify lane-review lane-review-status walk-log
 
 ##@ Agent scripts
 
@@ -19,6 +19,9 @@ agent-ui-walk: ## Screenshots and findings per route, role and width on any cons
 	@[ -n "$(ROUTES)" ] || { echo "make agent-ui-walk: name the routes, e.g. ROUTES='/knowledge /tools'" >&2; exit 2; }
 	@$(if $(ORIGIN),:,bash $(STACK) head-fresh)
 	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) --as $(WALK_AS) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
+
+local-verify: ## Run the checks for this branch's diff locally and record the green a box run needs: make local-verify [ROUTES="/knowledge /tools"] (ROUTES required for a console diff; walks 1440 and 390 wide)
+	@python3 scripts/local_verify.py run $(if $(BASE),--base $(BASE)) $(if $(ROUTES),--routes $(ROUTES))
 
 # make expands a command-line variable when it builds a recipe's environment, so SHA='x$(shell ...)' would run the shell
 # before the recipe starts. `$(value ...)` is not scanned again, so each input is stored as literal text and exported

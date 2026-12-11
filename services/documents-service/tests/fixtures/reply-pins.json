@@ -214,6 +214,7 @@
     "createdAt": "<time+00:00>",
     "createdBy": "j.richardson@harborpine.example",
     "description": null,
+    "hiddenSamples": 0,
     "id": "invoice_notice",
     "latestVersion": 1,
     "name": "Invoice notice",
@@ -477,6 +478,7 @@
     "createdAt": "<time+00:00>",
     "createdBy": "j.richardson@harborpine.example",
     "description": null,
+    "hiddenSamples": 0,
     "id": "invoice_notice",
     "latestVersion": 2,
     "name": "Invoice notice",
@@ -665,6 +667,7 @@
   "getTest": {
     "askedAt": "<time+00:00>",
     "askedBy": "j.richardson@harborpine.example",
+    "hiddenSamples": 0,
     "id": "<dtt>",
     "result": {
       "accuracy": 1.0,
@@ -837,6 +840,7 @@
   "startTest": {
     "askedAt": "<time+00:00>",
     "askedBy": "j.richardson@harborpine.example",
+    "hiddenSamples": 0,
     "id": "<dtt>",
     "samples": 1,
     "status": "queued",

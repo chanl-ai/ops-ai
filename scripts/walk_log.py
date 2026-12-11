@@ -3,14 +3,17 @@
 
 A lane branch is pushed, or marked ready, only after a local walk of that exact commit is logged. The store is
 <git common dir>/walks.log: shared by every lane tree and the main checkout (like lanes.tsv), never
-committed. Three kinds of line, in time order:
+committed. Four kinds of line, in time order:
 
   walk <sha9> clean|dirty pass|fail <journey>     written by `make walk-log`, by the builder's lane-walker and by pm
+  ci-local <sha9> pass|fail                       written by `make ci-local` after a full run of a clean tree
   push <branch> <sha9>                            written by the pre-push hook for each push it let through
   skip <branch> <sha9> <reason>                   written for each WALK_SKIP override
 
   walk_log.py log --sha S --result pass|fail --journey J [--tree DIR]   append a walk line
   walk_log.py has --sha S [--tree DIR]                                  exit 0 when S has a clean pass line
+  walk_log.py ci-log --sha S --rc N [--partial] [--base R] [--tree DIR] append a ci-local line (not if partial/dirty)
+  walk_log.py ci-has --sha S [--tree DIR]                               exit 0 when S's newest ci-local line is a pass
   walk_log.py gate --ref R --sha S [--since X] [--tree DIR]             the pre-push check; exit 1 refuses
   walk_log.py record --ref R --sha S [--tree DIR]                       count one allowed push
   walk_log.py ship --sha S --branch B [--tree DIR]                      pr-ship check (paths on stdin if S is not local)
@@ -22,6 +25,11 @@ develop merge base that touches only .github/, docs/ or *.md (a rename counts by
 that rule; pr-ship calls `ship`. The one override is WALK_SKIP="<reason>" make push: the catch line goes to pm's log
 first (LANE_PLATFORM or git config ops.planning names the planning checkout) and the push is refused when it cannot
 be written and read back. A push is counted before it reaches the remote, so a failed network push spends a slot.
+
+`make queue` and `make requeue` call `ci-has`: a head is queued only when its newest ci-local line is a pass. `make
+ci-local` writes that line only for a full run (no JOB, RERUN, SHARDS or PLAN, and a BASE that reaches back to
+develop's merge base) of the commit that was HEAD when the run started, with no change and no untracked file at the
+end. The log is per clone: another clone or machine has its own, so a head that passed elsewhere is refused here.
 """
 
 from __future__ import annotations
@@ -131,6 +139,68 @@ def cmd_log(a: argparse.Namespace) -> int:
 def cmd_has(a: argparse.Namespace) -> int:
     sha9 = git(a.tree, "rev-parse", a.sha)[:9] or a.sha[:9]
     return 0 if walked(lines(a.tree), sha9) >= 0 else 1
+
+
+DEVELOP = "origin/develop"
+
+
+def covers_develop_diff(tree: str, base: str, sha: str) -> bool:
+    """True when a run planned from `base` saw every change the commit makes against develop: the merge base it planned
+    from is develop's merge base with the commit, or older. BASE=HEAD plans from the commit itself, an empty diff."""
+    planned = git(tree, "merge-base", base, sha)
+    develop = git(tree, "merge-base", DEVELOP, sha)
+    if not planned or not develop:
+        return False
+    older = subprocess.run(
+        ["git", "-C", tree, "merge-base", "--is-ancestor", planned, develop], capture_output=True, check=False
+    )
+    return older.returncode == 0
+
+
+def cmd_ci_log(a: argparse.Namespace) -> int:
+    tree = a.tree
+    sha = git(tree, "rev-parse", a.sha)
+    if not sha:
+        print(f"ci-log: {a.sha} is not a commit in {tree}", file=sys.stderr)
+        return 2
+    if a.partial:
+        print("ci-local: a partial run (JOB, PLAN, RERUN or SHARDS), not logged")
+        return 0
+    if not covers_develop_diff(tree, a.base, sha):
+        print(
+            f"ci-local: planned from {a.base}, which does not reach back to the merge base with {DEVELOP}; not logged"
+        )
+        return 0
+    head = git(tree, "rev-parse", "HEAD")
+    if head != sha:
+        # The recipe reads the commit before the run; a commit made while it ran was not tested.
+        print(f"ci-local: HEAD is {head[:9]}, not {sha[:9]}, where the run started; not logged")
+        return 0
+    # Untracked files count: a run that saw a file the commit does not hold proves nothing about the commit.
+    if git(tree, "status", "--porcelain"):
+        print(f"ci-local: the tree is not clean at {sha[:9]}, not logged")
+        return 0
+    line = f"ci-local {sha[:9]} {'pass' if a.rc == 0 else 'fail'}"
+    append(tree, line)
+    print(line)
+    return 0
+
+
+def ci_passed(rows: list[str], sha9: str) -> bool:
+    """True when the newest ci-local line of sha9 is a pass: a later red run undoes an earlier green one."""
+    mine = [row for row in rows if row.startswith(f"ci-local {sha9} ")]
+    return bool(mine) and mine[-1] == f"ci-local {sha9} pass"
+
+
+def cmd_ci_has(a: argparse.Namespace) -> int:
+    sha9 = git(a.tree, "rev-parse", a.sha)[:9] or a.sha[:9]
+    if ci_passed(lines(a.tree), sha9):
+        return 0
+    print(
+        f"no ci-local pass of {sha9} is logged; run make ci-local in a clean tree at that commit "
+        "(a full run, no JOB, PLAN, RERUN or SHARDS), then try again"
+    )
+    return 1
 
 
 def pm_log(tree: str, text: str) -> bool:
@@ -280,6 +350,9 @@ def self_test() -> int:
         "skip feat/x fffffffff reason",
     ]
     assert walked(rows, "aaaaaaaaa") == -1 and walked(rows, "bbbbbbbbb") == -1 and walked(rows, "ccccccccc") == 2
+    ci = ["ci-local aaaaaaaaa pass", "ci-local bbbbbbbbb pass", "ci-local bbbbbbbbb fail"]
+    assert ci_passed(ci, "aaaaaaaaa") and not ci_passed(ci, "bbbbbbbbb") and not ci_passed(ci, "ccccccccc")
+    assert not covers_develop_diff("/nonexistent-tree", "HEAD", "HEAD"), "no merge base, no proof"
     assert walked(rows, "ddddddddd") == -1, "a later fail undoes an earlier pass"
     assert walked(rows, "eeeeeeeee") == 7, "a later pass restores it"
     assert skipped(rows, "fffffffff") and not skipped(rows, "ccccccccc")
@@ -306,6 +379,8 @@ def main() -> int:
     for name, fn in (
         ("log", cmd_log),
         ("has", cmd_has),
+        ("ci-log", cmd_ci_log),
+        ("ci-has", cmd_ci_has),
         ("gate", cmd_gate),
         ("record", cmd_record),
         ("ship", cmd_ship),
@@ -313,6 +388,10 @@ def main() -> int:
         p = sub.add_parser(name)
         p.add_argument("--tree", default=".")
         p.add_argument("--sha", required=True)
+        if name == "ci-log":
+            p.add_argument("--rc", type=int, required=True)
+            p.add_argument("--partial", action="store_true")
+            p.add_argument("--base", default=DEVELOP, help="the ref make ci-local planned from (BASE)")
         if name == "log":
             p.add_argument("--result", required=True, choices=["pass", "fail"])
             p.add_argument("--journey", required=True)

@@ -125,7 +125,7 @@ outside the limits and does not quietly adjust it to fit.
 | **Models callers may choose** | Switch to any model you tick. The agent's own model is always ticked and is the default |
 | **Callers may set temperature** | Pick a temperature between **Lowest** and **Highest**, from 0 to 2, with a **Default** inside that range. When you switch it on, it starts at 0 to 1 with a default of 0.3. Left off, the model's own default applies |
 | **Budget per run** | Switch it on, then set **Default (USD)**, the budget a run gets, and **Ceiling (USD)**, the most a caller may set. Callers may lower the budget and cannot go above the ceiling |
-| **Knowledge callers may choose from** | Narrow the run to some of the knowledge you allow. The agent's own knowledge is always allowed |
+| **Knowledge callers may choose from** | Narrow the run to some of the knowledge you allow. The agent's own knowledge is always allowed. In a chat, only a person whose role holds **knowledge.view** may choose. A Chat user gets the agent's own knowledge and is not told which bases that includes ([Choose the knowledge a chat searches](ops-assistant.md#choose-the-knowledge-a-chat-searches)) |
 | **Tools callers may switch off** | Switch off any tool you tick. Callers never add a tool |
 | **Callers may add instructions** | Add instructions after the agent's own, which they never replace |
 | **A public widget key may** | Switch tools off, narrow knowledge, lower the budget, set an output schema or set variables. A public key never sets the model, the temperature or instructions |

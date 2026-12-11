@@ -68,9 +68,46 @@ async def test_no_file_read_or_model_call_is_made_while_a_transaction_is_open(ma
             data(await c.get(f"/v1/documents/layout/{fid}", headers=OPS))
             data(await c.get("/v1/documents/extractions", params={"fileId": fid}, headers=OPS))
             data(await c.get(f"/v1/documents/extractions/{eid}", headers=OPS))
-    held = [(x["http.route"], x["http.client.calls_in_tx"]) for x in lines(stream.getvalue())]
+            # Every route that changes an extraction asks Files whether the caller may read its file, after the row is
+            # read. The bodies below are refused or stale: the answer is irrelevant, the Files call comes before it.
+            base = f"/v1/documents/extractions/{eid}"
+            data(await c.patch(f"{base}/fields/invoice", json={"value": "2207"}, headers=OPS))
+            await c.post(f"{base}/confirm", json={"paths": ["invoice"], "revision": 0}, headers=OPS)
+            await c.post(f"{base}/rows", json={"list": "invoice", "index": 0, "cells": {}, "revision": 0}, headers=OPS)
+            await c.post(f"{base}/rows/remove", json={"list": "invoice", "index": 0, "revision": 0}, headers=OPS)
+    logged = lines(stream.getvalue())
+    held = [(x["http.route"], x["http.client.calls_in_tx"]) for x in logged]
     assert models.open and set(models.open) == {0}, models.open
     assert all(n == 0 for _, n in held), held
+    # A route that stopped asking Files would hold zero calls trivially, so each of the five must have made one.
+    asked = [(x["http.route"], x["http.client.call_count"]) for x in logged if "{extraction_id}" in x["http.route"]]
+    assert len(asked) == 5 and all(n >= 1 for _, n in asked), asked
+
+
+async def test_a_type_route_that_shows_items_made_from_files_asks_files_with_no_transaction_open(make: Make) -> None:
+    s = make(HeldModels(), Floor(0.5), Prices())
+    base = "/v1/document-types/invoice_notice"
+    with captured_logging("documents-type-transactions") as stream:
+        async with s.client as c:
+            data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
+            fid = await s.stored(NOTICE)
+            data(await c.post(f"{base}/samples", json={"fileId": fid, "expected": {}}, headers=OPS), 201)
+            read = {"fileId": fid, "documentTypeId": "invoice_notice"}
+            eid = data(await c.post("/v1/documents/extractions", json=read, headers=OPS))["id"]
+            data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json={"value": "2207"}, headers=OPS))
+            run = data(await c.post(f"{base}/versions/1/test-runs", headers=OPS), 202)["id"]
+            await s.types.drain()
+            stream.truncate(0)
+            stream.seek(0)
+            data(await c.get(base, headers=OPS))
+            data(await c.get(f"{base}/test-runs/{run}", headers=OPS))
+            assert (await c.get(f"{base}/examples", headers=OPS)).status_code == 200
+            # The suggestion's answer is irrelevant: the read's file is asked of Files before the read is used.
+            await c.post(f"{base}/templates/suggest", json={"extractionIds": [eid]}, headers=OPS)
+    logged = lines(stream.getvalue())
+    # Each of the four asks Files about the file its items came from; none with a transaction open.
+    asked = [(x["http.route"], x["http.client.calls_in_tx"], x["http.client.call_count"]) for x in logged]
+    assert len(asked) == 4 and all(held == 0 and n >= 1 for _, held, n in asked), asked
 
 
 async def test_a_route_that_reads_or_writes_only_rows_is_one_transaction(make: Make) -> None:
@@ -79,19 +116,14 @@ async def test_a_route_that_reads_or_writes_only_rows_is_one_transaction(make: M
     with captured_logging("documents-transactions") as stream:
         async with s.client as c:
             data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
-            fid = await s.stored(NOTICE)
-            read = {"fileId": fid, "documentTypeId": "invoice_notice"}
-            eid = data(await c.post("/v1/documents/extractions", json=read, headers=OPS))["id"]
             stream.truncate(0)
             stream.seek(0)
             data(await c.get("/v1/document-types", headers=OPS))
             data(await c.get(base, headers=OPS))
             data(await c.post(f"{base}/versions", json={"fields": FIELDS, "note": "again"}, headers=OPS), 201)
             data(await c.get(f"{base}/versions/2", headers=OPS))
-            data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json={"value": "2207"}, headers=OPS))
-            data(await c.get(f"/v1/documents/extractions/{eid}", headers=OPS))
     seen = {(x["http.request.method"], x["http.route"]): x["db.tx_count"] for x in lines(stream.getvalue())}
-    assert len(seen) == 6 and set(seen.values()) == {1}, seen
+    assert len(seen) == 4 and set(seen.values()) == {1}, seen
 
 
 class HeldUses:

@@ -104,7 +104,7 @@ const V2_FIELDS: DocumentField[] = [
   ...V1_FIELDS.slice(4),
 ];
 
-type StoredType = Omit<DocumentType, "canEdit" | "latestVersion">;
+type StoredType = Omit<DocumentType, "canEdit" | "latestVersion" | "hiddenSamples">;
 interface StoredTest {
   run: DocumentTypeTestRun;
   startAt: number;
@@ -271,6 +271,8 @@ export function createDocumentTypesMock(
   const view = (t: StoredType): DocumentType => ({
     ...t,
     latestVersion: t.versions[0].version,
+    // The mock person may read every sample's file.
+    hiddenSamples: 0,
     canEdit: true,
   });
   const find = (typeId: string) => {
@@ -535,6 +537,7 @@ export function createDocumentTypesMock(
           samples: Math.min(t.samples.length, MAX_TEST_SAMPLES),
           askedBy: me,
           askedAt: new Date(now).toISOString(),
+          hiddenSamples: 0,
         };
         tests.set(run.id, {
           run,
