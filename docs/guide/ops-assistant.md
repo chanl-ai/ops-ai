@@ -109,6 +109,21 @@ chat refuses a knowledge file you name on a new message. If one was attached ear
 could not read it. A Chat user can always open the files they attached themselves
 ([Who opens a file](teams-and-access.md#who-opens-a-file)).
 
+### Choose the knowledge a chat searches
+
+If your role holds **knowledge.view**, the chat's header shows an **Add knowledge** button (**Knowledge** once a
+knowledge base is chosen). It opens the bases the agent was given, and the bases you tick are the ones the next answer
+searches.
+
+If your role does not hold **knowledge.view**, such as a Chat user, the button is not there. The chat searches the
+bases its agent holds, and you cannot choose among them or see which ones they are. Their ids and names are left out of
+the chat, its settings, its filters, its run details and its events, although the agent still searches them.
+
+A request that names a knowledge base is refused with the message that your role cannot view knowledge bases, so a
+person without the permission cannot steer which bases the chat searches. A request that names none is allowed. A chat
+opened from an [embedded widget](../console/embedding-the-chat.md) with a public key is not checked this way, because
+the widget's own key decides what it may use.
+
 ### Roles that cannot chat
 
 A person whose role cannot chat can still read their earlier conversations, but a new message from them is refused.

@@ -86,7 +86,8 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Fields in groups and repeating lists (such as the lines of an invoice), checks on rows, balances and formats, and a rejecting check that fails a read | Built through the API and SDKs; the console has no screen for them yet ([Read documents into fields](reading-settings.md)) |
 | Fast and accurate reading tiers, a cost estimate per page, and the kept Markdown served with its tier | Built through the API and SDKs; the team's tier is set in Governance › Policies |
 | Correcting a cell and adding or removing a row of a read | Built through the API and SDKs |
-| Splitting one file into several documents, accuracy per field | Planned |
+| Splitting one file into several documents, and moving pages between them | Built through the API, SDKs and CLI; the console has no screen for it yet ([Split a document packet](use-cases/split-a-document-packet.md)) |
+| Accuracy per field | Planned |
 
 ## Data gateway and tools
 

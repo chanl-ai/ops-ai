@@ -197,6 +197,44 @@ print(read["summary"]["checksFailed"], [(c["field"], c["action"]) for c in read[
 A path that names nothing, a column the list does not have, or a row index past the end raises `BadRequest`; another
 team's extraction raises `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
 
+## Split a document packet
+
+Call `documents_start_split` to split a file that holds several documents. The call answers at once with a queued
+split, so call `documents_get_split` until its `status` is `done` or `failed`. `typeIds` lists the document types the
+split may name; leave it out to allow every type your team has. To change the layout, call `documents_move_pages` with
+the whole new layout and the `revision` you read. If the revision is stale, the call raises `Conflict` (409) and
+writes nothing. To read one document again, call `documents_read_segment` with the split's id and the document's `id`
+from `segments`.
+
+```python
+import time
+
+docs = ops.raw.documents
+split = docs.documents_start_split({"fileId": file_id, "typeIds": ["bank_statement", "pay_stub", "w2"]})
+while split["status"] in ("queued", "running"):
+    time.sleep(2)
+    split = docs.documents_get_split(split["id"])
+if split["status"] == "failed":
+    raise RuntimeError(split["error"]["code"])
+split = docs.documents_move_pages(split["id"], {
+    "revision": split["revision"],
+    "segments": [
+        {"typeId": "bank_statement", "pages": [1, 2, 3, 4]},
+        {"typeId": "pay_stub", "pages": [5, 6]},
+        {"typeId": "w2", "pages": [7]},
+    ],
+})
+print([(s["typeId"], s["pages"], s["readState"]) for s in split["segments"]])
+split = docs.documents_read_segment(split["id"], split["segments"][0]["id"])
+```
+
+The layout is the one for the seven-page example packet in the guide. A layout that leaves a page out, repeats one or
+names a type your team does not have is refused with 422 and `partition_invalid`.
+
+Starting a split needs `documents.run`, showing one needs `documents.view`, and moving pages or reading a document
+needs `documents.edit`, each in the file's team. [Split a document packet](../guide/use-cases/split-a-document-packet.md)
+has the fields of a row, the `split.finished` event and the limits.
+
 ## The command line
 
 `opsai` ships with this package and uses the same saved sign-in as `OpsAI(profile=...)`. Every area and verb is on

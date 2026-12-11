@@ -621,12 +621,13 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `security/model-calls.md` | Security: every model call through the AI gateway, keys, budgets, clearance, and what the call log keeps |
 | `security/egress-and-connections.md` | Security: the tool gateway, the HTTPS allow-list and new-address policy, connections and credentials |
 | `security/recovery-and-redrive.md` | Security: what a crash repeats and never repeats, Retry, Redrive, bulk actions and dead letters |
-| `guide/ops-assistant.md` | The Ops Assistant: checklist, Connect card, Think harder, Save read-back, reused reads, suggestion chips, memories |
+| `guide/ops-assistant.md` | The Ops Assistant: checklist, Connect card, Think harder, Save read-back, reused reads, suggestion chips, memories, the knowledge a chat searches and who may choose it |
 | `guide/whats-new.md` | What's new: every change a person would notice, newest first, built from the changelog |
 | `guide/use-cases/build-an-agent.md` | Use case: write an agent, try the draft, give it knowledge and a tool, publish it and chat, with SDK, CLI and HTTP samples in tabs |
 | `guide/use-cases/card-disputes.md` | Use case: card disputes, from the request to the approved credit, with SDK code |
 | `guide/use-cases/chat-and-human-tasks.md` | Use case: start the day from the chat home and decide Human Tasks, with SDK code |
 | `guide/use-cases/answer-from-documents.md` | Use case: put a manual into a knowledge base and get cited answers, in the console, CLI and SDK |
+| `guide/use-cases/split-a-document-packet.md` | Use case: split one file into its documents, move pages between them, who may, and the `split.finished` event, with CLI, Python and TypeScript |
 | `guide/use-cases/approve-a-write.md` | Use case: make an app's writes wait for the person in the chat or a reviewer; the settings and the rules that always hold |
 | `guide/use-cases/connect-an-app.md` | Use case: turn Salesforce on, give its tools to an agent, and work a case in chat |
 | `guide/use-cases/workflow-with-agent-and-review.md` | Use case: build a workflow in the console with an agent step, an If and a human review, publish it and decide the review |

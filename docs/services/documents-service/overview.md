@@ -122,6 +122,7 @@ of pages with a team document type, and each segment is read with its own type. 
 | A move | Only the segments it changed are read again; each keeps its earlier read shown (`extractionId`) until the new one finishes. The split's `revision` moves only on a saved partition |
 | Reuse | A segment read's key is the file digest, the type and version and the pages, asked as the split's asker, so moving a page back reuses the earlier read |
 | Size | Over 200 pages the split fails with the reason (`too_many_pages`) until the jobs layer brings progress and cancel |
+| Event | `split.finished` is written with the segments and the status in one transaction (`store/splits.py` `finish`), for a done and a failed split. It wakes a parked Wait for step and starts nothing ([Split a document packet](../../guide/use-cases/split-a-document-packet.md#react-when-a-split-ends)) |
 | CLI | `opsai documents split <file>`, `opsai documents split show <split>`, `opsai documents split move <split> --revision N --segments JSON` |
 
 Not built yet: the page strip on the file page, describing pages with no text by the vision reader before the split,

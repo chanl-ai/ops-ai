@@ -175,6 +175,45 @@ console.log(read.summary.checksFailed, read.corrections.map((c: any) => [c.field
 A path that names nothing, a column the list does not have, or a row index past the end throws `BadRequest`; another
 team's extraction throws `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
 
+## Split a document packet
+
+Call `documents_start_split` to split a file that holds several documents. The call answers at once with a queued
+split, so call `documents_get_split` until its `status` is `done` or `failed`. `typeIds` lists the document types the
+split may name; leave it out to allow every type your team has. To change the layout, call `documents_move_pages` with
+the whole new layout and the `revision` you read. If the revision is stale, the call throws `Conflict` (409) and
+writes nothing. To read one document again, call `documents_read_segment` with the split's id and the document's `id`
+from `segments`.
+
+```ts
+const docs = ops.raw.documents;
+let split: any = await docs.documents_start_split({ body: { fileId, typeIds: ['bank_statement', 'pay_stub', 'w2'] } });
+while (['queued', 'running'].includes(split.status)) {
+  await new Promise((r) => setTimeout(r, 2000));
+  split = await docs.documents_get_split({ path: { split_id: split.id } });
+}
+if (split.status === 'failed') throw new Error(split.error.code);
+split = await docs.documents_move_pages({
+  path: { split_id: split.id },
+  body: {
+    revision: split.revision,
+    segments: [
+      { typeId: 'bank_statement', pages: [1, 2, 3, 4] },
+      { typeId: 'pay_stub', pages: [5, 6] },
+      { typeId: 'w2', pages: [7] },
+    ],
+  },
+});
+console.log(split.segments.map((s: any) => [s.typeId, s.pages, s.readState]));
+split = await docs.documents_read_segment({ path: { split_id: split.id, segment_id: split.segments[0].id } });
+```
+
+The layout is the one for the seven-page example packet in the guide. A layout that leaves a page out, repeats one or
+names a type your team does not have is refused with 422 and `partition_invalid`.
+
+Starting a split needs `documents.run`, showing one needs `documents.view`, and moving pages or reading a document
+needs `documents.edit`, each in the file's team. [Split a document packet](../guide/use-cases/split-a-document-packet.md)
+has the fields of a row, the `split.finished` event and the limits.
+
 ## When a call is refused
 
 A refused call rejects with a subclass of `OpsError` carrying `status`, `code`, `message`, `requestId`, `details`, `kind`
