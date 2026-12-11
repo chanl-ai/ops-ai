@@ -45,6 +45,8 @@ def _platform(*, count: Any, opted_in: Any) -> WorkspacePeople:
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == PEOPLE_COUNT_PATH:
+            if count is None:
+                return httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": "down"}})
             return httpx.Response(200, json={"success": True, "data": {"count": count}})
         if request.url.path.endswith(f"/policies/{OPT_IN_KEY}"):
             if opted_in is None:
@@ -118,8 +120,14 @@ async def test_a_workspace_that_meets_security_steps_stages_the_same_loosening_a
 
 @pytest.mark.parametrize(
     "reader",
-    [lambda: WorkspacePeople(None), _unreachable, lambda: _platform(count=1, opted_in=None)],
-    ids=["no-reader", "reader-down", "opt-in-unreadable"],
+    [
+        lambda: WorkspacePeople(None),
+        _unreachable,
+        lambda: _platform(count=1, opted_in=None),
+        lambda: _platform(count=None, opted_in=False),
+        lambda: _platform(count=0, opted_in=False),
+    ],
+    ids=["no-reader", "reader-down", "opt-in-unreadable", "count-unreadable", "count-zero"],
 )
 async def test_a_reader_that_cannot_answer_keeps_the_review(
     asking: Api, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, reader: Callable[[], WorkspacePeople]

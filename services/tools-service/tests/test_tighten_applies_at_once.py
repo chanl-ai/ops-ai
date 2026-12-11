@@ -310,6 +310,73 @@ async def test_a_tightening_that_undoes_a_staged_loosening_leaves_nothing_for_se
     assert not any(v["status"] == "in_review" for v in detail["versions"]), detail["versions"]
 
 
+async def _as_http(engine: AsyncEngine, tenant: str) -> None:
+    """The seed's update_address made an HTTP operation, so its headers and timeout can be edited."""
+    store = ModuleStore(engine)
+    stored = await _stored(engine, tenant)
+    ops = [{**o, "executor": "http"} if o["name"] == "update_address" else o for o in stored["operations"]]
+    await store.put(
+        {**stored, "operations": ops},  # pyright: ignore[reportArgumentType]
+        expected_revision=stored["revision"],
+    )
+
+
+async def _served_shape(engine: AsyncEngine, tenant: str) -> tuple[Any, Any, Any]:
+    """The headers, timeout and response transform a call to update_address runs with."""
+    found = await ModuleStore(engine).operation_named(tenant, "update_address")
+    assert found is not None
+    served = found[1]
+    return served.get("headers") or [], served.get("timeout_ms"), served.get("response_transform")
+
+
+@pytest.mark.parametrize(
+    ("steps", "returned"),
+    [
+        (
+            [{"approvers": 2}, {"headers": [{"key": "X-Probe", "value": "1"}]}, {"approvers": 1}, {"approvers": 2}],
+            False,
+        ),
+        ([{"timeoutMs": 4321}, NONE], True),
+    ],
+    ids=["approvers-undone", "returned-version-tightened"],
+)
+async def test_undoing_a_staged_loosening_releases_no_other_staged_edit_to_calls(
+    asking: Api, engine: AsyncEngine, tenant: str, steps: list[dict[str, Any]], returned: bool
+) -> None:
+    """Fails when a tightening that brings the answer back to what calls run drops the published copy while a
+    header or timeout edit still waits: that edit then reaches calls with no publish and no version, including the
+    edits of a version Security returned."""
+    await _as_http(engine, tenant)
+    before = await _served_shape(engine, tenant)
+    for body in steps:
+        await _set(asking, "update_address", body)
+    if returned:
+        opened = await asking.call("POST", f"{MOD}/versions", json={"note": "Timeout and run unattended"})
+        assert opened.json()["data"]["versions"][0]["status"] == "in_review", opened.text[:300]
+        assert (await asking.decide(MOD, "returned", "Not this one")).status_code == 200
+        await _set(asking, "update_address", REVIEWER)
+    assert await _served_shape(engine, tenant) == before, "calls run only what was published"
+
+
+async def test_a_tightening_saved_with_a_loosening_during_a_review_still_applies(
+    asking: Api, engine: AsyncEngine, tenant: str
+) -> None:
+    """Fails when one save that asks for a second approver and raises the amount limit, sent while a version waits
+    for Security, is refused whole: the second approver must reach calls at once, the raised limit must not."""
+    await _published_as(asking, "transfer_funds", {"approvers": 1, "approvalMode": None})
+    await _set(asking, "update_address", {"approverTeam": "team_retail"})
+    opened = await asking.call("POST", f"{MOD}/versions", json={"note": "Another approving team"})
+    assert opened.json()["data"]["versions"][0]["status"] == "in_review", opened.text[:300]
+    op = await _op(asking, "transfer_funds")
+    raised = float(op["amountMax"]) + 1000
+
+    mixed = await asking.call("PATCH", f"{MOD}/operations/{op['id']}", json={"approvers": 2, "amountMax": raised})
+    policy = await asking.client.get("/v1/tools/transfer_funds", headers=await _team_headers(engine, tenant))
+    assert policy.json()["data"]["approval"]["approvers"] == 2, f"the tightening applies at once: {mixed.text[:300]}"
+    assert float((await _op(asking, "transfer_funds"))["amountMax"]) == float(op["amountMax"]), "the raise is refused"
+    assert any(v["status"] == "in_review" for v in (await _detail(asking))["versions"]), "the review keeps waiting"
+
+
 @pytest.mark.parametrize(
     ("setup", "loosen", "live_field", "live"),
     [
