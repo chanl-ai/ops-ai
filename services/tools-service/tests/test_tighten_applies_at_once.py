@@ -365,11 +365,19 @@ async def test_a_tightening_saved_with_a_loosening_during_a_review_still_applies
     a version waits for Security, is refused whole, or saves the approver and answers as if it all saved: the second
     approver reaches calls at once, and the answer names every field it did not save in one short sentence that says
     who decides the review."""
+    store = ModuleStore(engine)
+    stored = await _stored(engine, tenant)
+    ops = [{**o, "enabled": True} if o["name"] == "transfer_funds" else o for o in stored["operations"]]
+    await store.put(
+        {**stored, "operations": ops},  # pyright: ignore[reportArgumentType]
+        expected_revision=stored["revision"],
+    )
     await _published_as(asking, "transfer_funds", {"approvers": 1, "approvalMode": None})
     await _set(asking, "update_address", {"approverTeam": "team_retail"})
     opened = await asking.call("POST", f"{MOD}/versions", json={"note": "Another approving team"})
     assert opened.json()["data"]["versions"][0]["status"] == "in_review", opened.text[:300]
     op = await _op(asking, "transfer_funds")
+    assert op["enabled"] is True, "the tool starts enabled, so a disable is a real change"
     raised = float(op["amountMax"]) + 1000
 
     mixed = await asking.call(
@@ -379,7 +387,7 @@ async def test_a_tightening_saved_with_a_loosening_during_a_review_still_applies
     assert policy.json()["data"]["approval"]["approvers"] == 2, f"the tightening applies at once: {mixed.text[:300]}"
     after = await _op(asking, "transfer_funds")
     assert float(after["amountMax"]) == float(op["amountMax"]), "the raise is refused"
-    assert after["enabled"] == op["enabled"], "the disable is refused"
+    assert after["enabled"] is True, "the disable is refused"
     assert any(v["status"] == "in_review" for v in (await _detail(asking))["versions"]), "the review keeps waiting"
 
     # The caller is told what was not saved: every refused field, and one sentence under 20 words that names
@@ -402,20 +410,32 @@ CODE: dict[str, Any] = {
 }
 
 
+SECRET = [{"code": {"source": CODE["source"], "secrets": ["BANK_KEY"]}}]
+
+
 @pytest.mark.parametrize(
-    ("executor", "steps", "waits"),
+    ("executor", "steps", "after_return", "waits"),
     [
-        ("code", [{"code": {"source": CODE["source"], "secrets": ["BANK_KEY"]}}], True),
-        ("http", [{"timeoutMs": 4321}, NONE], False),
+        ("code", SECRET, [], True),
+        ("code", SECRET, [{"description": "Reads the account before it writes"}], True),
+        ("http", [{"timeoutMs": 4321}, NONE], [REVIEWER], False),
     ],
-    ids=["added-secret", "timeout"],
+    ids=["added-secret", "added-secret-then-minor-edit", "timeout"],
 )
 async def test_a_returned_version_publishes_again_only_through_the_review_its_changes_need(
-    asking: Api, engine: AsyncEngine, tenant: str, *, executor: str, steps: list[dict[str, Any]], waits: bool
+    asking: Api,
+    engine: AsyncEngine,
+    tenant: str,
+    *,
+    executor: str,
+    steps: list[dict[str, Any]],
+    after_return: list[dict[str, Any]],
+    waits: bool,
 ) -> None:
     """Fails when a version Security returned, holding a major change outside the approval fields (a code tool that
-    may now use a secret), is published again as a minor version with no review; or when a returned minor edit (a
-    timeout) can never ship once the loosening beside it is undone."""
+    may now use a secret), is published again as a minor version with no review, whether or not a minor edit was
+    saved after the return; or when a returned minor edit (a timeout) can never ship once the loosening beside it is
+    undone."""
     store = ModuleStore(engine)
     stored = await _stored(engine, tenant)
     extra: dict[str, Any] = {"code": CODE} if executor == "code" else {}
@@ -429,8 +449,8 @@ async def test_a_returned_version_publishes_again_only_through_the_review_its_ch
     opened = await asking.call("POST", f"{MOD}/versions", json={"note": "First try"})
     assert opened.json()["data"]["versions"][0]["status"] == "in_review", opened.text[:300]
     assert (await asking.decide(MOD, "returned", "Not this one")).status_code == 200
-    if not waits:
-        await _set(asking, "update_address", REVIEWER)  # the loosening undone; the timeout edit is left
+    for body in after_return:  # a minor edit, or the loosening undone with the timeout edit left
+        await _set(asking, "update_address", body)
 
     again = await asking.call("POST", f"{MOD}/versions", json={"note": "Second try"})
     newest = again.json()["data"]["versions"][0] if again.status_code == 200 else None
