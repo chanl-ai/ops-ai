@@ -3,6 +3,7 @@
 
   push_gate.py [--no-card] <branch> [<local-branch> [<head sha>]]     exit 0 allow, 1 refuse (one line naming the fix)
   push_gate.py card <branch>                 print the card id the branch is linked to
+  push_gate.py exempt <branch>               exit 0 when the branch is never gated (hotfix/*, dependabot/*), else 1
 
 Called by .githooks/pre-push for every branch that is not main, develop, rc/*, release/* or hotfix/*. hotfix/* and
 dependabot/* are exempt here too, whoever calls: no card, plan or review, even with a rule file in the diff (decided
@@ -320,8 +321,12 @@ def stale(head: str) -> bool:
 EXEMPT_PREFIXES = ("hotfix/", "dependabot/")
 
 
+def exempt(branch: str) -> bool:
+    return branch.startswith(EXEMPT_PREFIXES)
+
+
 def gate(remote_branch: str, local_branch: str = "", head: str = "", no_card: bool = False) -> tuple[int, str]:
-    if remote_branch.startswith(EXEMPT_PREFIXES):
+    if exempt(remote_branch):
         log_decision(remote_branch, "", "exempt-branch")
         return 0, ""
     files = own_changes(head) if head else None
@@ -370,6 +375,8 @@ def main(argv: list[str]) -> int:
     if len(argv) >= 3 and argv[1] == "card":
         print(card_for(argv[2]))
         return 0
+    if len(argv) >= 3 and argv[1] == "exempt":
+        return 0 if exempt(argv[2]) else 1
     if len(argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2

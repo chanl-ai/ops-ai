@@ -73,7 +73,7 @@ def main(argv: list[str]) -> int:
         return 2
     branch = argv[1]
     # hotfix/* and dependabot/* pass every gate; push_gate.py names the prefixes, so the rule is written once.
-    if branch in ("develop", "main") or branch.startswith(push_gate.EXEMPT_PREFIXES):
+    if branch in ("develop", "main") or push_gate.exempt(branch):
         print(DEFAULT_LIMIT)
         return 0
     sha = sha_of(branch)

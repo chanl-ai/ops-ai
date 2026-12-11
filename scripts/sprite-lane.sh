@@ -113,6 +113,9 @@ gate_box() {
   [ "$2" != develop ] && [ "$2" != main ] || return 0
   limit=$(python3 "$(dirname "$0")/box_gate.py" "$2") || exit 1
   [ "${3:-}" = count ] || return 0
+  # hotfix/* and dependabot/* are never counted or capped; push_gate.py names them (exact prefixes), so box_gate.py and
+  # this count read one list.
+  python3 "$(dirname "$0")/push_gate.py" exempt "$2" && return 0
   default_owner "$1"
   sha=$(git rev-parse --verify -q "$2^{commit}" 2>/dev/null || git rev-parse "origin/$2^{commit}")
   "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env VERB=runs "OWNER=$OWNER" "BRANCH=$2" "SHA=$sha" "LIMIT=$limit" \
