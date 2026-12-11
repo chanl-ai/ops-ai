@@ -52,7 +52,7 @@ from ops_extract.checks import EXACT, FOLDED, ground
 from ops_extract.pages import Pages
 from ops_extract.shapes import DocumentKind
 from ops_files_client import FileInfo
-from ops_service_kit.errors import Conflict, Unprocessable
+from ops_service_kit.errors import Unprocessable
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError
@@ -506,9 +506,7 @@ class Splits:
                     after=cast(list[Json], after),
                 )  # fmt: skip
         except RevisionChangedError as e:
-            raise Conflict(
-                "Someone saved this split since you opened it. Open it again to see their change.", code="stale"
-            ) from e
+            raise StateError("Someone saved this split since you opened it. Open it again to see their change.") from e
         saved = await self.store.get(split_id)
         assert saved is not None
         rows = await self.store.segments(split_id)
