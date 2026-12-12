@@ -13,10 +13,10 @@ no card id appears in a branch name, a pull request or a commit. cl's own state 
 - plan approved: `plan.approvedBy` is set, or the plan touches no shared part (`gated` empty) and is not waiting for the
   owner: cl's own claim rule;
 - architecture review, before the build: a note (`cl note`) on the card from an agent named design-reviewer or
-  design-reviewer-<card> (the cl-design-reviewer agent records the acceptance criteria that way), or a `review-approve`
-  event. A later `review-changes` verdict from a design-reviewer refuses; one from a code reviewer does not (it is
-  the review of the built branch, and the branch must be able to push its fix). The writer of the plan, or the pusher,
-  never counts as the reviewer.
+  design-reviewer-<card>, with an `ops-` or `cl-` prefix allowed (the ops-design-reviewer and cl-design-reviewer agents
+  record the acceptance criteria that way), or a `review-approve` event. A later `review-changes` verdict from a
+  design-reviewer refuses; one from a code reviewer does not (it is the review of the built branch, and the branch must
+  be able to push its fix). The writer of the plan, or the pusher, never counts as the reviewer.
 - plan approver: `plan.approvedBy` is not the plan's own author and not the identity that pushes.
 Notes and events carry an agent id only; the id-to-name map is the board's `agents` list (one 8.6MB read, made only
 when a note or an approver has to be named).
@@ -92,7 +92,7 @@ def plan_approved(story: dict[str, Any]) -> bool:
     return bool(plan) and plan.get("gated") == [] and story.get("wait") != "plan"
 
 
-DESIGN_REVIEWER = re.compile(r"^(ops-)?design-reviewer(-|$)")
+DESIGN_REVIEWER = re.compile(r"^((ops|cl)-)?design-reviewer(-|$)")
 
 
 def cl_json(*args: str) -> dict[str, Any]:

@@ -15,22 +15,46 @@ remote=${1:-}
 # OPS_RUFF names another ruff (scripts/tests/test_pre_push.py); by default the workspace's.
 ruff=${OPS_RUFF:-"uv run --quiet --project $root ruff"}
 refs=$(cat)
-# The gate runs from the copy on origin/develop, so an edit in this tree cannot switch it off; the tree's own copy runs
-# only while origin/develop has none (the push that adds the gate). With neither copy the temp file stays empty and
-# run_gate refuses the push: an empty file run as the gate exits 0 and would let a branch cut before the gate existed
-# through with no card or review check.
+# The gate runs from the copy on origin/develop, so an edit in this tree cannot switch it off. The tree's own copy runs
+# only while origin/develop has never had one (the push that adds the gate), the same rule as the launcher that
+# scripts/install-hooks.sh writes: a develop whose history has the file and whose tip lost it, an unreadable develop or
+# an empty file refuse the push rather than hand the gate to the branch under check. gate_why holds the reason, and an
+# empty temp file run as the gate would exit 0 and let a branch through with no card or review check.
+gate_path=scripts/push_gate.py
+dev=refs/remotes/origin/develop
+gate_why=
 gate=$(mktemp "${TMPDIR:-/tmp}/push-gate.XXXXXX") || exit 1
 trap 'rm -f "$gate"' EXIT
-if git show origin/develop:scripts/push_gate.py >"$gate" 2>/dev/null && [ -s "$gate" ]; then
-  :
-elif [ -f "$root/scripts/push_gate.py" ]; then
-  cp "$root/scripts/push_gate.py" "$gate"
-else
-  : >"$gate"
-fi
+resolve_gate() {
+  if ! git rev-parse --verify -q "$dev^{commit}" >/dev/null 2>&1; then
+    gate_why="origin/develop is not here, so $gate_path cannot be read from it"
+    return
+  fi
+  listed=$(git ls-tree --full-tree --name-only "$dev" -- "$gate_path" 2>/dev/null) || {
+    gate_why="git could not read the tree of origin/develop, so $gate_path cannot be read from it"
+    return
+  }
+  if [ -n "$listed" ]; then
+    git show "$dev:$gate_path" >"$gate" 2>/dev/null && [ -s "$gate" ] ||
+      gate_why="git show origin/develop:$gate_path failed or printed nothing"
+    return
+  fi
+  past=$(git log -n 1 --format=%H "$dev" -- "$gate_path" 2>/dev/null) || {
+    gate_why="git could not read the history of $gate_path on origin/develop"
+    return
+  }
+  if [ -n "$past" ]; then
+    gate_why="origin/develop no longer has $gate_path"
+  elif [ -f "$root/$gate_path" ]; then
+    cp "$root/$gate_path" "$gate"
+  else
+    gate_why="no $gate_path on origin/develop or in $root"
+  fi
+}
+resolve_gate
 run_gate() {
-  if [ ! -s "$gate" ]; then
-    echo "pre-push: no scripts/push_gate.py on origin/develop or in $root, so the card and review gate cannot run; git fetch origin develop and merge it, then push again" >&2
+  if [ -n "$gate_why" ] || [ ! -s "$gate" ]; then
+    echo "pre-push: ${gate_why:-$gate_path is empty}, so the card and review gate cannot run; git fetch origin develop and merge it, then push again" >&2
     return 1
   fi
   python3 "$gate" "$@"

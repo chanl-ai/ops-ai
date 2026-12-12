@@ -79,14 +79,18 @@ def box_green(branch: str, sha: str) -> bool:
     """True when a box run recorded a green for exactly `sha` on the branch's open pull request: the newest
     `qa #<n> <state> @<sha>` comment for that commit, written by someone with write access to the repository, says PASS.
     A run for another commit, a run that did not pass, a comment from a stranger, no pull request, or gh or the
-    permission lookup failing all count as no green."""
+    permission lookup failing (an error, no answer within pr_flow.GH_TIMEOUT, no gh installed) all count as no green."""
     gh = push_gate.stand_in("OPS_GH", "gh")
-    done = subprocess.run(
-        [gh, "pr", "list", "--head", branch, "--state", "open", "--json", "number,comments"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        done = subprocess.run(
+            [gh, "pr", "list", "--head", branch, "--state", "open", "--json", "number,comments"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=pr_flow.GH_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
     if done.returncode:
         return False
     try:
