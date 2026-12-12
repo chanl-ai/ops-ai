@@ -150,8 +150,9 @@ apply, so one notice of a packet is read apart from its neighbours; the reply's 
 refused before any model call with 400 `page_out_of_range`, naming the page and the file's page count, and the
 extraction is kept as `failed` with the same code (the row is saved before the file is opened). A file over 5 MB or
 over 5 pages is read in the background, so the caller has no 400 to see: the extraction polls as `failed` with
-`error.code` `page_out_of_range`. The code is not a settled answer: a retry with the same `Idempotency-Key` runs the
-read again.
+`error.code` `page_out_of_range`. The code is a settled answer, like `schema_error`: a retry with the same
+`Idempotency-Key` answers 200 with the failed extraction and does not read the file again, because a file does not grow
+the page a read named. A workflow's Extract from file step asks once and leaves by its error port with the code.
 
 A document type version may hold layout templates: per template page, anchor labels with the box each is
 printed in and one zone per field, boxes as page fractions. Before the model, each template is matched against the

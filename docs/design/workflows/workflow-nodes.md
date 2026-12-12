@@ -113,8 +113,8 @@ Status is read from the engine's type registry (`packages/ops_engine`). Types th
 | Data | Filter (`ops.data.filter`) | Keeps or drops items by field predicates | kept, dropped, error | none | built |
 | Data | Code | A sandboxed, deterministic script | out, error | none | deferred |
 | AI | Agent (`ops.ai.agent`) | Runs a published agent's turn on the step's prompt and mapped input, with the agent's own tools and knowledge; with an output schema its answer must match | ok, error | model | built |
-| AI | Extract (`ops.ai.extract`) | Fields from a document by schema, or Detect, which recognises the document type first. A reply that never fits the fields fails as `schema_error`, its details naming the alias and the reply's first 200 characters; a document type's reject check that fails takes error as `check_rejected`, naming the check. The optional `pages` input (page numbers, or a path to them) reads only those pages of the file (a full-text read filters them in the engine; the other reads forward `pages` to documents-service, which reads only those pages and names them in `pagesRead`). A page the file does not have fails the step with `page_out_of_range`, naming the page | ok, error | model | built |
-| AI | Split (`ops.ai.split`) | Cuts one uploaded file into the documents it holds, each with its page numbers, its document type (null when none fits) and a confidence. Asks documents-service for the split, which is made once per file, then waits on its `split.finished` event for up to `waitSeconds`; a late wake finds the split ended and does not wait again. A packet whose documents are all typed and sure leaves by ok; one with an untyped or low-confidence document, or none found, leaves by review with the same output. A refusal documents-service repeats (a team with no document types) takes error with its code, and a wait that runs out takes error as `split_timeout` | ok, review, error | model | built |
+| AI | Extract (`ops.ai.extract`) | Fields from a document by schema, or Detect, which recognises the document type first. A reply that never fits the fields fails as `schema_error`, its details naming the alias and the reply's first 200 characters; a document type's reject check that fails takes error as `check_rejected`, naming the check. The optional `pages` input (page numbers, or a path to them) reads only those pages of the file (a full-text read filters them in the engine; the other reads forward `pages` to documents-service, which reads only those pages and names them in `pagesRead`). A page the file does not have fails the step with `page_out_of_range`, naming the page; the step asks once and is not retried | ok, error | model | built |
+| AI | Split (`ops.ai.split`) | Cuts one uploaded file into the documents it holds, each with its page numbers, its document type (null when none fits) and a confidence. Asks documents-service for the split, which is made once per file, then waits on its `split.finished` event for up to `waitSeconds`; a late wake finds the split ended and does not wait again. A packet whose documents are all typed and sure leaves by ok; one with an untyped or low-confidence document, or none found, leaves by review with the same output. A refusal documents-service repeats (a team with no document types) takes error with its code; a 409 while the file's scan is not clean is asked again, as Extract from file does; a wait that runs out takes error as `split_timeout`. A For each over `documents` starts one run per notice; the names that run is given (`splitId`, `fileId`, `documentId`, `type`, `confidence`, `pages`) are in [what each notice's run is given](#what-each-notices-run-is-given) | ok, review, error | model | built |
 | AI | Classify, Summarise, Extract from text, Draft (`ops.ai.classify`, `ops.ai.summarise`, `ops.ai.extractText`, `ops.ai.draft`) | One model call each, with no saved agent. A failed step's error carries `model` ({alias, model}: the alias asked for and the one that answered), which the run's failure repeats; a successful output is the answer alone. A reply cut off (`reply_cut_off`), filtered (`reply_filtered`) or declined (`reply_empty`) takes error at once with no retry; a reply that is not the schema's JSON fails as `schema_error` quoting its first 200 characters | one per label (classify), out, error | model | built |
 | AI | Retrieve from knowledge (`ops.ai.knowledge`) | Retrieval with citations; knowledge bases chosen on the node | found, notFound | read | built |
 | Action | Call a tool (`ops.action.tool`) | A governed call through the tool gateway; the operation's approval policy applies | ok, refused, error | read or write | built |
@@ -132,6 +132,52 @@ Status is read from the engine's type registry (`packages/ops_engine`). Types th
 | Human | Human review (`ops.flow.humanReview`) | Options as out ports (Approve and Reject by default), approvers from the operation's policy or the node, deadline, reminders, step-up | one per option; timeout when it can expire | human | built |
 | Human | Ask (`ops.flow.ask`) | Pauses for a reply on a conversation key; a zero deadline times out | replied, timedOut | human | built |
 | Human | Handoff | Moves a conversation to a live team | closed | wait | planned |
+
+### What each notice's run is given
+
+A Start workflow step with `forEach` over the Split step's `documents` starts one run of the notice workflow per
+document, and its `input` mapping decides what that run is given. A step that reads the notice (Extract from file) and
+a review of the notices that are not sure both build on the names below, so the mapping is written once, here. The
+packet workflow in `docs/usecases/documents-service/scripts/packet_workflows.py` and the engine test
+`packages/ops_engine/tests/test_split_step.py` use it as it stands.
+
+| Input of the notice's run | Mapped from | What it holds |
+|---|---|---|
+| `splitId` | `$.nodes.split.out.splitId` | The split the document came from (`spl_` and 16 hex characters); `GET /v1/documents/splits/{id}` reads it |
+| `fileId` | `$.nodes.split.out.fileId` | The packet's file id, which the notice's own Extract from file step reads (any name works; the notice workflow's steps read the one the mapping gives) |
+| `documentId` | `$.item.id` | The document's id in the split (`seg_` and 16 hex characters) |
+| `type` | `$.item.typeId` | The team's document type id, or `null` when none of the team's types fit; Extract from file reads it as `documentType.id` |
+| `confidence` | `$.item.confidence` | `high`, `medium` or `low`: how well the model's quote of the notice's first line was found on its first page |
+| `pages` | `$.item.pages` | The notice's page numbers, sorted, counted from 1; Extract from file reads only these (`pages`) and names them in `pagesRead` |
+
+A document the split is unsure of (`type` is `null`, or `confidence` is `low`) is started like every other: its run is
+given the same inputs, and its own steps decide whether a person looks at it first. The Split step leaves by `review`
+instead of `ok` in that case and both ports list the same documents, so the mapping needs no second branch.
+
+```json
+{
+  "workflow": "read_one_notice",
+  "forEach": "$.nodes.split.out.documents",
+  "input": {
+    "splitId": "$.nodes.split.out.splitId",
+    "fileId": "$.nodes.split.out.fileId",
+    "documentId": "$.item.id",
+    "type": "$.item.typeId",
+    "confidence": "$.item.confidence",
+    "pages": "$.item.pages"
+  }
+}
+```
+
+The input of two runs it starts, one for a W-2 the split is sure of and one for a page no type fits:
+
+```json
+{"splitId": "spl_<16 hex>", "fileId": "<the packet's file id>", "documentId": "seg_<16 hex>", "type": "w2_form", "confidence": "high", "pages": [144]}
+{"splitId": "spl_<16 hex>", "fileId": "<the packet's file id>", "documentId": "seg_<16 hex>", "type": null, "confidence": "low", "pages": [1]}
+```
+
+A document's id belongs to one version of the split: when a reviewer moves pages between documents, the split keeps
+new segments with new ids, so a run started before the move holds an id the split no longer lists.
 
 ## Files own parsing
 
