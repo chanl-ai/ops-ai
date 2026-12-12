@@ -1,7 +1,9 @@
 """Readings that survive restarts and run once across servers, by failure mode: two processes read one file twice, a
 stop counts a try against the reading until a deploy fails it, a worker that lost its claim saves over the one that took
 the reading over, a worker that lost its claim before it began marks the reading the other worker finished as reading
-again, and a retaken reading pays the model again for a page it already paid for.
+again, a worker that lost its claim after its last page ends the reading a second time, a worker that lost its claim
+after it began rewrites what the one that took it recorded (the page count, the drawing, the end of drawing), and a
+retaken reading pays the model again for a page it already paid for.
 
 The seam is the process: two apps over one database and one set of files, each with its own model edge.
 `Readings.resume()` starts a process's reading of what is queued and `drain()` waits for it, as today. A claim's
@@ -12,7 +14,9 @@ update, since no clock reaches a process from outside.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,10 +27,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.picture_reading import PictureReading
 from ops_documents.readings import Readings
+from ops_documents.store.extractions import service_outbox
+from ops_documents.store.jobs import READING, Held, jobs_for
+from ops_documents.store.readings import FINISHED_EVENT, ReadingRow, ReadingsStore, documents_readings, reading_of_job
 from ops_service_kit.model_calls import ModelCalls
 from ops_store import isolation
+from ops_store.jobs import LeaseLost
 
-from .conftest import OPS, Make, Service
+from .conftest import OPS, Make, Service, tenant_outbox
 from .test_extractions import Floor, Models
 from .test_picture_reading import PICTURES, Policy, pdf
 
@@ -216,3 +224,112 @@ async def test_a_retaken_reading_asks_the_model_for_a_page_under_the_key_it_alre
     )
     assert retaken[1] == first_key[1], "the retaken page 1 repeats the key models-service has the answer under"
     assert retaken[1] != retaken[2], "two pages of one reading never share a key"
+
+
+async def test_a_worker_that_lost_its_reading_after_its_last_page_cannot_end_it_again(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
+) -> None:
+    seed, _ = await queued(make, monkeypatch, pages=PAGES)
+    a, b = process(make, seed, Wire("from A")), process(make, seed, Wire("from B"))
+    # A saves every page, then goes quiet before it ends the reading; the lease runs out meanwhile and B ends it. Only
+    # the wait is added: the call itself is the store's own.
+    store = readings_of(a).store
+    end, quiet, wake = store.finish, asyncio.Event(), asyncio.Event()
+
+    async def end_late(*args: Any, **kwargs: Any) -> Any:
+        quiet.set()
+        await wake.wait()
+        return await end(*args, **kwargs)
+
+    monkeypatch.setattr(store, "finish", end_late)
+    await readings_of(a).resume()
+    await asyncio.wait_for(quiet.wait(), 10)
+    await lapse_leases(engine, seed.tenant)
+    await readings_of(b).resume()
+    await readings_of(b).drain()
+    wake.set()
+    await readings_of(a).drain()
+    o = service_outbox
+    q = sa.select(o.c.event_key).where(o.c.tenant_id == seed.tenant, o.c.name == FINISHED_EVENT)
+    events = await tenant_outbox(engine, seed.tenant, q)
+    assert len(events) == 1, f"{len(events)} reading.finished events: the worker that lost the reading ended it too"
+
+
+@dataclass
+class Lost:
+    """A reading two workers held in turn: `mine` is the worker that holds its job now, `lost` the one whose lease ran
+    out and whose job another took over. Each calls the store as a job's handler does, under its own `Held`."""
+
+    store: ReadingsStore
+    row: ReadingRow
+    mine: Held
+    lost: Held
+
+    @contextlib.contextmanager
+    def scope(self) -> Generator[None]:
+        with isolation.scope(self.row.tenant_id, self.row.team):
+            yield
+
+    async def now(self) -> ReadingRow:
+        with self.scope():
+            found = await self.store.get(self.row.team, self.row.digest, self.row.version, self.row.key)
+        assert found is not None
+        return found
+
+    async def redraw_stopped(self) -> bool | None:
+        t = documents_readings
+        query = sa.select(t.c.redraw_stopped).where(t.c.file_digest == self.row.digest)
+        with self.scope():
+            async with self.store.tx() as c:
+                return (await c.execute(query)).scalar_one()
+
+
+async def lost_reading(make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine) -> Lost:
+    """A queued reading claimed by one worker, whose lease then lapses, and claimed by another."""
+    seed, _ = await queued(make, monkeypatch, pages=PAGES)
+    first, second = jobs_for(engine, "test:first"), jobs_for(engine, "test:second")
+    lost = await first.claim([READING])
+    assert lost is not None
+    await lapse_leases(engine, seed.tenant)
+    mine = await second.claim([READING])
+    assert mine is not None and mine.id == lost.id and mine.generation > lost.generation, (lost, mine)
+    store = readings_of(seed).store
+    digest, version, key = reading_of_job(mine.key)
+    with isolation.scope(mine.tenant_id, mine.team):
+        row = await store.get(mine.team, digest, version, key)
+    assert row is not None
+    return Lost(store, row, Held(second, mine), Held(first, lost))
+
+
+async def test_a_worker_that_lost_its_reading_after_it_began_cannot_rewrite_the_page_count_of_the_worker_that_took_it(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
+) -> None:
+    r = await lost_reading(make, monkeypatch, engine)
+    with r.scope():
+        await r.store.opened(r.row, pages_total=PAGES, facts={"pageCount": PAGES}, held=r.mine)
+        with contextlib.suppress(LeaseLost):
+            await r.store.opened(r.row, pages_total=99, facts={"pageCount": 99}, held=r.lost)
+    now = await r.now()
+    assert now.pages_total == PAGES, f"the worker that lost the reading set its page count to {now.pages_total}"
+
+
+async def test_a_worker_that_lost_its_reading_after_it_began_cannot_name_the_drawing_of_the_worker_that_took_it(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
+) -> None:
+    r = await lost_reading(make, monkeypatch, engine)
+    with r.scope():
+        await r.store.set_rendition(r.row, "file_from_B", held=r.mine)
+        with contextlib.suppress(LeaseLost):
+            await r.store.set_rendition(r.row, "file_from_A", held=r.lost)
+    now = await r.now()
+    assert now.rendition_id == "file_from_B", f"the worker that lost the reading named its drawing {now.rendition_id}"
+
+
+async def test_a_worker_that_lost_its_reading_cannot_stop_the_reading_from_ever_being_drawn_again(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
+) -> None:
+    r = await lost_reading(make, monkeypatch, engine)
+    with r.scope(), contextlib.suppress(LeaseLost):
+        await r.store.stop_redraw(r.row, held=r.lost)
+    stopped = await r.redraw_stopped()
+    assert not stopped, "the worker that lost the reading recorded that its file is never drawn again"
