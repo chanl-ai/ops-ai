@@ -16,7 +16,7 @@ two file types.
 | `POST /convert?name=<file name>`, the raw bytes as the body | `200 application/pdf` |
 | A name that does not end in `.docx` or `.pptx` | `415` |
 | A body over 50 MB | `413` |
-| One conversion running and `OPS_CONVERTER_MAX_WAITING` requests already waiting | `503` with `Retry-After: 5`, answered before the body is read |
+| One conversion running and `OPS_CONVERTER_MAX_WAITING` requests already waiting | `503` with `Retry-After: 30`, answered before the body is read |
 | Bytes that are not a zip file, or a file LibreOffice cannot open | `422` |
 | A conversion over 90 seconds | `504`; LibreOffice and every process it started are killed |
 | A drawing over 200 MB | `422` |
@@ -28,9 +28,11 @@ own LibreOffice profile. Decks are exported with their hidden slides, so slide N
 ### Busy worker, as documents-service sees it
 
 A `503` is asked again after the number of whole seconds in `Retry-After` (at most 30; 2 seconds per try when the
-header is missing or not a whole number), up to 3 tries in all. A reading the worker still refuses on the third try
-fails with code `converter_busy`, with no drawing and no pages; the next ask for the file reads it again. A timeout, an
-unreachable worker and the other answers above keep today's behaviour: the file is read as text only.
+header is missing or not a whole number), up to 3 tries in all. The worker names 30 seconds, so a reading waits two
+times 30 seconds, about a minute from the first ask to the last, before it fails with code `converter_busy`, with no
+drawing and no pages; the next ask for the file reads it again. A minute does not cover a conversion that runs to its
+90-second limit, so a worker kept busy by slow files can still end a reading as busy. A timeout, an unreachable worker
+and the other answers above keep today's behaviour: the file is read as text only.
 
 ## What it can reach
 

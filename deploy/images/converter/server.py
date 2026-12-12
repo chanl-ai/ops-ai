@@ -33,8 +33,10 @@ READ_TIMEOUT_S = float(os.environ.get("OPS_CONVERTER_READ_TIMEOUT_S", "30"))
 # Requests allowed to wait for the conversion lock, beside the one converting. Each holds its upload (up to MAX_BYTES)
 # in memory, so this keeps a burst of large files under the container's memory limit.
 MAX_WAITING = max(0, int(os.environ.get("OPS_CONVERTER_MAX_WAITING", "2")))
-# What a turned-away client is told to wait, in whole seconds.
-RETRY_AFTER_S = 5
+# What a turned-away client is told to wait, in whole seconds. A request is turned away when a conversion (up to
+# TIMEOUT_S) and two waiting ones are in front of it, so a shorter wait finds the worker still full; documents-service
+# waits no longer than 30 s per ask and asks 3 times, which spans the 60 s between the first and the last.
+RETRY_AFTER_S = 30
 # After a 503 the client's unsent upload is read and thrown away for at most this long: closing a socket that still has
 # unread data resets the connection, and the client then loses the 503 and reports the converter unreachable.
 DISCARD_S = 10.0
