@@ -18,8 +18,9 @@ SCRIPTS = ROOT / "services" / "documents-service" / "scripts"
 RUN = uuid.uuid4().hex[:8]
 CHILD, PARENT = f"uc998_notice_{RUN}", f"uc998_packet_{RUN}"
 DONE = ("succeeded", "failed", "cancelled")
-# What each notice's run is started with, named as the Start workflow step maps it from the split's document.
-GIVEN = {"splitId", "fileId", "documentId", "type", "confidence", "pages"}
+# What each notice's run is started with, named as the Start workflow step maps it from the split's document. A notice
+# of no type may arrive with `type` null or left out; its confidence is then, with its pages, what flags it.
+GIVEN = {"splitId", "fileId", "documentId", "confidence", "pages"}
 
 
 def script(name: str) -> Any:
@@ -31,9 +32,15 @@ def script(name: str) -> Any:
     return module
 
 
+def kind_of(type_id: str | None) -> str | None:
+    """A split's type for a notice, None for one it could not type: the service answers it as null, the model's own
+    word for it is `unknown`, and either is the same flag."""
+    return None if type_id in (None, "unknown") else type_id
+
+
 def layout(split: dict[str, Any]) -> list[tuple[str | None, list[int]]]:
     segments = split.get("segments") or []
-    return [(s["typeId"], s["pages"]) for s in sorted(segments, key=lambda s: s["pages"][0])]
+    return [(kind_of(s["typeId"]), s["pages"]) for s in sorted(segments, key=lambda s: s["pages"][0])]
 
 
 def node(id_: str, type_: str, name: str, parameters: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -55,25 +62,33 @@ FILE_INPUT = {
 
 
 def notice_workflow() -> dict[str, Any]:
-    """Reads the pages of one notice with the type the split found for it."""
+    """Reads the pages of one notice with the type the split found for it; a notice the split gave no type is held for
+    a person, not read."""
     read = {
         "file": "$.input.fileId",
         "pages": "$.input.pages",
         "documentType": {"id": "$.input.type", "version": "$.input.version"},
     }
+    # Exists, not Equals: it is the one rule that reads a type left out of the input as no type, where a comparison
+    # would fail the step for reading a field the run does not have.
+    typed = {"conditions": [{"left": "$.input.type", "op": "exists"}]}
     return {
         "schemaVersion": 2,
         "id": CHILD,
         "name": f"Read one notice {RUN}",
         "nodes": [
             node("in", "ops.trigger.request", "Request", FILE_INPUT),
+            node("typed", "ops.flow.if", "Has a type", typed),
+            node("person", "ops.flow.end", "Held for a person", {"outcome": "held"}),
             node("read", "ops.ai.extract", "Read the notice", read),
             node("read_ok", "ops.flow.end", "Read", {"outcome": "read", "output": "$.nodes.read.out"}),
             node("check", "ops.flow.end", "Needs a look", {"outcome": "needs_check", "output": "$.nodes.read.out"}),
             node("failed", "ops.flow.end", "Not read", {"outcome": "failed"}),
         ],
         "connections": [
-            wire("in", "payload", "read"),
+            wire("in", "payload", "typed"),
+            wire("typed", "true", "read"),
+            wire("typed", "false", "person"),
             wire("read", "ok", "read_ok"),
             wire("read", "review", "check"),
             wire("read", "unreadable", "failed"),
@@ -150,12 +165,13 @@ def drive(
 def prove(
     parent: dict[str, Any],
     kids: list[dict[str, Any]],
-    wanted: list[tuple[str, list[int]]],
-    answers: dict[int, str],
+    wanted: list[tuple[str | None, list[int]]],
+    answers: dict[int, tuple[str, str]],
     n: int,
 ) -> None:
     """Checks `n` and the two after it: the split step's documents, one child run for each with what the split knew of
-    it, and what each child read from its own pages."""
+    it (a notice of no type among them, started and held for a person, not left out), and what each child read from
+    its own pages. `answers` is the scripted model's reading of each document by its first page: (type, value)."""
     out = step_of(parent, "split").get("output") or {}
     docs: list[dict[str, Any]] = out.get("documents") or []
     by_id = {d["id"]: d for d in docs}
@@ -164,7 +180,7 @@ def prove(
         f"{n} a workflow's Split step finds the packet's notices and the run ends having started them",
         parent.get("status") == "succeeded"
         and parent.get("outcome") == "started"
-        and [(d["typeId"], d["pages"]) for d in sorted(docs, key=lambda d: d["pages"][0])] == wanted,
+        and [(kind_of(d["typeId"]), d["pages"]) for d in sorted(docs, key=lambda d: d["pages"][0])] == wanted,
         {
             "status": parent.get("status"),
             "outcome": parent.get("outcome"),
@@ -172,41 +188,42 @@ def prove(
             "got": docs[:4],
         },
     )
-    flagged = [d["id"] for d in docs if d["typeId"] is None or d["confidence"] == "low"]
-    if not flagged:
-        print(
-            "NOTE this packet holds no notice the split is unsure of, so a flagged one is not driven here", flush=True
-        )
+    unsure = [d for d in docs if kind_of(d["typeId"]) is None or d["confidence"] == "low"]
     check(
-        f"{n + 1} one run starts for each notice, a notice the split is unsure of included, each given its split, "
-        "document, type, confidence and pages",
+        f"{n + 1} one run starts for each notice, one the split has no type for included and flagged by its confidence "
+        "and its empty type, each given its split, document, type, confidence and pages",
         len(kids) == len(docs) == len(wanted)
+        and bool(unsure)
         and {g.get("documentId") for g in given} == set(by_id)
         and all(
             set(g) >= GIVEN and g["splitId"] == out.get("splitId") and g["fileId"] == out.get("fileId") for g in given
         )
         and all(
-            (g["type"], g["confidence"], g["pages"])
-            == ((d := by_id.get(g["documentId"], {})).get("typeId"), d.get("confidence"), d.get("pages"))
+            (kind_of(g.get("type")), g["confidence"], g["pages"])
+            == (kind_of((d := by_id.get(g["documentId"], {})).get("typeId")), d.get("confidence"), d.get("pages"))
             for g in given
         ),
-        {"children": len(kids), "documents": len(docs), "want": len(wanted), "flagged": flagged, "given": given[:2]},
+        {"children": len(kids), "documents": len(docs), "want": len(wanted), "unsure": unsure[:2], "given": given[-2:]},
     )
     wrong: list[Any] = []
     for kid, g in zip(kids, given, strict=False):
-        kind = g.get("type")
+        kind = kind_of(g.get("type"))
         if kind is None:
+            # Held for a person: it must not have been read, and no read of it may stand in for one.
+            if step_of(kid, "read"):
+                wrong.append(("untyped notice was read", g.get("pages"), kid.get("status")))
             continue
         said = step_of(kid, "read").get("output") or {}
         got = ((said.get("fields") or {}).get(f"{kind}_ref") or {}).get("value")
         if (
             kid.get("status") != "succeeded"
             or said.get("pagesRead") != g.get("pages")
-            or got != answers.get(g["pages"][0])
+            or got != answers.get(g["pages"][0], ("", ""))[1]
         ):
             wrong.append((kind, g.get("pages"), kid.get("status"), said.get("pagesRead"), got))
     check(
-        f"{n + 2} each notice's run reads its own pages and gets its own type's field, not a neighbour's",
+        f"{n + 2} each typed notice's run reads its own pages and gets its own type's field, not a neighbour's, and "
+        "the untyped one is held for a person, not read",
         bool(kids) and not wrong,
         {"wrong": wrong[:3]},
     )

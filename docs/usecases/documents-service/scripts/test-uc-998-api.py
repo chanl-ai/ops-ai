@@ -4,8 +4,9 @@
 docs/usecases/documents-service/one-notice-of-a-packet-is.md. On the target stack (its worker, its scripted model whose
 loan packet rules answer each document of the generated packet with its type's field): steps 1 to 3 call
 documents-service for the split, one notice's pages and a page the packet lacks; steps 4 to 7 publish and run a
-workflow of a Split step and a Start workflow step, then check each notice's run. It proves which pages reach the
-model and what each run is given, not the model's accuracy."""
+workflow of a Split step and a Start workflow step, then check each notice's run. The packet ends with a routing sheet
+the split cannot type: no team type is made for it, its run still starts, and what it is given flags it. It proves
+which pages reach the model and what each run is given, not the model's accuracy."""
 
 from __future__ import annotations
 
@@ -50,11 +51,16 @@ def ai_steps(team: str, on: bool) -> bool:
 
 
 def main() -> None:
-    built = pw.script("make_loan_packet").build(small=True)
+    # The loan packet with a routing sheet of no known type on its end: the split answers it `unknown`, so it is a
+    # notice with no team type to make and none to read it with.
+    built = pw.script("make_loan_packet").build(small=True, cover=True)
     rules = pw.script("loan_packet_rules")
     docs = built.truth["documents"]
     answers = rules.read_answers()
-    wanted = [(rules.TEAM_TYPE.get(d["type"], d["type"]), list(range(d["pages"][0], d["pages"][1] + 1))) for d in docs]
+    wanted: list[tuple[str | None, list[int]]] = [
+        (pw.kind_of(rules.TEAM_TYPE.get(d["type"], d["type"])), list(range(d["pages"][0], d["pages"][1] + 1)))
+        for d in docs
+    ]
     total = docs[-1]["pages"][1]
     # A notice with a neighbour on each side and more than one page: the pages a mistaken read would pick up are
     # the ones either side of it.
@@ -65,6 +71,9 @@ def main() -> None:
     drift = rules.drift()
     check("0 the scripted model's loan packet rules are the ones the packet generates", drift is None, drift)
     kind, pages = wanted[at]
+    if kind is None or wanted[-1][0] is not None:
+        check("0 the packet holds a typed notice of several pages and ends with one of no type", False, wanted)
+        return
     team = target_team()
     was = ai_steps(team, True)
     try:
@@ -75,7 +84,8 @@ def main() -> None:
             client("agents", "builder") as agents,
         ):
             file_id = put_in_files(files, run.name("loan-packet.pdf"), built.pdf, purpose="case_attachment")
-            for each in dict.fromkeys(k for k, _ in wanted):
+            # A team type for each kind of notice the packet holds, none for the one the split cannot type.
+            for each in dict.fromkeys(k for k, _ in wanted if k is not None):
                 field = {"key": f"{each}_ref", "type": "text"}
                 made = documents.post("/v1/document-types", json={"id": each, "name": each, "fields": [field]})
                 if made.status_code not in (201, 409):
@@ -104,7 +114,7 @@ def main() -> None:
                 notice.get("status") == "done"
                 and notice.get("pagesRead") == pages
                 and notice.get("readPages") == len(pages)
-                and field.get("value") == answers.get(pages[0]),
+                and field.get("value") == answers.get(pages[0], ("", ""))[1],
                 {
                     "status": notice.get("status"),
                     "error": notice.get("error"),

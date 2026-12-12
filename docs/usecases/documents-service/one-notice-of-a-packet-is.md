@@ -5,9 +5,12 @@ Status: draft. Id: `uc-998`. Service: `documents-service`. Layers: api, sdk.
 A packet arrives as one PDF holding many notices. A workflow's Split step finds each notice's pages and a Start
 workflow step starts one run per notice; each run's Extract from file step reads its notice with `pages`, so the model
 sees that notice and none of its neighbours. The packet is the generated loan packet
-(`services/documents-service/scripts/make_loan_packet.py`), whose `truth.json` says which pages belong to which
-document. The scripts run on the target stack as the builder role and take their model from that stack: the scripted
-fake answers each document with its type's `<type>_ref` field, as in uc-997.
+(`services/documents-service/scripts/make_loan_packet.py`) with one routing sheet added on its end (`cover=True`),
+which names no loan document, so the split answers it `unknown` and gives it no type. The generator's truth says which
+pages belong to which document. The scripts run on the target stack as the builder role and take their model from that
+stack: the scripted fake answers each document with its type's `<type>_ref` field, as in uc-997, and answers this
+longer packet's split with the routing sheet as a segment of its own. uc-997 and `read_answers()` keep the packet
+without the sheet.
 
 ## Stories
 
@@ -18,8 +21,8 @@ fake answers each document with its type's `<type>_ref` field, as in uc-997.
 | S3 | A builder who names a page the packet does not have is told so by a code of its own, not by an empty read | api | 3 | 3 |
 | S4 | A builder publishes a workflow that splits a packet and starts a run for each notice | api, sdk | 4 | 4 |
 | S5 | The workflow's Split step finds the packet's notices, and the run ends having started them | api, sdk | 5 | 5 |
-| S6 | Each notice gets its own run, given the split, its document, type, confidence and pages, a notice the split is unsure of included | api, sdk | 5 | 6 |
-| S7 | Each notice's run reads its own pages and gets its own type's field, not a neighbour's | api, sdk | 5 | 7 |
+| S6 | Each notice gets its own run, given the split, its document, type, confidence and pages; a notice the split has no type for gets one too, flagged by its empty type and its confidence, not skipped | api, sdk | 5 | 6 |
+| S7 | Each typed notice's run reads its own pages and gets its own type's field, not a neighbour's; the untyped one is held for a person, not read | api, sdk | 5 | 7 |
 
 ## Preconditions
 
@@ -34,18 +37,13 @@ fake answers each document with its type's `<type>_ref` field, as in uc-997.
 | # | Step | Expected |
 |---|---|---|
 | 0 | Compare the scripted model's loan packet rules with the ones the packet generates | no difference |
-| 1 | Upload the generated loan packet, make a team type for each kind it holds, and start a split (`POST /v1/documents/splits`) | 202; once done, the segments list the packet's documents in page order with the pages `truth.json` gives |
+| 1 | Upload the generated loan packet with its routing sheet, make a team type for each kind of loan document it holds (none for the sheet), and start a split (`POST /v1/documents/splits`) | 202; once done, the segments list the packet's documents in page order with the pages the generator's truth gives, the routing sheet last with no type |
 | 2 | Read the pages of one document that has a neighbour on each side (`POST /v1/documents/extractions` with `fileId`, the segment's `typeId` as `documentTypeId` and its `pages`) | finished; `pagesRead` is exactly the segment's pages, `readPages` is their count, and the type's `<type>_ref` value is the one the scripted model gives that document (its title line), not a neighbour's |
 | 3 | Ask for that document's first page and the page after the packet's last (`pages`) | 400 `page_out_of_range`, the message naming the missing page and the packet's page count; on a packet read in the background (over 5 MB or more than 5 pages) the extraction is `failed` with the same code instead |
-| 4 | Save and publish two workflows: one that reads a notice (Extract from file over `$.input.pages`, with the document type from `$.input.type`), and one that splits a packet (a Split a file step, then a Start workflow step for each of `$.nodes.split.out.documents`) | both saved (201) and published, approved |
-| 5 | Run the packet workflow on the uploaded packet and wait for it and for every run it started | the run succeeds and ends `started`; the Split step's output lists the notices `truth.json` gives, with the pages and type of each |
-| 6 | List the runs of the notice workflow | one run per document the split listed, the notice the split is unsure of (untyped or low confidence) among them; each run's input holds `splitId`, `fileId`, `documentId`, `type`, `confidence` and `pages` as that document had them |
-| 7 | Read each notice run's Extract step | the run succeeded; `pagesRead` is the notice's pages, and the type's `<type>_ref` value is the one the scripted model gives that notice |
-
-The scripted model's packet holds no notice the split is unsure of (every segment is typed and found on its page), so
-step 6 proves the unsure notice is started through the engine's own test
-(`packages/ops_engine/tests/test_split_step.py`, the notice the split is unsure of), and the script prints a note when
-the packet has none.
+| 4 | Save and publish two workflows: one that reads a notice (an If step on `$.input.type`; with a type, Extract from file over `$.input.pages` and that document type; without one, an end that holds the notice for a person), and one that splits a packet (a Split a file step, then a Start workflow step for each of `$.nodes.split.out.documents`, whether the split ended `ok` or `review`) | both saved (201) and published, approved |
+| 5 | Run the packet workflow on the uploaded packet and wait for it and for every run it started | the run succeeds and ends `started`; the Split step's output lists the notices the generator's truth gives plus the routing sheet, with the pages and type of each, the sheet's type empty |
+| 6 | List the runs of the notice workflow | one run per document the split listed, the routing sheet among them; each run's input holds `splitId`, `fileId`, `documentId`, `confidence` and `pages` as that document had them, and `type` as the split gave it, which is empty (null or `unknown`) for the sheet; no team type was made for it |
+| 7 | Read each notice run's Extract step | each typed notice's run succeeded; `pagesRead` is the notice's pages, and the type's `<type>_ref` value is the one the scripted model gives that notice; the routing sheet's run ended held for a person and ran no Extract step |
 
 ## Acceptance layers
 
@@ -66,8 +64,8 @@ read with no value) or the route answers a generic `validation_failed`.
 
 Step 4 fails when the team has no Split step (the workflow is refused as an unknown step) or AI steps are off. Step 5
 fails when the Split step does not run or ends by its error port. Step 6 fails when a document is skipped (fewer runs
-than documents) or a run is started without what the split knew of its notice. Step 7 fails when a run reads a
-neighbour's pages or the whole packet.
+than documents, the routing sheet being the one most likely left out) or a run is started without what the split knew
+of its notice. Step 7 fails when a run reads a neighbour's pages or the whole packet, or reads the sheet.
 
 The route's behaviour is proven red to green by `services/documents-service/tests/test_extraction_pages.py` (red:
 `pages: Extra inputs are not permitted`; green: four tests). These scripts have not been seen red or green on a stack.

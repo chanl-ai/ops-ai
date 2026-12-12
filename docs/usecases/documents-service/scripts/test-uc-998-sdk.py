@@ -3,8 +3,8 @@
 """uc-998 a workflow splits a packet into its notices and reads each one apart, sdk layer:
 docs/usecases/documents-service/one-notice-of-a-packet-is.md. The workflows the page describes, made, published and
 run through the Python SDK in sdk/python (`ops.workflows`), on the target stack with its worker and its scripted model;
-the packet, its team types and its upload are the setup. Checks 4 to 7 are the api layer's, on what the SDK's runs
-return."""
+the packet (the loan packet with a routing sheet the split cannot type on its end), its team types and its upload are
+the setup. Checks 4 to 7 are the api layer's, on what the SDK's runs return."""
 
 from __future__ import annotations
 
@@ -43,11 +43,18 @@ def ai_steps(team: str, on: bool) -> bool:
 
 
 def main() -> None:
-    built = pw.script("make_loan_packet").build(small=True)
+    # The loan packet with a routing sheet of no known type on its end (the api layer's packet).
+    built = pw.script("make_loan_packet").build(small=True, cover=True)
     rules = pw.script("loan_packet_rules")
     docs = built.truth["documents"]
     answers = rules.read_answers()
-    wanted = [(rules.TEAM_TYPE.get(d["type"], d["type"]), list(range(d["pages"][0], d["pages"][1] + 1))) for d in docs]
+    wanted: list[tuple[str | None, list[int]]] = [
+        (pw.kind_of(rules.TEAM_TYPE.get(d["type"], d["type"])), list(range(d["pages"][0], d["pages"][1] + 1)))
+        for d in docs
+    ]
+    if wanted[-1][0] is not None:
+        check("0 the packet ends with a notice of no type", False, wanted[-1])
+        return
     team = target_team()
     was = ai_steps(team, True)
     try:
@@ -58,7 +65,8 @@ def main() -> None:
             client("agents", "builder") as agents,
         ):
             file_id = put_in_files(files, run.name("loan-packet.pdf"), built.pdf, purpose="case_attachment")
-            for each in dict.fromkeys(k for k, _ in wanted):
+            # A team type for each kind of notice the packet holds, none for the one the split cannot type.
+            for each in dict.fromkeys(k for k, _ in wanted if k is not None):
                 field = {"key": f"{each}_ref", "type": "text"}
                 made = documents.post("/v1/document-types", json={"id": each, "name": each, "fields": [field]})
                 if made.status_code not in (201, 409):

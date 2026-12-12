@@ -3,7 +3,8 @@ split.finished does not wake the step that waits on it; a split that ends betwee
 nothing, so the step sits until its time limit; a refusal documents-service repeats (a team with no document types)
 is tried again for ever instead of taking the error port; a split asked while the file's scan is still pending (409)
 takes the error port at once, where Extract from file asks again; an Extract from file step given a page the file does
-not have is asked again and leaves without the code that names the cause."""
+not have is asked again and leaves without the code that names the cause; a refusal by permission (403) is asked again
+by either step, though a later try is refused the same way."""
 
 from __future__ import annotations
 
@@ -280,3 +281,22 @@ async def test_a_page_the_file_does_not_have_is_asked_once_and_takes_the_error_p
     output: dict[str, Any] = done["output"] or {}
     code: str | None = output.get("code")
     assert (done["outcome"], code, len(asks)) == ("error", "page_out_of_range", 1), (done, docs.asked)
+
+
+@pytest.mark.parametrize("entry", ["split", "extract"])
+async def test_a_refused_permission_is_asked_once_and_takes_the_error_port_with_its_code(
+    engine: AsyncEngine, settings: Settings, entry: str
+) -> None:
+    """A role that may not read the file is refused 403 the same way every time, so a second ask only repeats it. Only a
+    timeout, a rate limit, a scan not clean yet or this service's own token refused (401) can change on a later try."""
+    tenant = f"t-{uuid4().hex[:8]}"
+    docs = CountedDocuments(refuse=(403, "role_required", "Your role in this team cannot read this file"))
+    run_id = await (_split_run(engine, tenant) if entry == "split" else _extract_run(engine, tenant, [1]))
+    w = _worker(engine, settings)
+    w.host.ports.documents = DocumentsExtractions(docs.client(), EngineTransactions(engine))  # type: ignore[assignment]
+    await drain(w)
+    done = await _run(engine, tenant, run_id)
+    asks = [a for a in docs.asked if a.startswith("POST ")]
+    output: dict[str, Any] = done["output"] or {}
+    code: str | None = output.get("code")
+    assert (done["outcome"], code, len(asks)) == ("error", "role_required", 1), (done, docs.asked)
