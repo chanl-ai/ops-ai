@@ -16,12 +16,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
 
-import httpx
 import pdfplumber
 
 from ops_documents.files import Who
 from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused
-from ops_identity import ServiceClient
+from ops_identity import ServiceClient, ServiceUnreachable
 from ops_ingest.reading import Block, Page, page_text
 from ops_ingest.reading.pdf import MAX_PAGES
 from ops_service_kit.logging import get_logger
@@ -110,21 +109,18 @@ class HttpConverter:
     worker: ServiceClient
 
     async def to_pdf(self, data: bytes, *, name: str) -> bytes:
-        # Not ServiceClient.post_bytes, which returns the status and body only: a busy worker's Retry-After is a header.
         try:
-            r = await self.worker.http.post("/convert", params={"name": name}, content=data)
-        except httpx.TransportError as e:
-            raise ConverterError(
-                f"the converter could not be reached: {self.worker.audience} did not answer: {type(e).__name__}"
-            ) from e
-        if r.status_code != 200 or not r.content.startswith(b"%PDF"):
-            wait = r.headers.get("Retry-After", "").strip() if r.status_code == BUSY else ""
-            raise ConverterError(
-                f"the converter answered {r.status_code}",
-                status=r.status_code,
-                retry_after=int(wait) if wait.isdigit() else None,
+            status, body, retry_after = await self.worker.post_bytes(
+                "/convert", data, params={"name": name}, signed=False
             )
-        return r.content
+        except ServiceUnreachable as e:
+            raise ConverterError(f"the converter could not be reached: {e}") from e
+        if status != 200 or not body.startswith(b"%PDF"):
+            wait = (retry_after or "").strip() if status == BUSY else ""
+            raise ConverterError(
+                f"the converter answered {status}", status=status, retry_after=int(wait) if wait.isdigit() else None
+            )
+        return body
 
 
 @dataclass
