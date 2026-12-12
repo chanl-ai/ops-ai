@@ -32,7 +32,7 @@ from ops_documents.extraction import (
     fields_of,
     request_of,
 )
-from ops_documents.files import Files, Who, named_in
+from ops_documents.files import Files, Who
 from ops_documents.pending import Pending
 from ops_documents.readings import READING_PROCESS
 from ops_documents.store.document_types import (
@@ -71,6 +71,10 @@ MAX_TEST_SAMPLES = 20
 TOKENS_IN_PER_CALL = 4000
 TOKENS_OUT_PER_CALL = 600
 _ID = re.compile(r"[a-z][a-z0-9_]{2,63}")
+# A failed test run keeps one of these codes, never the exception's text: that text can quote the page or the model's
+# reply, which a person who lost the file may not read. The words come from the code, so every viewer reads the same.
+TEST_FAILED = "failed"
+TEST_FAILURES: dict[str, str] = {TEST_FAILED: "The test run did not finish. Try it again."}
 
 __all__ = ["MAX_TEST_SAMPLES", "DocumentTypes", "ModelsPrices", "NameTakenError", "Prices"]
 
@@ -252,7 +256,11 @@ def _test_view(t: TestRow) -> Json:
     if t.result is not None:
         out["result"] = t.result
     if t.error:
-        out["error"] = t.error
+        # A run an older release stored kept the exception's text, so a value that is not a known code reads as the
+        # generic one: the stored text is never shown.
+        code = t.error if t.error in TEST_FAILURES else TEST_FAILED
+        out["error"] = code
+        out["errorMessage"] = TEST_FAILURES[code]
     return out
 
 
@@ -778,9 +786,8 @@ class DocumentTypes:
         read from it) left out whole and counted in hiddenSamples. A sample's file is the sample's own, or, for a
         sample removed since the run, its extraction's; one whose file is unknown is hidden. The rows are read in one
         transaction, closed before Files is asked. The run's figures (`result.fields`, `result.accuracy`) are scored
-        over the samples left in, so they never say how a hidden sample read. A failed run's error names the file it
-        failed on, a sample's that may since have been removed; it is left out when Files refuses a file it names to
-        `who`; a file that is gone keeps it, as its id is why the run failed."""
+        over the samples left in, so they never say how a hidden sample read. A failed run holds a code and its fixed
+        words, no text from a file or a reply, so they are shown to everyone who may see the run."""
         async with isolation.request_transaction():
             if await self._own(who, type_id) is None:
                 return None
@@ -789,24 +796,20 @@ class DocumentTypes:
                 return None
             listed = (found.result or {}).get("samples") or []
             results = [an_object(r, "a sample's result") for r in a_list(listed, "a test's samples")]
-            if not results and not found.error:
+            if not results:
                 return _test_view(found)
             of_sample = {s.id: s.file_id for s in await self.store.samples(type_id)}
             gone = [r.get("extractionId") for r in results if r.get("sampleId") not in of_sample]
             of_read = await self.extractor.store.files_of(who.team, [str(g) for g in gone if g])
         file_of = [of_sample.get(str(r.get("sampleId"))) or of_read.get(str(r.get("extractionId"))) for r in results]
         out = _test_view(found)
-        named = named_in(found.error, of_sample.values())
-        if named and await self.files.unreadable(who, named, refused_only=True):
-            del out["error"]
         hidden = await self.files.unreadable(who, (f for f in file_of if f is not None))
-        if results:
-            rows = [r for r, f in zip(results, file_of, strict=True) if f is not None and f not in hidden]
-            stored = an_object(out["result"], "a test's result")
-            per, accuracy = figures(an_object(stored.get("fields") or {}, "a test's fields"), rows)
-            kept: list[JsonValue] = [*rows]
-            out["result"] = {**stored, "samples": kept, "fields": cast(JsonValue, per), "accuracy": accuracy}
-            out["hiddenSamples"] = len(results) - len(rows)
+        rows = [r for r, f in zip(results, file_of, strict=True) if f is not None and f not in hidden]
+        stored = an_object(out["result"], "a test's result")
+        per, accuracy = figures(an_object(stored.get("fields") or {}, "a test's fields"), rows)
+        kept: list[JsonValue] = [*rows]
+        out["result"] = {**stored, "samples": kept, "fields": cast(JsonValue, per), "accuracy": accuracy}
+        out["hiddenSamples"] = len(results) - len(rows)
         return out
 
     async def resume(self) -> int:
@@ -855,8 +858,12 @@ class DocumentTypes:
                 test_id, {"status": "done", "result": self._summary(fields, rows), "finished_at": self.clock()}
             )
         except Exception as e:
-            log.warning("document type test failed", extra={"test": test_id, "error": str(e)})
-            await self.store.set_test(test_id, {"status": "failed", "error": str(e), "finished_at": self.clock()})
+            # The text stays in this log; the row keeps the code (TEST_FAILURES), which is all a reply can show.
+            log.warning(
+                "document type test failed",
+                extra={"test": test_id, "code": TEST_FAILED, "kind": type(e).__name__, "error": str(e)},
+            )
+            await self.store.set_test(test_id, {"status": "failed", "error": TEST_FAILED, "finished_at": self.clock()})
 
     @staticmethod
     def _compare(fields: list[FieldDefinition], many: bool, sample: SampleRow, answer: Json) -> SampleCompared:
