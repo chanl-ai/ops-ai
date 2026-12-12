@@ -858,10 +858,11 @@ class DocumentTypes:
                 test_id, {"status": "done", "result": self._summary(fields, rows), "finished_at": self.clock()}
             )
         except Exception as e:
-            # The text stays in this log; the row keeps the code (TEST_FAILURES), which is all a reply can show.
+            # The text stays in this log, cut to 300 characters; the row keeps the code (TEST_FAILURES), which is all a
+            # reply can show.
             log.warning(
                 "document type test failed",
-                extra={"test": test_id, "code": TEST_FAILED, "kind": type(e).__name__, "error": str(e)},
+                extra={"test": test_id, "code": TEST_FAILED, "error": f"{type(e).__name__}: {e}"[:300]},
             )
             await self.store.set_test(test_id, {"status": "failed", "error": TEST_FAILED, "finished_at": self.clock()})
 
