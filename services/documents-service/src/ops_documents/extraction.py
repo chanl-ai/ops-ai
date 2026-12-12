@@ -30,7 +30,13 @@ from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents import markdown, second_read
-from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, PolicyUnreadError, StateError
+from ops_documents.errors import (
+    IdempotencyConflictError,
+    InvalidRequestError,
+    PolicyUnreadError,
+    RequiredFieldsEmptyError,
+    StateError,
+)
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
@@ -60,7 +66,7 @@ from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
-from ops_service_kit.model_calls import ENDINGS, ModelCallError, ModelCalls
+from ops_service_kit.model_calls import CUT_OFF, DECLINED, EMPTY, ENDINGS, FILTERED, ModelCallError, ModelCalls
 from ops_service_kit.model_calls import Usage as CallUsage
 from ops_service_kit.narrow import Malformed, a_list, an_object, entries, json_object, required
 from ops_service_kit.settings import Settings
@@ -104,6 +110,18 @@ REFUSALS = {
         "read it.",
     ),
     "reply_empty": ("reply_empty", "The model's reply held no answer. Try again, or read fewer fields."),
+    # An alias the account has not set up (neither `extract` nor `default`): asking again cannot change that, so it is
+    # not told as the model being out of reach.
+    "alias_not_found": (
+        "alias_not_found",
+        "The model alias this read asks for is not set up, and neither is the default alias. An admin chooses the chat "
+        "model on Settings > Workspace > Models.",
+    ),
+    "unknown_model_alias": (
+        "unknown_model_alias",
+        "The model alias this read asks for is not one models-service knows. An admin checks the alias on Settings > "
+        "Workspace > Models.",
+    ),
     # The connection's key, refused or never saved: an admin fixes it, so the read does not say to try again.
     "provider_auth_failed": (
         "provider_auth_failed",
@@ -243,14 +261,17 @@ class ModelsService:
         tenant: str,
         usage: Usage | None = None,
         images: Sequence[page_images.PageImage] = (),
+        max_tokens: int | None = None,
     ) -> JsonValue:
+        """`max_tokens` replaces the read's usual limit for this one call: the ask after a cut-off reply, which needs
+        more room than the one that ran out."""
         spent = usage if usage is not None else Usage()
 
         def ask(alias: str) -> partial[Any]:
             # The tenant spends from its own share of this key, so one tenant cannot drain the others.
             calls = ModelCalls(self.http, self.key, alias)
             return partial(calls.structured, system, user, schema, tenant=tenant, step=step,
-                           run=run, usage=spent, max_tokens=self.output_tokens)  # fmt: skip
+                           run=run, usage=spent, max_tokens=max_tokens or self.output_tokens)  # fmt: skip
 
         alias = STEP_ALIASES.get(step, self.alias)
         try:
@@ -341,6 +362,71 @@ class PlatformPageImages:
         return str(part) if part in TIERS else None
 
 
+RETRIES_POLICY = "extractRetries"
+AFTER_RETRY_POLICY = "extractAfterRetry"
+REQUIRED_POLICY = "confirmNeedsRequired"
+# What applies while a team has chosen nothing, and when platform-service cannot answer: a policy outage must neither
+# fail a read nor ask the model more often than the default.
+DEFAULT_RETRIES, DEFAULT_AFTER, DEFAULT_REQUIRED = 1, "review", "unfinished"
+RETRIES = ("0", "1", "2")
+AFTER_RETRY = ("review", "fail")
+REQUIRED_MODES = ("unfinished", "every")
+
+
+class RetryPolicy(Protocol):
+    async def rule(self, tenant: str, team: str) -> tuple[int, str]:
+        """How many more asks a read makes after a reply ended early, and what follows when they are spent: `review`
+        (a person types the required fields) or `fail` (the read fails with the first ending's code)."""
+        ...
+
+
+class RequiredPolicy(Protocol):
+    async def mode(self, tenant: str, team: str) -> str:
+        """Which reads Confirm holds until every required field has a value: `unfinished` (a read no reply answered)
+        or `every`."""
+        ...
+
+
+async def _team_choice(client: Callable[[str, str], ServiceClient], tenant: str, team: str, key: str) -> str | None:
+    """The team's choice in a per-team choice policy, else the account's (`*`); None when neither is set or the
+    policy cannot be read."""
+    try:
+        found = await client(tenant, team).get(f"/v1/policies/{key}")
+    except (ServiceCallError, ServiceUnreachable) as e:
+        log.warning("policy unread; its default applies", extra={"tenant": tenant, "policy": key, "error": str(e)})
+        return None
+    held = json_object(an_object(found or {}, f"the {key} policy").get("value"))
+    part = held.get(team) if team in held else held.get("*")
+    return None if part is None else str(part)
+
+
+@dataclass
+class PlatformRetryRule:
+    """The team's extractRetries and extractAfterRetry, read live when a reply first ends early, so a read whose
+    replies all answer never asks platform-service."""
+
+    client: Callable[[str, str], ServiceClient]
+
+    async def rule(self, tenant: str, team: str) -> tuple[int, str]:
+        retries = await _team_choice(self.client, tenant, team, RETRIES_POLICY)
+        after = await _team_choice(self.client, tenant, team, AFTER_RETRY_POLICY)
+        return (
+            int(retries) if retries in RETRIES else DEFAULT_RETRIES,
+            after if after in AFTER_RETRY else DEFAULT_AFTER,
+        )
+
+
+@dataclass
+class PlatformRequiredMode:
+    """The team's confirmNeedsRequired, read live at each Confirm."""
+
+    client: Callable[[str, str], ServiceClient]
+
+    async def mode(self, tenant: str, team: str) -> str:
+        held = await _team_choice(self.client, tenant, team, REQUIRED_POLICY)
+        return held if held in REQUIRED_MODES else DEFAULT_REQUIRED
+
+
 @dataclass
 class Pictures:
     """A read's page images, drawn only when one is about to be sent and only after the team's policy allows it, so a
@@ -424,7 +510,7 @@ class CheckRejected(Exception):
 
 
 # Settled answers a retry with the same key reads instead of running again: the same read gives the same failure.
-FINAL_ERRORS = ("schema_error", "check_rejected")
+FINAL_ERRORS = ("schema_error", "check_rejected", *sorted(ENDINGS))
 
 
 class UnfitReply(Exception):
@@ -434,6 +520,25 @@ class UnfitReply(Exception):
         super().__init__(said)
         self.errors: JsonList = [*errors]
         self.said = said
+
+
+# The step of each ask of the first reader: the first, the one re-ask of a reply that did not fit, and the asks after a
+# reply that ended early (`extract:retry`, then `extract:retry:2`), so models-service logs and bills each try apart.
+REASK_STEP = "extract:reask"
+RETRY_STEP = "extract:retry"
+# A reply that ran out of room or held nothing is worth asking again; a declined or filtered one gets the same refusal.
+RETRYABLE = (CUT_OFF, EMPTY)
+INCOMPLETE = "incomplete_reply"
+
+
+class NoAnswer(Exception):
+    """Every ask of a read ended without an answer. `first` ended the first ask that did, `last` the last ask (an
+    ending, or the outage or refusal that followed one), `tries` is how many asks were made and `after` the team's
+    extractAfterRetry choice."""
+
+    def __init__(self, first: ModelCallError, last: ModelCallError, tries: int, after: str) -> None:
+        super().__init__(str(last))
+        self.first, self.last, self.tries, self.after = first, last, tries, after
 
 
 def fingerprint_of(out: Json, layout: Layout) -> str:
@@ -717,6 +822,13 @@ class Extractor:
     reading_tier_policy: ReadingTierPolicy | None = None
     # The team's masking of personal data in what people see; without it, masked.
     masking: MaskingPolicy | None = None
+    # The team's extractRetries and extractAfterRetry; without it a reply that ended early is asked once more and then
+    # goes to a person.
+    retry_policy: RetryPolicy | None = None
+    # The team's confirmNeedsRequired; without it only a read no reply answered holds Confirm for its required fields.
+    required_policy: RequiredPolicy | None = None
+    # The most tokens the ask after a cut-off reply may write (OPS_EXTRACT_RETRY_OUTPUT_TOKENS).
+    retry_output_tokens: int = Settings.model_fields["extract_retry_output_tokens"].default
     # A second reader and a judge for the fields in doubt (ops_documents.second_read); off, the first read stands.
     second_opinion: bool = True
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -1059,7 +1171,12 @@ class Extractor:
                 out.append((p, "confirm", found.get("value"), found.get("value"), low, None))
             return out
 
-        return await self._change(who, extraction_id, change, record=record, revision=revision)
+        mode = (
+            DEFAULT_REQUIRED
+            if self.required_policy is None
+            else await self.required_policy.mode(who.tenant_id, who.team)
+        )
+        return await self._change(who, extraction_id, change, record=record, revision=revision, required=mode)
 
     async def add_row(
         self, who: Who, extraction_id: str, list_path: str, index: int, cells: Json, *, revision: int,
@@ -1111,11 +1228,13 @@ class Extractor:
         record: int | None,
         revision: int | None,
         value: JsonValue = None,
+        required: str | None = None,
     ) -> Json | None:
         """Every correction's one path: the team's done extraction (None for another team's, so it answers 404 before
         anything else is told, and a refusal from Files, as for a read, before it is changed), the change made to its
         answer, the checks and the verdict worked out again with no model call, and the answer, its correction rows
-        and one extraction.corrected event written against `revision` in one transaction."""
+        and one extraction.corrected event written against `revision` in one transaction. `required` is the team's
+        confirmNeedsRequired choice for a call that must wait until the required fields have a value (Confirm)."""
         row = await self._held(who, extraction_id)
         if row is None:
             return None
@@ -1134,8 +1253,13 @@ class Extractor:
         else:
             target = answer
         fields = an_object(target["fields"], "fields")
-        made = change(fields, row.request)
         asked = fields_of(row.request)
+        held = required is not None and (required == "every" or bool(answer.get("reason")))
+        # On the values as stored, before the call changes anything: a person's typed values count, and a refusal names
+        # every empty required field, not the ones under the paths this call sent.
+        if held and (empty := result.required_empty(asked, rules.plain(fields))):
+            raise RequiredFieldsEmptyError(empty)
+        made = change(fields, row.request)
         result.replained(fields, asked)
         outcome: str | None = None
         if many:
@@ -1397,23 +1521,7 @@ class Extractor:
             # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
             system = prompt.SYSTEM + markdown.READER_NOTE
-            answer = await self.models.structured(
-                system, user, schema, run=eid, step=second_read.FIRST, tenant=tenant, usage=usage, images=shown
-            )
-            if errors := prompt.schema_errors(answer, schema):
-                again = prompt.reask(user, errors)
-                answer = await self.models.structured(
-                    system, again, schema, run=eid, step="extract:reask", tenant=tenant, usage=usage, images=shown,
-                )  # fmt: skip
-                if errors := prompt.schema_errors(answer, schema):
-                    # The alias and the reply's start, so a reader sees which model sent what instead of the fields;
-                    # masked as stored, since a reply can repeat a customer's details.
-                    reply = mask(usage.reply) if usage.reply is not None else None
-                    sent = [f"The model alias {usage.alias} replied: {reply}"] if reply is not None else []
-                    return await self._fail(
-                        row, "schema_error", "The answer did not match the fields asked for.",
-                        {"details": [*errors, *sent]}, usage=usage,
-                    )  # fmt: skip
+            answer = await self._asks(row, system, user, schema, many=many, usage=usage, shown=shown)
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.
             reads: dict[str, Json] = {}
@@ -1425,6 +1533,12 @@ class Extractor:
             floor = await self.floors.floor(tenant, row.team) if self.floors is not None else DEFAULT_FLOOR
         except FloorUnreadError as e:
             return await self._fail(row, "floor_unread", str(e), usage=usage)
+        except UnfitReply as e:
+            return await self._fail(row, "schema_error", e.said, {"details": e.errors}, usage=usage)
+        except NoAnswer as e:
+            return await self._unfinished(
+                row, e, fields, pages, many=many, usage=usage, tier=tier, limited=limited, who=who
+            )
         except ModelCallError as e:
             return await self._refused(row, e, usage)
         outcome, out = result.scored(
@@ -1466,6 +1580,113 @@ class Extractor:
                 eid, status="done", outcome=outcome, result=out, at=self.clock(), tokens=tokens, fingerprint=fp
             )
             return await self._row(tenant, eid)
+
+    async def _asks(
+        self, row: ExtractionRow, system: str, user: str, schema: Json, *, many: bool, usage: Usage,
+        shown: list[page_images.PageImage],
+    ) -> JsonValue:  # fmt: skip
+        """The first reader's answer, in the shape asked for. One owner of every ask after the first: a reply that did
+        not fit gets one re-ask in all, and a reply that ended early (cut off, empty) is asked again as often as the
+        team's extractRetries allows, with room for a longer reply when it was cut off. A declined or filtered reply is
+        not asked again. Once any reply has ended early, a later failure of any kind ends the read (NoAnswer) instead of
+        being raised, so the engine never runs the step again on top of these asks: one run makes at most 2 + retries
+        asks. An outage before any reply ended early is raised as it was, for the engine's own retry."""
+        assert self.models is not None
+        first: ModelCallError | None = None
+        retries, after, spent, asks = 0, DEFAULT_AFTER, 0, 0
+        question, step, limit = user, second_read.FIRST, None
+        reasked = False
+        while True:
+            asks += 1
+            # `max_tokens` goes only on the ask after a cut-off reply, so a model client without it still reads.
+            more: dict[str, Any] = {} if limit is None else {"max_tokens": limit}
+            try:
+                answer = await self.models.structured(
+                    system, question, schema, run=row.id, step=step, tenant=row.tenant_id, usage=usage, images=shown,
+                    **more,
+                )  # fmt: skip
+                if many and answer == {}:
+                    # The client turns text that is not JSON into {}; a read of several records has nothing to ask
+                    # again about in it, so it counts as a reply that held no answer.
+                    raise ModelCallError("the model's reply held no answer", code=EMPTY)
+            except ModelCallError as e:
+                if first is None:
+                    if e.code not in ENDINGS:
+                        raise
+                    first = e
+                    retries, after = await self._retry_rule(row)
+                # A cut-off reply is asked again on a one-record read only: a longer list of records is the same cost
+                # over, and an empty reply on either is worth one more ask at the same room.
+                if e.code in RETRYABLE and spent < retries and (e.code == EMPTY or not many):
+                    spent += 1
+                    step = RETRY_STEP if spent == 1 else f"{RETRY_STEP}:{spent}"
+                    limit = None if many else self._retry_limit()
+                    continue
+                raise NoAnswer(first, e, asks, after) from e
+            if errors := prompt.schema_errors(answer, schema):
+                if reasked:
+                    # The alias and the reply's start, so a reader sees which model sent what instead of the fields;
+                    # masked as stored, since a reply can repeat a customer's details.
+                    reply = mask(usage.reply) if usage.reply is not None else None
+                    sent = [f"The model alias {usage.alias} replied: {reply}"] if reply is not None else []
+                    raise UnfitReply([*errors, *sent], "The answer did not match the fields asked for.")
+                reasked = True
+                question, step = prompt.reask(user, errors), REASK_STEP
+                continue
+            return answer
+
+    async def _retry_rule(self, row: ExtractionRow) -> tuple[int, str]:
+        if self.retry_policy is None:
+            return DEFAULT_RETRIES, DEFAULT_AFTER
+        return await self.retry_policy.rule(row.tenant_id, row.team)
+
+    def _retry_limit(self) -> int:
+        """The most tokens the ask after a cut-off reply may write: the deploy's retry limit, and always more than the
+        first ask had."""
+        first = (
+            self.models.output_tokens
+            if isinstance(self.models, ModelsService)
+            else Settings.model_fields["extract_output_tokens"].default
+        )
+        return max(self.retry_output_tokens, first + 1)
+
+    async def _unfinished(
+        self, row: ExtractionRow, e: NoAnswer, fields: list[FieldDefinition], pages: Pages, *, many: bool,
+        usage: Usage, tier: Json, limited: Json, who: Who,
+    ) -> ExtractionRow:  # fmt: skip
+        """A read no model reply answered. Failed with the first ending's code when the team chose fail, and always for
+        a read of several records, which has no record to draw. Otherwise it is done with outcome review: every field
+        empty and each required one flagged, so a person types them in the review that already exists. It saves no
+        tokens (a read that holds nothing would pull the test estimate down) and no `extraction.read` event (the file
+        must not take a read of nulls as its data)."""
+        if many or e.after == "fail":
+            return await self._refused(row, e.first, usage)
+        request = row.request
+        try:
+            floor = await self.floors.floor(row.tenant_id, row.team) if self.floors is not None else DEFAULT_FLOOR
+        except FloorUnreadError as err:
+            return await self._fail(row, "floor_unread", str(err), usage=usage)
+        _, out = result.scored(
+            fields, {}, pages.texts, pages.ocr, file_id=row.file_id, many=False, review_below=review_below(request),
+            floor=floor,
+        )  # fmt: skip
+        result.marked(out, set(), {})
+        said = e.last.refusal if e.last.code == DECLINED else None
+        out["reason"] = {
+            "code": INCOMPLETE,
+            "message": _unfinished_words(e),
+            "cause": e.last.code or "model_unavailable",
+            "tries": e.tries,
+            # The model's own words for a declined reply, masked unless the team turned masking off; the same words
+            # reach nobody through an event.
+            "details": [mask(said) if await self.masks(who) else said] if said else None,
+        }
+        out["readingTier"] = tier
+        _recorded(out, usage)
+        out |= limited
+        async with isolation.request_transaction():
+            await self.store.finish(row.id, status="done", outcome="review", result=out, at=self.clock())
+            return await self._row(row.tenant_id, row.id)
 
     async def _markdown(
         self, row: ExtractionRow, file: FileInfo, pages: Pages, pictures: Pictures | None, usage: Usage, *,
@@ -1849,6 +2070,18 @@ def _page_lost(ended: str) -> tuple[str, str]:
     return REFUSALS.get(ended, ("model_unavailable", "The model could not answer. Try again."))
 
 
+def _unfinished_words(e: NoAnswer) -> str:
+    """What a person reads on a read that no reply answered, by how its first ask ended."""
+    ask = {
+        DECLINED: "The model declined to read this file.",
+        FILTERED: "The provider's content filter stopped the model's reply.",
+    }.get(e.first.code or "")
+    if ask is None:
+        again = ", even after trying again" if e.tries > 1 else ""
+        ask = f"The model did not finish reading this file{again}."
+    return f"{ask} Type the required fields yourself."
+
+
 def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     """The pages a read may send: the first `maxPages`, then as many as fit under `maxTokens` (ops_contracts.readings,
     which a workflow's Full text trims with too). `readPages` when a limit applied, `partial` when the token ceiling
@@ -1904,6 +2137,8 @@ def default_extractor(files: Files, engine: Any, settings: Settings, *, readings
     pictures: PageImagePolicy | None = None
     tiers: ReadingTierPolicy | None = None
     masking: MaskingPolicy | None = None
+    retries: RetryPolicy | None = None
+    required_mode: RequiredPolicy | None = None
     if (endpoint := settings.platform) is not None:
         # One HTTP client for every team's ServiceClient below; each names its own tenant and team.
         platform = httpx.AsyncClient(base_url=endpoint.base, timeout=endpoint.timeout_s)
@@ -1926,9 +2161,12 @@ def default_extractor(files: Files, engine: Any, settings: Settings, *, readings
             pictures = PlatformPageImages(client)
             tiers = pictures
             masking = PlatformMasking(client)
+            retries = PlatformRetryRule(client)
+            required_mode = PlatformRequiredMode(client)
         except ValueError as e:  # no service signing key outside dev
             log.warning("no service signing key; extractions cannot read the floor", extra={"error": str(e)})
     return Extractor(
         files, ExtractionsStore(engine), models, floors, readings=readings, page_image_policy=pictures,
         reading_tier_policy=tiers, masking=masking, upright_timeout_s=settings.documents_upright_timeout_s,
+        retry_policy=retries, required_policy=required_mode, retry_output_tokens=settings.extract_retry_output_tokens,
     )  # fmt: skip

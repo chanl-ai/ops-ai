@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-12",
+  "title": "A read the model cannot finish goes to a person",
+  "description": "A document read whose model reply ends early is asked once more, then waits for a person to type the required fields.",
+  "tag": "new"
+}

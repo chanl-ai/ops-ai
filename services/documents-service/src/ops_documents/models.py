@@ -123,6 +123,11 @@ class ExtractionError(Out):
     code: str | None
     message: str | None
     details: list[str] | None = None
+    # Set only on the reason of a read no model reply answered (code incomplete_reply): the code that ended its last ask
+    # (reply_cut_off, reply_empty, reply_declined, reply_filtered, or the refusal that came after an early end) and how
+    # many asks were made.
+    cause: str | None = None
+    tries: int | None = None
 
 
 class Classification(Out):

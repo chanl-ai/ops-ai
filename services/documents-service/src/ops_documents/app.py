@@ -33,6 +33,7 @@ from ops_documents.errors import (
     IdempotencyConflictError,
     InvalidRequestError,
     PolicyUnreadError,
+    RequiredFieldsEmptyError,
     StateError,
 )
 from ops_documents.extraction import Extractor
@@ -136,6 +137,9 @@ def _status(e: DocumentsError) -> ApiError:
         return NotFound("File")
     if isinstance(e, CreateNotAllowedError):
         return Forbidden(message, code="role_required")
+    if isinstance(e, RequiredFieldsEmptyError):
+        # Told apart from a stale revision (code conflict) by its code, with every empty required key.
+        return Conflict(message, code="required_fields_empty", details={"fields": e.fields})
     if isinstance(e, FileNotReadyError | StateError | IdempotencyConflictError):
         return Conflict(message)
     if isinstance(e, InvalidRequestError):
@@ -285,7 +289,10 @@ def create_documents_app(
     @app.exception_handler(DocumentsError)
     async def documents_error(request: Request, e: DocumentsError) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         api = _status(e)
-        return JSONResponse(error_body(api.status, api.code, api.message, row=api.row), status_code=api.status)
+        body = error_body(api.status, api.code, api.message, row=api.row)
+        if api.details:
+            body["error"]["details"] = api.details
+        return JSONResponse(body, status_code=api.status)
 
     errors = error_responses({409: "Not ready or already in another state"})
 
