@@ -32,6 +32,7 @@ from ops_documents.errors import (
     FileNotReadyError,
     IdempotencyConflictError,
     InvalidRequestError,
+    PageOutOfRangeError,
     PolicyUnreadError,
     StateError,
 )
@@ -138,6 +139,8 @@ def _status(e: DocumentsError) -> ApiError:
         return Forbidden(message, code="role_required")
     if isinstance(e, FileNotReadyError | StateError | IdempotencyConflictError):
         return Conflict(message)
+    if isinstance(e, PageOutOfRangeError):
+        return ValidationFailed(message, code="page_out_of_range")
     if isinstance(e, InvalidRequestError):
         return ValidationFailed(message)
     if isinstance(e, PolicyUnreadError):

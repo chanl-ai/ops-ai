@@ -1356,6 +1356,23 @@
             }
           ]
         },
+        "pages": {
+          "anyOf": [
+            {
+              "items": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "pattern": "^\\$\\.",
+              "type": "string"
+            }
+          ],
+          "description": "Only these page numbers are read: a list, or A value, or a path into the run: `$.input.<field>` or `$.nodes.<node id>.out.<field>`; in a text, paths in braces are filled in: `Levy notice: {$.input.record.name}`"
+        },
         "proposePages": {
           "anyOf": [
             {
@@ -1473,6 +1490,11 @@
           "label": "If the read takes longer",
           "widget": "select"
         },
+        "pages": {
+          "help": "Only these pages are read, such as one document of a packet",
+          "label": "Page numbers",
+          "widget": "mapping"
+        },
         "proposePages": {
           "help": "5 if empty",
           "label": "Propose from the first pages",
@@ -1504,6 +1526,7 @@
         "read",
         "hint",
         "proposePages",
+        "pages",
         "maxPages",
         "maxTokens",
         "detect",
@@ -1759,6 +1782,91 @@
         "query",
         "kbIds",
         "limit"
+      ]
+    },
+    "version": 1
+  },
+  {
+    "description": "Asks documents-service to split a file into the documents it holds, each with one of the team's document types (or none), its page numbers and a confidence, and waits for the split to end holding no worker. Asking again for the same file returns the same split. The run takes the review port when any document is low-confidence or has no type, or none was found; the output lists every document either way, so a loop starts one child run per document.",
+    "effects": "model",
+    "executor": "ai.split",
+    "extraOutputs": [],
+    "fails": "It goes on by the Error path, so the steps you join to it decide what happens next.",
+    "group": "ai",
+    "how": "Each document comes back with its type, its page numbers and a confidence. A document the split is unsure of, or cannot name a type for, still goes on, and the workflow leaves by the Review path so a person can check it; so does a file in which no document was found. A long file is split in the background and the step waits for it. A file the split cannot cut goes on by the Error path with the reason.",
+    "id": "ops.ai.split",
+    "inputs": [
+      {
+        "connection": "main",
+        "label": "In",
+        "name": "in"
+      }
+    ],
+    "label": "Split a file",
+    "limit": "",
+    "optionalOutputs": [],
+    "outputs": [
+      {
+        "connection": "main",
+        "label": "Ok",
+        "name": "ok"
+      },
+      {
+        "connection": "main",
+        "label": "Review",
+        "name": "review"
+      },
+      {
+        "connection": "main",
+        "label": "Error",
+        "name": "error"
+      }
+    ],
+    "outputsFrom": null,
+    "outputsUnless": [],
+    "parameters": {
+      "properties": {
+        "file": {
+          "description": "The files-service file id: A value, or a path into the run: `$.input.<field>` or `$.nodes.<node id>.out.<field>`; in a text, paths in braces are filled in: `Levy notice: {$.input.record.name}`",
+          "format": "file"
+        },
+        "waitSeconds": {
+          "description": "How long the split may take before the step gives up (default 1,200)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "retry": {
+      "attempts": 2,
+      "backoffSeconds": [
+        0.0,
+        0.0
+      ]
+    },
+    "summary": "Uses AI to cut an uploaded file into the documents it holds, such as the notices in a court packet.",
+    "timeoutSeconds": 60.0,
+    "tries": "",
+    "ui": {
+      "fields": {
+        "file": {
+          "help": "The uploaded file's id",
+          "label": "File",
+          "widget": "mapping"
+        },
+        "waitSeconds": {
+          "help": "A long file is split in the background; 1,200 if empty",
+          "label": "Wait for the split (seconds)",
+          "widget": "number"
+        }
+      },
+      "order": [
+        "file",
+        "waitSeconds"
       ]
     },
     "version": 1

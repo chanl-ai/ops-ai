@@ -217,12 +217,23 @@ class FileDataPort(Protocol):
         ...
 
 
+class DocumentsRefusedError(Exception):
+    """documents-service refused a call for a reason a second try cannot change: the team has no document types to split
+    by, the file is not the team's, or a read named a page the file does not have. The step takes its error port with
+    `code` and the message, and is not retried."""
+
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class DocumentsPort(Protocol):
     async def extract(self, run_id: str, file_id: str, request: Json, *, key: str) -> Json:
         """documents-service's extraction of the file, as the run's team, finished: `{status, outcome,
         ...}` with status done, unreadable or failed and, once done, the scored answer. `request` is {fields, many,
         ocr, reviewBelow}; `key` (run:node:iteration) is the Idempotency-Key, so a retried step reads the same
-        extraction. Another team's or tenant's file is not found; documents-service down is raised, so the wrapper
+        extraction. A refusal a second try cannot change (another team's or tenant's file, a page the file does not
+        have) is raised as DocumentsRefusedError; documents-service down is raised as it is, so the wrapper
         retries."""
         ...
 
@@ -232,6 +243,21 @@ class DocumentsPort(Protocol):
         it ends), or none. `ask` asks for it (POST /v1/documents/readings), which reads a failed one again; otherwise it
         is read as it is (GET). Another team's or tenant's file is not found; documents-service down is raised, so the
         wrapper retries."""
+        ...
+
+    async def split(self, run_id: str, file_id: str, *, key: str) -> Json:
+        """Asks documents-service to split the file into the documents it holds, as the run's team (POST
+        /v1/documents/splits), and answers the split as it is now: `{id, fileId, status, segments, error}` with status
+        queued, running, done or failed. The same file asked again is the same split, and a failed one is queued
+        again, so only a step no event woke asks. `key` (run:node:iteration) names the step's ask; documents-service
+        needs none. A refusal a second try cannot change (the team has no document types, the file is not the
+        team's) is raised as DocumentsRefusedError; documents-service down is raised as it is, so the wrapper
+        retries."""
+        ...
+
+    async def split_state(self, run_id: str, split_id: str) -> Json:
+        """The split as it is now, as the run's team (GET /v1/documents/splits/{id}), never asking for it again: what a
+        step woken by split.finished reads, and a worker reads once the step's wait is written."""
         ...
 
     async def purge(self, run_id: str, file_id: str) -> Json:

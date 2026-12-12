@@ -194,6 +194,16 @@ async def _extract(node: NodeInstance, t: NodeType, lookups: Lookups) -> Ports:
     return {p: others.get(p, read) for p in t.output_ports(node.parameters)}
 
 
+async def _split(node: NodeInstance, t: NodeType, lookups: Lookups) -> Ports:
+    """Split a file lists its documents on ok and on review alike (review says a person should look at some of them);
+    the typeId of a document the split could not name is null."""
+    document = closed(("id", "typeId", "pages", "confidence"))
+    listed = closed(
+        ("splitId", "fileId", "count", "documents"), props={"documents": {"type": "array", "items": document}}
+    )
+    return {"ok": listed, "review": listed, "error": ERROR}
+
+
 async def _set_file_data(node: NodeInstance, t: NodeType, lookups: Lookups) -> Ports:
     return {"ok": closed(("data",)), "error": ERROR}
 
@@ -256,6 +266,7 @@ BUILDERS: dict[str, Builder] = {
     "kernel.turn": _agent,
     "ai.prompt": _ai_prompt,
     "ai.extract": _extract,
+    "ai.split": _split,
     "files.setData": _set_file_data,
     "documents.purge": _purge,
     "workflow.start": _start,

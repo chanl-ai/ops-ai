@@ -225,6 +225,30 @@ class DocumentsClient:
             raise _refused(e) from e
         return found
 
+    async def split(self, tenant: str, team: str, file_id: str) -> Json:
+        """Splits the file into the documents it holds, each with one of the team's document types (or none), its
+        pages and a confidence. One split per file: asking again answers the same split, and a split that failed is
+        queued again. The split is queued or running for a long file; documents-service reports `split.finished`,
+        keyed by the split's id, when it ends. A team with no document types is refused (400), another team's file
+        is DocumentNotFound."""
+        try:
+            asked = await self._documents.request(
+                "POST", "/v1/documents/splits", json={"fileId": file_id}, tenant=tenant, team=team
+            )
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        return asked
+
+    async def split_now(self, tenant: str, team: str, split_id: str) -> Json:
+        """A split as it is now, never asked for: queued, running, or finished with its documents or its error."""
+        try:
+            found = await self._documents.request(
+                "GET", f"/v1/documents/splits/{_id(split_id)}", tenant=tenant, team=team
+            )
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        return found
+
     async def purge(self, tenant: str, team: str, file_id: str) -> Json:
         """Removes what documents-service read from a deleted file: {extractions, samples}; needs `documents:delete`."""
         try:

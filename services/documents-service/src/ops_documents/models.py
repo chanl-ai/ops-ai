@@ -63,6 +63,10 @@ class ExtractionRequest(In):
     # A ceiling on the page text sent to the model (about 4 characters a token): pages past it are not read, and the
     # answer says `partial`.
     max_tokens: int | None = Field(default=None, ge=1)
+    # Read only these pages of the file (a notice inside a packet): a list of distinct page numbers from 1, applied
+    # before maxPages, so no other page reaches the model. The answer names them in `pagesRead`; a page the file does
+    # not have is refused with page_out_of_range. Every page when not given.
+    pages: list[int] | None = None
     # Let the read show the model page images: a PDF or image is transcribed from its pages and the second reader and
     # the judge see them, where the team's pageImages policy and the model alias allow it. The images leave for the
     # model provider, so asking needs documents.manage, as turning it on for a document type does. The deprecated
@@ -232,8 +236,10 @@ class Extraction(Out):
     text: str | None = None
     # A proposed read's fields in the document type's shape and a suggested name.
     proposal: dict[str, JsonValue] | None = None
-    # The pages read when a limit applied, and whether the token ceiling left pages unread.
+    # The pages read when a limit applied, and whether the token ceiling left pages unread; `pages_read` names them
+    # when the request named `pages`.
     read_pages: int | None = None
+    pages_read: list[int] | None = None
     partial: bool | None = None
     error: ExtractionError | None = None
     corrections: list[ExtractionCorrection] | None = None
