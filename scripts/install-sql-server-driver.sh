@@ -4,7 +4,7 @@
 # the InRelease file, then the .deb). apt update and install are retried through retry-network.sh, 6 tries over 5
 # minutes of waiting, each try stopped after 40 s, so an outage of that length does not fail the job and a stalled
 # apt does not hold it; the last try ends in one ::error:: line naming the status. The sum of the three retried steps
-# of store-mssql against its 20 minute limit is in the header of retry-network.sh.
+# of store-mssql against its 30 minute limit is in the header of retry-network.sh.
 set -euo pipefail
 
 # The runner image already lists Microsoft's repository (microsoft-prod.gpg); a second entry for the
