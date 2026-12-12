@@ -1,6 +1,6 @@
-// uc-767 a person who only chats sees My apps in the sidebar and can chat, ui layer:
+// uc-767 a person who only chats sees My connections in the sidebar and can chat, ui layer:
 // docs/usecases/console/chat-only-person-my-apps.md. Demo stack signed in through platform-service as Lena (chat user
-// in Operations, no builder cells): the sidebar offers Chat and My apps and nothing she cannot open; the scripted
+// in Operations, no builder cells): the sidebar offers Chat and My connections and nothing she cannot open; the scripted
 // model answers her chat.
 import { check, chromium, consoleSignIn, finish, replyDone, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD } from '@ops-ai/usecase-runner/steps';
@@ -30,21 +30,21 @@ await withUiStack(
         await page.locator('[data-sidebar=content] [data-slot=skeleton]').first().waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined);
       };
 
-      await step('1 the sidebar offers Chat and My apps and nothing a builder holds', async () => {
+      await step('1 the sidebar offers Chat and My connections and nothing a builder holds', async () => {
         await page.goto(`${consoleUrl}/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await settled();
         const seen = await rows();
         const none = ['Agents', 'Workflows', 'Cases', 'Activity', 'Settings'];
         await shootBothWidths(page, 'console', 'uc-767-sidebar', async () => page.waitForTimeout(300));
         await page.setViewportSize({ width: 1440, height: 1000 });
-        check('1 the sidebar offers Chat and My apps and nothing a builder holds', seen.includes('Chat') && seen.includes('My apps') && none.every((n) => !seen.includes(n)), seen);
+        check('1 the sidebar offers Chat and My connections and nothing a builder holds', seen.includes('Chat') && seen.includes('My connections') && none.every((n) => !seen.includes(n)), seen);
       });
 
-      await step('2 My apps opens her own sign-ins page', async () => {
-        await page.locator('[data-sidebar=content] a', { hasText: /^My apps$/ }).first().click();
-        await page.waitForURL((u) => u.pathname === '/work/apps', { timeout: 30_000 });
+      await step('2 My connections opens her own sign-ins page', async () => {
+        await page.locator('[data-sidebar=content] a', { hasText: /^My connections$/ }).first().click();
+        await page.waitForURL((u) => u.pathname === '/work/connections', { timeout: 30_000 });
         const title = (await page.getByTestId('page-title').first().innerText()).trim();
-        check('2 My apps opens her own sign-ins page', title === 'My apps', { url: page.url(), title });
+        check('2 My connections opens her own sign-ins page', title === 'My connections', { url: page.url(), title });
       });
 
       await step('3 she asks in Chat and the agent answers', async () => {
@@ -63,7 +63,7 @@ await withUiStack(
         await page.goto(`${consoleUrl}/build/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await settled();
         const seen = await rows();
-        check('4 a page that is not hers is refused and the sidebar still holds nothing more', !seen.includes('Agents') && seen.includes('My apps'), { url: page.url(), seen });
+        check('4 a page that is not hers is refused and the sidebar still holds nothing more', !seen.includes('Agents') && seen.includes('My connections'), { url: page.url(), seen });
       });
 
       check('no page errors', errors.length === 0, errors);

@@ -126,6 +126,7 @@ from .schemas import (
     OAuthErrorOut,
     OptionsIn,
     OptionsOut,
+    PeopleCountOut,
     PermissionsOut,
     PermissionVersionOut,
     PersonName,
@@ -1651,6 +1652,22 @@ def create_public_app(
                 raise Forbidden("This service token does not hold the settings:view scope.", code="scope_required")
             return ok(await team_admin.workspace_teams_of(svc.tenant_id))
         return ok(await team_admin.workspace_teams(await on_workspace(await claims_of(request, token))))
+
+    @app.get(
+        "/v1/workspace/people-count",
+        name="people_count",
+        tags=["workspace"],
+        response_model=Envelope[PeopleCountOut],
+        responses=ERRORS,
+    )
+    async def workspace_people_count(_: Tx, token: Annotated[str, Depends(_bearer)]) -> Any:  # pyright: ignore[reportUnusedFunction]
+        """How many people the workspace has, each counted once, for tools-service to tell a one-person workspace,
+        which meets no security step until a second person joins (securityStepsAlways turns them on sooner). Service
+        tokens only, with the `settings:view` scope, reading their own tenant's."""
+        svc = await service_of(token)
+        if "settings:view" not in svc.scopes:
+            raise Forbidden("This service token does not hold the settings:view scope.", code="scope_required")
+        return ok(PeopleCountOut(count=await team_store.people_count(svc.tenant_id)).model_dump(by_alias=True))
 
     @app.put(
         "/v1/settings/workspace-teams",

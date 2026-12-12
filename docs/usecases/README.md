@@ -401,9 +401,9 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-764 | console | An agent page shows its save state, its model, knowledge, tools and skills on the main page, and a channels tab | ui | draft |
 | uc-765 | console | A builder asks two versions of an agent one question and reads the replies side by side | ui | passing |
 | uc-766 | console | A role given to a group, and the approvals cell on the role's page | ui | draft |
-| uc-767 | console | A person who only chats sees My apps in the sidebar and can chat | ui | draft |
+| uc-767 | console | A person who only chats sees My connections in the sidebar and can chat | ui | draft |
 | uc-768 | console | One create form holds a name to the same rule the server keeps | ui | draft |
-| uc-769 | console | My apps is a page of its own, the same for an admin and a member | ui | draft |
+| uc-769 | console | My connections is a page of its own, the same for an admin and a member | ui | draft |
 | uc-770 | tools-service | Admins see people's app sign-ins and end one | ui | current |
 | uc-771 | agents-service | A builder takes a new skill to its first publish in under ten minutes | ui | current |
 | uc-781 | console | Record editors and list pages share one header, one tab strip and one section style | ui | draft |
@@ -454,4 +454,5 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
 | uc-994 | kb-service | A document says what it is and what it claims | api | draft |
 | uc-995 | tools-service | A team is never offered another team's tool | api | passing |
+| uc-996 | tools-service | A tool asks first at once | api | draft |
 | uc-997 | documents-service | Split a loan packet and move a page | api | draft |

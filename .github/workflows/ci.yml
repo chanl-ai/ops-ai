@@ -231,8 +231,8 @@ jobs:
       - name: Install pandoc and Tesseract for documents-service
         if: contains(matrix.service, 'documents-service') && matrix.part == 'verify'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
+          scripts/retry-network.sh -l "apt update" -- sudo apt-get update -qq
+          scripts/retry-network.sh -t 180 -l "apt install" -- sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
       - env:
           SERVICE: ${{ matrix.service }}
           PART: ${{ matrix.part }}
@@ -375,7 +375,9 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.mssql_jobs) }}
     name: store-mssql ${{ matrix.unit }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The three retried steps (scripts/retry-network.sh header) take up to 1120 s when an outage clears late; the job's
+    # limit must stay past that, or the cancel prints no ::error:: line.
+    timeout-minutes: 30
     services:
       postgres:
         # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
@@ -395,8 +397,11 @@ jobs:
           echo "::add-mask::$pw"
           echo "MSSQL_SA_PASSWORD=$pw" >> "$GITHUB_ENV"
           echo "OPS_MSSQL_SERVER=127.0.0.1,1433" >> "$GITHUB_ENV"
+          # Pulled first, retried like the driver below: `docker run` pulls once and a registry outage fails the job.
+          image=mcr.microsoft.com/mssql/server:2025-latest@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b
+          scripts/retry-network.sh -l "docker pull mssql" -- docker pull "$image"
           docker run -d --name ops-mssql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$pw" \
-            -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2025-latest@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b
+            -p 127.0.0.1:1433:1433 "$image"
           scripts/install-sql-server-driver.sh
           odbcinst -q -d | grep -q "ODBC Driver 18 for SQL Server" || { odbcinst -q -d; echo "::error::ODBC Driver 18 is not registered"; exit 1; }
           for _ in $(seq 60); do docker logs ops-mssql 2>&1 | grep -q "ready for client" && break; sleep 2; done
@@ -996,6 +1001,8 @@ jobs:
       # By digest, so a moved tag cannot change what runs here.
       ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.16.1@sha256:7840969c7c9fead565bf9734b12f49f6886db90b1d35b1f74d79710bbd081dab
     steps:
+      # Only scripts/retry-network.sh is used from the checkout; the scan reads staging over the network.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require a staging host
         run: |
           host="${ORIGIN#https://}"; host="${host%.fly.dev}"
@@ -1003,6 +1010,8 @@ jobs:
       - name: ZAP baseline scan of staging
         run: |
           mkdir -p zap && chmod 777 zap
+          # `docker run` pulls the image once; the pull comes first so a registry outage is retried.
+          scripts/retry-network.sh -t 120 -l "docker pull zap" -- docker pull "$ZAP_IMAGE"
           docker run --rm -v "$PWD/zap:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t "$ORIGIN" -m 1 -I -r zap.html -J zap.json
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

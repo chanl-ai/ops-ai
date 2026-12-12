@@ -172,6 +172,13 @@ class TeamStore(TenantDb):
         async with self.tenant_tx(tenant_id) as c:
             return await rows(c, q.order_by(users.c.email), PersonName)
 
+    async def people_count(self, tenant_id: str) -> int:
+        """How many people the workspace has: active members, each counted once however many teams they are in. An
+        invited person has not joined yet."""
+        q = sa.select(sa.func.count(sa.distinct(sa.func.lower(members.c.email)))).where(members.c.status == "active")
+        async with self.tenant_tx(tenant_id) as c:
+            return int((await c.execute(q)).scalar_one())
+
     async def names(self, tenant_id: str, ids: list[str]) -> list[TeamName]:
         """The teams of the workspace with these ids, archived ones too, by name: a record keeps naming its team."""
         q = sa.select(teams.c.id, teams.c.name).where(teams.c.id.in_(sorted(set(ids))))

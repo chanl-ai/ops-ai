@@ -20,7 +20,7 @@ lists what is waiting from one request. When the session ends, a sign-in dialog 
 | # | Step | Expected |
 |---|---|---|
 | 1 | Maya signs in | She lands on /chat with hints from her work (her task, the late case) and no general starts |
-| 2 | She looks at the sidebar | A Work section with Overview, New chat, Chat, Human Tasks, Cases and My apps, then Agent Builder, Data Gateway and Governance; no Search row; the one count, on Human Tasks, equals Assigned to me and Overview has none; no list of chats and no area control |
+| 2 | She looks at the sidebar | A Work section with Overview, New chat, Chat, Human Tasks, Cases and My connections, then Agent Builder, Data Gateway and Governance; no Search row; the one count, on Human Tasks, equals Assigned to me and Overview has none; no list of chats and no area control |
 | 2c | She looks at the header on Chat | The trail names no Work group, and the agent picker shows the agent's name without the Default mark |
 | 3 | She presses her task's hint, then Show chats | A chat starts and shows under Today in the chats column, marked as the open one |
 | 3d | She opens Chat for one agent (`/chat?agent=`) and sends before the agent list has loaded | Send waits for the list; the chat starts on the agent she opened, not the team's default |

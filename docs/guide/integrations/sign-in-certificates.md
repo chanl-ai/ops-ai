@@ -13,7 +13,7 @@ You need the certificate and its private key as PEM text, from your certificate 
 public certificate registered at the app.
 
 <!-- site: steps -->
-1. **Open the app's sign-in.** Turn the app on in **Data Gateway › Apps**, or open its **Auth configs** tab.
+1. **Open the app's sign-in.** Turn the app on in **Data Gateway › Connected apps**, or open its **Auth configs** tab.
 2. **Pick the certificate option** in the Connect window (see the table below), and paste the certificate and its private
    key in PEM format. The key must have no password.
 3. **Save.** Ops AI will not save a signing key that does not match its signing certificate.

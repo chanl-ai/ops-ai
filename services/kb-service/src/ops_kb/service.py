@@ -134,6 +134,7 @@ from .store.knowledge import (
     SourceRow,
     UnitWrite,
     VersionWrite,
+    base_health,
 )
 from .store.vectors import PgVectorStore
 from .tool_sources import (
@@ -718,6 +719,7 @@ class KnowledgeService:
         return {
             "indexed": n.get("indexed", 0),
             "failed": n.get("failed", 0),
+            "documents": item_total(n),
             "chunks": n.get("chunks", 0),
             "synced": s.last_sync_at,
             "freshness": self.freshness_of(s),
@@ -750,14 +752,14 @@ class KnowledgeService:
         # When the base was last read: its newest source sync, the same time each source row shows. Content changing
         # (lastRefreshedAt) is a separate fact, and a sync that changes nothing does not move it.
         synced = max((t for c in mine if (t := c.get("synced"))), default=None)
-        documents = sum(c.get("indexed", 0) for c in mine)
+        # Every document the documents table lists, failed ones included, so a badge never reads 0 over a failure.
+        documents = sum(c.get("documents", 0) for c in mine)
         failures = sum(c.get("failed", 0) for c in mine)
-        if b.last_refreshed_at is None:
-            health, reasons = "never", ["Never indexed"]
-        elif failures:
-            health, reasons = "degraded", [f"{failures} document{'s' if failures != 1 else ''} failed to index"]
-        else:
-            health, reasons = "healthy", []
+        health = base_health(failures, b.last_refreshed_at is not None)
+        reasons = {
+            "degraded": [f"{failures} document{'s' if failures != 1 else ''} failed to index"],
+            "never": ["Never indexed"],
+        }.get(health, [])
         settings = settings_of(b)
         return {
             "id": b.id,
@@ -1110,12 +1112,17 @@ class KnowledgeService:
         ]
 
     async def get_source(self, who: Who, source_id: str) -> SourceDetailView:
-        found = await self.store.sources(who.tenant_id, [source_id])
-        if not found:
-            raise NotFound("No source with that id.")
-        s = found[0]
-        _, by_source = await self._joined(who.tenant_id)
+        by_kb, by_source = await self._joined(who.tenant_id)
         readers = [b for b in await self.store.bases(who.tenant_id) if b.id in by_source.get(source_id, [])]
+        # This source and every source its readers read, in one read: a reader's health counts the failed documents of
+        # all its sources, so a count from this source alone would call a base degraded by another source healthy.
+        found = await self.store.sources(
+            who.tenant_id, sorted({source_id, *(sid for b in readers for sid in by_kb.get(b.id, []))})
+        )
+        s = next((x for x in found if x.id == source_id), None)
+        if s is None:
+            raise NotFound("No source with that id.")
+        counts = {str(x.id): self._count_of(x) for x in found}
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
         rules = await self.sync_rules(who.tenant_id, source_id)
@@ -1131,8 +1138,8 @@ class KnowledgeService:
                     "name": b.name,
                     "slug": b.slug,
                     "color": b.color,
-                    # The base's health as judged without its sources (never refreshed or not), so no counts read.
-                    "health": self._base(b, [], {})["health"],
+                    # Judged as the base's own page judges it, from the counts of every source it reads.
+                    "health": self._base(b, by_kb.get(b.id, []), counts)["health"],
                 }
                 for b in readers
             ],
@@ -4234,6 +4241,7 @@ class SourceCounts(TypedDict, total=False):
 
     indexed: int
     failed: int
+    documents: int
     chunks: int
     synced: datetime | None
     freshness: str

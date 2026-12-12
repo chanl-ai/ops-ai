@@ -70,20 +70,16 @@ class Files:
             raise FileNotReadyError(f"{file_id} scan is {info.scan.status}")
         return info
 
-    async def unreadable(self, who: Who, file_ids: Iterable[str], *, refused_only: bool = False) -> set[str]:
+    async def unreadable(self, who: Who, file_ids: Iterable[str]) -> set[str]:
         """The ids among `file_ids` that `who` may not read, by the same check as `readable`: a list of items made
         from files (a type's samples, examples, test results) leaves these out and counts them. A refusal, a missing
-        file or one not scanned clean hides the item; with `refused_only`, only a refusal of `who` does (a text that
-        names a file that is gone tells nothing it holds); any other failure is raised."""
-        hides = (Forbidden,) if refused_only else (Forbidden, FileMissingError, FileNotReadyError)
+        file or one not scanned clean hides the item; any other failure is raised."""
 
         async def refused(file_id: str) -> bool:
             try:
                 await self.readable(who, file_id)
-            except hides:
+            except (Forbidden, FileMissingError, FileNotReadyError):
                 return True
-            except (FileMissingError, FileNotReadyError):
-                return False
             return False
 
         ids = list(dict.fromkeys(file_ids))

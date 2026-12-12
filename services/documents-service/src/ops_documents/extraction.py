@@ -116,6 +116,12 @@ REFUSALS = {
         "provider_key_missing",
         "The model connection has no saved key. An admin adds it on Settings > Model providers.",
     ),
+    # The provider has no such model, or the key cannot use it: the same call meets it again, so an admin picks another.
+    "model_not_found": (
+        "model_not_found",
+        "The model provider does not have the model this read uses. An admin picks one it has on Settings > Model "
+        "providers.",
+    ),
     "models_timeout": ("model_late", LATE),
     "provider_timeout": ("model_late", LATE),
 }

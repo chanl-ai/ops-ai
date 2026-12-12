@@ -71,6 +71,10 @@ class OperationChange(Out):
     kind: ChangeKind
     detail: str
     major: bool
+    # The API patch key this change moves (approvers, approvalMode, amountMax) and the value it stages, so a screen
+    # marks the setting without reading the detail text. Unset for a change that is not one setting.
+    field: str | None = None
+    staged: JsonValue | None = None
 
 
 # Responses
@@ -187,6 +191,10 @@ class ModuleOperation(Out):
     answer_source: str | None = None
     answer_role: str | None = None
     waits: bool | None = None
+    # What calls run right now. Equal to answer and approvers unless a looser change waits for Security, when calls
+    # keep the published answer until it is decided. Null for a read.
+    live_answer: Literal["none", "person", "reviewer"] | None = None
+    live_approvers: int | None = None
     amount_max: float | None = None
     # The write approval policy: distinct approvers (1 or 2) and the team they come from. Whether the person who asked
     # may approve is the tenant's requesterMayDecide policy, not a per-operation setting.
@@ -289,6 +297,13 @@ class ModuleAuth(Out):
     certificate: bool | None = None
 
 
+class NotSaved(Out):
+    """The fields a save left unsaved, named as the patch sends them, and one sentence that says why."""
+
+    fields: list[str]
+    message: str
+
+
 class ToolModuleDetail(ToolModule):
     owner_contacts: list[str]
     auth: ModuleAuth
@@ -303,6 +318,8 @@ class ToolModuleDetail(ToolModule):
     # What the caller may do with it; absent on a response to a service.
     can_delete: bool | None = None
     can_publish: bool | None = None
+    # Only on a save made while a version waits for Security that applied its stricter approval and refused the rest.
+    not_saved: NotSaved | None = None
 
 
 class ModuleStats(Out):
@@ -554,7 +571,8 @@ class OperationPatchIn(In):
     enabled: bool | None = None
     # Still accepted: true is stored as approvalMode "reviewer", false clears it. Send approvalMode instead.
     requires_approval: Annotated[bool | None, Field(deprecated=True)] = None
-    # none, person or reviewer; null clears it, back to the app's and team's answer. A loosening is a major change.
+    # none, person or reviewer; null clears it, back to the app's and team's answer. A stricter answer applies at once;
+    # a looser one is a major change that Security reviews (policy.asks_less).
     approval_mode: Literal["none", "person", "reviewer"] | None = None
     reviewer_role: Annotated[str, Field(max_length=64)] | None = None
     rate_limit_per_min: int | None = None

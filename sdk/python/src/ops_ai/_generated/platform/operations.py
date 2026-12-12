@@ -906,6 +906,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "workspace_people_count": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/workspace/people-count",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "workspace_rename": {
         "body": "json",
         "headers": [],
@@ -1595,6 +1604,10 @@ class Operations:
         "Leave"
         return self._t.call(SERVICE, OPERATIONS["workspace_leave"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def workspace_people_count(self) -> PeopleCountOut:
+        "People Count"
+        return self._t.call(SERVICE, OPERATIONS["workspace_people_count"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
     def workspace_restore(self) -> WorkspaceStateOut:
         "Restore"
         return self._t.call(SERVICE, OPERATIONS["workspace_restore"], {}, {}, {}, None)  # type: ignore[no-any-return]
@@ -2280,6 +2293,10 @@ class AsyncOperations:
     async def workspace_leave(self) -> Any:
         "Leave"
         return await self._t.call(SERVICE, OPERATIONS["workspace_leave"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def workspace_people_count(self) -> PeopleCountOut:
+        "People Count"
+        return await self._t.call(SERVICE, OPERATIONS["workspace_people_count"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def workspace_restore(self) -> WorkspaceStateOut:
         "Restore"

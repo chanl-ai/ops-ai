@@ -448,6 +448,7 @@ class TestRun(TypedDict, closed=True):
     askedAt: str
     askedBy: str
     error: NotRequired[str | None]
+    errorMessage: NotRequired[str | None]
     hiddenSamples: int
     id: str
     result: NotRequired[TestResult | None]

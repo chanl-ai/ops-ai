@@ -338,7 +338,7 @@ export default function ApprovalsPage() {
                     onChange={(ids) => setOverrides(Object.fromEntries(ids.map((id) => [id, overrides[id] ?? { answer: 'none' }])))}
                     addLabel="Add app"
                     searchPlaceholder="Search apps"
-                    emptyText="No app matches. Apps your team connected are listed on Apps."
+                    emptyText="No app matches. Apps your team connected are listed on Connected apps."
                     showChosen={false}
                     testId="approvals-app-picker"
                   />

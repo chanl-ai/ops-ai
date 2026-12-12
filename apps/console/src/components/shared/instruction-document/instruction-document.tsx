@@ -87,7 +87,7 @@ const BLOCK_ROWS: { key: string; label: string; icon: typeof Plus; trailing: str
 ];
 
 const MENU_COPY: Record<Trigger, { label: string; empty: (q: string) => string }> = {
-  '@': { label: 'Insert a reference', empty: (q) => (q ? `Nothing called “${q}” in this team. A builder can add it in Apps.` : 'This team has no tools, knowledge or skills yet. A builder can add them in Apps.') },
+  '@': { label: 'Insert a reference', empty: (q) => (q ? `Nothing called “${q}” in this team. A builder can add it in Connected apps.` : 'This team has no tools, knowledge or skills yet. A builder can add them in Connected apps.') },
   '{{': { label: 'Insert a variable', empty: (q) => `No variable called “${q}”.` },
   '/': { label: 'Add to this step', empty: (q) => `Nothing called “${q}”. Type / for Step, Check or If not.` },
 };

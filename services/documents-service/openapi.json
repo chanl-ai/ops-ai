@@ -4790,6 +4790,17 @@
             ],
             "title": "Error"
           },
+          "errorMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errormessage"
+          },
           "hiddenSamples": {
             "title": "Hiddensamples",
             "type": "integer"

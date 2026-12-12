@@ -2451,6 +2451,8 @@ export interface components {
             askedBy: string;
             /** Error */
             error?: string | null;
+            /** Errormessage */
+            errorMessage?: string | null;
             /** Hiddensamples */
             hiddenSamples: number;
             /** Id */

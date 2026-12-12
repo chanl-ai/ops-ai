@@ -9,7 +9,7 @@ GitHub Enterprise Server, so a comment appears under a real name instead of a sh
 ## Connect GitHub
 
 <!-- site: steps -->
-1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds GitHub and presses **Turn on**.
+1. **Turn on the app.** A team admin opens **Data Gateway › Connected apps**, finds GitHub and presses **Turn on**.
 2. **Pick who signs in.** Choose **Each person signs in**, so comments appear under the person's own name, or **Everyone
    uses the team's login**.
 3. **Set your server's addresses** if you use GitHub Enterprise Server. Under **More options**, enter its sign-in address, such as `https://github.example.com`, and its API address, such as

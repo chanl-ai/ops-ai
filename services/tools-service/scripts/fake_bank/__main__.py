@@ -42,11 +42,25 @@ def listen_address() -> str:
     return private_address()
 
 
+def needs_certificate(cert: Path) -> bool:
+    """True when there is no certificate in the folder or it has expired. A folder outlives the process (a box's
+    .run/fake-bank is kept across resets), and an expired certificate makes tools-service refuse the bank as "could not
+    be reached (ConnectError)". One still in date is kept however little is left: tools-service reads the CA file once
+    at boot, so a swap under a running stack is refused the same way. Renewing ahead of the end is box-setup.sh's job,
+    which restarts the stack with it."""
+    if not cert.exists():
+        return True
+    checked = subprocess.run(
+        ["openssl", "x509", "-noout", "-checkend", "0", "-in", str(cert)], check=False, capture_output=True
+    )
+    return checked.returncode != 0
+
+
 def main() -> None:
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".run/fake-bank").resolve()
     folder.mkdir(parents=True, exist_ok=True)
     cert, key = folder / "bank.crt", folder / "bank.key"
-    if not cert.exists():
+    if needs_certificate(cert):
         subprocess.run(
             [
                 "openssl",

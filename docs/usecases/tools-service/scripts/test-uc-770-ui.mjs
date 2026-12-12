@@ -1,6 +1,6 @@
 // uc-770 Admins see people's app sign-ins and end one, ui layer: docs/usecases/tools-service/admins-see-people-s-app-sign.md.
 // A headless walk on the run's own stack (withUiStack): Priya (Operations admin) adds a key app each person signs in
-// to, James (builder) and Ravi (viewer) give their own keys through the API as My apps does, then Priya reads Apps and
+// to, James (builder) and Ravi (viewer) give their own keys through the API as My connections does, then Priya reads Connected apps and
 // People at 1440 and 390 and ends James's sign-in from his sheet. James is refused People. Screenshots go to
 // evidenceDir('770', 'uc').
 import { join } from 'node:path';
@@ -28,7 +28,7 @@ async function api(email, method, path, body) {
   return { status: r.status, body: await r.json().catch(() => null) };
 }
 
-/** Claims desk: a key app each person signs in to, with James's and Ravi's own keys given as My apps gives them. */
+/** Claims desk: a key app each person signs in to, with James's and Ravi's own keys given as My connections gives them. */
 async function setUp() {
   const made = await api(PRIYA, 'POST', '/v1/apps', { name: 'Claims desk', authKind: 'api_key', signIn: 'person', category: 'Insurance' });
   const id = made.body?.data?.id;
@@ -71,17 +71,19 @@ await withUiStack(async (consoleUrl) => {
     const priya = await consoleSignIn(browser, CONSOLE, PRIYA, PASSWORD, errors);
     await priya.setViewportSize({ width: 1440, height: 1000 });
 
-    await step('1 Apps opens as a table with how people sign in and the sign-in health, no content pack, and a People tab', async () => {
+    await step('1 Connected apps opens as a table with how people sign in and the sign-in health, no content pack, and a People tab', async () => {
       await priya.goto(`${CONSOLE}/data/connectors`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const row = priya.getByTestId(`app-row-${app}`);
       await row.waitFor({ timeout: 120_000 });
       const health = (await priya.getByTestId(`app-${app}-sign-ins`).innerText()).replace(/\s+/g, ' ');
       const table = await priya.getByTestId('view-toggle-table').getAttribute('aria-pressed');
-      const how = await priya.getByText('Each person', { exact: true }).count();
+      // The sign-in column says what the Turn on window says (login-words.ts signInChoiceWords), and only in Claims desk's own row.
+      // app-row-<id> sits in the App cell, so the sign-in cell is read from the table row that holds it.
+      const how = await priya.getByRole('row').filter({ has: row }).getByText('Each person signs in', { exact: true }).count();
       const pack = await priya.getByTestId(`app-row-${CORE}`).count();
       const tab = await priya.getByTestId('apps-tab-people').count();
       await priya.screenshot({ path: join(SHOTS, 'apps-priya-1440.png'), fullPage: true });
-      check('1 Apps opens as a table with how people sign in and the sign-in health, no content pack, and a People tab', table === 'true' && /2 connected/.test(health) && how >= 1 && pack === 0 && tab === 1, { table, health, how, pack, tab });
+      check('1 Connected apps opens as a table with how people sign in and the sign-in health, no content pack, and a People tab', table === 'true' && /2 connected/.test(health) && how >= 1 && pack === 0 && tab === 1, { table, health, how, pack, tab });
     });
 
     await step('2 People lists James and Ravi with counts that match the server', async () => {
@@ -118,7 +120,7 @@ await withUiStack(async (consoleUrl) => {
       check("3 End sign-in from James's sheet marks it Ended by an admin, and his row and the server count it refused", word === 'Ended by an admin' && again === 0 && refused === '1' && server?.refused === 1 && server?.connected === 0, { word, again, refused, server: server && { c: server.connected, r: server.refused } });
     });
 
-    await step('4 at 390 Apps and People fit the screen, the tables scrolling inside their frames', async () => {
+    await step('4 at 390 Connected apps and People fit the screen, the tables scrolling inside their frames', async () => {
       const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await priya.context().storageState() });
       const p = await phone.newPage();
       p.on('pageerror', (e) => errors.push(`390: ${e.message}`));
@@ -131,10 +133,10 @@ await withUiStack(async (consoleUrl) => {
       const people = await fits(p);
       await p.screenshot({ path: join(SHOTS, 'people-priya-390.png'), fullPage: true });
       await phone.close();
-      check('4 at 390 Apps and People fit the screen, the tables scrolling inside their frames', apps && people, { apps, people });
+      check('4 at 390 Connected apps and People fit the screen, the tables scrolling inside their frames', apps && people, { apps, people });
     });
 
-    await step("5 James is not offered People, a direct visit names the permission, and his My apps card says an admin ended it", async () => {
+    await step("5 James is not offered People, a direct visit names the permission, and his My connections card says an admin ended it", async () => {
       const james = await consoleSignIn(browser, CONSOLE, JAMES, PASSWORD, errors);
       await james.goto(`${CONSOLE}/data/connectors`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await james.getByTestId(`app-row-${app}`).waitFor({ timeout: 60_000 });
@@ -145,11 +147,11 @@ await withUiStack(async (consoleUrl) => {
       await refused.waitFor({ timeout: 60_000 });
       const words = (await refused.innerText()).replace(/\s+/g, ' ');
       await james.screenshot({ path: join(SHOTS, 'people-james-refused-1440.png'), fullPage: true });
-      await james.goto(`${CONSOLE}/work/apps`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await james.goto(`${CONSOLE}/work/connections`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const ended = await james.getByTestId(`connector-ended-${app}`).waitFor({ timeout: 60_000 }).then(() => true, () => false);
       await james.screenshot({ path: join(SHOTS, 'my-apps-james-ended-1440.png'), fullPage: true });
       await james.context().close();
-      check("5 James is not offered People, a direct visit names the permission, and his My apps card says an admin ended it", tab === 0 && people === 403 && /Manage on Connections/.test(words) && ended, { tab, people, words, ended });
+      check("5 James is not offered People, a direct visit names the permission, and his My connections card says an admin ended it", tab === 0 && people === 403 && /Manage on Connections/.test(words) && ended, { tab, people, words, ended });
     });
 
     await step('6 the Salesforce app page loads as an admin and a viewer with no request failing', async () => {
@@ -208,7 +210,9 @@ await withUiStack(async (consoleUrl) => {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
         // The real list is never empty (a starter skill copies whether or not its pack is on), so the empty state is
         // reached by answering the templates list with none, as a team whose plugins bring no skill templates reads it.
-        await page.route(/\/v1\/templates(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true,"data":[]}' }));
+        // The list is a server-paged one (useServerList reads data and pagination), so the empty reply is an empty page.
+        const emptyPage = { success: true, data: { data: [], pagination: { page: 1, pageSize: 25, total: 0, totalPages: 0, hasNext: false, hasPrev: false } } };
+        await page.route(/\/v1\/templates(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(emptyPage) }));
         await page.goto(`${CONSOLE}/build/skills`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('templates-gallery-button').click();
         const link = page.getByTestId('templates-gallery-pack');

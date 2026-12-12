@@ -290,6 +290,10 @@ class SignInSecretOut(Out):
     rotated_at: str | None
 
 
+class PeopleCountOut(Out):
+    count: int
+
+
 class WorkspaceTeamsOut(Out):
     # Null: the workspace names no Security team, and nobody holds its actions.
     security_team: str | None

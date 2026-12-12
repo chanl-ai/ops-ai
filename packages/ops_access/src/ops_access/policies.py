@@ -103,6 +103,15 @@ POLICIES: tuple[Policy, ...] = (
         title="Extraction confidence floor",
     ),
     Policy(
+        "securityStepsAlways",
+        # Off: a workspace with one person meets no security step (a Security review of a tool that asks less), since
+        # nobody else could take it; the steps start when a second person joins. Read live by tools-service.
+        False,
+        "Security steps apply even while one person is in the workspace. Off: they start when a second person joins.",
+        live=True,
+        title="Security steps with one person",
+    ),
+    Policy(
         "stepUp",
         False,
         "Every approver confirms their sign-in again before deciding. Off: only operations that ask for it.",

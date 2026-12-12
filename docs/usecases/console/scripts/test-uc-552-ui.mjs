@@ -100,7 +100,7 @@ await withUiStack(
         check('1 Maya lands on Chat with hints from her own work', url === '/chat' && task.length > 0 && cases === 1 && starts === 0, { url, task, cases, starts });
       });
 
-      await step('2 the sidebar holds Work with Overview, New chat, Chat, Human Tasks with her count, Cases and My apps, then every other area as a section', async () => {
+      await step('2 the sidebar holds Work with Overview, New chat, Chat, Human Tasks with her count, Cases and My connections, then every other area as a section', async () => {
         // One count: on Human Tasks, the tasks waiting for her; Overview carries none.
         const count = Number(await page.getByTestId('sidebar-count-work-tasks').innerText());
         const overviewCount = await page.locator('[data-testid^="sidebar-count-overview"]').count();
@@ -112,9 +112,9 @@ await withUiStack(
         // Her chats are a column on the chat pages, not a group in the sidebar; no area control is drawn.
         const chatsInSidebar = await page.locator('[data-sidebar=content]').first().getByTestId('sidebar-chats').count();
         const areaControl = await page.getByRole('group', { name: 'Area' }).count();
-        // Decided 2026-12-04: Overview, New chat and Chat, Human Tasks, Cases, My apps last (lib/nav.ts).
-        const want = ['Overview', 'New chat', 'Chat', 'Human Tasks', 'Cases', 'My apps'];
-        check('2 the sidebar holds Work with Overview, New chat, Chat, Human Tasks with her count, Cases and My apps, then every other area as a section', count === mine && count >= 1 && overviewCount === 0 && newChat === 1 && JSON.stringify(work) === JSON.stringify(want) && JSON.stringify(sections) === JSON.stringify(['Work', 'Agent Builder', 'Data Gateway', 'Governance']) && search === 0 && chatsInSidebar === 0 && areaControl === 0, { count, overviewCount, mine, newChat, work, sections, search, chatsInSidebar, areaControl });
+        // Decided 2026-12-04: Overview, New chat and Chat, Human Tasks, Cases, My connections last (lib/nav.ts).
+        const want = ['Overview', 'New chat', 'Chat', 'Human Tasks', 'Cases', 'My connections'];
+        check('2 the sidebar holds Work with Overview, New chat, Chat, Human Tasks with her count, Cases and My connections, then every other area as a section', count === mine && count >= 1 && overviewCount === 0 && newChat === 1 && JSON.stringify(work) === JSON.stringify(want) && JSON.stringify(sections) === JSON.stringify(['Work', 'Agent Builder', 'Data Gateway', 'Governance']) && search === 0 && chatsInSidebar === 0 && areaControl === 0, { count, overviewCount, mine, newChat, work, sections, search, chatsInSidebar, areaControl });
       });
 
       await step('2c the trail names no Work group, and the agent picker shows its name whole', async () => {

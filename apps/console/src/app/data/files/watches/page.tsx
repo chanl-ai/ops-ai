@@ -57,7 +57,7 @@ function scopeSummary(folders: Watch['folders'], values: Watch['values']) {
 function refusal(code: string | undefined): { title: string; fallback: string; next: string; action?: string } {
   switch (code) {
     case 'unreachable':
-      return { title: 'could not be reached', fallback: 'Apps did not answer.', next: 'the next check tries again by itself.' };
+      return { title: 'could not be reached', fallback: 'The app did not answer.', next: 'the next check tries again by itself.' };
     case 'not_installed':
     case 'app_off':
       return { title: 'is off for this team', fallback: 'The app is not turned on.', next: 'the next check after it is on takes everything since.', action: 'Turn on' };

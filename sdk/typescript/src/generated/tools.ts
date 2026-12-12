@@ -934,7 +934,7 @@ export interface paths {
         };
         /**
          * My Connections
-         * @description The caller's connectors, My apps: one row per app that acts as them, with what it can do, who it
+         * @description The caller's connectors, My connections: one row per app that acts as them, with what it can do, who it
          *     signs in as, its appState and appGroup, and where it is used; an app the team has off is listed when each
          *     person signs in to it. `app` keeps that one app, for its page. No request transaction: the team's write
          *     approval policies and who uses each tool are asked of the platform and agents-service.
@@ -4668,6 +4668,10 @@ export interface components {
             idempotent: boolean;
             /** Input */
             input: components["schemas"]["SchemaField"][];
+            /** Liveanswer */
+            liveAnswer?: ("none" | "person" | "reviewer") | null;
+            /** Liveapprovers */
+            liveApprovers?: number | null;
             /** Maskedoutput */
             maskedOutput: string[];
             /** Method */
@@ -5038,6 +5042,16 @@ export interface components {
              */
             signIn: "team" | "person";
         };
+        /**
+         * NotSaved
+         * @description The fields a save left unsaved, named as the patch sends them, and one sentence that says why.
+         */
+        NotSaved: {
+            /** Fields */
+            fields: string[];
+            /** Message */
+            message: string;
+        };
         /** NoteIn */
         NoteIn: {
             /** Note */
@@ -5047,6 +5061,8 @@ export interface components {
         OperationChange: {
             /** Detail */
             detail: string;
+            /** Field */
+            field?: string | null;
             /**
              * Kind
              * @enum {string}
@@ -5056,6 +5072,7 @@ export interface components {
             major: boolean;
             /** Operation */
             operation: string;
+            staged?: components["schemas"]["JsonValue"] | null;
         };
         /** OperationHeader */
         OperationHeader: {
@@ -6464,6 +6481,7 @@ export interface components {
             name: string;
             /** Nextexpiry */
             nextExpiry?: string | null;
+            notSaved?: components["schemas"]["NotSaved"] | null;
             /** Operationcount */
             operationCount: number;
             /** Operations */

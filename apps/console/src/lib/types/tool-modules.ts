@@ -150,6 +150,9 @@ export interface ModuleOperation {
   answerSource?: string | null;
   answerRole?: string | null;
   waits?: boolean | null;
+  /** What calls run right now: equal to `answer` and `approvers` unless a looser change waits for Security, when calls keep the published answer. */
+  liveAnswer?: 'none' | 'person' | 'reviewer' | null;
+  liveApprovers?: number | null;
   /** A write's approval policy: how many distinct people of the run's team approve each call. */
   approvers: 1 | 2;
   /** Approving asks the approver to step up (implied by two approvers). */
@@ -226,6 +229,9 @@ export interface OperationChange {
   detail: string;
   /** Makes the version major: needs a new security review and new workflow approvals (00 A1). */
   major: boolean;
+  /** The patch key this change moves (approvers, approvalMode, amountMax) and the value it stages; unset when the change is not one setting. */
+  field?: string;
+  staged?: unknown;
 }
 
 export interface ModuleVersion {
@@ -275,6 +281,8 @@ export interface ToolModuleDetail extends ToolModule {
   approvals: ModuleApproval[];
   versions: ModuleVersion[];
   runContexts: RunContextOption[];
+  /** Only on a save made while a version waits for Security: the fields it refused and one sentence saying why. */
+  notSaved?: { fields: string[]; message: string };
 }
 
 export interface ModuleActivity {

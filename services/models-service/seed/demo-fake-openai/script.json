@@ -24,7 +24,7 @@
   {"when": "read the file", "after": "read_file", "result": "\\\"what\\\": ?\\\"(?P<what>[^\\\"]+)\\\"[\\s\\S]*\\\"next\\\": ?\\\"(?P<next>[^\\\"]+)\\\"", "text": "{what}. {next}."},
   {"when": "read the file", "after": "read_file", "result": "\\\"error\\\": ?\\\"(?P<said>[^\\\"]+)\\\"", "text": "{said} Check the name in Files and ask again."},
   {"when": "read the file", "after": "read_file", "result": "\\\"code\\\": ?\\\"(?P<code>[A-Za-z_]+)\\\"", "text": "Error: {code}. The file could not be read."},
-  {"when": "which apps can you reach", "text": "I can reach this team's cases, Human Tasks, workflow runs and start forms, its knowledge bases, Files and Documents. No other app is connected for this team yet; an admin adds one under Apps."},
+  {"when": "which apps can you reach", "text": "I can reach this team's cases, Human Tasks, workflow runs and start forms, its knowledge bases, Files and Documents. No other app is connected for this team yet; an admin adds one under Connected apps."},
   {"when": "everything that needs me today", "tools": [{"tool": "find_cases", "arguments": {"assignedToMe": true, "status": "open"}}, {"tool": "my_human_tasks", "arguments": {"which": "mine"}}]},
   {"when": "everything that needs me today", "after": "find_cases", "text": "Here is what needs you today: your open cases and the Human Tasks waiting for you are below."},
   {"when": "everything that needs me today", "after": "my_human_tasks", "text": "Here is what needs you today: your open cases and the Human Tasks waiting for you are below."},

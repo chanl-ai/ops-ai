@@ -1065,6 +1065,15 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "workspace_people_count": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/workspace/people-count",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "workspace_rename": {
     "body": "json",
     "headers": [],

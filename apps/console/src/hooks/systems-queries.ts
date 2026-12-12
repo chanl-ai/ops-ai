@@ -77,7 +77,7 @@ export interface PeopleFilters {
 }
 
 /**
- * Apps > People: one page of the people holding their own sign-ins on the team's apps, grouped, counted by state and
+ * Connected apps > People: one page of the people holding their own sign-ins on the team's apps, grouped, counted by state and
  * paged on the server (GET /v1/apps/people); `facets` count people per app and per state, `labels` name the apps.
  * Asked only by someone who may manage the team's apps, so nobody else makes a request that is refused.
  */

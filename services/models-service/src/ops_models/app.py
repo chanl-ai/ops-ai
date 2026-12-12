@@ -2273,7 +2273,8 @@ def create_models_app(
         429: "Over the model key's rate limit or a spend cap (`rate_limited`, ...), or the provider limits the "
         "account's key (`provider_rate_limited`, with the provider's Retry-After)",
         502: "The provider could not be reached (`provider_unreachable`), refused the account's key "
-        "(`provider_auth_failed`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)",
+        "(`provider_auth_failed`), does not have the model (`model_not_found`), refused the request as sent "
+        "(`provider_bad_request`) or failed (`provider_error`)",
         503: "The provider key the connection names is not saved (`provider_key_missing`)",
         504: "The provider did not answer in time (`provider_timeout`)",
     }
