@@ -1,17 +1,18 @@
 // uc-998 a workflow splits a packet into its notices and reads each one apart, ui layer:
-// docs/usecases/documents-service/one-notice-of-a-packet-is.md. A builder of a team made for the run sets the page range
-// of the notice workflow's Extract from file step in the editor, publishes it and the packet workflow (a Split a file step,
-// then a Start workflow step per notice), starts the packet workflow on the generated loan packet from the editor's run
-// form, and reads the run page: one run per notice, the routing sheet's held for a person (step 8). A viewer of the same
-// team then reads the packet run and the held notice's run (step 9). The packet, its truth, the scripted model's answers
-// and both definitions come from the same Python module the api and sdk layers use (packet_workflows.py), so the layers
-// prove the same packet. The workflows are saved as versions first with every required setting, because a version with a
-// failing check is refused; only the page range is left for the editor.
+// docs/usecases/documents-service/one-notice-of-a-packet-is.md. The builder of the team the stack seeds (the person the
+// api layer signs in as) sets the page range of the notice workflow's Extract from file step in the editor, publishes it
+// and the packet workflow (a Split a file step, then a Start workflow step per notice), starts the packet workflow on the
+// generated loan packet from the editor's run form, and reads the run page: one run per notice, the routing sheet's held
+// for a person (step 8). The team's viewer then reads the packet run and the held notice's run (step 9). The packet, its
+// truth, the scripted model's answers and both definitions come from the same Python module the api and sdk layers use
+// (packet_workflows.py), so the layers prove the same packet. The workflows are saved as versions first with every
+// required setting, because a version with a failing check is refused; only the page range is left for the editor.
 //
-// The team is made for the run because the ui stack seeds the demo's document types into Operations, `bank_statement`
-// among them with `account_holder` required: made there, the packet's statements would read the seeded type and the
-// scripted model's `bank_statement_ref` answer would never match, so each would end "Not read". A type that already
-// exists is a failure of this script's setup, never a type to reuse.
+// The packet's team types are made as the api layer makes them: id and name the kind, one text field `<kind>_ref`,
+// created (201) or already there (409). The ui stack seeds the demo's document types before the script starts, and
+// `bank_statement` is among them with `account_holder` required and no `bank_statement_ref`, the field the scripted model
+// reads a type by, so each statement would end "Not read". On the local stack a type already there is given a version
+// holding only the `<kind>_ref` field. On a deployed host it is left as the api layer leaves it.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DOCUMENTS_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { PRIYA, as, readStepSheet, until } from '../../lib/workflow_ui.mjs';
+import { readStepSheet, until } from '../../lib/workflow_ui.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const T = uiTarget('builder', { email: 'j.richardson@harborpine.example', password: 'northfield-demo' });
@@ -36,11 +37,6 @@ const HELD_STATE = 'Held for a person';
 const GIVEN = ['splitId', 'fileId', 'documentId', 'confidence', 'pages'];
 /** A split's type for a notice, null for one it could not type (the model's own word for it is `unknown`). */
 const kindOf = (type) => (type === undefined || type === null || type === 'unknown' ? null : type);
-
-const WANJIRU = 'w.kamau@harborpine.example';
-const MEMBER_PASSWORD = "an invited person's password";
-const RUN = Math.random().toString(36).slice(2, 7);
-const JSON_ONLY = { 'Content-Type': 'application/json' };
 
 // The packet and the definitions, by the module the api layer imports; stdout carries one JSON document.
 const packet = JSON.parse(
@@ -90,54 +86,23 @@ async function step(name, body) {
   }
 }
 
-const call = async (method, url, headers, body) => {
-  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: res.status, data: (await res.json().catch(() => ({}))).data };
-};
-
-// Who builds, and who reads as a member. A deployed host has the builder and viewer role accounts of its roles team,
-// whose names carry the run's prefix; a local stack gets a team made for the run (makeTeam).
-let builder = { team: T.team, email: T.email, password: T.password, headers: () => T.headers() };
-let member = T.deployed ? uiTarget('viewer', { email: 'r.menon@harborpine.example', password: 'northfield-demo' }) : undefined;
-
-/**
- * A team of this run's own, made as a workspace admin makes one, with a builder and a viewer added by invitation, as a
- * team's admin adds people; nobody of it is a seeded person, so the team holds none of the seeded document types.
- */
-async function makeTeam() {
-  const made = await call('POST', `${T.platform}/v1/settings/teams`, await as(WANJIRU, 'team_platform'), { name: `Packet ${RUN}`, admin: PRIYA });
-  const team = made.data?.id;
-  if (made.status !== 201 || !team) throw new Error(`setup: making the team answered ${made.status}`);
-  const people = {};
-  for (const role of ['builder', 'viewer']) {
-    const email = `packet.${role}.${RUN}@harborpine.example`;
-    // Making a team changes permissions, which refuses tokens issued before it: the admin signs in again each time.
-    const invite = await call('POST', `${T.platform}/v1/settings/members/invite`, await as(PRIYA, team), { emails: [email], role });
-    const token = invite.data?.invites?.[0]?.token;
-    const accepted = token ? await call('POST', `${T.platform}/v1/invites/${token}/accept`, JSON_ONLY, { name: `Packet ${role}`, password: MEMBER_PASSWORD }) : { status: 0 };
-    if (accepted.status !== 200) throw new Error(`setup: the ${role} of the team answered ${invite.status} to the invitation and ${accepted.status} to accepting it`);
-    people[role] = email;
-  }
-  return { team, ...people };
-}
-
-const signedIn = async (email, password, team) => {
-  const signed = await call('POST', `${T.platform}/v1/auth/sign-in`, JSON_ONLY, { email, password });
-  if (!signed.data?.token) throw new Error(`setup: ${email} cannot sign in (${signed.status})`);
-  return { Authorization: `Bearer ${signed.data.token}`, 'X-Team-Id': team, 'Content-Type': 'application/json' };
-};
+// The team's viewer, who reads as a member: the viewer of the team the stack seeds, or the viewer role account of a
+// deployed host's roles team, whose names carry the run's prefix.
+const member = uiTarget('viewer', { email: 'r.menon@harborpine.example', password: 'northfield-demo' });
+// The team types this run created, which a deployed host has deleted again at the end as the api layer's scratch does.
+const created = [];
 
 const api = async (path, init = {}) => {
-  const res = await fetch(`${T.agents}${path}`, { ...init, headers: await builder.headers() });
+  const res = await fetch(`${T.agents}${path}`, { ...init, headers: await T.headers() });
   return { status: res.status, data: (await res.json().catch(() => ({}))).data };
 };
 
 /** Turns AI steps on for the acting team, as a builder may, and returns what the team had; the Split step needs them. */
 async function aiSteps(on) {
-  const listed = (await (await fetch(`${T.platform}/v1/policies/aiSteps`, { headers: await builder.headers() })).json()).data?.value;
-  const was = listed && typeof listed === 'object' ? Boolean(listed[builder.team]) : Boolean(listed);
+  const listed = (await (await fetch(`${T.platform}/v1/policies/aiSteps`, { headers: await T.headers() })).json()).data?.value;
+  const was = listed && typeof listed === 'object' ? Boolean(listed[T.team]) : Boolean(listed);
   if (was !== on) {
-    const put = await fetch(`${T.platform}/v1/policies/aiSteps`, { method: 'PUT', headers: await builder.headers(), body: JSON.stringify({ value: on }) });
+    const put = await fetch(`${T.platform}/v1/policies/aiSteps`, { method: 'PUT', headers: await T.headers(), body: JSON.stringify({ value: on }) });
     if (!put.ok) throw new Error(`setup: turning AI steps ${on ? 'on' : 'off'} answered ${put.status}`);
   }
   return was;
@@ -151,22 +116,27 @@ const stepsOf = (on) => on.getByTestId('run-step').evaluateAll((els) => els.map(
 const runIdOf = (row) => decodeURIComponent(row.href.split('/').pop() ?? '');
 
 async function body(consoleUrl, stack) {
-  if (!T.deployed) {
-    const team = await makeTeam();
-    builder = { team: team.team, email: team.builder, password: MEMBER_PASSWORD, headers: () => signedIn(team.builder, MEMBER_PASSWORD, team.team) };
-    member = { email: team.viewer, password: MEMBER_PASSWORD };
-  }
   const was = await aiSteps(true);
   const worker = await stack.startWorker();
   const browser = await chromium.launch();
   const errors = [];
   try {
     check('0 the scripted model has the rules the packet generates', packet.drift === null, packet.drift);
-    // A team type for each kind of notice the packet holds, none for the routing sheet the split cannot type. Only a
-    // created type is a made one: any other answer means the team already held it, and the notice would read that one.
+    // A team type for each kind of notice the packet holds, none for the routing sheet the split cannot type, made as
+    // the api layer makes them: created (201) or already there (409).
     for (const kind of new Set(wanted.map((w) => w.kind).filter(Boolean))) {
-      const made = await fetch(`${documents}/v1/document-types`, { method: 'POST', headers: await builder.headers(), body: JSON.stringify({ id: kind, name: kind, fields: [{ key: `${kind}_ref`, type: 'text' }] }) });
-      if (made.status !== 201) throw new Error(`setup: the team type ${kind} answered ${made.status} ${(await made.text()).slice(0, 200)}`);
+      const fields = [{ key: `${kind}_ref`, type: 'text' }];
+      const made = await fetch(`${documents}/v1/document-types`, { method: 'POST', headers: await T.headers(), body: JSON.stringify({ id: kind, name: kind, fields }) });
+      if (made.status === 201) {
+        created.push(kind);
+      } else if (made.status !== 409) {
+        throw new Error(`setup: the team type ${kind} answered ${made.status} ${(await made.text()).slice(0, 200)}`);
+      } else if (!T.deployed) {
+        // The stack's own seed holds the type with its demo fields. A version of only the `<kind>_ref` field, with no
+        // templates or checks carried over, is what the scripted model reads a type by.
+        const next = await fetch(`${documents}/v1/document-types/${encodeURIComponent(kind)}/versions`, { method: 'POST', headers: await T.headers(), body: JSON.stringify({ fields, templates: [], checks: [] }) });
+        if (next.status !== 201) throw new Error(`setup: a version of the team type ${kind} answered ${next.status} ${(await next.text()).slice(0, 200)}`);
+      }
     }
     for (const definition of [child, parent]) {
       const saved = await api('/v1/workflows/definitions', { method: 'POST', body: JSON.stringify({ definition }) });
@@ -175,7 +145,7 @@ async function body(consoleUrl, stack) {
     mkdirSync(SHOTS, { recursive: true });
 
     // The policy change refuses tokens issued before it, so the person signs in now.
-    const page = await consoleSignIn(browser, consoleUrl, builder.email, builder.password, errors);
+    const page = await consoleSignIn(browser, consoleUrl, T.email, T.password, errors);
     page.setDefaultTimeout(60_000);
     const node = (id) => page.locator(`[data-testid="definition-node"][data-node-id="${id}"]`);
     const openEditor = async (id) => {
@@ -242,7 +212,7 @@ async function body(consoleUrl, stack) {
 
     // Only a wait: what the person sees is read from the run page below, never from these rows.
     // The notice runs' inputs are what each was started with; the run page shows the rows, not their input.
-    const heads = await builder.headers();
+    const heads = await T.headers();
     let started = [];
     const settled = runId
       ? await until(async () => {
@@ -362,5 +332,17 @@ try {
 } finally {
   // Runs whether the checks passed or not: deletes the prefix's workflows and file, or archives a workflow that has run.
   T.cleanUp();
+  // A type's id cannot carry the prefix, so the sweep leaves the ones this run made; a local stack is discarded whole.
+  // A delete is refused while a workflow reads the type (an archived one may still), and a type left is found again as
+  // already there, so a refusal is not a failure.
+  if (T.deployed) {
+    for (const kind of created) {
+      try {
+        await fetch(`${documents}/v1/document-types/${encodeURIComponent(kind)}`, { method: 'DELETE', headers: await T.headers() });
+      } catch {
+        // Left for the next run to find.
+      }
+    }
+  }
 }
 finish();

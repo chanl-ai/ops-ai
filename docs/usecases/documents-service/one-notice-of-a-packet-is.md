@@ -37,7 +37,7 @@ without the sheet.
 | PostgreSQL and OPA | `make db-up` |
 | A running stack with its workflow worker and the scripted model's loan packet rules | `make up`; the rules are in `services/models-service/seed/demo-fake-openai/script.json` and are generated from the packet by `services/documents-service/scripts/loan_packet_rules.py` |
 | AI steps on for the team | The scripts turn them on for the acting team as a builder may, and put the team's setting back when they end |
-| A team of its own (ui layer, local stack) | The ui stack seeds the demo's document types into Operations, `bank_statement` among them with `account_holder` required, and the scripted model answers the packet's statements with a `bank_statement_ref` field. The ui script makes a team for the run, with a builder and a viewer added by invitation, and makes the packet's team types there; a type that already exists is a failure, not reused. On a deployed host it uses the builder role's own team |
+| The packet's team types (every layer) | Each layer makes one for each kind of loan document as the builder (`POST /v1/document-types`; id and name the kind, one text field `<kind>_ref`), created or already there. The ui stack seeds the demo's types into Operations before the script starts, `bank_statement` among them with `account_holder` required. The scripted model reads a type by its `<kind>_ref` field, so on the local ui stack the script gives a type already there a version holding only that field. On a deployed host a type already there is left as it is |
 
 ## Steps and expected results
 
@@ -52,7 +52,7 @@ without the sheet.
 | 6 | List the runs of the notice workflow | one run per document the split listed, the routing sheet among them; each run's input holds `splitId`, `fileId`, `documentId`, `confidence` and `pages` as that document had them, and `type` as the split gave it, which is empty (null or `unknown`) for the sheet; no team type was made for it |
 | 7 | Read each notice run's Extract step | each typed notice's run succeeded; `pagesRead` is the notice's pages, and the type's `<type>_ref` value is the one the scripted model gives that notice; the routing sheet's run ended held for a person and ran no Extract step |
 | 8 | In the console as a builder (ui layer only): save the two workflows from step 4 as drafts with every setting but the notice workflow's Page numbers; open the notice workflow, set the Extract step's Page numbers to the run's `pages` and publish; open the packet workflow, see its Split step's File set from the run's file, and publish; start it from the editor on the uploaded packet as a live run; open the run | the run page lists "Runs it started" with one row for each notice, the routing sheet's row ending "Held for a person" and each typed notice's row "Read" or "Needs a look"; each started run's input and Extract step read as in steps 6 and 7; the page does not scroll sideways at 1440 or 390 |
-| 9 | In the console as a member (ui layer only): a viewer added to the same team signs in, opens the packet's run page, then the run of the notice held for a person, at 1440 and 390 | the packet run lists the same rows, in the same states, as the builder saw in step 8; the held notice's run lists its hold step and no Extract step; neither page scrolls sideways |
+| 9 | In the console as a member (ui layer only): the team's viewer signs in, opens the packet's run page, then the run of the notice held for a person, at 1440 and 390 | the packet run lists the same rows, in the same states, as the builder saw in step 8; the held notice's run lists its hold step and no Extract step; neither page scrolls sideways |
 
 ## Acceptance layers
 
@@ -84,9 +84,9 @@ Step 8 fails when the Page numbers set in the editor is not stored (the stored v
 reads the whole packet and its `pagesRead` is not its notice's pages), when the Split step does not read the run's file,
 when the run page lists fewer rows than notices, or when the routing sheet's row is read, not held for a person. The
 workflows are saved with their other settings through the API first because a version with a failing check is refused;
-the editor is where the page range is set, and the packet workflow's wiring is not dragged. Step 8 also fails when a
-team type the packet needs cannot be made in the run's own team, as it would if the script read the seeded
-`bank_statement` of Operations: the statements would end "Not read" with no `pagesRead`.
+the editor is where the page range is set, and the packet workflow's wiring is not dragged. Step 8 also fails when the
+packet's `bank_statement` type is left with the fields the ui stack seeds: the scripted model finds no
+`bank_statement_ref` to answer, so each statement ends "Not read" with no `pagesRead`.
 
 Step 9 fails when a member of the team cannot open the run page or sees other rows or states than the builder did, when
 the held notice's run shows an Extract step, or when either page scrolls sideways.
