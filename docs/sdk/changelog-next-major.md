@@ -32,6 +32,7 @@ follow each route.
 - `POST /v1/models/chat/completions`: stream chunks and `extra_body` on an `openai-compatible` connection. Nothing for an OpenAI client or Strands; a raw SSE reader takes usage from the last chunk carrying it. Old form works: yes for openai clients.
 - `PUT /v1/models/chat-model`: the chat aliases' price. Give both prices for a model the catalog does not hold, such as an Azure deployment name. Old form works: yes, for a catalogued model.
 - `POST /v1/models/aliases`, `POST /v1/models/aliases/{name}/versions`: a version's `inputPerMillion` and `outputPerMillion`. Send both prices for a model the catalog does not hold. Old form works: yes, for a catalogued model.
+- `POST /v1/models/chat/completions`, `POST /v1/models/embeddings`: error code for a model the provider does not have. A caller that retried or worded `provider_bad_request` for a missing model reads `model_not_found` and does not retry it; an admin picks a model the provider has on Settings > Model providers. Done in the same change: the code registry (`packages/contracts/src/ops_contracts/errors.py`), the console wording (`apps/console/src/lib/model-refusals.ts`), documents-service reads, splits and page pictures. Old form works: no.
 
 ### documents-service
 

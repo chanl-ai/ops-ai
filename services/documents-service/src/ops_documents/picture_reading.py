@@ -63,6 +63,8 @@ REASONS = {
     "images_not_cleared": "the model is not cleared to see page pictures",
     "sensitivity_not_cleared": "the model is not cleared for this file's sensitivity",
     "rate_limited": "the model was busy",
+    # Only an admin fixes it, so the page's note names where, not a retry.
+    "model_not_found": "the provider does not have this model; an admin picks one it has on Settings > Model providers",
 }
 POLICY_OFF = "this team does not send page pictures to a model"
 UNREACHABLE = "the model could not be reached"
