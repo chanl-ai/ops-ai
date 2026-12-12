@@ -16,10 +16,25 @@ remote=${1:-}
 ruff=${OPS_RUFF:-"uv run --quiet --project $root ruff"}
 refs=$(cat)
 # The gate runs from the copy on origin/develop, so an edit in this tree cannot switch it off; the tree's own copy runs
-# only while origin/develop has none (the push that adds the gate).
+# only while origin/develop has none (the push that adds the gate). With neither copy the temp file stays empty and
+# run_gate refuses the push: an empty file run as the gate exits 0 and would let a branch cut before the gate existed
+# through with no card or review check.
 gate=$(mktemp "${TMPDIR:-/tmp}/push-gate.XXXXXX") || exit 1
 trap 'rm -f "$gate"' EXIT
-git show origin/develop:scripts/push_gate.py >"$gate" 2>/dev/null || cp "$root/scripts/push_gate.py" "$gate"
+if git show origin/develop:scripts/push_gate.py >"$gate" 2>/dev/null && [ -s "$gate" ]; then
+  :
+elif [ -f "$root/scripts/push_gate.py" ]; then
+  cp "$root/scripts/push_gate.py" "$gate"
+else
+  : >"$gate"
+fi
+run_gate() {
+  if [ ! -s "$gate" ]; then
+    echo "pre-push: no scripts/push_gate.py on origin/develop or in $root, so the card and review gate cannot run; git fetch origin develop and merge it, then push again" >&2
+    return 1
+  fi
+  python3 "$gate" "$@"
+}
 d=$(git rev-parse --git-common-dir) || exit 1
 if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-push.local" "$@" || exit $?; fi
 zero=0000000000000000000000000000000000000000
@@ -65,7 +80,7 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
       # A hotfix skips the card and plan check entirely: a same-day fix is never blocked. The dependency bot's branch goes
       # to push_gate.py, which exempts dependabot/* itself, so that rule is written once.
       main | develop | rc/[0-9]*.[0-9]*.[0-9]* | release/[0-9]*.[0-9]*.[0-9]* | hotfix/*) ;;
-      dependabot/*) python3 "$gate" --no-card "$branch" "${local_ref#refs/heads/}" "$local_sha" || exit 1 ;;
+      dependabot/*) run_gate --no-card "$branch" "${local_ref#refs/heads/}" "$local_sha" || exit 1 ;;
       *)
         if ! printf '%s\n' "$branch" | grep -qE '^(feat|fix|chore|docs|refactor|perf|test|ci)/[a-z0-9]+(-[a-z0-9]+)+$' ||
           printf '%s\n' "${branch#*/}" | grep -qE '(^|-)(wip|tmp|temp|new|old|final|v[0-9]+|misc|stuff|fixes|updates|changes|improvements|cleanup|feedback|lane)(-|$)'; then
@@ -73,7 +88,7 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
           exit 1
         fi
         # The card behind the branch must have an approved plan and an architecture review (scripts/push_gate.py reads cl).
-        python3 "$gate" "$branch" "${local_ref#refs/heads/}" "$local_sha" || exit 1
+        run_gate "$branch" "${local_ref#refs/heads/}" "$local_sha" || exit 1
         ;;
     esac
   fi

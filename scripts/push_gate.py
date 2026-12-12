@@ -41,7 +41,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 PROJECT = "ops-ai"
 
@@ -143,7 +143,10 @@ def authors_of_plan(story: dict[str, Any]) -> set[str]:
     return {e["actor"] for e in story.get("events") or [] if e.get("action") == "plan" and e.get("actor")}
 
 
-def problems(story: dict[str, Any], names: Names | None = None, pushers: bool | set[str] | None = False) -> list[str]:
+# pushers: False asks cl who is pushing; a set of ids, or None for "could not be read", is the answer already known.
+def problems(
+    story: dict[str, Any], names: Names | None = None, pushers: Literal[False] | set[str] | None = False
+) -> list[str]:
     names = names or Names()
     out = []
     events = story.get("events") or []
