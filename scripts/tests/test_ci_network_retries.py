@@ -148,7 +148,7 @@ def test_the_compose_pull_of_the_test_servers_is_retried_before_they_start(tmp_p
 
 
 # Seconds one try may run before it is killed and counted as failed; the number a step passes as `-t` is this variable's
-# default, and the test sets it here so the limit is one second instead of minutes.
+# default, and the test sets it here so the limit is three seconds instead of minutes.
 TRY_LIMIT_ENV = "OPS_RETRY_TRY_TIMEOUT_S"
 
 
@@ -156,14 +156,15 @@ def test_a_try_that_hangs_is_killed_at_the_limit_and_the_step_ends_in_one_error_
     """A stalled apt or a Docker Hub token timeout never exits. With no per-try limit one hang holds the job until its
     own timeout cancels it, and a cancelled job prints no ::error:: line for the queue to show."""
     env, bin_dir, _ = stand_ins(tmp_path)
-    # /bin/sleep by path, since the sleep stand-in on PATH returns at once. Three seconds tells a kill at one second
-    # from a finish, and is short enough that a child the kill leaves behind cannot stall the test.
-    stand_in(bin_dir, "hang", f'echo x >> "{tmp_path}/starts"\n/bin/sleep 3\necho x >> "{tmp_path}/survived"\n')
+    # /bin/sleep by path, since the sleep stand-in on PATH returns at once. The limit is three seconds so a loaded
+    # machine can start the stand-in and let it write its marker before the kill; ten seconds of hang tells a kill at
+    # the limit from a finish, and is short enough that a child the kill leaves behind cannot stall the test.
+    stand_in(bin_dir, "hang", f'echo x >> "{tmp_path}/starts"\n/bin/sleep 10\necho x >> "{tmp_path}/survived"\n')
 
     out = subprocess.run(
         ["bash", str(ROOT / "scripts" / "retry-network.sh"), "-n", "2", "-s", "1", "-l", "hung fetch", "--", "hang"],
         cwd=ROOT,
-        env={**env, TRY_LIMIT_ENV: "1"},
+        env={**env, TRY_LIMIT_ENV: "3"},
         capture_output=True,
         text=True,
         check=False,
@@ -175,4 +176,4 @@ def test_a_try_that_hangs_is_killed_at_the_limit_and_the_step_ends_in_one_error_
     assert not (tmp_path / "survived").exists(), "the hung command ran to its end"
     errors = [ln for ln in out.stdout.splitlines() if ln.startswith("::error::")]
     assert len(errors) == 1 and out.stdout.strip().splitlines()[-1] == errors[0], out.stdout
-    assert "timed out after 1s" in errors[0] and "2 tries" in errors[0], errors[0]
+    assert "timed out after 3s" in errors[0] and "2 tries" in errors[0], errors[0]
