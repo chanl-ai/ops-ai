@@ -125,7 +125,7 @@ value empty. `POST /reviews/{id}/decision` Approve of such a step answers 400 `r
 read. For a read the model did answer, Approve is held only when the team set the `confirmNeedsRequired` policy to
 `every`. The same check applies to a typed action that declares `requires: required_fields_filled`. Mark exception,
 Reject and the other options are never held. A bulk decision lists such an id under `skipped` with the message.
-`ops_extract.result.has_value` decides what counts as a value (`ops_agents/api/engine_reviews.py`,
+`ops_contracts.field_values.has_value` decides what counts as a value (`ops_agents/api/engine_reviews.py`,
 `tests/engine/test_required_fields_empty.py`, `tests/unit/test_review_document_read.py`).
 
 Building a row reads each thread's state and journal, so a list costs a few queries per thread. That is fine at

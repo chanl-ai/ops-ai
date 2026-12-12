@@ -17,8 +17,8 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
 from ops_access import can
+from ops_contracts.field_values import required_empty
 from ops_engine.store import RUN_PREFIX, DefinitionRow, DefinitionStore, RunStore
-from ops_extract.result import required_empty
 from ops_policy import input_hash
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from ops_service_kit.http import Json, JsonList, JsonValue

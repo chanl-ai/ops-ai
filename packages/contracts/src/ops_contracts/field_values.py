@@ -2,12 +2,14 @@
 form. A value is read in its type's form and scored by how much it had to change: as given (1.0), reformatted (0.9:
 a date to ISO, a money string to a number, an enum's case), or not a valid value (None, 0). Extraction scores fields
 with it (ops_extract.checks); a case shows and checks its fields with it (agents-service case_fields), without
-importing extraction.
+importing extraction. What counts as a value (`has_value`) and which required fields have none (`required_empty`)
+is decided here too, so Confirm of a read (documents-service) and Approve of its review (agents-service) agree.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, cast
@@ -85,3 +87,24 @@ def normalise(field: FieldSpec, raw: Any) -> tuple[Any, float]:
     if isinstance(raw, str | int | float) and not isinstance(raw, bool) and str(raw).strip():
         return str(raw).strip(), VALID
     return None, 0.0
+
+
+def has_value(value: object) -> bool:
+    """Whether a plain value holds something: not null and not blank text, and for a list or group (rows, an object)
+    at least one leaf under it that does. A row of nulls and blanks leaves its list empty."""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, list):
+        return any(has_value(v) for v in cast(list[object], value))
+    if isinstance(value, dict):
+        return any(has_value(v) for v in cast(dict[str, object], value).values())
+    return True
+
+
+def required_empty(fields: Sequence[Mapping[str, object]], values: Mapping[str, object]) -> list[str]:
+    """The keys, in the fields' order, of the required fields with no value in `values` (a record's plain values, as a
+    read's `values` or `rules.plain` hold them). The one rule Confirm of a read and Approve of its review both apply, so
+    what counts as filled is the same on both."""
+    return [str(f["key"]) for f in fields if f.get("required") and not has_value(values.get(str(f["key"])))]

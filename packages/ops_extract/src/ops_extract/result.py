@@ -3,8 +3,7 @@ workflows read (`fields`, `needsReview`, `floor`, `schema`, and `records`/`count
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Literal, cast
+from typing import Literal
 
 from ops_extract.checks import score
 from ops_extract.shapes import GROUP, LIST, FieldDefinition, children, kind_of
@@ -203,27 +202,6 @@ def flagged(results: Json) -> list[str]:
         r["needsReview"] = bool(mine)
         out += mine
     return out
-
-
-def has_value(value: object) -> bool:
-    """Whether a plain value holds something: not null and not blank text, and for a list or group (rows, an object)
-    at least one leaf under it that does. A row of nulls and blanks leaves its list empty."""
-    if value is None:
-        return False
-    if isinstance(value, str):
-        return bool(value.strip())
-    if isinstance(value, list):
-        return any(has_value(v) for v in cast(list[object], value))
-    if isinstance(value, dict):
-        return any(has_value(v) for v in cast(dict[str, object], value).values())
-    return True
-
-
-def required_empty(fields: Sequence[Mapping[str, object]], values: Mapping[str, object]) -> list[str]:
-    """The keys, in the fields' order, of the required fields with no value in `values` (a record's plain values, as a
-    read's `values` or `rules.plain` hold them). The one rule Confirm of a read and Approve of its review both apply, so
-    what counts as filled is the same on both."""
-    return [str(f["key"]) for f in fields if f.get("required") and not has_value(values.get(str(f["key"])))]
 
 
 def marked(out: Json, judged: set[str], unsettled: dict[str, str]) -> Status:

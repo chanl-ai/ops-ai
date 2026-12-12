@@ -28,7 +28,7 @@ import regex
 
 from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
-from ops_contracts.field_values import FIELD_TYPES
+from ops_contracts.field_values import FIELD_TYPES, required_empty
 from ops_documents import markdown, second_read
 from ops_documents.errors import (
     IdempotencyConflictError,
@@ -1257,7 +1257,7 @@ class Extractor:
         held = required is not None and (required == "every" or bool(answer.get("reason")))
         # On the values as stored, before the call changes anything: a person's typed values count, and a refusal names
         # every empty required field, not the ones under the paths this call sent.
-        if held and (empty := result.required_empty(asked, rules.plain(fields))):
+        if held and (empty := required_empty(asked, rules.plain(fields))):
             raise RequiredFieldsEmptyError(empty)
         made = change(fields, row.request)
         result.replained(fields, asked)

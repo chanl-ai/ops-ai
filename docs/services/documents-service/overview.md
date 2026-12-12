@@ -256,7 +256,7 @@ migrated: a read an older release stored as `failed` stays `failed`.
 Confirm of a read (`POST /v1/documents/extractions/{id}/confirm`) answers 409 `required_fields_empty` with
 `details.fields` while a required field has no value, for a read with a `reason` and, when the team set
 `confirmNeedsRequired` to `every`, for any read. An empty value is null, blank text, or a list or group with no value
-under it (`ops_extract.result.has_value`, the one rule agents-service applies to Approve too). A stale `revision` still
+under it (`ops_contracts.field_values.has_value`, the one rule agents-service applies to Approve too). A stale `revision` still
 answers 409 `conflict`. `tests/test_incomplete_replies.py`, `tests/test_required_fields_filled.py`.
 
 ## Accuracy on a long faxed packet
