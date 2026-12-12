@@ -366,4 +366,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |
 | uc-996 | tools-service | A tool asks first at once | api, sdk, cli | `tools-service/a-tool-asks-first-at-once.md` |
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
-| uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api | `documents-service/one-notice-of-a-packet-is.md` |
+| uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk | `documents-service/one-notice-of-a-packet-is.md` |

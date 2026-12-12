@@ -70,3 +70,22 @@ async def test_a_large_file_read_in_the_background_fails_with_the_same_code(
     assert (queued["status"], body["status"]) == ("queued", "failed"), (queued, body)
     assert body["error"]["code"] == "page_out_of_range" and "5" in body["error"]["message"], body
     assert models.calls == [], "the model is never asked about a page that is not there"
+
+
+async def test_a_retry_with_the_same_key_after_a_page_was_missing_answers_that_failure_and_reads_nothing_again(
+    make: Make,
+) -> None:
+    """The file cannot grow a page, so a retried step only repeats the refusal: the failed row stays the answer, as a
+    schema error's does, and is not queued again to open the file for a second time."""
+    s = make(Prompts(), Floor())
+    async with s.client as c:
+        fid = await s.stored(pdf(*THREE), name="packet.pdf", mime="application/pdf")
+        asked = {"fileId": fid, "fields": FIELDS, "pages": [5]}
+        key = {**OPS, "Idempotency-Key": "run_1:read:0"}
+        first = await c.post("/v1/documents/extractions", json=asked, headers=key)
+        again = await c.post("/v1/documents/extractions", json=asked, headers=key)
+    settled: dict[str, Any] = again.json().get("data") or {}
+    error: dict[str, Any] = settled.get("error") or {}
+    code: str | None = error.get("code")
+    assert first.status_code == 400 and first.json()["error"]["code"] == "page_out_of_range", first.text
+    assert (again.status_code, settled.get("status"), code) == (200, "failed", "page_out_of_range"), again.text

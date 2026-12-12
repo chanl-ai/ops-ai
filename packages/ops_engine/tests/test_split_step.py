@@ -432,3 +432,20 @@ async def test_a_step_whose_pages_resolve_to_nothing_takes_the_error_port_and_re
     env = (await g.aget_state(config("c3"))).values[channel("read")]
     assert env["port"] == "error" and env["out"].get("code"), env
     assert files.asked == [], "the request went out with no pages"
+
+
+async def test_a_page_the_file_does_not_have_is_asked_once_and_takes_the_error_port_with_its_code() -> None:
+    """The file cannot grow a page: a second request fails the same way, and the step left by the error port with no
+    code, so a workflow could not tell a missing page from an outage."""
+    error = {"code": "page_out_of_range", "message": "Page 5 is past the end: the file has 3 pages"}
+    files = Files({"id": "ext_1", "status": "failed", "fileId": PACKET, "error": error})
+    g = compile_definition(
+        child({"fields": [{"key": "debtor", "type": "text"}]}),
+        default_registry(),
+        ports=extract_ports(files),
+        journal=MemoryJournal(),
+        checkpointer=InMemorySaver(),
+    )
+    await g.ainvoke({"input": {"file": PACKET, "pages": [5]}}, config("c4"), durability="sync")
+    env = (await g.aget_state(config("c4"))).values[channel("read")]
+    assert (len(files.asked), env["port"], env["out"].get("code")) == (1, "error", "page_out_of_range"), env

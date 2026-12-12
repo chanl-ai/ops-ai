@@ -1,14 +1,18 @@
 """A Split a file step parked on its split, on PostgreSQL with the real worker, by failure mode: documents-service's
 split.finished does not wake the step that waits on it; a split that ends between the step's ask and its park wakes
 nothing, so the step sits until its time limit; a refusal documents-service repeats (a team with no document types)
-is tried again for ever instead of taking the error port."""
+is tried again for ever instead of taking the error port; a split asked while the file's scan is still pending (409)
+takes the error port at once, where Extract from file asks again; an Extract from file step given a page the file does
+not have is asked again and leaves without the code that names the cause."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -105,6 +109,46 @@ async def _split_run(engine: AsyncEngine, tenant: str) -> str:
             ],
         }
     )
+    return await _published(engine, tenant, flow)
+
+
+async def _extract_run(engine: AsyncEngine, tenant: str, pages: list[int]) -> str:
+    """A run of one Extract from file step over `pages` of fil_9, each port ending the run with the step's output."""
+    ends = ("ok", "review", "unreadable", "error")
+    flow = parse(
+        {
+            "schemaVersion": 2,
+            "id": f"read_{uuid4().hex[:6]}",
+            "nodes": [
+                {"id": "start", "type": "ops.trigger.request", "typeVersion": 1, "parameters": {}},
+                {
+                    "id": "read",
+                    "type": "ops.ai.extract",
+                    "typeVersion": 1,
+                    "name": "Read the notice",
+                    "parameters": {"file": "fil_9", "pages": pages, "fields": [{"key": "debtor", "type": "text"}]},
+                },
+                *(
+                    {
+                        "id": e,
+                        "type": "ops.flow.end",
+                        "typeVersion": 1,
+                        "parameters": {"outcome": e, "output": "$.nodes.read.out"},
+                    }
+                    for e in ends
+                ),
+            ],
+            "connections": [
+                {"from": {"node": "start", "port": "payload"}, "to": {"node": "read", "port": "in"}},
+                *({"from": {"node": "read", "port": e}, "to": {"node": e, "port": "in"}} for e in ends),
+            ],
+        }
+    )
+    return await _published(engine, tenant, flow)
+
+
+async def _published(engine: AsyncEngine, tenant: str, flow: Any) -> str:
+    """The workflow published live for team_a, and one run of it queued."""
     tx = EngineTransactions(engine)
     with tenant_scope(tenant):
         version, _ = await DefinitionStore(tx).publish(
@@ -118,6 +162,23 @@ async def _split_run(engine: AsyncEngine, tenant: str) -> str:
             | {"run_key": run_id, "mode": "live", "input": {}, "created_by": "a@x"},
         )
     return run_id
+
+
+@dataclass
+class CountedDocuments(FakeDocumentsService):
+    """documents-service as the adapter reaches it over HTTP, keeping every request it is asked and answering the first
+    `scanning` split asks 409, as it does while the file's scan is not clean."""
+
+    asked: list[str] = field(default_factory=list[str])
+    scanning: int = 0
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.asked.append(f"{request.method} {request.url.path}")
+        if request.method == "POST" and request.url.path == "/v1/documents/splits" and self.scanning:
+            self.scanning -= 1
+            error = {"code": "conflict", "message": "fil_9 scan is pending"}
+            return httpx.Response(409, json={"success": False, "error": error})
+        return super().handle(request)
 
 
 async def _run(engine: AsyncEngine, tenant: str, run_id: str) -> dict[str, Any]:
@@ -185,3 +246,37 @@ async def test_a_refusal_documents_service_will_repeat_takes_the_error_port_inst
     assert (done["status"], done["outcome"], done["output"]["code"]) == ("succeeded", "error", "validation_failed"), (
         done
     )
+
+
+async def test_a_split_asked_while_the_files_scan_is_pending_is_asked_again_and_is_not_sent_to_the_error_port(
+    engine: AsyncEngine, settings: Settings
+) -> None:
+    """A packet split right after its upload meets a 409 until the scan is clean. Extract from file asks the same 409
+    again; the split took the error port at once, so a packet that would split a moment later failed for good."""
+    tenant = f"t-{uuid4().hex[:8]}"
+    docs = CountedDocuments(segments={"fil_9": NOTICES}, scanning=1)
+    run_id = await _split_run(engine, tenant)
+    w = _worker(engine, settings)
+    w.host.ports.documents = DocumentsExtractions(docs.client(), EngineTransactions(engine))  # type: ignore[assignment]
+    await drain(w)
+    done = await _run(engine, tenant, run_id)
+    asks = [a for a in docs.asked if a == "POST /v1/documents/splits"]
+    assert (done["outcome"], len(asks)) == ("ok", 2), (done, docs.asked)
+
+
+async def test_a_page_the_file_does_not_have_is_asked_once_and_takes_the_error_port_with_its_code(
+    engine: AsyncEngine, settings: Settings
+) -> None:
+    """documents-service refuses it the same way every time, so a second request only repeats the refusal; the step
+    left by the error port after retrying, with no code to say the page was missing."""
+    tenant = f"t-{uuid4().hex[:8]}"
+    docs = CountedDocuments(refuse=(400, "page_out_of_range", "Page 5 is past the end: the file has 3 pages"))
+    run_id = await _extract_run(engine, tenant, [5])
+    w = _worker(engine, settings)
+    w.host.ports.documents = DocumentsExtractions(docs.client(), EngineTransactions(engine))  # type: ignore[assignment]
+    await drain(w)
+    done = await _run(engine, tenant, run_id)
+    asks = [a for a in docs.asked if a == "POST /v1/documents/extractions"]
+    output: dict[str, Any] = done["output"] or {}
+    code: str | None = output.get("code")
+    assert (done["outcome"], code, len(asks)) == ("error", "page_out_of_range", 1), (done, docs.asked)
