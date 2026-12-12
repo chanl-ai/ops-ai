@@ -19,10 +19,14 @@ without the sheet.
 | S1 | A builder splits a packet and gets each notice's pages | api | 1 | 1 |
 | S2 | A builder reads one notice of the packet by its pages, and the reply names the pages it read | api | 2 | 2 |
 | S3 | A builder who names a page the packet does not have is told so by a code of its own, not by an empty read | api | 3 | 3 |
-| S4 | A builder publishes a workflow that splits a packet and starts a run for each notice | api, sdk | 4 | 4 |
-| S5 | The workflow's Split step finds the packet's notices, and the run ends having started them | api, sdk | 5 | 5 |
-| S6 | Each notice gets its own run, given the split, its document, type, confidence and pages; a notice the split has no type for gets one too, flagged by its empty type and its confidence, not skipped | api, sdk | 5 | 6 |
-| S7 | Each typed notice's run reads its own pages and gets its own type's field, not a neighbour's; the untyped one is held for a person, not read | api, sdk | 5 | 7 |
+| S4 | A builder publishes a workflow that splits a packet and starts a run for each notice | api | 4 | 4 |
+| S5 | The workflow's Split step finds the packet's notices, and the run ends having started them | api | 5 | 5 |
+| S6 | Each notice gets its own run, given the split, its document, type, confidence and pages; a notice the split has no type for gets one too, flagged by its empty type and its confidence, not skipped | api | 5-6 | 6 |
+| S7 | Each typed notice's run reads its own pages and gets its own type's field, not a neighbour's; the untyped one is held for a person, not read | api | 5-7 | 7 |
+| S8 | A developer publishes the two workflows through the Python SDK | sdk | 4 | 4 |
+| S9 | Through the SDK, the packet workflow's run ends having started a run for each notice | sdk | 5 | 5 |
+| S10 | Through the SDK, each notice's run is given the split, its document, type, confidence and pages, the untyped one included | sdk | 5-6 | 6 |
+| S11 | Through the SDK, each typed notice's run reads its own pages and the untyped one is held for a person | sdk | 5-7 | 7 |
 
 ## Preconditions
 
