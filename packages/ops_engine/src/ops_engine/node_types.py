@@ -1385,6 +1385,12 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 "proposePages": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 20}, _A_PATH]},
                 "maxPages": {"anyOf": [{"type": "integer", "minimum": 1}, _A_PATH]},
                 "maxTokens": {"type": "integer", "minimum": 1},
+                # The page numbers to read, from 1: a list, or a path into the run (a split's document hands its own).
+                # A path that resolves to nothing, or to an empty list, takes the error port with no read.
+                "pages": {
+                    "anyOf": [{"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}, _A_PATH],
+                    "description": "Only these page numbers are read: a list, or " + _MAPPING,
+                },
                 "detect": {
                     "type": "boolean",
                     "description": "Classify the file over the team's document types and read it with the kind found",
@@ -1451,6 +1457,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             ("read", _f("What to read", "select", "Fields you name, the full text, or fields the model proposes")),
             ("hint", _f("What is it?", "text", "For proposed fields: a few words, e.g. a supplier invoice")),
             ("proposePages", _f("Propose from the first pages", "number", "5 if empty")),
+            ("pages", _f("Page numbers", "mapping", "Only these pages are read, such as one document of a packet")),
             (
                 "maxPages",
                 _f("Pages to read", "number", "Every page if empty; Full text reads the whole file, then keeps these"),
@@ -1493,6 +1500,51 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             (
                 "onTimeout",
                 _f("If the read takes longer", "select", "Take the Error way out, or a Timeout way out of its own"),
+            ),
+        ),
+    ),
+    NodeType(
+        id="ops.ai.split",
+        version=1,
+        group="ai",
+        label="Split a file",
+        summary="Uses AI to cut an uploaded file into the documents it holds, such as the notices in a court packet.",
+        how=(
+            "Each document comes back with its type, its page numbers and a confidence. A document the split is "
+            "unsure of, or cannot name a type for, still goes on, and the workflow leaves by the Review path so a "
+            "person can check it; so does a file in which no document was found. A long file is split in the "
+            "background and the step waits for it. A file the split cannot cut goes on by the Error path with the "
+            "reason."
+        ),
+        description=(
+            "Asks documents-service to split a file into the documents it holds, each with one of the team's "
+            "document types (or none), its page numbers and a confidence, and waits for the split to end holding no "
+            "worker. Asking again for the same file returns the same split. The run takes the review port when any "
+            "document is low-confidence or has no type, or none was found; the output lists every document either "
+            "way, so a loop starts one child run per document."
+        ),
+        executor="ai.split",
+        effects="model",
+        inputs=MAIN_IN,
+        outputs=(Port("ok"), Port("review"), Port("error")),
+        parameters={
+            "type": "object",
+            "required": ["file"],
+            "properties": {
+                "file": {"format": "file", "description": "The files-service file id: " + _MAPPING},
+                "waitSeconds": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "How long the split may take before the step gives up (default 1,200)",
+                },
+            },
+        },
+        timeout_seconds=60.0,
+        ui=_form(
+            ("file", _f("File", "mapping", "The uploaded file's id")),
+            (
+                "waitSeconds",
+                _f("Wait for the split (seconds)", "number", "A long file is split in the background; 1,200 if empty"),
             ),
         ),
     ),

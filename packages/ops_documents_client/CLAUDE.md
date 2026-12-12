@@ -8,9 +8,9 @@ rules and test commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../C
 
 | Item | Detail |
 |---|---|
-| Public API | `DocumentsClient` (`from_settings`, `extract`, `read_text`, `document_type`, `document_types`, `template_copies`, `extraction`, `purge`, `aclose`), `DocumentsRefused`, `DocumentNotFound`, `READING` |
+| Public API | `DocumentsClient` (`from_settings`, `extract`, `read_text`, `document_type`, `document_types`, `template_copies`, `extraction`, `split`, `split_now`, `purge`, `aclose`), `DocumentsRefused`, `DocumentNotFound`, `READING` |
 | Contract | Scopes default to `documents:view` and `documents:run`; a file over documents-service's synchronous size reads in the background, so an extraction in a `READING` state is polled |
-| Test double | `ops_documents_client.testing`: the full-text read on an httpx `MockTransport`, keeping one read per Idempotency-Key (409 on reuse with another request) |
+| Test double | `ops_documents_client.testing`: the full-text read and a file's split on an httpx `MockTransport`, keeping one read per Idempotency-Key (409 on reuse with another request) and one split per file |
 | Depends on | `ops_identity` (`ServiceClient`), `ops_service_kit` |
 | Used by | agents-service, tools-service |
 | Tests | None here; covered by the callers' suites |

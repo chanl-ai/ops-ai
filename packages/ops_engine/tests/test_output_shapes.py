@@ -27,6 +27,7 @@ from tests.test_file_steps import Ports as FilePorts
 from tests.test_join import build as build_fork
 from tests.test_join import forked
 from tests.test_match_step import call as match_call
+from tests.test_split_step import THREE, Packet, notice
 from tests.test_start_workflow import FakeRuns
 
 REGISTRY = default_registry()
@@ -92,6 +93,12 @@ async def run(n: NodeInstance, ports: EnginePorts, run_input: Any = None) -> Out
 async def declared(n: NodeInstance) -> dict[str, Shape]:
     t = REGISTRY.get(n.type, n.type_version)
     return await BUILDERS[t.executor](n, t, Lookups())
+
+
+def split_of(segments: list[dict[str, Any]]) -> Packet:
+    packet = Packet(segments)
+    packet.finish()
+    return packet
 
 
 def ports(**kw: Any) -> EnginePorts:
@@ -183,6 +190,11 @@ CASES: list[tuple[str, Callable[[], Awaitable[tuple[Outcome, Any]]]]] = [
             node("ops.ai.extract", file="fil_1", documentType={"id": "levy"}),
             ports(documents=Files({"id": "ext_1", "status": "done", "outcome": "ok", "fields": {"debtor": "A"}})),
         ),
+    ),
+    ("ops.ai.split", case(node("ops.ai.split", file="fil_packet"), ports(documents=split_of(THREE)))),
+    (
+        "ops.ai.split",
+        case(node("ops.ai.split", file="fil_packet"), ports(documents=split_of([*THREE, notice(4, None, [7])]))),
     ),
     (
         "ops.files.setData",
