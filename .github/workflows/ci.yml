@@ -375,7 +375,9 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.mssql_jobs) }}
     name: store-mssql ${{ matrix.unit }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The three retried steps (scripts/retry-network.sh header) take up to 1120 s when an outage clears late; the job's
+    # limit must stay past that, or the cancel prints no ::error:: line.
+    timeout-minutes: 30
     services:
       postgres:
         # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
