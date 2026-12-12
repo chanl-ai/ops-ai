@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
 from ops_access import can
 from ops_engine.store import RUN_PREFIX, DefinitionRow, DefinitionStore, RunStore
+from ops_extract.result import required_empty
 from ops_policy import input_hash
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from ops_service_kit.http import Json, JsonList, JsonValue
@@ -29,7 +30,7 @@ from ..store.cases import CaseNotFound, CaseStore
 from ..store.engine import DatabaseError, EngineTransactions
 from ..store.events import EventLog
 from ..store.reviews import ReviewStore
-from ..store.tenancy import current_team
+from ..store.tenancy import NoTenantError, current_team
 from .acting_for import person_of
 from .auth import (
     Principal,
@@ -46,6 +47,7 @@ from .engine_resume import enqueue_resume, resumed
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
+from .platform_policies import PolicyUnread
 from .review_sla import sla_hours
 from .review_text import describe_call, question, requester, source_file
 from .task_type_seeds import task_type_store
@@ -233,6 +235,17 @@ class SchemaField(TypedDict):
     keyField: bool
 
 
+class ReadReason(TypedDict):
+    """Why no model reply answered a read (documents-service's `reason`): the words a person is told, the ending that
+    caused it and how many times the model was asked."""
+
+    code: str
+    message: str
+    cause: str | None
+    tries: int | None
+    details: JsonValue
+
+
 class ReadView(TypedDict):
     """An Extract from file result as people read it (read_view)."""
 
@@ -244,6 +257,8 @@ class ReadView(TypedDict):
     sources: list[str]
     editable: bool
     corrected: list[Json] | None
+    # Set only when no model reply answered: a person types the required fields.
+    reason: ReadReason | None
 
 
 class ReplyCase(TypedDict):
@@ -338,6 +353,8 @@ class EngineReview(TypedDict):
     sourceFile: NotRequired[str | None]
     question: NotRequired[str]
     read: NotRequired[ReadView]
+    # The read's reason, on the list line too, so a case list can say why a person is asked.
+    reason: NotRequired[ReadReason]
     reply: NotRequired[ReplyPreview]
     decidedAt: NotRequired[JsonValue]
     decisionReason: NotRequired[JsonValue]
@@ -630,6 +647,22 @@ def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
         "corrected": [dict(cast(Json, an_object(r, "a corrected record").get("values") or {})) for r in edited]
         if isinstance(edited, list)
         else None,
+        "reason": _reason(read.get("reason")),
+    }
+
+
+def _reason(held: JsonValue) -> ReadReason | None:
+    """The `reason` a read carries when no model reply answered it; None for a read that was answered."""
+    if not isinstance(held, dict):
+        return None
+    tries = held.get("tries")
+    cause = held.get("cause")
+    return {
+        "code": str(held.get("code") or ""),
+        "message": str(held.get("message") or ""),
+        "cause": str(cause) if cause else None,
+        "tries": tries if isinstance(tries, int) and not isinstance(tries, bool) else None,
+        "details": held.get("details"),
     }
 
 
@@ -700,6 +733,8 @@ def _read_line(read: ReadView) -> tuple[str, str]:
     doubtful = sum(1 for r in read["records"] for f in r["fields"].values() if f["needsReview"])
     count = len(read["records"])
     of = f" from {read['fileName']}" if read["fileName"] else ""
+    if read["reason"] is not None:
+        return ", ".join(names), f"Not read{of}; type the required fields"
     check = f"; {doubtful} field{'s' if doubtful != 1 else ''} to check" if doubtful else ""
     return ", ".join(names), f"Read {count} record{'s' if count != 1 else ''}{of}{check}"
 
@@ -927,6 +962,8 @@ async def view(
     if read is not None:
         out["customer"], out["proposal"] = _read_line(read)
         out["read"] = read
+        if read["reason"] is not None:
+            out["reason"] = read["reason"]
     if calls and (reply := await reply_preview(rt, str(run["team_id"]), draft, calls[0])) is not None:
         out["reply"] = reply
     if decided is not None:
@@ -1292,12 +1329,13 @@ async def decide(
         resume = {"decision": "approved" if DEFAULT_DECISIONS[decision] == "approve" else "rejected"}
         if resume.get("decision") == "approved" and (proposed := paused.get("call")):
             call = dict(an_object(proposed, "the step's call"))
+    await _check_required_fields(rt, run, paused, edited, resume)
     if paused.get("taskType"):
         rest = dict(inputs or {})
         confirmed = rest.pop("confirmed", None)
         action = await _typed_action(rt, run, paused, str(resume.get("option") or DEFAULT_DECISIONS[decision]))
         if action.get("requires"):
-            _check_requirement(str(action["requires"]), paused, confirmed)
+            _check_requirement(str(action["requires"]), paused, confirmed, edited)
             resume["confirmed"] = confirmed
         if call is None and rest:
             # A typed action's own inputs (a Reject's assignee) travel to the workflow with the decision.
@@ -1437,25 +1475,87 @@ def _key_fields_left(paused: ReviewPayload, confirmed: JsonValue) -> int:
     return left
 
 
-def _key_fields_confirmed(paused: ReviewPayload, confirmed: JsonValue) -> None:
+def _key_fields_confirmed(paused: ReviewPayload, confirmed: JsonValue, _edited: JsonValue | Nothing) -> None:
     if left := _key_fields_left(paused, confirmed):
         what = "1 key field" if left == 1 else f"{left} key fields"
         raise ValidationFailed(f"Confirm {what} before approving.", code="key_fields_unconfirmed")
 
 
+def _required_fields_filled(paused: ReviewPayload, _confirmed: JsonValue, edited: JsonValue | Nothing) -> None:
+    """Every required field has a value in what the next step receives, whether or not the read needed a person."""
+    _refuse_empty_required(paused, edited)
+
+
 # What a task type's action can wait for (its `requires`), checked on the decision as the console blocks the button,
-# so a call that skips the console cannot approve values nobody checked.
-REQUIREMENTS: dict[str, Callable[[ReviewPayload, JsonValue], None]] = {"key_fields_confirmed": _key_fields_confirmed}
+# so a call that skips the console cannot approve values nobody checked. The third argument is the reviewer's
+# correction (`edited`), which replaces the read's values for the next step.
+REQUIREMENTS: dict[str, Callable[[ReviewPayload, JsonValue, JsonValue | Nothing], None]] = {
+    "key_fields_confirmed": _key_fields_confirmed,
+    "required_fields_filled": _required_fields_filled,
+}
 
 
-def _check_requirement(name: str, paused: ReviewPayload, confirmed: JsonValue) -> None:
+def _check_requirement(name: str, paused: ReviewPayload, confirmed: JsonValue, edited: JsonValue | Nothing) -> None:
     check = REQUIREMENTS.get(name)
     if check is None:
         # A type naming a rule this service cannot check is refused rather than approved unchecked.
         raise ValidationFailed(
             f"This action waits for {name}, which cannot be checked here.", code="unknown_requirement"
         )
-    check(paused, confirmed)
+    check(paused, confirmed, edited)
+
+
+def _refuse_empty_required(paused: ReviewPayload, edited: JsonValue | Nothing) -> None:
+    """Refuses (400, code `required_fields_empty`, `details.fields`) while a required field of the read has no value in
+    what the next step receives: the reviewer's `edited` records when sent, else the read as paused. 400 and not 409,
+    because the console reads every 409 on a decision as "decided elsewhere". A review with no read has nothing to
+    check."""
+    read = document_read(paused.get("draft"), paused, None if isinstance(edited, Nothing) else {"edited": edited})
+    if read is None:
+        return
+    # A read whose values were corrected is judged on those, one set per record; an uncorrected one on its own.
+    received = read["corrected"] if read["corrected"] is not None else [r["values"] for r in read["records"]]
+    left: set[str] = set()
+    for values in received:
+        left.update(required_empty(read["schema"], values))
+    named = [f for f in read["schema"] if f["key"] in left]
+    if named:
+        raise ValidationFailed(
+            f"Fill the required fields before approving: {', '.join(f['label'] for f in named)}.",
+            code="required_fields_empty",
+            details={"fields": [f["key"] for f in named]},
+        )
+
+
+CONFIRM_NEEDS_REQUIRED = "confirmNeedsRequired"
+
+
+async def _required_for_every_read(rt: Runtime, team: str) -> bool:
+    """Whether `team` chose that every read waits for its required fields (confirmNeedsRequired = every), read live as
+    documents-service reads it at Confirm: the team's choice, else the account's (`*`). A team that chose nothing, no
+    platform, no tenant yet or a policy that cannot be read keeps the default, a read no model reply answered."""
+    if rt.policies is None:
+        return False
+    try:
+        held = json_object(await rt.policies.value(CONFIRM_NEEDS_REQUIRED))
+    except (NoTenantError, PolicyUnread):
+        return False
+    return (held.get(team) if team in held else held.get("*")) == "every"
+
+
+async def _check_required_fields(
+    rt: Runtime, run: Json, paused: ReviewPayload, edited: JsonValue | Nothing, resume: Decision
+) -> None:
+    """Approve of a read waits for its required fields to have values: always when no model reply answered the read,
+    and for any read when the team chose so. Mark exception, Reject and every other option are not held."""
+    if resume.get("decision") != "approved" or resume.get("option") not in (None, "approve"):
+        return
+    read = document_read(paused.get("draft"), paused, None)
+    if read is None:
+        return
+    if read["reason"] is None and not await _required_for_every_read(rt, str(run["team_id"])):
+        return
+    _refuse_empty_required(paused, edited)
 
 
 async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> EngineReview:
