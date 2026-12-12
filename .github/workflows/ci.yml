@@ -194,12 +194,12 @@ jobs:
         run: uv run pytest -q deploy/database/tests/test_mssql_ddl.py
 
   lint-imports:
-    # The import contracts (.importlinter) on a pull request that changes a Python file under services/ or packages/ (the
-    # `lint_imports` key of scripts/ci-plan.sh). They are the lint-imports entry of `make checks`: the `checks` job runs
-    # that list when the plan is narrow and the `repo` job when it is heavy, but a pull request that also edits a make
-    # file or uv.lock plans the full suite without heavy, so neither runs and a new `import httpx` in a service first met
-    # its contract in the merge queue. This runs the one entry, a few seconds of checking after the setup, and never on
-    # the queue or a push, where the `repo` job has the whole list.
+    # The import contracts (.importlinter) on a pull request whose full plan skips `checks` and `repo` (the `lint_imports`
+    # key of scripts/ci-plan.sh, true only for full and not heavy, when a changed path is the entry's). They are the
+    # lint-imports entry of `make checks`: the `checks` job runs that list when the plan is narrow and the `repo` job when
+    # it is heavy, but a pull request that also edits a make file or uv.lock plans the full suite without heavy, so
+    # neither runs and a new `import httpx` in a service first met its contract in the merge queue. This runs the one
+    # entry, a few seconds of checking after the setup, and never on a narrow plan, the queue or a push.
     needs: plan
     if: needs.plan.outputs.lint_imports == 'true'
     runs-on: ubuntu-24.04
