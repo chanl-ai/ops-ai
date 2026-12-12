@@ -168,7 +168,9 @@ if [ "$EXTERNAL_DB" = 0 ]; then
   # loop. The service clears them itself on each start, because a restart starts it again without this script.
   define_service postgres "pgrep -x postgres >/dev/null || rm -f $BOX/pg/postmaster.pid $BOX/pg-run/.s.PGSQL.5432.lock $BOX/pg-run/.s.PGSQL.5432
 exec postgres -D $BOX/pg -k $BOX/pg-run -c listen_addresses=127.0.0.1 -c port=5432 -c max_connections=300"
-  for _ in $(seq 40); do pg_isready -q -h 127.0.0.1 -p 5432 && break; sleep 1; done
+  # A box restored from a checkpoint replays postgres's log before it accepts connections, which outlasted the 40 s this
+  # wait used to allow (a branch reset failed twice on it). A postgres that stays down still fails the step, after 300 s.
+  for _ in $(seq 300); do pg_isready -q -h 127.0.0.1 -p 5432 && break; sleep 1; done
   pg_isready -q -h 127.0.0.1 -p 5432 || die "postgres did not become ready"
   PGPASSWORD=ops psql -h 127.0.0.1 -U ops -d postgres -tAc "select 1 from pg_database where datname='ops_runtime'" | grep -q 1 \
     || PGPASSWORD=ops createdb -h 127.0.0.1 -U ops ops_runtime
@@ -179,6 +181,24 @@ exec mailpit"
 define_service greenmail "exec java -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -jar $BIN/greenmail.jar"
 # The fake bank runs from the repo's Python (the box's own lacks uvicorn) and writes the certificate tools-service trusts.
 mkdir -p "$REPO/.run/fake-bank"
+# The certificate lasts 30 days and .run/fake-bank outlives resets. A bank serving an expired one is refused by
+# tools-service ("api.bank.test could not be reached (ConnectError)") and the sample team gets no bank module.
+# define_service leaves a running service alone, so with under 7 days left (604800 s) the bank is stopped here; it
+# starts again below and makes a new certificate, and SERVICES_CHANGED restarts the stack, which reads the CA file only
+# at boot. This is the only place that renews ahead of the end: fake_bank replaces just an expired certificate, because
+# a bank started alone leaves the running tools-service trusting the old one. The files go only once the bank is no
+# longer running: one that kept running serves the old certificate from memory, and define_service would then skip it.
+renew_bank_certificate() {
+  local cert=$REPO/.run/fake-bank/bank.crt
+  [ -f "$cert" ] || return 0
+  openssl x509 -noout -checkend 604800 -in "$cert" >/dev/null 2>&1 && return 0
+  sprite-env services stop fakebank >/dev/null 2>&1 || true
+  if sprite-env services get fakebank 2>/dev/null | grep -q '"status": *"running"'; then
+    die "the fake bank is still running after a stop, so its certificate (under 7 days left) was kept"
+  fi
+  rm -f "$cert" "$REPO/.run/fake-bank/bank.key"
+}
+renew_bank_certificate
 define_service fakebank "cd $REPO/services/tools-service/scripts
 export FAKE_BANK_BIND=0.0.0.0 FAKE_BANK_PORT=8745 FAKE_BANK_KEY=dev-bank-key FAKE_BANK_WEBHOOK_SECRET=dev-webhook-secret
 exec $REPO/.venv/bin/python -m fake_bank $REPO/.run/fake-bank"
