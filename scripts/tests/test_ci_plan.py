@@ -427,7 +427,7 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
     tmp_path: Path,
 ) -> None:
     job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["store-mssql"]
-    assert job["strategy"]["fail-fast"] is False and job["timeout-minutes"] == 20, job["strategy"]
+    assert job["strategy"]["fail-fast"] is False and job["timeout-minutes"] == 30, job["strategy"]
     entries = {e["unit"] for e in json.loads(plan(tmp_path, "services/kb-service/src/ops_kb/app.py")["mssql_jobs"])}
     # A new service with a store folder cannot be left out of the SQL Server run.
     with_store = {p.parents[2].name for p in (ROOT / "services").glob("*/src/*/store")}
