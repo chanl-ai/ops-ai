@@ -147,3 +147,76 @@ def test_a_green_for_another_commit_a_red_or_a_stranger_keeps_the_box_closed(
     }
     got = {name: box_gate_with_comments(tmp_path / name, monkeypatch, make) for name, make in cases.items()}
     assert got == dict.fromkeys(cases, 1)
+
+
+def lane_branch_with_card(tmp_path: Path) -> tuple[Path, str]:
+    """A repository with the branch feat/x-thing linked to a card, and that branch's head sha."""
+    repo = repo_with_branches(tmp_path / "repo", "feat/x-thing")
+    subprocess.run(["git", "-C", str(repo), "config", "branch.feat/x-thing.card", "c-1"], check=True)
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "feat/x-thing"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    return repo, head
+
+
+@pytest.mark.parametrize("hang", ["pr", "api"])
+def test_a_gh_that_hangs_ends_in_a_refusal_not_a_wait_for_ever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], hang: str
+) -> None:
+    """`pr` hangs the pull request lookup (box_green); `api` hangs the write-access lookup (pr_flow.permission_of),
+    which runs because the pull request carries a box PASS from someone."""
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    repo, head = lane_branch_with_card(tmp_path)
+    pulls = json.dumps([{"number": 7, "comments": [qa(7, "PASS", head)]}])
+    # `exec` replaces the shell, so the kill that ends a timed-out call also closes the pipes it reads.
+    stub = '#!/bin/sh\ncase "$1" in\n  pr) {} ;;\n  api) {} ;;\n  *) exit 1 ;;\nesac\n'
+    answer = {"pr": f"echo '{pulls}'", "api": "echo admin"}
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/gh").write_text(
+        stub.format(*("exec sleep 600" if hang == k else answer[k] for k in ("pr", "api")))
+    )
+    (tmp_path / "bin/gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:/usr/bin:/bin")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.delenv("PUSH_GATE_TEST", raising=False)
+    # A gh that never answers would hold this test for as long as the code under test waits. Each wait is cut to 2 s
+    # here, and the limits the code asked for are kept: a call with none (None) is one that waits for ever.
+    asked: list[float | None] = []
+    real_run = subprocess.run
+
+    def run(cmd: list[str], *args: object, **kwargs: float | None) -> subprocess.CompletedProcess[str]:
+        if Path(cmd[0]).name == "gh":
+            asked.append(kwargs.get("timeout"))
+            kwargs["timeout"] = min(kwargs.get("timeout") or 2, 2)
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.chdir(repo)
+    assert box_gate.main(["box_gate.py", "feat/x-thing"]) == 1
+    assert asked and None not in asked
+    err = capsys.readouterr().err
+    assert err.startswith("box_gate:") and "Traceback" not in err, err
+
+
+def test_a_missing_gh_is_a_one_line_refusal_not_a_traceback(tmp_path: Path) -> None:
+    repo, _ = lane_branch_with_card(tmp_path)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GITHUB_REPOSITORY": "o/r"}  # no gh on this PATH
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/box_gate.py"), "feat/x-thing"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    lines = done.stderr.strip().splitlines()
+    assert done.returncode == 1 and len(lines) == 1 and lines[0].startswith("box_gate:"), done.stderr
+
+
+def test_a_missing_gh_gives_no_write_access_instead_of_raising(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pr_flow.permission_of is also what the merge queue and `make queue` ask; a caller reads "" as no access.
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    assert pr_flow.permission_of("owner") == ""

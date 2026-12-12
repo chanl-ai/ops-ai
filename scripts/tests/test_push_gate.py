@@ -480,6 +480,35 @@ def test_a_develop_that_never_had_the_hook_lets_the_branchs_own_hook_run(tmp_pat
     assert done.returncode == 7 and "branch hook ran" in out, out
 
 
+def develop_drops(repo: Path, path: str) -> None:
+    """origin/develop moves on from the base commit by deleting `path`, which the branch, cut at the base, still has."""
+    git_in(repo, "checkout", "-q", "develop")
+    git_in(repo, "rm", "-q", path)
+    git_in(repo, "commit", "-qn", "-m", f"drop {path}")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "feat/x-thing")
+
+
+def test_a_develop_that_lost_the_hook_is_refused_not_replaced_by_the_branchs_copy(tmp_path: Path) -> None:
+    repo, env = launcher_repo(tmp_path)
+    develop_drops(repo, ".githooks/pre-push")
+    done = launcher_push(repo, env, branch_commit(repo, hook_rc=0))
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "pre-push" in out and "branch hook ran" not in out, out
+
+
+def test_a_develop_that_lost_the_gate_is_refused_not_replaced_by_the_branchs_copy(tmp_path: Path) -> None:
+    # Only a develop that never had scripts/push_gate.py lets the tree's copy run (the push that adds it). A develop
+    # whose history has the file and whose tip lacks it must not hand the gate to the branch under check.
+    repo, env = launcher_repo(tmp_path)
+    develop_drops(repo, "scripts/push_gate.py")
+    (repo / "scripts/push_gate.py").write_text("import sys\nsys.exit(0)\n")  # a copy that passes every push
+    # The hook lints the changed .py file after the gate; a no-op ruff leaves the gate the only check that can refuse.
+    done = launcher_push(repo, {**env, "OPS_RUFF": "true"}, branch_commit(repo, hook_rc=0))
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "push_gate" in out, out
+
+
 PLAN = {"approvedBy": "agent-owner", "gated": []}
 NOTE = {"action": "comment", "actor": "agent-dr", "note": "acceptance criteria"}
 NAMES = {"agent-dr": "design-reviewer-c-1 (abc123)", "agent-b": "templates-builder", "agent-owner": "orch"}
@@ -505,6 +534,15 @@ def test_a_code_reviewers_changes_verdict_does_not_block_the_push_of_its_fix(tmp
     names = {**NAMES, "agent-cr": "ops-reviewer-590"}
     done = run_gate(*repo_with_card(tmp_path, story, agents=names, me="templates-builder"))
     assert done.returncode == 0, done.stderr
+
+
+def test_a_cl_design_reviewers_changes_verdict_blocks_the_push_until_it_is_answered(tmp_path: Path) -> None:
+    # The cl-design-reviewer agent records its verdict under its own name, cl-design-reviewer-<card>.
+    changes = {"action": "review-changes", "actor": "agent-cdr", "note": "Changes needed"}
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE, changes]}
+    names = {**NAMES, "agent-cdr": "cl-design-reviewer-c-1"}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=names, me="templates-builder"))
+    assert done.returncode == 1 and "asked for changes" in done.stderr, done.stderr
 
 
 def test_a_design_reviewer_name_on_the_pusher_does_not_review_its_own_card(tmp_path: Path) -> None:
