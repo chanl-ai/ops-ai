@@ -7,7 +7,6 @@ refused, and a sample's file is kept by a `test_set` reference."""
 from __future__ import annotations
 
 import asyncio
-import re
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -20,16 +19,6 @@ from ops_service_kit.errors import Forbidden
 # check reads, so a list of items asks one call per distinct file; this many run at once, so a type with thousands of
 # corrected reads does not open thousands of calls on every view.
 FILE_CHECKS_AT_ONCE = 8
-# files-service names a file `fil_<hex>` (ops_files service.py), and an error from a read of a file carries that id.
-_FILE_ID = re.compile(r"\bfil_[0-9A-Za-z]+\b")
-
-
-def named_in(text: str | None, known: Iterable[str] = ()) -> list[str]:
-    """The files an error text names: each `fil_<hex>` id in it, and each of `known` (a file whose id has another
-    shape). A failed test run keeps only its error, so a sample removed since the run is known by its id in the text."""
-    if not text:
-        return []
-    return list(dict.fromkeys([*_FILE_ID.findall(text), *(f for f in known if f in text)]))
 
 
 async def _each[T, R](items: list[T], call: Callable[[T], Awaitable[R]]) -> list[R]:
@@ -81,20 +70,16 @@ class Files:
             raise FileNotReadyError(f"{file_id} scan is {info.scan.status}")
         return info
 
-    async def unreadable(self, who: Who, file_ids: Iterable[str], *, refused_only: bool = False) -> set[str]:
+    async def unreadable(self, who: Who, file_ids: Iterable[str]) -> set[str]:
         """The ids among `file_ids` that `who` may not read, by the same check as `readable`: a list of items made
         from files (a type's samples, examples, test results) leaves these out and counts them. A refusal, a missing
-        file or one not scanned clean hides the item; with `refused_only`, only a refusal of `who` does (a text that
-        names a file that is gone tells nothing it holds); any other failure is raised."""
-        hides = (Forbidden,) if refused_only else (Forbidden, FileMissingError, FileNotReadyError)
+        file or one not scanned clean hides the item; any other failure is raised."""
 
         async def refused(file_id: str) -> bool:
             try:
                 await self.readable(who, file_id)
-            except hides:
+            except (Forbidden, FileMissingError, FileNotReadyError):
                 return True
-            except (FileMissingError, FileNotReadyError):
-                return False
             return False
 
         ids = list(dict.fromkeys(file_ids))

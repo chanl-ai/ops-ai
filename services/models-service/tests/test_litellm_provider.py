@@ -1,6 +1,7 @@
 """A chat call on an openai-compatible connection, always sent through LiteLLM, which retries the provider's passing
 failures for us, by failure mode: a rate limit or a failure on the provider's side not retried; a Retry-After not
-waited for; a request the provider refuses as sent, a refused key or a forbidden answer retried; the key a refusal
+waited for; a request the provider refuses as sent, a refused key or a forbidden answer retried; a model the provider
+does not have answered as a bad request or retried; the key a refusal
 echoes reaching the answer or a log line; a call's attempts counted as calls in the list or the rate limit, charged,
 or written to another call's or another team's rows; a recorded answer sent to the provider again; importing the app
 loading LiteLLM; each call leaving LiteLLM's callback lists longer; a stream not retried before its first chunk, or
@@ -294,6 +295,36 @@ async def test_a_request_refused_as_sent_is_not_retried(
     found = await rows(rig.models, rig.key_id)
     assert [(c["outcome"], c["reason"]) for c in found] == [("error", "provider_bad_request")]
     never_leaks(r, found, capfd, caplog.text)
+
+
+def refusing(code: str, message: str, param: str | None = None) -> dict[str, Any]:
+    return {"error": {"message": message, "type": "invalid_request_error", "param": param, "code": code}}
+
+
+MISSING = refusing("model_not_found", "The model `gpt-up` does not exist or you do not have access to it.")
+TOO_LONG = refusing("context_length_exceeded", "This model's maximum context length is 8192 tokens.", "messages")
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "code"),
+    [
+        ("404", MISSING, "model_not_found"),
+        ("400", MISSING, "model_not_found"),
+        ("400", TOO_LONG, "provider_bad_request"),
+    ],
+)
+async def test_a_model_the_provider_does_not_have_is_told_apart_from_a_request_it_refuses(
+    rig: Rig, status: str, body: dict[str, Any], code: str
+) -> None:
+    # LiteLLM raises its NotFoundError for the 404 and for the 400 that names model_not_found, and a BadRequestError
+    # for any other 400; only the first two say the model is missing, and neither is sent again.
+    rig.upstream.steps["gpt-up"] = [status]
+    rig.upstream.body = body
+    r = await rig.complete()
+    error = r.json()["error"]
+    assert (r.status_code, error["code"], error["retryable"], len(rig.upstream.hits)) == (502, code, False, 1), r.text
+    found = await rows(rig.models, rig.key_id)
+    assert [(c["outcome"], c["reason"]) for c in found] == [("error", code)], found
 
 
 async def test_an_extra_body_that_is_not_an_object_is_refused_not_dropped(rig: Rig) -> None:

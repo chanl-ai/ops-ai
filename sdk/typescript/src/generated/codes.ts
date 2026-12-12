@@ -116,6 +116,10 @@ export const CODES: Record<string, { kind: string; retryable: boolean }> = {
     "kind": "input",
     "retryable": false
   },
+  "model_not_found": {
+    "kind": "input",
+    "retryable": false
+  },
   "model_rate_limited": {
     "kind": "upstream",
     "retryable": true

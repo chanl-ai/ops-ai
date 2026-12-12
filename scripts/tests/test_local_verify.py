@@ -3,6 +3,7 @@ diff is green only when the layout walk ran at 390 wide; non-console source foll
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import box_gate  # noqa: E402
 import local_verify  # noqa: E402
+import pr_flow  # noqa: E402
 
 A = "a" * 40
 B = "b" * 40
@@ -97,3 +99,125 @@ def test_hotfix_and_dependabot_branches_pass_the_box_gate_with_no_green_but_a_lo
     monkeypatch.chdir(repo_with_branches(tmp_path / "repo", *exempt, *lookalikes))
     assert {b: box_gate.main(["box_gate.py", b]) for b in exempt} == dict.fromkeys(exempt, 0)
     assert {b: box_gate.main(["box_gate.py", b]) for b in lookalikes} == dict.fromkeys(lookalikes, 1)
+
+
+def qa(number: int, verdict: str, sha: str, login: str = "owner") -> dict:
+    """A pull request comment as `make qa-batch` writes it (scripts/qa_batch.py pass_comment), as gh prints it."""
+    return {"body": f"qa #{number} {verdict} @{sha[:9]} (qa batch on develop {'d' * 9})", "author": {"login": login}}
+
+
+def box_gate_with_comments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, comments) -> int:
+    """box_gate.main for a lane branch that has a card, no local green and a pull request holding comments(head sha)."""
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    repo = repo_with_branches(tmp_path / "repo", "feat/x-thing")
+    subprocess.run(["git", "-C", str(repo), "config", "branch.feat/x-thing.card", "c-1"], check=True)
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "feat/x-thing"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    pulls = json.dumps([{"number": 7, "comments": comments(head)}])
+    for name, reply in (("gh", pulls), ("cl", json.dumps({"data": {"events": []}}))):
+        (tmp_path / name).write_text(f"#!/bin/sh\necho '{reply}'\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PUSH_GATE_TEST", "1")
+    monkeypatch.setenv("OPS_GH", str(tmp_path / "gh"))
+    monkeypatch.setenv("OPS_CL", str(tmp_path / "cl"))
+    monkeypatch.setattr(pr_flow, "permission_of", lambda who: "admin" if who == "owner" else "read")
+    monkeypatch.chdir(repo)
+    return box_gate.main(["box_gate.py", "feat/x-thing"])
+
+
+def test_a_box_runs_green_for_the_exact_commit_opens_the_box_like_a_local_green(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # make local-verify cannot run on the Mac (no uv, no stack), so the green a box run left on the pull request counts.
+    assert box_gate_with_comments(tmp_path, monkeypatch, lambda head: [qa(7, "PASS", head)]) == 0
+
+
+def test_a_green_for_another_commit_a_red_or_a_stranger_keeps_the_box_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cases = {
+        "another-commit": lambda head: [qa(7, "PASS", "c" * 40)],
+        "another-pull-request": lambda head: [qa(9, "PASS", head)],
+        "red": lambda head: [qa(7, "FAIL", head)],
+        "red-after-green": lambda head: [qa(7, "PASS", head), qa(7, "FAIL", head)],
+        "stranger": lambda head: [qa(7, "PASS", head, login="stranger")],
+        "none": lambda head: [],
+    }
+    got = {name: box_gate_with_comments(tmp_path / name, monkeypatch, make) for name, make in cases.items()}
+    assert got == dict.fromkeys(cases, 1)
+
+
+def lane_branch_with_card(tmp_path: Path) -> tuple[Path, str]:
+    """A repository with the branch feat/x-thing linked to a card, and that branch's head sha."""
+    repo = repo_with_branches(tmp_path / "repo", "feat/x-thing")
+    subprocess.run(["git", "-C", str(repo), "config", "branch.feat/x-thing.card", "c-1"], check=True)
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "feat/x-thing"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    return repo, head
+
+
+@pytest.mark.parametrize("hang", ["pr", "api"])
+def test_a_gh_that_hangs_ends_in_a_refusal_not_a_wait_for_ever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], hang: str
+) -> None:
+    """`pr` hangs the pull request lookup (box_green); `api` hangs the write-access lookup (pr_flow.permission_of),
+    which runs because the pull request carries a box PASS from someone."""
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    repo, head = lane_branch_with_card(tmp_path)
+    pulls = json.dumps([{"number": 7, "comments": [qa(7, "PASS", head)]}])
+    # `exec` replaces the shell, so the kill that ends a timed-out call also closes the pipes it reads.
+    stub = '#!/bin/sh\ncase "$1" in\n  pr) {} ;;\n  api) {} ;;\n  *) exit 1 ;;\nesac\n'
+    answer = {"pr": f"echo '{pulls}'", "api": "echo admin"}
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/gh").write_text(
+        stub.format(*("exec sleep 600" if hang == k else answer[k] for k in ("pr", "api")))
+    )
+    (tmp_path / "bin/gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:/usr/bin:/bin")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.delenv("PUSH_GATE_TEST", raising=False)
+    # A gh that never answers would hold this test for as long as the code under test waits. Each wait is cut to 2 s
+    # here, and the limits the code asked for are kept: a call with none (None) is one that waits for ever.
+    asked: list[float | None] = []
+    real_run = subprocess.run
+
+    def run(cmd: list[str], *args: object, **kwargs: float | None) -> subprocess.CompletedProcess[str]:
+        if Path(cmd[0]).name == "gh":
+            asked.append(kwargs.get("timeout"))
+            kwargs["timeout"] = min(kwargs.get("timeout") or 2, 2)
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.chdir(repo)
+    assert box_gate.main(["box_gate.py", "feat/x-thing"]) == 1
+    assert asked and None not in asked
+    err = capsys.readouterr().err
+    assert err.startswith("box_gate:") and "Traceback" not in err, err
+
+
+def test_a_missing_gh_is_a_one_line_refusal_not_a_traceback(tmp_path: Path) -> None:
+    repo, _ = lane_branch_with_card(tmp_path)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GITHUB_REPOSITORY": "o/r"}  # no gh on this PATH
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/box_gate.py"), "feat/x-thing"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    lines = done.stderr.strip().splitlines()
+    assert done.returncode == 1 and len(lines) == 1 and lines[0].startswith("box_gate:"), done.stderr
+
+
+def test_a_missing_gh_gives_no_write_access_instead_of_raising(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pr_flow.permission_of is also what the merge queue and `make queue` ask; a caller reads "" as no access.
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    assert pr_flow.permission_of("owner") == ""

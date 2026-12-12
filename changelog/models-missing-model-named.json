@@ -1,0 +1,1 @@
+{"date": "2026-12-11", "title": "A missing model is reported as not found", "description": "A model the provider does not have is reported as not found and not retried. Document reads send an admin to Model providers.", "tag": "fix"}

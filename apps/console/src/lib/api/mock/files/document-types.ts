@@ -349,7 +349,9 @@ export function createDocumentTypesMock(
         st.run.result = result(t, v);
       } else {
         st.run.status = "failed";
-        st.run.error = "The document type or version no longer exists.";
+        // As the service serves a failed run: the code in `error`, its fixed words in `errorMessage`.
+        st.run.error = "failed";
+        st.run.errorMessage = "The test run did not finish. Try it again.";
       }
     }
     return st.run;
