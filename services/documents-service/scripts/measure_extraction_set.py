@@ -91,8 +91,9 @@ IMAGE_PAGE_TOKENS = 2000
 ALIASES = ("extract", "extract-vision", "extract-judge")
 # Refusals that come from how the stack is set up, not from a document: every later call would meet the same one, so
 # the run stops at the first rather than spending the set's reads on calls that cannot answer.
-SET_UP = ("provider_key_missing", "provider_auth_failed", "model_unavailable", "shared_model_unavailable",
-          "images_not_cleared", "alias_not_found", "price_required", "sensitivity_not_cleared")  # fmt: skip
+SET_UP = ("provider_key_missing", "provider_auth_failed", "model_not_found", "model_unavailable",
+          "shared_model_unavailable", "images_not_cleared", "alias_not_found", "price_required",
+          "sensitivity_not_cleared")  # fmt: skip
 MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "tif": "image/tiff",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

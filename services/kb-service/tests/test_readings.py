@@ -249,8 +249,16 @@ async def test_a_reading_two_workers_settle_at_once_is_indexed_once(
     assert settled == [1, 0] and (item.status, item.version) == ("indexed", 1), (settled, item.status, item.version)
 
 
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [
+        ("file_unavailable", ["could not be fetched from storage"]),
+        # A reading the converter turned away three times: the item is all a person sees, and nothing asks again.
+        ("converter_busy", ["busy", "sync"]),
+    ],
+)
 async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
-    engine: AsyncEngine, tenant: str, tmp_path: Any
+    engine: AsyncEngine, tenant: str, tmp_path: Any, code: str, said: list[str]
 ) -> None:
     intake = KnowledgeFiles(tmp_path)
     readings = LocalReadings(intake)
@@ -259,7 +267,7 @@ async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
         fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
         readings.pending[fid] = 1
         data(await client.post(f"/v1/sources/{src['id']}/sync"))
-        readings.fail_in_background(fid, "file_unavailable", "/srv/blobs/team_ops/q3-loan-notes.pdf: no such file")
+        readings.fail_in_background(fid, code, "/srv/blobs/team_ops/q3-loan-notes.pdf: no such file")
         event = {
             "name": "reading.failed",
             "key": f"reading.failed:{fid}",
@@ -270,7 +278,9 @@ async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         viewed = data(await client.get(f"/v1/items/{item['id']}"))
     shown = f"{item.get('error')} {viewed}"
-    assert item["status"] == "failed" and "could not be fetched from storage" in str(item.get("error")), item
+    error = str(item.get("error"))
+    assert item["status"] == "failed" and all(w in error.lower() for w in said), f"{code} shows {error!r}"
+    assert error != "The file could not be read.", f"{code} fell through to the words for an unknown reason"
     assert "/srv/blobs" not in shown and "q3-loan-notes" not in shown, shown
 
 

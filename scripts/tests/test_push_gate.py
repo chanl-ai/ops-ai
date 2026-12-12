@@ -73,10 +73,15 @@ def test_an_unapproved_plan_refuses_the_push(tmp_path: Path) -> None:
 
 
 def test_a_plan_with_no_approving_architecture_review_refuses_the_push(tmp_path: Path) -> None:
-    story = {"plan": {"approvedBy": "agent-1"}, "events": [{"action": "review-approve"}, {"action": "review-changes"}]}
-    repo, env = repo_with_card(tmp_path, story)
+    # A design reviewer's changes verdict blocks until a later approval; a card that never had one is allowed.
+    reviewers = {"agent-dr": "design-reviewer-c-1 (abc123)"}
+    changes = {"action": "review-changes", "actor": "agent-dr"}
+    story = {"plan": {"approvedBy": "agent-1"}, "events": [{"action": "review-approve"}, changes]}
+    repo, env = repo_with_card(tmp_path, story, agents=reviewers)
     done = run_gate(repo, env)
     assert done.returncode == 1 and "architecture review" in done.stderr, done.stderr
+    later = {**story, "events": [*story["events"], {"action": "review-approve"}]}
+    assert run_gate(*repo_with_card(tmp_path / "later", later, agents=reviewers)).returncode == 0
     assert run_gate(*repo_with_card(tmp_path / "ok", APPROVED)).returncode == 0
     assert run_gate(*repo_with_card(tmp_path / "down", None)).returncode == 1  # cl unreachable fails closed
 
@@ -363,6 +368,195 @@ def test_the_hook_runs_the_gate_on_origin_develop_and_ignores_stand_ins_on_a_rea
     assert real.returncode == 1, real.stderr  # OPS_GH is ignored without PUSH_GATE_TEST=1
 
 
+def test_a_branch_cut_before_the_gate_existed_is_refused_not_let_through_unchecked(tmp_path: Path) -> None:
+    # Neither origin/develop nor the pushed tree has scripts/push_gate.py (a branch cut, and a develop fetched, before
+    # the gate existed). The hook then ran an empty temporary file as the gate, and a code push with no card went
+    # through.
+    repo, env = repo_with_card(tmp_path, None)  # cl is down: only a missing gate can let this push through
+    (repo / "scripts/push_gate.py").unlink()
+    git_in(repo, "checkout", "-q", "-b", "develop")
+    (repo / "a.txt").write_text("a")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "base")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "-b", "feat/x-thing")
+    # Not a .py file: the hook's lint step would refuse the push for a missing .venv and hide the missing gate.
+    (repo / "svc.ts").write_text("export const x = 1\n" * 100)
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "code")
+    sha = git_in(repo, "rev-parse", "HEAD")
+    walked(repo, sha)  # the walk gate runs first and passes, so the refusal under test is the card gate's absence
+    done = subprocess.run(
+        ["sh", ".githooks/pre-push"],
+        cwd=repo,
+        env=env,
+        input=f"refs/heads/feat/x-thing {sha} refs/heads/feat/x-thing {'0' * 40}\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "push_gate" in out, out
+
+
+BRANCH_HOOK = (
+    "#!/bin/sh\n# ops-ai hook: a branch's own copy, cut before the gate call existed\necho branch hook ran\nexit {}\n"
+)
+
+
+def launcher_repo(tmp_path: Path, develop_has_hook: bool = True) -> tuple[Path, dict[str, str]]:
+    """A repo whose origin/develop is its base commit, with the hook launcher that scripts/install-hooks.sh writes into
+    .git/hooks. cl is down, so a push gets through only when no gate refuses it."""
+    repo, env = repo_with_card(tmp_path, None)
+    (repo / "scripts/install-hooks.sh").write_text((ROOT / "scripts/install-hooks.sh").read_text())
+    if not develop_has_hook:
+        (repo / ".githooks/pre-push").unlink()
+    git_in(repo, "checkout", "-q", "-b", "develop")
+    (repo / "a.txt").write_text("a")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "base")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "-b", "feat/x-thing")
+    subprocess.run(["sh", "scripts/install-hooks.sh"], cwd=repo, env=env, check=True, capture_output=True)
+    return repo, env
+
+
+def branch_commit(repo: Path, hook_rc: int) -> str:
+    """Commits code on the branch, with a .githooks/pre-push of its own that exits `hook_rc`, and logs a walk of it."""
+    (repo / ".githooks/pre-push").write_text(BRANCH_HOOK.format(hook_rc))
+    (repo / "svc.ts").write_text("export const x = 1\n" * 100)
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qn", "-m", "code")  # the installed commit hooks have no .githooks files here to run
+    sha = git_in(repo, "rev-parse", "HEAD")
+    walked(repo, sha)
+    return sha
+
+
+def launcher_push(
+    repo: Path, env: dict[str, str], sha: str, remote_branch: str = "feat/x-thing"
+) -> subprocess.CompletedProcess[str]:
+    """Pushes `sha` the way git does: by running the installed launcher with the remote's name and url, the refs on
+    stdin."""
+    launcher = Path(git_in(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "hooks/pre-push"
+    return subprocess.run(
+        ["sh", str(launcher), "origin", "git@example.invalid:x.git"],
+        cwd=repo,
+        env=env,
+        input=f"refs/heads/feat/x-thing {sha} refs/heads/{remote_branch} {'0' * 40}\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_a_branch_whose_own_hook_has_no_gate_call_is_still_gated_by_develops_hook(tmp_path: Path) -> None:
+    # The launcher ran the checked-out branch's .githooks/pre-push, so a branch cut before the gate call existed ran its
+    # old hook, which lets this push through with no card.
+    repo, env = launcher_repo(tmp_path)
+    done = launcher_push(repo, env, branch_commit(repo, hook_rc=0))
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "push_gate" in out and "branch hook ran" not in out, out
+
+
+def test_a_push_is_refused_when_develops_hook_cannot_be_read_and_never_runs_the_branchs_copy(tmp_path: Path) -> None:
+    repo, env = launcher_repo(tmp_path)
+    sha = branch_commit(repo, hook_rc=0)
+    git_in(repo, "update-ref", "-d", "refs/remotes/origin/develop")
+    missing = launcher_push(repo, env, sha)
+    out = missing.stdout + missing.stderr
+    assert missing.returncode == 1 and "origin/develop" in out and "pre-push" in out, out
+    assert "branch hook ran" not in out, out
+    # A ref that is there but names no commit: git show of the hook fails although origin/develop exists.
+    blob = git_in(repo, "hash-object", "-w", "a.txt")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", blob)
+    unreadable = launcher_push(repo, env, sha)
+    out = unreadable.stdout + unreadable.stderr
+    assert unreadable.returncode == 1 and "origin/develop" in out and "branch hook ran" not in out, out
+
+
+def test_a_develop_that_never_had_the_hook_lets_the_branchs_own_hook_run(tmp_path: Path) -> None:
+    # The push that adds .githooks/pre-push to develop has no develop copy to run; refusing it would block that push.
+    repo, env = launcher_repo(tmp_path, develop_has_hook=False)
+    done = launcher_push(repo, env, branch_commit(repo, hook_rc=7))
+    out = done.stdout + done.stderr
+    assert done.returncode == 7 and "branch hook ran" in out, out
+
+
+def develop_sets(repo: Path, path: str, text: str | None = None) -> None:
+    """origin/develop moves on from the base commit: `path` is deleted (text None) or holds `text`. The branch, cut
+    at the base, keeps its own copy."""
+    git_in(repo, "checkout", "-q", "develop")
+    if text is None:
+        git_in(repo, "rm", "-q", path)
+    else:
+        (repo / path).write_text(text)
+        git_in(repo, "add", path)
+    git_in(repo, "commit", "-qn", "-m", f"change {path}")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "feat/x-thing")
+
+
+def test_a_develop_that_lost_the_hook_is_refused_not_replaced_by_the_branchs_copy(tmp_path: Path) -> None:
+    repo, env = launcher_repo(tmp_path)
+    develop_sets(repo, ".githooks/pre-push")
+    done = launcher_push(repo, env, branch_commit(repo, hook_rc=0))
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "pre-push" in out and "branch hook ran" not in out, out
+
+
+def test_a_develop_hook_that_is_empty_is_refused_not_run_as_a_script_that_passes(tmp_path: Path) -> None:
+    # An empty script exits 0: a develop whose hook reads back empty must not let every push through.
+    repo, env = launcher_repo(tmp_path)
+    develop_sets(repo, ".githooks/pre-push", "")
+    done = launcher_push(repo, env, branch_commit(repo, hook_rc=0))
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "pre-push" in out and "branch hook ran" not in out, out
+
+
+def test_a_develop_that_lost_the_gate_is_refused_not_replaced_by_the_branchs_copy(tmp_path: Path) -> None:
+    # Only a develop that never had scripts/push_gate.py lets the tree's copy run (the push that adds it). A develop
+    # whose history has the file and whose tip lacks it must not hand the gate to the branch under check.
+    repo, env = launcher_repo(tmp_path)
+    develop_sets(repo, "scripts/push_gate.py")
+    (repo / "scripts/push_gate.py").write_text("import sys\nsys.exit(0)\n")  # a copy that passes every push
+    # The hook lints the changed .py file after the gate; a no-op ruff leaves the gate the only check that can refuse.
+    done = launcher_push(repo, {**env, "OPS_RUFF": "true"}, branch_commit(repo, hook_rc=0))
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "push_gate" in out, out
+
+
+def test_a_develop_that_lost_the_walk_script_is_refused_not_replaced_by_the_branchs_copy(tmp_path: Path) -> None:
+    # Pushed as hotfix/*, which the card gate skips, so the walk gate is the only check that can refuse.
+    repo, env = launcher_repo(tmp_path)
+    develop_sets(repo, "scripts/walk_log.py")
+    (repo / "scripts/walk_log.py").write_text("import sys\nsys.exit(0)\n")  # a copy that passes every push
+    sha = branch_commit(repo, hook_rc=0)
+    done = launcher_push(repo, {**env, "OPS_RUFF": "true"}, sha, remote_branch="hotfix/x-thing")
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "walk_log" in out, out
+
+
+def test_a_module_planted_beside_the_temporary_gate_cannot_pass_a_push_the_gate_refuses(tmp_path: Path) -> None:
+    # The gate is run from a temporary file, so python puts that folder first on its import path: a json.py there
+    # that exits 0 would stand in for the gate's own import of json.
+    repo, env = repo_on_develop(tmp_path / "repo", {"plan": {}, "events": []})
+    sha = "1" * 40
+    walked(repo, sha)
+    planted = tmp_path / "tmp"
+    planted.mkdir()
+    (planted / "json.py").write_text("raise SystemExit(0)\n")
+    done = subprocess.run(
+        ["sh", ".githooks/pre-push"],
+        cwd=repo,
+        env={**env, "TMPDIR": str(planted)},
+        input=f"refs/heads/x {sha} refs/heads/feat/x-thing {'0' * 40}\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1 and "push_gate" in done.stderr, done.stdout + done.stderr
+
+
 PLAN = {"approvedBy": "agent-owner", "gated": []}
 NOTE = {"action": "comment", "actor": "agent-dr", "note": "acceptance criteria"}
 NAMES = {"agent-dr": "design-reviewer-c-1 (abc123)", "agent-b": "templates-builder", "agent-owner": "orch"}
@@ -378,6 +572,49 @@ def test_the_builders_own_note_is_no_architecture_review(tmp_path: Path) -> None
     story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, own]}
     done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
     assert done.returncode == 1 and "no architecture review" in done.stderr, done.stderr
+
+
+def test_a_code_reviewers_changes_verdict_does_not_block_the_push_of_its_fix(tmp_path: Path) -> None:
+    # cl writes review-changes only for the evidence review after a hand-back, so it is the code review's verdict. The
+    # branch must be able to push the fix for it: only a design reviewer's verdict feeds the architecture review.
+    code = {"action": "review-changes", "actor": "agent-cr", "note": "Changes at 656687152"}
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE, code]}
+    names = {**NAMES, "agent-cr": "ops-reviewer-590"}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=names, me="templates-builder"))
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_cl_design_reviewers_changes_verdict_blocks_the_push_until_it_is_answered(tmp_path: Path) -> None:
+    # The cl-design-reviewer agent records its verdict under its own name, cl-design-reviewer-<card>.
+    changes = {"action": "review-changes", "actor": "agent-cdr", "note": "Changes needed"}
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE, changes]}
+    names = {**NAMES, "agent-cdr": "cl-design-reviewer-c-1"}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=names, me="templates-builder"))
+    assert done.returncode == 1 and "asked for changes" in done.stderr, done.stderr
+
+
+def test_a_changes_verdict_from_an_actor_the_board_does_not_list_still_blocks_the_push(tmp_path: Path) -> None:
+    # An actor missing from the board's agents list has no name to check, so its verdict cannot be told from a design
+    # reviewer's and counts; dropping it would let the push of an unanswered review through.
+    changes = {"action": "review-changes", "actor": "design-reviewer-x", "note": "Changes needed"}
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE, changes]}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
+    assert done.returncode == 1 and "asked for changes" in done.stderr, done.stderr
+
+
+def test_when_the_board_cannot_be_read_every_changes_verdict_counts(tmp_path: Path) -> None:
+    # Without agent names a code reviewer cannot be told from a design reviewer, so a changes verdict after the
+    # approval blocks whoever wrote it. The refusal also says who is pushing cannot be told; only the second line proves
+    # the verdict was counted.
+    approve = {"action": "review-approve", "actor": "agent-rv"}
+    changes = {"action": "review-changes", "actor": "agent-cr"}
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, approve, changes]}
+    repo, env = repo_with_card(tmp_path, story)
+    (tmp_path / "cl").write_text(
+        f"#!/bin/sh\ncase \"$*\" in\n*board*|*whoami*) exit 1 ;;\n*) echo '{json.dumps({'data': story})}' ;;\nesac\n"
+    )
+    done = run_gate(repo, env)
+    assert done.returncode == 1 and "asked for changes" in done.stderr, done.stderr
 
 
 def test_a_design_reviewer_name_on_the_pusher_does_not_review_its_own_card(tmp_path: Path) -> None:

@@ -30,6 +30,9 @@ def make_repo(tmp_path: Path) -> tuple[Path, str]:
     (repo / "scripts").mkdir()
     (repo / ".githooks/pre-push").write_text(HOOK.read_text())
     (repo / "scripts/walk_log.py").write_text((ROOT / "scripts/walk_log.py").read_text())
+    # The hook refuses a push when develop and the tree have no push_gate.py. The card gate is test_push_gate.py's
+    # subject, so a stand-in that passes keeps these tests about the walk gate.
+    (repo / "scripts/push_gate.py").write_text("import sys\nsys.exit(0)\n")
     (repo / "app.txt").write_text("1\n")
     git(tmp_path, "init", "-q", str(repo))
     git(repo, "add", ".")

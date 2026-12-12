@@ -40,6 +40,9 @@ WORKFLOW = "verify-full.yml"
 RED = ("failure", "cancelled", "timed_out")
 STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 WRITERS = ("admin", "maintain", "write")
+# Seconds a short gh lookup may take before the caller treats it as failed: a gh that never answers (network down, a
+# login prompt on a closed terminal) would otherwise hold a push or a gate for ever. Not for `gh run watch`.
+GH_TIMEOUT = 30
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/[^/]+(?:/.+)?/pr-(\d+)-[0-9a-f]+$")
 # The files every pull request's checks run through: two pull requests that change one of them conflict late.
 SHARED_CI = re.compile(r"^(\.github/workflows/[^/]+|scripts/ci-plan\.sh|make/checks\.mk|scripts/pr_flow\.py)$")
@@ -123,8 +126,10 @@ def failure_comment(failed: list[tuple[str, str]], url: str) -> str:
     return f"{head}\n\n{rows}\n\nFix it, then `make requeue PR=<n>`."
 
 
-def gh(*args: str, check: bool = True, stdin: str | None = None) -> str:
-    r = subprocess.run(["gh", *args], capture_output=True, text=True, input=stdin, check=False)
+def gh(*args: str, check: bool = True, stdin: str | None = None, timeout: float | None = None) -> str:
+    """gh's output; a failure exits with gh's message when `check` is set. `timeout` (seconds) raises
+    subprocess.TimeoutExpired instead of waiting for ever; a caller that passes it handles that."""
+    r = subprocess.run(["gh", *args], capture_output=True, text=True, input=stdin, check=False, timeout=timeout)
     if check and r.returncode != 0:
         sys.exit(f"gh {' '.join(args[:4])}: {r.stderr.strip() or r.stdout.strip()}")
     return r.stdout
@@ -133,7 +138,7 @@ def gh(*args: str, check: bool = True, stdin: str | None = None) -> str:
 def repo() -> str:
     return (
         os.environ.get("GITHUB_REPOSITORY")
-        or gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").strip()
+        or gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner", timeout=GH_TIMEOUT).strip()
     )
 
 
@@ -458,12 +463,18 @@ def verdict_reasons(pr: dict, events: list[dict], develop: str, cwd: str | None 
 
 
 def permission_of(actor: str) -> str:
-    done = subprocess.run(
-        ["gh", "api", f"repos/{repo()}/collaborators/{actor}/permission", "--jq", ".permission"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    """The actor's permission on the repository, or "" (no write access) when gh fails, hangs or is not installed."""
+    try:
+        done = subprocess.run(
+            ["gh", "api", f"repos/{repo()}/collaborators/{actor}/permission", "--jq", ".permission"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GH_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired, SystemExit):
+        # SystemExit: repo() exits when gh cannot name the repository.
+        return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 
 

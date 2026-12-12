@@ -9,6 +9,9 @@
 /scripts/ci-plan.sh @chanl-ai/gate-owners
 /scripts/check_review_approval.py @chanl-ai/gate-owners
 /scripts/pr_flow.py @chanl-ai/gate-owners
+/scripts/push_gate.py @chanl-ai/gate-owners
+/scripts/box_gate.py @chanl-ai/gate-owners
+/scripts/local_verify.py @chanl-ai/gate-owners
 /scripts/walk_log.py @chanl-ai/gate-owners
 /scripts/quarantine.py @chanl-ai/gate-owners
 /scripts/box-setup.sh @chanl-ai/gate-owners

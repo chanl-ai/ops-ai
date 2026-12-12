@@ -32,6 +32,7 @@ CODES: dict[str, dict[str, Any]] = {
     "key_not_registered": {"kind": "refused", "retryable": False},
     "key_revoked": {"kind": "refused", "retryable": False},
     "missing_value": {"kind": "input", "retryable": False},
+    "model_not_found": {"kind": "input", "retryable": False},
     "model_rate_limited": {"kind": "upstream", "retryable": True},
     "model_unavailable": {"kind": "upstream", "retryable": True},
     "nobody_answered": {"kind": "timeout", "retryable": False},
