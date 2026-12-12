@@ -272,6 +272,59 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
     assert _runs("store-mssql", plan(tmp_path, "make/env.mk", event="pull_request", full="true"))
 
 
+# The jobs that read the import contracts (.importlinter), the lint-imports entry of `make checks`: the checks job and
+# the repo job's checks part run the whole list; the lint-imports job runs that one entry alone.
+LINT_IMPORTS_JOBS = ("checks", "repo", "lint-imports")
+
+
+def _lint_imports_jobs(p: dict[str, str]) -> list[str]:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    return [j for j in LINT_IMPORTS_JOBS if j in jobs and _runs(j, p)]
+
+
+def test_every_run_that_changes_python_under_services_or_packages_reads_the_import_contracts(tmp_path: Path) -> None:
+    # A change of make/python.mk makes a full plan, which a pull request runs without `checks` (it needs full != true)
+    # and without `repo` (heavy waits for the queue): a new `import httpx` in documents-service passed the pull request
+    # and broke http-clients-in-their-owners in two queue runs.
+    renditions = "services/documents-service/src/ops_documents/renditions.py"
+    for changed in (
+        (renditions,),
+        ("packages/ops_identity/src/ops_identity/client.py",),
+        ("make/python.mk", renditions),
+        ("make/env.mk", ".importlinter"),
+    ):
+        for event in ("pull_request", "merge_group", "push"):
+            p = plan(tmp_path, *changed, event=event)
+            assert _lint_imports_jobs(p), (
+                f"no job reads .importlinter: {event} {changed} full={p['full']} heavy={p['heavy']}"
+            )
+
+
+def test_the_lint_imports_job_is_the_check_list_entry_alone_run_on_a_pull_request_and_waited_for(
+    tmp_path: Path,
+) -> None:
+    # One command: the entry of make/checks.mk picked by name, never a second copy of the lint-imports call.
+    runs = [s["run"] for s in _ci_job("lint-imports")["steps"] if "run" in s]
+    assert runs == ["make -s checks CHECKS=lint-imports"], runs
+    listed = subprocess.run(
+        ["make", "-s", "checks-list", "CHECKS=lint-imports"],
+        cwd=ROOT,
+        env=CLEAN_MAKE_ENV,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert [line.split("\t")[0] for line in listed] == ["lint-imports"], listed
+    # A pull request runs it beside the rest; the queue and a push have the whole list in the repo job.
+    renditions = "services/documents-service/src/ops_documents/renditions.py"
+    for event, expected in (("pull_request", True), ("merge_group", False), ("push", False)):
+        assert _runs("lint-imports", plan(tmp_path, "make/python.mk", renditions, event=event)) is expected, event
+    # Nothing under services/ or packages/ changed: nothing to read.
+    for changed in ("docs/guide/plugins.md", "apps/console/src/app.tsx"):
+        assert not _runs("lint-imports", plan(tmp_path, changed, event="pull_request")), changed
+    assert "lint-imports" in _ci_job("ready")["needs"]
+
+
 def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     script_step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
