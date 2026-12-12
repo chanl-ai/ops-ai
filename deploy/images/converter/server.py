@@ -40,10 +40,26 @@ RETRY_AFTER_S = 30
 # After a 503 the client's unsent upload is read and thrown away for at most this long: closing a socket that still has
 # unread data resets the connection, and the client then loses the 503 and reports the converter unreachable.
 DISCARD_S = 10.0
-SUFFIXES = (".docx", ".pptx")
+# Every office and text format documents-service reads is drawn, so the readers see pages whatever was uploaded. Each
+# suffix names the bytes it must start with: anything else would be opened by LibreOffice as some other format (plain
+# text, at worst), so it is refused first. HTML has no fixed start and is checked for markup only.
+ZIP = b"PK\x03\x04"
+STARTS = {
+    ".docx": ZIP, ".pptx": ZIP, ".xlsx": ZIP, ".odt": ZIP, ".rtf": b"{\\rtf", ".html": b"", ".htm": b"",
+}  # fmt: skip
+SUFFIXES = tuple(STARTS)
 # Hidden slides are exported too, so slide N of a deck is page N of the PDF (JSON filter options, LibreOffice 7.4+).
 DECK_FILTER = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}'
 WORD_FILTER = "pdf:writer_pdf_Export"
+FILTERS = {".pptx": DECK_FILTER, ".xlsx": "pdf:calc_pdf_Export", ".html": "pdf:writer_web_pdf_Export",
+           ".htm": "pdf:writer_web_pdf_Export"}  # fmt: skip
+
+
+def of_its_format(data: bytes, suffix: str) -> bool:
+    if suffix in (".html", ".htm"):
+        return b"<" in data[:4096] and b"\x00" not in data[:4096]
+    return data.startswith(STARTS[suffix])
+
 
 _lock = threading.Lock()
 # One slot per request past the door: the one converting and those waiting. Taken before the body is read.
@@ -73,7 +89,7 @@ def convert(data: bytes, suffix: str) -> tuple[int, bytes | str]:
         cmd = [
             "soffice", "--headless", "--norestore", "--nolockcheck", "--nodefault", "--nofirststartwizard",
             f"-env:UserInstallation=file://{work / 'profile'}",
-            "--convert-to", DECK_FILTER if suffix == ".pptx" else WORD_FILTER,
+            "--convert-to", FILTERS.get(suffix, WORD_FILTER),
             "--outdir", str(out), str(source),
         ]  # fmt: skip
         # soffice starts helper processes; its own session lets a timeout kill all of them, not only the first.
@@ -128,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
         name = (parse_qs(url.query).get("name") or [""])[0].lower()
         suffix = next((s for s in SUFFIXES if name.endswith(s)), None)
         if suffix is None:
-            return self._text(415, "only .docx and .pptx files are converted")
+            return self._text(415, "only office and text files are converted")
         raw_length = self.headers.get("Content-Length")
         if raw_length is None or not raw_length.isdigit():
             return self._text(411, "Content-Length is required")
@@ -143,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             except TimeoutError:
                 self.close_connection = True
                 return self._text(408, "the file was not sent in time")
-            if not data.startswith(b"PK\x03\x04"):  # both formats are zip files; anything else is read as plain text
+            if not of_its_format(data, suffix):
                 return self._text(422, "the file could not be converted")
             with _lock:
                 code, result = convert(data, suffix)

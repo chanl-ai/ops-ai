@@ -3,10 +3,10 @@
 Status: current. Proven locally; not yet run on a client's servers. Optional: without it Word files and decks show
 text only.
 
-The converter draws a `.docx` or `.pptx` file as a PDF so documents-service can show it as pages. It is a small
+The converter draws an office or text file (`.docx`, `.pptx`, `.xlsx`, `.odt`, `.rtf`, `.html`) as a PDF so documents-service can show it and read it as pages. It is a small
 separate container (the `converter` target of `deploy/fly/Dockerfile`, code in `deploy/images/converter`) that runs
 LibreOffice, which is licensed MPL-2.0. It accepts only those
-two file types.
+file types.
 
 ## What it does
 
@@ -14,10 +14,10 @@ two file types.
 |---|---|
 | `GET /health` | `200 {"status":"ok"}` |
 | `POST /convert?name=<file name>`, the raw bytes as the body | `200 application/pdf` |
-| A name that does not end in `.docx` or `.pptx` | `415` |
+| A name that does not end in one of those suffixes | `415` |
 | A body over 50 MB | `413` |
 | One conversion running and `OPS_CONVERTER_MAX_WAITING` requests already waiting | `503` with `Retry-After: 30`, answered before the body is read |
-| Bytes that are not a zip file, or a file LibreOffice cannot open | `422` |
+| Bytes that are not of the named format (a zip for docx, pptx, xlsx and odt; `{\rtf` for rtf; markup for html), or a file LibreOffice cannot open | `422` |
 | A conversion over 90 seconds | `504`; LibreOffice and every process it started are killed |
 | A drawing over 200 MB | `422` |
 

@@ -195,7 +195,7 @@ EXPOSE 8770
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 CMD ["python", "/app/deploy/images/healthcheck.py", "http://127.0.0.1:8770/health"]
 CMD ["python", "-m", "ops_runner"]
 
-# The converter worker: draws Word files and decks as PDF with LibreOffice (MPL-2.0) for documents-service. It opens
+# The converter worker: draws every office and text upload (Word, OpenDocument, RTF, HTML, spreadsheets, decks) as PDF with LibreOffice (MPL-2.0) for documents-service. It opens
 # untrusted files, so it carries no service code or keys and runs with no network out (docs/deploy/converter.md).
 # Packages are pinned to what the base image's digest resolves; raise them together with the digest, since Debian
 # drops a superseded security version from its mirror. Carlito and Caladea are metric-compatible with Calibri and
@@ -205,7 +205,7 @@ ARG APT_MIRROR=
 RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g; s|http://security.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
  && apt-get update \
  && apt-get install -y --no-install-recommends libreoffice-writer=4:7.4.7-1+deb12u14 \
-      libreoffice-impress=4:7.4.7-1+deb12u14 fonts-liberation=1:1.07.4-11 fonts-dejavu-core=2.37-6 \
+      libreoffice-impress=4:7.4.7-1+deb12u14 libreoffice-calc=4:7.4.7-1+deb12u14 fonts-liberation=1:1.07.4-11 fonts-dejavu-core=2.37-6 \
       fonts-crosextra-carlito=20220224-1 fonts-crosextra-caladea=20200211-1 fonts-noto-core=20201225-1 \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
 RUN useradd --system --uid 10001 --home-dir /home/ops --create-home ops

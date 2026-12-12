@@ -15,8 +15,8 @@ from reportlab.pdfgen.canvas import Canvas
 
 from ops_documents.renditions import ConverterError
 
-from .conftest import Make
-from .test_vision_reader import Allow, Models, extract, need, word_file
+from .conftest import OPS, Make
+from .test_vision_reader import RATE, Allow, Models, need, word_file
 
 ODT = "application/vnd.oasis.opendocument.text"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -46,6 +46,19 @@ class Converter:
         if self.fails:
             raise ConverterError("the converter answered 504", status=504)
         return drawn("Quarterly revenue chart", "Churn rate 3.3%")
+
+
+async def extract(s: Any, file_id: str) -> dict[str, Any]:
+    """The extraction once read: a file drawn as pages is queued (202), since drawing it takes the converter seconds."""
+    async with s.client as c:
+        r = await c.post(
+            "/v1/documents/extractions", json={"fileId": file_id, "fields": RATE, "pageImages": True}, headers=OPS
+        )
+        assert r.status_code in (200, 202), r.text
+        await s.extractor.drain()
+        got = await c.get(f"/v1/documents/extractions/{r.json()['data']['id']}", headers=OPS)
+    assert got.status_code == 200, got.text
+    return dict(got.json()["data"])
 
 
 def service(make: Make, models: Models, converter: Converter) -> Any:

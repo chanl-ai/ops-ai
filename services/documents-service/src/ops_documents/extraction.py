@@ -847,7 +847,11 @@ class Extractor:
             return (200 if held.status not in ("queued", "running") else 202), answer_of(held)
         try:
             pages = None
-            if inline or row.size <= SYNC_BYTES:
+            # A file read as drawn pages is queued unless asked inline: drawing it takes the converter seconds.
+            drawn = self.readings is not None and self.readings.reads_as_pages(row)
+            if inline and drawn and self.readings is not None:
+                row = await self.readings.as_pages(who, row)
+            if inline or (row.size <= SYNC_BYTES and not drawn):
                 pages = await self._pages(who, row, request)
             if not inline and (pages is None or pages.count > SYNC_PAGES):
                 await self._later(held)
@@ -1287,6 +1291,9 @@ class Extractor:
         try:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
+            # Every upload is read as pages: an office or text file is read from the PDF it is drawn into.
+            if self.readings is not None:
+                file = await self.readings.as_pages(who, file)
             await self._run(row, file, await self._pages(who, file, row.request))
         except ReadingError as e:
             await self._unreadable(row, e)

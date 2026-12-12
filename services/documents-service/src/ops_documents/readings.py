@@ -35,7 +35,16 @@ from ops_documents.picture_reading import (
     stricter,
     wants_picture,
 )
-from ops_documents.renditions import DRAWN, ConverterBusy, Renditions, RenditionWaiting, on_pages, page_texts, undrawn
+from ops_documents.renditions import (
+    DRAWN,
+    PAGES_FIRST,
+    ConverterBusy,
+    Renditions,
+    RenditionWaiting,
+    on_pages,
+    page_texts,
+    undrawn,
+)
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore
 from ops_extract.pages import Pages
 from ops_files_client import FileInfo
@@ -529,6 +538,30 @@ class Readings:
     def _draws(self, file: FileInfo) -> bool:
         """Whether a knowledge read of the file draws it as pages: a Word file or deck, with a converter."""
         return self.renditions is not None and file.mime in DRAWN
+
+    def reads_as_pages(self, file: FileInfo) -> bool:
+        """Whether an extraction reads the file as drawn pages (as_pages): an office or text file, with a converter."""
+        return self.renditions is not None and file.mime in PAGES_FIRST
+
+    async def as_pages(self, who: Who, file: FileInfo) -> FileInfo:
+        """The file as an extraction reads it: an office or text file (PAGES_FIRST) as the PDF it is drawn into, once
+        per content digest and scanned clean, so its pages reach the vision model like a scan's; any other file, or one
+        that could not be drawn (no converter, a failed or refused drawing, a scan still running), as itself, read
+        from its own text."""
+        if self.renditions is None or file.mime not in PAGES_FIRST:
+            return file
+        digest = self._digest(file)
+        kept = await self.store.rendition(who.team, digest)
+        if kept is None or await self.renditions.gone(who, kept):
+            made = await self.renditions.make(who, file, await self.files.read(who, file), digest, replacing=kept)
+            if not isinstance(made, str):
+                return file
+            kept = made
+        try:
+            pdf = await self.renditions.scanned(who, kept)
+        except RenditionWaiting:
+            return file
+        return file if pdf is None else await self.files.readable(who, kept)
 
     async def _key(
         self, who: Who, settings: ReadingSettings, level: str | None, *, fresh: bool = False, drawn: bool = False
