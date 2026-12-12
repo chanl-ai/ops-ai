@@ -20,7 +20,7 @@ ReadingTier = Literal["fast", "accurate"]
 
 # What a field may be: a leaf, a group of fields or a list of rows (nested to 3 levels, 150 leaves, 30 columns).
 FIELDS_DESCRIPTION = (
-    "Each field: key, label, type (text, number, money, date, enum, group, list), required, description, "
+    "Each field: key, label, type (text, number, money, rate, date, enum, group, list), required, description, "
     "options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it "
     "checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, "
     "150 leaves, 30 columns."

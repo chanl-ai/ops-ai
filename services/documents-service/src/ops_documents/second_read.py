@@ -28,7 +28,7 @@ UNPARSED = "does not parse as"
 ABSENT = "value not in the document"
 ONE_READER = ONE_READER_WHY
 ROWS = "the readers found different rows"
-PARSED_TYPES = ("date", "money", "number", "percent")
+PARSED_TYPES = ("date", "money", "number", "percent", "rate")
 
 JUDGE_SYSTEM = (
     "Two readers disagreed about, or failed checks on, the fields below. Look at the page images and the "

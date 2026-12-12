@@ -45,7 +45,7 @@ PROPOSAL_SCHEMA: Json = {
                 "properties": {
                     "key": {"type": "string"},
                     "label": {"type": "string"},
-                    "type": {"type": "string", "enum": ["text", "number", "money", "date", "enum"]},
+                    "type": {"type": "string", "enum": ["text", "number", "money", "rate", "date", "enum"]},
                     "description": {"type": "string"},
                     "options": {"type": "array", "items": {"type": "string"}},
                 },

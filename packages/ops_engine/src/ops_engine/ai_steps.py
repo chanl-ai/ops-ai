@@ -26,6 +26,7 @@ FIELD_TYPES: dict[str, str] = {
     "enum": "string",
     "number": "number",
     "money": "number",
+    "rate": "number",
 }
 
 

@@ -52,15 +52,18 @@ def specs_of(raw: Any) -> list[FieldSpec]:
 
 
 def display(spec: FieldSpec, value: Any) -> str:
-    """The value as a person reads it: money and numbers grouped, a date as ISO, anything unreadable as given."""
+    """The value as a person reads it: money and numbers grouped, a rate with its percent sign, a date as ISO, anything
+    unreadable as given."""
     if value is None or value == "":
         return ""
-    if spec.type in ("number", "money", "date", "enum"):
+    if spec.type in ("number", "money", "rate", "date", "enum"):
         canonical, _ = normalise({"type": spec.type, "options": list(spec.options)}, value)
         if canonical is None:
             return str(value)
         if spec.type == "money":
             return f"{float(canonical):,.2f}"
+        if spec.type == "rate":
+            return f"{float(canonical):g}%"
         if spec.type == "number":
             n = float(canonical)
             return f"{int(n):,}" if n.is_integer() else f"{n:,}"

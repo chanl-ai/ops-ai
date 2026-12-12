@@ -202,7 +202,7 @@ export function SamplesPanel({
 
 type RecordDraft = Record<string, string>;
 
-/** A typed value as the field's type: numbers and money as numbers when they parse, empty cells left out. */
+/** A typed value as the field's type: numbers, money and rates as numbers when they parse (a rate is the percentage, "21.4%" or "21.4" both 21.4), empty cells left out. */
 function expectedRecord(
   fields: DocumentField[],
   r: RecordDraft,
@@ -211,9 +211,13 @@ function expectedRecord(
   for (const f of fields) {
     const t = (r[f.key] ?? "").trim();
     if (!t) continue;
-    const n = Number(t.replace(/,/g, ""));
+    const bare = f.type === "rate" ? t.replace(/\s*%$/, "") : t;
+    const n = Number(bare.replace(/,/g, ""));
     out[f.key] =
-      (f.type === "number" || f.type === "money") && !Number.isNaN(n) ? n : t;
+      (f.type === "number" || f.type === "money" || f.type === "rate") &&
+      !Number.isNaN(n)
+        ? n
+        : t;
   }
   return out;
 }
@@ -308,7 +312,9 @@ function ExpectedValuesEditor({
                           aria-label={label}
                           type={f.type === "date" ? "date" : "text"}
                           inputMode={
-                            f.type === "number" || f.type === "money"
+                            f.type === "number" ||
+                            f.type === "money" ||
+                            f.type === "rate"
                               ? "decimal"
                               : undefined
                           }
@@ -319,7 +325,9 @@ function ExpectedValuesEditor({
                               ? "e.g. 1250.00"
                               : f.type === "number"
                                 ? "e.g. 3"
-                                : undefined
+                                : f.type === "rate"
+                                  ? "e.g. 21.4"
+                                  : undefined
                           }
                           className="text-xs"
                         />

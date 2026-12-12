@@ -1270,6 +1270,7 @@
                   "text",
                   "number",
                   "money",
+                  "rate",
                   "date",
                   "enum"
                 ],
@@ -1285,6 +1286,10 @@
                   {
                     "const": "money",
                     "title": "Money"
+                  },
+                  {
+                    "const": "rate",
+                    "title": "Rate"
                   },
                   {
                     "const": "date",
@@ -1938,6 +1943,7 @@
                   "text",
                   "number",
                   "money",
+                  "rate",
                   "date"
                 ],
                 "oneOf": [
@@ -1952,6 +1958,10 @@
                   {
                     "const": "money",
                     "title": "Money"
+                  },
+                  {
+                    "const": "rate",
+                    "title": "Rate"
                   },
                   {
                     "const": "date",
@@ -2020,7 +2030,7 @@
     "ui": {
       "fields": {
         "fields": {
-          "help": "A field that should trust another source first, or is a number or money",
+          "help": "A field that should trust another source first, or is a number, money or rate",
           "item": {
             "fields": {
               "field": {

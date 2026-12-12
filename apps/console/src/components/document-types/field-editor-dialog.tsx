@@ -37,6 +37,7 @@ export const FIELD_TYPE_LABELS: Record<DocumentFieldType, string> = {
   text: "Text",
   number: "Number",
   money: "Money",
+  rate: "Rate",
   date: "Date",
   enum: "One of a list",
 };

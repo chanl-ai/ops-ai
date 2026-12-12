@@ -406,7 +406,7 @@ async def flow_switch(call: NodeCall) -> Outcome:
 _NUMBER = re.compile(r"^[-+]?(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?$")
 
 
-NUMERIC = ("number", "money")
+NUMERIC = ("number", "money", "rate")
 
 
 def _fact(value: Any, numeric: bool) -> Any:
@@ -428,7 +428,7 @@ def _fact(value: Any, numeric: bool) -> Any:
 
 
 def _numeric(declared: Any, values: list[Any]) -> bool:
-    """A field is a number when the builder typed it number or money, or, untyped, when a read value says it is."""
+    """A field is a number when the builder typed it number, money or rate, or, untyped, when a read value is one."""
     if declared:
         return declared in NUMERIC
     return any(isinstance(v, Mapping) and cast(Mapping[str, JsonValue], v).get("type") in NUMERIC for v in values)
