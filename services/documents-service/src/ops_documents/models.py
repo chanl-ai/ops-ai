@@ -578,7 +578,9 @@ class TestRun(Out):
     # Sample results left out of `result.samples` because their file is one the caller may not read.
     hidden_samples: int
     result: TestResult | None = None
+    # A failed run's code and its fixed words, the same for every viewer; neither quotes a file or a model's reply.
     error: str | None = None
+    error_message: str | None = None
 
 
 PictureSensitivity = Literal["public", "internal", "confidential", "restricted"]
