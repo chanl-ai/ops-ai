@@ -126,7 +126,7 @@ def main(argv: list[str]) -> int:
     sha = sha_of(branch)
     if not sha or not (local_verify.has_green(sha) or box_green(branch, sha)):
         print(
-            f"box_gate: no green for {branch}@{sha[:9] or '?'}; run `make local-verify` on this exact commit "
+            f"box_gate: no local green for {branch}@{sha[:9] or '?'}; run `make local-verify` on this exact commit "
             "(or a box run must have passed it: a `qa #N PASS @<sha>` comment on the pull request)",
             file=sys.stderr,
         )

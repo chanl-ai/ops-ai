@@ -6,6 +6,9 @@
 # .githooks/<hook>. pre-push launches origin/develop's copy instead: a branch cut before a check was added to the hook,
 # or one that edits its own hook, would otherwise run a hook without that check. The branch's own pre-push runs only
 # while develop has never had one (the push that adds it); an unreadable origin/develop refuses the push.
+# Limit: every worktree shares one launcher, and a tree that still carries an earlier install-hooks.sh puts the earlier
+# launcher back (it runs the branch's own pre-push) the next time it runs pnpm install, so until a branch has merged
+# develop's copy of this file the launcher can flip back during ordinary work, with no message.
 d=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
 mkdir -p "$d/hooks"
 for hook in pre-commit commit-msg pre-push; do

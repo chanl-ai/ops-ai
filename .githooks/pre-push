@@ -15,70 +15,67 @@ remote=${1:-}
 # OPS_RUFF names another ruff (scripts/tests/test_pre_push.py); by default the workspace's.
 ruff=${OPS_RUFF:-"uv run --quiet --project $root ruff"}
 refs=$(cat)
-# The gate runs from the copy on origin/develop, so an edit in this tree cannot switch it off. The tree's own copy runs
-# only while origin/develop has never had one (the push that adds the gate), the same rule as the launcher that
-# scripts/install-hooks.sh writes: a develop whose history has the file and whose tip lost it, an unreadable develop or
-# an empty file refuse the push rather than hand the gate to the branch under check. gate_why holds the reason, and an
-# empty temp file run as the gate would exit 0 and let a branch through with no card or review check.
-gate_path=scripts/push_gate.py
+# The push gate and the walk gate run from the copy on origin/develop, so an edit in this tree cannot switch them off.
+# The tree's own copy runs only while origin/develop has never had the file (the push that adds it), the same rule as
+# the launcher that scripts/install-hooks.sh writes: a develop whose history has the file and whose tip lost it, an
+# unreadable develop or an empty file refuse the push rather than hand the check to the branch under test. script_why
+# holds the reason; an empty temp file run as a check would exit 0 and let a branch through unchecked.
 dev=refs/remotes/origin/develop
+script_why=
+# script_from_develop <path> <dest>: puts the script in <dest>, or sets script_why and returns 1.
+script_from_develop() {
+  script_why=
+  if ! git rev-parse --verify -q "$dev^{commit}" >/dev/null 2>&1; then
+    script_why="origin/develop is not here, so $1 cannot be read from it"
+    return 1
+  fi
+  listed=$(git ls-tree --full-tree --name-only "$dev" -- "$1" 2>/dev/null) || {
+    script_why="git could not read the tree of origin/develop, so $1 cannot be read from it"
+    return 1
+  }
+  if [ -n "$listed" ]; then
+    git show "$dev:$1" >"$2" 2>/dev/null && [ -s "$2" ] && return 0
+    script_why="git show origin/develop:$1 failed or printed nothing"
+    return 1
+  fi
+  past=$(git log -n 1 --format=%H "$dev" -- "$1" 2>/dev/null) || {
+    script_why="git could not read the history of $1 on origin/develop"
+    return 1
+  }
+  if [ -n "$past" ]; then
+    script_why="origin/develop no longer has $1"
+    return 1
+  fi
+  if [ -f "$root/$1" ] && cp "$root/$1" "$2" && [ -s "$2" ]; then return 0; fi
+  script_why="no $1 on origin/develop or in $root"
+  return 1
+}
 gate_why=
 gate=$(mktemp "${TMPDIR:-/tmp}/push-gate.XXXXXX") || exit 1
 trap 'rm -f "$gate"' EXIT
-resolve_gate() {
-  if ! git rev-parse --verify -q "$dev^{commit}" >/dev/null 2>&1; then
-    gate_why="origin/develop is not here, so $gate_path cannot be read from it"
-    return
-  fi
-  listed=$(git ls-tree --full-tree --name-only "$dev" -- "$gate_path" 2>/dev/null) || {
-    gate_why="git could not read the tree of origin/develop, so $gate_path cannot be read from it"
-    return
-  }
-  if [ -n "$listed" ]; then
-    git show "$dev:$gate_path" >"$gate" 2>/dev/null && [ -s "$gate" ] ||
-      gate_why="git show origin/develop:$gate_path failed or printed nothing"
-    return
-  fi
-  past=$(git log -n 1 --format=%H "$dev" -- "$gate_path" 2>/dev/null) || {
-    gate_why="git could not read the history of $gate_path on origin/develop"
-    return
-  }
-  if [ -n "$past" ]; then
-    gate_why="origin/develop no longer has $gate_path"
-  elif [ -f "$root/$gate_path" ]; then
-    cp "$root/$gate_path" "$gate"
-  else
-    gate_why="no $gate_path on origin/develop or in $root"
-  fi
-}
-resolve_gate
+script_from_develop scripts/push_gate.py "$gate" || gate_why=$script_why
 run_gate() {
-  if [ -n "$gate_why" ] || [ ! -s "$gate" ]; then
-    echo "pre-push: ${gate_why:-$gate_path is empty}, so the card and review gate cannot run; git fetch origin develop and merge it, then push again" >&2
+  if [ -n "$gate_why" ]; then
+    echo "pre-push: $gate_why, so the card and review gate cannot run; git fetch origin develop and merge it, then push again" >&2
     return 1
   fi
-  python3 "$gate" "$@"
+  # -I: python puts a script's own folder first on its import path, and this file sits in the temp folder, where a
+  # module planted beside it (json.py that exits 0) would stand in for the gate's own imports; -I also ignores PYTHON*
+  # variables.
+  python3 -I "$gate" "$@"
 }
 d=$(git rev-parse --git-common-dir) || exit 1
 if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-push.local" "$@" || exit $?; fi
 zero=0000000000000000000000000000000000000000
-# The gate runs origin/develop's copy of walk_log.py: the pushed tree's own copy could be deleted, edited or replaced by
-# the lane it is meant to check. Only while develop carries no such script yet (the change that adds it) does the tree's
-# copy run. With neither, or without origin/develop to read, the push is refused.
+# The walk gate runs origin/develop's copy of walk_log.py (script_from_develop above): the pushed tree's own copy could
+# be deleted, edited or replaced by the lane it is meant to check.
 walklog=$(mktemp "${TMPDIR:-/tmp}/ops-walk-log.XXXXXX") || exit 1
 # One trap for both temp files: a second trap replaces the first, which would leave the push-gate copy behind.
 trap 'rm -f "$gate" "$walklog"' EXIT
 # A push that only deletes refs sends no commits, so it needs no script.
 if printf '%s\n' "$refs" | awk -v z="$zero" 'NF && $2 != z { found = 1 } END { exit !found }'; then
-  if ! git rev-parse --verify -q 'refs/remotes/origin/develop^{commit}' >/dev/null 2>&1; then
-    echo "pre-push: origin/develop is not here, so the walk gate has no script to run; git fetch origin develop, then push again" >&2
-    exit 1
-  elif git show refs/remotes/origin/develop:scripts/walk_log.py >"$walklog" 2>/dev/null && [ -s "$walklog" ]; then
-    :
-  elif [ -f "$root/scripts/walk_log.py" ]; then
-    cp "$root/scripts/walk_log.py" "$walklog"
-  else
-    echo "pre-push: no scripts/walk_log.py on origin/develop or in $root, so the walk gate cannot run; merge origin/develop, then push again" >&2
+  if ! script_from_develop scripts/walk_log.py "$walklog"; then
+    echo "pre-push: $script_why, so the walk gate cannot run; git fetch origin develop and merge it, then push again" >&2
     exit 1
   fi
 fi

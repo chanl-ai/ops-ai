@@ -51,6 +51,7 @@ scripts are reached through a make target; run them that way so ports and env ma
 | Read settings through `ops_service_kit` | Python scripts that need a port, URL or password read `ops_service_kit.settings.Settings` or the `OPS_*` names `make/env.mk` sets, as `api_as.py` does |
 | A generator has a `--check` | A script that writes a doc or file from code fails under `--check` when the committed copy is stale, and a gate runs that check |
 | A gate is proven red | Each gate keeps red and green cases (`--self-test` or a file in `scripts/tests/`) that fail when the rule is removed |
+| The pre-push gate has limits | It runs only on the pusher's machine (`git push --no-verify` skips it, and CI cannot run `push_gate.py`: it needs the local `cl` and the card link). It trusts `refs/remotes/origin/develop` as the clone has it: a ref moved by hand, or one older than the gate (`push_gate.py` arrived 2026-12-03) or the hook, never had the file, so the tree's own copy runs by the "never had one" rule. Run `git fetch origin develop` before a push |
 
 ## Known traps
 
