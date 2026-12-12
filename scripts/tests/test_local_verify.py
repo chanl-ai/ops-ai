@@ -140,6 +140,7 @@ def test_a_green_for_another_commit_a_red_or_a_stranger_keeps_the_box_closed(
 ) -> None:
     cases = {
         "another-commit": lambda head: [qa(7, "PASS", "c" * 40)],
+        "another-pull-request": lambda head: [qa(9, "PASS", head)],
         "red": lambda head: [qa(7, "FAIL", head)],
         "red-after-green": lambda head: [qa(7, "PASS", head), qa(7, "FAIL", head)],
         "stranger": lambda head: [qa(7, "PASS", head, login="stranger")],
