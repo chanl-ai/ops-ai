@@ -7,6 +7,7 @@ refused, and a sample's file is kept by a `test_set` reference."""
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -19,6 +20,16 @@ from ops_service_kit.errors import Forbidden
 # check reads, so a list of items asks one call per distinct file; this many run at once, so a type with thousands of
 # corrected reads does not open thousands of calls on every view.
 FILE_CHECKS_AT_ONCE = 8
+# files-service names a file `fil_<hex>` (ops_files service.py), and an error from a read of a file carries that id.
+_FILE_ID = re.compile(r"\bfil_[0-9A-Za-z]+\b")
+
+
+def named_in(text: str | None, known: Iterable[str] = ()) -> list[str]:
+    """The files an error text names: each `fil_<hex>` id in it, and each of `known` (a file whose id has another
+    shape). A failed test run keeps only its error, so a sample removed since the run is known by its id in the text."""
+    if not text:
+        return []
+    return list(dict.fromkeys([*_FILE_ID.findall(text), *(f for f in known if f in text)]))
 
 
 async def _each[T, R](items: list[T], call: Callable[[T], Awaitable[R]]) -> list[R]:
