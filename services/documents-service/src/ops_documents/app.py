@@ -491,7 +491,7 @@ def create_documents_app(
         responses=error_responses(
             {
                 404: "No such extraction for the team",
-                409: "The extraction changed since `revision`, or is not done",
+                409: "The extraction changed since `revision`, is not done, or a required field has no value",
                 400: "No such field, cell, row or column",
             }
         ),
@@ -499,7 +499,9 @@ def create_documents_app(
     )
     async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
-        verdict worked out again. 409 when the extraction changed since `revision`."""
+        verdict worked out again. 409 when the extraction changed since `revision`, and 409 `required_fields_empty`
+        (`details.fields` names the keys) while a required field has no value in a read no model reply answered, or in
+        any read when the team chose `every` in confirmNeedsRequired."""
         may_correct(who)
         changed = await extractor.confirm(who, extraction_id, body.paths, revision=body.revision, record=body.record)
         return ok(found(changed, "Extraction"))
