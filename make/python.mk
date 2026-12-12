@@ -130,7 +130,7 @@ pool-engine:
 pool-packages:
 	@$(call pool_job,$@,set -e; for p in ops_ingest ops_policy ops_identity ops_access ops_email ops_signin ops_service_kit ops_sources; do (cd packages/$$p && uv run pytest); done; cd packages/ops_store && uv run pytest tests/test_schema_version.py)
 pool-deploy:
-	@$(call pool_job,$@,uv run pytest deploy/database/tests && uv run pytest -q deploy/k8s/tests)
+	@$(call pool_job,$@,uv run pytest deploy/database/tests && uv run pytest -q deploy/k8s/tests && uv run pytest -q deploy/images/converter/tests)
 
 sbom: ## Regenerate docs/architecture/dependencies.md from uv.lock (run after any lock change)
 	uv run python scripts/sbom.py
