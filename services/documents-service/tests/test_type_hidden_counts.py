@@ -1,20 +1,25 @@
 """What a document type's routes still tell a person who may not read some of the files behind it, beyond the items
 themselves (test_type_file_access.py), by failure mode: a test run's accuracy figures counted the samples the person
 is not shown, so the figures did not add up to the rows they see; the template offers took no account of a read of
-a file the person lost, listing it or refusing the whole route; a failed run's error that names a file the person lost
-was dropped only while the sample still named that file; and a Files timeout, which is not a refusal, must answer an
-error as an outage does, never hide or show items."""
+a file the person lost, listing it or refusing the whole route; a failed run kept the error's free text, which can
+quote the model's reply or the page (so a person who lost the file read it, or was shown nothing when the text named
+the file), where only a code is stored and every viewer reads the same fixed words; and a Files timeout, which is not
+a refusal, must answer an error as an outage does, never hide or show items."""
 
 from __future__ import annotations
 
-from typing import Any
+import re
+from typing import Any, cast
 
 import httpx
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_documents.store.document_types import document_type_tests
 from ops_files_client import FilesClient
 from ops_identity import ServiceClient, dev_service_signer
 
-from .conftest import OPS, Make, Service
+from .conftest import OPS, Make, Service, tenant_outbox
 from .test_extractions import Floor
 from .test_knowledge_file_rights import unticked_knowledge
 from .test_template_suggestions import INVOICES, Reader, read_invoice
@@ -72,6 +77,36 @@ def timing_out() -> FilesClient:
     return FilesClient(ServiceClient(http, dev_service_signer(), "documents", "files", ["files:view"]))
 
 
+# What the model's reply said, and what its client's error repeats: not in the page, and not in any code.
+REPLY = "wire 4,100.00 to account 0048-117"
+
+
+class Garbled(Model):
+    """A model client that cannot parse the reply it got and raises an error quoting the reply and the page it read.
+    The error is not a ModelCallError, so a test run takes it as the run's own failure."""
+
+    async def structured(self, system: str, user: str, schema: dict[str, Any], **kwargs: Any) -> Any:
+        number = next(w for w in user.split("Document:")[1].split() if w.startswith("INV-"))
+        raise ValueError(f"could not parse reply near {number!r}: {REPLY}")
+
+
+def strings(value: Any) -> list[str]:
+    """Every text in a reply, at any depth."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [t for v in cast(dict[str, Any], value).values() for t in strings(v)]
+    if isinstance(value, list):
+        return [t for v in cast(list[Any], value) for t in strings(v)]
+    return []
+
+
+def words(r: httpx.Response) -> list[str]:
+    """What a failed run's reply tells a person in words: its texts that hold a space (an id, a time or a code holds
+    none)."""
+    return [t for t in strings(r.json()["data"]) if " " in t]
+
+
 async def test_a_person_who_lost_some_samples_files_gets_a_test_runs_figures_from_the_samples_they_can_read(
     make: Make,
 ) -> None:
@@ -120,41 +155,58 @@ async def test_template_offers_leave_out_each_read_of_a_file_the_caller_lost_and
     assert (offers.status_code, leaked(offers, lost), listed) == (200, [], [(3, sorted(own))]), offers.text[:300]
 
 
-async def test_a_failed_runs_error_naming_a_file_the_caller_lost_stays_out_of_the_run_after_the_sample_is_removed(
+async def test_a_failed_run_stores_an_error_code_and_none_of_the_text_its_reply_or_its_file_held(
+    make: Make, engine: AsyncEngine
+) -> None:
+    s = make(Garbled(), Floor(0.5))
+    async with s.client as c:
+        data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
+        fid = await knowledge_file(s, page(7), "board-minutes-7.txt")
+        sample = {"fileId": fid, "expected": {"invoice_no": "INV-0007"}}
+        data(await c.post(f"{BILL}/samples", json=sample, headers=OPS), 201)
+        started = data(await c.post(f"{BILL}/versions/1/test-runs", headers=OPS), 202)
+        await s.types.drain()
+        url = f"{BILL}/test-runs/{started['id']}"
+        owner = await c.get(url, headers=OPS)
+        unticked_knowledge(s)
+        viewer = await c.get(url, headers=OPS)
+    t = document_type_tests.c
+    [row] = await tenant_outbox(engine, s.tenant, sa.select(document_type_tests).where(t.id == started["id"]))
+    held = ["INV-0007", "board-minutes-7.txt", fid, REPLY, "could not parse"]
+    where = {"row": str(row), "owner": owner.text, "viewer": viewer.text}
+    leaks = {k: [v for v in held if v in text] for k, text in where.items()}
+    assert (owner.status_code, viewer.status_code, row["status"]) == (200, 200, "failed"), (owner.text, row)
+    # The text of the error is in neither the stored row nor a reply, to the person who may read the file or to one
+    # who lost it; what is stored is a code, as the extractions' (`schema_error`), and the reply carries it.
+    assert leaks == {"row": [], "owner": [], "viewer": []}, leaks
+    stored = row["error"]
+    assert isinstance(stored, str) and re.fullmatch(r"[a-z][a-z0-9_]{1,39}", stored), stored
+    assert stored in strings(owner.json()["data"]), owner.text[:300]
+
+
+async def test_a_failed_run_tells_a_person_who_lost_the_file_the_same_fixed_words_as_one_who_may_read_it(
     make: Make,
 ) -> None:
     s = make(Model(), Floor(0.5))
     async with s.client as c:
         data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
         fid = await knowledge_file(s, page(7), "board-minutes-7.txt")
-        sample = data(
-            await c.post(f"{BILL}/samples", json={"fileId": fid, "expected": {"invoice_no": "INV-0007"}}, headers=OPS),
-            201,
-        )
-        # Attached while clean; the run fails on it when Files has not scanned it, and the error names the file.
+        sample = {"fileId": fid, "expected": {"invoice_no": "INV-0007"}}
+        data(await c.post(f"{BILL}/samples", json=sample, headers=OPS), 201)
+        # Attached while clean; the run fails on it when Files has not scanned it, and Files' error names the file.
         s.files.files[fid]["scan"] = {"status": "pending"}
         started = data(await c.post(f"{BILL}/versions/1/test-runs", headers=OPS), 202)
         await s.types.drain()
         url = f"{BILL}/test-runs/{started['id']}"
-        reader = data(await c.get(url, headers=OPS))
+        reader = await c.get(url, headers=OPS)
         unticked_knowledge(s)
-        refused = await c.get(url, headers=OPS)
-        data(await c.delete(f"{BILL}/samples/{sample['id']}", headers=OPS), 204)
-        removed = await c.get(url, headers=OPS)
-        # Files no longer finds the file: it is not refused to the person, and its id is why the run failed.
-        s.files.files.pop(fid)
-        gone = await c.get(url, headers=OPS)
-
-    def view(r: httpx.Response) -> tuple[int, bool, bool]:
-        """The status, whether the reply has an `error` and whether the file's id shows anywhere in it."""
-        body: dict[str, Any] = r.json()["data"] if r.status_code == 200 else {}
-        return r.status_code, "error" in body, fid in r.text
-
-    assert reader["status"] == "failed", reader
-    # A person who may read the file sees the error; one who lost it sees none, with the sample there or removed;
-    # once Files cannot find the file, the error is shown again.
-    assert [view(r) for r in (refused, removed, gone)] == [(200, False, False), (200, False, False), (200, True, True)]
-    assert fid in str(reader.get("error")), reader
+        lost = await c.get(url, headers=OPS)
+    said = [words(r) for r in (reader, lost)]
+    shown = [r.json()["data"]["status"] for r in (reader, lost)]
+    named = [leaked(r, [fid, "board-minutes-7.txt", "INV-0007"]) for r in (reader, lost)]
+    assert (reader.status_code, lost.status_code, shown) == (200, 200, ["failed", "failed"]), (reader.text, lost.text)
+    # Both are told in words that the run failed, the same words, and neither is told the file's id or name.
+    assert (bool(said[0]) and said[0] == said[1], named) == (True, [[], []]), (said, named)
 
 
 async def test_a_files_timeout_makes_the_type_routes_answer_an_error_and_neither_hides_nor_shows_items(
