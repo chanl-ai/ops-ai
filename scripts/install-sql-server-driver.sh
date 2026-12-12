@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Installs the ODBC Driver 18 for SQL Server the store opens its connections with.
-# packages.microsoft.com answers with 429 under load; apt update/install are retried so a rate
-# limit does not fail the whole job, and the script fails loudly once the attempts run out.
+# packages.microsoft.com answers apt with 429 under load and with 403 for minutes at a time (2026-12-11, three times:
+# the InRelease file, then the .deb). apt update and install are retried through retry-network.sh, 6 tries over 5
+# minutes of waiting, each try stopped after 40 s, so an outage of that length does not fail the job and a stalled
+# apt does not hold it; the last try ends in one ::error:: line naming the status. The sum of the three retried steps
+# of store-mssql against its 30 minute limit is in the header of retry-network.sh.
 set -euo pipefail
 
 # The runner image already lists Microsoft's repository (microsoft-prod.gpg); a second entry for the
@@ -14,17 +17,7 @@ if ! grep -rqs "packages.microsoft.com/ubuntu/24.04/prod" /etc/apt/sources.list 
     | sudo tee /etc/apt/sources.list.d/mssql-release.list >/dev/null
 fi
 
-attempts=3
-for attempt in $(seq "$attempts"); do
-  if sudo apt-get -o Acquire::Retries=5 update -q \
-    && sudo ACCEPT_EULA=Y apt-get -o Acquire::Retries=5 install -y msodbcsql18 unixodbc; then
-    exit 0
-  fi
-  if [ "$attempt" -lt "$attempts" ]; then
-    delay=$((attempt * 20))
-    echo "::warning::SQL Server driver install failed (attempt $attempt of $attempts); retrying in ${delay}s"
-    sleep "$delay"
-  fi
-done
-echo "::error::SQL Server driver install failed after $attempts attempts"
-exit 1
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+exec "$here/retry-network.sh" -n 6 -s 20 -t 40 -l "SQL Server driver install" -- bash -c '
+  sudo apt-get -o Acquire::Retries=5 update -q \
+    && sudo ACCEPT_EULA=Y apt-get -o Acquire::Retries=5 install -y msodbcsql18 unixodbc'

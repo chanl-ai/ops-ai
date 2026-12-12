@@ -69,6 +69,10 @@ runs:
         done
         docker restart "$pg" >/dev/null
         until docker exec "$pg" pg_isready -U ops -d ops_runtime -q; do sleep 1; done
+        # `up` pulls each image once. Docker Hub answered 500 and token timeouts for minutes on 2026-12-11 and took 20 jobs
+        # down, so the pull comes first and is retried (scripts/retry-network.sh: 4 tries, each stopped after 40 s).
+        # Only these three: the PostgreSQL service container is pulled by the runner, which retries it 3 times itself.
+        scripts/retry-network.sh -t 40 -l "docker compose pull" -- docker compose -p ops-ci -f deploy/compose/compose.yaml pull opa greenmail mailpit
         docker compose -p ops-ci -f deploy/compose/compose.yaml up -d --wait opa greenmail mailpit
     - if: inputs.usecase_tools == 'true'
       shell: bash
@@ -78,20 +82,12 @@ runs:
       # documents-service reads scans with Tesseract and converts office files with pandoc; without them every scan
       # read in a use case ends ocr_unavailable.
       # A step inside a composite action cannot carry timeout-minutes, and a hung apt or clone otherwise holds the shard
-      # until the job is cancelled (about 44 minutes). Each network command gets a time limit and three tries.
+      # until the job is cancelled (about 44 minutes). Each network command runs through scripts/retry-network.sh: a
+      # time limit per try and four tries.
       run: |
-        retry() {
-          local secs=$1 try; shift
-          for try in 1 2 3; do
-            timeout "$secs" "$@" && return 0
-            echo "attempt $try failed or timed out after ${secs}s: $*" >&2
-            sleep 5
-          done
-          return 1
-        }
-        retry 120 sudo apt-get update -qq
-        retry 300 sudo apt-get install -y -qq --no-install-recommends ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
+        scripts/retry-network.sh -t 120 -l "apt update" -- sudo apt-get update -qq
+        scripts/retry-network.sh -t 300 -l "apt install" -- sudo apt-get install -y -qq --no-install-recommends ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
         # A timed-out clone leaves a partial folder that would fail the next try, so each try starts by removing it.
-        retry 60 bash -c 'rm -rf "$1" && git clone --quiet --depth 1 https://github.com/chanl-ai/ops-ai-plugins.git "$1"' _ "$RUNNER_TEMP/ops-ai-plugins"
+        scripts/retry-network.sh -t 60 -l "plugins clone" -- bash -c 'rm -rf "$1" && git clone --quiet --depth 1 https://github.com/chanl-ai/ops-ai-plugins.git "$1"' _ "$RUNNER_TEMP/ops-ai-plugins"
         echo "OPS_PLUGINS_REPO=$RUNNER_TEMP/ops-ai-plugins" >> "$GITHUB_ENV"
         ffmpeg -version | head -1
