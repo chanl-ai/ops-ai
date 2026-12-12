@@ -356,7 +356,7 @@ def retention(table: sa.Table, at: sa.Column[float], keep_s: float, *, key: str,
 LOOPS: dict[str, str] = {
     "ops_engine.worker.Worker.run_forever": "workflow_worker",
     "ops_agents.api.email_trigger.EmailTriggers.run_forever": "mail_listener",
-    "ops_documents.job_runner.JobRunner.poll": "document_reading",
+    "ops_documents.job_runner.JobRunner.poll": "document_jobs",
 }
 
 # Functions that wait in a loop but are not background processes: `test_background_registry.py` lets these through.

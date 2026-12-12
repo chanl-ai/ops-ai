@@ -81,7 +81,10 @@ class JobRunner:
     beats: DbHeartbeats | None = None
     clock: Callable[[], float] = time.time
     handlers: dict[str, Handler] = field(default_factory=dict[str, Handler])
+    # The jobs running here, by id, and the generation each runs under: this worker can take a row up again (a new
+    # generation) while its earlier run still unwinds, and that run's end must not free the slot of the new one.
     _held: set[int] = field(default_factory=set[int])
+    _generations: dict[int, int] = field(default_factory=dict[int, int])
     _claiming: asyncio.Lock = field(default_factory=asyncio.Lock)
     _idle: asyncio.Event = field(default_factory=asyncio.Event)
     _polling: bool = False
@@ -104,11 +107,12 @@ class JobRunner:
                 if job is None:
                     break
                 self._held.add(job.id)
+                self._generations[job.id] = job.generation
                 try:
                     await background.start(self._one(job), key=PROCESS)
                 except BaseException as e:
                     # Never started: the job is due again with its try returned, and no slot stays taken by it.
-                    self._held.discard(job.id)
+                    self._free(job)
                     if not self._held:
                         self._idle.set()
                     await self.jobs.give_back(job)
@@ -185,7 +189,7 @@ class JobRunner:
                 await self.jobs.retry(job, RETRY_S, error=f"{type(e).__name__}: {e}")
             raise
         finally:
-            self._held.discard(job.id)
+            self._free(job)
             try:
                 if not stopping:
                     # The next due job is claimed before this process counts as idle, so a drain waits for it too.
@@ -194,6 +198,12 @@ class JobRunner:
             finally:
                 if not self._held:
                     self._idle.set()
+
+    def _free(self, job: Job) -> None:
+        """The slot of this run, unless a newer generation of the same row holds it by now."""
+        if self._generations.get(job.id, job.generation) == job.generation:
+            self._held.discard(job.id)
+            self._generations.pop(job.id, None)
 
     async def _handle(self, job: Job) -> None:
         handler = self.handlers.get(job.kind)

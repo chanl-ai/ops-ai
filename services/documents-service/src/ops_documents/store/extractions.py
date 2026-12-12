@@ -354,13 +354,19 @@ class ExtractionsStore(Store):
             return int((await c.execute(q)).scalar_one_or_none() or 0)
 
     async def requeue(self, extraction_id: str) -> ExtractionRow:
-        """A failed extraction queued again, its error cleared, for a retry under the same Idempotency-Key."""
+        """A failed extraction queued again, its error cleared, for a retry under the same Idempotency-Key; or a running
+        one queued again for its job to wait (a busy model). A finished extraction is never queued again: its answer
+        stays, whoever asks."""
         tenant = isolation.tenant()
         async with self.tx() as c:
             await fence_held(c)
             await c.execute(
                 sa.update(extractions)
-                .where(extractions.c.tenant_id == tenant, extractions.c.id == extraction_id)
+                .where(
+                    extractions.c.tenant_id == tenant,
+                    extractions.c.id == extraction_id,
+                    extractions.c.status.in_(("failed", "running")),
+                )
                 .values(
                     status="queued",
                     error_code=None,

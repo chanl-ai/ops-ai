@@ -21,6 +21,7 @@ What it prints, from the database (`--pg`, read only) and the readings API:
   readings by status        every reading done, none failed or left queued
   model calls per file      from models-service's call log: exactly PAGES each when no page was read twice; "not
                             counted" and a failing exit when the database cannot be read
+  model cost                the spend of those calls, per page and in all, with the tokens (the same log)
   jobs                      by status, lapses and the worker that held them last
 
 Every page is drawn from its own seed, so no two pages or files share bytes (a reading is kept per file digest)."""
@@ -38,6 +39,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit, urlunsplit
@@ -99,6 +101,11 @@ CALLS = (
     "select run_id, count(*) from model_call_log where run_id = any({values}) and attempt_of is null "
     "and outcome = 'ok' group by 1"
 )
+# What those calls cost: the spend of the answered calls, as models-service priced them from the alias's rates.
+COST = (
+    "select coalesce(sum(cost),0), coalesce(sum(input_tokens),0), coalesce(sum(output_tokens),0), count(*) "
+    "from model_call_log where run_id = any({values}) and attempt_of is null and outcome = 'ok'"
+)
 
 
 def sql(dsn: str, template: str, values: list[str]) -> list[list[str]] | None:
@@ -155,6 +162,19 @@ def point_at_fake(urls: dict[str, str], headers: dict[str, str], fake: str, data
             data(http.post(f"{urls['models']}/v1/models/aliases", json={"name": "extract", **shape}))
         data(http.put(f"{urls['platform']}/v1/policies/pageImages", json={"value": True}))
     print(f"extract alias on {fake}; page pictures on")
+
+
+def spend_line(rows: list[list[str]] | None, pages: int) -> str:
+    """What the run's answered model calls cost, from models-service's call log: the total, per page asked for, and the
+    tokens. A run whose pages were read twice shows it here as well as in the call counts."""
+    if not rows or len(rows[0]) != 4:
+        return "model cost: not counted, the call log could not be read"
+    cost, tokens_in, tokens_out, calls = Decimal(rows[0][0]), rows[0][1], rows[0][2], rows[0][3]
+    per_page = cost / pages if pages else Decimal(0)
+    return (
+        f"model cost: {cost:.4f} for {calls} answered call(s), {per_page:.5f} per page; "
+        f"{tokens_in} tokens in, {tokens_out} out"
+    )
 
 
 def job_rows(dsn: str, files: list[str]) -> list[dict[str, str]] | None:
@@ -271,6 +291,7 @@ def main(argv: list[str]) -> int:
         print(f"model calls per file: exactly {a.pages}: {counts.count(a.pages)}, "
               f"more: {sum(n > a.pages for n in counts)}, fewer: {sum(n < a.pages for n in counts)}; "
               f"{sum(counts)} calls for {a.files * a.pages} pages{named}")  # fmt: skip
+        print(spend_line(sql(a.pg, COST, [r[0] for r in run_rows]), a.files * a.pages))
     rows = job_rows(a.pg, ids)
     if rows is None:
         print("jobs: not read, the database could not be read")

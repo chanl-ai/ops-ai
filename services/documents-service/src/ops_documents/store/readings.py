@@ -69,6 +69,8 @@ documents_readings = sa.Table(
     sa.Column("facts", sa.Text),
     sa.Column("error_code", sa.String(64)),
     sa.Column("error", sa.Text),
+    # How often a worker began the reading (`start`), kept as a record. The tries that fail a reading are counted by its
+    # job (`documents_jobs.attempts`, one per claim), so nothing compares this column with a limit.
     sa.Column("attempts", sa.Integer, nullable=False),
     # Whom a queued read reads the bytes as after a restart: a file the team that asked can see.
     sa.Column("file_id", sa.String(64), nullable=False),
@@ -361,20 +363,21 @@ class ReadingsStore(Store):
         return found
 
     async def start(self, row: ReadingRow, *, at: datetime, held: Held | None = None) -> int:
-        """Marks the reading begun once more; the number of tries, this one included. With `held`, only while that
-        worker still holds the reading's job (LeaseLost otherwise): a worker that went quiet after it read the
-        reading as queued must not put back to reading what the worker that took the job over has finished."""
+        """Marks the reading begun once more; the number of starts, this one included (not the job's tries, which are
+        the limit). With `held`, only while that worker still holds the reading's job (LeaseLost otherwise): a worker
+        that went quiet after it read the reading as queued must not put back to reading what the worker that took the
+        job over has finished."""
         t = documents_readings
-        tries = row.attempts + 1
+        starts = row.attempts + 1
         async with self.tx() as c:
             if held is not None:
                 await held.fence(c)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))
-                .values(status="reading", attempts=tries, started_at=at)
+                .values(status="reading", attempts=starts, started_at=at)
             )
-        return tries
+        return starts
 
     async def opened(self, row: ReadingRow, *, pages_total: int, facts: Json, held: Held | None = None) -> None:
         """Records the page count and facts of the opened file; with `held`, only while that worker holds the job."""

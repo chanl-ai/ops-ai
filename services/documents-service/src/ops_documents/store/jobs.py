@@ -2,7 +2,10 @@
 # Copyright 2026 chanl-ai
 """documents-service's job rows and heartbeats (migration documents_0026). A reading or an extraction is one row of
 documents_jobs for its whole life, claimed through ops_store.jobs, the one holder of claim and lease. The heartbeats
-are one row per process instance, so /health/background on one server reports the readers of every server."""
+are one row per process instance, so /health/background on one server reports the readers of every server.
+
+A job row is kept as long as its reading or extraction: no sweep deletes it by age, and a purge of the reading or
+extraction removes its row (`drop_jobs`)."""
 
 from __future__ import annotations
 
