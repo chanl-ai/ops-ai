@@ -368,6 +368,37 @@ def test_the_hook_runs_the_gate_on_origin_develop_and_ignores_stand_ins_on_a_rea
     assert real.returncode == 1, real.stderr  # OPS_GH is ignored without PUSH_GATE_TEST=1
 
 
+def test_a_branch_cut_before_the_gate_existed_is_refused_not_let_through_unchecked(tmp_path: Path) -> None:
+    # Neither origin/develop nor the pushed tree has scripts/push_gate.py (a branch cut, and a develop fetched, before
+    # the gate existed). The hook then ran an empty temporary file as the gate, and a code push with no card went
+    # through.
+    repo, env = repo_with_card(tmp_path, None)  # cl is down: only a missing gate can let this push through
+    (repo / "scripts/push_gate.py").unlink()
+    git_in(repo, "checkout", "-q", "-b", "develop")
+    (repo / "a.txt").write_text("a")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "base")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "-b", "feat/x-thing")
+    # Not a .py file: the hook's lint step would refuse the push for a missing .venv and hide the missing gate.
+    (repo / "svc.ts").write_text("export const x = 1\n" * 100)
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "code")
+    sha = git_in(repo, "rev-parse", "HEAD")
+    walked(repo, sha)  # the walk gate runs first and passes, so the refusal under test is the card gate's absence
+    done = subprocess.run(
+        ["sh", ".githooks/pre-push"],
+        cwd=repo,
+        env=env,
+        input=f"refs/heads/feat/x-thing {sha} refs/heads/feat/x-thing {'0' * 40}\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "push_gate" in out, out
+
+
 PLAN = {"approvedBy": "agent-owner", "gated": []}
 NOTE = {"action": "comment", "actor": "agent-dr", "note": "acceptance criteria"}
 NAMES = {"agent-dr": "design-reviewer-c-1 (abc123)", "agent-b": "templates-builder", "agent-owner": "orch"}
