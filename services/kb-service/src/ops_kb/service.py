@@ -407,6 +407,7 @@ READING_FAILED = {
     "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
     "file_unavailable": "The file could not be fetched from storage to read it. Sync the source again.",
     "too_many_tries": "Reading the file stopped after several tries. Sync the source again.",
+    "converter_busy": "The document converter was busy, so the file was not read. Sync the source again in a while.",
 }
 READING_FAILED_OTHERWISE = "The file could not be read."
 
