@@ -639,6 +639,16 @@ export interface FieldRead {
   conflict?: boolean;
 }
 
+/** Why no model reply answered a read, so a person types its required fields (documents-service's `reason`, code `incomplete_reply`). */
+export interface ReadReason {
+  code: string;
+  message: string;
+  /** The code that ended the last ask: reply_cut_off, reply_empty, reply_declined, reply_filtered. */
+  cause?: string | null;
+  /** How many asks the read made before it went to a person. */
+  tries?: number | null;
+}
+
 export interface DocumentRead {
   fileId: string;
   fileName: string | null;
@@ -652,6 +662,8 @@ export interface DocumentRead {
   editable: boolean;
   /** The values a decided review was approved with when the reviewer corrected the read; null when none was sent. */
   corrected: Record<string, unknown>[] | null;
+  /** Set when no model reply answered the read: every value is empty and Approve waits for the required fields. */
+  reason?: ReadReason | null;
 }
 
 export interface ReplyPreview {

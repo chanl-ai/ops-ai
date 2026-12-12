@@ -7,6 +7,7 @@ import { Check, ChevronRight, FileText } from 'lucide-react';
 import { EmailPreview } from '@/components/shared/email-preview';
 import { Row, Rows } from '@/components/shared/surface';
 import { ConfidenceBadge } from '@/components/status-badges';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -15,6 +16,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pct } from '@/lib/format';
+import { requiredFieldsBlock } from '@/lib/read-state';
 import type { DocumentRead, FieldRead, ReadField, ReplyPreview } from '@/lib/types/domain';
 import { cn } from '@/lib/utils';
 
@@ -81,6 +83,11 @@ export function correctedRecords(read: DocumentRead, edits: ReadEdits): { values
     const changed = Object.fromEntries(Object.entries(edits[i] ?? {}).map(([k, text]) => [k, typed(byKey.get(k), text)]));
     return { values: { ...r.values, ...changed } };
   });
+}
+
+/** Everything Approve waits for: the required fields, then the key fields. */
+export function approveBlock(read: DocumentRead | null | undefined, confirmed: ReadConfirmed, edits: ReadEdits): string | undefined {
+  return requiredFieldsBlock(read, edits) ?? keyFieldsBlock(read, confirmed);
 }
 
 /** True when any typed value differs from what was read. */
@@ -159,6 +166,12 @@ function RecordTable({
                     <span className="text-muted-foreground">{f.label}</span>
                     <span className="flex flex-wrap items-center gap-1.5">
                       {!missing && !scored?.corrected && <ConfidenceBadge value={scored?.confidence} />}
+                      {/* A read no model reply answered: the fields a person must type say so. */}
+                      {read.reason && f.required && (
+                        <Badge variant="outline" className="w-fit" data-testid={`read-required-${index}-${f.key}`}>
+                          Required
+                        </Badge>
+                      )}
                       {check && (
                         <Badge variant="outline" className="w-fit border-warning/50 text-warning-text">
                           Check
@@ -187,7 +200,7 @@ function RecordTable({
                       <Input value={text} onChange={(e) => onEdit(f.key, e.target.value)} inputMode={isMoney(f) ? 'decimal' : undefined} aria-label={`${f.label} for ${title}`} className={cn('h-8 min-w-36', isMoney(f) && 'tabular-nums')} data-testid={`read-input-${index}-${f.key}`} />
                     )
                   ) : (
-                    <span className="text-sm break-words">{fixed ? asText(f, corrected?.[f.key]) : asRead || <span className="text-muted-foreground">{scored?.rejected ? `Read but rejected: ${shown(scored.extractedValue)}` : 'Not on the page'}</span>}</span>
+                    <span className="text-sm break-words">{fixed ? asText(f, corrected?.[f.key]) : asRead || <span className="text-muted-foreground">{scored?.rejected ? `Read but rejected: ${shown(scored.extractedValue)}` : read.reason ? 'Not read' : 'Not on the page'}</span>}</span>
                   )}
                   {fixed && (
                     <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid={`read-corrected-${index}-${f.key}`}>
@@ -362,6 +375,12 @@ export function DocumentReadSection({
           {doubtful ? ` · ${doubtful === 1 ? '1 field' : `${doubtful} fields`} to check` : ''}
         </span>
       </div>
+      {read.reason && (
+        // Drawn here, once, so the review and the file's Fields tab both say why nothing was read.
+        <Alert data-testid="read-reason">
+          <AlertDescription className="block">{read.reason.message}</AlertDescription>
+        </Alert>
+      )}
       {read.floor != null && <p className="text-xs text-muted-foreground">Fields under {pct(read.floor)} need a check{editing ? '. Correct a value before approving; the case opens on what you approve.' : '.'}</p>}
       {read.records.length > 1 ? (
         // One record at a time: a tab per person the document names, each with its own key fields.

@@ -35,6 +35,8 @@ export function asDocumentRead(row: Extraction, fileName: string, editing = fals
     records: editing || !anyCorrected ? rows : rows.map(asRead),
     editable: editing,
     corrected: editing || !anyCorrected ? null : rows.map((r) => r.values),
+    // An unreadable file has a reason too (a broken PDF); only a read no model reply answered says why it is empty.
+    reason: row.reason?.code === 'incomplete_reply' && row.reason.message ? { code: row.reason.code, message: row.reason.message, cause: row.reason.cause, tries: row.reason.tries } : null,
   };
 }
 
