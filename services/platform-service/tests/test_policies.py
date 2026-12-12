@@ -55,6 +55,11 @@ DEFAULTS: dict[str, Any] = {
     "checkBeforeSend": {},
     "pageImages": {},
     "readingTier": {},
+    # Per team, no team set: one more ask of a read the model cannot finish, then a person, and Confirm and Approve
+    # wait only for a read that needed a person.
+    "extractRetries": {},
+    "extractAfterRetry": {},
+    "confirmNeedsRequired": {},
     # Per team and on unless a team turns it off: {} names no team, so every team masks.
     "aiStepsMaskPersonalData": {},
     # Per team and off until a team turns them on: strict skill publishing, and evals required to publish an agent.
@@ -289,6 +294,26 @@ async def test_only_the_security_team_lets_a_team_send_page_images(signin: SignI
     put = await signin.public.put("/v1/policies/pageImages", json={"value": True}, headers=in_ops)
     assert put.status_code == 200, put.text
     assert put.json()["data"]["value"] == {signin.ops_team: True}
+
+
+async def test_a_team_admin_sets_how_an_unfinished_read_is_handled_for_their_team_and_a_viewer_cannot(
+    signin: SignInRig,
+) -> None:
+    """The three choices documents-service and agents-service read live: a value outside a choice is refused, and a
+    viewer, who lacks documents.manage, changes none of them."""
+    team, ana = await _team_admin(signin, "ana")
+    _, viewer = await _team_admin(signin, "vic", role="viewer")
+    chosen = {"extractRetries": "2", "extractAfterRetry": "fail", "confirmNeedsRequired": "every"}
+    got: dict[str, tuple[int, Any, Any]] = {}
+    for key, value in chosen.items():
+        put = await signin.public.put(f"/v1/policies/{key}", json={"value": value}, headers=ana)
+        refused = await signin.public.put(f"/v1/policies/{key}", json={"value": value}, headers=viewer)
+        body: dict[str, Any] = put.json().get("data") or {}
+        got[key] = (put.status_code, body.get("value"), body.get("changedBy"))
+        assert refused.status_code == 403, (key, refused.text)
+    assert got == {k: (200, {team: v}, "documents.manage") for k, v in chosen.items()}, got
+    bad = await signin.public.put("/v1/policies/extractRetries", json={"value": "3"}, headers=ana)
+    assert (bad.status_code, bad.json()["error"]["code"]) == (400, "policy_value"), bad.text
 
 
 async def test_every_member_reads_the_policies_and_only_the_cell_holder_changes_one(signin: SignInRig) -> None:

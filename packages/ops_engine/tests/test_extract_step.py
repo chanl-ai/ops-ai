@@ -224,3 +224,17 @@ async def test_a_background_read_parks_on_its_extraction_and_its_time_limit_take
     ], parked
     assert timed.port == "timeout" and timed.out["extractionId"] == "ext_9", timed
     assert plain.port == "error" and plain.out["code"] == "extraction_timeout", plain
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["reply_cut_off", "reply_empty", "reply_declined", "reply_filtered", "alias_not_found", "unknown_model_alias"],
+)
+async def test_a_read_that_ended_or_asked_for_an_alias_models_service_lacks_takes_the_error_port_and_is_not_retried(
+    code: str,
+) -> None:
+    """Raising would run the step again, which asks the model again: the first four endings are decided by the reply,
+    and an alias that is not offered stays missing, so each leaves by the workflow's error port with its code."""
+    error = {"code": code, "message": f"The read ended: {code}", "details": ["said"]}
+    out = await ai_extract(call(Files({"id": "ext_1", "status": "failed", "fileId": "fil_1", "error": error})))
+    assert out.port == "error" and out.out["code"] == code and out.out["details"] == ["said"], out
