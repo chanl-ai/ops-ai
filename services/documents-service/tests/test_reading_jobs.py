@@ -1,6 +1,7 @@
 """Readings that survive restarts and run once across servers, by failure mode: two processes read one file twice, a
 stop counts a try against the reading until a deploy fails it, a worker that lost its claim saves over the one that took
-the reading over, and a retaken reading pays the model again for a page it already paid for.
+the reading over, a worker that lost its claim before it began marks the reading the other worker finished as reading
+again, and a retaken reading pays the model again for a page it already paid for.
 
 The seam is the process: two apps over one database and one set of files, each with its own model edge.
 `Readings.resume()` starts a process's reading of what is queued and `drain()` waits for it, as today. A claim's
@@ -175,6 +176,34 @@ async def test_a_worker_that_lost_its_reading_cannot_save_over_the_worker_that_t
     assert texts and all("from B" in x and "from A" not in x for x in texts), (
         f"the pages carry the worker that lost the reading, not the one that finished it: {texts}"
     )
+
+
+async def test_a_worker_that_lost_its_reading_before_it_began_cannot_reopen_what_the_worker_that_took_it_finished(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
+) -> None:
+    seed, fid = await queued(make, monkeypatch, pages=PAGES)
+    a, b = process(make, seed, Wire("from A")), process(make, seed, Wire("from B"))
+    # A holds the job and has read its reading as queued, then goes quiet (a paused process, a database call waiting
+    # for a connection) before it marks the reading begun; the lease runs out meanwhile. Only the wait is added: the
+    # call itself is the store's own.
+    store = readings_of(a).store
+    begin, quiet, wake = store.start, asyncio.Event(), asyncio.Event()
+
+    async def begin_late(*args: Any, **kwargs: Any) -> Any:
+        quiet.set()
+        await wake.wait()
+        return await begin(*args, **kwargs)
+
+    monkeypatch.setattr(store, "start", begin_late)
+    await readings_of(a).resume()
+    await asyncio.wait_for(quiet.wait(), 10)
+    await lapse_leases(engine, seed.tenant)
+    await readings_of(b).resume()
+    await readings_of(b).drain()
+    wake.set()
+    await readings_of(a).drain()
+    body = await read_back(b, fid)
+    assert body["status"] == "done", f"the worker that lost the reading put it back to {body['status']!r}: {body}"
 
 
 async def test_a_retaken_reading_asks_the_model_for_a_page_under_the_key_it_already_used(
