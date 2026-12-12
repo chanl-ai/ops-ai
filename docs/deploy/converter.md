@@ -16,12 +16,21 @@ two file types.
 | `POST /convert?name=<file name>`, the raw bytes as the body | `200 application/pdf` |
 | A name that does not end in `.docx` or `.pptx` | `415` |
 | A body over 50 MB | `413` |
+| One conversion running and `OPS_CONVERTER_MAX_WAITING` requests already waiting | `503` with `Retry-After: 5`, answered before the body is read |
 | Bytes that are not a zip file, or a file LibreOffice cannot open | `422` |
 | A conversion over 90 seconds | `504`; LibreOffice and every process it started are killed |
 | A drawing over 200 MB | `422` |
 
-One conversion runs at a time; a second request waits. Each conversion gets a fresh temporary folder and its own
-LibreOffice profile. Decks are exported with their hidden slides, so slide N of a deck is page N of the PDF.
+One conversion runs at a time; up to `OPS_CONVERTER_MAX_WAITING` more requests (default 2) wait for it, and the next is
+turned away with `503`. The start-up line says the value in force. Each conversion gets a fresh temporary folder and its
+own LibreOffice profile. Decks are exported with their hidden slides, so slide N of a deck is page N of the PDF.
+
+### Busy worker, as documents-service sees it
+
+A `503` is asked again after the number of whole seconds in `Retry-After` (at most 30; 2 seconds per try when the
+header is missing or not a whole number), up to 3 tries in all. A reading the worker still refuses on the third try
+fails with code `converter_busy`, with no drawing and no pages; the next ask for the file reads it again. A timeout, an
+unreachable worker and the other answers above keep today's behaviour: the file is read as text only.
 
 ## What it can reach
 
@@ -36,9 +45,27 @@ keys or database login. documents-service waits for files-service to scan each d
 | User | uid 10001, every capability dropped, no new privileges | uid 10001, RuntimeDefault seccomp, every capability dropped, no service account token | As Compose |
 | Memory and processes | 1 GB, 256 processes | 1 Gi | 1 GB, 256 processes |
 | Time and size | 50 MB in, 200 MB out, 90 s per file (`OPS_CONVERTER_TIMEOUT_S`) | Same | Same |
+| Waiting | 1 converting and 2 waiting (`OPS_CONVERTER_MAX_WAITING`), the rest `503` | Same | Same |
 
 NetworkPolicy holds only where the cluster's network plugin enforces it. Kubernetes has no per-pod process limit; the
 node's `podPidsLimit` applies.
+
+## Memory and the waiting limit
+
+Every request that gets past the door holds its whole upload in memory, up to 50 MB, until its conversion ends. The
+waiting limit is what bounds that, so it and the memory limit are set together:
+
+| Waiting limit | Requests holding an upload | Uploads held at most |
+|---|---|---|
+| 0 | 1 | 50 MB |
+| 2 (default) | 3 | 150 MB |
+| 5 | 6 | 300 MB |
+
+With no limit, 20 waiting uploads of 50 MB add up to 1 GB, the whole container, and the container is killed with every
+conversion in flight. The rest of the 1 GB is LibreOffice, the conversion's files in `/tmp` (a tmpfs counts against the container's
+memory) and the PDF read back, up to 200 MB. Raising the waiting limit by one adds up to 50 MB, so raise the memory
+limit with it. The shipped Compose file and Kubernetes manifest pass the worker no settings; to change
+`OPS_CONVERTER_MAX_WAITING` (or `OPS_CONVERTER_TIMEOUT_S`), add it to the container's environment.
 
 ## Turn it on in Compose
 

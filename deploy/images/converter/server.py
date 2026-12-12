@@ -1,8 +1,10 @@
 """Converter worker: Word files and decks in, PDF out. Standard library only; LibreOffice does the drawing.
 
-POST /convert?name=<original file name> with the raw bytes as the body. One conversion at a time: LibreOffice is heavy
-and a second request waits for the lock. Each call gets a fresh temp folder and its own LibreOffice profile, so a
-file that crashes soffice leaves nothing behind for the next one.
+POST /convert?name=<original file name> with the raw bytes as the body. One conversion at a time: LibreOffice is heavy,
+so one request converts and up to OPS_CONVERTER_MAX_WAITING more wait for it. The next is answered 503 with Retry-After
+before its body is read, because every request past that point holds its whole upload in memory. Each call gets a
+fresh temp folder and its own LibreOffice profile, so a file that crashes soffice leaves nothing behind for the next
+one.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import threading
@@ -27,12 +30,22 @@ TIMEOUT_S = int(os.environ.get("OPS_CONVERTER_TIMEOUT_S", "90"))
 # A client that stops sending its body is dropped after this long: the handler thread is the only one holding the
 # upload, and an open socket with no bytes would otherwise sit there for ever.
 READ_TIMEOUT_S = float(os.environ.get("OPS_CONVERTER_READ_TIMEOUT_S", "30"))
+# Requests allowed to wait for the conversion lock, beside the one converting. Each holds its upload (up to MAX_BYTES)
+# in memory, so this keeps a burst of large files under the container's memory limit.
+MAX_WAITING = max(0, int(os.environ.get("OPS_CONVERTER_MAX_WAITING", "2")))
+# What a turned-away client is told to wait, in whole seconds.
+RETRY_AFTER_S = 5
+# After a 503 the client's unsent upload is read and thrown away for at most this long: closing a socket that still has
+# unread data resets the connection, and the client then loses the 503 and reports the converter unreachable.
+DISCARD_S = 10.0
 SUFFIXES = (".docx", ".pptx")
 # Hidden slides are exported too, so slide N of a deck is page N of the PDF (JSON filter options, LibreOffice 7.4+).
 DECK_FILTER = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}'
 WORD_FILTER = "pdf:writer_pdf_Export"
 
 _lock = threading.Lock()
+# One slot per request past the door: the one converting and those waiting. Taken before the body is read.
+_admitted = threading.BoundedSemaphore(1 + MAX_WAITING)
 
 
 def reap_orphans() -> None:
@@ -88,10 +101,12 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "converter"
     timeout = READ_TIMEOUT_S  # the socket timeout StreamRequestHandler sets for the request line, headers and body
 
-    def _send(self, code: int, body: bytes, content_type: str) -> None:
+    def _send(self, code: int, body: bytes, content_type: str, headers: dict[str, str] | None = None) -> None:
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -118,20 +133,46 @@ class Handler(BaseHTTPRequestHandler):
         length = int(raw_length)
         if length > MAX_BYTES:
             return self._text(413, "the file is over 50 MB")
+        if not _admitted.acquire(blocking=False):
+            return self._busy()
         try:
-            data = self.rfile.read(length)
-        except TimeoutError:
-            self.close_connection = True
-            return self._text(408, "the file was not sent in time")
-        if not data.startswith(b"PK\x03\x04"):  # both formats are zip files; anything else would be read as plain text
-            return self._text(422, "the file could not be converted")
-        with _lock:
-            code, result = convert(data, suffix)
-        if code == 200:
-            assert isinstance(result, bytes)
-            self._send(200, result, "application/pdf")
-        else:
-            self._text(code, str(result))
+            try:
+                data = self.rfile.read(length)
+            except TimeoutError:
+                self.close_connection = True
+                return self._text(408, "the file was not sent in time")
+            if not data.startswith(b"PK\x03\x04"):  # both formats are zip files; anything else is read as plain text
+                return self._text(422, "the file could not be converted")
+            with _lock:
+                code, result = convert(data, suffix)
+            if code == 200:
+                assert isinstance(result, bytes)
+                self._send(200, result, "application/pdf")
+            else:
+                self._text(code, str(result))
+        finally:
+            _admitted.release()
+
+    def _busy(self) -> None:
+        """503 with Retry-After before the body is read. The client's unsent upload is then read and dropped, never
+        kept, so it receives this answer instead of a reset connection."""
+        self.close_connection = True
+        self._send(
+            503,
+            json.dumps({"error": "the converter is busy"}).encode(),
+            "application/json",
+            {"Retry-After": str(RETRY_AFTER_S), "Connection": "close"},
+        )
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + DISCARD_S
+            while (left := deadline - time.monotonic()) > 0:
+                self.connection.settimeout(left)
+                if not self.connection.recv(65536):
+                    return
+        except OSError:  # the client went away or stopped sending: nothing is left to read
+            pass
 
     def log_message(self, format: str, *args: object) -> None:
         print(f"{self.address_string()} {format % args}", flush=True)
@@ -140,6 +181,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     host = os.environ.get("OPS_CONVERTER_HOST", "127.0.0.1")
     port = int(os.environ.get("OPS_CONVERTER_PORT", "8770"))
+    print(f"converter: waiting requests allowed {MAX_WAITING} (OPS_CONVERTER_MAX_WAITING)", flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 
