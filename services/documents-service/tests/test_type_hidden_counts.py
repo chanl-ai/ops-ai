@@ -3,7 +3,8 @@ themselves (test_type_file_access.py), by failure mode: a test run's accuracy fi
 is not shown, so the figures did not add up to the rows they see; the template offers took no account of a read of
 a file the person lost, listing it or refusing the whole route; a failed run kept the error's free text, which can
 quote the model's reply or the page (so a person who lost the file read it, or was shown nothing when the text named
-the file), where only a code is stored and every viewer reads the same fixed words; and a Files timeout, which is not
+the file), where only a code is stored, a run an older release stored with its text reads back as that code, and every
+viewer reads the same fixed words; and a Files timeout, which is not
 a refusal, must answer an error as an outage does, never hide or show items."""
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_documents.store.document_types import document_type_tests
 from ops_files_client import FilesClient
 from ops_identity import ServiceClient, dev_service_signer
+from ops_store import isolation
 
 from .conftest import OPS, Make, Service, tenant_outbox
 from .test_extractions import Floor
@@ -207,6 +209,44 @@ async def test_a_failed_run_tells_a_person_who_lost_the_file_the_same_fixed_word
     assert (reader.status_code, lost.status_code, shown) == (200, 200, ["failed", "failed"]), (reader.text, lost.text)
     # Both are told in words that the run failed, the same words, and neither is told the file's id or name.
     assert (bool(said[0]) and said[0] == said[1], named) == (True, [[], []]), (said, named)
+
+
+async def test_a_failed_run_stored_with_its_error_text_is_read_back_as_the_code_and_words_of_a_new_failure(
+    make: Make, engine: AsyncEngine
+) -> None:
+    s = make(Garbled(), Floor(0.5))
+    older = "could not parse reply near 'INV-0007'"
+    async with s.client as c:
+        data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
+        fid = await knowledge_file(s, page(7), "board-minutes-7.txt")
+        sample = {"fileId": fid, "expected": {"invoice_no": "INV-0007"}}
+        data(await c.post(f"{BILL}/samples", json=sample, headers=OPS), 201)
+        started = data(await c.post(f"{BILL}/versions/1/test-runs", headers=OPS), 202)
+        await s.types.drain()
+        url = f"{BILL}/test-runs/{started['id']}"
+        fresh = await c.get(url, headers=OPS)
+        # The row as the release before this one kept it: the error is the text.
+        t = document_type_tests.c
+        with isolation.tenant_wide("test: a failed run as an older release stored it", tenant_id=s.tenant):
+            async with isolation.isolated_tx(engine) as conn:
+                rewritten = await conn.execute(
+                    sa.update(document_type_tests).where(t.id == started["id"]).values(error=older)
+                )
+        owner = await c.get(url, headers=OPS)
+        unticked_knowledge(s)
+        viewer = await c.get(url, headers=OPS)
+
+    def view(r: httpx.Response) -> tuple[Any, list[str]]:
+        """The `error` a reply carries and the words it tells a person."""
+        return r.json()["data"].get("error"), words(r)
+
+    held = ["INV-0007", "could not parse"]
+    leaks = {k: [v for v in held if v in r.text] for k, r in (("owner", owner), ("viewer", viewer))}
+    assert (fresh.status_code, owner.status_code, viewer.status_code, rewritten.rowcount) == (200, 200, 200, 1)
+    # The stored text is read back as the generic code and wording, and so is the same for either person: what a new
+    # failure of this kind shows. Nothing is migrated.
+    assert leaks == {"owner": [], "viewer": []}, leaks
+    assert [view(owner), view(viewer)] == [view(fresh)] * 2, (view(fresh), view(owner), view(viewer))
 
 
 async def test_a_files_timeout_makes_the_type_routes_answer_an_error_and_neither_hides_nor_shows_items(

@@ -149,7 +149,8 @@
   "failedTest": {
     "askedAt": "<time+00:00>",
     "askedBy": "j.richardson@harborpine.example",
-    "error": "fil_0001",
+    "error": "failed",
+    "errorMessage": "The test run did not finish. Try it again.",
     "hiddenSamples": 0,
     "id": "<dtt>",
     "samples": 1,
