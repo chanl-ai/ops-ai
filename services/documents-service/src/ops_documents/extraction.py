@@ -1599,7 +1599,7 @@ class Extractor:
         while True:
             asks += 1
             # `max_tokens` goes only on the ask after a cut-off reply, so a model client without it still reads.
-            more: dict[str, Any] = {} if limit is None else {"max_tokens": limit}
+            more: dict[str, int] = {} if limit is None else {"max_tokens": limit}
             try:
                 answer = await self.models.structured(
                     system, question, schema, run=row.id, step=step, tenant=row.tenant_id, usage=usage, images=shown,

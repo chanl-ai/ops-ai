@@ -9,10 +9,12 @@ is decided here too, so Confirm of a read (documents-service) and Approve of its
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, cast
+
+from pydantic import JsonValue
 
 FIELD_TYPES = ("text", "number", "money", "date", "enum")
 VALID, NORMALISED = 1.0, 0.9
@@ -89,7 +91,13 @@ def normalise(field: FieldSpec, raw: Any) -> tuple[Any, float]:
     return None, 0.0
 
 
-def has_value(value: object) -> bool:
+class Record(Protocol):
+    """A record's plain values by field key (a read's `values`, or what `rules.plain` returns), read only."""
+
+    def get(self, key: str, /) -> JsonValue: ...
+
+
+def has_value(value: JsonValue) -> bool:
     """Whether a plain value holds something: not null and not blank text, and for a list or group (rows, an object)
     at least one leaf under it that does. A row of nulls and blanks leaves its list empty."""
     if value is None:
@@ -97,14 +105,14 @@ def has_value(value: object) -> bool:
     if isinstance(value, str):
         return bool(value.strip())
     if isinstance(value, list):
-        return any(has_value(v) for v in cast(list[object], value))
+        return any(has_value(v) for v in value)
     if isinstance(value, dict):
-        return any(has_value(v) for v in cast(dict[str, object], value).values())
+        return any(has_value(v) for v in value.values())
     return True
 
 
-def required_empty(fields: Sequence[Mapping[str, object]], values: Mapping[str, object]) -> list[str]:
-    """The keys, in the fields' order, of the required fields with no value in `values` (a record's plain values, as a
-    read's `values` or `rules.plain` hold them). The one rule Confirm of a read and Approve of its review both apply, so
-    what counts as filled is the same on both."""
-    return [str(f["key"]) for f in fields if f.get("required") and not has_value(values.get(str(f["key"])))]
+def required_empty(fields: Sequence[FieldSpec], values: Record) -> list[str]:
+    """The keys, in the fields' order, of the required fields with no value in `values`. The one rule Confirm of a
+    read and Approve of its review both apply, so what counts as filled is the same on both."""
+    keys = [str(f.get("key")) for f in fields if f.get("required")]
+    return [k for k in keys if not has_value(values.get(k))]
