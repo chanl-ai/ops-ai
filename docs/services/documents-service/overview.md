@@ -143,6 +143,16 @@ block or table cell ids they sit in (`ops_extract.boxes`). A quote not on its pa
 word's box is mapped back through those turns, so it lies where the word is printed on the scan as uploaded
 (layout-3). On five real court order reads every quoted field was boxed.
 
+`POST /v1/documents/extractions` takes an optional `pages` list (distinct numbers from 1; an empty list, a zero or a
+repeat answers 400 `validation_failed` naming `pages`). Only those pages are read, before `maxPages` and `maxTokens`
+apply, so one notice of a packet is read apart from its neighbours; the reply's `readPages` counts them and
+`pagesRead` names them, sorted, and appears only when the request named pages. A page the file does not have is
+refused before any model call with 400 `page_out_of_range`, naming the page and the file's page count, and the
+extraction is kept as `failed` with the same code (the row is saved before the file is opened). A file over 5 MB or
+over 5 pages is read in the background, so the caller has no 400 to see: the extraction polls as `failed` with
+`error.code` `page_out_of_range`. The code is not a settled answer: a retry with the same `Idempotency-Key` runs the
+read again.
+
 A document type version may hold layout templates: per template page, anchor labels with the box each is
 printed in and one zone per field, boxes as page fractions. Before the model, each template is matched against the
 file's layout: a page matches when every required anchor is found within 0.03 of its box and 80% of its anchors are
