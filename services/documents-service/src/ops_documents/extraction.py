@@ -1397,14 +1397,14 @@ class Extractor:
             # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
             system = prompt.SYSTEM + markdown.READER_NOTE
-            answer = await self.models.structured(
+            answer = prompt.mended(fields, await self.models.structured(
                 system, user, schema, run=eid, step=second_read.FIRST, tenant=tenant, usage=usage, images=shown
-            )
+            ))  # fmt: skip
             if errors := prompt.schema_errors(answer, schema):
                 again = prompt.reask(user, errors)
-                answer = await self.models.structured(
+                answer = prompt.mended(fields, await self.models.structured(
                     system, again, schema, run=eid, step="extract:reask", tenant=tenant, usage=usage, images=shown,
-                )  # fmt: skip
+                ))  # fmt: skip
                 if errors := prompt.schema_errors(answer, schema):
                     # The alias and the reply's start, so a reader sees which model sent what instead of the fields;
                     # masked as stored, since a reply can repeat a customer's details.
@@ -1503,9 +1503,9 @@ class Extractor:
         user = prompt.user_prompt(fields, {} if images else pages.texts, many=False, instructions=told(row))
         system = prompt.SYSTEM + (" The document is given as page images." if images else markdown.READER_NOTE)
         try:
-            second = await self.models.structured(
+            second = prompt.mended(fields, await self.models.structured(
                 system, user, schema, run=eid, step=second_read.SECOND, tenant=tenant, usage=usage, images=images
-            )
+            ))  # fmt: skip
         except ModelCallError as e:
             log.info("second reader unavailable", extra={"extraction": eid, "code": e.code})
             return first, {}, set()

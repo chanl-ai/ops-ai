@@ -11,10 +11,17 @@ from ops_extract.checks import answer_schema, records_schema
 from ops_extract.shapes import CONTAINERS, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 
+# Readers on page images and the judge kept the printed label with the value ("Tel (555) 0149-9650", "Receipt
+# ZZ-RC-3180179", "Paid DEBIT **** 1800") where the Markdown reader did not; every reader and the judge get this line.
+LABEL_RULE = (
+    "A value is given without its printed label or caption: for 'Tel (555) 0149-9650' the value is '(555) 0149-9650' "
+    "and for 'Receipt No. ZZ-RC-31' it is 'ZZ-RC-31'; the quote keeps the label."
+)
 SYSTEM = (
     "You read a document and fill the fields asked for. For each field give its value as the document writes it, "
     "the exact words from the page that contain it (copied, not paraphrased), and the page number. When the document "
-    "does not give a field, answer null for its value, quote and page. Answer only with JSON for the schema."
+    f"does not give a field, answer null for its value, quote and page. {LABEL_RULE} Answer only with JSON for the "
+    "schema."
 )
 
 
@@ -127,6 +134,32 @@ def reread(
 def reask(user: str, errors: list[str]) -> str:
     """The one re-ask after an answer that did not match the schema (Instructor's pattern)."""
     return f"{user}\n\nYour last answer did not match the schema:\n" + "\n".join(errors)
+
+
+def mended(fields: list[FieldDefinition], answer: JsonValue) -> JsonValue:
+    """The answer with two slips in list rows undone, so a reply that gives every cell is not failed for its wrapping:
+    a key that is blank beside a row's quote, page and cells, and a row's cells given as a one-item list. Measured on
+    the structured set, where each failed a whole document as schema_error. Anything else is left for the schema."""
+    if not isinstance(answer, dict):
+        return answer
+    out = dict(answer)
+    for f in fields:
+        got = out.get(f["key"])
+        if kind_of(f) == LIST and isinstance(got, dict) and isinstance(got.get("rows"), list):
+            rows: list[JsonValue] = []
+            for given in cast(list[JsonValue], got["rows"]):
+                if not isinstance(given, dict):
+                    rows.append(given)
+                    continue
+                kept: Json = {k: v for k, v in given.items() if k.strip()}
+                cells = kept.get("cells")
+                if isinstance(cells, list) and len(cells) == 1 and isinstance(cells[0], dict):
+                    kept["cells"] = cells[0]
+                rows.append(kept)
+            out[f["key"]] = {**got, "rows": rows}
+        elif kind_of(f) in CONTAINERS and kind_of(f) != LIST:
+            out[f["key"]] = mended(children(f), got)
+    return out
 
 
 def schema_errors(answer: JsonValue, schema: Json) -> list[str]:
