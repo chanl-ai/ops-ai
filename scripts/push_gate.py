@@ -13,11 +13,14 @@ no card id appears in a branch name, a pull request or a commit. cl's own state 
 - plan approved: `plan.approvedBy` is set, or the plan touches no shared part (`gated` empty) and is not waiting for the
   owner: cl's own claim rule;
 - architecture review, before the build: a note (`cl note`) on the card from an agent named design-reviewer or
-  design-reviewer-<card> (the cl-design-reviewer agent records the acceptance criteria that way), or a `review-approve`
-  event. A later `review-changes` verdict refuses. The writer of the plan, or the pusher, never counts as the reviewer.
+  design-reviewer-<card>, with an `ops-` or `cl-` prefix allowed (the ops-design-reviewer and cl-design-reviewer agents
+  record the acceptance criteria that way), or a `review-approve` event. A later `review-changes` verdict from a
+  design-reviewer refuses; one from a code reviewer does not (it is the review of the built branch, and the branch must
+  be able to push its fix). The writer of the plan, or the pusher, never counts as the reviewer.
 - plan approver: `plan.approvedBy` is not the plan's own author and not the identity that pushes.
-Notes and events carry an agent id only; the id-to-name map is the board's `agents` list (one 8.6MB read, made only
-when a note or an approver has to be named).
+Notes and events carry an agent id only; the id-to-name map is the board's `members` and `agents` lists (one 8.6MB read,
+made only when a note or an approver has to be named). A `review-changes` whose actor has no name counts as a design
+review's: the gate does not drop a verdict it cannot place.
 A branch with an open pull request created before GATE_FROM is exempt (OPS_GH names another gh program, tests only).
 A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
 origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the gate.
@@ -39,7 +42,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 PROJECT = "ops-ai"
 
@@ -90,7 +93,7 @@ def plan_approved(story: dict[str, Any]) -> bool:
     return bool(plan) and plan.get("gated") == [] and story.get("wait") != "plan"
 
 
-DESIGN_REVIEWER = re.compile(r"^(ops-)?design-reviewer(-|$)")
+DESIGN_REVIEWER = re.compile(r"^((ops|cl)-)?design-reviewer(-|$)")
 
 
 def cl_json(*args: str) -> dict[str, Any]:
@@ -111,7 +114,9 @@ def base_name(name: Any) -> str:
 
 
 class Names:
-    """Agent id to name, read from the board once, only when asked."""
+    """Agent id to name, read from the board once, only when asked. The board's `members` list holds every agent and
+    person; its `agents` list holds the agents with work on the board and carries the `name (abc123)` form, so it is
+    read last and wins. An id on neither list has no name."""
 
     def __init__(self) -> None:
         self._map: dict[str, str] | None = None
@@ -121,7 +126,8 @@ class Names:
         if self._map is None:
             board = cl_json("board")
             self.failed = not board
-            self._map = {a["id"]: base_name(a.get("name")) for a in board.get("agents") or [] if a.get("id")}
+            people = [*(board.get("members") or []), *(board.get("agents") or [])]
+            self._map = {p["id"]: base_name(p.get("name")) for p in people if p.get("id")}
         return self._map.get(ident, "")
 
     def ids_named(self, name: str) -> set[str]:
@@ -141,7 +147,10 @@ def authors_of_plan(story: dict[str, Any]) -> set[str]:
     return {e["actor"] for e in story.get("events") or [] if e.get("action") == "plan" and e.get("actor")}
 
 
-def problems(story: dict[str, Any], names: Names | None = None, pushers: bool | set[str] | None = False) -> list[str]:
+# pushers: False asks cl who is pushing; a set of ids, or None for "could not be read", is the answer already known.
+def problems(
+    story: dict[str, Any], names: Names | None = None, pushers: Literal[False] | set[str] | None = False
+) -> list[str]:
     names = names or Names()
     out = []
     events = story.get("events") or []
@@ -157,7 +166,20 @@ def problems(story: dict[str, Any], names: Names | None = None, pushers: bool | 
         # cl stamps approvedBy with the author on a plan that touches no shared part, so only a plan that waited for the
         # owner can be approved by the wrong identity.
         out.append("the plan was approved by the identity that wrote or pushes it (the owner or orchestrator approves)")
-    verdicts = [e.get("action") for e in events if e.get("action") in ("review-approve", "review-changes")]
+    # cl writes review-changes only after a hand-back, for the evidence review of the built branch (a design review
+    # before the build is a note), and the event carries only the actor. A review-changes counts as an architecture
+    # review when its actor is named design-reviewer; a code reviewer's verdict must not stop the push of its own fix.
+    # When the board cannot be read, or does not list the actor, the actor cannot be told, so its review-changes counts.
+
+    def design_changes(e: dict[str, Any]) -> bool:
+        name = names.of(e.get("actor") or "")
+        return names.failed or not name or bool(DESIGN_REVIEWER.match(name))
+
+    verdicts = [
+        e.get("action")
+        for e in events
+        if e.get("action") == "review-approve" or (e.get("action") == "review-changes" and design_changes(e))
+    ]
     if verdicts and verdicts[-1] == "review-changes":
         out.append(
             "the last architecture review asked for changes "
@@ -214,11 +236,12 @@ def docs_only(files: list[str]) -> bool:
 
 
 HOUSEKEEPING = re.compile(r"^(\.github/|scripts/|make/|Makefile$|docs/)")
-# Rule files and guides keep the full gate everywhere: the gate, the hooks and the scripts they call, the workflows, the
-# owner list, agent guides and use-case pages.
+# Rule files and guides keep the full gate everywhere: the gate, the hooks and the scripts they call, the merge queue's
+# review check, the workflows, the owner list, agent guides and use-case pages. The gate's own scripts (push_gate,
+# box_gate, local_verify, pr_flow, walk_log) are also in .github/CODEOWNERS and strong in config/review-levels.txt.
 LOCKED = re.compile(
     r"^\.githooks/|^\.github/(workflows|rulesets|prompts)/|^\.github/CODEOWNERS$"
-    r"|^scripts/(ci_ok|push_gate|box_gate|local_verify|git-rules|agent-guard)\.py$"
+    r"|^scripts/(ci_ok|push_gate|box_gate|local_verify|pr_flow|walk_log|git-rules|agent-guard)\.py$"
     r"|^scripts/(changelog-check|commit-message-check|qa-fix-check)\.mjs$|^scripts/(verify-staged|install-hooks)\.sh$"
     r"|^[.]claude/|(^|/)(CLAUDE|AGENTS)\.md$|^docs/usecases/"
 )
