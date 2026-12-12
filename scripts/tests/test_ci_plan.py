@@ -295,8 +295,10 @@ def test_every_run_that_changes_python_under_services_or_packages_reads_the_impo
     ):
         for event in ("pull_request", "merge_group", "push"):
             p = plan(tmp_path, *changed, event=event)
-            assert _lint_imports_jobs(p), (
-                f"no job reads .importlinter: {event} {changed} full={p['full']} heavy={p['heavy']}"
+            # Exactly one: a narrow plan's `checks` job already runs the entry, so a second job would run it twice.
+            jobs = _lint_imports_jobs(p)
+            assert len(jobs) == 1, (
+                f"{event} {changed} full={p['full']} heavy={p['heavy']}: jobs reading contracts {jobs}"
             )
 
 
@@ -319,6 +321,9 @@ def test_the_lint_imports_job_is_the_check_list_entry_alone_run_on_a_pull_reques
     renditions = "services/documents-service/src/ops_documents/renditions.py"
     for event, expected in (("pull_request", True), ("merge_group", False), ("push", False)):
         assert _runs("lint-imports", plan(tmp_path, "make/python.mk", renditions, event=event)) is expected, event
+    # A narrow plan has the checks job, which runs the whole list, so this job is not planned beside it.
+    narrow = plan(tmp_path, renditions, event="pull_request")
+    assert (narrow["full"], _runs("checks", narrow), narrow["lint_imports"]) == ("false", True, "false"), narrow
     # Nothing under services/ or packages/ changed: nothing to read.
     for changed in ("docs/guide/plugins.md", "apps/console/src/app.tsx"):
         assert not _runs("lint-imports", plan(tmp_path, changed, event="pull_request")), changed
