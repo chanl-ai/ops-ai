@@ -21,10 +21,11 @@ from ..store.tenancy import current_tenant
 from .email_trigger import RETRYABLE_4XX
 
 # email_trigger.RETRYABLE_4XX is the one list of 4xx statuses a later try can get past. It counts 401 and 403 as this
-# service's own token refused, which holds for files-service. documents-service answers 401 and 403 about the caller (a
-# role that may not read the file, the same answer each time), so the split and Extract from file leave by the error
-# port on the first one, with the code it sent, and keep the rest of the list.
-RETRYABLE_DOCUMENT_4XX = RETRYABLE_4XX - {401, 403}
+# service's own token refused. A 401 stays retryable here: the shared token check also answers it when a tenant's
+# permissions change while a run is under way, and the next try carries the new ones. documents-service answers 403
+# about the caller (a role that may not read the file, the same answer each time), so the split and Extract from file
+# leave by the error port on the first one, with the code it sent, and keep the rest of the list.
+RETRYABLE_DOCUMENT_4XX = RETRYABLE_4XX - {403}
 
 
 class DocumentsNotReadyError(OutsideAnswerError):
@@ -93,11 +94,12 @@ class RunFileData:
 
 async def _answered(call: Awaitable[Json]) -> Json:
     """What documents-service answered, or a refusal it will answer the same way again (a team with no document types,
-    another team's file or a missing one, a page the file does not have, a role that may not read the file: 401 and
-    403) as DocumentsRefusedError, which the step takes to its error port. That error is raised outside `outside_call`:
-    raised inside it, the engine reads it as the outside system failing and tries the step again for ever. A server
-    error raises as the outside failing, and a 4xx a later try may get past (RETRYABLE_DOCUMENT_4XX: a timeout, a rate
-    limit, a scan not clean yet) as DocumentsNotReadyError, so the step is tried again either way."""
+    another team's file or a missing one, a page the file does not have, a role that may not read the file: 403) as
+    DocumentsRefusedError, which the step takes to its error port. That error is raised outside `outside_call`: raised
+    inside it, the engine reads it as the outside system failing and tries the step again for ever. A server error
+    raises as the outside failing, and a 4xx a later try may get past (RETRYABLE_DOCUMENT_4XX: a timeout, a rate limit,
+    a scan not clean yet, a token refused while a tenant's permissions change) as DocumentsNotReadyError, so the step
+    is tried again either way."""
     try:
         with outside_call():
             return await call
