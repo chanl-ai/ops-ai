@@ -160,7 +160,7 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
                 className="border-t-0 py-0"
                 label={f.label}
                 value={empty ? undefined : String(value)}
-                emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : 'Not on the page'}
+                emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : latest.reason?.code === 'incomplete_reply' ? 'Not read' : 'Not on the page'}
                 adornment={
                   toCheck(f.key) ? (
                     <Badge variant="outline" className="border-warning/50 text-warning-text">

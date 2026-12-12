@@ -1534,10 +1534,12 @@ async def _required_for_every_read(rt: Runtime, team: str) -> bool:
     """Whether `team` chose that every read waits for its required fields (confirmNeedsRequired = every), read live as
     documents-service reads it at Confirm: the team's choice, else the account's (`*`). A team that chose nothing, no
     platform, no tenant yet or a policy that cannot be read keeps the default, a read no model reply answered."""
-    if rt.policies is None:
+    # A runtime built by hand (the engine tests') has no `policies` attribute at all, which reads as no policy reader.
+    policies = getattr(rt, "policies", None)
+    if policies is None:
         return False
     try:
-        held = json_object(await rt.policies.value(CONFIRM_NEEDS_REQUIRED))
+        held = json_object(await policies.value(CONFIRM_NEEDS_REQUIRED))
     except (NoTenantError, PolicyUnread):
         return False
     return (held.get(team) if team in held else held.get("*")) == "every"

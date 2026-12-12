@@ -33,6 +33,7 @@ export function requiredFieldsBlock(read: DocumentRead | null | undefined, edits
 export function waitReason(read: Extraction | null | undefined): string | null {
   const keys = read?.needsReview ?? [];
   if (!read || keys.length === 0) return null;
+  if (read.reason?.code === 'incomplete_reply') return `the model did not finish reading it, so ${keys.join(', ')} must be typed`;
   if (keys.includes('documentType')) return 'the file matched none of the team’s document types';
   const floor = read.floor ?? null;
   const parts = keys.map((key) => {
