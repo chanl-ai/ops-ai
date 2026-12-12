@@ -108,12 +108,13 @@ def plant(
     comments: list[dict[str, str]] | None = None,
     files: tuple[str, ...] = ("app.py",),
     writers: tuple[str, ...] | None = None,
-) -> None:
+    log: list[dict[str, str]] | None = None,
+) -> list[dict[str, str]]:
     """GitHub's answers for pull request 12, reviewed (label at 10:00) while its head was `pr.reviewed` (pushed at
-    09:00), now at `head` (pushed at 11:00 when it moved). The timeline also holds `comments` (a standard pass at the
-    head when none are given) and the pull request changes `files`; only `writers` (everyone when None) have write
-    access."""
-    log = pushed(pr, head)
+    09:00), now at `head` (pushed at 11:00 when it moved, or as `log` says). The timeline also holds `comments` (a
+    standard pass at the head when none are given) and the pull request changes `files`; only `writers` (everyone when
+    None) have write access. Returns the pushes."""
+    log = pushed(pr, head) if log is None else log
     info = {
         "base": "develop",
         "labels": ["reviewed"],
@@ -129,6 +130,7 @@ def plant(
     facts = (info, [label, *([say(head)] if comments is None else comments)], log[0]["timestamp"])
     monkeypatch.setattr(pr_flow, "review_facts", lambda _number: facts)
     monkeypatch.setattr(pr_flow, "permission_of", lambda who: "write" if writers is None or who in writers else "read")
+    return log
 
 
 def judge(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, base: str, **given: Any) -> list[str]:
@@ -611,6 +613,107 @@ def test_make_queue_judges_the_verdict_as_the_queue_run_does(tmp_path: Path, mon
     assert "says changes" in pr_status.review_verdict(12)
     plant(monkeypatch, pr, pr.reviewed)
     assert pr_status.review_verdict(12) == ""
+
+
+ENQUEUED = '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":1,"state":"QUEUED"}}}}'
+
+
+def queue_writes(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, log: list[dict[str, str]]) -> list[str]:
+    """`make queue` on pull request 12 with GitHub faked after `plant`: it is open at `head`, ci-ok is green and
+    ci-local passed. Returns each write the command makes, in order, as `remove reviewed`, `give reviewed` or
+    `enqueue`; the gate's own reads (the label, the verdict, the carry-over) run for real."""
+    git(pr.repo, "update-ref", "refs/remotes/origin/develop", develop_tip(pr))
+    writes: list[str] = []
+    state = {
+        "state": "OPEN",
+        "isDraft": False,
+        "mergedAt": None,
+        "id": "PR_12",
+        "headRefOid": head,
+        "headRefName": "feat/x",
+        "labels": {"nodes": [{"name": "reviewed"}]},
+    }
+
+    def run(*cmd: str, **_kw: object) -> str:
+        writes.append(
+            "enqueue" if "graphql" in cmd else "give reviewed" if "labels[]=reviewed" in cmd else " ".join(cmd)
+        )
+        return ENQUEUED
+
+    monkeypatch.setattr(pr_status, "ROOT", pr.repo)
+    monkeypatch.setattr(pr_status, "prs", lambda nums: {nums[0]: state})
+    monkeypatch.setattr(pr_status, "ci_ok", lambda _sha: "success")
+    monkeypatch.setattr(pr_status, "ci_local_refusal", lambda _sha: "")
+    monkeypatch.setattr(
+        pr_status, "remove_label", lambda _n, name: writes.append(f"remove {name}") or f"removed {name}"
+    )
+    monkeypatch.setattr(pr_status, "run", run)
+    monkeypatch.setattr(pr_flow, "pushes", lambda _branch: log)
+    return writes
+
+
+def test_make_queue_gives_a_stale_reviewed_label_again_once_a_pass_names_the_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The label was given at 10:00 and the head, which changed the pull request's own diff, was pushed at 11:00: the
+    queue drops the pull request for it, and adding a label that is already on makes no new event, so the label is
+    lifted and given again before the enqueue."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    log = plant(monkeypatch, pr, head)
+    writes = queue_writes(monkeypatch, pr, head, log)
+    pr_status.cmd_queue(["12", head[:9]])
+    assert writes[:3] == ["remove reviewed", "give reviewed", "enqueue"]
+
+
+def test_make_queue_refuses_a_stale_label_when_the_only_pass_is_for_an_earlier_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    log = plant(monkeypatch, pr, head, comments=[say(pr.reviewed)])
+    writes = queue_writes(monkeypatch, pr, head, log)
+    with pytest.raises(SystemExit, match="no review verdict on its head"):
+        pr_status.cmd_queue(["12", head[:9]])
+    assert writes == []
+
+
+def test_make_queue_refuses_a_stale_label_when_the_pass_reaches_the_head_only_through_a_develop_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The queue's verdict rule stretches a pass over a push that only merged develop in; the label, given before the
+    reviewed change, is not stretched with it, so a pass that does not name the head cannot stand for a new label."""
+    pr = reviewed_pr(tmp_path)
+    reviewed_change = save(
+        pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")}
+    )
+    advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    log = [
+        {"after": head, "timestamp": "2026-12-10T12:00:00Z"},
+        {"after": reviewed_change, "timestamp": "2026-12-10T11:00:00Z"},
+        {"after": pr.reviewed, "timestamp": "2026-12-10T09:00:00Z"},
+    ]
+    plant(monkeypatch, pr, head, comments=[say(reviewed_change)], log=log)
+    writes = queue_writes(monkeypatch, pr, head, log)
+    with pytest.raises(SystemExit, match="label is older than the head"):
+        pr_status.cmd_queue(["12", head[:9]])
+    assert writes == []
+
+
+def test_make_queue_leaves_a_label_the_queue_keeps_across_a_develop_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    log = plant(monkeypatch, pr, head)
+    writes = queue_writes(monkeypatch, pr, head, log)
+    pr_status.cmd_queue(["12", head[:9]])
+    assert "remove reviewed" not in writes
+    assert "enqueue" in writes
 
 
 def fake_github(monkeypatch: pytest.MonkeyPatch, changed: dict[int, list[str]]) -> None:
