@@ -32,6 +32,7 @@ import {
   useTestEstimate,
   useTestRun,
 } from "@/hooks/document-type-queries";
+import { testFailureWords } from "@/lib/document-test-failure";
 import { pct, plural, relativeTime } from "@/lib/format";
 import type {
   DocumentField,
@@ -153,9 +154,7 @@ function TestResult({
       <Alert variant="destructive">
         <AlertCircle className="size-4" />
         <AlertTitle>The test of v{run.version} failed</AlertTitle>
-        <AlertDescription>
-          {run.error ?? "It finished without a result."} Run it again.
-        </AlertDescription>
+        <AlertDescription>{testFailureWords(run)}</AlertDescription>
       </Alert>
     );
   const r = run.result;
