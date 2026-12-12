@@ -399,6 +399,87 @@ def test_a_branch_cut_before_the_gate_existed_is_refused_not_let_through_uncheck
     assert done.returncode == 1 and "push_gate" in out, out
 
 
+BRANCH_HOOK = (
+    "#!/bin/sh\n# ops-ai hook: a branch's own copy, cut before the gate call existed\necho branch hook ran\nexit {}\n"
+)
+
+
+def launcher_repo(tmp_path: Path, develop_has_hook: bool = True) -> tuple[Path, dict[str, str]]:
+    """A repo whose origin/develop is its base commit, with the hook launcher that scripts/install-hooks.sh writes into
+    .git/hooks. cl is down, so a push gets through only when no gate refuses it."""
+    repo, env = repo_with_card(tmp_path, None)
+    (repo / "scripts/install-hooks.sh").write_text((ROOT / "scripts/install-hooks.sh").read_text())
+    if not develop_has_hook:
+        (repo / ".githooks/pre-push").unlink()
+    git_in(repo, "checkout", "-q", "-b", "develop")
+    (repo / "a.txt").write_text("a")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "base")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "-b", "feat/x-thing")
+    subprocess.run(["sh", "scripts/install-hooks.sh"], cwd=repo, env=env, check=True, capture_output=True)
+    return repo, env
+
+
+def branch_commit(repo: Path, hook_rc: int) -> str:
+    """Commits code on the branch, with a .githooks/pre-push of its own that exits `hook_rc`, and logs a walk of it."""
+    (repo / ".githooks/pre-push").write_text(BRANCH_HOOK.format(hook_rc))
+    (repo / "svc.ts").write_text("export const x = 1\n" * 100)
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qn", "-m", "code")  # the installed commit hooks have no .githooks files here to run
+    sha = git_in(repo, "rev-parse", "HEAD")
+    walked(repo, sha)
+    return sha
+
+
+def launcher_push(repo: Path, env: dict[str, str], sha: str) -> subprocess.CompletedProcess[str]:
+    """Pushes `sha` the way git does: by running the installed launcher with the remote's name and url, the refs on
+    stdin."""
+    launcher = Path(git_in(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "hooks/pre-push"
+    return subprocess.run(
+        ["sh", str(launcher), "origin", "git@example.invalid:x.git"],
+        cwd=repo,
+        env=env,
+        input=f"refs/heads/feat/x-thing {sha} refs/heads/feat/x-thing {'0' * 40}\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_a_branch_whose_own_hook_has_no_gate_call_is_still_gated_by_develops_hook(tmp_path: Path) -> None:
+    # The launcher ran the checked-out branch's .githooks/pre-push, so a branch cut before the gate call existed ran its
+    # old hook, which lets this push through with no card.
+    repo, env = launcher_repo(tmp_path)
+    done = launcher_push(repo, env, branch_commit(repo, hook_rc=0))
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "push_gate" in out and "branch hook ran" not in out, out
+
+
+def test_a_push_is_refused_when_develops_hook_cannot_be_read_and_never_runs_the_branchs_copy(tmp_path: Path) -> None:
+    repo, env = launcher_repo(tmp_path)
+    sha = branch_commit(repo, hook_rc=0)
+    git_in(repo, "update-ref", "-d", "refs/remotes/origin/develop")
+    missing = launcher_push(repo, env, sha)
+    out = missing.stdout + missing.stderr
+    assert missing.returncode == 1 and "origin/develop" in out and "pre-push" in out, out
+    assert "branch hook ran" not in out, out
+    # A ref that is there but names no commit: git show of the hook fails although origin/develop exists.
+    blob = git_in(repo, "hash-object", "-w", "a.txt")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", blob)
+    unreadable = launcher_push(repo, env, sha)
+    out = unreadable.stdout + unreadable.stderr
+    assert unreadable.returncode == 1 and "origin/develop" in out and "branch hook ran" not in out, out
+
+
+def test_a_develop_that_never_had_the_hook_lets_the_branchs_own_hook_run(tmp_path: Path) -> None:
+    # The push that adds .githooks/pre-push to develop has no develop copy to run; refusing it would block that push.
+    repo, env = launcher_repo(tmp_path, develop_has_hook=False)
+    done = launcher_push(repo, env, branch_commit(repo, hook_rc=7))
+    out = done.stdout + done.stderr
+    assert done.returncode == 7 and "branch hook ran" in out, out
+
+
 PLAN = {"approvedBy": "agent-owner", "gated": []}
 NOTE = {"action": "comment", "actor": "agent-dr", "note": "acceptance criteria"}
 NAMES = {"agent-dr": "design-reviewer-c-1 (abc123)", "agent-b": "templates-builder", "agent-owner": "orch"}
