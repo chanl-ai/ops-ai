@@ -87,6 +87,9 @@ packages/ops_access/src/ops_access/policies.py policy-default appsChangeWithoutA
 packages/ops_access/src/ops_access/policies.py policy-default appChanges={} 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default appChangesByApp={} 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 1 open  # keep platform: an open default, read through policy()
+packages/ops_access/src/ops_access/policies.py policy-default extractRetries={} 1 open  # keep platform: an open default (one more ask of a cut-off read), a reading setting that refuses no one
+packages/ops_access/src/ops_access/policies.py policy-default extractAfterRetry={} 1 open  # keep platform: an open default (hand the read to a person), a reading setting that refuses no one
+packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequired={} 1 open  # keep platform: an open default; Confirm waits for required fields only on a read no model reply answered, a state of the read and not a person
 # 409 codes, each classified once (`* conflict <code> 0 state`): the record is in the wrong state, so the refusal is not
 # an access decision. A 409 that decides by who made a record gets a path line and a register row instead. A new code
 # fails until it is classified here; a code no 409 carries any more is stale. An access-deciding 409 carries its own code.
@@ -174,6 +177,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict provider_exists 0 state
 * conflict provider_not_rebindable 0 state
 * conflict purged 0 state
+* conflict required_fields_empty 0 state
 * conflict resume_via_review 0 state
 * conflict review_open 0 state
 * conflict review_required 0 state

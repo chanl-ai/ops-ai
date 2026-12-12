@@ -220,6 +220,9 @@ class Settings(BaseSettings):
     # models-service's wait for a provider (PROVIDER_WAIT_S, 60 seconds) needs about 133 tokens a second, so on a
     # slower model a long read ends as model_late, not reply_cut_off; lower this for such a model.
     extract_output_tokens: int = Field(default=8000, ge=256)
+    # The most tokens the ask after a cut-off reply may write (OPS_EXTRACT_RETRY_OUTPUT_TOKENS); the ask is made with
+    # at least one more than the first so a retry always has more room. The model's own ceiling still applies.
+    extract_retry_output_tokens: int = Field(default=16000, ge=256)
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY"))
     openai_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("OPENAI_API_KEY"))
     # Read here only so the agents kernel's direct path can refuse an Azure key; models-service reads and checks

@@ -109,6 +109,9 @@ table lists them as that file holds them on the date in the status line. A per-t
 | `checkBeforeSend` | Check before sending | per team | off | Every write the team sends is checked against its sending policy first; a failure waits for a person. |
 | `pageImages` | Page images to the model | per team | off | Document types in the team may show the model the page image of a scan or a doubtful field. Off until on. |
 | `readingTier` | Reading tier | per team | none | How the team's documents are read when a read or document type does not say: fast or accurate. With none set, accurate where page images are on, else fast. |
+| `extractRetries` | Asks again after a reply ends early | per team | once | How many more times a document read asks the model again when its reply ended early: never, once or twice. |
+| `extractAfterRetry` | A read with no answer | per team | send to a person | What a document read with no answer after its asks becomes: a task for a person to type the fields, or a failed read. |
+| `confirmNeedsRequired` | Required fields before Confirm | per team | unfinished reads | Whether Confirm and Approve wait for every required field: only on a read no model reply answered, or on every read. |
 | `aiStepsMaskPersonalData` | Mask personal data in AI steps | per team | on | People see SSNs, card and account numbers, emails and phones masked in AI steps' output and in document type examples. A team may turn it off. |
 | `egressNewHosts` | New app addresses | workspace | `ask_security` | What happens when an app or tool names an address the account has not allowed yet. |
 | `mcpConnectionHours` | Assistant connection length | workspace | 8 | How long an assistant stays connected to a team's MCP address before the person signs in again. |

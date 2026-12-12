@@ -2,15 +2,19 @@
 form. A value is read in its type's form and scored by how much it had to change: as given (1.0), reformatted (0.9:
 a date to ISO, a money string to a number, an enum's case), or not a valid value (None, 0). Extraction scores fields
 with it (ops_extract.checks); a case shows and checks its fields with it (agents-service case_fields), without
-importing extraction.
+importing extraction. What counts as a value (`has_value`) and which required fields have none (`required_empty`)
+is decided here too, so Confirm of a read (documents-service) and Approve of its review (agents-service) agree.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, cast
+
+from pydantic import JsonValue
 
 FIELD_TYPES = ("text", "number", "money", "date", "enum")
 VALID, NORMALISED = 1.0, 0.9
@@ -85,3 +89,30 @@ def normalise(field: FieldSpec, raw: Any) -> tuple[Any, float]:
     if isinstance(raw, str | int | float) and not isinstance(raw, bool) and str(raw).strip():
         return str(raw).strip(), VALID
     return None, 0.0
+
+
+class Record(Protocol):
+    """A record's plain values by field key (a read's `values`, or what `rules.plain` returns), read only."""
+
+    def get(self, key: str, /) -> JsonValue: ...
+
+
+def has_value(value: JsonValue) -> bool:
+    """Whether a plain value holds something: not null and not blank text, and for a list or group (rows, an object)
+    at least one leaf under it that does. A row of nulls and blanks leaves its list empty."""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, list):
+        return any(has_value(v) for v in value)
+    if isinstance(value, dict):
+        return any(has_value(v) for v in value.values())
+    return True
+
+
+def required_empty(fields: Sequence[FieldSpec], values: Record) -> list[str]:
+    """The keys, in the fields' order, of the required fields with no value in `values`. The one rule Confirm of a
+    read and Approve of its review both apply, so what counts as filled is the same on both."""
+    keys = [str(f.get("key")) for f in fields if f.get("required")]
+    return [k for k in keys if not has_value(values.get(k))]

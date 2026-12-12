@@ -2069,6 +2069,17 @@
       "ExtractionError": {
         "additionalProperties": false,
         "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
           "code": {
             "anyOf": [
               {
@@ -2104,6 +2115,17 @@
               }
             ],
             "title": "Message"
+          },
+          "tries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tries"
           }
         },
         "required": [
@@ -8982,7 +9004,7 @@
     },
     "/v1/documents/extractions/{extraction_id}/confirm": {
       "post": {
-        "description": "Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the\nverdict worked out again. 409 when the extraction changed since `revision`.",
+        "description": "Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the\nverdict worked out again. 409 when the extraction changed since `revision`, and 409 `required_fields_empty`\n(`details.fields` names the keys) while a required field has no value in a read no model reply answered, or in\nany read when the team chose `every` in confirmNeedsRequired.",
         "operationId": "documents_confirm_fields",
         "parameters": [
           {
@@ -9128,7 +9150,7 @@
                 }
               }
             },
-            "description": "The extraction changed since `revision`, or is not done"
+            "description": "The extraction changed since `revision`, is not done, or a required field has no value"
           },
           "422": {
             "content": {

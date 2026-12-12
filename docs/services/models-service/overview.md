@@ -83,7 +83,8 @@ its tokens are counted, each by its own code: `reply_cut_off` (`finish_reason` `
 its own `provider_timeout`. `structured` takes `max_tokens`, sent as `max_completion_tokens`, and this service
 forwards it in the field each provider honours (`catalog/knobs.json`: `max_completion_tokens` for OpenAI and Azure,
 `max_tokens` for Anthropic, Gemini, Bedrock and an uncatalogued server); documents-service sends
-`OPS_EXTRACT_OUTPUT_TOKENS` (default 8,000). The chat route passes the provider's `length` and `content_filter` endings
+`OPS_EXTRACT_OUTPUT_TOKENS` (default 8,000), and `OPS_EXTRACT_RETRY_OUTPUT_TOKENS` (default 16,000, never less than one
+more than the first ask) on the ask it repeats after a reply ended early. The chat route passes the provider's `length` and `content_filter` endings
 and its `refusal` through. No other module names this service's model routes:
 `ops_service_kit.standards` fails on one (rule SC1, `make test PKG=packages/ops_service_kit T=tests/test_standards.py`).
 Agent turns, and the judge, guardrail and memory steps inside them, go through the agent kernel instead. The environment's one embedding model is `OPS_EMBEDDING_ALIAS` (default `bank-embed`) at

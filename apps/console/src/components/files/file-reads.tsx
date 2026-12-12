@@ -35,6 +35,8 @@ export function asDocumentRead(row: Extraction, fileName: string, editing = fals
     records: editing || !anyCorrected ? rows : rows.map(asRead),
     editable: editing,
     corrected: editing || !anyCorrected ? null : rows.map((r) => r.values),
+    // An unreadable file has a reason too (a broken PDF); only a read no model reply answered says why it is empty.
+    reason: row.reason?.code === 'incomplete_reply' && row.reason.message ? { code: row.reason.code, message: row.reason.message, cause: row.reason.cause, tries: row.reason.tries } : null,
   };
 }
 
@@ -158,7 +160,7 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
                 className="border-t-0 py-0"
                 label={f.label}
                 value={empty ? undefined : String(value)}
-                emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : 'Not on the page'}
+                emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : latest.reason?.code === 'incomplete_reply' ? 'Not read' : 'Not on the page'}
                 adornment={
                   toCheck(f.key) ? (
                     <Badge variant="outline" className="border-warning/50 text-warning-text">

@@ -307,6 +307,61 @@ POLICIES: tuple[Policy, ...] = (
         ),
     ),
     Policy(
+        "extractRetries",
+        # No team default until a team sets one: documents-service asks the model once more (default 1). It is the
+        # only owner of asks after a reply ends early; the workflow engine adds none.
+        {},
+        "How many more times a document read asks the model again when its reply ended early (cut off, empty, declined "
+        "or stopped by a filter) before it goes to a person. The default is once.",
+        kind="choice",
+        # The documents cell that already turns on page images and the reading tier; no new check.
+        changed_by=("documents", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Asks again after a reply ends early",
+        choices=(
+            ("0", "Never", "A read whose reply ends early goes to a person at once."),
+            ("1", "Once", "The model is asked once more with room for a longer reply."),
+            ("2", "Twice", "The model is asked twice more; each ask costs the tokens of a read."),
+        ),
+    ),
+    Policy(
+        "extractAfterRetry",
+        # No team default until a team sets one: a read that still has no answer goes to a person (default review).
+        {},
+        "What happens to a document read that has no answer after its asks: go to a person who types the fields "
+        "(review), or fail the read (fail). The default is a person.",
+        kind="choice",
+        changed_by=("documents", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="A read with no answer",
+        choices=(
+            ("review", "Send to a person", "The read waits for a person to type the required fields."),
+            ("fail", "Fail the read", "The read fails with the reason the model's reply ended."),
+        ),
+    ),
+    Policy(
+        "confirmNeedsRequired",
+        # No team default until a team sets one: Confirm and Approve wait for required fields only on a read the model
+        # could not finish (default unfinished).
+        {},
+        "When Confirm and Approve of a document read wait for every required field to have a value: only for a read "
+        "no model reply answered (unfinished), or for every read (every). The default is unfinished.",
+        kind="choice",
+        changed_by=("documents", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Required fields before Confirm",
+        choices=(
+            ("unfinished", "Unfinished reads", "Only a read no model reply answered waits for its required fields."),
+            ("every", "Every read", "Any read with an empty required field waits for a value first."),
+        ),
+    ),
+    Policy(
         "aiStepsMaskPersonalData",
         # Masks by default, as an agent's redactPii does; a team turns it off with false. It
         # covers what people see of a document type's examples too; the key stays, a generic name comes later.

@@ -1991,6 +1991,14 @@ class ReadField(TypedDict, closed=True):
     type: str
 
 
+class ReadReason(TypedDict, closed=True):
+    cause: NotRequired[str | None]
+    code: str
+    details: NotRequired[JsonValue]
+    message: str
+    tries: NotRequired[int | None]
+
+
 class Received(TypedDict, closed=True):
     received: bool
     runId: NotRequired[str | None]
@@ -5777,6 +5785,7 @@ class DocumentRead(TypedDict, closed=True):
     fileId: str
     fileName: str | None
     floor: float | None
+    reason: NotRequired[ReadReason | None]
     records: list[ReadRecord]
     schema: list[ReadField]
     sources: NotRequired[list[str]]
@@ -6332,6 +6341,7 @@ class ThreadReview(TypedDict, closed=True):
     proposal: str
     question: NotRequired[str | None]
     read: NotRequired[DocumentRead | None]
+    reason: NotRequired[ReadReason | None]
     reasoning: list[str]
     reply: NotRequired[ReplyPreview | None]
     resume: NotRequired[dict[str, JsonValue] | None]

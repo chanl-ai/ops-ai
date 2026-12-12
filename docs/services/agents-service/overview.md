@@ -119,6 +119,15 @@ package, which agents-service will host.
 | `POST /reviews/{id}/decision` | Records the decision (keyed by the interrupt id), then resumes the thread under a run id derived from it. A failed resume leaves the decision standing and a repeat retries it once. A step with options takes `decision: <option>` and `inputs`, validated against the option's declaration, and is recorded as approved with `option`. A step-up token is needed when the chosen call's policy asks for one (`stepUp`, which two approvers imply); `returned` is refused |
 | `POST /reviews/bulk-decision`, `POST /reviews/assign` | Bulk decide per id; assignment reports every id skipped until `ops_hitl` owns it |
 
+A read no model reply answered pauses a review whose read carries `reason` (`{code, message, cause, tries}`) with every
+value empty. `POST /reviews/{id}/decision` Approve of such a step answers 400 `required_fields_empty` with
+`details.fields` until each required field has a value, checked on the reviewer's `edited` records, else on the paused
+read. For a read the model did answer, Approve is held only when the team set the `confirmNeedsRequired` policy to
+`every`. The same check applies to a typed action that declares `requires: required_fields_filled`. Mark exception,
+Reject and the other options are never held. A bulk decision lists such an id under `skipped` with the message.
+`ops_contracts.field_values.has_value` decides what counts as a value (`ops_agents/api/engine_reviews.py`,
+`tests/engine/test_required_fields_empty.py`, `tests/unit/test_review_document_read.py`).
+
 Building a row reads each thread's state and journal, so a list costs a few queries per thread. That is fine at
 demo volume and is the first thing to replace with stored columns.
 

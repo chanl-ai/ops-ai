@@ -6,7 +6,7 @@ import Link from 'next/link';
 
 import { EvalSteps } from '@/components/agents/eval-problems';
 import { isOpen } from '@/components/reviews/review-columns';
-import { keyFieldsBlock, type ReadChecks } from '@/components/reviews/document-read';
+import { approveBlock, type ReadChecks, type ReadEdits } from '@/components/reviews/document-read';
 import { ModelValidationDecisionForm } from '@/components/reviews/model-validation';
 import { OptionDecisionForm } from '@/components/reviews/option-decision-form';
 import { ReviewDecisionForm } from '@/components/reviews/review-detail';
@@ -33,6 +33,7 @@ export function TaskDecision({
   review,
   view,
   checks,
+  edits,
   decider,
   me,
   owners,
@@ -43,6 +44,8 @@ export function TaskDecision({
   review: Review;
   view: TaskView | null;
   checks: ReadChecks;
+  /** What the reviewer has typed into the read, which Approve counts against the required fields. */
+  edits: ReadEdits;
   decider: Decider;
   me: string[];
   owners: string[];
@@ -89,7 +92,9 @@ export function TaskDecision({
       <OptionDecisionForm
         reviewId={review.id}
         options={actions.map((a) => ({ name: a.port, label: a.label, consequence: a.consequence, inputs: a.inputs, reason: a.reason, tone: a.tone, stepUp: a.port === 'approve' ? review.stepUp : undefined }))}
-        blocked={Object.fromEntries(actions.filter((a) => a.requires === 'key_fields_confirmed' || a.port === 'approve').map((a) => [a.port, keyFieldsBlock(view?.read, checks.confirmed)]))}
+        blocked={Object.fromEntries(
+          actions.filter((a) => a.requires === 'key_fields_confirmed' || a.requires === 'required_fields_filled' || a.port === 'approve').map((a) => [a.port, approveBlock(view?.read, checks.confirmed, edits)]),
+        )}
         suggested={actions.find((a) => a.name === view?.suggested)?.port}
         pending={pendingOption}
         onDecide={onOption}
@@ -130,7 +135,7 @@ export function TaskDecision({
             currentUser={me}
             pending={pendingDecision}
             layout={panel ? 'footer' : 'sheet'}
-            approveBlocked={keyFieldsBlock(review.read, checks.confirmed)}
+            approveBlocked={approveBlock(review.read, checks.confirmed, edits)}
             consequence={panel ? view?.consequence || undefined : undefined}
             onDecide={(d, reason, addTestCase) => onDecide(d, reason, undefined, undefined, addTestCase)}
             platformTeam={platformTeam}

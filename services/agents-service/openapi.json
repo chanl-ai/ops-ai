@@ -9827,6 +9827,16 @@
             ],
             "title": "Floor"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "records": {
             "items": {
               "$ref": "#/components/schemas/ReadRecord"
@@ -23080,6 +23090,51 @@
         "title": "ReadField",
         "type": "object"
       },
+      "ReadReason": {
+        "additionalProperties": false,
+        "description": "Why no model reply answered a read, so a person types its required fields: documents-service's `reason`.",
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "tries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tries"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ReadReason",
+        "type": "object"
+      },
       "ReadRecord": {
         "additionalProperties": false,
         "properties": {
@@ -33835,6 +33890,16 @@
               }
             ]
           },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reasoning": {
             "items": {
               "type": "string"
@@ -40068,6 +40133,7 @@
     },
     "/reviews/{thread_id}/decision": {
       "post": {
+        "description": "Decides one review. Approving a document read answers 400 `required_fields_empty` (`details.fields` names the\nkeys) while a required field has no value, for a read no model reply answered, or for any read when the team chose\n`every` in confirmNeedsRequired.",
         "operationId": "tasks_decide",
         "parameters": [
           {
