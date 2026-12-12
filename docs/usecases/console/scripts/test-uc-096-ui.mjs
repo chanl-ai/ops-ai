@@ -100,8 +100,8 @@ await withUiStack(
         check('2 James adds two PDFs from the Sources tab and syncs them', res?.status() === 201 && sent.type === 'file' && sent.fileIds?.length === 2 && sent.sync === true && sent.kbIds?.[0] === kbId && closed, { status: res?.status(), fileIds: sent.fileIds?.length, sync: sent.sync, kbIds: sent.kbIds, closed });
       });
 
-      // 3. Watch ingestion on the base: the manual indexed, the scan failed with its reason; the list counts one document and
-      // shows the base degraded by the failure.
+      // 3. Watch ingestion on the base: the manual indexed, the scan failed with its reason; the list counts both documents
+      // (one indexed, one failed) and shows the base degraded by the failure.
       await step('3 the base shows each document indexed or failed with its reason, and the list counts them', async () => {
         // The scan's reading ends in the background (no text, even by OCR); the page shows it failed once it has.
         let reason = false;
@@ -126,7 +126,24 @@ await withUiStack(
         const cells = (await row.getByRole('cell').allInnerTexts()).map((c) => c.trim());
         const documents = cells[heads.indexOf('Documents')];
         const health = cells[heads.indexOf('Health')];
-        check('3 the base shows each document indexed or failed with its reason, and the list counts them', indexed === 1 && reason && documents === '1' && health === 'Degraded', { indexed, reason, heads, cells });
+        check('3 the base shows each document indexed or failed with its reason, and the list counts them', indexed === 1 && reason && documents === '2' && health === 'Degraded', { indexed, reason, heads, cells });
+      });
+
+      // 3b. The same base tells the same story where it is read from: the Overview's Passages tile gives the count with
+      // no per-document figure (documents include the failed one), and the source page's Used by row says Degraded.
+      await step('3b the Overview and the source page tell the same story about the failed document', async () => {
+        // A base opens on its Documents tab, so the person clicks Overview, as the tab strip offers it.
+        await page.goto(`${consoleUrl}/data/knowledge/${kbId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByRole('tab', { name: 'Overview' }).click({ timeout: 60_000 });
+        await page.waitForURL('**tab=overview**', { timeout: 30_000 });
+        const label = page.getByText('Passages', { exact: true }).first();
+        await label.waitFor({ timeout: 60_000 });
+        const tile = (await label.locator('xpath=..').innerText()).replace(/\s+/g, ' ').trim();
+        const passages = /^Passages [1-9][\d,]*$/.test(tile);
+        await page.getByRole('link', { name: new RegExp(`Teller PDFs ${TAG}`) }).first().click({ timeout: 30_000 });
+        await page.waitForURL('**/data/sources/**', { timeout: 60_000 });
+        const degraded = await page.getByRole('link', { name: new RegExp(`${NAME}.*Degraded`) }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        check('3b the Overview and the source page tell the same story about the failed document', passages && degraded, { tile, degraded, url: page.url() });
       });
 
       // 4. Add a page: a titled text written in the console, indexed like a file.

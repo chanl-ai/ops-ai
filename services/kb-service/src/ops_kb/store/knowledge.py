@@ -917,6 +917,14 @@ def _word(word: str) -> sa.ColumnClause[str]:
     return sa.literal_column(f"'{word}'", sa.String())
 
 
+def base_health(failures: int, refreshed: bool) -> str:
+    """A knowledge base's health word: degraded while a document of a source it reads failed, else never when it has
+    not been refreshed, else healthy. Failures come first: a base whose documents all failed has no refresh time, and
+    "never" would hide why. `base_page` counts its Health facet in SQL in this same order, so the facet and the row
+    (`service._base`) give one answer for one base."""
+    return "degraded" if failures else "healthy" if refreshed else "never"
+
+
 class BasePage(NamedTuple):
     """A page of knowledge bases (`page["data"]` the rows as read), with the source ids each reads and those
     sources."""
@@ -1266,8 +1274,8 @@ class KnowledgeStore(Store):
     async def base_page(self, tenant: str, params: ListParams) -> BasePage:
         """One page of the team's knowledge bases, newest first, searched by name, description or owner, filtered by
         `templateId` and counted by health in SQL; then the page's links and the sources they read, so the statements
-        are the same number whatever the page size. Health is the row's (`service._base`): never refreshed, else
-        degraded while a document of a source it reads failed, else healthy."""
+        are the same number whatever the page size. Health is the row's (`service._base`), in `base_health`'s order:
+        degraded while a document of a source it reads failed, else never refreshed, else healthy."""
         b, link, item = kb_bases.c, kb_base_sources.c, kb_items.c
         failed = (
             sa.select(link.kb_id)
@@ -1282,9 +1290,9 @@ class KnowledgeStore(Store):
             .subquery("failed")
         )
         health = sa.case(
-            (b.last_refreshed_at.is_(None), _word("never")),
             # The derived table holds only bases with a failed document: a match is the test, with no value bound.
             (failed.c.kb_id.is_not(None), _word("degraded")),
+            (b.last_refreshed_at.is_(None), _word("never")),
             else_=_word("healthy"),
         )
         q = (

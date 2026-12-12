@@ -137,6 +137,8 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
   const kbOwners = (k: KnowledgeBase) => [...k.sources.map((l) => sources.find((s) => s.id === l.sourceId)?.owner), ...deps.agentOwners(k.name)];
   const runningRun = (sid: string) => runs.find((r) => r.sourceId === sid && r.status === 'running');
 
+  /** What a source adds to a base's `stats.documents`: its indexed and its failed documents, since the count is of every document the Documents tab lists (`itemsContributed` stays the indexed ones, as kb-service sends it). */
+  const documentsOf = (s: Source) => s.itemsIndexed + s.itemsFailed;
   /** Documents, chunks, stale and failed counts are sums over the documents the knowledge base reads, so the overview and the Documents tab agree. */
   const deriveStats = (k: KnowledgeBase) => {
     const ids = new Set(k.sources.map((l) => l.sourceId));
@@ -339,7 +341,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
     const src = sourceOr404(sid);
     if (k.sources.some((l) => l.sourceId === sid)) return;
     k.sources.push({ sourceId: sid, itemsContributed: src.itemsIndexed, rules: [] });
-    k.stats.documents += src.itemsIndexed;
+    k.stats.documents += documentsOf(src);
     src.usedByKbIds = Array.from(new Set([...src.usedByKbIds, k.id]));
   }
 
@@ -375,7 +377,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
         run(() => {
           if (kbs.some((k) => k.name.trim().toLowerCase() === input.name.trim().toLowerCase())) throw new ApiError('A knowledge base with this name already exists.', 409);
           const srcs = sources.filter((s) => input.sourceIds.includes(s.id));
-          const documents = srcs.reduce((n, s) => n + s.itemsIndexed, 0);
+          const documents = srcs.reduce((n, x) => n + documentsOf(x), 0);
           const slug = snake(input.name);
           const k: KnowledgeBase = {
             id: id('kb'),
@@ -496,8 +498,8 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           if (!link) notFound('Attached source');
           if (k.sources.length === 1 && k.access.publicLink.enabled) throw new ApiError('A knowledge base with a public link must keep at least one source.', 409);
           k.sources = k.sources.filter((l) => l.sourceId !== sid);
-          k.stats.documents = Math.max(0, k.stats.documents - link!.itemsContributed);
           const src = sources.find((s) => s.id === sid);
+          k.stats.documents = Math.max(0, k.stats.documents - (src ? documentsOf(src) : link!.itemsContributed));
           if (src) src.usedByKbIds = src.usedByKbIds.filter((x) => x !== kid);
           regovern();
           return k;
