@@ -315,3 +315,32 @@ def test_with_no_waiting_allowed_every_way_out_of_a_request_frees_its_slot(tmp_p
         worker.gate.touch()
         assert (refused[0], refused[1].isdigit()) == (503, True), f"the upload behind one conversion got {refused}"
         assert holder.result()[0] == 200 and first_answer_not_busy(address, body=small) == 200
+
+
+def convert_named(address: tuple[str, int], name: str, body: bytes) -> int:
+    head = f"POST /convert?name={name} HTTP/1.1\r\nHost: x\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+    reply = b""
+    with socket.create_connection(address, timeout=15) as client:
+        client.sendall(head + body)
+        while chunk := client.recv(65536):
+            reply += chunk
+    return answer_of(reply)[0]
+
+
+def test_every_office_and_text_format_is_drawn_and_bytes_not_of_their_format_are_refused(tmp_path: Path) -> None:
+    """Every upload is read as pages (decided 2026-12-12), so OpenDocument, RTF, spreadsheets and HTML are drawn as
+    well as Word files and decks; bytes that are not the named format are still refused before LibreOffice opens
+    them, as a zip check refused them for the two zip formats."""
+    with running_worker(tmp_path) as worker:
+        worker.gate.touch()
+        zipped = b"PK\x03\x04 a zip"
+        drawn = {
+            name: convert_named(worker.address, name, body)
+            for name, body in (
+                ("claim.odt", zipped), ("budget.xlsx", zipped), ("contract.rtf", b"{\\rtf1 a contract}"),
+                ("invoice.html", b"<!doctype html><p>An invoice</p>"),
+            )
+        }  # fmt: skip
+        assert drawn == {"claim.odt": 200, "budget.xlsx": 200, "contract.rtf": 200, "invoice.html": 200}, drawn
+        assert convert_named(worker.address, "contract.rtf", zipped) == 422
+        assert convert_named(worker.address, "claim.odt", b"{\\rtf1 not a zip}") == 422
