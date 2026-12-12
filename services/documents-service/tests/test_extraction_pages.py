@@ -1,7 +1,7 @@
 """A read of some pages of a file, by failure mode: `pages` refused as a field the route does not know, so a packet's
 one notice cannot be read apart from its neighbours; a read that names pages but sends the others to the model, or
-does not say which it read; a page the file does not have read as empty, or refused only after a row and a model call;
-a malformed list accepted; and a file read in the background that never says the page is missing."""
+does not say which it read; a page the file does not have read as empty, or refused only after a model call; a
+malformed list accepted; and a file read in the background that never says the page is missing."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ async def test_pages_reads_only_the_pages_named_and_the_reply_says_which(make: M
     assert "Remittance advice" not in models.prompts[0], "page 2 was not asked for, so it is not sent"
 
 
-async def test_a_page_the_file_does_not_have_is_refused_before_a_row_or_a_model_call(make: Make) -> None:
+async def test_a_page_the_file_does_not_have_is_refused_and_never_reaches_the_model(make: Make) -> None:
     models = Prompts()
     s = make(models, Floor())
     async with s.client as c:
@@ -39,7 +39,9 @@ async def test_a_page_the_file_does_not_have_is_refused_before_a_row_or_a_model_
     error = r.json()["error"]
     assert r.status_code == 400 and error["code"] == "page_out_of_range", r.text
     assert "4" in error["message"] and "3 pages" in error["message"], error
-    assert models.calls == [] and listed.json()["data"] == [], "nothing was read or kept"
+    [kept] = listed.json()["data"]["data"]
+    assert models.calls == [], "the model is never asked about a file with a page missing"
+    assert kept["status"] == "failed" and kept["error"]["code"] == "page_out_of_range", kept
 
 
 async def test_a_malformed_page_list_is_refused_naming_pages(make: Make) -> None:

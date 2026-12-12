@@ -30,7 +30,13 @@ from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents import markdown, second_read
-from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, PolicyUnreadError, StateError
+from ops_documents.errors import (
+    IdempotencyConflictError,
+    InvalidRequestError,
+    PageOutOfRangeError,
+    PolicyUnreadError,
+    StateError,
+)
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
@@ -843,6 +849,7 @@ class Extractor:
             pages = None
             if inline or row.size <= SYNC_BYTES:
                 pages = await self._pages(who, row, request)
+                _within_file(request, pages)
             if not inline and (pages is None or pages.count > SYNC_PAGES):
                 await self._later(held)
                 return 202, answer_of(held)
@@ -889,14 +896,12 @@ class Extractor:
         """Settles a still-pending extraction as failed. Shielded, so a second cancel cannot leave it half settled,
         and a failure to settle is logged rather than raised over the cause."""
         log.info("extraction cut off", extra={"extraction": extraction_id, "cause": f"{type(cause).__name__}: {cause}"})
-        error = FAILED_WORDS
+        code, error = _failure_of(cause)
 
         async def settle() -> None:
             row = await self.store.get(extraction_id)
             if row is not None and row.status in ("queued", "running"):
-                await self.store.finish(
-                    extraction_id, status="failed", at=self.clock(), error_code="failed", error=error
-                )
+                await self.store.finish(extraction_id, status="failed", at=self.clock(), error_code=code, error=error)
 
         try:
             await asyncio.shield(settle())
@@ -1281,12 +1286,15 @@ class Extractor:
         try:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
-            await self._run(row, file, await self._pages(who, file, row.request))
+            pages = await self._pages(who, file, row.request)
+            _within_file(row.request, pages)
+            await self._run(row, file, pages)
         except ReadingError as e:
             await self._unreadable(row, e)
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
-            await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=FAILED_WORDS)
+            code, words = _failure_of(e)
+            await self.store.finish(row.id, status="failed", at=self.clock(), error_code=code, error=words)
 
     async def _unreadable(self, row: ExtractionRow, e: ReadingError) -> ExtractionRow:
         """A file no reader can open (a broken PDF) settled as unreadable with the reader's reason, so the step takes
@@ -1336,7 +1344,7 @@ class Extractor:
         layouts = entries(request.get("templates"))
         miss: Json | None = None
         if layouts and not many and pages.layout is not None and pages.texts:
-            read, miss = await self._by_template(row, layouts, pages, pictures, tier)
+            read, miss = await self._by_template(row, layouts, pages, pictures, tier=tier, limited=limited)
             if read is not None:
                 return read
         if self.models is None:
@@ -1538,7 +1546,14 @@ class Extractor:
         return answer, reads, took
 
     async def _by_template(
-        self, row: ExtractionRow, layouts: list[JsonValue], pages: Pages, pictures: Pictures | None, tier: Json
+        self,
+        row: ExtractionRow,
+        layouts: list[JsonValue],
+        pages: Pages,
+        pictures: Pictures | None,
+        *,
+        tier: Json,
+        limited: Json,
     ) -> tuple[ExtractionRow | None, Json | None]:
         """The read from the first template the file matches, with no model call, or None and the best miss.
         A matched template whose required zone reads nothing is a miss too (likely the wrong form), so the model reads
@@ -1581,6 +1596,7 @@ class Extractor:
                 return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage), None
             out = boxes.with_boxes(out, pages.layout) | {"path": PATH_TEMPLATE, "templateId": found.template_id}
             out["readingTier"] = tier
+            out |= limited
             _recorded(out, usage)
             if usage.input_tokens or usage.output_tokens:
                 # A field re-read by the model spent tokens; they are on the read, but kept out of the columns the test
@@ -1849,19 +1865,37 @@ def _page_lost(ended: str) -> tuple[str, str]:
     return REFUSALS.get(ended, ("model_unavailable", "The model could not answer. Try again."))
 
 
+def _failure_of(cause: BaseException) -> tuple[str, str]:
+    """The code and words a read stopped by `cause` is settled with: a page the file lacks says so, since a retry
+    cannot get past it; any other stop is a failed read a retry may get past."""
+    if isinstance(cause, PageOutOfRangeError):
+        return "page_out_of_range", str(cause)
+    return "failed", FAILED_WORDS
+
+
+def _within_file(request: Json, pages: Pages) -> None:
+    """Refuses a request for pages the file does not have, once the file has been opened and its pages counted."""
+    past = sorted(n for n in _segment_pages(request) or () if n > pages.count)
+    if past:
+        named = f"Page {past[0]} is" if len(past) == 1 else f"Pages {', '.join(str(n) for n in past)} are"
+        total = f"{pages.count} page{'' if pages.count == 1 else 's'}"
+        raise PageOutOfRangeError(f"{named} not in the file, which has {total}.")
+
+
 def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
-    """The pages a read may send: the first `maxPages`, then as many as fit under `maxTokens` (ops_contracts.readings,
-    which a workflow's Full text trims with too). `readPages` when a limit applied, `partial` when the token ceiling
-    left pages unread."""
+    """The pages a read may send: the pages the request names, the first `maxPages` of them, then as many as fit under
+    `maxTokens` (ops_contracts.readings, which a workflow's Full text trims with too). `readPages` when a limit applied
+    and `pagesRead` naming them when the request named pages, `partial` when the token ceiling left pages unread."""
     max_pages = _whole(request["maxPages"], "maxPages") if request.get("maxPages") else None
     max_tokens = _whole(request["maxTokens"], "maxTokens") if request.get("maxTokens") else None
     wanted = _segment_pages(request)
     texts = pages.texts if wanted is None else {n: t for n, t in pages.texts.items() if n in wanted}
     keep, said = readings_contract.within(list(texts.items()), max_pages, max_tokens)
+    answer: Json = dict(said)
     if wanted is not None:
         # A segment's read is always limited: unlimited, the file's whole Markdown would be read in its place.
-        said = {**said, "readPages": len(keep)}
-    if not said:
+        answer |= {"readPages": len(keep), "pagesRead": list[JsonValue](keep)}
+    if not answer:
         return pages, {}
     texts = {n: pages.texts[n] for n in keep}
     confidence = {n: c for n, c in pages.confidence.items() if n in texts}
@@ -1869,7 +1903,7 @@ def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     limited = replace(
         pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout
     )
-    return limited, dict(said)
+    return limited, answer
 
 
 def _layout_within(layout: shapes.Layout, wanted: set[int]) -> shapes.Layout:

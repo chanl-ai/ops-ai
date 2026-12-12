@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-12",
+  "title": "Read only some pages of a file",
+  "description": "A read can name the pages to read, so one notice of a packet is read apart from its neighbours. A missing page is refused.",
+  "tag": "new"
+}
