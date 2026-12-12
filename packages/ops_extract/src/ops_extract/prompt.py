@@ -11,11 +11,11 @@ from ops_extract.checks import answer_schema, records_schema
 from ops_extract.shapes import CONTAINERS, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 
-# Readers on page images and the judge kept the printed label with the value ("Tel (555) 0149-9650", "Receipt
-# ZZ-RC-3180179", "Paid DEBIT **** 1800") where the Markdown reader did not; every reader and the judge get this line.
+# Readers on page images and the judge kept the printed label with the value (a phone with its "Tel", a receipt
+# number with its "Receipt") where the Markdown reader did not; every reader and the judge get this line.
 LABEL_RULE = (
-    "A value is given without its printed label or caption: for 'Tel (555) 0149-9650' the value is '(555) 0149-9650' "
-    "and for 'Receipt No. ZZ-RC-31' it is 'ZZ-RC-31'; the quote keeps the label."
+    "A value is given without its printed label or caption: for 'Phone: 020 7946 0321' the value is '020 7946 0321' "
+    "and for 'Order No. A-1042' it is 'A-1042'; the quote keeps the label."
 )
 SYSTEM = (
     "You read a document and fill the fields asked for. For each field give its value as the document writes it, "

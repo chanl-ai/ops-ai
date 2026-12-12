@@ -1531,7 +1531,7 @@ class Extractor:
             return first, reads, set()
         # Only the fields asked are read from the judge's answer; one naming more is not refused for it.
         wanted = {f["key"] for f in doubted}
-        said: Json = {k: v for k, v in cast(Json, judged).items() if k in wanted}
+        said = cast(Json, prompt.mended(doubted, {k: v for k, v in cast(Json, judged).items() if k in wanted}))
         if prompt.schema_errors(said, asked):
             return first, reads, set()
         answer, took = second_read.settled(fields, first, said, reads)
