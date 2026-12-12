@@ -36,7 +36,7 @@ from ops_documents.picture_reading import (
     stricter,
     wants_picture,
 )
-from ops_documents.renditions import DRAWN, Renditions, RenditionWaiting, on_pages, page_texts, undrawn
+from ops_documents.renditions import DRAWN, ConverterBusy, Renditions, RenditionWaiting, on_pages, page_texts, undrawn
 from ops_documents.store.jobs import READING, Held, heartbeats, jobs_for
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore, reading_of_job
 from ops_extract.pages import Pages
@@ -145,6 +145,10 @@ POLICY_UNREAD = "The team's page picture policy could not be read. Try again sho
 # fails, so the next ask, under the policy as it is then, reads the file again.
 POLICY_CHANGED = "policy_changed"
 POLICY_CHANGED_SAID = "The team's page picture policy changed while the file was being read. Ask again."
+# A Word file or deck the converter turned away as busy on each of MAX_TRIES asks: it has no drawing and no pages, and
+# the next ask reads it again. Any other converter failure reads the file as text only.
+CONVERTER_BUSY = "converter_busy"
+CONVERTER_BUSY_SAID = "The document converter is busy. Ask again in a few minutes."
 
 
 def reading_key(settings: ReadingSettings, pictures: str | None, allowed: bool, *, drawn: bool = False) -> str:
@@ -872,6 +876,20 @@ class Readings:
                 )
             else:
                 await held.jobs.retry(held.job, 0.0)
+        except ConverterBusy as e:
+            # Nothing is stored yet (the drawing comes before the first page), so the failed reading has no facts.
+            if tries >= MAX_TRIES:
+                log.warning(
+                    "reading_stopped", team=row.team, digest=row.digest[:12], error=_scrubbed(str(e), file.name)
+                )
+                await self.store.finish(
+                    row, status="failed", at=self.clock(), error_code=CONVERTER_BUSY, error=CONVERTER_BUSY_SAID,
+                    held=held,
+                )  # fmt: skip
+            else:
+                # The job is due again after the wait the worker named, this try used: no slot and no lease is held
+                # while it waits, and any server may take it up.
+                await held.jobs.retry(held.job, e.wait_s(tries), error=CONVERTER_BUSY)
         except Exception as e:
             if tries >= MAX_TRIES:
                 await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}", held=held)
@@ -886,14 +904,17 @@ class Readings:
         self, who: Who, row: ReadingRow, file: FileInfo, data: bytes, reader: FileReader, *, held: Held
     ) -> tuple[bytes, list[Page]] | None:
         """The file drawn as a PDF (made once per content digest for the team, else the one already kept) and its
-        reading's pages as drawn; None when it cannot be drawn, so the reading goes on as text only. What it records
-        on the reading it records only while the worker holds the reading's job."""
+        reading's pages as drawn; None when it cannot be drawn, so the reading goes on as text only. ConverterBusy when
+        the converter turned the file away as busy, which is asked for again rather than read as text. What it
+        records on the reading it records only while the worker holds the reading's job."""
         if self.renditions is None or reader.facts.mime_type not in DRAWN:
             return None
         kept = await self.store.rendition(row.team, row.digest)
         if kept is None or await self.renditions.gone(who, kept):
             made = await self.renditions.make(who, file, data, row.digest, replacing=kept)
             if not isinstance(made, str):
+                if made.busy:
+                    raise ConverterBusy(made.reason, retry_after=made.retry_after)
                 if made.final:
                     await self.store.stop_redraw(row, held=held)
                 return None

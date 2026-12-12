@@ -298,3 +298,22 @@ async def test_the_converter_is_called_on_its_endpoint_with_no_token_and_a_bad_a
     unreachable = ServiceClient.for_settings(settings, service="documents", audience="documents_converter")
     with pytest.raises(ConverterError, match="could not be reached"):
         await HttpConverter(unreachable).to_pdf(b"PK", name="Q3 plan.docx")
+
+
+async def test_a_converter_that_takes_too_long_to_answer_leaves_the_file_read_as_text_only(make: Make) -> None:
+    """The worker answered nothing within the endpoint's timeout (a conversion past its time): that is not a refused
+    file and not a busy one, so the reading finishes as text and the file is drawn again on a later ask, instead of
+    the timeout escaping the converter and failing the reading."""
+
+    def never_answers(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("the worker did not answer in time", request=request)
+
+    settings = Settings(environment="dev", documents_converter_url="http://127.0.0.1:9")
+    mocked = httpx.AsyncClient(transport=httpx.MockTransport(never_answers), base_url="http://converter")
+    worker = ServiceClient.for_settings(settings, mocked, service="documents", audience="documents_converter")
+    s = make(converter=HttpConverter(worker))
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    assert got["status"] == "done" and got["renditionId"] is None, got
+    assert [b["text"] for p in got["pages"] for b in p["blocks"]] == list(NOTE_PAGES)
