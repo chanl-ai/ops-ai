@@ -219,7 +219,8 @@ class FileDataPort(Protocol):
 
 class DocumentsRefusedError(Exception):
     """documents-service refused a call for a reason a second try cannot change: the team has no document types to split
-    by, or the file is not the team's. The step takes its error port with `code` and the message, and is not retried."""
+    by, the file is not the team's, or a read named a page the file does not have. The step takes its error port with
+    `code` and the message, and is not retried."""
 
     def __init__(self, message: str, code: str) -> None:
         super().__init__(message)
@@ -231,7 +232,8 @@ class DocumentsPort(Protocol):
         """documents-service's extraction of the file, as the run's team, finished: `{status, outcome,
         ...}` with status done, unreadable or failed and, once done, the scored answer. `request` is {fields, many,
         ocr, reviewBelow}; `key` (run:node:iteration) is the Idempotency-Key, so a retried step reads the same
-        extraction. Another team's or tenant's file is not found; documents-service down is raised, so the wrapper
+        extraction. A refusal a second try cannot change (another team's or tenant's file, a page the file does not
+        have) is raised as DocumentsRefusedError; documents-service down is raised as it is, so the wrapper
         retries."""
         ...
 

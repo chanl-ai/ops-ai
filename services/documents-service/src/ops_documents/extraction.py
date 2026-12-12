@@ -429,8 +429,9 @@ class CheckRejected(Exception):
         self.check = check
 
 
-# Settled answers a retry with the same key reads instead of running again: the same read gives the same failure.
-FINAL_ERRORS = ("schema_error", "check_rejected")
+# Settled answers a retry with the same key reads instead of running again: the same read gives the same failure, and a
+# file cannot grow the page a read named.
+FINAL_ERRORS = ("schema_error", "check_rejected", "page_out_of_range")
 
 
 class UnfitReply(Exception):
@@ -832,7 +833,8 @@ class Extractor:
                     "segment_id": segment,
                 }
             )
-            # A retry after the floor or the model was out of reach runs it again; a schema error stays the answer.
+            # A retry after the floor or the model was out of reach runs it again; a schema error or a missing page
+            # stays the answer.
             again = (
                 held.id != extraction_id
                 and held.request_hash == request_hash

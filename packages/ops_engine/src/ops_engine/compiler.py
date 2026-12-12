@@ -940,6 +940,9 @@ async def ai_prompt(call: NodeCall) -> Outcome:
 
 # How long Extract from file waits for a background read by default: 20 minutes.
 EXTRACT_WAIT_SECONDS = 1200.0
+# Failures of a read that documents-service keeps as its answer (its FINAL_ERRORS): the document or the request
+# decided them, so asking again fails the same way and the step leaves by its error port with the code.
+FINAL_READ_ERRORS = ("schema_error", "check_rejected", "page_out_of_range")
 
 
 async def ai_extract(call: NodeCall) -> Outcome:
@@ -990,7 +993,12 @@ async def ai_extract(call: NodeCall) -> Outcome:
         if isinstance(call.params.get(limit), int):
             request[limit] = call.params[limit]
     key = f"{call.run_id}:{call.node.id}:{call.iteration}"
-    answer = await call.ports.documents.extract(call.run_id, file_id, request, key=key)
+    try:
+        answer = await call.ports.documents.extract(call.run_id, file_id, request, key=key)
+    except DocumentsRefusedError as e:
+        # A request documents-service refused for good (a page the file does not have, a file that is not the team's):
+        # a second try gets the same answer.
+        return Outcome("error", {"error": str(e), "code": e.code})
     status = answer.get("status")
     if status in ("queued", "running"):
         # A long file is read in the background: the step parks until documents-service reports the read
@@ -1009,7 +1017,7 @@ async def ai_extract(call: NodeCall) -> Outcome:
     if status == "failed":
         error = cast(Json, answer.get("error") or {})
         # The document itself decided these, so a retry fails the same way: the workflow's error port handles them.
-        if error.get("code") in ("schema_error", "check_rejected"):
+        if error.get("code") in FINAL_READ_ERRORS:
             return Outcome(
                 "error", {"error": error.get("message"), "code": error.get("code"), "details": error.get("details")}
             )

@@ -11,16 +11,22 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from ops_documents_client import DocumentsClient, DocumentsRefused
-from ops_engine.ports import DocumentsRefusedError, outside_call
+from ops_engine.ports import DocumentsRefusedError, OutsideAnswerError, outside_call
 from ops_engine.store import RunStore
 from ops_files_client import FilesClient
 from ops_service_kit.http import Json
 
 from ..store.engine import EngineTransactions
 from ..store.tenancy import current_tenant
+from .email_trigger import RETRYABLE_4XX
 
-# Client errors that pass: a request that timed out or was rate limited is answered differently later.
-TRY_AGAIN = (408, 429)
+
+class DocumentsNotReadyError(OutsideAnswerError):
+    """A 4xx documents-service answers while a later try may pass (a file whose scan is not clean yet, a rate limit,
+    this service's own token refused). The status's own code (`conflict`) reads to the engine as input no retry can
+    fix, so the step would fail at once; this code reads as a service that is not ready, which the step asks again."""
+
+    code = "unavailable"
 
 
 @dataclass
@@ -32,8 +38,9 @@ class DocumentsExtractions:
         run = await RunStore(self.tx).row(run_id)
         if run is None:
             raise LookupError(f"run {run_id} is gone")
-        with outside_call():
-            return await self.client.extract(current_tenant(), run.team_id, file_id, request, idempotency_key=key)
+        return await _answered(
+            self.client.extract(current_tenant(), run.team_id, file_id, request, idempotency_key=key)
+        )
 
     async def reading(self, run_id: str, file_id: str, *, ocr: str, ask: bool) -> Json:
         """The file's shared reading as it is now, asked for when `ask`; one still under way is never waited for here:
@@ -80,16 +87,20 @@ class RunFileData:
 
 async def _answered(call: Awaitable[Json]) -> Json:
     """What documents-service answered, or a refusal it will answer the same way again (a team with no document types,
-    another team's file or a missing one) as DocumentsRefusedError, which the step takes to its error port. That
-    error is raised outside `outside_call`: raised inside it, the engine reads it as the outside system failing and
-    tries the step again for ever. A server error, a timeout or a rate limit still raises as the outside failing."""
+    another team's file or a missing one, a page the file does not have) as DocumentsRefusedError, which the step takes
+    to its error port. That error is raised outside `outside_call`: raised inside it, the engine reads it as the
+    outside system failing and tries the step again for ever. A server error raises as the outside failing, and a 4xx
+    a later try may get past (RETRYABLE_4XX: a timeout, a rate limit, a scan not clean yet, this service's own token
+    refused) as DocumentsNotReadyError, so the step is tried again either way."""
     try:
         with outside_call():
             return await call
     except DocumentsRefused as e:
-        if 400 <= e.status < 500 and e.status not in TRY_AGAIN:
-            raise DocumentsRefusedError(e.message, e.code) from None
-        raise
+        if not 400 <= e.status < 500:
+            raise
+        if e.status in RETRYABLE_4XX:
+            raise DocumentsNotReadyError(str(e)) from e
+        raise DocumentsRefusedError(e.message, e.code) from None
 
 
 async def type_fields(client: DocumentsClient, team: str, type_id: str, version: int | None) -> list[Json]:
