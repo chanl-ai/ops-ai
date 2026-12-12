@@ -1,8 +1,11 @@
 """Split a file into documents, and read one document by its pages, on an in-memory checkpointer and journal, by
 failure mode: a packet's notices never reach the loop that starts one child each, or the step does not wait for the
 split's end; a worker that dies after the wake asks or starts again, or waits on a split that already ended; a failed
-split starts children anyway; a notice the split is unsure of is dropped from the list; a child reads the whole file
-instead of its own pages."""
+split starts children anyway; a step woken by a failed split asks again, which requeues it, and waits for ever; a run
+that starts after a split failed cannot retry it; a notice the split is unsure of, or cannot type, is dropped from the
+list, or leaves by ok, or loses its flag on the way to its child; a split that lists nothing ends silently by ok; a
+split that never ends waits for ever; a child reads the whole file instead of its own pages, or reads them with pages
+the step resolved to nothing."""
 
 from __future__ import annotations
 
@@ -49,8 +52,9 @@ THREE = [
 
 class Packet:
     """documents-service's split API behind the engine's documents port: one split per file, so a second ask returns
-    the first. The port's method names are the builder's choice, so any call is answered with the split's state; a call
-    on the file's id is the ask, and its key is kept."""
+    the first, and an ask for a split that failed requeues it (splits.py:261). The port's method names are the
+    builder's choice, so any call is answered with the split's state; a call on the file's id is the ask, its key is
+    kept, and a call by the split's id (or one that says `ask=False`) only reads."""
 
     def __init__(self, segments: list[dict[str, Any]]) -> None:
         self.segments = segments
@@ -70,9 +74,11 @@ class Packet:
             raise AttributeError(name)
 
         async def call(run_id: str, ref: str, *rest: Any, key: str | None = None, **more: Any) -> dict[str, Any]:
-            if ref == PACKET:
+            if ref == PACKET and more.get("ask", True):
                 self.asked.append((ref, key or ""))
-            return self.state
+                if self.state["status"] == "failed":
+                    self.state |= {"status": "queued", "error": None}
+            return dict(self.state)
 
         return call
 
@@ -120,7 +126,15 @@ def parent() -> Any:
                     "parameters": {
                         "workflow": "read_notice",
                         "forEach": "$.nodes.split.out.documents",
-                        "input": {"file": "$.input.file", "type": "$.item.typeId", "pages": "$.item.pages"},
+                        # The flag the review app reads: the document's confidence and typeId, kept with its split.
+                        "input": {
+                            "file": "$.input.file",
+                            "type": "$.item.typeId",
+                            "pages": "$.item.pages",
+                            "confidence": "$.item.confidence",
+                            "documentId": "$.item.id",
+                            "splitId": "$.nodes.split.out.splitId",
+                        },
                     },
                 },
                 *({"id": e, "type": "ops.flow.end", "typeVersion": 1, "name": e, "parameters": {}} for e in ends),
@@ -196,10 +210,10 @@ async def test_a_packet_of_three_notices_starts_one_child_per_notice_each_with_i
         ("seg_2", "levy_notice", [3], "high"),
         ("seg_3", "garnishment_order", [4, 5, 6], "high"),
     ]
-    assert [c["input"] for c in runs.started.values()] == [
-        {"file": PACKET, "type": "levy_notice", "pages": [1, 2]},
-        {"file": PACKET, "type": "levy_notice", "pages": [3]},
-        {"file": PACKET, "type": "garnishment_order", "pages": [4, 5, 6]},
+    assert [(c["input"]["type"], c["input"]["pages"]) for c in runs.started.values()] == [
+        ("levy_notice", [1, 2]),
+        ("levy_notice", [3]),
+        ("garnishment_order", [4, 5, 6]),
     ]
     # The step's key without the attempt, as Extract from file asks, so a step run again asks for the same split.
     assert {key for _, key in packet.asked} == {"s1:split:1"}, packet.asked
@@ -230,18 +244,88 @@ async def test_a_split_that_fails_takes_the_error_port_with_its_code_and_starts_
     assert runs.calls == 0, "the loop never ran"
 
 
-async def test_a_notice_the_split_is_unsure_of_stays_in_the_list_with_its_pages_and_its_confidence() -> None:
-    """Decided: each notice is read anyway and its case flagged, so a low-confidence document is listed and started
-    like the others; whether the step leaves by ok or review, the run goes on to the loop."""
-    packet, runs = Packet([notice(1, "levy_notice", [1, 2]), notice(2, "levy_notice", [3, 4, 5], "low")]), FakeRuns()
+async def test_a_step_woken_by_a_failed_split_reads_it_and_never_asks_again_which_would_requeue_it() -> None:
+    """Asking for a split that failed requeues it, so a woken pass that asked parked again on a split that had just
+    ended, and waited until the time limit. The fake requeues on an ask, as documents-service does."""
+    packet, runs = Packet(THREE), FakeRuns()
+    g, _, _ = start(packet, runs)
+    await g.ainvoke({"input": {"file": PACKET}}, config("s5"), durability="sync")
+    asked = len(packet.asked)
+    packet.fail("partition_invalid")
+    await wake(g, "s5")
+    assert not (await g.aget_state(config("s5"))).interrupts, "woken by a failed split, the step parked again"
+    env = await split_out(g, "s5")
+    assert env["port"] == "error" and env["out"]["code"] == "partition_invalid", env
+    assert (len(packet.asked), packet.state["status"], runs.calls) == (asked, "failed", 0), packet.asked
+
+
+async def test_a_run_that_starts_after_a_split_failed_asks_again_and_the_same_split_is_requeued() -> None:
+    """The other side of the woken pass: a pass that no event woke is how a failed split is tried again."""
+    packet, runs = Packet(THREE), FakeRuns()
+    packet.fail("model_unavailable")
+    g, _, _ = start(packet, runs)
+    await g.ainvoke({"input": {"file": PACKET}}, config("s6"), durability="sync")
+    [paused] = (await g.aget_state(config("s6"))).interrupts
+    assert (paused.value["event"], paused.value["key"], packet.state["status"]) == (
+        "split.finished",
+        SPLIT_ID,
+        "queued",
+    )
+
+
+async def test_a_split_that_lists_no_document_leaves_by_review_with_a_count_of_zero() -> None:
+    packet, runs = Packet([]), FakeRuns()
+    g, _, _ = start(packet, runs)
+    await g.ainvoke({"input": {"file": PACKET}}, config("s13"), durability="sync")
+    packet.finish()
+    await wake(g, "s13")
+    env = await split_out(g, "s13")
+    assert (env["port"], env["out"]["count"], env["out"]["documents"], runs.calls) == ("review", 0, [], 0), env
+
+
+async def test_a_split_that_never_ends_waits_the_step_time_limit_then_takes_the_error_port_as_split_timeout() -> None:
+    packet, runs = Packet(THREE), FakeRuns()
+    g, _, _ = start(packet, runs)
+    await g.ainvoke({"input": {"file": PACKET}}, config("s15"), durability="sync")
+    [paused] = (await g.aget_state(config("s15"))).interrupts
+    assert paused.value["timeoutSeconds"] == 1200.0, paused.value
+    await g.ainvoke(Command(resume={"timeout": True}), config("s15"), durability="sync")
+    env = await split_out(g, "s15")
+    assert env["port"] == "error" and env["out"]["code"] == "split_timeout", env
+    assert (packet.state["status"], runs.calls) == ("queued", 0), (
+        "it asked again instead of leaving, or started a child"
+    )
+
+
+@pytest.mark.parametrize(
+    "unsure",
+    [
+        notice(2, "levy_notice", [3, 4, 5], "low"),
+        # A page the split could not type, such as a cover sheet, stays a case for a person (decided 2026-12-12).
+        notice(2, None, [3, 4, 5], "high"),
+    ],
+    ids=["low confidence", "no type"],
+)
+async def test_a_notice_the_split_is_unsure_of_stays_listed_and_started_and_its_flag_reaches_its_child(
+    unsure: dict[str, Any],
+) -> None:
+    packet, runs = Packet([notice(1, "levy_notice", [1, 2]), unsure]), FakeRuns()
     g, _, _ = start(packet, runs)
     await g.ainvoke({"input": {"file": PACKET}}, config("s4"), durability="sync")
     packet.finish()
     await wake(g, "s4")
     env = await split_out(g, "s4")
-    assert env["port"] in ("ok", "review"), env
-    assert [(d["pages"], d["confidence"]) for d in env["out"]["documents"]] == [([1, 2], "high"), ([3, 4, 5], "low")]
-    assert [c["input"]["pages"] for c in runs.started.values()] == [[1, 2], [3, 4, 5]]
+    assert env["port"] == "review" and env["out"]["count"] == 2, env
+    assert [(d["typeId"], d["pages"], d["confidence"]) for d in env["out"]["documents"]] == [
+        ("levy_notice", [1, 2], "high"),
+        (unsure["typeId"], unsure["pages"], unsure["confidence"]),
+    ]
+    inputs = [c["input"] for c in runs.started.values()]
+    assert [(i["pages"], i["confidence"], i.get("type")) for i in inputs] == [
+        ([1, 2], "high", "levy_notice"),
+        (unsure["pages"], unsure["confidence"], unsure["typeId"]),
+    ]
+    assert [(i["splitId"], i["documentId"]) for i in inputs] == [(SPLIT_ID, "seg_1"), (SPLIT_ID, "seg_2")]
 
 
 def child(read: dict[str, Any]) -> Any:
@@ -285,19 +369,66 @@ def child(read: dict[str, Any]) -> Any:
     )
 
 
+def extract_ports(files: Files) -> EnginePorts:
+    return EnginePorts(tools=FakeTools(), reviews=FakeReviews(), documents=files, file_data=files)  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize(
     "read",
     [
         {"fields": [{"key": "debtor", "type": "text"}]},
-        # A document type rebuilds the request in its own branch, which a forwarded `pages` must survive.
+        # A document type, Detect (a page the split could not type) and a proposed read each rebuild the request in
+        # their own branch, which a forwarded `pages` must survive.
         {"documentType": {"id": "levy_notice", "version": 2}},
+        {"detect": True},
+        {"read": "propose"},
     ],
+    ids=["fields", "type", "detect", "propose"],
 )
 async def test_a_child_reads_only_the_pages_it_was_given(read: dict[str, Any]) -> None:
     d = child(read)
     assert validate(d, default_registry()) == []
     files = Files({"id": "ext_1", "status": "done", "outcome": "ok", "corrections": [], **SCORED})
-    ports = EnginePorts(tools=FakeTools(), reviews=FakeReviews(), documents=files, file_data=files)  # type: ignore[arg-type]
-    g = compile_definition(d, default_registry(), ports=ports, journal=MemoryJournal(), checkpointer=InMemorySaver())
+    g = compile_definition(
+        d, default_registry(), ports=extract_ports(files), journal=MemoryJournal(), checkpointer=InMemorySaver()
+    )
     await g.ainvoke({"input": {"file": PACKET, "pages": [3, 4]}}, config("c1"), durability="sync")
     assert [(file_id, request.get("pages")) for file_id, request, _ in files.asked] == [(PACKET, [3, 4])], files.asked
+
+
+async def test_a_full_text_read_returns_only_the_pages_it_was_given_or_the_definition_check_refuses_them() -> None:
+    d = child({"read": "text"})
+    if problems := validate(d, default_registry()):
+        assert any("pages" in str(p) for p in problems), problems
+        return
+    pages: list[dict[str, Any]] = [{"number": n, "text": f"Page {n}", "blocks": []} for n in range(1, 7)]
+    reading: dict[str, Any] = {
+        "fileId": PACKET,
+        "digest": "d1",
+        "status": "done",
+        "readerVersion": "r1",
+        "pages": pages,
+    }
+    files = Files({}, reading)
+    g = compile_definition(
+        d, default_registry(), ports=extract_ports(files), journal=MemoryJournal(), checkpointer=InMemorySaver()
+    )
+    await g.ainvoke({"input": {"file": PACKET, "pages": [3, 4]}}, config("c2"), durability="sync")
+    out = (await g.aget_state(config("c2"))).values[channel("read")]["out"]
+    assert [p["number"] for p in out["pages"]] == [3, 4], out["pages"]
+
+
+@pytest.mark.parametrize("given", [{}, {"pages": []}], ids=["nothing", "empty list"])
+async def test_a_step_whose_pages_resolve_to_nothing_takes_the_error_port_and_reads_no_file(
+    given: dict[str, Any],
+) -> None:
+    """A step told to read pages that came to none read the whole packet for every notice."""
+    files = Files({"id": "ext_1", "status": "done", "outcome": "ok", "corrections": [], **SCORED})
+    d = child({"fields": [{"key": "debtor", "type": "text"}]})
+    g = compile_definition(
+        d, default_registry(), ports=extract_ports(files), journal=MemoryJournal(), checkpointer=InMemorySaver()
+    )
+    await g.ainvoke({"input": {"file": PACKET} | given}, config("c3"), durability="sync")
+    env = (await g.aget_state(config("c3"))).values[channel("read")]
+    assert env["port"] == "error" and env["out"].get("code"), env
+    assert files.asked == [], "the request went out with no pages"
