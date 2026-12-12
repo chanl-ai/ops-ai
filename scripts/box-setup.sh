@@ -46,8 +46,7 @@ need=()
 # ffmpeg: the recorded-walk use cases; tesseract with English and orientation data: document OCR and upright pages;
 # pandoc: Word, HTML, ODT and RTF to Markdown for extraction (ops_documents.markdown); LibreOffice: the converter worker,
 # which the box has no Docker to run as a container, so deploy/images/converter/server.py runs on it directly.
-for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd \
-    libreoffice-writer libreoffice-impress libreoffice-calc fonts-liberation fonts-crosextra-carlito; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
+for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd libreoffice-writer libreoffice-impress libreoffice-calc fonts-liberation fonts-crosextra-carlito; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
 if [ "${#need[@]}" -gt 0 ]; then
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null

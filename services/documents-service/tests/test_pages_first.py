@@ -48,11 +48,11 @@ class Converter:
         return drawn("Quarterly revenue chart", "Churn rate 3.3%")
 
 
-async def extract(s: Any, file_id: str) -> dict[str, Any]:
+async def extract(s: Any, file_id: str, *, images: bool = True) -> dict[str, Any]:
     """The extraction once read: a file drawn as pages is queued (202), since drawing it takes the converter seconds."""
     async with s.client as c:
         r = await c.post(
-            "/v1/documents/extractions", json={"fileId": file_id, "fields": RATE, "pageImages": True}, headers=OPS
+            "/v1/documents/extractions", json={"fileId": file_id, "fields": RATE, "pageImages": images}, headers=OPS
         )
         assert r.status_code in (200, 202), r.text
         await s.extractor.drain()
@@ -98,3 +98,21 @@ async def test_a_failed_drawing_leaves_the_read_on_the_files_own_text(make: Make
     assert models.seen("read:markdown") == [], models.calls
     [first] = models.seen("extract")
     assert "3.9%" in first["user"], first["user"]
+
+
+class Deny:
+    async def allowed(self, tenant: str, team: str) -> bool:
+        return False
+
+
+async def test_with_page_images_off_a_word_file_keeps_its_own_text(make: Make, tmp_path: Path) -> None:
+    """A read that sends no page images would read only the drawing's text layer, losing the struck value."""
+    need("pandoc")
+    models, converter = Models(extract=ANSWER), Converter()
+    s = make(models, None, second_opinion=True, converter=converter)
+    s.extractor.page_image_policy = Deny()
+    fid = await s.stored(word_file(tmp_path), name="offer.docx", mime=DOCX)
+    await extract(s, fid, images=False)
+    assert converter.names == [], converter.names
+    [first] = models.seen("extract")
+    assert "~~4.5%~~" in first["user"], first["user"]

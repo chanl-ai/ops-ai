@@ -848,7 +848,9 @@ class Extractor:
         try:
             pages = None
             # A file read as drawn pages is queued unless asked inline: drawing it takes the converter seconds.
-            drawn = self.readings is not None and self.readings.reads_as_pages(row)
+            drawn = (
+                self.readings is not None and self.readings.reads_as_pages(row) and await self._sees_pages(who, request)
+            )
             if inline and drawn and self.readings is not None:
                 row = await self.readings.as_pages(who, row)
             if inline or (row.size <= SYNC_BYTES and not drawn):
@@ -1292,14 +1294,24 @@ class Extractor:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
             # Every upload is read as pages: an office or text file is read from the PDF it is drawn into.
-            if self.readings is not None:
-                file = await self.readings.as_pages(who, file)
+            readings = self.readings
+            if readings is not None and readings.reads_as_pages(file) and await self._sees_pages(who, row.request):
+                file = await readings.as_pages(who, file)
             await self._run(row, file, await self._pages(who, file, row.request))
         except ReadingError as e:
             await self._unreadable(row, e)
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
             await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=FAILED_WORDS)
+
+    async def _sees_pages(self, who: Who, request: Json) -> bool:
+        """Whether the read will send page images (accurate tier, the team's policy on). Only then is an office or text
+        file read from its drawing: a read from the drawing's text layer alone would lose what the file's own text
+        keeps exactly (struck values, checkboxes, footnotes)."""
+        if self.page_image_policy is None:
+            return False
+        tier = await self._tier(who, _asked(request))
+        return tier["used"] == ACCURATE and await self.page_image_policy.allowed(who.tenant_id, who.team)
 
     async def _unreadable(self, row: ExtractionRow, e: ReadingError) -> ExtractionRow:
         """A file no reader can open (a broken PDF) settled as unreadable with the reader's reason, so the step takes
@@ -1791,7 +1803,12 @@ class Extractor:
             stored = await self.readings.stored_of(row.team, row.file_digest, ocr)
             if stored is not None:
                 return layout_of(stored)
-        return layout_of(await self._reading(who, await self.files.readable(who, row.file_id), row.request))
+        file = await self.files.readable(who, row.file_id)
+        # The pages the extraction read: for an office or text file read as pages, its drawing's.
+        readings = self.readings
+        if readings is not None and readings.reads_as_pages(file) and await self._sees_pages(who, row.request):
+            file = await readings.as_pages(who, file)
+        return layout_of(await self._reading(who, file, row.request))
 
     async def _propose(self, row: ExtractionRow, pages: Pages, usage: Usage) -> Json:
         """Fields in the document type's shape and a suggested name, read from the first pages only, so an unknown
