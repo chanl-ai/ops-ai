@@ -231,8 +231,8 @@ jobs:
       - name: Install pandoc and Tesseract for documents-service
         if: contains(matrix.service, 'documents-service') && matrix.part == 'verify'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
+          scripts/retry-network.sh -l "apt update" -- sudo apt-get update -qq
+          scripts/retry-network.sh -t 180 -l "apt install" -- sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
       - env:
           SERVICE: ${{ matrix.service }}
           PART: ${{ matrix.part }}
@@ -999,6 +999,8 @@ jobs:
       # By digest, so a moved tag cannot change what runs here.
       ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.16.1@sha256:7840969c7c9fead565bf9734b12f49f6886db90b1d35b1f74d79710bbd081dab
     steps:
+      # Only scripts/retry-network.sh is used from the checkout; the scan reads staging over the network.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require a staging host
         run: |
           host="${ORIGIN#https://}"; host="${host%.fly.dev}"
@@ -1006,6 +1008,8 @@ jobs:
       - name: ZAP baseline scan of staging
         run: |
           mkdir -p zap && chmod 777 zap
+          # `docker run` pulls the image once; the pull comes first so a registry outage is retried.
+          scripts/retry-network.sh -t 120 -l "docker pull zap" -- docker pull "$ZAP_IMAGE"
           docker run --rm -v "$PWD/zap:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t "$ORIGIN" -m 1 -I -r zap.html -J zap.json
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
