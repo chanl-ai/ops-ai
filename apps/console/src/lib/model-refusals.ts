@@ -53,6 +53,12 @@ const REFUSALS: Record<string, Refusal> = {
     member: 'Ask an admin to check the model on Settings > Model providers.',
     fixAt: MODEL_PROVIDERS_HREF,
   },
+  model_not_found: {
+    said: "The model provider does not have this agent's model, or the account's key cannot use it.",
+    admin: 'Pick a model the provider has on the agent page, or check the key on Settings > Model providers.',
+    member: 'Ask an admin to pick a model the provider has.',
+    fixAt: MODEL_PROVIDERS_HREF,
+  },
   provider_rate_limited: {
     said: "The model provider is limiting calls on the account's key.",
     admin: 'Wait a minute and retry. If it keeps happening, raise the limit with the provider.',

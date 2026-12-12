@@ -92,7 +92,7 @@ PROVIDER_FAILURES: dict[str, tuple[int, str]] = {
         "The model provider is limiting calls on the account's key. Wait a minute and retry; if it keeps happening, an "
         "account admin raises the limit with the provider.",
     ),
-    "model_unavailable": (
+    "model_not_found": (
         502,
         "The model provider does not have the model this alias names, or the account's key cannot use it. " + ADMIN_FIX,
     ),
@@ -128,7 +128,7 @@ def answered(status: int, *, missing: bool = False) -> str:
         return "provider_rate_limited"
     if status >= 500:
         return "provider_error"
-    return "model_unavailable" if status == 404 or missing else "provider_bad_request"
+    return "model_not_found" if status == 404 or missing else "provider_bad_request"
 
 
 def refused_code(r: httpx.Response) -> str | None:

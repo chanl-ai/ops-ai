@@ -130,7 +130,7 @@ is `PROVIDER_FAILURES` and `answered()` in `src/ops_models/providers.py`, the on
 | Did not answer in time | 504 | `provider_timeout` |
 | Refused the account's key (401 or 403) | 502 | `provider_auth_failed` |
 | Limited calls on the key (429) | 429, with the provider's `Retry-After` | `provider_rate_limited` |
-| Does not have the model: a 404, or a 400 or 404 whose error code is `model_not_found` (OpenAI's word for a model it does not offer or the key cannot use; Azure answers an unknown deployment with a 404). The message says the provider has no such model or the key cannot use it, and sends an admin to the connection and its key | 502 | `model_unavailable` |
+| Does not have the model: a 404, or a 400 or 404 whose error code is `model_not_found` (OpenAI's word for a model it does not offer or the key cannot use; Azure answers an unknown deployment with a 404). The message says the provider has no such model or the key cannot use it, and sends an admin to the connection and its key. A caller does not retry it: the model is missing the next time too | 502 | `model_not_found` |
 | Refused the request as sent (any other 4xx: an unknown setting, a value out of range), or the connection's type is not served | 502 | `provider_bad_request` |
 | Failed on its side (5xx), or answered an empty stream | 502 | `provider_error` |
 
