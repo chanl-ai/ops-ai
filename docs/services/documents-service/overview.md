@@ -236,6 +236,29 @@ text: `trimPunctuation` (a trailing comma after a name), `lastFour` (the last fo
 rules that changed it. On the court order fixtures' stored reads at default effort they take 59/65 values right to 63/65. The test estimate prices each call at the type's last 20
 measured extractions, then the tenant's, then a fixed guess (`basis`).
 
+### A read the model could not finish
+
+documents-service owns every ask after a model reply ends early (`reply_cut_off`, `reply_empty`, `reply_declined`,
+`reply_filtered`, `ops_documents/extraction.py`). The first reader asks again as many times as the team's
+`extractRetries` policy says (default 1, each ask on its own step so models-service logs and bills it apart:
+`extract:retry`, then `extract:retry:2`). Only a cut-off or empty reply is asked again; a declined or filtered one gets
+the same refusal, so it goes straight to the team's `extractAfterRetry` choice. A workflow step that ends on its error
+port stands down for these codes, so a cut-off reply followed by an outage makes two asks in all, not four
+(`packages/ops_engine/src/ops_engine/compiler.py`, the error-port codes). `alias_not_found` has its own words and no retry.
+
+When no ask answered, a read of one record ends `done` with `outcome` `review`, every value null, `needsReview` the
+required field keys and `reason` `{code: "incomplete_reply", message, cause, tries, details}` (`cause` is the code that
+ended the last ask, `tries` how many asks were made). The step sends `extraction.finished` and no `extraction.read`,
+so Save data on file saves nothing for a read that produced nothing. The team policy `extractAfterRetry` set to `fail`,
+and any read of several records, end the read `failed` with the code that ended the first ask instead. Nothing is
+migrated: a read an older release stored as `failed` stays `failed`.
+
+Confirm of a read (`POST /v1/documents/extractions/{id}/confirm`) answers 409 `required_fields_empty` with
+`details.fields` while a required field has no value, for a read with a `reason` and, when the team set
+`confirmNeedsRequired` to `every`, for any read. An empty value is null, blank text, or a list or group with no value
+under it (`ops_extract.result.has_value`, the one rule agents-service applies to Approve too). A stale `revision` still
+answers 409 `conflict`. `tests/test_incomplete_replies.py`, `tests/test_required_fields_filled.py`.
+
 ## Accuracy on a long faxed packet
 
 Status: historical. The short-document set below replaced this packet as the extraction baseline; its run stays as

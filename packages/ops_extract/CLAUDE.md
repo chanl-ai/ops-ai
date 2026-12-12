@@ -31,8 +31,10 @@ model call, and the workspace floor. Package rules and test commands: [../CLAUDE
 - Document types, their rules and templates are data on a document type version; no field, category or form is
   written in code (root rule "Use cases are configuration").
 
-Depends on `ops_contracts` (field value types), `ops_identity` and `ops_ingest`. Its only caller in code is
-documents-service (`ops_documents.extraction`, `layouts`, `document_types`). The module docstrings in
+Depends on `ops_contracts` (field value types), `ops_identity` and `ops_ingest`. Its callers in code are
+documents-service (`ops_documents.extraction`, `layouts`, `document_types`) and, for one rule only, agents-service
+(`ops_agents.api.engine_reviews` calls `result.required_empty`, so Approve and Confirm count a filled field the same
+way; change `result.has_value` and both move together). The module docstrings in
 `src/ops_extract/__init__.py:1` and `checks.py` name files-service's extraction API and the engine's Extract step as
 callers; extraction moved to documents-service, so those docstrings are out of date.
 
