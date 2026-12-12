@@ -75,6 +75,7 @@ jobs:
       mssql: ${{ steps.plan.outputs.mssql }}
       mssql_jobs: ${{ steps.plan.outputs.mssql_jobs }}
       store: ${{ steps.plan.outputs.store }}
+      lint_imports: ${{ steps.plan.outputs.lint_imports }}
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
@@ -191,6 +192,24 @@ jobs:
       - name: The golden SQL Server DDL is what the models compile to
         # A red run names the chain's file; review the new DDL and run `make db-ddl-golden`.
         run: uv run pytest -q deploy/database/tests/test_mssql_ddl.py
+
+  lint-imports:
+    # The import contracts (.importlinter) on a pull request that changes a Python file under services/ or packages/ (the
+    # `lint_imports` key of scripts/ci-plan.sh). They are the lint-imports entry of `make checks`: the `checks` job runs
+    # that list when the plan is narrow and the `repo` job when it is heavy, but a pull request that also edits a make
+    # file or uv.lock plans the full suite without heavy, so neither runs and a new `import httpx` in a service first met
+    # its contract in the merge queue. This runs the one entry, a few seconds of checking after the setup, and never on
+    # the queue or a push, where the `repo` job has the whole list.
+    needs: plan
+    if: needs.plan.outputs.lint_imports == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - name: Import contracts
+        # The entry picked by name from make/checks.mk, so the command is the one `make verify` and the hooks run.
+        run: make -s checks CHECKS=lint-imports
 
   service:
     # One job per service; the long suites as test shards beside one job for their lint, types and gates. The services
@@ -754,7 +773,7 @@ jobs:
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
     if: always()
-    needs: [plan, checks, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
+    needs: [plan, checks, golden-ddl, lint-imports, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
     # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
     timeout-minutes: 15
