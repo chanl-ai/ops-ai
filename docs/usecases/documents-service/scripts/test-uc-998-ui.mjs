@@ -1,11 +1,17 @@
 // uc-998 a workflow splits a packet into its notices and reads each one apart, ui layer:
-// docs/usecases/documents-service/one-notice-of-a-packet-is.md. James, a builder of Operations, sets the page range of
-// the notice workflow's Extract from file step in the editor, publishes it and the packet workflow (a Split a file step,
+// docs/usecases/documents-service/one-notice-of-a-packet-is.md. A builder of a team made for the run sets the page range
+// of the notice workflow's Extract from file step in the editor, publishes it and the packet workflow (a Split a file step,
 // then a Start workflow step per notice), starts the packet workflow on the generated loan packet from the editor's run
-// form, and reads the run page: one run per notice, the routing sheet's held for a person. The packet, its truth, the
-// scripted model's answers and both definitions come from the same Python module the api and sdk layers use
-// (packet_workflows.py), so the layers prove the same packet. The workflows are saved as versions first with every
-// required setting, because a version with a failing check is refused; only the page range is left for the editor.
+// form, and reads the run page: one run per notice, the routing sheet's held for a person (step 8). A viewer of the same
+// team then reads the packet run and the held notice's run (step 9). The packet, its truth, the scripted model's answers
+// and both definitions come from the same Python module the api and sdk layers use (packet_workflows.py), so the layers
+// prove the same packet. The workflows are saved as versions first with every required setting, because a version with a
+// failing check is refused; only the page range is left for the editor.
+//
+// The team is made for the run because the ui stack seeds the demo's document types into Operations, `bank_statement`
+// among them with `account_holder` required: made there, the packet's statements would read the seeded type and the
+// scripted model's `bank_statement_ref` answer would never match, so each would end "Not read". A type that already
+// exists is a failure of this script's setup, never a type to reuse.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DOCUMENTS_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { readStepSheet, until } from '../../lib/workflow_ui.mjs';
+import { PRIYA, as, readStepSheet, until } from '../../lib/workflow_ui.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const T = uiTarget('builder', { email: 'j.richardson@harborpine.example', password: 'northfield-demo' });
@@ -30,6 +36,11 @@ const HELD_STATE = 'Held for a person';
 const GIVEN = ['splitId', 'fileId', 'documentId', 'confidence', 'pages'];
 /** A split's type for a notice, null for one it could not type (the model's own word for it is `unknown`). */
 const kindOf = (type) => (type === undefined || type === null || type === 'unknown' ? null : type);
+
+const WANJIRU = 'w.kamau@harborpine.example';
+const MEMBER_PASSWORD = "an invited person's password";
+const RUN = Math.random().toString(36).slice(2, 7);
+const JSON_ONLY = { 'Content-Type': 'application/json' };
 
 // The packet and the definitions, by the module the api layer imports; stdout carries one JSON document.
 const packet = JSON.parse(
@@ -79,33 +90,83 @@ async function step(name, body) {
   }
 }
 
+const call = async (method, url, headers, body) => {
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, data: (await res.json().catch(() => ({}))).data };
+};
+
+// Who builds, and who reads as a member. A deployed host has the builder and viewer role accounts of its roles team,
+// whose names carry the run's prefix; a local stack gets a team made for the run (makeTeam).
+let builder = { team: T.team, email: T.email, password: T.password, headers: () => T.headers() };
+let member = T.deployed ? uiTarget('viewer', { email: 'r.menon@harborpine.example', password: 'northfield-demo' }) : undefined;
+
+/**
+ * A team of this run's own, made as a workspace admin makes one, with a builder and a viewer added by invitation, as a
+ * team's admin adds people; nobody of it is a seeded person, so the team holds none of the seeded document types.
+ */
+async function makeTeam() {
+  const made = await call('POST', `${T.platform}/v1/settings/teams`, await as(WANJIRU, 'team_platform'), { name: `Packet ${RUN}`, admin: PRIYA });
+  const team = made.data?.id;
+  if (made.status !== 201 || !team) throw new Error(`setup: making the team answered ${made.status}`);
+  const people = {};
+  for (const role of ['builder', 'viewer']) {
+    const email = `packet.${role}.${RUN}@harborpine.example`;
+    // Making a team changes permissions, which refuses tokens issued before it: the admin signs in again each time.
+    const invite = await call('POST', `${T.platform}/v1/settings/members/invite`, await as(PRIYA, team), { emails: [email], role });
+    const token = invite.data?.invites?.[0]?.token;
+    const accepted = token ? await call('POST', `${T.platform}/v1/invites/${token}/accept`, JSON_ONLY, { name: `Packet ${role}`, password: MEMBER_PASSWORD }) : { status: 0 };
+    if (accepted.status !== 200) throw new Error(`setup: the ${role} of the team answered ${invite.status} to the invitation and ${accepted.status} to accepting it`);
+    people[role] = email;
+  }
+  return { team, ...people };
+}
+
+const signedIn = async (email, password, team) => {
+  const signed = await call('POST', `${T.platform}/v1/auth/sign-in`, JSON_ONLY, { email, password });
+  if (!signed.data?.token) throw new Error(`setup: ${email} cannot sign in (${signed.status})`);
+  return { Authorization: `Bearer ${signed.data.token}`, 'X-Team-Id': team, 'Content-Type': 'application/json' };
+};
+
 const api = async (path, init = {}) => {
-  const res = await fetch(`${T.agents}${path}`, { ...init, headers: await T.headers() });
+  const res = await fetch(`${T.agents}${path}`, { ...init, headers: await builder.headers() });
   return { status: res.status, data: (await res.json().catch(() => ({}))).data };
 };
 
 /** Turns AI steps on for the acting team, as a builder may, and returns what the team had; the Split step needs them. */
 async function aiSteps(on) {
-  const listed = (await (await fetch(`${T.platform}/v1/policies/aiSteps`, { headers: await T.headers() })).json()).data?.value;
-  const was = listed && typeof listed === 'object' ? Boolean(listed[T.team]) : Boolean(listed);
+  const listed = (await (await fetch(`${T.platform}/v1/policies/aiSteps`, { headers: await builder.headers() })).json()).data?.value;
+  const was = listed && typeof listed === 'object' ? Boolean(listed[builder.team]) : Boolean(listed);
   if (was !== on) {
-    const put = await fetch(`${T.platform}/v1/policies/aiSteps`, { method: 'PUT', headers: await T.headers(), body: JSON.stringify({ value: on }) });
+    const put = await fetch(`${T.platform}/v1/policies/aiSteps`, { method: 'PUT', headers: await builder.headers(), body: JSON.stringify({ value: on }) });
     if (!put.ok) throw new Error(`setup: turning AI steps ${on ? 'on' : 'off'} answered ${put.status}`);
   }
   return was;
 }
 
+const childRowsOn = (on) => on.locator('[data-testid^="run-children-"][data-state]').evaluateAll((els) =>
+  els.map((e) => ({ id: e.getAttribute('data-testid') ?? '', state: e.getAttribute('data-state') ?? '', href: e.querySelector('[data-testid$="-run"]')?.getAttribute('href') ?? '' })).filter((r) => /^run-children-\d+$/.test(r.id)),
+);
+const sidewaysOf = (on) => on.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const stepsOf = (on) => on.getByTestId('run-step').evaluateAll((els) => els.map((e) => e.getAttribute('data-node-id')));
+const runIdOf = (row) => decodeURIComponent(row.href.split('/').pop() ?? '');
+
 async function body(consoleUrl, stack) {
+  if (!T.deployed) {
+    const team = await makeTeam();
+    builder = { team: team.team, email: team.builder, password: MEMBER_PASSWORD, headers: () => signedIn(team.builder, MEMBER_PASSWORD, team.team) };
+    member = { email: team.viewer, password: MEMBER_PASSWORD };
+  }
   const was = await aiSteps(true);
   const worker = await stack.startWorker();
   const browser = await chromium.launch();
   const errors = [];
   try {
     check('0 the scripted model has the rules the packet generates', packet.drift === null, packet.drift);
-    // A team type for each kind of notice the packet holds, none for the routing sheet the split cannot type.
+    // A team type for each kind of notice the packet holds, none for the routing sheet the split cannot type. Only a
+    // created type is a made one: any other answer means the team already held it, and the notice would read that one.
     for (const kind of new Set(wanted.map((w) => w.kind).filter(Boolean))) {
-      const made = await fetch(`${documents}/v1/document-types`, { method: 'POST', headers: await T.headers(), body: JSON.stringify({ id: kind, name: kind, fields: [{ key: `${kind}_ref`, type: 'text' }] }) });
-      if (![201, 409].includes(made.status)) throw new Error(`setup: the team type ${kind} answered ${made.status}`);
+      const made = await fetch(`${documents}/v1/document-types`, { method: 'POST', headers: await builder.headers(), body: JSON.stringify({ id: kind, name: kind, fields: [{ key: `${kind}_ref`, type: 'text' }] }) });
+      if (made.status !== 201) throw new Error(`setup: the team type ${kind} answered ${made.status} ${(await made.text()).slice(0, 200)}`);
     }
     for (const definition of [child, parent]) {
       const saved = await api('/v1/workflows/definitions', { method: 'POST', body: JSON.stringify({ definition }) });
@@ -114,7 +175,7 @@ async function body(consoleUrl, stack) {
     mkdirSync(SHOTS, { recursive: true });
 
     // The policy change refuses tokens issued before it, so the person signs in now.
-    const page = await consoleSignIn(browser, consoleUrl, T.email, T.password, errors);
+    const page = await consoleSignIn(browser, consoleUrl, builder.email, builder.password, errors);
     page.setDefaultTimeout(60_000);
     const node = (id) => page.locator(`[data-testid="definition-node"][data-node-id="${id}"]`);
     const openEditor = async (id) => {
@@ -136,7 +197,8 @@ async function body(consoleUrl, stack) {
     };
     const stored = async (id) => (await api(`/v1/workflows/definitions/${encodeURIComponent(id)}`)).data;
 
-    await step('1 the notice workflow takes its page range from the run, set in the editor, and goes live', async () => {
+    // Every check of the builder's journey is step 8 of the page, so the story that names it works only when each held.
+    await step('8 the notice workflow takes its page range from the run, set in the editor, and goes live', async () => {
       await openEditor(child.id);
       await node('read').dblclick();
       // The Page numbers control is a mapping: a typed path is stored as the path and shown as its chip.
@@ -148,10 +210,10 @@ async function body(consoleUrl, stack) {
       await publish();
       const live = await stored(child.id);
       const read = live?.definition?.nodes?.find((n) => n.id === 'read')?.parameters;
-      check('1 the notice workflow takes its page range from the run, set in the editor, and goes live', Boolean(copied) && live?.stage === 'live' && read?.pages === '$.input.pages', { copied, stage: live?.stage, pages: read?.pages });
+      check('8 the notice workflow takes its page range from the run, set in the editor, and goes live', Boolean(copied) && live?.stage === 'live' && read?.pages === '$.input.pages', { copied, stage: live?.stage, pages: read?.pages });
     });
 
-    await step('2 the packet workflow shows its Split step reading the run\'s file, and goes live', async () => {
+    await step('8 the packet workflow shows its Split step reading the run\'s file, and goes live', async () => {
       await openEditor(parent.id);
       await node('split').dblclick();
       const chip = await page.locator('[data-mapping="node-split-file"]').getByTestId('field-chip').waitFor({ timeout: 10_000 }).then(() => true, () => false);
@@ -159,11 +221,11 @@ async function body(consoleUrl, stack) {
       await publish();
       const live = await stored(parent.id);
       const split = live?.definition?.nodes?.find((n) => n.id === 'split');
-      check('2 the packet workflow shows its Split step reading the run\'s file, and goes live', chip && live?.stage === 'live' && split?.type === 'ops.ai.split', { chip, stage: live?.stage, type: split?.type });
+      check('8 the packet workflow shows its Split step reading the run\'s file, and goes live', chip && live?.stage === 'live' && split?.type === 'ops.ai.split', { chip, stage: live?.stage, type: split?.type });
     });
 
     let runId = '';
-    await step('3 the packet workflow starts from the editor on the uploaded packet', async () => {
+    await step('8 the packet workflow starts from the editor on the uploaded packet', async () => {
       await page.getByTestId('definition-start-run').click();
       // Start a run: <name> for a trigger with a start form, Start a run of <name> before it.
       const form = page.getByRole('dialog', { name: /^Start a run(:| of)/ });
@@ -175,12 +237,12 @@ async function body(consoleUrl, stack) {
       await form.getByTestId('definition-start-run-submit').click();
       await page.waitForURL(/\/build\/runs\/[^/?]+/, { timeout: 60_000 });
       runId = decodeURIComponent(new URL(page.url()).pathname.split('/').pop());
-      check('3 the packet workflow starts from the editor on the uploaded packet', Boolean(runId), page.url());
+      check('8 the packet workflow starts from the editor on the uploaded packet', Boolean(runId), page.url());
     });
 
     // Only a wait: what the person sees is read from the run page below, never from these rows.
     // The notice runs' inputs are what each was started with; the run page shows the rows, not their input.
-    const heads = await T.headers();
+    const heads = await builder.headers();
     let started = [];
     const settled = runId
       ? await until(async () => {
@@ -194,33 +256,30 @@ async function body(consoleUrl, stack) {
       : undefined;
 
     const runPage = `${consoleUrl}/workflows/runs/${encodeURIComponent(runId)}`;
-    const childRows = () => page.locator('[data-testid^="run-children-"][data-state]').evaluateAll((els) =>
-      els.map((e) => ({ id: e.getAttribute('data-testid') ?? '', state: e.getAttribute('data-state') ?? '', href: e.querySelector('[data-testid$="-run"]')?.getAttribute('href') ?? '' })).filter((r) => /^run-children-\d+$/.test(r.id)),
-    );
     let rows = [];
-    await step('4 the packet run shows one started run for each notice, the routing sheet held for a person', async () => {
+    await step('8 the packet run shows one started run for each notice, the routing sheet held for a person', async () => {
       await page.goto(runPage, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('run-status').waitFor();
       await page.getByTestId('run-children-0').waitFor({ timeout: 60_000 }).catch(() => undefined);
       const status = (await page.getByTestId('run-status').innerText()).trim();
       const outcome = (await page.getByTestId('run-result').count()) ? await page.getByTestId('run-result').getAttribute('data-outcome') : null;
       const heading = await page.getByText(/Runs it started · \d+/).first().innerText().catch(() => '');
-      rows = await childRows();
+      rows = await childRowsOn(page);
       const held = rows.filter((r) => r.state === HELD_STATE);
       const strange = rows.filter((r) => r.state !== HELD_STATE && !READ_STATES.includes(r.state));
       await page.screenshot({ path: join(SHOTS, 'packet-run-1440.png'), fullPage: true });
       check(
-        '4 the packet run shows one started run for each notice, the routing sheet held for a person',
+        '8 the packet run shows one started run for each notice, the routing sheet held for a person',
         Boolean(settled) && /succeeded/i.test(status) && outcome === 'started' && heading.includes(`· ${wanted.length}`) && rows.length === wanted.length && held.length === heldCount && strange.length === 0,
         { status, outcome, heading, rows: rows.map((r) => r.state), want: wanted.length, held: heldCount },
       );
     });
 
-    await step('5 each notice\'s run was given its own pages and type, a typed one read those pages, and the held one ran no read step', async () => {
+    await step('8 each notice\'s run was given its own pages and type, a typed one read those pages, and the held one ran no read step', async () => {
       const wrong = [];
       const heldSteps = [];
       for (const row of rows) {
-        const id = decodeURIComponent(row.href.split('/').pop() ?? '');
+        const id = runIdOf(row);
         const given = started.find((r) => r.id === id)?.input ?? {};
         const own = wanted.find((w) => w.pages[0] === given.pages?.[0]);
         const asked = Boolean(own) && GIVEN.every((k) => k in given) && JSON.stringify(given.pages) === JSON.stringify(own.pages) && kindOf(given.type) === own.kind && (row.state === HELD_STATE) === (own.kind === null);
@@ -231,7 +290,7 @@ async function body(consoleUrl, stack) {
         await page.goto(`${consoleUrl}/workflows/runs/${encodeURIComponent(id)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('run-status').waitFor();
         await page.getByTestId('run-step').first().waitFor({ timeout: 30_000 });
-        const ran = await page.getByTestId('run-step').evaluateAll((els) => els.map((e) => e.getAttribute('data-node-id')));
+        const ran = await stepsOf(page);
         if (own.kind === null) {
           heldSteps.push(ran);
           continue;
@@ -242,23 +301,53 @@ async function body(consoleUrl, stack) {
         if (JSON.stringify(said?.pagesRead) !== JSON.stringify(own.pages) || value !== want) wrong.push({ state: row.state, pagesRead: said?.pagesRead, value, want });
       }
       check(
-        '5 each notice\'s run was given its own pages and type, a typed one read those pages, and the held one ran no read step',
+        '8 each notice\'s run was given its own pages and type, a typed one read those pages, and the held one ran no read step',
         rows.length === wanted.length && started.length === wanted.length && wrong.length === 0 && heldSteps.length === heldCount && heldSteps.every((ran) => ran.includes('person') && !ran.includes('read')),
         { wrong: wrong.slice(0, 3), held: heldSteps },
       );
     });
 
-    await step('6 the packet run reads at 1440 and 390 without scrolling sideways', async () => {
+    await step('8 the packet run reads at 1440 and 390 without scrolling sideways', async () => {
       const seen = [];
       for (const [width, height] of [[1440, 1000], [390, 844]]) {
         await page.setViewportSize({ width, height });
         await page.goto(runPage, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('run-children-0').waitFor({ timeout: 60_000 });
-        const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        const sideways = await sidewaysOf(page);
         await page.screenshot({ path: join(SHOTS, `packet-run-${width}.png`), fullPage: true });
-        seen.push({ width, sideways, rows: (await childRows()).length });
+        seen.push({ width, sideways, rows: (await childRowsOn(page)).length });
       }
-      check('6 the packet run reads at 1440 and 390 without scrolling sideways', seen.every((s) => s.sideways <= 0 && s.rows === wanted.length), seen);
+      check('8 the packet run reads at 1440 and 390 without scrolling sideways', seen.every((s) => s.sideways <= 0 && s.rows === wanted.length), seen);
+    });
+
+    // A viewer is the least a team member can be and still read its work, so a page that opens for one opens for the
+    // reviewers and builders above it.
+    await step('9 a member of the team reads the packet run and the held notice\'s run at 1440 and 390, the rows the builder saw, without scrolling sideways', async () => {
+      const them = await consoleSignIn(browser, consoleUrl, member.email, member.password, errors);
+      them.setDefaultTimeout(60_000);
+      const heldRow = rows.find((r) => r.state === HELD_STATE);
+      const heldPage = heldRow ? `${consoleUrl}/workflows/runs/${encodeURIComponent(runIdOf(heldRow))}` : '';
+      const seen = [];
+      for (const [width, height] of [[1440, 1000], [390, 844]]) {
+        await them.setViewportSize({ width, height });
+        await them.goto(runPage, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await them.getByTestId('run-children-0').waitFor({ timeout: 60_000 });
+        const states = (await childRowsOn(them)).map((r) => r.state);
+        const packetSideways = await sidewaysOf(them);
+        await them.screenshot({ path: join(SHOTS, `member-packet-run-${width}.png`), fullPage: true });
+        await them.goto(heldPage, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await them.getByTestId('run-step').first().waitFor({ timeout: 30_000 });
+        const ran = await stepsOf(them);
+        const heldSideways = await sidewaysOf(them);
+        await them.screenshot({ path: join(SHOTS, `member-held-run-${width}.png`), fullPage: true });
+        seen.push({ width, states, ran, packetSideways, heldSideways });
+      }
+      const builderSaw = JSON.stringify(rows.map((r) => r.state));
+      check(
+        '9 a member of the team reads the packet run and the held notice\'s run at 1440 and 390, the rows the builder saw, without scrolling sideways',
+        rows.length === wanted.length && Boolean(heldRow) && seen.every((s) => JSON.stringify(s.states) === builderSaw && s.ran.includes('person') && !s.ran.includes('read') && s.packetSideways <= 0 && s.heldSideways <= 0),
+        { builderSaw: rows.map((r) => r.state), seen },
+      );
     });
     check('no page errors', errors.length === 0, errors.slice(0, 3));
   } finally {
