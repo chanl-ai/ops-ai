@@ -8532,6 +8532,33 @@
             "title": "Input",
             "type": "array"
           },
+          "liveAnswer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "person",
+                  "reviewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveanswer"
+          },
+          "liveApprovers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveapprovers"
+          },
           "maskedOutput": {
             "items": {
               "type": "string"
@@ -9785,6 +9812,29 @@
         "title": "NewAppIn",
         "type": "object"
       },
+      "NotSaved": {
+        "additionalProperties": false,
+        "description": "The fields a save left unsaved, named as the patch sends them, and one sentence that says why.",
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fields",
+          "message"
+        ],
+        "title": "NotSaved",
+        "type": "object"
+      },
       "NoteIn": {
         "additionalProperties": false,
         "properties": {
@@ -9806,6 +9856,17 @@
             "title": "Detail",
             "type": "string"
           },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
           "kind": {
             "enum": [
               "added",
@@ -9825,6 +9886,16 @@
           "operation": {
             "title": "Operation",
             "type": "string"
+          },
+          "staged": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14310,6 +14381,16 @@
               }
             ],
             "title": "Nextexpiry"
+          },
+          "notSaved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotSaved"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "operationCount": {
             "title": "Operationcount",

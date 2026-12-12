@@ -2,32 +2,42 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, KeyRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, GitCompareArrows, KeyRound } from 'lucide-react';
 
 import { toast } from 'sonner';
 
-import { useCan } from '@/hooks/me-queries';
+import { useCan, useCanBuild } from '@/hooks/me-queries';
 import { BY_REVIEWER, useToolAnswer, type ToolAnswer } from '@/hooks/policy-queries';
+import { BuilderFieldset } from '@/components/shared/builder-only';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { KeyValues, Section } from '@/components/shared/surface';
 import { AccessBadge } from '@/components/status-badges';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ApiError } from '@/lib/api/contract';
 import type { ToolAccess } from '@/lib/types/domain';
-import type { BindingSource, HttpOperationInput, ModuleOperation, OperationPatch, SubjectBinding } from '@/lib/types/tool-modules';
+import type { BindingSource, HttpOperationInput, ModuleOperation, OperationChange, OperationPatch, SubjectBinding } from '@/lib/types/tool-modules';
 
 import { HttpOperationBuilder } from './http-operation-builder';
 import { fieldDrafts, InputSchemaEditor, schemaOf, type FieldDraft } from './input-schema-editor';
 import { BINDING_LABEL } from './module-meta';
 import { SupervisionText } from './operations-table';
+import { liveOf, stagedFields, stagedValue } from './staged-text';
 
 const SOURCES = Object.keys(BINDING_LABEL) as BindingSource[];
 type Draft = { description: string; bound: boolean; binding: SubjectBinding; rate: string; amountMax: string; approvers: 1 | 2; stepUp: boolean; access: ToolAccess; input: FieldDraft[]; http: HttpOperationInput; transform: string; timeout: string };
+
+/** The words on a field whose change waits for Security; the sheet shows the live row until then. */
+const Staged = ({ text }: { text: string }) => (
+  <span className="text-xs font-normal text-warning-text" data-testid="op-field-staged">
+    Staged for review: {text}
+  </span>
+);
 
 const baseOf = (endpoint: string) => endpoint.replace(/\/+$/, '');
 
@@ -37,11 +47,17 @@ export function unusedInputs(op: ModuleOperation, http: HttpOperationInput): str
   return op.input.map((f) => f.name).filter((n) => ![`{${n}}`, `{{${n}}}`, `{{ ${n} }}`].some((p) => text.includes(p)));
 }
 
-/** The service's answer for a write, in words: who is asked and which level said so. */
-const answerText = (o: ModuleOperation) =>
-  !o.answer
+/** What calls of a write do right now, in words: who is asked and which level said so. */
+const answerText = (o: ModuleOperation) => {
+  const live = liveOf(o);
+  // While a looser answer waits for Security the published one decides, so the row's level is not named.
+  const from = live.answer === o.answer ? ` (from the ${o.answerSource === 'test-account' ? 'test account' : (o.answerSource ?? 'team')} setting)` : ' (until Security decides the staged change)';
+  return live.approvers === 2
+    ? 'two different people approve every call'
+    : !live.answer
     ? 'it follows the app’s setting'
-    : `${o.waits ? (o.answer === 'person' ? 'asks the person' : 'asks a reviewer') : 'runs without asking'} (from the ${o.answerSource === 'test-account' ? 'test account' : (o.answerSource ?? 'team')} setting)`;
+    : `${live.waits ? (live.answer === 'person' ? 'asks the person' : 'asks a reviewer') : 'runs without asking'}${from}`;
+};
 
 const draftOf = (o: ModuleOperation, appBase: string): Draft => ({
   description: o.description,
@@ -58,7 +74,7 @@ const draftOf = (o: ModuleOperation, appBase: string): Draft => ({
   timeout: o.timeoutMs ? String(o.timeoutMs / 1000) : '',
 });
 
-/** One operation: its schema, the record it is bound to, and the limits the gateway enforces. Saving stages a change. */
+/** One operation: its schema, the record it is bound to, and the limits the gateway enforces. Saving applies a stricter approval at once and stages anything else. */
 export function OperationSheet({
   op,
   base: appBase,
@@ -68,6 +84,8 @@ export function OperationSheet({
   onSave,
   saving,
   policyOnly,
+  staged = [],
+  reviewOpen,
 }: {
   op: ModuleOperation | null;
   /** The app's base address every operation's path hangs off; the URL's origin cannot change here. */
@@ -80,6 +98,10 @@ export function OperationSheet({
   saving: boolean;
   /** Opened from the workbench, which edits the call and the input itself: the sheet keeps the policy. */
   policyOnly?: boolean;
+  /** The operation's staged changes: each field they name carries a marker until the version is decided. */
+  staged?: OperationChange[];
+  /** A version of the module waits for Security's review. */
+  reviewOpen?: boolean;
 }) {
   const [d, setD] = React.useState<Draft | null>(op ? draftOf(op, appBase) : null);
   // The service's refusal of the input schema, by field name, shown on that row.
@@ -90,6 +112,8 @@ export function OperationSheet({
   }, [op, appBase]);
   const mine = useToolAnswer(op?.name ?? '');
   const mayAnswer = useCan('settings', 'manage') === true;
+  // The PATCH route needs tools:edit, so the editor does too; a viewer reads the fields.
+  const mayEdit = useCanBuild('tools');
   if (!op || !d) return <DetailSheet open={false} onOpenChange={onOpenChange} title="">{null}</DetailSheet>;
 
   const write = d.access === 'write';
@@ -127,6 +151,20 @@ export function OperationSheet({
   const dirty = Object.keys(patch).length > 0;
   const rateError = !/^\d+$/.test(d.rate) || Number(d.rate) < 1 ? 'Enter a whole number of calls.' : undefined;
   const amountError = write && d.amountMax.trim() && !(Number(d.amountMax) > 0) ? 'Enter an amount above zero, or leave it blank for no limit.' : undefined;
+  // Fewer approvals loosens the tool: the service stages it for Security instead of applying it.
+  // The service marks a change major when it asks less or widens what runs, which is what Security reviews: fewer
+  // approvers, a higher amount limit, another access, a step-up change or a wider record binding.
+  const widened = !!op.binding && (!patch.binding || (op.binding.required && !patch.binding.required) || (op.binding.mode === 'equals' && patch.binding.mode === 'within'));
+  const loosens =
+    write &&
+    (d.approvers < op.approvers ||
+      (patch.amountMax !== undefined && patch.amountMax > (op.amountMax ?? 0)) ||
+      patch.access !== undefined ||
+      patch.stepUp !== undefined ||
+      ('binding' in patch && widened));
+  // Markers wait for a version that is not yet in review: once it is, the change is the version's, not this sheet's.
+  const marks = stagedFields(reviewOpen ? [] : staged);
+  const headerStaged = reviewOpen ? undefined : staged.map((c) => (c.field === 'approvers' || c.field === 'approvalMode' ? stagedValue(c) : null)).find(Boolean);
   const set = (p: Partial<Draft>) => setD({ ...d, ...p });
   const setBinding = (p: Partial<SubjectBinding>) => setD({ ...d, binding: { ...d.binding, ...p } });
 
@@ -149,6 +187,7 @@ export function OperationSheet({
         <span className="flex flex-wrap items-center gap-2">
           <AccessBadge access={op.access} />
           <SupervisionText op={op} />
+          {headerStaged && <span className="text-xs text-warning-text">Staged for review: {headerStaged}</span>}
           {!op.enabled && <span className="text-xs text-muted-foreground">Hidden</span>}
         </span>
       }
@@ -158,8 +197,8 @@ export function OperationSheet({
         <LoadingButton
           size="sm"
           isLoading={saving}
-          loadingText="Staging…"
-          disabled={!dirty || !!rateError || !!amountError || !!urlError || !!timeoutError}
+          loadingText={loosens ? 'Sending…' : 'Saving…'}
+          disabled={!mayEdit || !dirty || !!rateError || !!amountError || !!urlError || !!timeoutError}
           onClick={() =>
             onSave(patch).then(
               () => setInputErrors({}),
@@ -171,7 +210,7 @@ export function OperationSheet({
           }
           data-testid="op-stage"
         >
-          Stage change
+          {loosens ? 'Send for review' : 'Save'}
         </LoadingButton>
       }
     >
@@ -299,9 +338,18 @@ export function OperationSheet({
           )}
         </Section>
 
+        {reviewOpen && (
+          <Alert data-testid="op-review-notice">
+            <GitCompareArrows className="size-4" />
+            <AlertTitle>A version is waiting for Security’s review</AlertTitle>
+            <AlertDescription>You can make a tool ask more now. Any other change is refused until Security decides.</AlertDescription>
+          </Alert>
+        )}
+
+        <BuilderFieldset area="tools">
         <Section title="Limits and approval">
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField id="op-access" label="Access" hint="Whether a call changes data. Any change is a major version.">
+            <FormField id="op-access" label="Access" action={marks.access ? <Staged text={marks.access} /> : undefined} hint="Whether a call changes data. Any change is a major version.">
               {/* A write waits for approval until its switch says it runs at once; a read made a write starts waiting. */}
               <Select value={d.access} onValueChange={(v) => set({ access: v as ToolAccess })}>
                 <SelectTrigger id="op-access" className="w-full">
@@ -313,18 +361,18 @@ export function OperationSheet({
                 </SelectContent>
               </Select>
             </FormField>
-            <FormField id="op-rate" label="Rate limit" hint="Calls a minute for this operation, across every caller." error={rateError}>
+            <FormField id="op-rate" label="Rate limit" action={marks.rate ? <Staged text={marks.rate} /> : undefined} hint="Calls a minute for this operation, across every caller." error={rateError}>
               <Input id="op-rate" inputMode="numeric" value={d.rate} onChange={(e) => set({ rate: e.target.value })} aria-invalid={!!rateError} />
             </FormField>
             {write && (
-              <FormField id="op-amount" label="Amount limit" optional hint="CAD per call, for a write that carries an amount. Raising it is a major version." error={amountError}>
+              <FormField id="op-amount" label="Amount limit" optional action={marks.amount ? <Staged text={marks.amount} /> : undefined} hint="CAD per call, for a write that carries an amount. Raising it is a major version." error={amountError}>
                 <Input id="op-amount" inputMode="decimal" value={d.amountMax} onChange={(e) => set({ amountMax: e.target.value })} aria-invalid={!!amountError} />
               </FormField>
             )}
           </div>
           {write && (
             <div className="mt-3" data-testid="op-tool-answer">
-              <FormField id="op-tool-answer" label="When an agent calls this tool" hint={`${twoApprovers ? 'Two different people approve every call, as the operation’s approval policy requires. ' : ''}Your team’s answer for this tool alone. It wins over the app’s and the team’s, and a team admin changes it. A plugin’s tools are set here too. Right now: ${answerText(op)}.`}>
+              <FormField id="op-tool-answer" label="When an agent calls this tool" action={marks.answer ? <Staged text={marks.answer} /> : undefined} hint={`${twoApprovers ? 'Two different people approve every call, as the operation’s approval policy requires. ' : ''}Your team’s answer for this tool alone. It wins over the app’s and the team’s, and a team admin changes it. A plugin’s tools are set here too. Right now: ${answerText(op)}.`}>
                 <Select
                   value={mine.entry?.answer ?? (op.answerSource === 'tool' && op.answer ? op.answer : 'app')}
                   disabled={!mayAnswer || mine.pending || twoApprovers}
@@ -350,7 +398,7 @@ export function OperationSheet({
           )}
           {write && (
             <div className="mt-3 grid gap-3 sm:grid-cols-2" data-testid="op-approval-controls">
-              <FormField id="op-approvers" label="Approvals per call" hint="Fewer approvals is a major version that Security reviews.">
+              <FormField id="op-approvers" label="Approvals per call" action={marks.approvers ? <Staged text={marks.approvers} /> : undefined} hint="Two approvers apply at once. Going back to one is a major version that Security reviews.">
                 <Select value={String(d.approvers)} onValueChange={(v) => set({ approvers: v === '2' ? 2 : 1 })}>
                   <SelectTrigger id="op-approvers" className="w-full">
                     <SelectValue />
@@ -363,7 +411,7 @@ export function OperationSheet({
               </FormField>
               <div className="flex items-start justify-between gap-4 rounded-md border p-3 sm:col-span-2">
                 <div>
-                  <p className="text-sm font-medium">Approving asks for a step-up</p>
+                  <p className="flex items-center gap-2 text-sm font-medium">Approving asks for a step-up {marks.stepUp && <Staged text={marks.stepUp} />}</p>
                   <p className="text-xs text-muted-foreground">{twoApprovers ? 'Always on when two people approve.' : 'The approver confirms their password before deciding. Changing it is a major version.'}</p>
                 </div>
                 <Switch checked={d.stepUp || twoApprovers} disabled={twoApprovers} onCheckedChange={(v) => set({ stepUp: v })} aria-label="Approving asks for a step-up" />
@@ -371,6 +419,7 @@ export function OperationSheet({
             </div>
           )}
         </Section>
+        </BuilderFieldset>
 
         <Section title="Gateway handling">
           <KeyValues

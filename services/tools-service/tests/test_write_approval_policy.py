@@ -86,15 +86,21 @@ async def test_a_policy_nobody_could_satisfy_is_refused(api: Api) -> None:
     assert r.status_code == 400 and "access" in r.json()["error"]["message"], r.text
 
 
-async def test_tightening_applies_once_published(api: Api) -> None:
+async def test_a_second_approver_applies_at_once_and_another_approving_team_waits_for_security(api: Api) -> None:
+    """One save that asks for more (two approvers) and for less (another approving team): the first reaches calls at
+    once, only the second is staged for Security."""
     op = await _op(api, "mod_core_banking", "update_address")
     staged = await _ok(
         await api.call(
             "PATCH", f"/mod_core_banking/operations/{op['id']}", json={"approvers": 2, "approverTeam": "team_ops"}
         )
     )
-    assert any(c["major"] for c in staged["pendingChanges"]), "another approving team is reviewed by Security"
-    assert (await _policy(api, "update_address"))["approvers"] == 1, "a staged edit waits for publish"
+    waiting = {c["field"]: c for c in staged["pendingChanges"] if c["operation"] == "update_address"}
+    assert waiting["approverTeam"]["major"] is True, "another approving team is reviewed by Security"
+    assert "approvers" not in waiting, "a second approver is not staged: it applies at once"
+    policy = await _policy(api, "update_address")
+    assert policy["approvers"] == 2, "a second approver applies at once"
+    assert policy["approverTeam"] == op["approverTeam"], "the other team waits for publish"
 
 
 async def test_a_loosened_policy_waits_for_security(api: Api) -> None:

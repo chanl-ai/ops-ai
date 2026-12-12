@@ -159,3 +159,7 @@ queries = 8   # the access.view decision a Chat user fails reads the caller's ro
 
 ["GET /v1/teams"]
 queries = 9
+
+["GET /v1/workspace/people-count"]
+queries = 0
+status = 401   # listed: service tokens only, and this seed signs in a person; the person's token is refused

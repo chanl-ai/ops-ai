@@ -88,7 +88,7 @@ await withUiStack(
         await policy();
         const link = page.getByTestId('op-secrets').getByRole('link', { name: `${SECRET} not set` });
         const shown = await link.waitFor({ timeout: 30_000 }).then(() => true, () => false);
-        check('2 the operation sheet names the secret as not set', shown && (await link.getAttribute('href')) === '/integrations/credentials?tab=secrets', { shown, href: shown ? await link.getAttribute('href') : null });
+        check('2 the operation sheet names the secret as not set', shown && (await link.getAttribute('href')) === '/data/secrets?tab=secrets', { shown, href: shown ? await link.getAttribute('href') : null });
       });
 
       // 3. A default that is not the field's type is refused, and the reason shows on that field.
@@ -146,10 +146,11 @@ await withUiStack(
         const second = await stage('op-stage');
         const ops = Object.fromEntries((second.body.data?.operations ?? []).map((o) => [o.name, o]));
         const access = second.body.data?.pendingChanges?.find((c) => c.operation === READ && c.kind === 'access_widened');
-        // Approvals are off by default (2026-11-01): a read made a write does not start waiting by itself.
+        // Approvals are off by default (2026-11-01): a read made a write does not start waiting by itself, and nobody
+        // has answered for it, so its old requiresApproval flag reads not set (null), not false.
         check(
           '6 step-up on the write and an access change on the read stage as major',
-          first.res?.status() === 200 && first.sent.stepUp === true && second.res?.status() === 200 && second.sent.access === 'write' && ops[WRITE]?.stepUp === true && ops[READ]?.access === 'write' && ops[READ]?.requiresApproval === false && access?.major === true,
+          first.res?.status() === 200 && first.sent.stepUp === true && second.res?.status() === 200 && second.sent.access === 'write' && ops[WRITE]?.stepUp === true && ops[READ]?.access === 'write' && ops[READ]?.requiresApproval === null && access?.major === true,
           { stepUp: first.sent, access: second.sent, change: access },
         );
       });
@@ -165,6 +166,46 @@ await withUiStack(
         await page.getByRole('row', { name: new RegExp(`Rates ${TAG}`) }).waitFor({ timeout: 60_000 });
         const warning = await page.getByTestId(`unset-secrets-${id}`).count();
         check('7 setting the secret clears both warnings', set && warning === 0, { set, warning });
+      });
+
+      // 8. A second approver on the write applies at once, even with its step-up still staged; going back to one
+      // approver is staged for Security. The toast says which, from the module the service answers.
+      await step('8 two approvers apply at once and one approver is staged', async () => {
+        const toastAfter = async (approvers) => {
+          await sheet(WRITE);
+          await policy();
+          await page.getByLabel('Approvals per call').click();
+          await page.getByRole('option', { name: approvers === 2 ? /Two/ : /One/ }).click();
+          const saved = await stage('op-stage');
+          const toast = page.locator('[data-sonner-toast]').last();
+          await toast.waitFor({ timeout: 30_000 });
+          const text = await toast.innerText();
+          await page.keyboard.press('Escape');
+          return { saved, text };
+        };
+        const up = await toastAfter(2);
+        const upOp = (up.saved.body.data?.operations ?? []).find((o) => o.name === WRITE);
+        // A staged change names its field (approvers, approvalMode, stepUp ...) and the value staged, so the check
+        // does not depend on the wording of its detail line.
+        const stagedOf = (saved) => (saved.body.data?.pendingChanges ?? []).filter((c) => c.operation === WRITE).map((c) => ({ field: c.field, staged: c.staged }));
+        const upStaged = stagedOf(up.saved);
+        const down = await toastAfter(1);
+        const downStaged = stagedOf(down.saved);
+        check(
+          '8 two approvers apply at once and one approver is staged',
+          up.saved.res?.status() === 200 &&
+            upOp?.approvers === 2 &&
+            upOp?.approvalMode === 'reviewer' &&
+            !upStaged.some((c) => c.field === 'approvers' || c.field === 'approvalMode') &&
+            up.text.includes(`Saved ${WRITE}`) &&
+            up.text.includes('Applies now. Agents ask before it runs on their next call.') &&
+            !up.text.includes('Publish a version') &&
+            down.saved.res?.status() === 200 &&
+            downStaged.some((c) => c.field === 'approvers' && c.staged === 1) &&
+            down.text.includes(`Staged changes to ${WRITE}`) &&
+            down.text.includes('Security reviews this before it applies. To send it, publish from the Versions tab.'),
+          { up: { text: up.text, op: upOp, staged: upStaged }, down: { text: down.text, staged: downStaged } },
+        );
       });
 
       check('no page errors', errors.length === 0, errors);

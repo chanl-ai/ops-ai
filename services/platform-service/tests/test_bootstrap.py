@@ -20,6 +20,8 @@ from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id
 from ops_service_kit.settings import Settings
 
+from .test_team_names import service
+
 PASSWORD = "first-admin-password-1"
 
 
@@ -63,6 +65,9 @@ async def test_the_first_admin_signs_in_with_the_bootstrap_password_as_security_
     teams = await production.get("/v1/settings/workspace-teams", headers=headers)
     assert teams.status_code == 200, teams.text
     assert teams.json()["data"] == {"securityTeam": admin.team_id, "defaultTeam": admin.team_id}
+    # The first admin is the workspace's one person, so tools-service puts no security step in front of them.
+    count = await production.get("/v1/workspace/people-count", headers=service(["settings:view"], admin.tenant_id))
+    assert count.status_code == 200 and count.json()["data"]["count"] == 1, count.text
 
 
 async def test_a_second_run_keeps_the_first_password(production: httpx.AsyncClient, database_url: str) -> None:

@@ -113,6 +113,7 @@ table lists them as that file holds them on the date in the status line. A per-t
 | `egressNewHosts` | New app addresses | workspace | `ask_security` | What happens when an app or tool names an address the account has not allowed yet. |
 | `mcpConnectionHours` | Assistant connection length | workspace | 8 | How long an assistant stays connected to a team's MCP address before the person signs in again. |
 | `securityTeamAddsSecrets` | Only Security adds secrets | workspace | off | Only the security team adds secrets. Off: builders add and use their own team's secrets. |
+| `securityStepsAlways` | Security steps with one person | workspace | off | Security steps apply even while one person is in the workspace. Off: they start when a second person joins; tools-service reads the count from `GET /v1/workspace/people-count`. |
 
 The AI and sending policies `aiSteps`, `taskAssist`, `checkBeforeSend` and `pageImages` are off until a team turns them
 on. agents-service, tools-service and documents-service read them per team when a step runs, a task opens, a write is

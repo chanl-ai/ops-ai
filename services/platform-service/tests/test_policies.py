@@ -25,6 +25,8 @@ from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
 
 DEFAULTS: dict[str, Any] = {
     "requesterMayDecide": True,
+    # A one-person workspace meets no security step until a second person joins.
+    "securityStepsAlways": False,
     # No floor under the teams' approval rules until the Security team sets one.
     "approvalsFloor": {},
     "extractionFloor": 0.8,
