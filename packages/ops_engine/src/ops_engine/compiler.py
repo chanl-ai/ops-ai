@@ -38,6 +38,7 @@ from ops_checkpointer import LeaseSupersededError
 from ops_contracts import readings as readings_contract
 from ops_contracts.errors import CODES, code_of
 from ops_service_kit.http import Json, JsonList, JsonValue
+from ops_service_kit.logging import get_logger
 
 from . import ai_steps
 from .definition import FALLBACK, MAPPING_PREFIX, TEXT_PATH, NodeInstance, WorkflowDefinition
@@ -61,6 +62,8 @@ from .ports import (
     ToolResult,
     is_outside,
 )
+
+log = get_logger("ops_engine.compiler")
 
 CHANNEL = "node:"
 INPUT = "input"
@@ -1161,6 +1164,9 @@ async def ai_split(call: NodeCall) -> Outcome:
         if ended := _split_id_of(woken):
             split = await documents.split_state(call.run_id, ended)
         else:
+            # One line per ask: two asks under one run id are a pass that ran again, two under different run ids are a
+            # worker that took another run's row.
+            log.info("split_asked", run=call.run_id, node=call.node.id, iteration=call.iteration)
             split = await documents.split(call.run_id, file_id, key=f"{call.run_id}:{call.node.id}:{call.iteration}")
     except DocumentsRefusedError as e:
         # The team has no document types, or the file is not the team's: a second try gets the same answer.
