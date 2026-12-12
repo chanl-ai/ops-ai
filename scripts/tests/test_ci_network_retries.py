@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -177,3 +179,28 @@ def test_a_try_that_hangs_is_killed_at_the_limit_and_the_step_ends_in_one_error_
     errors = [ln for ln in out.stdout.splitlines() if ln.startswith("::error::")]
     assert len(errors) == 1 and out.stdout.strip().splitlines()[-1] == errors[0], out.stdout
     assert "timed out after 3s" in errors[0] and "2 tries" in errors[0], errors[0]
+
+
+def test_a_try_whose_child_leaves_the_process_group_still_ends_at_the_limit(tmp_path: Path) -> None:
+    """A child that starts its own session is outside the group `timeout` signals, and the output pipe it inherits kept
+    the step waiting for it: 15 s on a 2 s limit when measured on a runner-style command."""
+    env, bin_dir, _ = stand_ins(tmp_path)
+    child = "import subprocess, time; subprocess.Popen(['/bin/sleep', '15'], start_new_session=True); time.sleep(60)"
+    stand_in(bin_dir, "escape", f'exec "{sys.executable}" -c "{child}"\n')
+    limit, grace = 3, 6
+
+    started = time.monotonic()
+    retry = ["bash", str(ROOT / "scripts" / "retry-network.sh"), "-n", "1", "-t", str(limit), "-l", "escaped child"]
+    out = subprocess.run(
+        [*retry, "--", "escape"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    elapsed = time.monotonic() - started
+
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert elapsed < limit + grace, f"took {elapsed:.0f}s: a child outside the try's group held the step past {limit}s"

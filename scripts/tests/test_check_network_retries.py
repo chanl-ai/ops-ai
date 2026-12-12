@@ -45,6 +45,15 @@ OWN_RETRY = lines(
 # The same function beside a call to apt-get: a rule that accepts any wrapper in front of apt-get lets this through.
 OWN_RETRY_APT = OWN_RETRY + "retry 120 sudo apt-get update -qq\n"
 OWN_RETRY_CLONE = OWN_RETRY + "retry 60 git clone --quiet --depth 1 https://example.com/plugins.git plugins\n"
+# Nothing here fetches, so the function is the only offence: the rule against a second owner must fail on it alone.
+OWN_RETRY_NO_FETCH = OWN_RETRY + "retry 3 pnpm test\n"
+# `docker image pull` is the long form of `docker pull`; no other rule matches it.
+BARE_IMAGE_PULL = lines('docker image pull "$IMAGE"')
+# The owner is named on the line and the fetch runs outside it: after `&&`, in a trailing comment, and on the line after
+# a label with one apostrophe (an odd quote count reads as an argument that runs on to the next line).
+AFTER_OWNER = lines("scripts/retry-network.sh -- true && sudo apt-get install -y foo")
+NAMED_IN_COMMENT = lines('docker pull "$IMAGE"  # not through scripts/retry-network.sh')
+LABEL_WITH_APOSTROPHE = lines('scripts/retry-network.sh -l "can\'t" -- docker pull a', "sudo apt-get install -y foo")
 
 WRAPPED_APT = lines(
     "# A bare apt-get or `docker pull` here ends the job on one 403, so the script runs them.",
@@ -101,6 +110,11 @@ def test_a_fetch_outside_the_retry_script_or_a_retry_function_of_its_own_fails_a
         ".github/workflows/run.yml": BARE_RUN,
         ".github/actions/own-retry-apt/action.yml": OWN_RETRY_APT,
         ".github/actions/own-retry-clone/action.yml": OWN_RETRY_CLONE,
+        ".github/actions/own-retry-no-fetch/action.yml": OWN_RETRY_NO_FETCH,
+        ".github/workflows/image-pull.yml": BARE_IMAGE_PULL,
+        ".github/workflows/after-owner.yml": AFTER_OWNER,
+        ".github/workflows/named-in-comment.yml": NAMED_IN_COMMENT,
+        ".github/workflows/label-with-apostrophe.yml": LABEL_WITH_APOSTROPHE,
     }
     for rel, script in offenders.items():
         plant(tmp_path, rel, script)
@@ -108,7 +122,8 @@ def test_a_fetch_outside_the_retry_script_or_a_retry_function_of_its_own_fails_a
     done = check(tmp_path)
 
     assert done.returncode == 1, done.stdout + done.stderr
-    assert [rel for rel in offenders if rel not in done.stdout] == [], done.stdout
+    unnamed = [rel for rel in offenders if rel not in done.stdout]
+    assert unnamed == [], f"no offence named for {unnamed}"
     assert "clean.yml" not in done.stdout, done.stdout
     for rel in offenders:
         (tmp_path / rel).unlink()
