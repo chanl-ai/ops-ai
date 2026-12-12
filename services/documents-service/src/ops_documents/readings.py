@@ -536,8 +536,8 @@ class Readings:
         return file.digest
 
     def _draws(self, file: FileInfo) -> bool:
-        """Whether a knowledge read of the file draws it as pages: a Word file or deck, with a converter."""
-        return self.renditions is not None and file.mime in DRAWN
+        """Whether a knowledge read draws the file as pages: an office or text file (PAGES_FIRST), with a converter."""
+        return self.renditions is not None and file.mime in PAGES_FIRST
 
     def reads_as_pages(self, file: FileInfo) -> bool:
         """Whether an extraction reads the file as drawn pages (as_pages): an office or text file, with a converter."""
@@ -750,6 +750,8 @@ class Readings:
         started = time.perf_counter()
         stack = ExitStack()
         try:
+            if drawn_key(row.key):
+                file, data = await self._as_drawing(who, row, file, data)
             reader = await asyncio.to_thread(self._open, stack, data, file, settings)
             facts, mime = reader.facts, reader.facts.mime_type
             drawn = await self._drawn(who, row, file, data, reader) if drawn_key(row.key) else None
@@ -864,6 +866,31 @@ class Readings:
         the converter turned the file away as busy, which is asked for again rather than read as text."""
         if self.renditions is None or reader.facts.mime_type not in DRAWN:
             return None
+        pdf = await self._drawing(who, row, file, data)
+        texts = None if pdf is None else await asyncio.to_thread(page_texts, pdf)
+        if pdf is None or texts is None:
+            await self.store.set_rendition(row, None)
+            return None
+        pages = [reader.page(n) for n in range(1, reader.facts.page_count + 1)]
+        return pdf, on_pages(reader.facts.mime_type, pages, texts)
+
+    async def _as_drawing(self, who: Who, row: ReadingRow, file: FileInfo, data: bytes) -> tuple[FileInfo, bytes]:
+        """An OpenDocument, RTF, HTML or spreadsheet file (PAGES_FIRST, not DRAWN) on a drawn key, read as the PDF it
+        is drawn into: these have no page layout of their own to map, so the PDF is read as an uploaded PDF is. The
+        file itself when it cannot be drawn, read from its text as before."""
+        if self.renditions is None or file.mime not in PAGES_FIRST or file.mime in DRAWN:
+            return file, data
+        pdf = await self._drawing(who, row, file, data)
+        if pdf is None or await asyncio.to_thread(page_texts, pdf) is None:
+            await self.store.set_rendition(row, None)
+            return file, data
+        stem = file.name.rsplit(".", 1)[0] or "document"
+        return file.model_copy(update={"mime": "application/pdf", "name": f"{stem}.pdf"}), pdf
+
+    async def _drawing(self, who: Who, row: ReadingRow, file: FileInfo, data: bytes) -> bytes | None:
+        """The PDF the file is drawn into, made once per content digest for the team (else the one kept), scanned
+        clean; None when it cannot be drawn. ConverterBusy when the converter turned it away as busy."""
+        assert self.renditions is not None
         kept = await self.store.rendition(row.team, row.digest)
         if kept is None or await self.renditions.gone(who, kept):
             made = await self.renditions.make(who, file, data, row.digest, replacing=kept)
@@ -878,13 +905,7 @@ class Readings:
             kept = made
         else:
             await self.store.set_rendition(row, kept)
-        pdf = await self.renditions.scanned(who, kept)
-        texts = None if pdf is None else await asyncio.to_thread(page_texts, pdf)
-        if pdf is None or texts is None:
-            await self.store.set_rendition(row, None)
-            return None
-        pages = [reader.page(n) for n in range(1, reader.facts.page_count + 1)]
-        return pdf, on_pages(reader.facts.mime_type, pages, texts)
+        return await self.renditions.scanned(who, kept)
 
     async def _retry(self, row: ReadingRow) -> None:
         """Describes again only the pages whose picture was refused for a reason that passes; every other page is kept.

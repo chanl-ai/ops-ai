@@ -847,10 +847,12 @@ class Extractor:
             return (200 if held.status not in ("queued", "running") else 202), answer_of(held)
         try:
             pages = None
-            # A file read as drawn pages is queued unless asked inline: drawing it takes the converter seconds.
+            # A file read as drawn pages is queued (202) unless asked inline, since drawing takes the converter seconds;
+            # only a request that switches page images on is drawn here, so every other caller keeps its 200.
             drawn = (
-                self.readings is not None and self.readings.reads_as_pages(row) and await self._sees_pages(who, request)
-            )
+                self.readings is not None and self.readings.reads_as_pages(row) and _asked(request) == ACCURATE
+                and await self._sees_pages(who, request)
+            )  # fmt: skip
             if inline and drawn and self.readings is not None:
                 row = await self.readings.as_pages(who, row)
             if inline or (row.size <= SYNC_BYTES and not drawn):
