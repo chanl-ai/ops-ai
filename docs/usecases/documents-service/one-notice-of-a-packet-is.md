@@ -1,6 +1,6 @@
 # One notice of a packet is read apart from its neighbours
 
-Status: draft. Id: `uc-998`. Service: `documents-service`. Layers: api, sdk.
+Status: draft. Id: `uc-998`. Service: `documents-service`. Layers: api, sdk, ui.
 
 A packet arrives as one PDF holding many notices. A workflow's Split step finds each notice's pages and a Start
 workflow step starts one run per notice; each run's Extract from file step reads its notice with `pages`, so the model
@@ -23,6 +23,7 @@ without the sheet.
 | S5 | The workflow's Split step finds the packet's notices, and the run ends having started them | api, sdk | 5 | 5 |
 | S6 | Each notice gets its own run, given the split, its document, type, confidence and pages; a notice the split has no type for gets one too, flagged by its empty type and its confidence, not skipped | api, sdk | 5 | 6 |
 | S7 | Each typed notice's run reads its own pages and gets its own type's field, not a neighbour's; the untyped one is held for a person, not read | api, sdk | 5 | 7 |
+| S8 | A builder sets the page range of the notice workflow's Extract step in the editor, publishes both workflows, runs the packet from the editor, and reads on the run page one started run for each notice and the routing sheet held for a person | ui | 8 | 8 |
 
 ## Preconditions
 
@@ -44,6 +45,7 @@ without the sheet.
 | 5 | Run the packet workflow on the uploaded packet and wait for it and for every run it started | the run succeeds and ends `started`; the Split step's output lists the notices the generator's truth gives plus the routing sheet, with the pages and type of each, the sheet's type empty |
 | 6 | List the runs of the notice workflow | one run per document the split listed, the routing sheet among them; each run's input holds `splitId`, `fileId`, `documentId`, `confidence` and `pages` as that document had them, and `type` as the split gave it, which is empty (null or `unknown`) for the sheet; no team type was made for it |
 | 7 | Read each notice run's Extract step | each typed notice's run succeeded; `pagesRead` is the notice's pages, and the type's `<type>_ref` value is the one the scripted model gives that notice; the routing sheet's run ended held for a person and ran no Extract step |
+| 8 | In the console as a builder (ui layer only): save the two workflows from step 4 as drafts with every setting but the notice workflow's Page numbers; open the notice workflow, set the Extract step's Page numbers to the run's `pages` and publish; open the packet workflow, see its Split step's File set from the run's file, and publish; start it from the editor on the uploaded packet as a live run; open the run | the run page lists "Runs it started" with one row for each notice, the routing sheet's row ending "Held for a person" and each typed notice's row "Read" or "Needs a look"; each started run's input and Extract step read as in steps 6 and 7; the page does not scroll sideways at 1440 or 390 |
 
 ## Acceptance layers
 
@@ -51,10 +53,14 @@ without the sheet.
 |---|---|---|
 | api | `documents-service/scripts/test-uc-998-api.py` | written; not run (the runner starts services with `uv`, which the builder lane does not use) |
 | sdk | `documents-service/scripts/test-uc-998-sdk.py` | written; not run, as above; steps 4 to 7 through the Python SDK (`ops.workflows`) |
+| ui | `documents-service/scripts/test-uc-998-ui.mjs` | written; not run (needs a stack with the console, the worker and the scripted model); step 8 as the builder at 1440 and 390 |
 
-Run: `make usecase-test UC=uc-998 LAYER=api` and `make usecase-test UC=uc-998 LAYER=sdk`. On the walk box:
-`make box-usecases NAME=ops-ai-box-1 UC=uc-998 LAYER=api` and the same with `LAYER=sdk`.
-Both scripts share the workflows and the checks in `documents-service/scripts/packet_workflows.py`.
+Run: `make usecase-test UC=uc-998 LAYER=api`, the same with `LAYER=sdk` and `LAYER=ui`. On the walk box:
+`make box-usecases NAME=ops-ai-box-1 UC=uc-998 LAYER=api` and the same with `LAYER=sdk` and `LAYER=ui`.
+The api and sdk scripts share the workflows and the checks in `documents-service/scripts/packet_workflows.py`; the ui
+script takes the packet, the workflows and the scripted answers from the same module. The runner reads a ui script from
+`scripts/` beside the others; the job-folder `ui.mjs` is not resolved yet, so this use case stays in the service folder
+until it is.
 
 ## Non-vacuous check
 
@@ -66,6 +72,12 @@ Step 4 fails when the team has no Split step (the workflow is refused as an unkn
 fails when the Split step does not run or ends by its error port. Step 6 fails when a document is skipped (fewer runs
 than documents, the routing sheet being the one most likely left out) or a run is started without what the split knew
 of its notice. Step 7 fails when a run reads a neighbour's pages or the whole packet, or reads the sheet.
+
+Step 8 fails when the Page numbers set in the editor is not stored (the stored version has no `pages`, so each run
+reads the whole packet and its `pagesRead` is not its notice's pages), when the Split step does not read the run's file,
+when the run page lists fewer rows than notices, or when the routing sheet's row is read, not held for a person. The
+workflows are saved with their other settings through the API first because a version with a failing check is refused;
+the editor is where the page range is set, and the packet workflow's wiring is not dragged.
 
 The route's behaviour is proven red to green by `services/documents-service/tests/test_extraction_pages.py` (red:
 `pages: Extra inputs are not permitted`; green: four tests). These scripts have not been seen red or green on a stack.

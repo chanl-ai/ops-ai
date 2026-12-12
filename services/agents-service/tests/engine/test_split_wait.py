@@ -3,8 +3,10 @@ split.finished does not wake the step that waits on it; a split that ends betwee
 nothing, so the step sits until its time limit; a refusal documents-service repeats (a team with no document types)
 is tried again for ever instead of taking the error port; a split asked while the file's scan is still pending (409)
 takes the error port at once, where Extract from file asks again; an Extract from file step given a page the file does
-not have is asked again and leaves without the code that names the cause; a refusal by permission (403) is asked again
-by either step, though a later try is refused the same way."""
+not have is asked again and leaves without the code that names the cause; a role refused the file (403) is asked again
+by either step, though a later try is refused the same way; a 401 answered because the team's permissions changed
+mid-run takes the error port at once, though the next ask carries a current token and passes. Of the two, only 403 is
+final."""
 
 from __future__ import annotations
 
@@ -168,13 +170,21 @@ async def _published(engine: AsyncEngine, tenant: str, flow: Any) -> str:
 @dataclass
 class CountedDocuments(FakeDocumentsService):
     """documents-service as the adapter reaches it over HTTP, keeping every request it is asked and answering the first
-    `scanning` split asks 409, as it does while the file's scan is not clean."""
+    `scanning` split asks 409, as it does while the file's scan is not clean, and the first `stale` asks 401, as it does
+    when the team's permissions changed after the run's token was issued."""
 
     asked: list[str] = field(default_factory=list[str])
     scanning: int = 0
+    stale: int = 0
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.asked.append(f"{request.method} {request.url.path}")
+        if request.method == "POST" and self.stale:
+            self.stale -= 1
+            changed = "Your roles or permissions changed since this token was issued. Refresh it or sign in again."
+            return httpx.Response(
+                401, json={"success": False, "error": {"code": "permissions_changed", "message": changed}}
+            )
         if request.method == "POST" and request.url.path == "/v1/documents/splits" and self.scanning:
             self.scanning -= 1
             error = {"code": "conflict", "message": "fil_9 scan is pending"}
@@ -287,8 +297,9 @@ async def test_a_page_the_file_does_not_have_is_asked_once_and_takes_the_error_p
 async def test_a_refused_permission_is_asked_once_and_takes_the_error_port_with_its_code(
     engine: AsyncEngine, settings: Settings, entry: str
 ) -> None:
-    """A role that may not read the file is refused 403 the same way every time, so a second ask only repeats it. Only a
-    timeout, a rate limit, a scan not clean yet or this service's own token refused (401) can change on a later try."""
+    """A role that may not read the file is refused 403 the same way every time, so a second ask only repeats it: 403 is
+    the one status here that is final. A timeout, a rate limit, a scan not clean yet and a 401 can change on a later
+    try (the next test)."""
     tenant = f"t-{uuid4().hex[:8]}"
     docs = CountedDocuments(refuse=(403, "role_required", "Your role in this team cannot read this file"))
     run_id = await (_split_run(engine, tenant) if entry == "split" else _extract_run(engine, tenant, [1]))
@@ -300,3 +311,21 @@ async def test_a_refused_permission_is_asked_once_and_takes_the_error_port_with_
     output: dict[str, Any] = done["output"] or {}
     code: str | None = output.get("code")
     assert (done["outcome"], code, len(asks)) == ("error", "role_required", 1), (done, docs.asked)
+
+
+@pytest.mark.parametrize("entry", ["split", "extract"])
+async def test_a_401_from_permissions_changing_mid_run_is_asked_again_and_the_step_finishes(
+    engine: AsyncEngine, settings: Settings, entry: str
+) -> None:
+    """The team's roles changed after the run's token was issued, so documents-service answers 401 `permissions_changed`
+    (ops_identity resolve.py) to that token; the next ask is made with a current one and passes. Taking the error port
+    on the 401 failed a run that a second ask would have finished."""
+    tenant = f"t-{uuid4().hex[:8]}"
+    docs = CountedDocuments(pages={"fil_9": ["Levy notice"]}, segments={"fil_9": NOTICES}, stale=1)
+    run_id = await (_split_run(engine, tenant) if entry == "split" else _extract_run(engine, tenant, [1]))
+    w = _worker(engine, settings)
+    w.host.ports.documents = DocumentsExtractions(docs.client(), EngineTransactions(engine))  # type: ignore[assignment]
+    await drain(w)
+    done = await _run(engine, tenant, run_id)
+    asks = [a for a in docs.asked if a.startswith("POST ")]
+    assert (done["outcome"], len(asks)) == ("ok", 2), (done, docs.asked)
