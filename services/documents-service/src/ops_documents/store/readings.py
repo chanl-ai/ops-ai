@@ -256,11 +256,16 @@ class ReadingsStore(Store):
         async with self.tx() as c:
             return (await c.execute(query)).scalar_one_or_none()
 
-    async def set_rendition(self, row: ReadingRow, file_id: str | None, *, replacing: str | None = None) -> None:
+    async def set_rendition(
+        self, row: ReadingRow, file_id: str | None, *, replacing: str | None = None, held: Held | None = None
+    ) -> None:
         """Names the PDF the reading's file was drawn into (None: none). `replacing` is a drawing Files deleted: every
-        reading of the team's bytes that named it names the new one."""
+        reading of the team's bytes that named it names the new one. With `held`, only while that worker holds the
+        reading's job."""
         t = documents_readings
         async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))
@@ -355,11 +360,15 @@ class ReadingsStore(Store):
         assert found is not None
         return found
 
-    async def start(self, row: ReadingRow, *, at: datetime) -> int:
-        """Marks the reading begun once more; the number of tries, this one included."""
+    async def start(self, row: ReadingRow, *, at: datetime, held: Held | None = None) -> int:
+        """Marks the reading begun once more; the number of tries, this one included. With `held`, only while that
+        worker still holds the reading's job (LeaseLost otherwise): a worker that went quiet after it read the
+        reading as queued must not put back to reading what the worker that took the job over has finished."""
         t = documents_readings
         tries = row.attempts + 1
         async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))
@@ -367,9 +376,12 @@ class ReadingsStore(Store):
             )
         return tries
 
-    async def opened(self, row: ReadingRow, *, pages_total: int, facts: Json) -> None:
+    async def opened(self, row: ReadingRow, *, pages_total: int, facts: Json, held: Held | None = None) -> None:
+        """Records the page count and facts of the opened file; with `held`, only while that worker holds the job."""
         t = documents_readings
         async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))
@@ -451,10 +463,13 @@ class ReadingsStore(Store):
             )
         return bool(done.rowcount)
 
-    async def stop_redraw(self, row: ReadingRow) -> None:
-        """The converter refused the reading's file for good: it is never drawn again."""
+    async def stop_redraw(self, row: ReadingRow, *, held: Held | None = None) -> None:
+        """The converter refused the reading's file for good: it is never drawn again. With `held`, only while that
+        worker holds the reading's job."""
         t = documents_readings
         async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))

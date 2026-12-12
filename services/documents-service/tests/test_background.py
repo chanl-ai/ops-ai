@@ -105,11 +105,11 @@ async def test_a_queued_reading_that_fails_starts_the_next_and_reports_on_health
     failing = await s.stored(pages_pdf(8), name="failing.pdf", mime="application/pdf")
     good = await s.stored(pages_pdf(7), name="good.pdf", mime="application/pdf")
 
-    async def start(row: ReadingRow, *, at: Any) -> int:
+    async def start(row: ReadingRow, *, at: Any, held: Any = None) -> int:
         if row.file_id == failing:
             raise OSError("the database refused the write")
         await gate.wait()
-        return await real_start(row, at=at)
+        return await real_start(row, at=at, held=held)
 
     monkeypatch.setattr(readings.store, "start", start)
 

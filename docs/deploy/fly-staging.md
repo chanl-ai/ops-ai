@@ -267,8 +267,19 @@ apps, so it runs migrations, grants, the process checks and the click walk as st
 | Peak memory during the walk | 1.54 GB in use of 4 GB | `MemTotal - MemAvailable` sampled each second on the machine |
 | Largest processes | agents 278 MB, worker 250, tools 169, console 145, documents 134, files 132, kb 128, platform 116, models 100 MB RSS | `/proc/<pid>/status` after the walk |
 
-`fly.toml` sets `auto_stop_machines = "stop"` and `min_machines_running = 0`: the machine stops when no request has
-come for a few minutes, and the worker's timers do not run while it is stopped.
+`fly.toml` sets `auto_stop_machines = "suspend"` and `min_machines_running = 0`: the machine is suspended when no request
+has come for a few minutes, and nothing runs on it while it is suspended: not the worker's timers, and not the loops that
+claim queued jobs (readings and extractions).
+
+| While the machine is suspended | What happens |
+|---|---|
+| A job is queued (a reading or extraction asked for) | It waits, unread, until a request wakes the machine (36 to 40 s) and the claim loop runs again |
+| A job is running | Its lease runs out meanwhile and it is claimed again after the wake, continuing from the page it was on; each lost lease counts as a lapse, and a job at 5 lapses fails with "stopped after its worker was lost 5 or more times" |
+
+A background read has no request behind it, so a long one can be suspended mid-way. To keep one machine awake, set
+`min_machines_running = 1` in `deploy/fly/fly.toml` and deploy: Fly's proxy then never suspends staging's one machine
+and queued jobs are claimed at once. It costs the always-on price in the Cost section below. `fly machine start` alone
+does not keep it: the proxy suspends it again once it is idle.
 
 ## Cost
 

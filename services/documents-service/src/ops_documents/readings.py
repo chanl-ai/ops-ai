@@ -758,7 +758,7 @@ class Readings:
         """Reads the reading from its next page as the worker holding its job: every page and the end are saved only
         while the job is still held, and the job's claims, not the process's starts, count its tries (a stop gives
         its try back)."""
-        await self.store.start(row, at=self.clock())
+        await self.store.start(row, at=self.clock(), held=held)
         tries = held.job.attempts
         if tries > MAX_TRIES:
             await self._fail(row, "too_many_tries", TOO_MANY_TRIES, held=held)
@@ -776,13 +776,15 @@ class Readings:
         try:
             reader = await asyncio.to_thread(self._open, stack, data, file, settings)
             facts, mime = reader.facts, reader.facts.mime_type
-            drawn = await self._drawn(who, row, file, data, reader) if drawn_key(row.key) else None
+            drawn = await self._drawn(who, row, file, data, reader, held=held) if drawn_key(row.key) else None
             seen, total = (data, mime), facts.page_count
             if drawn is not None:
                 pdf, pages_drawn = drawn
                 seen, total = (pdf, "application/pdf"), len(pages_drawn)
                 facts = facts.model_copy(update={"page_count": total, "paged": True})
-            await self.store.opened(row, pages_total=total, facts=facts.model_dump(mode="json", by_alias=True))
+            await self.store.opened(
+                row, pages_total=total, facts=facts.model_dump(mode="json", by_alias=True), held=held
+            )
             described = await self._described_so_far(row)
             waits: set[str] = set()
             sends: bool | None = None  # the policy as it is now, asked before the first picture leaves
@@ -881,10 +883,11 @@ class Readings:
             stack.close()
 
     async def _drawn(
-        self, who: Who, row: ReadingRow, file: FileInfo, data: bytes, reader: FileReader
+        self, who: Who, row: ReadingRow, file: FileInfo, data: bytes, reader: FileReader, *, held: Held
     ) -> tuple[bytes, list[Page]] | None:
         """The file drawn as a PDF (made once per content digest for the team, else the one already kept) and its
-        reading's pages as drawn; None when it cannot be drawn, so the reading goes on as text only."""
+        reading's pages as drawn; None when it cannot be drawn, so the reading goes on as text only. What it records
+        on the reading it records only while the worker holds the reading's job."""
         if self.renditions is None or reader.facts.mime_type not in DRAWN:
             return None
         kept = await self.store.rendition(row.team, row.digest)
@@ -892,17 +895,17 @@ class Readings:
             made = await self.renditions.make(who, file, data, row.digest, replacing=kept)
             if not isinstance(made, str):
                 if made.final:
-                    await self.store.stop_redraw(row)
+                    await self.store.stop_redraw(row, held=held)
                 return None
             # Named before the scan is waited on, so a reading tried again waits for this file and draws nothing.
-            await self.store.set_rendition(row, made, replacing=kept)
+            await self.store.set_rendition(row, made, replacing=kept, held=held)
             kept = made
         else:
-            await self.store.set_rendition(row, kept)
+            await self.store.set_rendition(row, kept, held=held)
         pdf = await self.renditions.scanned(who, kept)
         texts = None if pdf is None else await asyncio.to_thread(page_texts, pdf)
         if pdf is None or texts is None:
-            await self.store.set_rendition(row, None)
+            await self.store.set_rendition(row, None, held=held)
             return None
         pages = [reader.page(n) for n in range(1, reader.facts.page_count + 1)]
         return pdf, on_pages(reader.facts.mime_type, pages, texts)
