@@ -138,11 +138,11 @@ export const NAV: NavGroup[] = [
       { title: 'Settings', url: '/settings', icon: IconSettings, needs: SETTINGS_VIEW, or: [cell('access', 'manage')], also: ['/account'] },
     ],
   },
-  // The second line's view of risk across projects (flag risk_area). Any member of the team reads it: platform-service
-  // checks no cell for it yet, so the row names none.
+  // The second line's view of risk across projects (flag risk_area). The area has no cell of its own yet, so
+  // platform-service answers /v1/risk/* to who holds access.manage in the team, and the row is offered to the same people.
   {
     label: 'Risk',
-    items: [{ title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area' }],
+    items: [{ title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('access', 'manage') }],
   },
 ];
 
