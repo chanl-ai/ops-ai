@@ -19,7 +19,7 @@ if [ ! -x "$root/.venv/bin/python" ]; then
   bash "$root/scripts/lane.sh" --link "$root" || true
 fi
 if [ ! -x "$root/.venv/bin/python" ]; then
-  echo "verify-staged: no .venv here or in the main checkout; run pnpm install (and uv sync) in $root, then commit again"
+  echo "verify-staged: no .venv here or in the main checkout; run pnpm install in $root, and in a lane scripts/lane.sh venv <lane> (uv sync in any other tree), then commit again"
   exit 1
 fi
 index="${GIT_INDEX_FILE:-$git_dir/index}"
@@ -95,7 +95,7 @@ if touches '^apps/(console|embed)/|^package\.json$|^pnpm-lock\.yaml$'; then
   # files that changed since the last commit check, and their dependents, are checked again, with the same errors.
   # The unit tests are the ones next to the staged sources (the whole suite runs in .githooks/pre-push).
   if [ ! -d "$root/node_modules" ] || [ ! -d "$root/apps/console/node_modules" ]; then
-    echo "verify-staged: this worktree has no node_modules; run pnpm install (and uv sync) in $root, then commit again"
+    echo "verify-staged: this worktree has no node_modules; run pnpm install in $root, and in a lane scripts/lane.sh venv <lane> (uv sync in any other tree), then commit again"
     exit 1
   fi
   mkdir -p "$tsc_state"
