@@ -35,6 +35,19 @@ test('only a PDF or a picture is drawn as pages', () => {
   assert.equal(documentCore.drawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), false);
 });
 
+const slides = (count: number, paged = true) => ({ paged, pages: Array.from({ length: count }, (_, i) => ({ number: i + 1, readBy: 'text', warnings: [] })) });
+
+// The stepper turns the text's own pages. It waited for a converter to draw the file as a PDF, so a deck on a system
+// with none showed its slides' text with no way to reach the second slide.
+test('a deck with no page converter steps through its slides', () => {
+  assert.equal(documentCore.stepPages(slides(12)), 12);
+});
+
+test('text that is not read page by page has no stepper', () => {
+  assert.equal(documentCore.stepPages(slides(1, false)), 0);
+  assert.equal(documentCore.stepPages(undefined), 0);
+});
+
 // A Word file, deck or sheet without drawn pages says a page preview is not available, in one wording.
 test('a file that is not drawn says a page preview is not available, by kind', () => {
   const word = documentCore.undrawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document');

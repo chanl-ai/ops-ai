@@ -1,4 +1,4 @@
-import type { ItemWithDetail } from '@/lib/types/knowledge';
+import type { ItemText, ItemWithDetail } from '@/lib/types/knowledge';
 
 import { ERROR_CLASS_LABEL } from './error-class-label.ts';
 
@@ -55,6 +55,11 @@ documentCore.refusal = (status: number, what = 'document'): string => {
 /** Whether a file is drawn as pages in the original's pane: PDFs and pictures are; Word files and decks are once the
  * converter has drawn them as a PDF. */
 documentCore.drawn = (mime: string): boolean => mime === 'application/pdf' || mime.startsWith('image/');
+
+/** How many pages the page stepper turns: the pages of a document whose text is read page by page, 0 for one that is not.
+ * It does not depend on the file being drawn: a deck with no converter still has its text slide by slide, and the stepper
+ * turns that text. */
+documentCore.stepPages = (text: Pick<ItemText, 'paged' | 'pages'> | undefined): number => (text?.paged ? text.pages.length : 0);
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
