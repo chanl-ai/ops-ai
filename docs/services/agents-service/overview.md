@@ -123,8 +123,10 @@ A read no model reply answered pauses a review whose read carries `reason` (`{co
 value empty. `POST /reviews/{id}/decision` Approve of such a step answers 400 `required_fields_empty` with
 `details.fields` until each required field has a value, checked on the reviewer's `edited` records, else on the paused
 read. For a read the model did answer, Approve is held only when the team set the `confirmNeedsRequired` policy to
-`every`. The same check applies to a typed action that declares `requires: required_fields_filled`. Mark exception,
-Reject and the other options are never held. A bulk decision lists such an id under `skipped` with the message.
+`every`. The same check applies to a typed action that declares `requires: required_fields_filled`, which holds every
+read whatever the team chose. An action has one `requires`, so `document_check` (`key_fields_confirmed`) holds a failed
+read through this check and a key-field read through the confirmations; a type that names `required_fields_filled`
+instead drops the confirmations, and no seeded type does. Mark exception, Reject and the other options are never held. A bulk decision lists such an id under `skipped` with the message.
 `ops_contracts.field_values.has_value` decides what counts as a value (`ops_agents/api/engine_reviews.py`,
 `tests/engine/test_required_fields_empty.py`, `tests/unit/test_review_document_read.py`).
 
