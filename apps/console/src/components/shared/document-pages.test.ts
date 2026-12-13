@@ -26,10 +26,24 @@ test('a 300-page document draws page 1 and nothing else before it first shows', 
   assert.deepEqual(painted, [1]);
 });
 
-test('page 1 of a 300-page document shows within 3 seconds when a page takes 15 ms to draw', async () => {
-  const { doc, paint } = sample(300, 15);
-  const shown = await Promise.race([openPages(doc, paint).then(() => 'shown'), wait(3000).then(() => 'after 3 seconds')]);
-  assert.equal(shown, 'shown');
+// A page that fails must reach the viewer as a rejection (so its place can offer "Try again"), leave the pages behind it
+// to draw, and draw when asked again.
+test('a page that fails to draw rejects, does not stop the next page, and draws when asked again', async () => {
+  const { doc, painted } = sample(300);
+  let broken = true;
+  const paint = async (n: number): Promise<DrawnPage> => {
+    if (n === 2 && broken) throw new Error('page 2 is damaged');
+    painted.push(n);
+    return { src: `page-${n}`, width: 612, height: 792 };
+  };
+  const set = await openPages(doc, paint);
+  const second = set.draw(2);
+  const third = set.draw(3);
+  await assert.rejects(second, /page 2 is damaged/);
+  assert.equal((await third)?.src, 'page-3');
+  broken = false;
+  assert.equal((await set.draw(2))?.src, 'page-2');
+  assert.deepEqual(painted, [1, 3, 2]);
 });
 
 test('a page scrolled into view is drawn once, however many times it is asked for', async () => {

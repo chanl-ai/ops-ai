@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Loader2 } from 'lucide-react';
 
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 import { onePage, openPages, type DrawnPage, type PageSet } from './document-pages';
@@ -62,17 +63,23 @@ export function DocumentViewer({
 }) {
   const [set, setSet] = React.useState<PageSet | null>(null);
   const [drawn, setDrawn] = React.useState<Record<number, DrawnPage>>({});
+  const [failed, setFailed] = React.useState<Record<number, true>>({});
   const [error, setError] = React.useState<string | null>(null);
   const holder = React.useRef<HTMLDivElement>(null);
+  // The set that is on screen: a draw that settles after the document changed or closed belongs to a set that is gone.
+  const current = React.useRef<PageSet | null>(null);
 
   React.useEffect(() => {
     let live = true;
     const show = (opened: PageSet) => {
+      current.current = opened;
       setDrawn({ 1: opened.first });
       setSet(opened);
     };
+    current.current = null;
     setSet(null);
     setDrawn({});
+    setFailed({});
     setError(null);
     if (mime.startsWith('image/')) {
       const img = new Image();
@@ -101,21 +108,31 @@ export function DocumentViewer({
     };
   }, [url, mime]);
 
+  // Draws page n, or marks it failed so its place offers a retry. A new attempt clears an earlier failure first.
+  const want = React.useCallback(
+    (n: number) => {
+      if (!set) return;
+      setFailed((f) => {
+        if (!f[n]) return f;
+        const next = { ...f };
+        delete next[n];
+        return next;
+      });
+      set.draw(n).then(
+        (p) => current.current === set && p && setDrawn((d) => (d[n] ? d : { ...d, [n]: p })),
+        () => current.current === set && setFailed((f) => ({ ...f, [n]: true })),
+      );
+    },
+    [set],
+  );
+
   // Draws the pages that are shown: the stepped page and the one after it, or each page as it nears the scroll frame.
   React.useEffect(() => {
     if (!set) return;
-    let live = true;
-    const want = (n: number) => {
-      set.draw(n).then(
-        (p) => live && p && setDrawn((d) => (d[n] ? d : { ...d, [n]: p })),
-        () => undefined, // the document was closed under a draw
-      );
-    };
     if (page) {
       want(page);
       want(page + 1);
       return () => {
-        live = false;
         set.cancel(page);
         set.cancel(page + 1);
       };
@@ -132,11 +149,8 @@ export function DocumentViewer({
       { root: holder.current, rootMargin: '100% 0px' },
     );
     holder.current?.querySelectorAll('[data-page]').forEach((el) => watch.observe(el));
-    return () => {
-      live = false;
-      watch.disconnect();
-    };
-  }, [set, page]);
+    return () => watch.disconnect();
+  }, [set, page, want]);
 
   React.useEffect(() => {
     if (!selected || !holder.current) return;
@@ -156,10 +170,20 @@ export function DocumentViewer({
   return (
     <div ref={holder} className={cn('flex flex-col gap-3 overflow-auto rounded-lg border bg-muted/30 p-3', className)} data-testid="document-viewer">
       {numbers.map((n) => (
-        <div key={n} className="relative w-full overflow-hidden rounded-sm bg-white shadow-xs" style={{ aspectRatio: `${sizeOf(n).width} / ${sizeOf(n).height}` }} data-testid={`viewer-page-${n}`} data-page={n} aria-busy={drawn[n] ? undefined : true}>
-          {drawn[n] && (
+        // A drawn page is the PDF's own white; a place waiting for its page is a muted block, so it does not read as a blank sheet in dark mode.
+        <div key={n} className={cn('relative w-full overflow-hidden rounded-sm shadow-xs', drawn[n] ? 'bg-white' : 'bg-muted')} style={{ aspectRatio: `${sizeOf(n).width} / ${sizeOf(n).height}` }} data-testid={`viewer-page-${n}`} data-page={n} aria-busy={drawn[n] || failed[n] ? undefined : true}>
+          {drawn[n] ? (
             // eslint-disable-next-line @next/next/no-img-element -- a rendered page held in memory
             <img src={drawn[n].src} alt={`Page ${n}`} className="absolute inset-0 size-full" />
+          ) : (
+            failed[n] && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center" data-testid={`viewer-page-${n}-failed`}>
+                <p className="text-sm text-destructive-text">Page {n} could not be drawn.</p>
+                <Button type="button" size="sm" variant="outline" onClick={() => want(n)}>
+                  Try again
+                </Button>
+              </div>
+            )
           )}
           {boxes
             .filter((b) => b.page === n)
