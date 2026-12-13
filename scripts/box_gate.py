@@ -16,7 +16,8 @@ shared .venv at its own sources to get through the gate:
   The count itself is kept on the box by scripts/box-lock.sh, which sprite-lane.sh calls next.
 The gate does not ask where origin/<branch> is: sprite-lane.sh gives the box this sha and the box fetches exactly it, so
 the green belongs to what runs even when the branch on origin has moved on (the generated-commit job pushes to a pull
-request's branch). A sha that was never pushed fails at that fetch.
+request's branch). A sha no remote-tracking branch holds (`git branch -r --contains`) is refused here, before a run is
+counted, because the box would fail to fetch it from origin.
 develop, main, hotfix/* and dependabot/* need neither the green nor the card (prefixes: push_gate.EXEMPT_PREFIXES).
 """
 
@@ -92,6 +93,13 @@ def ci_ok_green(sha: str) -> bool:
     return pr_flow.ci_ok(sha, os.environ.get("GITHUB_REPOSITORY") or "{owner}/{repo}", gh) == "success"
 
 
+def on_a_remote_branch(sha: str) -> bool:
+    """True when a remote-tracking branch holds `sha`: the box fetches the commit from origin. A git that cannot say
+    (an unknown commit) is no."""
+    done = subprocess.run(["git", "branch", "-r", "--contains", sha], capture_output=True, text=True, check=False)
+    return done.returncode == 0 and bool(done.stdout.strip())
+
+
 def main(argv: list[str]) -> int:
     if len(argv) not in (2, 3) or (len(argv) == 3 and not re.fullmatch(r"[0-9a-f]{40}", argv[2])):
         print(__doc__, file=sys.stderr)
@@ -106,6 +114,13 @@ def main(argv: list[str]) -> int:
         print(
             f"box_gate: no green for {branch}@{sha[:9] or '?'}; it needs a green `ci-ok` run on GitHub for this exact "
             "commit (mark a pull request ready and let its CI finish), or a `make ci-local` pass logged here",
+            file=sys.stderr,
+        )
+        return 1
+    if not on_a_remote_branch(sha):
+        print(
+            f"box_gate: {branch}@{sha[:9]} is on no remote branch; push it (or git fetch, if it was pushed from "
+            "elsewhere), because the box fetches that commit from origin",
             file=sys.stderr,
         )
         return 1
