@@ -118,6 +118,14 @@ A deploy never invents an account: a role with no lines in the file fails the de
 copy the file into the `STAGING_ROLES_ENV` secret. The same targets with no `ENV` check a local or preview stack, whose
 people platform-service seeds at boot; `make up` runs it.
 
+The Security team's accounts need the owner's yes before anyone types `STG_ROLES_TEAM_3`, because the Admin is a
+standing Security-admin login on staging. Once the id is typed, the file and the `STAGING_ROLES_ENV` secret must carry
+all four team-3 lines (`STG_ROLE3_ADMIN_*` and `STG_ROLE3_BUILDER_*`, email and password), or the deploy's seed fails at
+the role accounts step. Keep the generated `walk3-` addresses: the seed re-sends a pending invitation of the same role
+and sets the file's password on it, so a real person's address in those lines would take the file's password. To rotate
+the Admin's password, use the password row above. To retire the account, remove the member in the console, delete both
+`STG_ROLE3_ADMIN_*` lines and the typed id if no team-3 account stays, and update the secret.
+
 Records with no delete route stay in the test teams (cases, chats, runs, reviews, document types).
 
 ## Deploy
