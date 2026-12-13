@@ -148,15 +148,20 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
   git archive "$local_sha" | tar -x -C "$tmp"
   status=0
   if [ -n "$files" ]; then
-    # The stand-in script comes from origin/develop like the gate scripts: a tree cut before it existed has no copy.
-    if ! script_from_develop scripts/hook-uv-shim.sh "$tmp/.hook-uv-shim.sh"; then
-      rm -rf "$tmp"
-      echo "pre-push: $script_why, so ruff cannot run; git fetch origin develop and merge it, then push again"
-      exit 1
+    lint_path=$PATH
+    if [ -z "${OPS_RUFF:-}" ]; then
+      # The stand-in script comes from origin/develop like the gate scripts: a tree cut before it existed has no copy.
+      # A ruff named in OPS_RUFF runs as given, with no uv in it.
+      if ! script_from_develop scripts/hook-uv-shim.sh "$tmp/.hook-uv-shim.sh"; then
+        rm -rf "$tmp"
+        echo "pre-push: $script_why, so ruff cannot run; git fetch origin develop and merge it, then push again"
+        exit 1
+      fi
+      sh "$tmp/.hook-uv-shim.sh" "$tmp/.bin"
+      lint_path="$tmp/.bin:$root/.venv/bin:$PATH"
     fi
-    sh "$tmp/.hook-uv-shim.sh" "$tmp/.bin"
     # shellcheck disable=SC2086
-    (cd "$tmp" && export PATH="$tmp/.bin:$root/.venv/bin:$PATH" && $ruff check $files && $ruff format --check $files)
+    (cd "$tmp" && PATH=$lint_path && $ruff check $files && $ruff format --check $files)
     status=$?
   fi
   if [ "$status" -eq 0 ] && [ -n "$console" ]; then
