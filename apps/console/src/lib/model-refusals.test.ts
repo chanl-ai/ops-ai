@@ -3,11 +3,13 @@ import { test } from 'node:test';
 
 import { MODEL_PROVIDERS_HREF, modelRefusal } from './model-refusals.ts';
 
-const PROVIDER_CODES = ['provider_unreachable', 'provider_timeout', 'provider_auth_failed', 'provider_rate_limited', 'provider_bad_request', 'provider_error', 'provider_key_missing'];
+const PROVIDER_CODES = ['provider_unreachable', 'provider_timeout', 'provider_auth_failed', 'provider_rate_limited', 'provider_bad_request', 'model_not_found', 'provider_error', 'provider_key_missing'];
 
 test('every way a provider fails has its own sentence, never the generic refusal', () => {
   const said = PROVIDER_CODES.map((c) => modelRefusal(c, false)?.text);
   assert.ok(said.every(Boolean), `a code has no sentence: ${PROVIDER_CODES[said.findIndex((s) => !s)]}`);
+  const unworded = PROVIDER_CODES.filter((c) => modelRefusal(c, false)?.code !== undefined);
+  assert.deepEqual(unworded, [], 'these codes got the generic refusal');
   assert.equal(new Set(said).size, PROVIDER_CODES.length, 'two failures read the same');
 });
 

@@ -20,7 +20,7 @@ agent-ui-walk: ## Screenshots and findings per route, role and width on any cons
 	@$(if $(ORIGIN),:,bash $(STACK) head-fresh)
 	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) --as $(WALK_AS) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
 
-local-verify: ## Run the checks for this branch's diff locally and record the green a box run needs: make local-verify [ROUTES="/knowledge /tools"] (ROUTES required for a console diff; walks 1440 and 390 wide)
+local-verify: ## Run the checks for this branch's diff locally (the box gate reads ci-ok or ci-local, not this): make local-verify [ROUTES="/knowledge /tools"] (ROUTES required for a console diff; walks 1440 and 390 wide)
 	@python3 scripts/local_verify.py run $(if $(BASE),--base $(BASE)) $(if $(ROUTES),--routes $(ROUTES))
 
 # make expands a command-line variable when it builds a recipe's environment, so SHA='x$(shell ...)' would run the shell

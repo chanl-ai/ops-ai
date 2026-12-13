@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
 """Whether a box run for a branch may start, and how many counted runs its pull request gets.
 
-  box_gate.py <branch>        prints the run limit and exits 0, or prints why not and exits 1
+  box_gate.py <branch> [<sha>]   prints the run limit and exits 0, or prints why not and exits 1
 
-Called by scripts/sprite-lane.sh before it takes the box. Two rules, both from data:
-- the branch tip must have a local green recorded by scripts/local_verify.py for exactly that sha (an older sha's green
-  does not cover a new commit);
+Called by scripts/sprite-lane.sh before it takes the box, with the sha it has just resolved from the branch (without
+one, the branch's tip is read here). Two rules, all from data; none of them runs uv, so a lane never re-points the
+shared .venv at its own sources to get through the gate:
+- the sha must have a green for exactly that commit (an older sha's green does not cover a new commit): a full
+  `make ci-local` pass logged in walks.log (scripts/walk_log.py), or GitHub's newest `ci-ok` check run of the sha with
+  conclusion success (pr_flow.ci_ok, the reader scripts/pr_status.py shares: a pull request's CI leaves one, and only a
+  ready pull request runs it). A red or unfinished run, a run for another sha or a missing run is no green. Neither a
+  `make local-verify` run nor a box run's `qa #N PASS` comment is read;
 - a pull request gets 2 counted runs; the limit rises to N when the branch's card has a comment `box-runs: N` written
   by the agent named cl-orch or the owner (a builder's own note counts for nothing). A branch with no card is refused.
   The count itself is kept on the box by scripts/box-lock.sh, which sprite-lane.sh calls next.
+The gate does not ask where origin/<branch> is: sprite-lane.sh gives the box this sha and the box fetches exactly it, so
+the green belongs to what runs even when the branch on origin has moved on (the generated-commit job pushes to a pull
+request's branch). A sha no remote-tracking branch holds (`git branch -r --contains`) is refused here, before a run is
+counted, because the box would fail to fetch it from origin.
 develop, main, hotfix/* and dependabot/* need neither the green nor the card (prefixes: push_gate.EXEMPT_PREFIXES).
 """
 
@@ -22,8 +31,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import local_verify
+import pr_flow
 import push_gate
+import walk_log
 
 DEFAULT_LIMIT = 2
 
@@ -67,8 +77,31 @@ def limit_from(story: dict, allowed: set[str]) -> int:
     return max([DEFAULT_LIMIT, *asked])
 
 
+def ci_local_green(sha: str) -> bool:
+    """True when the newest `ci-local <sha9>` line in walks.log is a pass (`make ci-local` writes it, walk_log.py reads
+    it). An unreadable log is no green: walk_log exits on one, which is no answer for a gate."""
+    try:
+        return walk_log.ci_passed(walk_log.lines("."), sha[:9])
+    except SystemExit:
+        return False
+
+
+def ci_ok_green(sha: str) -> bool:
+    """True when GitHub's newest `ci-ok` check run of exactly `sha` concluded success (pr_flow.ci_ok). Every failure,
+    hang and odd answer reads as no green there: pr_flow.ci_ok returns "" for them, and "" is not `success`."""
+    gh = push_gate.stand_in("OPS_GH", "gh")
+    return pr_flow.ci_ok(sha, os.environ.get("GITHUB_REPOSITORY") or "{owner}/{repo}", gh) == "success"
+
+
+def on_a_remote_branch(sha: str) -> bool:
+    """True when a remote-tracking branch holds `sha`: the box fetches the commit from origin. A git that cannot say
+    (an unknown commit) is no."""
+    done = subprocess.run(["git", "branch", "-r", "--contains", sha], capture_output=True, text=True, check=False)
+    return done.returncode == 0 and bool(done.stdout.strip())
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    if len(argv) not in (2, 3) or (len(argv) == 3 and not re.fullmatch(r"[0-9a-f]{40}", argv[2])):
         print(__doc__, file=sys.stderr)
         return 2
     branch = argv[1]
@@ -76,10 +109,18 @@ def main(argv: list[str]) -> int:
     if branch in ("develop", "main") or push_gate.exempt(branch):
         print(DEFAULT_LIMIT)
         return 0
-    sha = sha_of(branch)
-    if not sha or not local_verify.has_green(sha):
+    sha = argv[2] if len(argv) == 3 else sha_of(branch)
+    if not sha or not (ci_local_green(sha) or ci_ok_green(sha)):
         print(
-            f"box_gate: no local green for {branch}@{sha[:9] or '?'}; run `make local-verify` on this exact commit",
+            f"box_gate: no green for {branch}@{sha[:9] or '?'}; it needs a green `ci-ok` run on GitHub for this exact "
+            "commit (mark a pull request ready and let its CI finish), or a `make ci-local` pass logged here",
+            file=sys.stderr,
+        )
+        return 1
+    if not on_a_remote_branch(sha):
+        print(
+            f"box_gate: {branch}@{sha[:9]} is on no remote branch; push it (or git fetch, if it was pushed from "
+            "elsewhere), because the box fetches that commit from origin",
             file=sys.stderr,
         )
         return 1
