@@ -10,7 +10,9 @@ which names no loan document, so the split answers it `unknown` and gives it no 
 pages belong to which document. The scripts run on the target stack as the builder role and take their model from that
 stack: the scripted fake answers each document with its type's `<type>_ref` field, as in uc-997, and answers this
 longer packet's split with the routing sheet as a segment of its own. uc-997 and `read_answers()` keep the packet
-without the sheet.
+without the sheet. The demo's notice workflow holds the sheet for a person; it does not read it with Detect over its own
+pages. That read is proved by the engine's `test_a_child_reads_only_the_pages_it_was_given` (its `detect` case), so a
+workflow built on the notice's `type` being empty can choose either.
 
 ## Stories
 

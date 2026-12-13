@@ -313,6 +313,8 @@ async function body(consoleUrl, stack) {
       if (saved.status !== 201) throw new Error(`setup: saving ${scratch.id} answered ${saved.status} ${JSON.stringify(saved.data).slice(0, 300)}`);
       await page.setViewportSize({ width: 1440, height: 1000 });
       await openEditor(scratch.id);
+      const nodeIds = () => page.getByTestId('definition-node').evaluateAll((els) => els.map((e) => e.getAttribute('data-node-id') ?? ''));
+      const before = await nodeIds();
       await page.getByTestId('definition-add-step').click();
       const entry = page.getByTestId('definition-palette-group').locator('[data-type="ops.ai.split"]').first();
       const offered = await entry.waitFor({ timeout: 10_000 }).then(() => true, () => false);
@@ -327,7 +329,10 @@ async function body(consoleUrl, stack) {
       await form.waitFor({ timeout: 10_000 });
       const file = await form.locator('[data-mapping$="-file"]').count();
       const named = await form.getByText('File', { exact: true }).count();
-      check('8 the step picker offers Split a file, and the step it adds has a File field', offered && label === 'Split a file' && file > 0 && named > 0, { offered, label, file, named });
+      // The click drops one new step on the canvas, and it is a Split a file step.
+      const added = (await nodeIds()).filter((id) => !before.includes(id));
+      const onCanvas = added.length === 1 ? await page.locator(`[data-testid="definition-node"][data-node-id="${added[0]}"]`).getByText('Split a file', { exact: true }).count() : 0;
+      check('8 the step picker offers Split a file, and the step it adds has a File field', offered && label === 'Split a file' && added.length === 1 && onCanvas > 0 && file > 0 && named > 0, { offered, label, added, onCanvas, file, named });
       await page.getByTestId('definition-node-delete').click().catch(() => undefined);
     });
 
