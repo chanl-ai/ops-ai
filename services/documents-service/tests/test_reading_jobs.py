@@ -2,7 +2,8 @@
 stop counts a try against the reading until a deploy fails it, a worker that lost its claim saves over the one that took
 the reading over, a worker that lost its claim before it began marks the reading the other worker finished as reading
 again, a worker that lost its claim after its last page ends the reading a second time, a worker that lost its claim
-after it began rewrites what the one that took it recorded (the page count, the drawing, the end of drawing), and a
+after it began rewrites what the one that took it recorded (the page count, the drawing, the end of drawing), a worker
+that lost its claim and then meets a busy converter queues or fails a reading the one that took it already ended, and a
 retaken reading pays the model again for a page it already paid for.
 
 The seam is the process: two apps over one database and one set of files, each with its own model edge.
@@ -27,8 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.picture_reading import PictureReading
 from ops_documents.readings import Readings
+from ops_documents.renditions import DOCX, HttpConverter
 from ops_documents.store.extractions import service_outbox
-from ops_documents.store.jobs import READING, Held, jobs_for
+from ops_documents.store.jobs import READING, Held, documents_jobs, jobs_for
 from ops_documents.store.readings import FINISHED_EVENT, ReadingRow, ReadingsStore, documents_readings, reading_of_job
 from ops_service_kit.model_calls import ModelCalls
 from ops_store import isolation
@@ -37,6 +39,8 @@ from ops_store.jobs import LeaseLost
 from .conftest import OPS, Make, Service, tenant_outbox
 from .test_extractions import Floor, Models
 from .test_picture_reading import PICTURES, Policy, pdf
+from .test_renditions import note
+from .test_renditions_busy import Worker, converter
 
 # More than readings.SYNC_PAGES (5): a file this long is queued by the ask, not read inside it.
 PAGES = 6
@@ -333,3 +337,70 @@ async def test_a_worker_that_lost_its_reading_cannot_stop_the_reading_from_ever_
         await r.store.stop_redraw(r.row, held=r.lost)
     stopped = await r.redraw_stopped()
     assert not stopped, "the worker that lost the reading recorded that its file is never drawn again"
+
+
+def process_drawing(make: Make, seed: Service, via: HttpConverter) -> Service:
+    """Another documents process over the seed's database and files, drawing Word files through `via`."""
+    p = make(converter=via)
+    p.files.files, p.files.blobs = seed.files.files, seed.files.blobs
+    return p
+
+
+async def writes_of(engine: AsyncEngine, p: Service, fid: str) -> dict[str, Any]:
+    """Every place a worker writes a reading to: what the reading says, what its job says, and the events sent."""
+    jobs, outbox = documents_jobs, service_outbox
+    job = sa.select(jobs.c.status, jobs.c.attempts, jobs.c.generation, jobs.c.lapses, jobs.c.error).where(
+        jobs.c.tenant_id == p.tenant, jobs.c.kind == READING
+    )
+    with isolation.tenant_wide("test: read the tenant's reading job", tenant_id=p.tenant):
+        async with isolation.isolated_tx(engine) as conn:
+            row = dict((await conn.execute(job)).mappings().one())
+    events = await tenant_outbox(engine, p.tenant, sa.select(outbox.c.name).where(outbox.c.tenant_id == p.tenant))
+    got = (await p.client.get(f"/v1/documents/readings/{fid}", params=PICTURES, headers=OPS)).json()["data"]
+    reading = {k: got.get(k) for k in ("status", "error", "pagesDone", "renditionId")}
+    return {"reading": reading, "job": row, "events": sorted(e["name"] for e in events)}
+
+
+@pytest.mark.parametrize(
+    ("asks", "ended"), [(1, "done"), (3, "failed")], ids=["before the try limit", "at the try limit"]
+)
+async def test_a_worker_that_lost_its_reading_and_meets_a_busy_converter_writes_nothing(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine, asks: int, ended: str
+) -> None:
+    """A holds the reading's job and goes quiet on its `asks`-th ask of the converter; B takes the job over and ends
+    the reading: done by drawing it, or failed because B's claim is past the try limit. A then gets its answer, a 503.
+    Before the try limit it would queue the job to wait, at the limit it would fail the reading, and neither may land.
+    Two cases, since one lost worker takes one of those two branches."""
+    seed = make(converter=converter(Worker()))
+    monkeypatch.setattr(seed.extractor.readings, "_later", _stopped)
+    fid = await seed.stored(note(), name="decision.docx", mime=DOCX)
+    async with seed.client as c:
+        asked = await c.post("/v1/documents/readings", json={"fileId": fid, **PICTURES}, headers=OPS)
+    assert asked.status_code == 202 and asked.json()["data"]["status"] == "queued", asked.text
+    # A's converter answers 503 with no wait at all, so each try before the quiet one is made again at once; B's draws.
+    busy, free = Worker(busy=99), Worker()
+    converter_of_a = converter(busy)
+    ask, quiet, wake, asked_of_a = converter_of_a.to_pdf, asyncio.Event(), asyncio.Event(), 0
+
+    async def ask_late(*args: Any, **kwargs: Any) -> Any:
+        nonlocal asked_of_a
+        asked_of_a += 1
+        if asked_of_a == asks:
+            quiet.set()
+            await wake.wait()
+        return await ask(*args, **kwargs)
+
+    monkeypatch.setattr(converter_of_a, "to_pdf", ask_late)
+    a, b = process_drawing(make, seed, converter_of_a), process_drawing(make, seed, converter(free))
+    await readings_of(a).jobs.pump()
+    await asyncio.wait_for(quiet.wait(), 10)
+    await lapse_leases(engine, seed.tenant)
+    await readings_of(b).jobs.pump()
+    await readings_of(b).drain()
+    taken = await writes_of(engine, b, fid)
+    assert taken["reading"]["status"] == ended, f"the worker that took the reading did not end it {ended}: {taken}"
+    wake.set()
+    await readings_of(a).drain()
+    assert busy.requests == asks, f"the worker that lost the reading asked the converter {busy.requests} times"
+    now = await writes_of(engine, b, fid)
+    assert now == taken, f"the worker that lost the reading wrote after it was answered busy: {taken} became {now}"
