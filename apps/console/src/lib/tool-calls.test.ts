@@ -29,6 +29,10 @@ test('one call to another agent is one line that reads Asking, then Asked, which
   assert.deepEqual(line([finished], [answered]), [{ key: 'call_1', text: 'Asked Branch Policy' }]);
   // A reply stored before turns were kept has the call alone, which still reads Asked once it answered.
   assert.deepEqual(line([finished], []), [{ key: 'call_1', text: 'Asked Branch Policy' }]);
+  // agents-service sends helpers: null on a turn that asked no other agent; the reply still draws its calls.
+  assert.deepEqual(callsToDraw([finished], null).map((c) => c.id), ['call_1']);
+  // and toolCalls: null on a reply that made no call.
+  assert.deepEqual(helpersToDraw([answered], null).map((h) => h.callId), ['call_1']);
 });
 
 // The helper frame says "finished" for any call that is no longer running (agents-service chat_threads._asked), so it

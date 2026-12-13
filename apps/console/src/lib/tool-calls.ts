@@ -23,15 +23,16 @@ export const agentCallDrawnAlone = (c: { name: string; status?: string }) => c.n
  * id) is left to that line, which carries the question, the answer and the link to its steps; drawing both showed
  * "Asking" and "Asked" for one call. A reply stored without turn blocks has no helper line, so its call stays.
  */
-export const callsToDraw = <T extends { id: string; status?: string; output?: unknown }>(calls: T[], helpers: { callId: string }[] = []): T[] => {
-  const told = new Set(helpers.map((h) => h.callId));
+export const callsToDraw = <T extends { id: string; status?: string; output?: unknown }>(calls: T[], helpers?: { callId: string }[] | null): T[] => {
+  // agents-service sends helpers: null on a turn that asked no other agent, which a default parameter does not cover.
+  const told = new Set((helpers ?? []).map((h) => h.callId));
   return calls.filter((c) => !wasNotRun(c) && !(told.has(c.id) && toldByHelper(c)));
 };
 
 /** The helper lines a reply draws: all but those whose call is drawn by its own card (see toldByHelper). */
-export const helpersToDraw = <H extends { callId: string }>(helpers: H[], calls: { id: string; status?: string }[] = []): H[] => {
-  const callOf = new Map(calls.map((c) => [c.id, c]));
-  return helpers.filter((h) => toldByHelper(callOf.get(h.callId) ?? {}));
+export const helpersToDraw = <H extends { callId: string }>(helpers?: H[] | null, calls?: { id: string; status?: string }[] | null): H[] => {
+  const callOf = new Map((calls ?? []).map((c) => [c.id, c]));
+  return (helpers ?? []).filter((h) => toldByHelper(callOf.get(h.callId) ?? {}));
 };
 
 /** The line for a call to another agent: Asking until the answer is in, then Asked, on the same line. */
