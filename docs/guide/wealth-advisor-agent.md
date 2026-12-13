@@ -4,8 +4,9 @@ Status: current. The videos were recorded on the console as it ships, with inven
 
 An adviser preparing for a client meeting gathers the same things every time: the firm's house view, the notes from
 the last meeting and the client's current holdings. This guide builds a staff-only agent, Client Meeting Prep, that
-gathers them in one answer. You write the agent, give it the advisory guide as knowledge, try it as a draft, add a
-holdings lookup as a tool and publish it so the team can chat with it. Each step has a short video of the console.
+gathers them in one answer. Firm-wide rules come from knowledge; facts about one client come from tools, so a client's
+records never sit in a knowledge base. You write the agent, give it the advisory guide as knowledge, try it as a draft,
+add the client lookups as tools and publish it so the team can chat with it. Each step has a short video of the console.
 
 ## Before you start
 
@@ -19,16 +20,17 @@ holdings lookup as a tool and publish it so the team can chat with it. Each step
 
 <!-- site: steps -->
 1. **Create the agent.** Open **Agent Builder › Agents**, press **New agent** and describe the job: prepare an adviser
-   for a client meeting from the house view, the last meeting's notes and the client's holdings, for staff only.
+   for a client meeting, for staff only; ask which client and why first; take client facts only from tools and firm
+   rules from the knowledge base.
    Accept or change each part the chat drafts, then press **Create agent**. The agent starts as a draft that only its
    builders can chat with.
 
-2. **Add knowledge.** On the agent's **Knowledge** section, attach a knowledge base that holds the advisory guide, the
-   house view and the client meeting notes. The agent answers from these documents and names the document each
-   answer came from.
+2. **Add knowledge.** On the agent's **Knowledge** section, attach a knowledge base that holds the firm's house view
+   and advisory guide. Keep it to content that applies to every client; notes about one client belong in the systems
+   the tools read. The agent answers from these documents and names the document each answer came from.
 
-3. **Try the draft.** Ask the draft a question in the test chat beside the editor, such as what changed since the last
-   review for a client. Hover a source under the reply to see the passage it came from. Change the instructions and
+3. **Try the draft.** Ask the draft a policy question in the test chat beside the editor, such as when to rebalance a
+   Balanced portfolio and where excess cash goes first. Hover a source under the reply to see the passage it came from. Change the instructions and
    ask again until the answer reads the way an adviser needs it.
 
 4. **Add the holdings tool.** On the **Tools** section, add the holdings lookup. The agent now looks up the client's
