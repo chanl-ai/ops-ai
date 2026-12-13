@@ -1,6 +1,6 @@
 # Delete one document from a knowledge base
 
-Status: draft. Id: `uc-986`. Service: `kb-service`. Layers: api.
+Status: draft. Id: `uc-986`. Service: `kb-service`. Layers: api, cli.
 
 Short title: Delete one document from a knowledge base
 
@@ -29,6 +29,7 @@ source. It runs on the target stack's kb-service and calls no model.
 | S2 | A person in another team cannot delete the document, and the bases still find it | api | 2 | 2 |
 | S3 | A builder deletes the document and it leaves search in every base | api | 3 | 3 |
 | S4 | The next sync does not read it back | api | 4, 5 | 4 |
+| S5 | A builder deletes one document with `opsai kb` and it leaves search | cli | 6-10 | 9 |
 
 ## Preconditions
 
@@ -36,6 +37,7 @@ source. It runs on the target stack's kb-service and calls no model.
 |---|---|
 | The stack, with builder and viewer people | `make up` (locally) or the box's stack |
 | Staging | `make usecase-test UC=uc-986 LAYER=api ENV=staging`; signs in as the builder and viewer role accounts, writes only in the roles team, names everything with the run's prefix, and deletes it all when the run ends, also when a step fails; the last check lists the team and fails if anything under the prefix is left |
+| The command line | `make usecase-test UC=uc-986 LAYER=cli`; starts its own kb-service with its files-service and documents-service, signs in from a saved profile, calls no model, and runs on a local stack only |
 
 ## Steps and expected results
 
@@ -46,6 +48,11 @@ source. It runs on the target stack's kb-service and calls no model.
 | 3 | Maya sends `DELETE /v1/items/{id}` | 204; a search of either base no longer finds Wire fees |
 | 4 | Maya syncs the source | The source holds only Card limits; neither base finds Wire fees |
 | 5 | Maya opens the deleted document | 404 |
+| 6 | Maya runs `opsai kb create`, `opsai kb add-source` and `opsai kb push` twice, for Wire fees and Card limits | A base and a push source holding two documents, both `created` |
+| 7 | `opsai kb documents` and `opsai kb search` for the wire fee | Both documents are listed, Wire fees with the id the push gave; the search finds the wire fee |
+| 8 | `opsai kb delete-document <id>` with Wire fees' id | Exits 0 |
+| 9 | `opsai kb search` for the wire fee and `opsai kb documents` | No passage is Wire fees or holds its text; Card limits is still found and is the only document listed |
+| 10 | `opsai kb delete-document <id>` again with the same id | Exits non-zero with the service's answer for a missing document, not the command's usage text |
 
 Step 2 runs on a local stack only: the staging role accounts all sit in one team, so it prints SKIP there. A website page staying gone until its tombstone is lifted are proved in
 `services/kb-service/tests/test_delete_document.py`; a use case acts in one team and the target has no test website.
@@ -55,8 +62,14 @@ Step 2 runs on a local stack only: the staging role accounts all sit in one team
 | Layer | Script | State |
 |---|---|---|
 | api | `kb-service/scripts/test-uc-986-api.py` | written |
+| cli | `kb-service/scripts/test-uc-986-cli.py` | written; fails at step 8 until `opsai kb delete-document` exists |
 
 ## Non-vacuous check
 
 Step 4 fails when the delete removes the item but leaves its file in the source: the sync reads the file back and
 Wire fees returns. Seen red on the unit test of the same case with `drop_files` taken out of `delete_item`.
+
+Step 8 fails while `opsai kb` has no `delete-document` verb. Seen red on the command line as it is, with exit 2 and
+`opsai kb: error: argument verb: invalid choice: 'delete-document'`; steps 6 and 7 pass in that run, so the red is the
+missing verb and not the setup. Step 10 also requires step 8's exit 0 and no usage text on stderr, because the command's
+own unknown-verb error is non-zero too.
