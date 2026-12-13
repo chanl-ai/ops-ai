@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import signal
 from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
@@ -45,6 +46,24 @@ from .test_renditions_busy import Worker, converter
 # More than readings.SYNC_PAGES (5): a file this long is queued by the ask, not read inside it.
 PAGES = 6
 JOBS = sa.table("documents_jobs", sa.column("tenant_id", sa.String), sa.column("lease_expires_at", sa.Float))
+
+
+@contextlib.contextmanager
+def within(seconds: float) -> Generator[None]:
+    """Fails the block with TimeoutError past `seconds`. asyncio.wait_for cannot bound `Readings.drain` here: with a row
+    on `_queued` that nothing runs, drain loops without ever yielding, so the event loop never reaches a timer, while a
+    signal is delivered to the main thread between bytecodes."""
+
+    def fire(*_: object) -> None:
+        raise TimeoutError(f"did not finish in {seconds} s")
+
+    before = signal.signal(signal.SIGALRM, fire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
 
 
 class Wire:
@@ -396,11 +415,14 @@ async def test_a_worker_that_lost_its_reading_and_meets_a_busy_converter_writes_
     await asyncio.wait_for(quiet.wait(), 10)
     await lapse_leases(engine, seed.tenant)
     await readings_of(b).jobs.pump()
-    await readings_of(b).drain()
+    # Bounded: a worker that queues the row again in the handler never drains, a stuck run instead of a red test.
+    with within(10):
+        await readings_of(b).drain()
     taken = await writes_of(engine, b, fid)
     assert taken["reading"]["status"] == ended, f"the worker that took the reading did not end it {ended}: {taken}"
     wake.set()
-    await readings_of(a).drain()
+    with within(10):
+        await readings_of(a).drain()
     assert busy.requests == asks, f"the worker that lost the reading asked the converter {busy.requests} times"
     now = await writes_of(engine, b, fid)
     assert now == taken, f"the worker that lost the reading wrote after it was answered busy: {taken} became {now}"
