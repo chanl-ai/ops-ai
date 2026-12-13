@@ -12,6 +12,12 @@ export function wasNotRun(call: { status?: string; output?: unknown }): boolean 
  */
 const toldByHelper = (c: { status?: string }) => c.status !== 'failed' && c.status !== 'waiting';
 
+/** The name prefix of a tool that asks another agent (ops_contracts.skill_run AGENT_TOOL_PREFIX). */
+export const AGENT_CALL_PREFIX = 'agent__';
+
+/** A call to another agent that its own card draws (see toldByHelper). It is shown in the reply, never folded into "N steps". */
+export const agentCallDrawnAlone = (c: { name: string; status?: string }) => c.name.startsWith(AGENT_CALL_PREFIX) && !toldByHelper(c);
+
 /**
  * The calls a reply draws as tool lines. A call to another agent that the turn's helper line already tells (same call
  * id) is left to that line, which carries the question, the answer and the link to its steps; drawing both showed

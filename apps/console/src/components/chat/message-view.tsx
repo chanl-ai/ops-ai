@@ -35,7 +35,7 @@ import { LayoutWidget } from './widget-layout';
 import { HandoffDivider, splitAtHandoffs, TurnBlocksView } from './turn-blocks';
 import { WidgetView } from './widget-view';
 import { ChatWidgetView } from './widgets';
-import { callsToDraw } from '@/lib/tool-calls';
+import { agentCallDrawnAlone, callsToDraw } from '@/lib/tool-calls';
 
 const FEEDBACK_REASONS = ['Wrong answer', 'Missing from the knowledge base', 'Cited the wrong document', 'Tool returned the wrong data', 'Not what I asked'];
 
@@ -184,7 +184,7 @@ export function AssistantMessage({
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
   const suggested = (message.remembered ?? []).filter((r) => r.status === 'suggested' && !!r.value);
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
-  const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c);
+  const isCard = (c: ToolCall) => !!c.gated || agentCallDrawnAlone(c) || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c);
   const ordered = orderReply(callsToDraw(message.toolCalls ?? [], message.turn?.helpers), message.parts ?? [], isCard);
   const renderPart = (p: MessagePart) =>
     isLayoutPart(p) ? <LayoutWidget key={p.id} part={p} onReply={readOnly ? undefined : onReply} /> : <WidgetView key={p.id} part={p} />;

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { askedLabel, callsToDraw, helpersToDraw, wasNotRun } from './tool-calls.ts';
+import { orderReply } from './reply-order.ts';
+import { agentCallDrawnAlone, askedLabel, callsToDraw, helpersToDraw, wasNotRun } from './tool-calls.ts';
 
 // A call the reply's limits stopped before it ran did nothing; listing it as an error reads as a broken system.
 test('a call stopped by the reply limit reads as not run; a real failure does not', () => {
@@ -40,5 +41,9 @@ test('a failed or waiting call to another agent is drawn by its own card, not as
     const cards = callsToDraw([call], [helper]).map((c) => c.status);
     const lines = helpersToDraw([helper], [call]).map((h) => h.status);
     assert.deepEqual([cards, lines], status === 'success' ? [[], ['finished']] : [[status], []], `${status}: one line, not two`);
+    // Two other plain calls fold into "2 steps"; the card must stay outside that fold or its state is not seen.
+    const plain = [{ id: 'search_1', name: 'search', status: 'success' }, { id: 'search_2', name: 'search', status: 'success' }];
+    const shown = orderReply([...plain, call], [], agentCallDrawnAlone).shown.map((c) => c.id);
+    assert.deepEqual(shown, status === 'success' ? [] : ['call_1'], `${status}: not folded`);
   }
 });

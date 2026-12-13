@@ -5,10 +5,9 @@ import Link from 'next/link';
 import { ChatToolCall, type ChatToolState } from '@/components/shared/chat-blocks';
 import { useChatAgents } from '@/hooks/chat-queries';
 import { ms } from '@/lib/format';
-import { askedLabel } from '@/lib/tool-calls';
+import { AGENT_CALL_PREFIX, askedLabel } from '@/lib/tool-calls';
 import type { ToolCall } from '@/lib/types/chat';
 
-const SPECIALIST_PREFIX = 'agent__';
 // Servers that are the platform itself rather than an app: workflows, the ops cards and the agent's own tools
 // (search, memory), which run inside the agent.
 const INTERNAL_SERVERS = new Set(['workflows', 'Workflows', 'ops', 'kernel']);
@@ -25,12 +24,12 @@ const runIdOf = (call: ToolCall): string | null => {
 /** One tool call: collapsed to its name and state, open to show where it ran, its input and its output. */
 export function ToolCallCard({ call }: { call: ToolCall }) {
   const runId = runIdOf(call);
-  const specialist = call.name.startsWith(SPECIALIST_PREFIX);
+  const specialist = call.name.startsWith(AGENT_CALL_PREFIX);
   // A specialist call is named for the agent asked; the reply carries its name, the chat agents list covers the
   // call while it runs.
   const agents = useChatAgents();
   const asked = specialist
-    ? ((call.output as { agentName?: string } | undefined)?.agentName ?? agents.data?.find((a) => a.id === call.name.slice(SPECIALIST_PREFIX.length))?.name ?? 'another agent')
+    ? ((call.output as { agentName?: string } | undefined)?.agentName ?? agents.data?.find((a) => a.id === call.name.slice(AGENT_CALL_PREFIX.length))?.name ?? 'another agent')
     : undefined;
   // A registry tool's server is its app's name: the row reads `Get a record · Salesforce`, never the slug. The
   // platform's own servers are never named to people.
