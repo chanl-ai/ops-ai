@@ -7,7 +7,8 @@
 #
 # A warm cloud box is the same sprite with the stack set up inside it (scripts/box-setup.sh). A name that starts with
 # ops-ai- is used as given (ops-ai-box-1); any other name becomes ops-ai-lane-<name>.
-#   scripts/sprite-lane.sh up <name> [branch]   create or wake the box and set the stack up in it
+#   scripts/sprite-lane.sh up <name> [branch] [sha]   create or wake the box and set the stack up in it (sha: the commit to
+#                                                     check out; `branch` passes the one its gate checked, empty = the tip)
 #   scripts/sprite-lane.sh url <name>           print the one-time link that opens the box in a browser
 #   scripts/sprite-lane.sh check <name>         headless through the public address: gate, link, sign-in, chat, API
 #   scripts/sprite-lane.sh status <name>        awake or asleep, the branch, the stack's health
@@ -108,14 +109,14 @@ box_lock() {
 # The cloud box is scarce: a run starts only for a commit with a green (a ci-ok run or a logged ci-local pass;
 # scripts/box_gate.py), and a pull request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints
 # the limit; box-lock.sh keeps the count on the box. $1 box, $2 branch, $3 `count` for the verbs that cost a run.
-# A gated branch's box is told the commit that was checked (BOX_GATED_SHA, exported so `branch` hands it on to `up`) and
+# A gated branch's box is told the commit that was checked (BOX_GATED_SHA, a variable of this process; `branch` hands it
+# to `up` as an argument, never through the environment, which a direct `up` would read stale) and
 # fetches exactly it, not the branch by name: origin's branch can move between this check and the box's fetch (the
 # generated-commit job pushes to a pull request's branch), and the green belongs to the commit that was checked.
 # develop, main, hotfix/* and dependabot/* leave it empty and run the branch's tip.
 gate_box() {
   local limit sha
   BOX_GATED_SHA=
-  export BOX_GATED_SHA
   [ "$2" != develop ] && [ "$2" != main ] || return 0
   sha=$(git rev-parse --verify -q "$2^{commit}" 2>/dev/null || git rev-parse --verify -q "origin/$2^{commit}" 2>/dev/null || true)
   limit=$(python3 "$(dirname "$0")/box_gate.py" "$2" ${sha:+"$sha"}) || exit 1
@@ -299,7 +300,7 @@ case "${1:-}" in
     verb=$1
     name=${2:?usage: sprite-lane.sh $verb <name>${verb/reset/}}
     sprite=$(sprite_name "$name")
-    branch=${3:-main}
+    branch=${3:-main} gated=${4:-}
     exists "$sprite" || "$(sprite_bin)" create --skip-console -o "$org" "$sprite"
     hold_box "$sprite"
     origin=$(box_url "$sprite")
@@ -314,7 +315,7 @@ case "${1:-}" in
     standin_address "$sprite"
     # box-stack.sh goes in front: it holds the stack start box-setup.sh calls, the same one a use-case run uses.
     sprite_exec "$sprite" \
-      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" "SHA=${BOX_GATED_SHA:-}" bash -s \
+      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" "SHA=$gated" bash -s \
       < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
@@ -359,7 +360,7 @@ case "${1:-}" in
     # The restore put back whatever lock the checkpoint holds (an older base may hold its builder's); this run holds it.
     box_lock "$sprite" put "$BOX_LOCK_KIND" >/dev/null
     echo "$sprite: restored $id in $((SECONDS - start))s"
-    "$0" up "$sprite" "$branch"
+    "$0" up "$sprite" "$branch" "${BOX_GATED_SHA:-}"
     echo "$sprite: $branch up in $((SECONDS - start))s from the base"
     ;;
   usecases)
