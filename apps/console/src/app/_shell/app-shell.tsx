@@ -9,6 +9,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 
 import { WhatsNew } from '@/components/shared/whats-new';
 import { AppSidebar } from '@/components/app-sidebar';
+import { ChatLoading } from '@/components/chat/chat-loading';
+import { inChatWorkspace } from '@/app/chat/_parts/chat-list';
 import { readSidebarOpen } from '@/components/shell/sidebar-open';
 import { resetChosenSignOut, signOutWasChosen } from '@/components/shell/session-end';
 import { SettingsSidebar } from '@/components/settings/settings-sidebar';
@@ -52,7 +54,9 @@ const PageLoading = () => (
  * session to /mfa/setup before any page loads.
  */
 function Loading() {
-  return inSignInWindow(usePathname()) ? <WindowLoading /> : <PageLoading />;
+  const pathname = usePathname();
+  if (inSignInWindow(pathname)) return <WindowLoading />;
+  return inChatWorkspace(pathname) ? <ChatLoading thread={pathname !== '/chat'} /> : <PageLoading />;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
