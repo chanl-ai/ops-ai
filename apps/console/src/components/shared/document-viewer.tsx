@@ -5,6 +5,8 @@ import { Loader2 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
+import { onePage, openPages, type DrawnPage, type PageSet } from './document-pages';
+
 /** Where a field's value sits on a page, as fractions of the page from its top left (documents-service). */
 export interface ViewerBox {
   key: string;
@@ -22,10 +24,23 @@ export interface ViewerBox {
 type PdfPage = { getViewport(o: { scale: number }): { width: number; height: number }; render(o: { canvasContext: CanvasRenderingContext2D; viewport: unknown }): { promise: Promise<void> } };
 type PdfDoc = { numPages: number; getPage(n: number): Promise<PdfPage> };
 
+// Each page is drawn once at twice its natural size and shown as an image, so it stays sharp when the frame resizes.
+async function paintPage(page: PdfPage): Promise<DrawnPage> {
+  const viewport = page.getViewport({ scale: 2 });
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise;
+  return { src: canvas.toDataURL('image/png'), width: viewport.width, height: viewport.height };
+}
+
 /**
  * A document's pages drawn with pdf.js, so each field's box can sit over the text it was read from. Selecting a field
  * highlights its boxes and scrolls them into view; clicking a box selects its field. An image is one page. Shared by
  * the file page and the read check.
+ *
+ * Page 1 is drawn before anything shows. Every page has its place in the column from the start, sized like page 1, and
+ * is drawn when it nears the screen (or, with `page`, when it is the one shown), so a 300-page document is not 300 draws.
  */
 export function DocumentViewer({
   url,
@@ -45,17 +60,23 @@ export function DocumentViewer({
   page?: number;
   className?: string;
 }) {
-  const [pages, setPages] = React.useState<{ src: string; width: number; height: number }[] | null>(null);
+  const [set, setSet] = React.useState<PageSet | null>(null);
+  const [drawn, setDrawn] = React.useState<Record<number, DrawnPage>>({});
   const [error, setError] = React.useState<string | null>(null);
   const holder = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     let live = true;
-    setPages(null);
+    const show = (opened: PageSet) => {
+      setDrawn({ 1: opened.first });
+      setSet(opened);
+    };
+    setSet(null);
+    setDrawn({});
     setError(null);
     if (mime.startsWith('image/')) {
       const img = new Image();
-      img.onload = () => live && setPages([{ src: url, width: img.naturalWidth, height: img.naturalHeight }]);
+      img.onload = () => live && show(onePage({ src: url, width: img.naturalWidth, height: img.naturalHeight }));
       img.onerror = () => live && setError('The image could not be shown.');
       img.src = url;
       return () => {
@@ -71,18 +92,8 @@ export function DocumentViewer({
       // binds a document's scripts, and XFA forms (which render as HTML) stay off whatever the library's default.
       task = pdfjs.getDocument({ url, enableXfa: false });
       const doc = (await task.promise) as unknown as PdfDoc;
-      // Each page is drawn once at twice its natural size and shown as an image, so it stays sharp when the frame resizes.
-      const drawn: { src: string; width: number; height: number }[] = [];
-      for (let n = 1; n <= doc.numPages; n++) {
-        const page = await doc.getPage(n);
-        const viewport = page.getViewport({ scale: 2 });
-        const canvas = document.createElement('canvas');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise;
-        drawn.push({ src: canvas.toDataURL('image/png'), width: viewport.width, height: viewport.height });
-      }
-      if (live) setPages(drawn);
+      const opened = await openPages(doc, paintPage);
+      if (live) show(opened);
     })().catch((e: Error) => live && setError(`The document could not be shown: ${e.message}`));
     return () => {
       live = false;
@@ -90,26 +101,68 @@ export function DocumentViewer({
     };
   }, [url, mime]);
 
+  // Draws the pages that are shown: the stepped page and the one after it, or each page as it nears the scroll frame.
+  React.useEffect(() => {
+    if (!set) return;
+    let live = true;
+    const want = (n: number) => {
+      set.draw(n).then(
+        (p) => live && p && setDrawn((d) => (d[n] ? d : { ...d, [n]: p })),
+        () => undefined, // the document was closed under a draw
+      );
+    };
+    if (page) {
+      want(page);
+      want(page + 1);
+      return () => {
+        live = false;
+        set.cancel(page);
+        set.cancel(page + 1);
+      };
+    }
+    // A screenful ahead and behind is drawn, so a page is there before it scrolls into the frame.
+    const watch = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const n = Number((e.target as HTMLElement).dataset.page);
+          if (e.isIntersecting) want(n);
+          else set.cancel(n);
+        }
+      },
+      { root: holder.current, rootMargin: '100% 0px' },
+    );
+    holder.current?.querySelectorAll('[data-page]').forEach((el) => watch.observe(el));
+    return () => {
+      live = false;
+      watch.disconnect();
+    };
+  }, [set, page]);
+
   React.useEffect(() => {
     if (!selected || !holder.current) return;
     holder.current.querySelector(`[data-box-key="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [selected, pages]);
+  }, [selected, set]);
 
   if (error) return <p className={cn('flex items-center justify-center rounded-lg border p-6 text-sm text-destructive-text', className)}>{error}</p>;
-  if (!pages)
+  if (!set)
     return (
       <div className={cn('flex items-center justify-center rounded-lg border bg-muted/30', className)} aria-busy="true">
         <Loader2 className="size-5 animate-spin text-muted-foreground" />
       </div>
     );
+  const numbers = page ? (page <= set.count ? [page] : []) : Array.from({ length: set.count }, (_, i) => i + 1);
+  // A page not drawn yet takes page 1's shape, so the column has its length from the start; it takes its own when drawn.
+  const sizeOf = (n: number) => drawn[n] ?? set.first;
   return (
     <div ref={holder} className={cn('flex flex-col gap-3 overflow-auto rounded-lg border bg-muted/30 p-3', className)} data-testid="document-viewer">
-      {pages.map((p, i) => (page && page !== i + 1 ? null : (
-        <div key={i} className="relative w-full overflow-hidden rounded-sm bg-white shadow-xs" style={{ aspectRatio: `${p.width} / ${p.height}` }} data-testid={`viewer-page-${i + 1}`}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- a rendered page held in memory */}
-          <img src={p.src} alt={`Page ${i + 1}`} className="absolute inset-0 size-full" />
+      {numbers.map((n) => (
+        <div key={n} className="relative w-full overflow-hidden rounded-sm bg-white shadow-xs" style={{ aspectRatio: `${sizeOf(n).width} / ${sizeOf(n).height}` }} data-testid={`viewer-page-${n}`} data-page={n} aria-busy={drawn[n] ? undefined : true}>
+          {drawn[n] && (
+            // eslint-disable-next-line @next/next/no-img-element -- a rendered page held in memory
+            <img src={drawn[n].src} alt={`Page ${n}`} className="absolute inset-0 size-full" />
+          )}
           {boxes
-            .filter((b) => b.page === i + 1)
+            .filter((b) => b.page === n)
             .map((b, j) => (
               <button
                 key={`${b.key}-${j}`}
@@ -132,7 +185,7 @@ export function DocumentViewer({
               />
             ))}
         </div>
-      )))}
+      ))}
     </div>
   );
 }
