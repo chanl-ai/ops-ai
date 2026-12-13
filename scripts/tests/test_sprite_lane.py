@@ -238,10 +238,11 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
 
 
 def start_usecases_on_a_counting_box(
-    tmp_path: Path, branch: str, starts: int
+    tmp_path: Path, branch: str, starts: int, green: bool = False
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     """Starts a use-case run of `branch` on a box `starts` times, from a repository that holds the branch and has no
-    local green. The sprite stand-in logs its calls, except the run counter: that one runs scripts/box-lock.sh itself
+    green; with `green`, the branch has a card and a logged ci-local pass at its tip, and origin/<branch> is one commit
+    further on. The sprite stand-in logs its calls, except the run counter: that one runs scripts/box-lock.sh itself
     and keeps its counts under tmp_path. Returns the last start and the log of the other calls."""
     repo, bin_dir, log, box = tmp_path / "repo", tmp_path / "bin", tmp_path / "log", tmp_path / "box"
     repo.mkdir(parents=True)
@@ -251,6 +252,23 @@ def start_usecases_on_a_counting_box(
     ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
     for args in (["init", "-q"], [*ident, "commit", "-q", "--allow-empty", "-m", "base"], ["branch", branch]):
         subprocess.run(["git", "-C", str(repo), *args], env=env, check=True)
+    if green:
+
+        def git(*args: str) -> str:
+            return subprocess.run(
+                ["git", "-C", str(repo), *ident, *args], env=env, capture_output=True, text=True, check=True
+            ).stdout.strip()
+
+        head = git("rev-parse", branch)
+        git("config", f"branch.{branch}.card", "c-1")
+        (repo / ".git" / "walks.log").write_text(f"ci-local {head[:9]} pass\n")
+        git(
+            "update-ref",
+            f"refs/remotes/origin/{branch}",
+            git("commit-tree", f"{head}^{{tree}}", "-p", head, "-m", "ahead"),
+        )
+        (bin_dir / "cl").write_text('#!/bin/sh\necho \'{"data": {"events": []}}\'\n')
+        (bin_dir / "cl").chmod(0o755)
     (bin_dir / "sprite").write_text(
         "#!/bin/sh\n"
         'case "$1" in\n'
@@ -298,6 +316,20 @@ def test_a_lookalike_of_a_hotfix_or_dependency_bot_branch_still_needs_a_green(tm
         last, calls = start_usecases_on_a_counting_box(tmp_path / str(i), branch, 1)
         assert last.returncode == 1 and "no green for" in last.stderr, (branch, last.returncode, last.stderr)
         assert "env BRANCH=" not in calls, (branch, calls)
+
+
+def test_a_run_checks_out_the_commit_the_gate_passed_even_when_origin_has_moved_on(tmp_path: Path) -> None:
+    """The gate passes the branch's tip X (a logged ci-local pass). Origin has since moved to Y: the generated-commit
+    job pushes to a pull request's branch. The box is told X and fetches X; fetching the branch by name would run Y."""
+    branch = "feat/x-thing"
+    last, calls = start_usecases_on_a_counting_box(tmp_path, branch, 1, green=True)
+    git = ["git", "-C", str(tmp_path / "repo"), "rev-parse"]
+    tip = subprocess.run([*git, branch], capture_output=True, text=True, check=True).stdout.strip()
+    origin = subprocess.run([*git, f"origin/{branch}"], capture_output=True, text=True, check=True).stdout.strip()
+    assert tip != origin
+    first = next((line for line in calls.splitlines() if f"env BRANCH={branch} LOCAL=" in line), "")
+    assert f" SHA={tip} " in first and origin not in calls, (last.stderr, calls)
+    assert 'fetch -q origin "${SHA:-$BRANCH}"' in calls, calls
 
 
 def flaky_exec_sprite(tmp_path: Path, failures: int, message: str) -> tuple[dict[str, str], Path]:
