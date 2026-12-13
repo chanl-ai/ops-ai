@@ -13,8 +13,8 @@ fi
 root="$(git rev-parse --show-toplevel)"
 git_dir="$(git -C "$root" rev-parse --absolute-git-dir)"
 # A fresh worktree has no .venv; every Python check below would then fail with a missing-interpreter error that the
-# scrub check's own message would hide. The main checkout's .venv is linked in (scripts/lane.sh, as `make lane` does;
-# node_modules is never linked, a lane installs its own); only a main checkout that has none itself is refused.
+# scrub check's own message would hide. A tree that is not a lane gets the main checkout's .venv linked in (scripts/lane.sh
+# --link; `make lane` builds a lane its own, and node_modules is never linked); only a main checkout that has none itself is refused.
 if [ ! -x "$root/.venv/bin/python" ]; then
   bash "$root/scripts/lane.sh" --link "$root" || true
 fi
