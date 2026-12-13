@@ -69,7 +69,7 @@ Required badge, and Approve disabled with "Fill 2 required fields first: Debtor,
 
 | Step | Since | Why | Fix |
 |---|---|---|---|
-| 6 (api) | the unfinished read hand-off | A workflow whose Check the read step is editable on `$.nodes.read.out.fields`, the shape of the seeded levy_read_one, never accepts the typed values of a one-record read. The console's list of records is refused with 400 "A correction has the same fields as what was read."; a dict of the fields is accepted and then Approve still names case_no and debtor_name, because only a list of records counts as a correction (`engine_reviews.py:_refuse_empty_required` reads `corrected` only for a list). `$.nodes.read.out.records` is empty for a one-record type, so a step cannot be made editable on it either | card: bugs-workflows |
+| 6 (api) | the unfinished read hand-off | A workflow whose Check the read step is editable on `$.nodes.read.out.fields`, the shape of the seeded levy_read_one, never accepted the typed values of a one-record read. The console's list of records was refused with 400 "A correction has the same fields as what was read."; a dict of the fields was accepted and then Approve still named case_no and debtor_name, because only a list of records counted as a correction (`engine_reviews.py:_refuse_empty_required` read `corrected` only for a list). `$.nodes.read.out.records` is empty for a one-record type, so a step cannot be made editable on it either | The fix is in the tree (`engine_reviews.py:correction` puts the console's one-record list back on the fields and `_corrected` reads it), proved by the service tests only; this row stays until a box run of `test-uc-999-api.py` passes step 6. Card: bugs-workflows |
 
 ## Non-vacuous check
 
@@ -86,5 +86,7 @@ tree's code on 2026-12-13, failed:
 
 The service suites carry the same failures through the real routes: `services/documents-service/tests/test_incomplete_replies.py`
 and `tests/test_required_fields_filled.py`, `services/agents-service/tests/engine/test_required_fields_empty.py` and
-`tests/unit/test_review_document_read.py`. Those drive a list of records; none drives a one-record read, which is the
-case step 6 found.
+`tests/unit/test_review_document_read.py`. Most of those drive a list of records; the one-record read, which is the
+case step 6 found, is driven by `test_required_fields_empty.py` (refused until typed, then the next step receives the
+typed fields), `tests/unit/test_engine_review_view.py` (the console's list is put back on the fields) and
+`test_review_document_read.py` (the decided review shows the corrected values).

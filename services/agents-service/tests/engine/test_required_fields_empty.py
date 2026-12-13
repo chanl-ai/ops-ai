@@ -1,8 +1,9 @@
 """Approve of a read is checked on the values the next step receives, on PostgreSQL with the real worker, by failure
 mode: a call that skips the console approves a read no model reply answered while its required fields are empty; a typed
 value that filled them not counted, or a blank one counted; a review step that takes no values approving an unfinished
-read; Reject held by a rule that is not its own; a read the model answered held without the team choosing so. The step
-names no task type, so the rule holds whatever workflow picks the step."""
+read; Reject held by a rule that is not its own; a read the model answered held without the team choosing so; a
+one-record read (its `fields`, no `records`) whose typed values are refused, counted as empty or lost on the way to the
+next step. The step names no task type, so the rule holds whatever workflow picks the step."""
 
 from __future__ import annotations
 
@@ -139,3 +140,72 @@ async def test_the_rule_holds_an_unfinished_read_on_any_step_and_an_answered_rea
         "answered, approved": "approved",
         "answered, approved by a team that chose every": "required_fields_empty",
     }, got
+
+
+def one_record_review() -> Any:
+    """The Check the read step of a type that reads one record (a read with `fields` and no `records`), editable on
+    those fields as the seeded levy_read_one is."""
+    keys = [f["key"] for f in SCHEMA]
+    result = {
+        "fileId": "fil_88213",
+        "schema": SCHEMA,
+        "fields": {k: dict(NOT_READ) for k in keys},
+        "needsReview": ["invoice", "total"],
+        "reason": REASON,
+    }
+    return flow(
+        {
+            "title": "Type what was not read",
+            "summary": {"document": "NWF-88213.pdf", "read": result},
+            "editable": result["fields"],
+        }
+    )
+
+
+async def review_output(engine: AsyncEngine, tenant: str, run_id: str) -> dict[str, Any]:
+    """What the review step handed on: the next step reads `$.nodes.review.out.edited` from it."""
+    with tenant_scope(tenant):
+        steps = await RunStore(EngineTransactions(engine)).steps(run_id)
+    return next(s["output"] for s in steps if s["node_id"] == "review" and s["status"] == "ok")
+
+
+async def test_approve_of_a_one_record_read_waits_for_the_required_fields_typed_for_it(engine: AsyncEngine) -> None:
+    tenant, run_id, rt, w = await paused(engine, one_record_review())
+    rt.policies = Policies(None)
+    as_read: Any = {k: dict(NOT_READ) for k in ("invoice", "total", "po")}
+    one_blank: Any = [{"values": {"invoice": "NWF-88213", "total": " "}}]
+    filled: Any = {
+        "invoice": {**NOT_READ, "value": "NWF-88213"},
+        "total": {**NOT_READ, "value": "1,940.00"},
+        "po": dict(NOT_READ),
+    }
+    with tenant_scope(tenant):
+        with pytest.raises(ValidationFailed) as nothing_typed:
+            await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None, inputs={"edited": as_read})
+        with pytest.raises(ValidationFailed) as blank:
+            await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None, inputs={"edited": one_blank})
+        # The control: fields with values in them are approved, so the refusals above are about the values.
+        await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None, inputs={"edited": filled})
+    assert (nothing_typed.value.code, (nothing_typed.value.details or {}).get("fields")) == (
+        "required_fields_empty",
+        ["invoice", "total"],
+    ), nothing_typed.value
+    assert (blank.value.code, (blank.value.details or {}).get("fields")) == ("required_fields_empty", ["total"]), (
+        blank.value
+    )
+    await drain(w)
+    assert await outcome(engine, tenant, run_id) == "approved"
+
+
+async def test_the_next_step_receives_the_values_typed_into_a_one_record_reads_fields(engine: AsyncEngine) -> None:
+    tenant, run_id, rt, w = await paused(engine, one_record_review())
+    rt.policies = Policies(None)
+    typed: Any = [{"values": {"invoice": "NWF-88213", "total": "1,940.00"}}]
+    with tenant_scope(tenant):
+        await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None, inputs={"edited": typed})
+    await drain(w)
+    edited = (await review_output(engine, tenant, run_id))["edited"]
+    assert (edited["invoice"]["value"], edited["total"]["value"]) == ("NWF-88213", "1,940.00")
+    # The optional field nothing was typed in reaches the next step as the read had it.
+    assert edited["po"] == NOT_READ
+    assert await outcome(engine, tenant, run_id) == "approved"

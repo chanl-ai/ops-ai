@@ -223,6 +223,24 @@ async def test_a_decided_check_keeps_the_corrected_values_it_was_approved_with()
     assert review["read"]["records"][0]["values"]["address"] == "ON Mav: 1A5"
 
 
+async def test_a_decided_one_record_check_keeps_the_values_typed_for_it() -> None:
+    one: dict[str, Any] = {"fileId": "file_scan", "schema": READ["schema"], "fields": READ["records"][0]["fields"]}
+    check: Any = {
+        **CHECK,
+        "draft": {"document": "levy_notice_scan.pdf", "read": one},
+        "editable": {"path": "$.nodes.read.out.fields", "value": one["fields"]},
+    }
+    # What a decision records is what correction() makes of the console's list of the one record.
+    edited, _ = engine_reviews.correction(
+        check, {"edited": [{"values": {"address": "18 Oak Avenue, Toronto ON M4V 1A5"}}]}
+    )
+    decided: dict[str, Any] = {"payload": check, "resume": {"decision": "approved", "edited": edited}, "at": "now"}
+    review: Any = await engine_reviews.view(RT, RUN, decided, case_id="", titles=TITLES, approvals={})
+    assert review["status"] == "approved"
+    assert review["read"]["corrected"] == [{"name": "Priya Natarajan", "address": "18 Oak Avenue, Toronto ON M4V 1A5"}]
+    assert review["read"]["records"][0]["values"]["address"] == "ON Mav: 1A5"
+
+
 ACK: dict[str, Any] = {
     "node": "ack",
     "step_id": "wfrun_doc:ack:1",

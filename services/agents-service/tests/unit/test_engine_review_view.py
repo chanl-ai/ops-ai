@@ -84,6 +84,61 @@ def test_a_correction_keeps_to_the_reads_fields() -> None:
         engine_reviews.correction({}, {"edited": []})
 
 
+# A one-record read (a type that reads one record): `fields`, each a scored field, and no `records`. Its step is
+# editable on those fields, while the console shows the read as one record and sends its correction as `[{values}]`.
+ONE_RECORD_READ: dict[str, Any] = {
+    "fileId": "file_notice",
+    "schema": [
+        {"key": "case_no", "label": "Case number", "type": "text", "required": True},
+        {"key": "debtor_name", "label": "Debtor", "type": "text", "required": True},
+        {"key": "notice_kind", "label": "Notice kind", "type": "text", "required": False},
+    ],
+    "fields": {
+        "case_no": {"value": None, "extractedValue": None, "confidence": 0.0, "needsReview": True},
+        "debtor_name": {
+            "value": "Harbor Pine",
+            "extractedValue": "Harbor Pine",
+            "confidence": 0.4,
+            "needsReview": True,
+        },
+        "notice_kind": {"value": "restraint", "extractedValue": "restraint", "confidence": 0.9, "needsReview": False},
+    },
+}
+PAUSED_ONE_RECORD: engine_reviews.ReviewPayload = {
+    "draft": {"document": "TEST001.pdf", "read": ONE_RECORD_READ},
+    "editable": {"path": "$.nodes.read.out.fields", "value": ONE_RECORD_READ["fields"]},
+}
+
+
+def test_the_one_record_list_the_console_sends_is_put_back_on_the_reads_fields() -> None:
+    was = ONE_RECORD_READ["fields"]
+    typed: JsonList = [{"values": {"case_no": "NS-2026-01187", "debtor_name": "Harbor Pine Ltd"}}]
+    edited, rest = engine_reviews.correction(PAUSED_ONE_RECORD, {"edited": typed, "note": "typed"})
+    # The next step reads fields.<key>.value as it does with no correction: each typed field keeps its score, a field
+    # nothing was typed in stays as the read had it.
+    assert edited == {
+        "case_no": {**was["case_no"], "value": "NS-2026-01187"},
+        "debtor_name": {**was["debtor_name"], "value": "Harbor Pine Ltd"},
+        "notice_kind": was["notice_kind"],
+    }
+    assert rest == {"note": "typed"}
+
+
+@pytest.mark.parametrize(
+    ("typed", "says"),
+    [
+        ([{"values": {"case_no": "NS-1", "ssn": "1"}}], "ssn"),
+        ([{"values": {"case_no": "NS-1"}}, {"values": {"case_no": "NS-2"}}], "one record"),
+    ],
+    ids=["a field the read does not have", "two records"],
+)
+def test_a_one_record_correction_with_an_unknown_field_or_a_second_record_is_refused(
+    typed: JsonList, says: str
+) -> None:
+    with pytest.raises(ValidationFailed, match=says):
+        engine_reviews.correction(PAUSED_ONE_RECORD, {"edited": typed})
+
+
 def test_a_review_counts_down_to_its_own_deadline_or_the_workspaces() -> None:
     now = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
     own = engine_reviews.review_deadline(
