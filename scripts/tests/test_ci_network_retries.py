@@ -257,6 +257,19 @@ def test_an_apt_step_on_a_host_with_no_apt_is_skipped_with_one_line_and_never_re
     assert len(lines) == 1 and "apt update" in lines[0] and "apt-get is not on this host" in lines[0], out.stdout
 
 
+def test_an_apt_step_on_a_github_runner_with_no_apt_fails_and_is_never_skipped(tmp_path: Path) -> None:
+    """The skip is for a laptop. A GitHub runner that has lost apt-get has lost the packages the job installs, and a
+    green skip there would run the job without them."""
+    env, calls = host_without_apt(tmp_path)
+
+    out = retry({**env, "GITHUB_ACTIONS": "true"}, "apt update", "sudo", "apt-get", "update", "-qq")
+
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "skipped" not in out.stdout, out.stdout
+    assert calls.exists(), "the step was never run"
+    assert out.stdout.strip().splitlines()[-1].startswith("::error::infrastructure: apt update failed after 2 tries")
+
+
 def test_a_missing_command_that_is_not_apt_still_fails_the_step(tmp_path: Path) -> None:
     """Only apt-get is skipped: a docker pull on a host with no docker is a step that cannot do its job."""
     env, _ = host_without_apt(tmp_path)

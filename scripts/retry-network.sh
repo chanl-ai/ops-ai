@@ -61,7 +61,8 @@ esac
 # `sudo apt-get update` asked for a password and ended in "infrastructure: apt update failed after 4 tries"; the tools the
 # step installs (pandoc, Tesseract) come from the host's own package manager there. The program is the first word that is
 # not `sudo`, an option of it or a NAME=value; a `bash -c` that runs apt inside is not looked into. Any other missing
-# command is a failure like any other, and where apt-get exists nothing here changes.
+# command is a failure like any other, and where apt-get exists nothing here changes. Under GITHUB_ACTIONS nothing is
+# skipped: a runner without apt-get has lost the packages its job installs, and the step must fail there.
 program=""
 for word in "$@"; do
   case "$word" in
@@ -69,7 +70,7 @@ for word in "$@"; do
     *) program=$word; break ;;
   esac
 done
-if [ "$program" = apt-get ] && ! command -v apt-get >/dev/null 2>&1; then
+if [ "$program" = apt-get ] && [ "${GITHUB_ACTIONS:-}" != true ] && ! command -v apt-get >/dev/null 2>&1; then
   echo "::notice::$label skipped: apt-get is not on this host, so $* is not run; its packages come from this host's own package manager"
   exit 0
 fi
