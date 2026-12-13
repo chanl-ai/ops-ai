@@ -35,7 +35,7 @@ import { LayoutWidget } from './widget-layout';
 import { HandoffDivider, splitAtHandoffs, TurnBlocksView } from './turn-blocks';
 import { WidgetView } from './widget-view';
 import { ChatWidgetView } from './widgets';
-import { wasNotRun } from '@/lib/tool-calls';
+import { callsToDraw } from '@/lib/tool-calls';
 
 const FEEDBACK_REASONS = ['Wrong answer', 'Missing from the knowledge base', 'Cited the wrong document', 'Tool returned the wrong data', 'Not what I asked'];
 
@@ -185,7 +185,7 @@ export function AssistantMessage({
   const suggested = (message.remembered ?? []).filter((r) => r.status === 'suggested' && !!r.value);
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
   const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c);
-  const ordered = orderReply((message.toolCalls ?? []).filter((c) => !wasNotRun(c)), message.parts ?? [], isCard);
+  const ordered = orderReply(callsToDraw(message.toolCalls ?? [], message.turn?.helpers), message.parts ?? [], isCard);
   const renderPart = (p: MessagePart) =>
     isLayoutPart(p) ? <LayoutWidget key={p.id} part={p} onReply={readOnly ? undefined : onReply} /> : <WidgetView key={p.id} part={p} />;
 

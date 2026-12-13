@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ChatToolCall, type ChatToolState } from '@/components/shared/chat-blocks';
 import { useChatAgents } from '@/hooks/chat-queries';
 import { ms } from '@/lib/format';
+import { askedLabel } from '@/lib/tool-calls';
 import type { ToolCall } from '@/lib/types/chat';
 
 const SPECIALIST_PREFIX = 'agent__';
@@ -50,5 +51,5 @@ export function ToolCallCard({ call }: { call: ToolCall }) {
     </>
   );
   const named = call.label ?? call.name;
-  return <ChatToolCall name={asked ? `Asking ${asked}` : app ? `${named} · ${app}` : named} state={stateOf(call)} input={call.input} output={call.output} error={call.status === 'failed' ? 'The tool call failed.' : undefined} detail={detail} />;
+  return <ChatToolCall name={asked ? askedLabel(asked, call.status === 'success' || call.status === 'failed') : app ? `${named} · ${app}` : named} state={stateOf(call)} input={call.input} output={call.output} error={call.status === 'failed' ? 'The tool call failed.' : undefined} detail={detail} />;
 }
