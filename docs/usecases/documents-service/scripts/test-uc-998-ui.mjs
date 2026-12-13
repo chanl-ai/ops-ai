@@ -202,8 +202,10 @@ async function body(consoleUrl, stack) {
       await form.waitFor();
       await form.locator('input[type="file"]').first().setInputFiles(PDF);
       await form.getByText(PDF_NAME).first().waitFor({ timeout: 60_000 });
-      // The file name shows while the upload is still going; Start run before it finishes starts the run without the file.
-      await form.getByText(/Uploading/).first().waitFor({ state: 'detached', timeout: 60_000 });
+      // The name shows from the first moment ("Preparing", then "Uploading", then the malware scan), and Start run is not
+      // held back meanwhile, so a click before the file is in the form's value starts the run without it. The row turns
+      // ready only once the form holds the file.
+      await form.locator('li[data-phase="ready"]', { hasText: PDF_NAME }).first().waitFor({ timeout: 60_000 });
       // The dialog opens on a test run; the notices' runs are the live ones.
       await form.locator('#definition-run-live').click();
       await form.getByTestId('definition-start-run-submit').click();
