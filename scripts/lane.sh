@@ -214,12 +214,29 @@ ln -sfn ../../../node_modules/.pnpm/next@1/node_modules/next apps/embed/node_mod
 [ "${PNPM_FAIL:-}" != late ] || exit 1
 EOF
   chmod +x "$tmp/bin/pnpm"
+  # A stand-in for uv: it logs where it ran, with what and with which UV_PROJECT_ENVIRONMENT, then does the part of a sync that
+  # matters here: it writes the editable-install file of the environment uv resolves (UV_PROJECT_ENVIRONMENT, else <project>/.venv,
+  # followed through a link as uv follows it), naming the folder it ran in. UV_FAIL=1 makes it fail before it writes anything.
+  : > "$tmp/uv.log"; export UV_LOG="$tmp/uv.log"
+  cat > "$tmp/bin/uv" <<'EOF'
+#!/bin/sh
+printf '%s %s env=%s\n' "$(pwd -P)" "$*" "${UV_PROJECT_ENVIRONMENT:-}" >> "$UV_LOG"
+[ "${UV_FAIL:-}" != 1 ] || exit 1
+env=${UV_PROJECT_ENVIRONMENT:-$(pwd -P)/.venv}
+mkdir -p "$env/bin" "$env/lib/python3/site-packages"
+: > "$env/bin/python"; pwd -P > "$env/lib/python3/site-packages/_editable_impl_ops_access.pth"
+EOF
+  chmod +x "$tmp/bin/uv"
   git init -q "$tmp/main"
   git -C "$tmp/main" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
   local m="$tmp/main"
   # The main checkout's node_modules holds a link (left-pad) that a lane built from it would carry over.
   mkdir -p "$m/.venv/bin" "$m/node_modules/.pnpm/left-pad@1/node_modules/left-pad" "$m/apps/embed"
   : > "$m/.venv/bin/python"; printf '.venv\nnode_modules\n' > "$m/.git/info/exclude"
+  # The main checkout's .venv is the shared one: its editable-install file names the main checkout, and a lane must never move it.
+  mkdir -p "$m/.venv/lib/python3/site-packages"
+  echo "$m/packages/ops_access/src" > "$m/.venv/lib/python3/site-packages/_editable_impl_ops_access.pth"
+  cp "$m/.venv/lib/python3/site-packages/_editable_impl_ops_access.pth" "$tmp/pth.main"
   printf '{"dependencies": {"next": "1"}}\n' > "$m/apps/embed/package.json"
   ln -s .pnpm/left-pad@1/node_modules/left-pad "$m/node_modules/left-pad"
   git -C "$m" add apps/embed/package.json && git -C "$m" -c user.name=t -c user.email=t@t commit -q -m embed
@@ -233,13 +250,22 @@ EOF
   check() { if ! eval "$2"; then echo "lane self-test FAILED: $1"; fail=1; fi; }
   check "the worktree is on the new branch" '[ "$(git -C "$dir" branch --show-current)" = fix/console-thing ]'
   check "the branch has no upstream, so a push cannot go to develop" '! git -C "$dir" rev-parse -q --verify "@{upstream}" >/dev/null 2>&1'
-  check ".venv is linked to the main checkout's" '[ -L "$dir/.venv" ] && [ -e "$dir/.venv/bin/python" ]'
+  local pth=lib/python3/site-packages/_editable_impl_ops_access.pth shared
+  shared="$m/.venv/$pth"
+  check "a new lane has its own .venv: a folder, built by uv sync --frozen inside the lane with UV_PROJECT_ENVIRONMENT set to it" '[ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && [ "$(cat "$UV_LOG")" = "$dp sync --frozen env=$dp/.venv" ] && [ "$(cat "$dir/.venv/$pth")" = "$dp" ]'
+  (cd "$dir" && uv sync --frozen)
+  check "a sync inside the new lane leaves the shared .venv's editable installs as they were" 'cmp -s "$shared" "$tmp/pth.main"'
   check "a new tree has no link into the main checkout in its node_modules folders" '[ -d "$dir/node_modules" ] && [ ! -L "$dir/node_modules" ] && [ -z "$(find "$dir/node_modules" "$dir"/apps/*/node_modules -maxdepth 2 -lname "$mp/*" 2>/dev/null)" ]'
   check "a new tree with no next gets pnpm install --frozen-lockfile inside it, and its next is its own" '[ "$(cat "$PNPM_LOG" 2>/dev/null)" = "$dp install --frozen-lockfile --prefer-offline" ] && [ "$(cd -P "$dir/apps/embed/node_modules/next" && pwd -P)" = "$dp/node_modules/.pnpm/next@1/node_modules/next" ]'
   check "the links are not seen as changes" '[ -z "$(git -C "$dir" status --porcelain)" ]'
   check "the lane is written down" 'grep -q "fix/console-thing	$dir\$" "$tmp/main/.git/lanes.tsv"'
-  rm "$dir/.venv"; bash "$self" --link "$dir" >/dev/null
+  rm -rf "$dir/.venv"; bash "$self" --link "$dir" >/dev/null
   check "--link restores a missing .venv" '[ -L "$dir/.venv" ]'
+  # A lane made before the change has that link. A sync that fails leaves it; one that works swaps it for the lane's own folder,
+  # and the shared .venv keeps its files either way.
+  check "lane.sh venv with a failing sync fails, says so and leaves the older lane's link" 'out=$(cd "$tmp/main" && UV_FAIL=1 LANE_DIR="$tmp/wt" bash "$self" venv console 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "uv sync failed" && [ -L "$dir/.venv" ]'
+  check "lane.sh venv swaps the older lane's link for its own .venv and leaves the shared one's files" '(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console >/dev/null) && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && [ "$(cat "$dir/.venv/$pth")" = "$dp" ] && cmp -s "$shared" "$tmp/pth.main" && [ -e "$m/.venv/bin/python" ]'
+  check "lane.sh venv for a lane with no tree is refused and says so" 'out=$(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv nosuch 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "no tree"'
   local cap='' run='(cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" env $cap bash "$self"'
   git -C "$dir" -c user.name=t -c user.email=t@t commit -q --allow-empty -m slice1
   check "a second slice is refused while the first is not pushed" '! eval "$run console fix/console-next >/dev/null 2>&1)"'
@@ -249,6 +275,7 @@ EOF
   rm "$dir/stray.txt"
   check "the next slice switches branch in the same tree" 'eval "$run console fix/console-next >/dev/null)" && [ "$(git -C "$dir" branch --show-current)" = fix/console-next ] && [ ! -e "$tmp/wt/fix-console-next" ]'
   check "the next slice leaves a tree that has its own next alone" '[ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = 1 ]'
+  check "a lane with no .venv at all gets its own at the next make lane" 'rm -rf "$dir/.venv"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]'
   mkdir -p "$dir/apps/embed/node_modules"; rm -f "$dir/apps/embed/node_modules/next"; ln -s "$mp/node_modules/left-pad" "$dir/apps/embed/node_modules/next"
   eval "$run console fix/console-next >/dev/null 2>&1)"
   check "a tree whose next leads out of it is installed again" '[ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = 2 ] && [ "$(cd -P "$dir/apps/embed/node_modules/next" && pwd -P)" = "$dp/node_modules/.pnpm/next@1/node_modules/next" ]'
@@ -323,7 +350,7 @@ EOF
   : > "$tmp/none-names"
   check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
   check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 29 cases passed"
+  [ "$fail" -eq 0 ] && echo "lane self-test: 34 cases passed"
   return "$fail"
 }
 
