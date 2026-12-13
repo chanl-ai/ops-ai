@@ -181,6 +181,8 @@ def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None, approved: str
         text=True,
         check=False,
     )
+    # The verb returns once it stops following the run, while the detached run is still writing the log.
+    wait_for_the_runs_to_end(home)
     return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make "))]
 
 
@@ -575,5 +577,4 @@ def test_usecases_starts_each_run_from_empty_results(tmp_path: Path) -> None:
     (results / "uc-old" / "api.green.json").write_text("{}")
     (results / "qa-batch.json").write_text("{}")
     box_usecases_in_a_fake_home(tmp_path, None)
-    wait_for_the_runs_to_end(tmp_path / "home")
     assert sorted(p.name for p in results.iterdir()) == []

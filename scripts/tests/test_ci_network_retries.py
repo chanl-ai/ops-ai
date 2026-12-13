@@ -7,11 +7,13 @@ text is what apt printed on a runner on 2026-12-11; the 500 and the timeout are 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -204,3 +206,87 @@ def test_a_try_whose_child_leaves_the_process_group_still_ends_at_the_limit(tmp_
 
     assert out.returncode == 1, out.stdout + out.stderr
     assert elapsed < limit + grace, f"took {elapsed:.0f}s: a child outside the try's group held the step past {limit}s"
+
+
+# What retry-network.sh itself runs, so a PATH holding only these (and the stand-ins) is a host with no apt-get.
+RETRY_TOOLS = ("mktemp", "rm", "ps", "awk", "seq", "sort", "tee", "grep", "sed", "tr", "tail", "sleep")
+RETRY_SCRIPT = ROOT / "scripts" / "retry-network.sh"
+
+
+def host_without_apt(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    """A PATH of its own, so the result is the same on a Mac and on the runner, which has a real apt-get and sudo. Its
+    sudo records each call and fails; a call it records means the step tried to install."""
+    bin_dir, calls = tmp_path / "host", tmp_path / "sudo-calls"
+    bin_dir.mkdir()
+    for tool in RETRY_TOOLS:
+        os.symlink(shutil.which(tool) or pytest.fail(f"{tool} is not on this machine"), bin_dir / tool)
+    stand_in(bin_dir, "sudo", f'echo "$*" >> "{calls}"\nexit 1\n')
+    assert shutil.which("apt-get", path=str(bin_dir)) is None
+    return {"PATH": str(bin_dir)}, calls
+
+
+def retry(env: dict[str, str], label: str, *command: str) -> subprocess.CompletedProcess[str]:
+    """Two tries and a one second wait, so a step that does fail ends in a few seconds."""
+    args = [shutil.which("bash") or "bash", str(RETRY_SCRIPT), "-n", "2", "-s", "1", "-l", label, "--", *command]
+    return subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, check=False, timeout=60)
+
+
+APT_STEPS = {
+    "update": ("sudo", "apt-get", "update", "-qq"),
+    "install": ("sudo", "apt-get", "install", "-y", "-qq", "--no-install-recommends", "pandoc", "tesseract-ocr"),
+    "sudo flag": ("sudo", "-n", "apt-get", "update"),
+    "env word": ("sudo", "DEBIAN_FRONTEND=noninteractive", "apt-get", "update"),
+    "no sudo": ("apt-get", "update"),
+}
+
+
+@pytest.mark.parametrize("command", APT_STEPS.values(), ids=APT_STEPS.keys())
+def test_an_apt_step_on_a_host_with_no_apt_is_skipped_with_one_line_and_never_reaches_sudo(
+    tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    """`make ci-local` on a Mac runs ci.yml's own step text: `sudo apt-get update` asked for a password four times and
+    ended in `infrastructure: apt update failed after 4 tries`, so twelve service jobs were red for a tool the Mac gets
+    from brew."""
+    env, calls = host_without_apt(tmp_path)
+
+    out = retry(env, "apt update", *command)
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert not calls.exists(), f"the step reached sudo: {calls.read_text()}"
+    lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
+    assert len(lines) == 1 and "apt update" in lines[0] and "apt-get is not on this host" in lines[0], out.stdout
+
+
+def test_an_apt_step_on_a_github_runner_with_no_apt_fails_and_is_never_skipped(tmp_path: Path) -> None:
+    """The skip is for a laptop. A GitHub runner that has lost apt-get has lost the packages the job installs, and a
+    green skip there would run the job without them."""
+    env, calls = host_without_apt(tmp_path)
+
+    out = retry({**env, "GITHUB_ACTIONS": "true"}, "apt update", "sudo", "apt-get", "update", "-qq")
+
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "skipped" not in out.stdout, out.stdout
+    assert calls.exists(), "the step was never run"
+    assert out.stdout.strip().splitlines()[-1].startswith("::error::infrastructure: apt update failed after 2 tries")
+
+
+def test_a_missing_command_that_is_not_apt_still_fails_the_step(tmp_path: Path) -> None:
+    """Only apt-get is skipped: a docker pull on a host with no docker is a step that cannot do its job."""
+    env, _ = host_without_apt(tmp_path)
+
+    out = retry(env, "docker pull", "docker", "pull", "image")
+
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert out.stdout.strip().splitlines()[-1].startswith("::error::infrastructure: docker pull failed after 2 tries")
+
+
+def test_an_apt_step_on_a_host_with_apt_runs_and_is_retried_as_before(tmp_path: Path) -> None:
+    """The runner has apt-get: the 403 is retried and the step ends green, and nothing is reported skipped."""
+    env, bin_dir, _ = stand_ins(tmp_path)
+    fake_apt(bin_dir, tmp_path, update_fails=1, install_fails=0)
+
+    out = retry(env, "apt update", "sudo", "apt-get", "update", "-qq")
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert (tmp_path / "updates").read_text().count("x") == 2, "one 403, then the update that went through"
+    assert "not on this host" not in out.stdout
