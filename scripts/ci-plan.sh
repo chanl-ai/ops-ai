@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
 # plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
-# service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
+# service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release,
+# lint_imports (a pull request with a full plan that changes a file the import contracts read: the lint-imports job).
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
 # A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
@@ -21,7 +22,7 @@ cd "$(git rev-parse --show-toplevel)"
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
-  for k in full heavy release console docs scripts code mssql store usecases; do echo "$k=false"; done
+  for k in full heavy release console docs scripts code mssql store usecases lint_imports; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
   exit 0
@@ -87,7 +88,9 @@ for svc in ${services[@]+"${services[@]}"}; do
 done
 if [ "${#short[@]}" -gt 0 ]; then jobs_json+=("{\"service\":\"${short[*]}\",\"part\":\"verify\"}"); fi
 echo "full=$full"
-if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then echo "heavy=false"; else echo "heavy=true"; fi
+heavy=true
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then heavy=false; fi
+echo "heavy=$heavy"
 repo_json=()
 if [ "$full" = true ]; then
   for p in ${rest[@]+"${rest[@]}"} checks scripts sdk; do repo_json+=("{\"part\":\"$p\"}"); done
@@ -138,4 +141,14 @@ if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_test
 # a chain hosts besides its own service (HOSTED in deploy/database/models.py: the engine's store tables and the
 # checkpointer's tables, which agents-service's chain migrates). Add a path here when HOSTED gains a package.
 echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/|^deploy/images/chains$|^packages/ops_engine/src/ops_engine/store/|^packages/ops_checkpointer/src/ops_checkpointer/tables\.py$')"
+# lint_imports: the import contracts (.importlinter) read alone, as ci.yml's lint-imports job, on a pull request whose plan
+# is full. They are the lint-imports entry of `make checks`, which the checks job runs for a narrow plan and the repo job
+# for a heavy one; a pull request's full plan (a change of make/python.mk or uv.lock) has neither, so a new `import httpx`
+# in a service first met http-clients-in-their-owners in the merge queue. A narrow plan is false here: its checks job
+# already runs the entry. The paths are the entry's own (check-paths.lint-imports in make/checks.mk), read from there so
+# the plan holds no second copy.
+lint_paths=$(make -s --no-print-directory -f make/checks.mk -f /dev/stdin print-paths <<<'print-paths: ; @:
+$(info $(check-paths.lint-imports))')
+: "${lint_paths:?make/checks.mk has no check-paths.lint-imports}"
+if [ "$full" = true ] && [ "$heavy" = false ]; then echo "lint_imports=$(flag "$lint_paths")"; else echo "lint_imports=false"; fi
 if [ "${#jobs_json[@]}" -eq 0 ]; then echo "service_jobs=[]"; else echo "service_jobs=[$(IFS=,; echo "${jobs_json[*]}")]"; fi

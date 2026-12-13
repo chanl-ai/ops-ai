@@ -15,6 +15,9 @@
     "golden-ddl": [
       {"step": "The golden SQL Server DDL is what the models compile to", "twin": "uv run pytest -q deploy/database/tests/test_mssql_ddl.py"}
     ],
+    "lint-imports": [
+      {"step": "Import contracts", "twin": "make -s checks CHECKS=lint-imports"}
+    ],
     "service": [
       {"step": "Install pandoc and Tesseract for documents-service", "twin": "command -v pandoc && command -v tesseract"},
       {"step": "case \"$PART\" in", "twin": "make python-verify"}

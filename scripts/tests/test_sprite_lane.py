@@ -99,11 +99,21 @@ def test_bad_name_is_refused(tmp_path: Path) -> None:
 
 
 def test_up_wakes_an_existing_box_and_does_not_create_another(tmp_path: Path) -> None:
-    result = run(tmp_path, "up", "ops-ai-box-1", "main", box=("ops-ai-box-1", "cold"))
+    # `box-branch` gates, then calls up with the gated sha as the fourth argument; the box fetches that commit.
+    result = run(tmp_path, "up", "ops-ai-box-1", "main", "ab" * 20, box=("ops-ai-box-1", "cold"))
     assert result.returncode == 0, result.stderr
     assert "create" not in result.log
     assert "config update -o chanl -s ops-ai-box-1 --url-auth public" in result.log
     assert "BRANCH=main OPS_PUBLIC_ORIGIN=https://b-x.sprites.app" in result.log
+    assert f"SHA={'ab' * 20} bash -s" in result.log
+
+
+def test_up_ignores_a_gated_sha_left_in_the_callers_environment(tmp_path: Path) -> None:
+    """Only `branch` knows which commit its gate passed, and it says so in an argument. A BOX_GATED_SHA left in the
+    shell by an earlier run must not make a direct `make box-up` fetch that commit."""
+    result = run(tmp_path, "up", "ops-ai-box-1", "main", box=("ops-ai-box-1", "cold"), BOX_GATED_SHA="cd" * 20)
+    assert result.returncode == 0, result.stderr
+    assert "SHA= bash -s" in result.log and "cd" * 20 not in result.log, result.log
 
 
 def test_up_creates_a_missing_box(tmp_path: Path) -> None:
@@ -186,16 +196,6 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def wait_for_the_runs(home: Path) -> None:
-    """The run is detached: the lane gives up polling the stub box at once and the run goes on after it returns."""
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        statuses = [p.read_text() for p in (home / "box" / "runs").glob("*/status")]
-        if all(s.startswith("exit") for s in statuses):
-            return
-        time.sleep(0.1)
-
-
 def test_usecases_passes_converter_to_the_run_on_the_box_only_when_set(tmp_path: Path) -> None:
     """`sprite exec` does not carry the laptop's environment to the box, so a CONVERTER the run is not handed
     leaves the worker unstarted there; unset stays unset."""
@@ -268,7 +268,8 @@ def box_usecases_in_a_fake_home(
         text=True,
         check=False,
     )
-    wait_for_the_runs(home)
+    # The verb returns once it stops following the run, while the detached run is still writing the log.
+    wait_for_the_runs_to_end(home)
     return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make ", "converter ", "sudo "))]
 
 
@@ -351,11 +352,13 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
 
 
 def start_usecases_on_a_counting_box(
-    tmp_path: Path, branch: str, starts: int
+    tmp_path: Path, branch: str, starts: int, green: bool = False, verb: str = "usecases"
 ) -> tuple[subprocess.CompletedProcess[str], str]:
-    """Starts a use-case run of `branch` on a box `starts` times, from a repository that holds the branch and has no
-    local green. The sprite stand-in logs its calls, except the run counter: that one runs scripts/box-lock.sh itself
-    and keeps its counts under tmp_path. Returns the last start and the log of the other calls."""
+    """Starts a use-case run of `branch` on a box `starts` times (`verb` branch: sets the branch up instead), from a
+    repository that holds the branch and has no green; with `green`, the branch has a card and a logged ci-local pass at
+    its tip, and origin/<branch> is one commit further on. The sprite stand-in logs its calls, except the run counter:
+    that one runs scripts/box-lock.sh itself and keeps its counts under tmp_path. Returns the last start and the log of
+    the other calls."""
     repo, bin_dir, log, box = tmp_path / "repo", tmp_path / "bin", tmp_path / "log", tmp_path / "box"
     repo.mkdir(parents=True)
     bin_dir.mkdir()
@@ -364,10 +367,28 @@ def start_usecases_on_a_counting_box(
     ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
     for args in (["init", "-q"], [*ident, "commit", "-q", "--allow-empty", "-m", "base"], ["branch", branch]):
         subprocess.run(["git", "-C", str(repo), *args], env=env, check=True)
+    if green:
+
+        def git(*args: str) -> str:
+            return subprocess.run(
+                ["git", "-C", str(repo), *ident, *args], env=env, capture_output=True, text=True, check=True
+            ).stdout.strip()
+
+        head = git("rev-parse", branch)
+        git("config", f"branch.{branch}.card", "c-1")
+        (repo / ".git" / "walks.log").write_text(f"ci-local {head[:9]} pass\n")
+        git(
+            "update-ref",
+            f"refs/remotes/origin/{branch}",
+            git("commit-tree", f"{head}^{{tree}}", "-p", head, "-m", "ahead"),
+        )
+        (bin_dir / "cl").write_text('#!/bin/sh\necho \'{"data": {"events": []}}\'\n')
+        (bin_dir / "cl").chmod(0o755)
     (bin_dir / "sprite").write_text(
         "#!/bin/sh\n"
         'case "$1" in\n'
         '  list) echo "ops-ai-b-x" ;;\n'
+        '  checkpoint) [ "$2" = list ] && echo "v1  box-base old" ;;\n'
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
         '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
         f'    case "$*" in *VERB=runs*) LOCK_FILE="{box}/lock" RUNS_DIR="{box}/runs" "$@" ;;'
@@ -384,7 +405,7 @@ def start_usecases_on_a_counting_box(
     }
     done = [
         subprocess.run(
-            ["bash", str(SCRIPT), "usecases", "ops-ai-b-x", branch],
+            ["bash", str(SCRIPT), verb, "ops-ai-b-x", branch],
             cwd=repo,
             env=env,
             capture_output=True,
@@ -405,12 +426,76 @@ def test_a_hotfix_or_dependency_bot_branch_is_never_stopped_by_the_box_run_limit
     assert reached == 3, f"{reached} of 3 runs of {branch} reached the box; the last said: {last.stderr.strip()}"
 
 
-def test_a_lookalike_of_a_hotfix_or_dependency_bot_branch_still_needs_its_local_green(tmp_path: Path) -> None:
+def test_a_lookalike_of_a_hotfix_or_dependency_bot_branch_still_needs_a_green(tmp_path: Path) -> None:
     """Only the exact prefixes are exempt; a name that merely contains one is stopped before the box is touched."""
     for i, branch in enumerate(("feat/hotfix-x", "feat/hotfix/x", "hotfixes/x", "dependabot-x", "feat/dependabot/x")):
         last, calls = start_usecases_on_a_counting_box(tmp_path / str(i), branch, 1)
-        assert last.returncode == 1 and "no local green" in last.stderr, (branch, last.returncode, last.stderr)
+        assert last.returncode == 1 and "no green for" in last.stderr, (branch, last.returncode, last.stderr)
         assert "env BRANCH=" not in calls, (branch, calls)
+
+
+def test_a_run_checks_out_the_commit_the_gate_passed_even_when_origin_has_moved_on(tmp_path: Path) -> None:
+    """The gate passes the branch's tip X (a logged ci-local pass). Origin has since moved to Y: the generated-commit
+    job pushes to a pull request's branch. The box is told X and fetches X; fetching the branch by name would run Y."""
+    branch = "feat/x-thing"
+    last, calls = start_usecases_on_a_counting_box(tmp_path, branch, 1, green=True)
+    git = ["git", "-C", str(tmp_path / "repo"), "rev-parse"]
+    tip = subprocess.run([*git, branch], capture_output=True, text=True, check=True).stdout.strip()
+    origin = subprocess.run([*git, f"origin/{branch}"], capture_output=True, text=True, check=True).stdout.strip()
+    assert tip != origin
+    first = next((line for line in calls.splitlines() if f"env BRANCH={branch} LOCAL=" in line), "")
+    assert f" SHA={tip} " in first and origin not in calls, (last.stderr, calls)
+    assert 'fetch -q origin "${SHA:-$BRANCH}"' in calls, calls
+
+
+def test_box_branch_hands_the_gated_commit_on_to_up(tmp_path: Path) -> None:
+    """`branch` gates the branch, then starts `up` as a child process: the commit the gate passed reaches the box's
+    setup only through the environment, and without it the box fetches the branch by name and runs origin's tip."""
+    branch = "feat/x-thing"
+    last, calls = start_usecases_on_a_counting_box(tmp_path, branch, 1, green=True, verb="branch")
+    git = ["git", "-C", str(tmp_path / "repo"), "rev-parse"]
+    tip = subprocess.run([*git, branch], capture_output=True, text=True, check=True).stdout.strip()
+    up = next((line for line in calls.splitlines() if f"env BRANCH={branch} OPS_PUBLIC_ORIGIN=" in line), "")
+    assert f" SHA={tip} " in up, (last.stderr, calls)
+
+
+def test_setup_checks_out_the_commit_it_is_given_not_the_branch_tip(tmp_path: Path) -> None:
+    """Runs box-setup.sh's checkout step in a box clone of a local origin whose branch has moved on from the commit the
+    gate passed (the generated-commit job pushes to a pull request's branch): with SHA set, the box ends up on it."""
+    setup = (ROOT / "scripts" / "box-setup.sh").read_text()
+    body = setup[setup.index("# ---- the checkout") : setup.index('step "install"')]
+    branch = "feat/x-thing"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+
+    def git(repo: Path, *args: str) -> str:
+        done = subprocess.run(
+            ["git", "-C", str(repo), *ident, *args], env=env, capture_output=True, text=True, check=True
+        )
+        return done.stdout.strip()
+
+    work, origin, repo, bin_dir = tmp_path / "work", tmp_path / "origin.git", tmp_path / "ops-ai", tmp_path / "bin"
+    work.mkdir()
+    git(work, "init", "-q", "-b", "develop")
+    git(work, "commit", "-q", "--allow-empty", "-m", "develop")
+    git(work, "checkout", "-q", "-b", branch)
+    git(work, "commit", "-q", "--allow-empty", "-m", "gated")
+    gated = git(work, "rev-parse", "HEAD")
+    git(work, "commit", "-q", "--allow-empty", "-m", "generated")
+    tip = git(work, "rev-parse", "HEAD")
+    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(origin)], env=env, check=True)
+    git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], env=env, check=True)
+    git(repo, "checkout", "-q", "develop")
+    bin_dir.mkdir()
+    for exe in ("make", "pkill"):  # the step stops the old console when the checkout moves: not this machine's
+        (bin_dir / exe).write_text("#!/bin/sh\nexit 0\n")
+        (bin_dir / exe).chmod(0o755)
+    head = f'set -euo pipefail\nstep() {{ :; }}; done_step() {{ :; }}\nREPO="{repo}"; BRANCH="{branch}"; SHA="$GATED"\n'
+    env |= {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "GATED": gated}
+    done = subprocess.run(["bash", "-c", head + body], env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert git(repo, "rev-parse", "HEAD") == gated != tip, (git(repo, "rev-parse", "HEAD"), gated, tip)
 
 
 def flaky_exec_sprite(tmp_path: Path, failures: int, message: str) -> tuple[dict[str, str], Path]:
@@ -688,5 +773,4 @@ def test_usecases_starts_each_run_from_empty_results(tmp_path: Path) -> None:
     (results / "uc-old" / "api.green.json").write_text("{}")
     (results / "qa-batch.json").write_text("{}")
     box_usecases_in_a_fake_home(tmp_path, None)
-    wait_for_the_runs_to_end(tmp_path / "home")
     assert sorted(p.name for p in results.iterdir()) == []
