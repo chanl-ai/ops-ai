@@ -6,6 +6,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 RUFF = str(ROOT / ".venv/bin/ruff")
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
@@ -200,6 +202,28 @@ def test_a_lint_error_is_refused_from_a_branch_cut_before_the_uv_stand_in_script
     git(repo, "commit", "-qm", "bad")
     done = push_with_default_lint(repo, tmp_path, base)
     assert done.returncode != 0 and "pushed files" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert pth.read_text() == f"{other}\n", f"the push pointed the shared editable install at {pth.read_text().strip()}"
+
+
+@pytest.mark.parametrize(
+    "script",
+    ["#!/bin/sh\nexit 1\n", "#!/bin/sh\nexit 0\n"],
+    ids=["the script fails", "the script writes no uv"],
+)
+def test_a_stand_in_that_cannot_be_written_refuses_the_push_and_never_falls_back_to_real_uv(
+    tmp_path: Path, script: str
+) -> None:
+    # With no stand-in first on PATH, `uv run ruff` is the real uv, which syncs the shared .venv to the lane: the very
+    # thing the stand-in exists to stop. A push that cannot get one is refused instead.
+    repo, _base, pth, other = lane_worktree(tmp_path)
+    (repo / "scripts/hook-uv-shim.sh").write_text(script)
+    git(repo, "commit", "-qam", "a stand-in script that does not work")
+    git(repo, "update-ref", "refs/remotes/origin/develop", git(repo, "rev-parse", "HEAD"))
+    since = git(repo, "rev-parse", "HEAD")
+    (repo / "ok.py").write_text("x = 2\n")
+    git(repo, "commit", "-qam", "clean")
+    done = push_with_default_lint(repo, tmp_path, since)
+    assert done.returncode != 0 and "uv stand-in" in done.stdout + done.stderr, done.stdout + done.stderr
     assert pth.read_text() == f"{other}\n", f"the push pointed the shared editable install at {pth.read_text().strip()}"
 
 
