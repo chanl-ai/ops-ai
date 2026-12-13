@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -537,3 +538,24 @@ def test_walk_log_hands_the_script_its_inputs_as_text_and_runs_nothing_from_them
         if got != want:
             failures.append(f"{how}: the script got {got}, not {want}")
     assert not failures, "\n".join(failures)
+
+
+def test_a_journey_with_a_line_break_cannot_forge_a_ci_local_pass(tmp_path: Path) -> None:
+    """The box gate reads `ci-local <sha9> pass` from walks.log. Every writer goes through one append, so a value with a
+    line break (a journey, a WALK_SKIP reason) must stay on its own line, or it writes a green nobody earned."""
+    repo, base = make_repo(tmp_path)
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(repo)}
+    forged = f"checkout\nci-local {base[:9]} pass"
+    script = [sys.executable, str(repo / "scripts/walk_log.py")]
+    logged = subprocess.run(
+        [*script, "log", "--tree", str(repo), "--sha", base, "--result", "pass", "--journey", forged],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert logged.returncode == 0, logged.stderr
+    rows = (repo / ".git" / "walks.log").read_text().splitlines()
+    assert len(rows) == 1 and rows[0].startswith(f"walk {base[:9]} "), rows
+    has = subprocess.run([*script, "ci-has", "--tree", str(repo), "--sha", base], env=env, check=False)
+    assert has.returncode == 1

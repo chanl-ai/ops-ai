@@ -75,9 +75,9 @@ def check_runs(sha: str) -> list[dict]:
 
 
 def ci_ok(sha: str) -> str:
-    runs = api(f"repos/{REPO}/commits/{sha}/check-runs?check_name=ci-ok&filter=all")["check_runs"]
-    runs = sorted(runs, key=lambda c: c["started_at"] or "")
-    return (runs[-1]["conclusion"] or runs[-1]["status"]) if runs else "none"
+    """The ci-ok state of a head (pr_flow.ci_ok, the reader the box gate shares); `unreadable` when gh cannot say."""
+    with merge_queue_gate() as gate:
+        return gate.ci_ok(sha, REPO) or "unreadable"
 
 
 def behind(sha: str) -> int:
