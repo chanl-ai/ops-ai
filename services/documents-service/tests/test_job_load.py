@@ -8,7 +8,8 @@ the database cannot be read, so a run that counted nothing reads as a pass. L5: 
 its takeover resumed from, or says the page the new worker had already reached. L6: a run that read a page twice, or
 counted no model call for a file, ends done and exits 0 although it prints the counts that say it did not. L7: a run
 that outlasts the session it signed in with polls with an expired one, is refused 401 on every reading and runs to its
-timeout although every reading is done."""
+timeout although every reading is done. L8: a reading that ends in the moment between the last look and the signal is
+counted as one the takeover owes, and the run fails for a takeover that nothing needed."""
 
 from __future__ import annotations
 
@@ -118,7 +119,8 @@ class World:
     """One test's stack: the services, a clock that only sleeping moves, `psql`, and a documents process that can be
     stopped. `database` is up, "no psql" (not installed here) or "refused" (installed, nothing answers). `calls` is the
     model calls the call log holds for the file: one per page unless given, and none leaves the file with no row. The
-    reading stays `processing` for `busy_s` seconds from the start, and a session lasts `session_s` seconds if given."""
+    reading stays `processing` for `busy_s` seconds from the start, and a session lasts `session_s` seconds if given.
+    With `held`, the last `ended_first` of `files` readings end under the stopped process before the signal lands."""
 
     def __init__(
         self,
@@ -131,11 +133,14 @@ class World:
         calls: int | None = None,
         busy_s: float = 0,
         session_s: float | None = None,
+        files: int = 1,
+        ended_first: int = 0,
     ) -> None:
         self.stack = Stack(self.reading_status, lambda: self.now, session_s)
         self.now = 1_800_000_000.0
         self.busy_until = self.now + busy_s
         self.pages, self.database, self.held, self.calls = pages, database, held, calls
+        self.count, self.ended_first = files, ended_first
         self.killed_at: float | None = None
         self.signalled: list[int] = []
         stack = self.stack
@@ -170,12 +175,17 @@ class World:
             return "processing"
         return "processing" if self.killed_at is not None and self.now < self.killed_at + ENDS else "done"
 
-    def reading_row(self) -> str:
+    def reading_row(self, n: int) -> str:
+        file = f"file{n}"
         if not self.held:
-            return f"file1|w1|done|done|{self.pages}|0|1"
-        if self.killed_at is None or self.now < self.killed_at + LAPSE:
-            return "file1|w1|claimed|processing|2|0|1"  # w1 holds it, pages 1 and 2 read
-        return "file1|w2|claimed|processing|3|1|2"  # w2 took it over and has read page 3 since
+            return f"{file}|w1|done|done|{self.pages}|0|1"
+        if self.killed_at is None:
+            return f"{file}|w1|claimed|processing|2|0|1"  # w1 holds it, pages 1 and 2 read
+        if n > self.count - self.ended_first:
+            return f"{file}|w1|done|done|{self.pages}|0|1"  # w1 read the last page before the signal landed
+        if self.now < self.killed_at + LAPSE:
+            return f"{file}|w1|claimed|processing|2|0|1"
+        return f"{file}|w2|claimed|processing|3|1|2"  # w2 took it over and has read page 3 since
 
     def psql(self, cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if cmd[0] != "psql":
@@ -187,11 +197,11 @@ class World:
         query = cmd[-1]
         if "model_call_log" in query:
             made = self.pages if self.calls is None else self.calls
-            rows = [f"reading:abc|{made}"] if made else []  # grouped by run: a run with no call has no row
+            rows = [f"reading:abc{n}|{made}" for n in range(self.count)] if made else []  # no call, no row
         elif "documents_reading_files" in query:
-            rows = ["reading:abc"]
+            rows = [f"reading:abc{n}" for n in range(self.count)]
         else:
-            rows = [self.reading_row()]
+            rows = [self.reading_row(n) for n in range(1, self.count + 1)]
         return subprocess.CompletedProcess(cmd, 0, "\n".join(rows) + "\n", "")
 
 
@@ -281,3 +291,17 @@ def test_l7_a_run_that_outlasts_its_session_signs_in_again_to_see_the_readings_e
     status = job_load.main(ARGS)
     out = capsys.readouterr().out
     assert status == 0 and "all readings ended" in out, out
+
+
+@pytest.mark.parametrize(("ended_first", "outcome"), [(1, "taken over: 1 of 1"), (2, "no takeover was exercised")])
+def test_l8_a_reading_that_ended_before_the_signal_landed_is_not_one_the_takeover_owes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], ended_first: int, outcome: str
+) -> None:
+    # Two readings are held at the last look and the last `ended_first` of them end before the process is stopped.
+    world = World(monkeypatch, tmp_path, pages=4, held=True, files=2, ended_first=ended_first)
+    world.stack.stale_tokens = False
+    status = job_load.main(["--files", "2", "--pages", "4", "--kill", "4242", "--kill-owner", "w1"])
+    out = capsys.readouterr().out
+    assert outcome in out, out
+    # Only the reading the process still held at its stop is owed a takeover; when none was, the run did not test one.
+    assert (status == 0) == (ended_first == 1), out

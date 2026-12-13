@@ -236,24 +236,34 @@ def main(argv: list[str]) -> int:
           f"{time.time() - started:.0f} s")  # fmt: skip
 
     killed: set[str] = set()
+    stopped = False
     killed_at = 0.0
     resume_from: dict[str, int] = {}
     took_over: dict[str, str] = {}
     statuses: list[str | None] = []
     with httpx.Client(base_url=documents[-1], headers=headers, timeout=30) as http:
         while time.time() - started < a.timeout:
-            if a.kill and not killed:
+            if a.kill and not stopped:
                 held = [r for r in job_rows(a.pg, ids) or [] if r["owner"] == a.kill_owner and int(r["done"]) >= 2]
                 held = [r for r in held if r["job"] == "claimed" and int(r["done"]) < a.pages]
                 if held:
                     os.kill(a.kill, signal.SIGKILL)
+                    stopped = True
                     killed = {r["file"] for r in held}
                     killed_at = time.time()
+                    after = job_rows(a.pg, ids) or held
+                    # The read above is older than the signal, and a reading on its last page can end in between. A
+                    # reading done by then was not held when the process stopped, so no worker owes it a takeover.
+                    ended = {r["file"] for r in after if r["file"] in killed and r["job"] == "done"}
+                    killed -= ended
                     # The pages a stopped process had read are the ones its readings start after: a page it finished
                     # between the read above and the signal counts, a page the next worker reads does not.
-                    pages_read = {r["file"]: int(r["done"]) for r in job_rows(a.pg, ids) or held}
+                    pages_read = {r["file"]: int(r["done"]) for r in after}
                     resume_from = {f: pages_read[f] + 1 for f in killed if f in pages_read}
-                    print(f"stopped pid {a.kill} ({a.kill_owner}) holding {len(killed)} reading(s) mid-file")
+                    ended_note = f"; {len(ended)} more ended before the signal landed" if ended else ""
+                    print(
+                        f"stopped pid {a.kill} ({a.kill_owner}) holding {len(killed)} reading(s) mid-file{ended_note}"
+                    )
             if killed:
                 for r in job_rows(a.pg, ids) or []:
                     if r["file"] in killed and r["file"] not in took_over and r["owner"] not in ("", a.kill_owner):
@@ -307,15 +317,19 @@ def main(argv: list[str]) -> int:
         for r in rows:
             workers[r["owner"] or "-"] = workers.get(r["owner"] or "-", 0) + 1
         print("jobs by the worker that held them last:", json.dumps(workers, sort_keys=True))
-    never_stopped = bool(a.kill) and not killed
+    never_stopped = bool(a.kill) and not stopped
+    nothing_taken_over = stopped and not killed
     if killed:
         print(f"stopped process's readings taken over: {len(took_over)} of {len(killed)}")
     elif never_stopped:
         print(
             f"docs-load: pid {a.kill} was never stopped: no reading of {a.kill_owner!r} was held past its second page"
         )
+    elif nothing_taken_over:
+        print(f"docs-load: pid {a.kill} was stopped after every reading it held had ended: no takeover was exercised")
     # `exact` holds only when the database was read and every file had one model call per page.
-    ok = all(s == "done" for s in statuses) and exact and not never_stopped and len(took_over) == len(killed)
+    ok = all(s == "done" for s in statuses) and exact and not never_stopped and not nothing_taken_over
+    ok = ok and len(took_over) == len(killed)
     return 0 if ok else 1
 
 
