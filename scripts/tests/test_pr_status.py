@@ -1,5 +1,5 @@
-"""`make queue` refuses a moved head, a hold label and a head with no ci-local pass before it enqueues or labels
-anything (gh faked; the ci-local line is read from a throwaway tree's walks.log by the real scripts/walk_log.py)."""
+"""`make queue` refuses a moved head, a hold label, a red ci-ok and a head with no review verdict before it enqueues or
+labels anything, and does not ask for a logged `make ci-local` pass (gh faked; the tree's walks.log is empty)."""
 
 import importlib.util
 import os
@@ -20,12 +20,12 @@ ENQUEUED = '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":1,"stat
 
 @pytest.fixture(autouse=True)
 def tree(tmp_path, monkeypatch):
-    """The tree `make queue` reads walks.log from: a throwaway repo whose log holds a ci-local pass of HEAD."""
+    """The tree `make queue` runs in: a throwaway repo with an empty walks.log, so no test needs a ci-local pass."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     for key in set(os.environ) - set(env):
         monkeypatch.delenv(key)
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, env=env)
-    (tmp_path / ".git/walks.log").write_text(f"ci-local {HEAD[:9]} pass\n")
+    (tmp_path / ".git/walks.log").write_text("")
     monkeypatch.setattr(pr_status, "ROOT", tmp_path)
     return tmp_path
 
@@ -62,13 +62,11 @@ def test_queue_refuses_before_any_write(monkeypatch, sha, labels, verdict, why):
     assert calls == []
 
 
-@pytest.mark.parametrize(
-    "log", ["", f"ci-local {HEAD[:9]} pass\nci-local {HEAD[:9]} fail\n", "ci-local bbbbbbbbb pass\n"]
-)
-def test_queue_refuses_a_head_whose_newest_ci_local_line_is_not_a_pass(monkeypatch, tree, log):
+def test_queue_goes_on_to_the_ci_ok_check_when_no_ci_local_pass_is_logged(monkeypatch, tree):
     calls = fake(monkeypatch)
-    (tree / ".git/walks.log").write_text(log)
-    with pytest.raises(SystemExit, match="no ci-local pass of aaaaaaaaa"):
+    monkeypatch.setattr(pr_status, "ci_ok", lambda sha: "failure")
+    assert (tree / ".git/walks.log").read_text() == ""
+    with pytest.raises(SystemExit, match="ci-ok on aaaaaaa is failure"):
         pr_status.cmd_queue(["5", "a" * 7])
     assert calls == []
 
