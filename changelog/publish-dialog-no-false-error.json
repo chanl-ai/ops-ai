@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "title": "Publishing an agent no longer flashes an error",
+  "description": "After you send a version for publishing, the dialog stops re-checking it, so the red \"Couldn't check the brief\" line no longer appears.",
+  "tag": "fix"
+}
