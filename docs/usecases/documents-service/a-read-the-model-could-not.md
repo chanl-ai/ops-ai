@@ -26,45 +26,65 @@ required. The scripted model's replies end early on every ask. It assumes the te
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | A read whose replies keep ending early is asked twice, then waits for a person with its required fields named | api | 1, 2 | 2 |
-| S2 | The person cannot confirm until every required field has text, and then can | api | 3, 4 | 3 |
-| S3 | A team that chose to fail an unfinished read gets a failed read that says how the reply ended | api | 5 | 5 |
-| S4 | A task for an unfinished read refuses Approve until the required fields are typed, and the next step gets what was typed | api | 6, 7 | 6 |
-| S5 | A developer sees the refusal and the fields it names through the Python SDK | sdk | 3 | 3 |
+| S1 | A read whose replies keep ending early is asked twice, then waits for a person with its required fields named | api | 1 | 1 |
+| S2 | The person cannot confirm until every required field has text, and then can | api | 2, 3 | 2 |
+| S3 | A team that chose to fail an unfinished read gets a failed read that says how the reply ended | api | 4 | 4 |
+| S4 | A task for an unfinished read refuses Approve until the required fields are typed, and the next step gets what was typed | api | 5, 6 | 5 |
+| S5 | A developer sees the refusal and the fields it names through the Python SDK | sdk | 2 | 2 |
 
 ## Preconditions
 
 | Needs | How |
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
-| The scripted model | models-service on the fake OpenAI with a rule for the notice whose reply ends early: `"ends": "cut_off"` (or `empty`, `declined`, `filtered`), optionally `"ends_times": 1` so the second ask answers as written (`services/models-service/scripts/fake_openai/app.py`, rules in `docs/services/models-service/overview.md`) |
-| A workflow with a document read step then a Human Task that is editable | the court orders template |
+| The scripted model | models-service on the fake OpenAI with a rule for the notice whose reply ends early: `"ends": "cut_off"` (or `empty`, `declined`, `filtered`), optionally `"ends_times": 1` so the second ask answers as written (`services/models-service/scripts/fake_openai/app.py`, rules in `docs/services/models-service/overview.md`); `docs/usecases/lib/unfinished_read.py` writes it for this use case |
+| A workflow with a document read step then a Human Task that is editable | the script publishes its own: Extract from file with the restraining notice type, then Check the read |
 
 ## Steps and expected results
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Read `TEST001.pdf` with the restraining notice type (`POST /v1/documents/extractions`) and wait for it | Done with outcome `review`; every value null; `needsReview` is the required keys; `reason.code` `incomplete_reply`, `reason.tries` 2 |
-| 2 | Read the events documents-service sent for it | `extraction.finished` was sent and `extraction.read` was not, so Save data on file saved nothing |
-| 3 | Confirm the read at its revision (`POST /v1/documents/extractions/{id}/confirm`) | 409 `required_fields_empty`, `details.fields` naming debtor and case number; the SDK raises the same with the fields |
-| 4 | Correct both fields, then confirm again | 200, the read is confirmed with the typed values |
-| 5 | Set `extractAfterRetry` to `fail` for the team and read the file again | Status `failed`, code `reply_cut_off`, the first ask's code; no task opens |
-| 6 | Run the court orders workflow on the file and approve its task with no values (`POST /reviews/{id}/decision` on agents-service) | 400 `required_fields_empty` with `details.fields`; the task stays open |
-| 7 | Approve again with `edited` holding both required fields | 200; the next step receives the typed values |
+| 1 | Read `TEST001.pdf` with the restraining notice type (`POST /v1/documents/extractions`) and wait for it | Done with outcome `review`; every required value null; `needsReview` is the required keys; `reason.code` `incomplete_reply`, `reason.tries` 2 |
+| 2 | Confirm the read at its revision (`POST /v1/documents/extractions/{id}/confirm`) | 409 `required_fields_empty`, `details.fields` naming case number and debtor; the SDK raises `Conflict` with the same fields and the read keeps its revision |
+| 3 | Type both fields, then confirm again | 200, the read is confirmed with the typed values |
+| 4 | Set `extractAfterRetry` to `fail` for the team and read the file again | Status `failed`, code `reply_cut_off`, the first ask's code; no task opens |
+| 5 | Run the court orders workflow on the file and approve its task with no values (`POST /reviews/{id}/decision` on agents-service) | 400 `required_fields_empty` with `details.fields`; the task stays open |
+| 6 | Approve again with `inputs.edited` holding both required fields | 200; the next step receives the typed values |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| api | `documents-service/scripts/test-uc-999-api.py` | not written: the fake now ends a reply early; the script and a stack run are still to do |
-| sdk | `documents-service/scripts/test-uc-999-sdk.py` | not written: same |
+| api | `documents-service/scripts/test-uc-999-api.py` | steps 1 to 5 pass; step 6 is red (see Known red) |
+| sdk | `documents-service/scripts/test-uc-999-sdk.py` | passing, `make usecase-test UC=uc-999 LAYER=sdk` |
+
+The events documents-service sends for an unfinished read (`extraction.finished` sent, `extraction.read` not, so Save
+data on file saves nothing) have no public route that lists them, so no layer here proves them; the service suite
+`services/documents-service/tests/test_incomplete_replies.py` does.
 
 The console is walked by hand for this change: the notice reading why nothing was read, "Not read" in each value, the
 Required badge, and Approve disabled with "Fill 2 required fields first: Debtor, Case number." until both are typed.
 
+## Known red
+
+| Step | Since | Why | Fix |
+|---|---|---|---|
+| 6 (api) | the unfinished read hand-off | A workflow whose Check the read step is editable on `$.nodes.read.out.fields`, the shape of the seeded levy_read_one, never accepts the typed values of a one-record read. The console's list of records is refused with 400 "A correction has the same fields as what was read."; a dict of the fields is accepted and then Approve still names case_no and debtor_name, because only a list of records counts as a correction (`engine_reviews.py:_refuse_empty_required` reads `corrected` only for a list). `$.nodes.read.out.records` is empty for a one-record type, so a step cannot be made editable on it either | card: bugs-workflows |
+
 ## Non-vacuous check
+
+The same scripts with the model's reply left whole (the rule's `"ends": "cut_off"` removed), run on a stack of this
+tree's code on 2026-12-13, failed:
+
+- sdk: `FAIL 2 the SDK raises Conflict naming case_no and debtor_name for a read the model never finished, and confirms
+  nothing: {'refused': 'None', 'details': None, 'revision': 2}`
+- api: `FAIL 1 a notice whose replies keep ending early is asked twice ... {'read': {'status': 'done', 'outcome':
+  'review', 'needsReview': ['notice_kind'], 'reason': None}, ...}`, `FAIL 2 confirming the read is refused with 409 ...
+  {'got': (200, None, None), ...}`, `FAIL 4 a team that chose to fail an unfinished read ... 'read': {'status': 'done',
+  'outcome': 'review', 'error': None, 'reason': None}` and `FAIL 5 approving the task with nothing typed is refused
+  with 400 ... 'approve': (200, None, None), 'task': 'approved'`.
 
 The service suites carry the same failures through the real routes: `services/documents-service/tests/test_incomplete_replies.py`
 and `tests/test_required_fields_filled.py`, `services/agents-service/tests/engine/test_required_fields_empty.py` and
-`tests/unit/test_review_document_read.py`. Each was red at the writer's commit and green after the build; the stack
-run of this page has not happened.
+`tests/unit/test_review_document_read.py`. Those drive a list of records; none drives a one-record read, which is the
+case step 6 found.
