@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""Local checks before a push, and the record of their green.
+"""Local checks before a push.
 
-  local_verify.py run [--base origin/develop] [--routes /a /b] [--dry]   run the checks for this branch's diff, record
-  the sha
-  local_verify.py check <sha>                                             exit 0 when a green is recorded for exactly
-  that sha
+  local_verify.py run [--base origin/develop] [--routes /a /b] [--dry]   run the checks for this branch's diff
 (the cases are in scripts/tests/test_local_verify.py)
 
-A green record is a file under <git common dir>/local-green/<sha>, shared by every worktree of the clone and never
-pushed.
-`run` refuses a dirty tree, so the record is for the committed content. It runs:
+`run` refuses a dirty tree, so what it passes is the committed content. It prints its verdict, records nothing. It runs:
 - every diff: `make test` (the tests the diff touches);
 - a diff outside apps/console and apps/embed: test-first order (the first commit that changes non-test source comes
   after
@@ -17,20 +12,17 @@ pushed.
 - the use cases `scripts/ci_usecases.py pick` names, in parallel (`make usecase-batch`);
 - a diff in the console: `ui_walk.mjs` on --routes at 1440 and 390 wide on the local stack (`make agent-ui-walk`). A
   console
-  diff with no routes, or a walk without the 390 width, records nothing.
-scripts/box_gate.py does not read the record: this command runs uv, which re-points the shared .venv at the lane, so the
-box gate reads a `ci-ok` run or a logged `ci-local` pass instead.
+  diff with no routes, or a walk without the 390 width, is not green.
+scripts/box_gate.py does not read this command: it runs uv, which re-points the shared .venv at the lane, so the box
+gate reads a `ci-ok` run or a logged `ci-local` pass instead.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import subprocess
 import sys
-import time
-from pathlib import Path
 
 CONSOLE = ("apps/console/", "apps/embed/")
 DOC_ONLY = re.compile(r"(^docs/|\.md$|^changelog/)")
@@ -72,20 +64,6 @@ def finish_problem(console_diff: bool, widths: list[int], failed: list[str]) -> 
     if console_diff and 390 not in widths:
         return "the diff changes the console and the layout walk did not run at 390 wide (pass --routes)"
     return ""
-
-
-def green_dir() -> Path:
-    return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "local-green"
-
-
-def record(sha: str, layers: list[str], widths: list[int]) -> None:
-    d = green_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    (d / sha).write_text(json.dumps({"sha": sha, "layers": layers, "widths": widths, "at": int(time.time())}) + "\n")
-
-
-def has_green(sha: str, directory: Path | None = None) -> bool:
-    return (((directory or green_dir()) / sha).is_file()) and len(sha) == 40
 
 
 def sh(cmd: list[str]) -> int:
@@ -151,10 +129,9 @@ def run(base: str, routes: list[str], dry: bool) -> int:
             widths = [1440, 390]
     problem = finish_problem(console_diff, widths, failed)
     if problem:
-        print(f"local_verify: nothing recorded, {problem}", file=sys.stderr)
+        print(f"local_verify: not green, {problem}", file=sys.stderr)
         return 1
-    record(head, layers, widths)
-    print(f"local_verify: green recorded for {head[:9]} ({', '.join(layers)})")
+    print(f"local_verify: green for {head[:9]} ({', '.join(layers)})")
     return 0
 
 
@@ -165,12 +142,8 @@ def main(argv: list[str]) -> int:
     r.add_argument("--base", default="origin/develop")
     r.add_argument("--routes", nargs="*", default=[])
     r.add_argument("--dry", action="store_true")
-    c = sub.add_parser("check")
-    c.add_argument("sha")
     a = ap.parse_args(argv)
-    if a.cmd == "run":
-        return run(a.base, a.routes, a.dry)
-    return 0 if has_green(a.sha) else 1
+    return run(a.base, a.routes, a.dry)
 
 
 if __name__ == "__main__":
