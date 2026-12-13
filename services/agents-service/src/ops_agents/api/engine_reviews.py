@@ -607,8 +607,8 @@ def _is_box(b: Json) -> bool:
 def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
     """An Extract from file result as people read it, wherever it is shown (Human Tasks, a run's page): the file, the
     floor, each field's label, and per record each field's value, confidence and page quote, with the corrected values a
-    person approved it with (`edited`, the whole records list) or None. Nothing takes a correction here; the caller says
-    whether its step does (`editable`)."""
+    person approved it with (`edited`: the whole records list, or the fields of a one-record read) or None. Nothing
+    takes a correction here; the caller says whether its step does (`editable`)."""
     rows: JsonList = []
     if "records" in read:
         rows = list(entries(read.get("records")))
@@ -644,11 +644,20 @@ def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
         "records": records,
         "sources": [],
         "editable": False,
-        "corrected": [dict(cast(Json, an_object(r, "a corrected record").get("values") or {})) for r in edited]
-        if isinstance(edited, list)
-        else None,
+        "corrected": _corrected(read, edited),
         "reason": _reason(read.get("reason")),
     }
+
+
+def _corrected(read: Json, edited: JsonValue) -> list[Json] | None:
+    """The values a person approved `read` with, one set per record, or None when nothing was corrected. A read of
+    several records is corrected as the records list its step was editable on; a one-record read is editable on its
+    fields (each a scored field), so its one set is each field's `value`."""
+    if isinstance(edited, list):
+        return [dict(cast(Json, an_object(r, "a corrected record").get("values") or {})) for r in edited]
+    if isinstance(edited, dict) and "records" not in read:
+        return [{str(k): f.get("value") if isinstance(f, dict) else f for k, f in edited.items()}]
+    return None
 
 
 def _reason(held: JsonValue) -> ReadReason | None:
@@ -1221,18 +1230,36 @@ class Nothing:
 NOTHING = Nothing()
 
 
-def _record_keys(row: JsonValue) -> set[str] | None:
-    """The field names of one record (`{"values": {...}}`), or None when it is not one."""
+def _record_values(row: JsonValue) -> Json | None:
+    """The values of one record (`{"values": {...}}`), or None when it is not one."""
     if not isinstance(row, dict):
         return None
     values = row.get("values")
-    return {str(k) for k in values} if isinstance(values, dict) else None
+    return values if isinstance(values, dict) else None
+
+
+def _record_keys(row: JsonValue) -> set[str] | None:
+    """The field names of one record (`{"values": {...}}`), or None when it is not one."""
+    values = _record_values(row)
+    return {str(k) for k in values} if values is not None else None
+
+
+def _typed_onto(fields: Json, typed: Json) -> Json:
+    """`fields` (a one-record read's fields, each a scored field) with each typed value in the field it names; a field
+    nothing was typed in stays as read, so the next step reads `fields.<key>.value` as it does without a correction."""
+    out = dict(fields)
+    for key, value in typed.items():
+        was = fields.get(key)
+        out[key] = {**was, "value": value} if isinstance(was, dict) else {"value": value}
+    return out
 
 
 def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | Nothing, Json | None]:
     """A reviewer's correction (`inputs.edited`) of the step's editable value, checked against it, and the inputs left
     for the option's call. A list of records keeps each record's `values` to the keys the read has; a dict keeps its own
-    keys. NOTHING when no correction was sent."""
+    keys. A one-record read is editable on its fields (a dict) but shown to the console as one record, so the console's
+    list of that one record is put back on the fields: the next step receives what it receives without a correction,
+    with the typed values in. NOTHING when no correction was sent."""
     rest = dict(inputs or {})
     if "edited" not in rest:
         return NOTHING, inputs
@@ -1255,9 +1282,17 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
             found |= keys
         unknown = sorted(found - allowed)
     elif isinstance(was, dict):
-        if not isinstance(edited, dict):
+        shown = _read_in(paused.get("draft"))
+        if isinstance(edited, list) and shown is not None and "records" not in shown:
+            typed = _record_values(edited[0]) if len(edited) == 1 else None
+            if typed is None:
+                raise ValidationFailed("This read has one record; a correction lists that record's values.")
+            unknown = sorted({str(k) for k in typed} - {str(k) for k in was})
+            edited = _typed_onto(was, typed)
+        elif isinstance(edited, dict):
+            unknown = sorted({str(k) for k in edited} - {str(k) for k in was})
+        else:
             raise ValidationFailed("A correction has the same fields as what was read.")
-        unknown = sorted({str(k) for k in edited} - {str(k) for k in was})
     else:
         raise ValidationFailed("This review's value cannot be corrected.")
     if unknown:
