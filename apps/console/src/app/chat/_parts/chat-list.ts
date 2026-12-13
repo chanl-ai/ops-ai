@@ -15,8 +15,11 @@ export type FlagState = 'on' | 'off' | 'loading';
 export function chatListPlace(areaTabs: FlagState, pathname: string): 'sidebar' | 'column' | 'none' {
   if (areaTabs === 'loading') return 'none';
   if (areaTabs === 'on') return 'sidebar';
-  return pathname === '/chat' || (pathname.startsWith('/chat/') && pathname !== '/chat/conversations') ? 'column' : 'none';
+  return inChatWorkspace(pathname) ? 'column' : 'none';
 }
+
+/** The full-height chat pages (the new chat and an open conversation); the conversations table is an ordinary page. */
+export const inChatWorkspace = (pathname: string) => pathname === '/chat' || (pathname.startsWith('/chat/') && pathname !== '/chat/conversations');
 
 /**
  * The list's request. By default the pinned chats and the newest few, in one response with no next page. A search or
