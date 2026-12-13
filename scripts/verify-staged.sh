@@ -149,10 +149,7 @@ printf '%s\n' "${staged[@]}" > "$run/.staged"
 # A service's typecheck target runs `uv run pyright`, which would build an environment in the export; this `uv` runs the
 # command from the checkout's own environment instead. Any other uv command (the SBOM check's `uv export --frozen` on a
 # lock change) goes to the real uv, which reads the export's lock and writes nothing.
-real_uv="$(command -v uv || echo uv)"
-mkdir -p "$run/.bin"
-printf '#!/bin/sh\nif [ "$1" = run ]; then shift; exec "$@"; fi\nexec "%s" "$@"\n' "$real_uv" > "$run/.bin/uv"
-chmod +x "$run/.bin/uv"
+sh "$root/scripts/hook-uv-shim.sh" "$run/.bin"
 if [ -n "${OPS_FULL_HOOK:-}" ] && ! PATH="$run/.bin:$root/.venv/bin:$PATH" GIT_DIR="$git_dir" PYTHONPATH="$export_path" make -s -C "$tmp" checks STAGED=1 STAGED_FILES="$run/.staged" \
   PY="$root/.venv/bin/python" PYRIGHT="$root/.venv/bin/pyright" LINT_IMPORTS="$root/.venv/bin/lint-imports --no-logo" >"$run/.checks.log" 2>&1; then
   tail -60 "$run/.checks.log"; echo "verify-staged: make checks failed (above); fix what it names"; exit 1
