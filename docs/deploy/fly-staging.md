@@ -123,8 +123,10 @@ standing Security-admin login on staging. Once the id is typed, the file and the
 all four team-3 lines (`STG_ROLE3_ADMIN_*` and `STG_ROLE3_BUILDER_*`, email and password), or the deploy's seed fails at
 the role accounts step. Keep the generated `walk3-` addresses: the seed re-sends a pending invitation of the same role
 and sets the file's password on it, so a real person's address in those lines would take the file's password. To rotate
-the Admin's password, use the password row above. To retire the account, remove the member in the console, delete both
-`STG_ROLE3_ADMIN_*` lines and the typed id if no team-3 account stays, and update the secret.
+the Admin's password, use the password row above. To retire the team-3 accounts, remove both members in the console, delete
+`STG_ROLES_TEAM_3` and all four `STG_ROLE3_*` lines from the file together, and update the secret. The Admin cannot go
+alone: while the id is typed, the seed and the check ask for both accounts, so an id with the Admin's lines gone fails
+the deploy at `FAIL role admin (team 3)`. With no id, the deploy skips team 3 with a `SKIP team 3` line.
 
 Records with no delete route stay in the test teams (cases, chats, runs, reviews, document types).
 
