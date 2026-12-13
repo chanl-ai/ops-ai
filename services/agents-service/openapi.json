@@ -43238,7 +43238,7 @@
     },
     "/v1/agents/{agent_id}": {
       "delete": {
-        "description": "Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the\nperson changes or removes those first.",
+        "description": "Deletes the agent. 409 `in_use` while a workflow of the team runs it or an unretired chat embed answers from\nit, naming each in `details.usedBy` (kind `workflow` or `embed`), so the person changes, removes or retires those\nfirst.",
         "operationId": "agents_delete",
         "parameters": [
           {

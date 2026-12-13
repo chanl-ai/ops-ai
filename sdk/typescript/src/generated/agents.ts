@@ -448,8 +448,9 @@ export interface paths {
         post?: never;
         /**
          * Delete
-         * @description Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the
-         *     person changes or removes those first.
+         * @description Deletes the agent. 409 `in_use` while a workflow of the team runs it or an unretired chat embed answers from
+         *     it, naming each in `details.usedBy` (kind `workflow` or `embed`), so the person changes, removes or retires those
+         *     first.
          */
         delete: operations["agents_delete"];
         options?: never;
