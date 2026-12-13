@@ -1,5 +1,5 @@
-"""The ci-local line in walks.log (scripts/walk_log.py, make ci-local, make queue): a PR head is queued only after a
-full local CI run of that exact commit passed. One test per way the gate can fail to hold."""
+"""The ci-local line in walks.log (scripts/walk_log.py, make ci-local): a record of a full local CI run of one exact
+commit, read by `walk_log.py ci-has`. No gate reads it. One test per way the record can fail to hold."""
 
 from __future__ import annotations
 

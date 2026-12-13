@@ -1,9 +1,7 @@
 """`make queue` refuses a moved head, a hold label, a red ci-ok and a head with no review verdict before it enqueues or
-labels anything, and does not ask for a logged `make ci-local` pass (gh faked; the tree's walks.log is empty)."""
+labels anything, and asks for no logged `make ci-local` pass (gh faked)."""
 
 import importlib.util
-import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -16,18 +14,6 @@ spec.loader.exec_module(pr_status)
 
 HEAD = "a" * 40
 ENQUEUED = '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":1,"state":"QUEUED"}}}}'
-
-
-@pytest.fixture(autouse=True)
-def tree(tmp_path, monkeypatch):
-    """The tree `make queue` runs in: a throwaway repo with an empty walks.log, so no test needs a ci-local pass."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    for key in set(os.environ) - set(env):
-        monkeypatch.delenv(key)
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, env=env)
-    (tmp_path / ".git/walks.log").write_text("")
-    monkeypatch.setattr(pr_status, "ROOT", tmp_path)
-    return tmp_path
 
 
 def fake(monkeypatch, labels=(), verdict=""):
@@ -62,10 +48,9 @@ def test_queue_refuses_before_any_write(monkeypatch, sha, labels, verdict, why):
     assert calls == []
 
 
-def test_queue_goes_on_to_the_ci_ok_check_when_no_ci_local_pass_is_logged(monkeypatch, tree):
+def test_queue_goes_on_to_the_ci_ok_check_when_no_ci_local_pass_is_logged(monkeypatch):
     calls = fake(monkeypatch)
     monkeypatch.setattr(pr_status, "ci_ok", lambda sha: "failure")
-    assert (tree / ".git/walks.log").read_text() == ""
     with pytest.raises(SystemExit, match="ci-ok on aaaaaaa is failure"):
         pr_status.cmd_queue(["5", "a" * 7])
     assert calls == []
