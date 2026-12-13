@@ -195,6 +195,18 @@ def wait_for_the_runs(home: Path) -> None:
         time.sleep(0.1)
 
 
+def test_usecases_passes_converter_to_the_run_on_the_box_only_when_set(tmp_path: Path) -> None:
+    """`sprite exec` does not carry the laptop's environment to the box, so a CONVERTER the run is not handed
+    leaves the worker unstarted there; unset stays unset."""
+    for converter in ("1", ""):
+        args = ("usecases", "ops-ai-b-x", "develop", "uc-957", "api")
+        result = run(tmp_path / (converter or "unset"), *args, box=("ops-ai-b-x", "warm"), CONVERTER=converter)
+        run_line = [c for c in result.log.splitlines() if "env UC=uc-957" in c]
+        assert run_line, result.log
+        forwarded = [w for w in run_line[0].split() if w.startswith("CONVERTER=")]
+        assert forwarded == ([f"CONVERTER={converter}"] if converter else []), run_line
+
+
 def box_usecases_in_a_fake_home(
     tmp_path: Path, token: str | None, approved: str = "", converter: str = "", port: int = 8780
 ) -> list[str]:

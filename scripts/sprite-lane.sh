@@ -410,12 +410,14 @@ case "${1:-}" in
     # 8780 + OPS_PORT_OFFSET, and a box has no docker for `make up CONVERTER=1`, so the run starts the worker as a process
     # (the container image runs the same server.py) and stops it with a trap, whatever the run ends with. LibreOffice is
     # installed here and not in box-setup.sh, because that file's apt list is hashed into the base checkpoint key and
-    # touching it rebuilds the base of every box. A worker that does not answer /health in 90 seconds ends the run red.
+    # touching it rebuilds the base of every box. No LibreOffice after the install, or a worker that does not answer
+    # /health in 90 seconds (server.py answers it without soffice, so the install is checked on its own), ends the run red.
     script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external
        if [ -n "${CONVERTER:-}" ]; then
          command -v soffice >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null
+         command -v soffice >/dev/null || { echo "soffice is missing and apt did not install libreoffice; try sudo apt-get update on the box"; exit 1; }
          port=$((8780 + ${OPS_PORT_OFFSET:-0})); up=
          OPS_CONVERTER_HOST=127.0.0.1 OPS_CONVERTER_PORT=$port python3 deploy/images/converter/server.py >~/box/converter.log 2>&1 &
          worker=$!; trap "kill $worker 2>/dev/null; wait $worker 2>/dev/null" EXIT
