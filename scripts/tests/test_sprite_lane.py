@@ -97,13 +97,21 @@ def test_bad_name_is_refused(tmp_path: Path) -> None:
 
 
 def test_up_wakes_an_existing_box_and_does_not_create_another(tmp_path: Path) -> None:
-    # `box-branch` gates, then calls up with the gated sha in BOX_GATED_SHA; the box fetches that commit.
-    result = run(tmp_path, "up", "ops-ai-box-1", "main", box=("ops-ai-box-1", "cold"), BOX_GATED_SHA="ab" * 20)
+    # `box-branch` gates, then calls up with the gated sha as the fourth argument; the box fetches that commit.
+    result = run(tmp_path, "up", "ops-ai-box-1", "main", "ab" * 20, box=("ops-ai-box-1", "cold"))
     assert result.returncode == 0, result.stderr
     assert "create" not in result.log
     assert "config update -o chanl -s ops-ai-box-1 --url-auth public" in result.log
     assert "BRANCH=main OPS_PUBLIC_ORIGIN=https://b-x.sprites.app" in result.log
     assert f"SHA={'ab' * 20} bash -s" in result.log
+
+
+def test_up_ignores_a_gated_sha_left_in_the_callers_environment(tmp_path: Path) -> None:
+    """Only `branch` knows which commit its gate passed, and it says so in an argument. A BOX_GATED_SHA left in the
+    shell by an earlier run must not make a direct `make box-up` fetch that commit."""
+    result = run(tmp_path, "up", "ops-ai-box-1", "main", box=("ops-ai-box-1", "cold"), BOX_GATED_SHA="cd" * 20)
+    assert result.returncode == 0, result.stderr
+    assert "SHA= bash -s" in result.log and "cd" * 20 not in result.log, result.log
 
 
 def test_up_creates_a_missing_box(tmp_path: Path) -> None:
