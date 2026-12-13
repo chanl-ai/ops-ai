@@ -4,7 +4,9 @@
 # Safe to run again: it wakes what is stopped and updates what is behind.
 #
 #   BRANCH=main            the branch to check out (a branch that is not on origin is refused)
-#   BOX_RESET=1            wipe the database to the seeded state (make reset-db) before the stack starts
+#   SHA=<commit>           check out exactly this commit as BRANCH: the one scripts/box_gate.py found green (the branch on
+#                          origin may have moved on since); empty fetches the branch's tip
+#   BOX_RESET=1           wipe the database to the seeded state (make reset-db) before the stack starts
 #   OPS_DATABASE_URL=...   use this database and start no local PostgreSQL (the setting that moves it outside the box)
 #   OPS_PUBLIC_ORIGIN=...  the box's https address; read from the box itself when not given
 #
@@ -12,6 +14,7 @@
 set -euo pipefail
 
 BRANCH=${BRANCH:-main}
+SHA=${SHA:-}
 REPO=${OPS_BOX_REPO:-$HOME/ops-ai}
 BOX=$HOME/box
 BIN=$BOX/bin
@@ -74,7 +77,7 @@ if [ ! -d "$REPO/.git" ]; then
   git clone -q https://github.com/chanl-ai/ops-ai.git "$REPO"
 fi
 cd "$REPO"
-git fetch -q origin "$BRANCH"
+git fetch -q origin "${SHA:-$BRANCH}"
 # The stack's stop reaches the console's pnpm parent but not the next-server child, which keeps serving the old build
 # while the new branch's build rewrites .next under it: pages then name chunks the server no longer has ("Failed to load
 # chunk" at /login). A branch change kills the console and removes its build, so the next start builds a clean one.

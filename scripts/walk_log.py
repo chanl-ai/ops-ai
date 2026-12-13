@@ -64,8 +64,10 @@ def lines(tree: str) -> list[str]:
 
 
 def append(tree: str, line: str) -> None:
+    # One row per call: lines() splits on every line break str.splitlines() knows, so a journey or a WALK_SKIP reason
+    # holding one could start a row of its own, such as `ci-local <sha9> pass`, which the box gate reads as a green.
     with store(tree).open("a") as f:
-        f.write(line + "\n")
+        f.write(" ".join(line.splitlines()) + "\n")
 
 
 def walked(rows: list[str], sha9: str) -> int:

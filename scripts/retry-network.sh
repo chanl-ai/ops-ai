@@ -13,6 +13,11 @@
 # after the last, one "::error::infrastructure: <step> failed after N tries" line with the status or "timed out after
 # Ns", so a reader sees at once that the outage and not the change failed the job, and exits 1.
 #
+# No apt-get on the host. A command whose program is `apt-get` (alone or behind `sudo`) on a host with none, which is a
+# Mac running `make ci-local`, is not run and not retried: one ::notice:: line names the step and the command, and the
+# script exits 0, since the tools the step installs come from the host's own package manager there. Every other command
+# that is missing still fails the step, and a host that has apt-get is unchanged.
+#
 # The limit. A stalled apt or a Docker Hub token timeout never exits. `timeout` signals one process group, and a child
 # that left it (its own session, a daemon, the command sudo runs) went on holding the output pipe, so the step waited
 # for it: 15 s on a 3 s limit. So a watchdog reads the process table once a second, remembers every descendant of the
@@ -51,6 +56,24 @@ limit=${OPS_RETRY_TRY_TIMEOUT_S:-$limit}
 case "$limit" in
   '' | *[!0-9]* | 0) echo "retry-network.sh: the limit must be a whole number of seconds above 0, not '$limit'" >&2; exit 2 ;;
 esac
+
+# An apt step has nothing to do on a host with no apt-get. `make ci-local` runs the workflow's own step text on a Mac, where
+# `sudo apt-get update` asked for a password and ended in "infrastructure: apt update failed after 4 tries"; the tools the
+# step installs (pandoc, Tesseract) come from the host's own package manager there. The program is the first word that is
+# not `sudo`, an option of it or a NAME=value; a `bash -c` that runs apt inside is not looked into. Any other missing
+# command is a failure like any other, and where apt-get exists nothing here changes. Under GITHUB_ACTIONS nothing is
+# skipped: a runner without apt-get has lost the packages its job installs, and the step must fail there.
+program=""
+for word in "$@"; do
+  case "$word" in
+    sudo | -* | *=*) ;;
+    *) program=$word; break ;;
+  esac
+done
+if [ "$program" = apt-get ] && [ "${GITHUB_ACTIONS:-}" != true ] && ! command -v apt-get >/dev/null 2>&1; then
+  echo "::notice::$label skipped: apt-get is not on this host, so $* is not run; its packages come from this host's own package manager"
+  exit 0
+fi
 
 # The watchdog's clock sleeps by path: tests put a stand-in `sleep` on PATH that returns at once (the wait between tries
 # uses it), and `command -p sleep` never finishes in a background job under the bash 3.2 that macOS ships.

@@ -2,6 +2,7 @@
 anything (gh faked; the ci-local line is read from a throwaway tree's walks.log by the real scripts/walk_log.py)."""
 
 import importlib.util
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -101,3 +102,26 @@ def test_relabel_fails_on_a_server_error_that_mentions_404_elsewhere(monkeypatch
     reply(monkeypatch, 1, "gh: Server Error (HTTP 502) request 4040-ABCD")
     with pytest.raises(SystemExit, match="could not remove"):
         pr_status.remove_label(5, "reviewed")
+
+
+def gh_on_path(tmp_path, monkeypatch, body, code=0):
+    """A gh that prints `body` whatever it is asked and exits `code`."""
+    (tmp_path / "gh-bin").mkdir()
+    (tmp_path / "gh-bin" / "gh").write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\nexit {code}\n")
+    (tmp_path / "gh-bin" / "gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'gh-bin'}{os.pathsep}{os.environ['PATH']}")
+
+
+def test_ci_ok_is_the_ci_ok_run_whatever_other_runs_gh_lists_with_it(tmp_path, monkeypatch):
+    """pr_flow reads ci-ok for this script and for the box gate; a newer green lint run is not a green ci-ok."""
+    runs = [
+        {"name": "ci-ok", "status": "completed", "conclusion": "failure", "started_at": "2026-12-13T10:00:00Z"},
+        {"name": "lint", "status": "completed", "conclusion": "success", "started_at": "2026-12-13T11:00:00Z"},
+    ]
+    gh_on_path(tmp_path, monkeypatch, json.dumps({"check_runs": runs}))
+    assert pr_status.ci_ok(HEAD) == "failure"
+
+
+def test_ci_ok_is_a_word_not_an_exit_when_gh_fails(tmp_path, monkeypatch):
+    gh_on_path(tmp_path, monkeypatch, "HTTP 502", code=1)
+    assert pr_status.ci_ok(HEAD) == "unreadable"

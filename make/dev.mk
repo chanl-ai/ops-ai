@@ -5,14 +5,14 @@
 ##@ Stack (one per machine)
 
 # With no OPENAI_API_KEY there is no real model to reach, so the stack stays on the fake one.
-DEMO_MODEL ?= $(if $(OPENAI_API_KEY),gpt-5-mini,fake)
+DEMO_MODEL ?= $(if $(OPENAI_API_KEY),gpt-5.4-mini,fake)
 # The guardrail checks and memory extraction: a non-reasoning model, so a check takes about a second rather than five
 # and a reply's end does not wait on a slow extraction.
-# The chat alias the agents name stays on gpt-5-nano: gpt-4.1-mini answered without calling load_skill, so an agent's
-# skill was never read (seed-walk check a). DEMO_MODEL stays on `default`, which reads documents. The three share one
-# provider connection, so DEMO_MODEL=fake puts all of them on the fake.
+# The chat alias the agents name stays on a reasoning model, gpt-5.4-nano: gpt-4.1-mini answered without calling
+# load_skill, so an agent's skill was never read (seed-walk check a). DEMO_MODEL stays on `default`, which reads
+# documents. The three share one provider connection, so DEMO_MODEL=fake puts all of them on the fake.
 DEMO_FAST_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-4.1-mini)
-DEMO_CHAT_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-5-nano)
+DEMO_CHAT_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-5.4-nano)
 
 # The converter worker (deploy/fly/Dockerfile target converter): one container per stack, named by the offset, image
 # built once. It sits on an internal network with no route out; a relay from the same image, on that network and the
@@ -149,7 +149,7 @@ demo-salesforce-templates: ## Story 3 of the Salesforce demo: the team admin add
 demo-salesforce-walk: ## Walk the Salesforce demo's five stories in a browser on the stack's console; screenshots in .logs/demo-salesforce (SF=real stops at the owner's Allow)
 	@SF=$(SF) node $(ROOT)/scripts/demo-salesforce/walk.mjs
 
-demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5-nano), or back at the fake (MODEL=fake); the drafter needs ALIAS=builder MODEL=gpt-5-mini or stronger
+demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5.4-nano), or back at the fake (MODEL=fake); the drafter needs ALIAS=builder MODEL=gpt-5.4-mini or stronger
 	@MODEL=$(MODEL) uv run python scripts/demo_model.py
 
 docs-accuracy: ## Measure extraction on a generated 200-page faxed loan packet through the stack's API, per document type and field (AS=admin, SMALL=1 one page per document, ALLOW_FAKE=1 runs on the scripted model); JSON in .logs/docs-accuracy

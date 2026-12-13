@@ -482,6 +482,9 @@ def test_a_docker_that_never_starts_the_disk_check_container_is_cut_off_and_its_
         "esac\n"
     )
     fake.chmod(0o755)
+    # macOS scans a script the first time it runs (up to 8 s under load), and the 1 s alarm below starts before that
+    # scan ends, so the fake docker never logged `run`. One run here, logged to nowhere, keeps the scan outside it.
+    subprocess.run([str(fake)], env={**CLEAN, "LOG": os.devnull}, check=True)
     text = (ROOT / "scripts/stack.sh").read_text()
     body = text[text.index("docker_bounded()") : text.index("# The background processes each service reports")]
     done = subprocess.run(
