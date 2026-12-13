@@ -26,10 +26,10 @@ that rule; pr-ship calls `ship`. The one override is WALK_SKIP="<reason>" make p
 first (LANE_PLATFORM or git config ops.planning names the planning checkout) and the push is refused when it cannot
 be written and read back. A push is counted before it reaches the remote, so a failed network push spends a slot.
 
-`make queue` and `make requeue` call `ci-has`: a head is queued only when its newest ci-local line is a pass. `make
-ci-local` writes that line only for a full run (no JOB, RERUN, SHARDS or PLAN, and a BASE that reaches back to
-develop's merge base) of the commit that was HEAD when the run started, with no change and no untracked file at the
-end. The log is per clone: another clone or machine has its own, so a head that passed elsewhere is refused here.
+`make queue` and `make requeue` do not call `ci-has`: a head is queued on a green ci-ok and a review PASS on it, with no
+logged ci-local pass needed. `make ci-local` writes its line only for a full run (no JOB, RERUN, SHARDS or PLAN, and a
+BASE that reaches back to develop's merge base) of the commit that was HEAD when the run started, with no change and no
+untracked file at the end. The log is per clone: another clone or machine has its own.
 """
 
 from __future__ import annotations
