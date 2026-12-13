@@ -202,6 +202,8 @@ async function body(consoleUrl, stack) {
       await form.waitFor();
       await form.locator('input[type="file"]').first().setInputFiles(PDF);
       await form.getByText(PDF_NAME).first().waitFor({ timeout: 60_000 });
+      // The file name shows while the upload is still going; Start run before it finishes starts the run without the file.
+      await form.getByText(/Uploading/).first().waitFor({ state: 'detached', timeout: 60_000 });
       // The dialog opens on a test run; the notices' runs are the live ones.
       await form.locator('#definition-run-live').click();
       await form.getByTestId('definition-start-run-submit').click();
