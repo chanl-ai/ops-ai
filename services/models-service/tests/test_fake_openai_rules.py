@@ -13,6 +13,7 @@ from types import ModuleType
 from typing import Any
 
 import httpx
+import pytest
 
 APP = Path(__file__).resolve().parents[1] / "scripts" / "fake_openai" / "app.py"
 
@@ -401,3 +402,88 @@ async def test_embeddings_answer_at_the_asked_width_so_a_stack_on_the_fake_searc
     rows = got.json()["data"]
     assert [len(r["embedding"]) for r in rows] == [8, 8] and rows[0]["embedding"] == rows[1]["embedding"]
     assert got.json()["usage"]["prompt_tokens"] == 6 and wrong.status_code == 401
+
+
+NOTICE = "Read this restraining notice: debtor Priya Natarajan, case RN-2041."
+# Plain words: a rule's `text` is a format template (`{name}` fills a capture), so a JSON answer belongs in `arguments`.
+NOTICE_ANSWER = "The debtor is Priya Natarajan and the case number is RN-2041."
+READ_TOOL = [{"type": "function", "function": {"name": "final_result"}}]
+
+
+async def ask(app: Any, question: str = NOTICE, tools: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One non-streamed chat request to the fake over HTTP, the way models-service sends a read; returns the choice."""
+    body: dict[str, Any] = {"model": "default", "messages": [user(question)]}
+    if tools:
+        body["tools"] = tools
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fake") as client:
+        got = await client.post("/v1/chat/completions", json=body)
+    assert got.status_code == 200, got.text
+    return got.json()["choices"][0]
+
+
+CALL = {"tool": "final_result", "arguments": {"debtor": "Priya Natarajan", "caseNumber": "RN-2041"}}
+DECLINED = "I can't read legal notices."
+
+
+@pytest.mark.parametrize(
+    ("rule", "tools", "finish", "refusal"),
+    [
+        ({"ends": "cut_off", "text": NOTICE_ANSWER}, None, "length", None),
+        ({"ends": "cut_off", **CALL}, READ_TOOL, "length", None),
+        ({"ends": "empty", "text": NOTICE_ANSWER}, None, "stop", None),
+        ({"ends": "declined", "text": DECLINED}, None, "stop", DECLINED),
+        ({"ends": "declined"}, None, "stop", "I can't help with that request."),
+        ({"ends": "filtered", "text": NOTICE_ANSWER}, None, "content_filter", None),
+    ],
+    ids=["cut_off text", "cut_off call", "empty", "declined words", "declined default", "filtered"],
+)
+async def test_each_ends_mode_answers_with_the_ending_a_real_model_gives(
+    rule: dict[str, Any], tools: list[dict[str, Any]] | None, finish: str, refusal: str | None
+) -> None:
+    """The kit names a reply by how it ended (`reply_cut_off`, `reply_empty`, `reply_declined`, `reply_filtered`), so
+    each mode must carry that ending's marks and none of the others': a cut-off reply still holds half an answer, the
+    rest hold no answer at all."""
+    mod = fake()
+    app = mod.create_app(mod.Script([mod.Rule(when="restraining notice", **rule)], ["default"]))
+    choice = await ask(app, tools=tools)
+    message = choice["message"]
+    assert choice["finish_reason"] == finish
+    assert message.get("refusal") == refusal
+    if rule["ends"] != "cut_off":
+        assert message["content"] is None and not message.get("tool_calls")
+    elif rule.get("tool"):
+        # A call whose arguments stopped part-way, so its JSON cannot be read.
+        arguments = message["tool_calls"][0]["function"]["arguments"]
+        assert arguments and message["content"] is None
+        with pytest.raises(ValueError):
+            json.loads(arguments)
+    else:
+        words = message["content"]
+        assert 0 < len(words) < len(NOTICE_ANSWER) and NOTICE_ANSWER.startswith(words)
+
+
+async def test_ends_times_ends_the_first_ask_of_a_question_and_then_answers_as_written() -> None:
+    """A reader that asks again after a reply ended early must be able to succeed on the second ask; the count is kept
+    per question, so another file's read ends early once too."""
+    mod = fake()
+    rule = mod.Rule(when="restraining notice", text=NOTICE_ANSWER, ends="cut_off", ends_times=1)
+    app = mod.create_app(mod.Script([rule], ["default"]))
+    first = await ask(app)
+    second = await ask(app)
+    third = await ask(app)
+    other = await ask(app, NOTICE.replace("RN-2041", "RN-3377"))
+    assert first["finish_reason"] == "length" and first["message"]["content"] != NOTICE_ANSWER
+    assert [c["finish_reason"] for c in (second, third)] == ["stop", "stop"]
+    assert second["message"]["content"] == third["message"]["content"] == NOTICE_ANSWER
+    assert other["finish_reason"] == "length", "another question has its own count"
+
+
+def test_an_ends_the_fake_does_not_know_is_refused_when_the_script_loads(tmp_path: Path) -> None:
+    """A typo in `ends` would otherwise answer as written, and a use case meant to prove a failed read would pass on a
+    read that worked."""
+    mod = fake()
+    (tmp_path / "script.json").write_text(json.dumps({"rules": [{"when": "notice", "text": "x", "ends": "cutoff"}]}))
+    with pytest.raises(ValueError, match="cutoff"):
+        mod.load_script(tmp_path)
+    (tmp_path / "script.json").write_text(json.dumps({"rules": [{"when": "notice", "text": "x", "ends": "cut_off"}]}))
+    assert mod.load_script(tmp_path).rules[0].ends == "cut_off"
