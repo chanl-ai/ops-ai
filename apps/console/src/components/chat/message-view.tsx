@@ -198,7 +198,7 @@ export function AssistantMessage({
       )}
       {/* The plan first, the plain calls folded into one quiet line under it, then the cards, then the text. Calls the
           reply's limits stopped before they ran did nothing; the call log still lists them. */}
-      {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} />}
+      {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} calls={message.toolCalls} />}
       {ordered.plan && renderPart(ordered.plan)}
       {ordered.folded.length > 0 && <FoldedCalls calls={ordered.folded} />}
       {ordered.shown.map((c) => {

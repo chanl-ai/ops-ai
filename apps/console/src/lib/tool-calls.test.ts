@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { askedLabel, callsToDraw, wasNotRun } from './tool-calls.ts';
+import { askedLabel, callsToDraw, helpersToDraw, wasNotRun } from './tool-calls.ts';
 
 // A call the reply's limits stopped before it ran did nothing; listing it as an error reads as a broken system.
 test('a call stopped by the reply limit reads as not run; a real failure does not', () => {
@@ -28,4 +28,17 @@ test('one call to another agent is one line that reads Asking, then Asked, which
   assert.deepEqual(line([finished], [answered]), [{ key: 'call_1', text: 'Asked Branch Policy' }]);
   // A reply stored before turns were kept has the call alone, which still reads Asked once it answered.
   assert.deepEqual(line([finished], []), [{ key: 'call_1', text: 'Asked Branch Policy' }]);
+});
+
+// The helper frame says "finished" for any call that is no longer running (agents-service chat_threads._asked), so it
+// cannot tell a failed call or one held for approval from an answered one. Those calls draw their own card, which
+// carries the failed state or the approval, and the helper line steps aside for them.
+test('a failed or waiting call to another agent is drawn by its own card, not as an answered helper line', () => {
+  const helper = { callId: 'call_1', agentName: 'Branch Policy', status: 'finished' as const };
+  for (const status of ['failed', 'waiting', 'success']) {
+    const call = { id: 'call_1', name: 'agent__ag_policy', status };
+    const cards = callsToDraw([call], [helper]).map((c) => c.status);
+    const lines = helpersToDraw([helper], [call]).map((h) => h.status);
+    assert.deepEqual([cards, lines], status === 'success' ? [[], ['finished']] : [[status], []], `${status}: one line, not two`);
+  }
 });
