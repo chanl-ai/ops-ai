@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import tarfile
 import time
@@ -147,12 +148,66 @@ def test_usecases_passes_the_approved_real_calls_to_the_run_on_the_box(tmp_path:
         assert forwarded == ([f"APPROVED_REAL_CALLS={approved}"] if approved else []), run_line
 
 
-def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None, approved: str = "") -> list[str]:
-    """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make. A box
-    with a token also has the secrets runner `make box-secrets-token` writes. Every other exec is only logged."""
+# Stands in for deploy/images/converter/server.py: answers /health on the host and port the run gives it, logs when it
+# starts and when it is told to stop, and ends by itself after a minute so a run that forgets it leaves nothing behind.
+FAKE_CONVERTER = """\
+import os
+import signal
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == "/health" else 404)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+def note(line):
+    with open(os.environ["FAKE_CONVERTER_LOG"], "a") as f:
+        f.write(line + "\\n")
+
+
+host, port = os.environ["OPS_CONVERTER_HOST"], int(os.environ["OPS_CONVERTER_PORT"])
+server = HTTPServer((host, port), Handler)
+signal.signal(signal.SIGTERM, lambda *_: (note("converter stop"), os._exit(0)))
+signal.alarm(60)
+note(f"converter start {host}:{port}")
+server.serve_forever()
+"""
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def wait_for_the_runs(home: Path) -> None:
+    """The run is detached: the lane gives up polling the stub box at once and the run goes on after it returns."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        statuses = [p.read_text() for p in (home / "box" / "runs").glob("*/status")]
+        if all(s.startswith("exit") for s in statuses):
+            return
+        time.sleep(0.1)
+
+
+def box_usecases_in_a_fake_home(
+    tmp_path: Path, token: str | None, approved: str = "", converter: str = "", port: int = 8780
+) -> list[str]:
+    """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make and a
+    fake converter worker, and waits for the run to end. A box with a token also has the secrets runner
+    `make box-secrets-token` writes. Every other exec is only logged. `port` is where the run looks for the worker:
+    8780 plus OPS_PORT_OFFSET."""
     home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
     (home / "uc").mkdir(parents=True, exist_ok=True)
     (home / "box").mkdir()
+    worker = home / "uc" / "deploy" / "images" / "converter" / "server.py"
+    worker.parent.mkdir(parents=True)
+    worker.write_text(FAKE_CONVERTER)
     if token is not None:
         (home / "box" / "secrets-token").write_text(token + "\n")
         runner = home / "box" / "secrets-run"
@@ -167,12 +222,18 @@ def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None, approved: str
         f'    case "$*" in *usecase-test*) HOME="{home}" "$@" ;; *) echo "exec $*" >>"{log}" ;; esac ;;\n'
         "esac",
         "make": f'echo "make $*" >>"{log}"',
+        # LibreOffice is there, so no install runs; a sudo that did run would be logged, never reach the laptop's.
+        "soffice": "exit 0",
+        "sudo": f'echo "sudo $*" >>"{log}"',
     }
     for name, body in tools.items():
         (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
         (bin_dir / name).chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "a"}
     env["APPROVED_REAL_CALLS"] = approved
+    env["CONVERTER"] = converter
+    env["OPS_PORT_OFFSET"] = str(port - 8780)
+    env["FAKE_CONVERTER_LOG"] = str(log)
     subprocess.run(
         ["bash", str(SCRIPT), "usecases", "ops-ai-b-x", "develop", "uc-988", "sdk"],
         cwd=ROOT,
@@ -181,7 +242,8 @@ def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None, approved: str
         text=True,
         check=False,
     )
-    return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make "))]
+    wait_for_the_runs(home)
+    return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make ", "converter ", "sudo "))]
 
 
 def test_usecases_reads_the_box_secrets_only_for_an_approved_run_on_a_box_with_a_token(tmp_path: Path) -> None:
@@ -194,6 +256,20 @@ def test_usecases_reads_the_box_secrets_only_for_an_approved_run_on_a_box_with_a
     ]
     assert box_usecases_in_a_fake_home(tmp_path / "scripted", "tok-box-1") == plain
     assert box_usecases_in_a_fake_home(tmp_path / "no-token", None, approved="3") == plain
+
+
+def test_usecases_runs_the_converter_worker_around_the_run_only_when_asked(tmp_path: Path) -> None:
+    """A use case that converts a deck or a Word page asks the worker at 8780 plus the port offset, and a box has no
+    container to start it: CONVERTER=1 starts it before `make usecase-test` and stops it when the run ends. A run
+    without CONVERTER starts none."""
+    port = free_port()
+    plain = ["make usecase-test UC=uc-988 LAYER=sdk"]
+    assert box_usecases_in_a_fake_home(tmp_path / "converter", None, converter="1", port=port) == [
+        f"converter start 127.0.0.1:{port}",
+        *plain,
+        "converter stop",
+    ]
+    assert box_usecases_in_a_fake_home(tmp_path / "plain", None, port=port) == plain
 
 
 def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
