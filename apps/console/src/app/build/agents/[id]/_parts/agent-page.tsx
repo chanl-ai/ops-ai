@@ -97,7 +97,8 @@ import {
 import { useCanSetDefaultAgent, useDefaultAgent } from '@/hooks/chat-queries';
 import { useCanBuild } from '@/hooks/me-queries';
 import { useWidgetScriptUrl } from '@/hooks/widget-deployment-queries';
-import { relativeTime } from '@/lib/format';
+import { workflowsRunning } from '@/lib/agent-use';
+import { plural, relativeTime } from '@/lib/format';
 import { useTeamsNamed } from '@/hooks/use-team';
 import { teamLabel } from '@/components/shared/team-name';
 import type { Agent } from '@/lib/types/domain';
@@ -144,8 +145,6 @@ function AgentErrorState({ onRetry, retrying, error }: { onRetry: () => void; re
  * Agent settings. An agent is configuration that workflows borrow, so the page is one form: every section
  * edits a shared draft and Save records it as a new version. Workflows keep the version they were published with.
  */
-/** The workflows that use the agent besides its own one-step workflow, which publishes with it. */
-const others = (a: Agent) => a.usedIn.filter((u) => !u.own);
 
 export function AgentPageRoot() {
   const { id } = useParams<{ id: string }>();
@@ -290,7 +289,8 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const isAdmin = useCanSetDefaultAgent();
   const defaultId = useDefaultAgent().data?.agentId;
   const [makeDefaultOpen, setMakeDefaultOpen] = React.useState(false);
-  const liveUse = agent.usedIn.filter((u) => u.status === 'live');
+  // The agent's own one-step workflow goes with it on delete (agents-service agent_users), so it never blocks one.
+  const liveUse = workflowsRunning(agent).filter((u) => u.status === 'live');
   const { saveNow, saveError, stale, reload, reading } = useAgentAutosave({
     agent,
     update,
@@ -396,7 +396,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
               </span>
             )}
             <span className="text-xs text-muted-foreground">
-              {teamName} · used in {agent.usedIn.length} workflow{agent.usedIn.length === 1 ? '' : 's'} · updated {relativeTime(agent.updatedAt)}
+              {teamName} · used in {plural(workflowsRunning(agent).length, 'workflow')} · updated {relativeTime(agent.updatedAt)}
             </span>
           </>
         }
@@ -730,7 +730,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
             entityType="agent"
             entityName={agent.name}
             requireNameConfirmation
-            description={others(agent).length ? `${agent.name} is used in ${others(agent).map((u) => u.workflowName).join(', ')}. Those steps fail until another agent is chosen.` : 'No other workflow uses this agent.'}
+            description={workflowsRunning(agent).length ? `${agent.name} is used in ${workflowsRunning(agent).map((u) => u.workflowName).join(', ')}. Those steps fail until another agent is chosen.` : 'No other workflow uses this agent.'}
             isLoading={remove.isPending}
             onConfirm={async () => {
               try {
