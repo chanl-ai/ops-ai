@@ -35,13 +35,15 @@ def git(repo: Path, *args: str) -> str:
 
 
 def lane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str]:
-    """A repository (the working directory) with feat/x-thing linked to a card, two commits deep, with no green."""
+    """A repository (the working directory) with feat/x-thing linked to a card, two commits deep, pushed to origin, with
+    no green."""
     repo = tmp_path / "repo"
     repo.mkdir(parents=True)
     git(repo, "init", "-q")
     git(repo, "commit", "-q", "--allow-empty", "-m", "base")
     git(repo, "commit", "-q", "--allow-empty", "-m", "slice")
     git(repo, "branch", BRANCH)
+    git(repo, "update-ref", f"refs/remotes/origin/{BRANCH}", BRANCH)
     git(repo, "config", f"branch.{BRANCH}.card", "c-1")
     monkeypatch.chdir(repo)
     return repo, git(repo, "rev-parse", BRANCH)
@@ -161,6 +163,22 @@ def test_no_other_record_opens_the_box(tmp_path: Path, monkeypatch: pytest.Monke
         stand_ins(repo.parent, monkeypatch, **plant(repo, head))
         got[name] = gate()
     assert got == dict.fromkeys(cases, 1)
+
+
+def test_a_green_commit_that_is_on_no_remote_branch_is_refused_before_a_run_is_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The box fetches the commit from origin: one that only this clone holds would fail there, after the run was
+    counted. origin/feat/x-thing is one commit behind the green tip here; once it holds the tip, the box opens."""
+    repo, head = lane(tmp_path, monkeypatch)
+    stand_ins(tmp_path, monkeypatch)
+    logged(repo, f"ci-local {head[:9]} pass\n")
+    git(repo, "update-ref", f"refs/remotes/origin/{BRANCH}", f"{head}~1")
+    assert gate() == 1
+    shown = capsys.readouterr()
+    assert shown.out == "" and f"{BRANCH}@{head[:9]}" in shown.err and "remote branch" in shown.err, shown
+    git(repo, "update-ref", f"refs/remotes/origin/{BRANCH}", head)
+    assert gate() == 0
 
 
 def test_the_refusal_is_one_line_that_names_both_ways_in(
