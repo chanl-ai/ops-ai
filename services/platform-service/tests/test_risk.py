@@ -41,6 +41,15 @@ async def test_every_risk_route_is_not_found_while_the_flag_is_off(risk_off: Non
         assert r.status_code == 404, (path, r.text)
 
 
+async def test_a_member_without_access_manage_gets_not_found_while_the_flag_is_off(
+    risk_off: None, signin: SignInRig
+) -> None:
+    token = await member_of_own_team(signin, f"risk-viewer-off@{signin.zone}", "viewer")
+    for path in ROUTES:
+        r = await signin.public.get(path, headers=token)
+        assert r.status_code == 404, (path, r.text)
+
+
 async def test_each_risk_route_answers_its_model_marked_sample(risk_on: None, signin: SignInRig) -> None:
     portfolio = (await signin.public.get(ROUTES[0], headers=signin.admin)).json()["data"]
     assert portfolio["source"] == "sample"
