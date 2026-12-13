@@ -260,6 +260,9 @@ def main(argv: list[str]) -> int:
                         took_over[r["file"]] = r["owner"]
                         page = f", resumed from page {resume_from[r['file']]}" if r["file"] in resume_from else ""
                         print(f"  taken over by {r['owner']} after {time.time() - killed_at:.0f} s{page}")
+            # A 300-file run outlasts a session, and a poll with an expired one answers 401 for every reading, so no
+            # reading is ever seen to end. api_as returns the cached session while it lasts and signs in again after.
+            http.headers["Authorization"] = f"Bearer {api.token('local', a.role, urls)['token']}"
             states = [http.get(f"/v1/documents/readings/{f}", params={"pictureSensitivity": SENSITIVITY}) for f in ids]
             statuses = [s.json().get("data", {}).get("status") if s.status_code == 200 else "missing" for s in states]
             if all(s in DONE for s in statuses):

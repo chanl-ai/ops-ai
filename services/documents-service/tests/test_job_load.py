@@ -6,7 +6,9 @@ team admin, who cannot set a provider (403 admin_only), and the policy it must s
 with no /v1 makes every page call a bad request while the run still ends done. L4: the model calls line vanishes when
 the database cannot be read, so a run that counted nothing reads as a pass. L5: a kill run that does not say the page
 its takeover resumed from, or says the page the new worker had already reached. L6: a run that read a page twice, or
-counted no model call for a file, ends done and exits 0 although it prints the counts that say it did not."""
+counted no model call for a file, ends done and exits 0 although it prints the counts that say it did not. L7: a run
+that outlasts the session it signed in with polls with an expired one, is refused 401 on every reading and runs to its
+timeout although every reading is done."""
 
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -48,8 +51,12 @@ class Stack:
     """The four services a load run calls. A token is good while the permission version is the one it was issued at, and
     a policy change raises it, as platform-service does."""
 
-    def __init__(self, status: Callable[[], str]) -> None:
+    def __init__(self, status: Callable[[], str], clock: Callable[[], float], session_s: float | None = None) -> None:
         self.status = status
+        self.clock = clock
+        # Seconds a session lasts, by `clock`; None leaves it good for good.
+        self.session_s = session_s
+        self.expires: dict[str, float] = {}
         self.version = 1
         self.stale_tokens = True
         self.sessions: dict[str, tuple[str, int]] = {}
@@ -65,12 +72,19 @@ class Stack:
             token = f"token-{len(self.sessions)}"
             self.sessions[token] = (email, self.version)
             team = "team_platform" if email.startswith("w.kamau") else "team_ops"
-            return reply({"token": token, "expiresAt": FUTURE, "principal": {"teamId": team}})
+            expires_at = FUTURE
+            if self.session_s is not None:
+                self.expires[token] = self.clock() + self.session_s
+                expires_at = datetime.fromtimestamp(self.expires[token], UTC).isoformat().replace("+00:00", "Z")
+            return reply({"token": token, "expiresAt": expires_at, "principal": {"teamId": team}})
         if not path.startswith("/v1/"):
             return httpx.Response(200)  # the signed upload URL
-        held = self.sessions.get(request.headers.get("authorization", "").removeprefix("Bearer "))
+        bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
+        held = self.sessions.get(bearer)
         if held is None:
             return refuse(401, "invalid_token")
+        if self.session_s is not None and self.clock() >= self.expires[bearer]:
+            return refuse(401, "token_expired")
         email, version = held
         if self.stale_tokens and version != self.version:
             return refuse(401, "permissions_changed")
@@ -103,7 +117,8 @@ class Stack:
 class World:
     """One test's stack: the services, a clock that only sleeping moves, `psql`, and a documents process that can be
     stopped. `database` is up, "no psql" (not installed here) or "refused" (installed, nothing answers). `calls` is the
-    model calls the call log holds for the file: one per page unless given, and none leaves the file with no row."""
+    model calls the call log holds for the file: one per page unless given, and none leaves the file with no row. The
+    reading stays `processing` for `busy_s` seconds from the start, and a session lasts `session_s` seconds if given."""
 
     def __init__(
         self,
@@ -114,9 +129,12 @@ class World:
         database: str = "up",
         held: bool = False,
         calls: int | None = None,
+        busy_s: float = 0,
+        session_s: float | None = None,
     ) -> None:
-        self.stack = Stack(self.reading_status)
+        self.stack = Stack(self.reading_status, lambda: self.now, session_s)
         self.now = 1_800_000_000.0
+        self.busy_until = self.now + busy_s
         self.pages, self.database, self.held, self.calls = pages, database, held, calls
         self.killed_at: float | None = None
         self.signalled: list[int] = []
@@ -148,6 +166,8 @@ class World:
         self.killed_at = self.now
 
     def reading_status(self) -> str:
+        if self.now < self.busy_until:
+            return "processing"
         return "processing" if self.killed_at is not None and self.now < self.killed_at + ENDS else "done"
 
     def reading_row(self) -> str:
@@ -250,3 +270,14 @@ def test_l6_a_page_read_twice_or_a_file_with_no_model_call_fails_the_run(
     # The counts are printed either way; the run has to act on them, since `make docs-load` is read by its exit status.
     assert f"exactly 1: 0, {counted}" in out, out
     assert status != 0, out
+
+
+def test_l7_a_run_that_outlasts_its_session_signs_in_again_to_see_the_readings_end(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The reading ends 20 minutes in and a session lasts 15, as in a 300-file run.
+    world = World(monkeypatch, tmp_path, busy_s=1200, session_s=900)
+    world.stack.stale_tokens = False
+    status = job_load.main(ARGS)
+    out = capsys.readouterr().out
+    assert status == 0 and "all readings ended" in out, out
