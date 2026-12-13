@@ -108,7 +108,7 @@ export function AgentTestPanel({
         <Badge variant="outline">
           <FlaskConical className="size-3" /> Test
         </Badge>
-        <span className="min-w-0 flex-1">Newest draft · not counted or remembered</span>
+        <span className="min-w-0 flex-1" title="Tests the newest draft. Tests are not counted in usage and the agent does not remember them.">Draft</span>
         {threadId && (
           <Button variant="ghost" size="sm" className="shrink-0" disabled={streaming} onClick={() => onThreadIdChange(undefined)} data-testid="new-test">
             <RotateCcw className="size-4" /> New test

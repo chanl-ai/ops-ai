@@ -125,6 +125,7 @@ export function AssistantMessage({
   onReply,
   onOpenTrace,
   runTraceHref,
+  replyLinks,
   budgetCard,
   byline,
   onOpenMemory,
@@ -154,6 +155,8 @@ export function AssistantMessage({
   onOpenTrace?: (trace: NonNullable<ChatMessage['trace']>) => void;
   /** This turn's run trace: every step it took, its time and its cost. */
   runTraceHref?: string;
+  /** More links for the row under a settled reply, beside Run trace (the agent Test panel's Show steps). */
+  replyLinks?: React.ReactNode;
   /** The conversation's budget card when this turn paused on it; the page decides who may answer. */
   budgetCard?: React.ReactNode;
   /** Names the agent that wrote this reply, shown once a conversation has had more than one agent. */
@@ -260,12 +263,6 @@ export function AssistantMessage({
         </button>
       )}
 
-      {settled && runTraceHref && (
-        <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
-          <ListTree className="size-3" /> Run trace
-        </Link>
-      )}
-
       {settled && onReply && !readOnly && !!followUps?.length && (
         <Suggestions data-testid="follow-ups" className="flex-wrap">
           {followUps.slice(0, 3).map((f) => (
@@ -358,7 +355,17 @@ export function AssistantMessage({
         </Alert>
       )}
 
-      {settled && !message.error && message.content && (
+      {/* One row under the reply: the trace links stay visible and the copy and rating buttons share the row, so
+          the buttons hidden until hover leave no empty line. An opened Show steps wraps to the full width below. */}
+      {settled && (runTraceHref || replyLinks || (!message.error && message.content)) && (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="reply-links">
+        {runTraceHref && (
+          <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
+            <ListTree className="size-3" /> Run trace
+          </Link>
+        )}
+        {replyLinks}
+        {!message.error && message.content && (
         <div className="flex flex-wrap items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
           <ChatAction label="Copy" onClick={() => onCopy(message.content.replace(/\s?\[\^?\d+\]/g, ''))}>
             <Copy className="size-3.5" />
@@ -383,6 +390,8 @@ export function AssistantMessage({
             </>
           )}
         </div>
+        )}
+      </div>
       )}
       {readOnly && message.feedback && (
         <p className="flex items-center gap-1 text-xs text-muted-foreground">

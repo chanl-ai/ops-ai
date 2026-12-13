@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "title": "A tighter agent test chat",
+  "description": "Run trace and Show steps share one row under each test answer, so no empty space sits below it.",
+  "tag": "fix"
+}

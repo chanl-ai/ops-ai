@@ -151,6 +151,7 @@ export function ThreadMessages({
               onOpenDocument={onOpenDocument}
               onOpenTrace={onOpenTrace}
               runTraceHref={m.runId ? `/chat/${threadId}/runs/${m.runId}` : undefined}
+              replyLinks={afterReply && !(isLive && streaming) ? afterReply(m) : undefined}
               onCopy={(text) => onCopy(text)}
               onRegenerate={m.id === lastAssistant?.id && !streaming ? () => onSend({ content: '', regenerate: m.id }, m.id) : undefined}
               onRetry={m.id === lastAssistant?.id && !streaming && m.error ? () => onSend({ content: '', retry: m.id }, m.id) : undefined}
@@ -171,7 +172,6 @@ export function ThreadMessages({
                 )
               }
             />
-            {afterReply && !(isLive && streaming) ? afterReply(m) : null}
             {endedInReply(m).map((e, n) => (
               // A skill can end twice in one reply (left by the agent, started again), so its place is part of the key.
               <SkillEnded key={`${e.skillId}/${e.version}/${n}`} ending={e} />
