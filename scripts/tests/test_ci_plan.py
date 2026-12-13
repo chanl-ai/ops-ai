@@ -283,6 +283,9 @@ def _lint_imports_jobs(p: dict[str, str]) -> list[str]:
 
 
 def test_every_run_that_changes_python_under_services_or_packages_reads_the_import_contracts(tmp_path: Path) -> None:
+    """Covers a pull request, the merge queue and a push to develop. A push to rc/* or hotfix/* (release=true) is not
+    covered: it runs both `checks` and `repo`, so it reads the contracts twice, as it did before the lint-imports job.
+    """
     # A change of make/python.mk makes a full plan, which a pull request runs without `checks` (it needs full != true)
     # and without `repo` (heavy waits for the queue): a new `import httpx` in documents-service passed the pull request
     # and broke http-clients-in-their-owners in two queue runs.
@@ -295,7 +298,7 @@ def test_every_run_that_changes_python_under_services_or_packages_reads_the_impo
     ):
         for event in ("pull_request", "merge_group", "push"):
             p = plan(tmp_path, *changed, event=event)
-            # Exactly one: a narrow plan's `checks` job already runs the entry, so a second job would run it twice.
+            # Exactly one on these plans: a narrow plan's `checks` job already runs the entry; a second repeats it.
             jobs = _lint_imports_jobs(p)
             assert len(jobs) == 1, (
                 f"{event} {changed} full={p['full']} heavy={p['heavy']}: jobs reading contracts {jobs}"
