@@ -57,7 +57,7 @@ the team. A team is the data boundary: another team's records answer 404 on ever
 | Team | Id | What it holds | Who belongs |
 |---|---|---|---|
 | Harbor & Pine Operations | `team_a0877a1d8907` | The demo: the seeded bank's agents, handbooks, skills, guardrails, workflows (the dispute intake `northfield_card_dispute_intake`; the court order workflows `*_a0877a1d`, which `mailbox_demo.py levy` makes, since `--no-levy` leaves them out of the seed), runs, cases and chats, and the court order story by mailbox | admin@, builder@ and approver@demo.example with their roles, demo@example.com (viewer), the seed's four bank staff, the first admin |
-| Security | `team_security` | The workspace Security team: egress, secrets, the bank module and the platform tools; test leftovers from earlier walks | The first admin, approver@example.com, admin@demo.example (admin, for the mailbox and its secret) |
+| Security | `team_security` | The workspace Security team: egress, secrets, the bank module and the platform tools; test leftovers from earlier walks | The first admin, approver@example.com, admin@demo.example (admin, for the mailbox and its secret), `walk3-builder@` (builder, the roles account for team 3) |
 | Customer Operations | `team_319b708e5de1` | A test team: the first seed and probe records; its handbooks renamed "(Customer Operations test team)" | The seed's four bank staff, the first admin |
 
 Walks and probes act in a test team and remove what they make where a route allows:
@@ -89,18 +89,21 @@ a test team's record is absent from it. `--tool-access` grants the team's workfl
 Staging runs with `OPS_ENVIRONMENT = "production"` (`deploy/fly/fly.toml`), so platform-service seeds no people and
 accepts no shared password: the dev people of `services/platform-service/seed/dev-roles.json` do not exist here and
 answer 401. Staging has its own account for each member role (admin, builder, approver, viewer, chat_user) in each of
-two roles teams, kept in `~/.config/ops-ai/staging-roles.env` (template `deploy/fly/staging-roles.env.example`; the
-GitHub secret `STAGING_ROLES_ENV` on a runner). Emails and passwords are never printed.
+two roles teams, and one Builder in the Security team, kept in `~/.config/ops-ai/staging-roles.env` (template
+`deploy/fly/staging-roles.env.example`; the GitHub secret `STAGING_ROLES_ENV` on a runner). Emails and passwords are
+never printed.
 
 | Team | Keys | Made by |
 |---|---|---|
 | Roles team 1, where use cases write | `STG_ROLES_TEAM`, `STG_ROLE_<ROLE>_EMAIL`, `STG_ROLE_<ROLE>_PASSWORD` | The team id is set by hand; the seed invites the accounts (`walk-<role>@`) |
 | Roles team 2, for checks across teams | `STG_ROLES_TEAM_2`, `STG_ROLE2_<ROLE>_EMAIL`, `STG_ROLE2_<ROLE>_PASSWORD` | The seed makes the team "Roles team 2" as the first admin (found by name on a later run) and invites its own accounts (`walk2-<role>@`) |
+| The Security team (`team_security`), for what only a Security-team member sees | `STG_ROLES_TEAM_3`, `STG_ROLE3_BUILDER_EMAIL`, `STG_ROLE3_BUILDER_PASSWORD` | The team is the install's own and the seed never makes it; the seed writes its id and invites one Builder (`walk3-builder@`). Only a Builder: an Admin of the Security team is a Security admin (egress, any team's secrets), which no walk needs |
 
 A use case acts as a team-2 account with `client(service, role, team=2)` and reads the team's id with `target_team(2)`
 (`docs/usecases/lib/usecase_harness.py`); on a local stack the dev seed's Security team stands in for team 2. The sweep
-after a page or ui run deletes the run's prefix in both roles teams and nowhere else. A file with no `STG_ROLES_TEAM_2`
-(a runner's older secret) skips team 2 with a `SKIP team 2` line instead of failing the deploy.
+after a page or ui run deletes the run's prefix in each roles team the file names and nowhere else. A file with no
+`STG_ROLES_TEAM_2` or `STG_ROLES_TEAM_3` (a runner's older secret) skips that team with a `SKIP team 2` or `SKIP team 3`
+line instead of failing the deploy.
 
 | To | Do |
 |---|---|
