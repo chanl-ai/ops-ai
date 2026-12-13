@@ -116,6 +116,8 @@ def box_gate_with_comments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, comm
     head = subprocess.run(
         ["git", "-C", str(repo), "rev-parse", "feat/x-thing"], capture_output=True, text=True, check=True
     ).stdout.strip()
+    # The box runs origin's tip, so the green must be of the commit origin holds.
+    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/feat/x-thing", head], check=True)
     pulls = json.dumps([{"number": 7, "comments": comments(head)}])
     for name, reply in (("gh", pulls), ("cl", json.dumps({"data": {"events": []}}))):
         (tmp_path / name).write_text(f"#!/bin/sh\necho '{reply}'\n")

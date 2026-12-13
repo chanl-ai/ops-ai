@@ -292,11 +292,11 @@ def test_a_hotfix_or_dependency_bot_branch_is_never_stopped_by_the_box_run_limit
     assert reached == 3, f"{reached} of 3 runs of {branch} reached the box; the last said: {last.stderr.strip()}"
 
 
-def test_a_lookalike_of_a_hotfix_or_dependency_bot_branch_still_needs_its_local_green(tmp_path: Path) -> None:
+def test_a_lookalike_of_a_hotfix_or_dependency_bot_branch_still_needs_a_green(tmp_path: Path) -> None:
     """Only the exact prefixes are exempt; a name that merely contains one is stopped before the box is touched."""
     for i, branch in enumerate(("feat/hotfix-x", "feat/hotfix/x", "hotfixes/x", "dependabot-x", "feat/dependabot/x")):
         last, calls = start_usecases_on_a_counting_box(tmp_path / str(i), branch, 1)
-        assert last.returncode == 1 and "no local green" in last.stderr, (branch, last.returncode, last.stderr)
+        assert last.returncode == 1 and "no green for" in last.stderr, (branch, last.returncode, last.stderr)
         assert "env BRANCH=" not in calls, (branch, calls)
 
 
