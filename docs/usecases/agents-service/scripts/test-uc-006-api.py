@@ -53,17 +53,17 @@ with agents(timer_poll_seconds=0.3) as api:
 
     sla: dict[str, Any] = {}
     s: dict[str, Any] = {}
-    events: list[str] = []
+    recorded: list[str] = []
     for _ in range(40):
         time.sleep(0.5)
         s = state(api, tid)
         sla = s["interrupt"]["payload"]["sla"]
-        events = [e["event"] for e in s["sla"]["events"]]
+        recorded = [e["event"] for e in s["sla"]["events"]]
         # The poller writes the escalated checkpoint first and the breach and escalation journal rows after it, so the
         # review can read as escalated before its events exist. Wait for both, or a slow runner reads an empty list.
-        if sla.get("escalated") and events[-2:] == ["sla.breach", "sla.escalated"]:
+        if sla.get("escalated") and recorded[-2:] == ["sla.breach", "sla.escalated"]:
             break
     check("review escalated to supervisors", sla.get("group") == "supervisors" and sla.get("escalated") is True, sla)
-    check("breach and escalation recorded", events[-2:] == ["sla.breach", "sla.escalated"], events)
+    check("breach and escalation recorded", recorded[-2:] == ["sla.breach", "sla.escalated"], recorded)
 
 finish()
