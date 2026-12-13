@@ -416,8 +416,9 @@ case "${1:-}" in
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external
        if [ -n "${CONVERTER:-}" ]; then
-         command -v soffice >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null
-         command -v soffice >/dev/null || { echo "soffice is missing and apt did not install libreoffice; try sudo apt-get update on the box"; exit 1; }
+         # The package lists date from when the base was saved; once the mirrors drop those versions the install fails.
+         command -v soffice >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null; }
+         command -v soffice >/dev/null || { echo "soffice is missing and apt did not install libreoffice; see the apt output in the run log"; exit 1; }
          port=$((8780 + ${OPS_PORT_OFFSET:-0})); up=
          OPS_CONVERTER_HOST=127.0.0.1 OPS_CONVERTER_PORT=$port python3 deploy/images/converter/server.py >~/box/converter.log 2>&1 &
          worker=$!; trap "kill $worker 2>/dev/null; wait $worker 2>/dev/null" EXIT
