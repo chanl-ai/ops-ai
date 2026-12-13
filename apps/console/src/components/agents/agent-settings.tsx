@@ -24,6 +24,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ListSection } from '@/components/shared/list-section';
 import { guardrailOptions, knowledgeBaseOptions, useOptionLabels, widgetOptionsFor } from '@/hooks/options-queries';
 import { useGuardrailsByIds, type Guardrail } from '@/hooks/guardrail-queries';
+import { workflowsRunning } from '@/lib/agent-use';
 import type { Lookups } from '@/lib/api';
 import { relativeTime } from '@/lib/format';
 import type { WidgetPin, WidgetSettings } from '@/lib/types/widgets';
@@ -524,19 +525,20 @@ export function RecentRunsCard({ runs, loading }: { runs?: AgentRun[]; loading: 
 
 /** Rail card: where the agent runs, and which agent version each workflow is pinned to. */
 export function UsedInCard({ agent }: { agent: Agent }) {
-  // Its own one-step workflow publishes with the agent, so it is never behind.
-  const behind = agent.usedIn.filter((u) => !u.own && u.pinnedVersion < agent.version);
+  // Its own one-step workflow publishes with the agent: it is never behind and the header does not count it, so the card does not list it.
+  const used = workflowsRunning(agent);
+  const behind = used.filter((u) => u.pinnedVersion < agent.version);
   return (
     <Card className="gap-3" data-testid="used-in-card">
       <CardHeader className="px-4">
         <CardTitle className="text-sm">Used in workflows</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 px-4">
-        {agent.usedIn.length === 0 ? (
+        {used.length === 0 ? (
           <p className="text-sm text-muted-foreground">Not in any workflow yet. Add it to a workflow's agent step on the canvas, or deploy it to a channel.</p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {agent.usedIn.map((u) => (
+            {used.map((u) => (
               <li key={u.workflowId}>
                 <Link href={`/build/workflows/${u.workflowId}`} className="group flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-sm hover:bg-muted/40">
                   <span className="min-w-0">
