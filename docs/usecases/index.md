@@ -366,4 +366,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |
 | uc-996 | tools-service | A tool asks first at once | api, sdk, cli | `tools-service/a-tool-asks-first-at-once.md` |
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
-| uc-999 | documents-service | A read the model could not finish goes to a person who must fill the required fields | api, sdk | `documents-service/a-read-the-model-could-not.md` |
+| uc-999 | documents-service | A read the model could not finish goes to a person who must fill the required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
