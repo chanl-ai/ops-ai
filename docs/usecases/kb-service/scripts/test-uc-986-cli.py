@@ -104,7 +104,7 @@ def main() -> None:
             "9 search no longer returns the deleted document, documents lists only the other one",
             code == 0
             and not any("domestic wire" in text or title == "Wire fees" for title, text in found)
-            and any(title == "Card limits" for title, _ in passages(kb_id, "debit card withdraws"))
+            and any(p.get("title") == "Card limits" for p in passages(kb_id, "debit card withdraws"))
             and set(after) == {"Card limits"},
             {"passages": found, "documents": after},
         )
