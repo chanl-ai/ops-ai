@@ -25,7 +25,7 @@ const BRIEF_MAX_LINES = 40;
 
 const DATED = /(^|\/)\d{4}-\d{2}-\d{2}[-_.]/;
 // Topic names only: a number or sequence prefix (01-, ADR-0001-, E2-) fails; ids live in the title.
-const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*\.(md|html|pdf|png|svg|gif|yaml)$/;
+const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*\.(md|html|pdf|png|svg|gif|yaml|mp4|webm)$/;
 
 const named = process.argv.slice(2);
 const files = (named.length ? named : execFileSync('git', ['ls-files', '--cached'], { encoding: 'utf8' }).split('\n'))
