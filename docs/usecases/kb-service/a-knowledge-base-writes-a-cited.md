@@ -45,7 +45,7 @@ OpenAI stands in for the provider.
 | 1 | Ask "what does an international wire cost" (`POST /v1/knowledge-bases/{id}/query`) | The answer states the 45 dollar fee with `[1]`, citation 1 is Wire fees, `shape` is `answer_with_citations` |
 | 2 | Ask "who signs off an international wire"; the model answers without a citation | The answer is the base's no-answer message |
 | 3 | Set the base's answer shape to `chunks` and ask step 1's question again | `shape` is `chunks`, `synthesisMs` is 0, the chunks are returned |
-| 4 | Add a long fee table and ask for one currency's fee | A returned passage holds that currency's whole row, up to its last cell |
+| 4 | Add a long fee table to a source that splits one piece per row (`ingest.strategies` `table_rows`) and ask for one currency's fee | A returned passage holds that currency's whole row, up to its last cell |
 
 ## Acceptance layers
 
@@ -58,3 +58,9 @@ OpenAI stands in for the provider.
 Step 1 fails on the route before this change: it returned the top passage's 280-character snippet, which ends before
 the fee, with `shape` `chunks`. The same failure is shown by `services/kb-service/tests/test_query_answer.py`, seen red
 before the fix.
+
+Step 4 fails when the table goes into a source on the default split. The table's ten currencies repeat four times and
+its rows differ only by a digit (Swiss franc 1 and Swiss franc 4), so its six pieces match a question alike and the
+base returns two of them; the piece that holds the asked row whole exists and is not among them. One piece per row
+gives each row its own match. A table in a source on the default split still gets the wrong rows back; this step
+proves the row split works, and does not change what a table gets by default.

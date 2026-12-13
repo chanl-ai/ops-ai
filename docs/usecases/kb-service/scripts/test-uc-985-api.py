@@ -75,7 +75,21 @@ def main() -> None:
             pieces.get("shape") == "chunks" and pieces.get("synthesisMs") == 0 and pieces.get("chunks"),
             {key: pieces.get(key) for key in ("shape", "synthesisMs")},
         )
-        data(k.post(f"/v1/sources/{src['id']}/items", json={"name": "wire-cut-offs", "title": "Wire cut-offs", "text": TABLE}))
+        # A table's rows differ only by a digit (Swiss franc 1 and Swiss franc 4), so on the default split every piece of the
+        # table matches a question alike and the base returns two of them. A source that splits one piece per row keeps
+        # each row whole and findable by its first cell.
+        rows = data(
+            k.post(
+                "/v1/sources",
+                json={
+                    "type": "text",
+                    "name": run.name("fee-tables"),
+                    "kbIds": [base["id"]],
+                    "ingest": {"strategies": ["table_rows"]},
+                },
+            )
+        )
+        data(k.post(f"/v1/sources/{rows['id']}/items", json={"name": "wire-cut-offs", "title": "Wire cut-offs", "text": TABLE}))
         row = ask(k, base["id"], "what is the fee for a Swiss franc 1 wire")
         texts = [c.get("text", "") for c in row.get("chunks", [])]
         check(
