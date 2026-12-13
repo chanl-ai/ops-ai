@@ -3,11 +3,16 @@
 
   box_gate.py <branch>        prints the run limit and exits 0, or prints why not and exits 1
 
-Called by scripts/sprite-lane.sh before it takes the box. Two rules, both from data:
-- the branch tip must have a green for exactly that sha (an older sha's green does not cover a new commit): a local
-  green recorded by scripts/local_verify.py, or, where `make local-verify` cannot run (the Mac), a box run's green: the
-  newest `qa #N PASS @<sha>` comment (scripts/qa_batch.py) on the branch's open pull request, from someone with write
-  access. A red run, a run for another sha or a missing run is no green;
+Called by scripts/sprite-lane.sh before it takes the box. Three rules, all from data; none of them runs uv, so a lane
+never re-points the shared .venv at its own sources to get through the gate:
+- the branch tip must have a green for exactly that sha (an older sha's green does not cover a new commit): a full
+  `make ci-local` pass logged in walks.log (scripts/walk_log.py), or GitHub's newest `ci-ok` check run of the sha with
+  conclusion success (what a pull request's CI leaves; the same rule as scripts/pr_status.py `ci_ok`, read here with a
+  time limit and no exit), or a box run's green: the newest `qa #N PASS @<sha>` comment (scripts/qa_batch.py) on the
+  branch's open pull request, from someone with write access. A red or unfinished run, a run for another sha or a
+  missing run is no green. A `make local-verify` record is not read;
+- the sha must be the tip of origin/<branch>, because the box fetches that tip (sprite-lane.sh `usecases`): a commit
+  that was never pushed, or one pushed and committed on since, is refused;
 - a pull request gets 2 counted runs; the limit rises to N when the branch's card has a comment `box-runs: N` written
   by the agent named cl-orch or the owner (a builder's own note counts for nothing). A branch with no card is refused.
   The count itself is kept on the box by scripts/box-lock.sh, which sprite-lane.sh calls next.
@@ -24,9 +29,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import local_verify
 import pr_flow
 import push_gate
+import walk_log
 
 DEFAULT_LIMIT = 2
 
@@ -114,6 +119,52 @@ def box_green(branch: str, sha: str) -> bool:
     return False
 
 
+def origin_tip(branch: str) -> str:
+    """The commit origin/<branch> points at here (no network call), or "" when the branch was never pushed."""
+    done = subprocess.run(
+        ["git", "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def ci_local_green(sha: str) -> bool:
+    """True when the newest `ci-local <sha9>` line in walks.log is a pass (`make ci-local` writes it, walk_log.py reads
+    it). An unreadable log is no green: walk_log exits on one, which is no answer for a gate."""
+    try:
+        return walk_log.ci_passed(walk_log.lines("."), sha[:9])
+    except SystemExit:
+        return False
+
+
+def ci_ok_green(sha: str) -> bool:
+    """True when GitHub's newest `ci-ok` check run of exactly `sha` concluded success: the rule of pr_status.py `ci_ok`,
+    which is not called here because it has no time limit and exits when gh fails. A gate needs every failure, hang and
+    odd answer (an error, no answer within pr_flow.GH_TIMEOUT, no gh installed, not JSON) to read as no green."""
+    gh = push_gate.stand_in("OPS_GH", "gh")
+    slug = os.environ.get("GITHUB_REPOSITORY") or "{owner}/{repo}"
+    try:
+        done = subprocess.run(
+            [gh, "api", f"repos/{slug}/commits/{sha}/check-runs?check_name=ci-ok&filter=all&per_page=100"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=pr_flow.GH_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if done.returncode:
+        return False
+    try:
+        runs = json.loads(done.stdout)["check_runs"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    runs = sorted((r for r in runs if isinstance(r, dict)), key=lambda r: str(r.get("started_at") or ""))
+    return bool(runs) and runs[-1].get("conclusion") == "success"
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -124,10 +175,18 @@ def main(argv: list[str]) -> int:
         print(DEFAULT_LIMIT)
         return 0
     sha = sha_of(branch)
-    if not sha or not (local_verify.has_green(sha) or box_green(branch, sha)):
+    if not sha or not (ci_local_green(sha) or ci_ok_green(sha) or box_green(branch, sha)):
         print(
-            f"box_gate: no local green for {branch}@{sha[:9] or '?'}; run `make local-verify` on this exact commit "
+            f"box_gate: no green for {branch}@{sha[:9] or '?'}; it needs a green `ci-ok` run on GitHub for this exact "
+            "commit (open a pull request and let its CI finish), or a `make ci-local` pass logged here "
             "(or a box run must have passed it: a `qa #N PASS @<sha>` comment on the pull request)",
+            file=sys.stderr,
+        )
+        return 1
+    if sha != origin_tip(branch):
+        print(
+            f"box_gate: {branch}@{sha[:9]} is not the tip of origin/{branch}, and the box runs that tip; "
+            "push the branch so the green belongs to the commit the box will check out",
             file=sys.stderr,
         )
         return 1

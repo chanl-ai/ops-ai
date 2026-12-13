@@ -105,8 +105,8 @@ box_lock() {
   sprite_exec "$1" env "VERB=$2" "OWNER=${OWNER:-}" "KIND=${3:-run}" \
     bash -s <"$(dirname "$0")/box-lock.sh"
 }
-# The cloud box is scarce: a run starts only for a branch tip with a local green (scripts/local_verify.py), and a pull
-# request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints the limit; box-lock.sh keeps the
+# The cloud box is scarce: a run starts only for the tip of origin/<branch> with a green (a ci-ok run, a logged ci-local
+# pass or a box PASS comment; scripts/box_gate.py), and a pull request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints the limit; box-lock.sh keeps the
 # count on the box. $1 box, $2 branch, $3 `count` for the verbs that cost a run.
 gate_box() {
   local limit sha

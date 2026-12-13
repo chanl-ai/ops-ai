@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local checks before a push, and the record that lets a box run start.
+"""Local checks before a push, and the record of their green.
 
   local_verify.py run [--base origin/develop] [--routes /a /b] [--dry]   run the checks for this branch's diff, record
   the sha
@@ -18,7 +18,8 @@ pushed.
 - a diff in the console: `ui_walk.mjs` on --routes at 1440 and 390 wide on the local stack (`make agent-ui-walk`). A
   console
   diff with no routes, or a walk without the 390 width, records nothing.
-scripts/box_gate.py reads the record before any box run (rule: the cloud box is scarce).
+scripts/box_gate.py does not read the record: this command runs uv, which re-points the shared .venv at the lane, so the
+box gate reads a `ci-ok` run or a logged `ci-local` pass instead.
 """
 
 from __future__ import annotations
