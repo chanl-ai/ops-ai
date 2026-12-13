@@ -1,6 +1,6 @@
 {
   "date": "2026-12-13",
-  "title": "An agent's header counts only workflows that use it",
-  "description": "A new agent no longer reads \"used in 1 workflow\" after its first publish when no workflow uses it.",
+  "title": "An agent's own workflow no longer counts or locks Delete",
+  "description": "A new agent no longer reads \"used in 1 workflow\" after its first publish, and its own workflow no longer locks Delete.",
   "tag": "fix"
 }

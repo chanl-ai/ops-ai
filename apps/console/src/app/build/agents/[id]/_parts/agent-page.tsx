@@ -289,7 +289,8 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const isAdmin = useCanSetDefaultAgent();
   const defaultId = useDefaultAgent().data?.agentId;
   const [makeDefaultOpen, setMakeDefaultOpen] = React.useState(false);
-  const liveUse = agent.usedIn.filter((u) => u.status === 'live');
+  // The agent's own one-step workflow goes with it on delete (agents-service agent_users), so it never blocks one.
+  const liveUse = workflowsRunning(agent).filter((u) => u.status === 'live');
   const { saveNow, saveError, stale, reload, reading } = useAgentAutosave({
     agent,
     update,
