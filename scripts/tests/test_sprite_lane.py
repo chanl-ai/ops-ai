@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import subprocess
 import tarfile
@@ -208,12 +209,19 @@ def test_usecases_passes_converter_to_the_run_on_the_box_only_when_set(tmp_path:
 
 
 def box_usecases_in_a_fake_home(
-    tmp_path: Path, token: str | None, approved: str = "", converter: str = "", port: int = 8780
+    tmp_path: Path,
+    token: str | None,
+    *,
+    approved: str = "",
+    converter: str = "",
+    port: int = 8780,
+    soffice: bool = True,
 ) -> list[str]:
     """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make and a
     fake converter worker, and waits for the run to end. A box with a token also has the secrets runner
     `make box-secrets-token` writes. Every other exec is only logged. `port` is where the run looks for the worker:
-    8780 plus OPS_PORT_OFFSET."""
+    8780 plus OPS_PORT_OFFSET. With `soffice` False the box has no LibreOffice until its package install runs, which
+    the fake privileged runner answers by making one."""
     home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
     (home / "uc").mkdir(parents=True, exist_ok=True)
     (home / "box").mkdir()
@@ -226,6 +234,12 @@ def box_usecases_in_a_fake_home(
         runner.write_text(f'#!/usr/bin/env bash\necho "secrets-run $(cat ~/box/secrets-token)" >>"{log}"\nexec "$@"\n')
         runner.chmod(0o755)
     bin_dir.mkdir()
+    # A privileged call that runs is logged and never reaches the laptop's. With no LibreOffice on the box, the package
+    # install is what makes `soffice`, as apt does there.
+    sudo = f'echo "sudo $*" >>"{log}"'
+    if not soffice:
+        make_soffice = f'printf \'#!/usr/bin/env bash\\nexit 0\\n\' >"{bin_dir}/soffice"; chmod +x "{bin_dir}/soffice"'
+        sudo += f'\ncase "$*" in *"apt-get install"*) {make_soffice} ;; esac'
     tools = {
         "sprite": 'case "$1" in\n'
         '  list) echo "ops-ai-b-x" ;;\n'
@@ -234,10 +248,10 @@ def box_usecases_in_a_fake_home(
         f'    case "$*" in *usecase-test*) HOME="{home}" "$@" ;; *) echo "exec $*" >>"{log}" ;; esac ;;\n'
         "esac",
         "make": f'echo "make $*" >>"{log}"',
-        # LibreOffice is there, so no install runs; a sudo that did run would be logged, never reach the laptop's.
-        "soffice": "exit 0",
-        "sudo": f'echo "sudo $*" >>"{log}"',
+        "sudo": sudo,
     }
+    if soffice:
+        tools["soffice"] = "exit 0"
     for name, body in tools.items():
         (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
         (bin_dir / name).chmod(0o755)
@@ -282,6 +296,17 @@ def test_usecases_runs_the_converter_worker_around_the_run_only_when_asked(tmp_p
         "converter stop",
     ]
     assert box_usecases_in_a_fake_home(tmp_path / "plain", None, port=port) == plain
+
+
+def test_the_converter_run_refreshes_the_package_lists_before_it_installs_libreoffice(tmp_path: Path) -> None:
+    """A box's package lists date from when its base was saved, and once the mirrors drop those versions the install
+    fails and every CONVERTER=1 run ends red with no LibreOffice. The lists are refreshed first."""
+    if shutil.which("soffice"):
+        pytest.skip("this machine has LibreOffice, so the run would not install it")
+    port = free_port()
+    steps = box_usecases_in_a_fake_home(tmp_path / "install", None, converter="1", port=port, soffice=False)
+    verbs = [s.split("apt-get ", 1)[1].split()[0] for s in steps if s.startswith("sudo ") and "apt-get " in s]
+    assert verbs == ["update", "install"], steps
 
 
 def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
