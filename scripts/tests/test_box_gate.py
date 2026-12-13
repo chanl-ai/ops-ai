@@ -183,6 +183,9 @@ def test_a_gh_that_never_answers_ends_in_a_refusal_not_a_wait_for_ever(
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/gh").write_text("#!/bin/sh\nexec sleep 600\n")
     (tmp_path / "bin/gh").chmod(0o755)
+    # A card that reads fine, so a gate that took the hang for a green would go on and open the box (print 2, exit 0).
+    (tmp_path / "bin/cl").write_text('#!/bin/sh\necho \'{"data": {"events": []}}\'\n')
+    (tmp_path / "bin/cl").chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:/usr/bin:/bin")
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.delenv("PUSH_GATE_TEST", raising=False)
@@ -200,4 +203,4 @@ def test_a_gh_that_never_answers_ends_in_a_refusal_not_a_wait_for_ever(
     assert gate() == 1
     assert waits and None not in waits, (head, waits)
     err = capsys.readouterr().err
-    assert err.startswith("box_gate:") and "Traceback" not in err, err
+    assert err.startswith(f"box_gate: no green for {BRANCH}@{head[:9]}") and "Traceback" not in err, err
