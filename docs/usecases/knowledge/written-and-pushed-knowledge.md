@@ -184,6 +184,60 @@ grep -q '^source_not_written:' <<<"$refused"
 
 Expected: refused with `source_not_written`; the base still holds two items.
 
+### 6. The plain search view shows each passage's number and place
+
+The owner pushes a claims process page with two sections into a base of its own and searches it. The command prints the
+same piece number and place for each passage as the console's pieces tab, so a reader of the terminal can open the piece
+a passage came from.
+
+```python tab="Python" tab-group="language"
+claims = ops.knowledge.add_base("Claims process", owner="claims.lead@insurer.example")
+claims_feed = ops.knowledge.add_source("Claims process feed", [claims["id"]])
+guide = "## Reporting\n\nReport a burst pipe within 14 days.\n\n## Payout\n\nA payout follows within 30 days of the report."
+assert ops.knowledge.push(claims_feed["id"], "claims-process.md", title="Claims process", text=guide)["outcome"] == "created"
+
+# The pieces tab counts pieces from 1 and names each one's place; the command line has to print the same two values.
+claims_found = ops.knowledge.search({"kbIds": [claims["id"]], "question": "payout within days"})
+assert claims_found["passages"]
+assert all(p["pieceNumber"] >= 1 and p["location"] for p in claims_found["passages"])
+```
+
+```ts tab="TypeScript"
+const claims = await ops.knowledge.addBase('Claims process', { owner: 'claims.lead@insurer.example' });
+const claimsFeed = await ops.knowledge.addSource('Claims process feed', [claims.id]);
+const guide = '## Reporting\n\nReport a burst pipe within 14 days.\n\n## Payout\n\nA payout follows within 30 days of the report.';
+assert.equal((await ops.knowledge.push(claimsFeed.id, 'claims-process.md', { title: 'Claims process', text: guide })).outcome, 'created');
+
+// The pieces tab counts pieces from 1 and names each one's place; the command line has to print the same two values.
+const claimsFound = await ops.knowledge.search({ kbIds: [claims.id], question: 'payout within days' });
+assert.ok(claimsFound.passages.length > 0);
+assert.ok(claimsFound.passages.every((p) => p.pieceNumber >= 1 && p.location));
+```
+
+```bash tab="CLI"
+CLAIMS=$(opsai kb create "Claims process" --owner claims.lead@insurer.example --json | jq -r .id)
+CLAIMS_FEED=$(opsai kb add-source "Claims process feed" --kb "$CLAIMS" --json | jq -r .id)
+GUIDE=$'## Reporting\n\nReport a burst pipe within 14 days.\n\n## Payout\n\nA payout follows within 30 days of the report.'
+opsai kb push "$CLAIMS_FEED" --name claims-process.md --title "Claims process" --text "$GUIDE" --json | jq -e '.outcome == "created"'
+
+# The same search twice: the JSON says which piece and place each passage is, and the plain view has to print them too.
+JSON=$(opsai kb search "$CLAIMS" "payout within days" --json)
+PLAIN=$(opsai kb search "$CLAIMS" "payout within days")
+jq -e '(.passages | length) > 0 and all(.passages[]; .pieceNumber != null and .location != "")' <<<"$JSON" >/dev/null
+
+# "#<number> <place>" side by side, so #1 never stands in for #10 and a place never stands in for another passage's.
+jq -r '.passages[] | "#\(.pieceNumber) \(.location)"' <<<"$JSON" | while read -r want; do
+  grep -qF -- "$want" <<<"$PLAIN" || {
+    echo "the plain view has no '$want'; the JSON passages are $(jq -c '[.passages[] | {pieceNumber, location}]' <<<"$JSON")"
+    echo "the plain view printed: $PLAIN"
+    exit 1
+  }
+done
+```
+
+Expected: every passage line of the plain view reads `<score> <title> #<piece number> <place>: <text>`, with the piece
+number and place the JSON gives for that passage.
+
 ## Gaps
 
 No product gap is open for this page's steps: the named knowledge calls, `opsai kb create`, `add-source` and `push`, and the
@@ -195,6 +249,9 @@ extracts these tabs and runs them (`make usecase-extract`), so the registry keep
 > [!IMPORTANT]
 > Step 3 fails if pushing an item the base already holds starts a sync: the second push answers `updated` and the
 > run count moves. It was seen failing that way with the unchanged check removed from the route.
+>
+> Step 6 fails if the command's plain search view drops a passage's piece number or place: the plain output then has no
+> `#<piece number> <place>` for a passage the JSON lists.
 
 ## In the console
 
