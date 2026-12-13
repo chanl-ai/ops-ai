@@ -6,7 +6,9 @@
 // for a person (step 8). The team's viewer then reads the packet run and the held notice's run (step 9). The packet, its
 // truth, the scripted model's answers and both definitions come from the same Python module the api and sdk layers use
 // (packet_workflows.py), so the layers prove the same packet. The workflows are saved as versions first with every
-// required setting, because a version with a failing check is refused; only the page range is left for the editor.
+// required setting, because a version with a failing check is refused; only the page range is left for the editor. The
+// pictures under evidenceDir('998', 'screens') are the editor's Split a file and Pages sheets, the step picker with its
+// Split a file entry, and the run pages of the builder and the member at 1440 and 390.
 //
 // The packet's team types are made as the api layer makes them: id and name the kind, one text field `<kind>_ref`,
 // created (201) or already there (409). The ui stack seeds the demo's document types before the script starts, and
@@ -147,6 +149,8 @@ async function body(consoleUrl, stack) {
     // The policy change refuses tokens issued before it, so the person signs in now.
     const page = await consoleSignIn(browser, consoleUrl, T.email, T.password, errors);
     page.setDefaultTimeout(60_000);
+    // The editor sheets are photographed at the wide width; the run pages below walk both.
+    await page.setViewportSize({ width: 1440, height: 1000 });
     const node = (id) => page.locator(`[data-testid="definition-node"][data-node-id="${id}"]`);
     const openEditor = async (id) => {
       await page.goto(`${consoleUrl}/workflows/definitions/${encodeURIComponent(id)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -174,6 +178,8 @@ async function body(consoleUrl, stack) {
       // The Page numbers control is a mapping: a typed path is stored as the path and shown as its chip.
       await page.locator('[data-field="node-read-pages"]').fill('$.input.pages');
       await page.locator('[data-mapping="node-read-pages"]').getByTestId('field-chip').waitFor({ timeout: 10_000 });
+      // The Pages sheet of Extract from file, with the run's page numbers set.
+      await page.screenshot({ path: join(SHOTS, 'editor-pages-sheet-1440.png') });
       await closeSheet();
       // The editor saves itself; publishing before the copy holds the setting would publish without it.
       const copied = await until(async () => (await stored(child.id))?.workingCopy?.definition?.nodes?.find((n) => n.id === 'read')?.parameters?.pages === '$.input.pages', 30);
@@ -187,6 +193,8 @@ async function body(consoleUrl, stack) {
       await openEditor(parent.id);
       await node('split').dblclick();
       const chip = await page.locator('[data-mapping="node-split-file"]').getByTestId('field-chip').waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      // The Split a file sheet, with its File field reading the run's file.
+      await page.screenshot({ path: join(SHOTS, 'editor-split-sheet-1440.png') });
       await closeSheet();
       await publish();
       const live = await stored(parent.id);
@@ -292,6 +300,35 @@ async function body(consoleUrl, stack) {
         seen.push({ width, sideways, rows: (await childRowsOn(page)).length });
       }
       check('8 the packet run reads at 1440 and 390 without scrolling sideways', seen.every((s) => s.sideways <= 0 && s.rows === wanted.length), seen);
+    });
+
+    // The picker is checked on a scratch draft of its own, after the run has been read, so a picker that fails cannot hold
+    // back the packet workflow or its run. The draft is never published; the prefix sweep removes it on a deployed host
+    // and a local stack is discarded whole.
+    await step('8 the step picker offers Split a file, and the step it adds has a File field', async () => {
+      const scratch = structuredClone(child);
+      scratch.id = T.name('uc998_picker');
+      scratch.name = T.name('Step picker (uc-998)', 'label');
+      const saved = await api('/v1/workflows/definitions', { method: 'POST', body: JSON.stringify({ definition: scratch }) });
+      if (saved.status !== 201) throw new Error(`setup: saving ${scratch.id} answered ${saved.status} ${JSON.stringify(saved.data).slice(0, 300)}`);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await openEditor(scratch.id);
+      await page.getByTestId('definition-add-step').click();
+      const entry = page.getByTestId('definition-palette-group').locator('[data-type="ops.ai.split"]').first();
+      const offered = await entry.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      const label = offered ? (await entry.locator('span.font-medium').first().innerText()).trim() : '';
+      if (offered) {
+        // The picture is taken with the picker open and the entry in view, before the click closes it.
+        await entry.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(SHOTS, 'step-picker-split-1440.png') });
+        await entry.click();
+      }
+      const form = page.getByTestId('node-settings-form').first();
+      await form.waitFor({ timeout: 10_000 });
+      const file = await form.locator('[data-mapping$="-file"]').count();
+      const named = await form.getByText('File', { exact: true }).count();
+      check('8 the step picker offers Split a file, and the step it adds has a File field', offered && label === 'Split a file' && file > 0 && named > 0, { offered, label, file, named });
+      await page.getByTestId('definition-node-delete').click().catch(() => undefined);
     });
 
     // A viewer is the least a team member can be and still read its work, so a page that opens for one opens for the
