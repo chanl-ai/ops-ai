@@ -104,6 +104,19 @@ where the call goes. `services/models-service/scripts/fake_openai` is a stand-in
 in `<dir>/script.json` (`{"rules": [{"when": "<regex on the user's message>", "tool": "...", "arguments": {}}]}`),
 otherwise text naming the agent from the system prompt and the gist of the last message.
 
+A rule can end its reply early, the four ways a real model's reply ends holding no answer, with `"ends"`:
+
+| `ends` | The reply | Ending the kit reports |
+|---|---|---|
+| `cut_off` | The rule's tool call (or text) stopped at half its length, `finish_reason` `length` | `reply_cut_off` |
+| `empty` | No content and no tool call | `reply_empty` |
+| `declined` | `message.refusal` holds the rule's `text` (a default sentence when it has none), no content | `reply_declined` |
+| `filtered` | No content, `finish_reason` `content_filter` | `reply_filtered` |
+
+`"ends_times": n` ends only the first n matches of a question and answers as written after, so a second ask can
+succeed; without it every match ends early. An `ends` the fake does not know stops it at start. It applies to a reply
+that is not streamed: a stream carries no refusal field.
+
 | Step | Command or call |
 |---|---|
 | Start the fake | `cd services/models-service/scripts && uv run --project .. python -m fake_openai .run/fake-openai` (port `FAKE_OPENAI_PORT`, else `port` in script.json, else 8746); it prints the URL to set |

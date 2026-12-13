@@ -37,7 +37,7 @@ required. The scripted model's replies end early on every ask. It assumes the te
 | Needs | How |
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
-| The scripted model | models-service on the fake OpenAI with a rule whose reply ends early (Open: the fake has no rule that ends a reply early yet, `services/models-service/scripts/fake_openai/app.py`) |
+| The scripted model | models-service on the fake OpenAI with a rule for the notice whose reply ends early: `"ends": "cut_off"` (or `empty`, `declined`, `filtered`), optionally `"ends_times": 1` so the second ask answers as written (`services/models-service/scripts/fake_openai/app.py`, rules in `docs/services/models-service/overview.md`) |
 | A workflow with a document read step then a Human Task that is editable | the court orders template |
 
 ## Steps and expected results
@@ -56,7 +56,7 @@ required. The scripted model's replies end early on every ask. It assumes the te
 
 | Layer | Script | State |
 |---|---|---|
-| api | `documents-service/scripts/test-uc-999-api.py` | not written: needs the fake model's early-ending reply (Open), then a stack run |
+| api | `documents-service/scripts/test-uc-999-api.py` | not written: the fake now ends a reply early; the script and a stack run are still to do |
 | sdk | `documents-service/scripts/test-uc-999-sdk.py` | not written: same |
 
 The console is walked by hand for this change: the notice reading why nothing was read, "Not read" in each value, the
