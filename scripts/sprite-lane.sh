@@ -7,7 +7,8 @@
 #
 # A warm cloud box is the same sprite with the stack set up inside it (scripts/box-setup.sh). A name that starts with
 # ops-ai- is used as given (ops-ai-box-1); any other name becomes ops-ai-lane-<name>.
-#   scripts/sprite-lane.sh up <name> [branch]   create or wake the box and set the stack up in it
+#   scripts/sprite-lane.sh up <name> [branch] [sha]   create or wake the box and set the stack up in it (sha: the commit to
+#                                                     check out; `branch` passes the one its gate checked, empty = the tip)
 #   scripts/sprite-lane.sh url <name>           print the one-time link that opens the box in a browser
 #   scripts/sprite-lane.sh check <name>         headless through the public address: gate, link, sign-in, chat, API
 #   scripts/sprite-lane.sh status <name>        awake or asleep, the branch, the stack's health
@@ -105,19 +106,26 @@ box_lock() {
   sprite_exec "$1" env "VERB=$2" "OWNER=${OWNER:-}" "KIND=${3:-run}" \
     bash -s <"$(dirname "$0")/box-lock.sh"
 }
-# The cloud box is scarce: a run starts only for a branch tip with a local green (scripts/local_verify.py), and a pull
-# request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints the limit; box-lock.sh keeps the
-# count on the box. $1 box, $2 branch, $3 `count` for the verbs that cost a run.
+# The cloud box is scarce: a run starts only for a commit with a green (a ci-ok run or a logged ci-local pass;
+# scripts/box_gate.py), and a pull request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints
+# the limit; box-lock.sh keeps the count on the box. $1 box, $2 branch, $3 `count` for the verbs that cost a run.
+# A gated branch's box is told the commit that was checked (BOX_GATED_SHA, a variable of this process; `branch` hands it
+# to `up` as an argument, never through the environment, which a direct `up` would read stale) and
+# fetches exactly it, not the branch by name: origin's branch can move between this check and the box's fetch (the
+# generated-commit job pushes to a pull request's branch), and the green belongs to the commit that was checked.
+# develop, main, hotfix/* and dependabot/* leave it empty and run the branch's tip.
 gate_box() {
   local limit sha
+  BOX_GATED_SHA=
   [ "$2" != develop ] && [ "$2" != main ] || return 0
-  limit=$(python3 "$(dirname "$0")/box_gate.py" "$2") || exit 1
-  [ "${3:-}" = count ] || return 0
+  sha=$(git rev-parse --verify -q "$2^{commit}" 2>/dev/null || git rev-parse --verify -q "origin/$2^{commit}" 2>/dev/null || true)
+  limit=$(python3 "$(dirname "$0")/box_gate.py" "$2" ${sha:+"$sha"}) || exit 1
   # hotfix/* and dependabot/* are never counted or capped; push_gate.py names them (exact prefixes), so box_gate.py and
   # this count read one list.
   python3 "$(dirname "$0")/push_gate.py" exempt "$2" && return 0
+  BOX_GATED_SHA=$sha
+  [ "${3:-}" = count ] || return 0
   default_owner "$1"
-  sha=$(git rev-parse --verify -q "$2^{commit}" 2>/dev/null || git rev-parse "origin/$2^{commit}")
   "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env VERB=runs "OWNER=$OWNER" "BRANCH=$2" "SHA=$sha" "LIMIT=$limit" \
     bash -s <"$(dirname "$0")/box-lock.sh" || exit 1
   # The flow score (the flow-score numbers) count box runs per pull request from this line.
@@ -292,7 +300,7 @@ case "${1:-}" in
     verb=$1
     name=${2:?usage: sprite-lane.sh $verb <name>${verb/reset/}}
     sprite=$(sprite_name "$name")
-    branch=${3:-main}
+    branch=${3:-main} gated=${4:-}
     exists "$sprite" || "$(sprite_bin)" create --skip-console -o "$org" "$sprite"
     hold_box "$sprite"
     origin=$(box_url "$sprite")
@@ -307,7 +315,7 @@ case "${1:-}" in
     standin_address "$sprite"
     # box-stack.sh goes in front: it holds the stack start box-setup.sh calls, the same one a use-case run uses.
     sprite_exec "$sprite" \
-      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s \
+      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" "SHA=$gated" bash -s \
       < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
@@ -352,7 +360,7 @@ case "${1:-}" in
     # The restore put back whatever lock the checkpoint holds (an older base may hold its builder's); this run holds it.
     box_lock "$sprite" put "$BOX_LOCK_KIND" >/dev/null
     echo "$sprite: restored $id in $((SECONDS - start))s"
-    "$0" up "$sprite" "$branch"
+    "$0" up "$sprite" "$branch" "${BOX_GATED_SHA:-}"
     echo "$sprite: $branch up in $((SECONDS - start))s from the base"
     ;;
   usecases)
@@ -374,9 +382,9 @@ case "${1:-}" in
       # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
       # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
       # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
-      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" "LOCAL=${BOX_LOCAL_BRANCH:-}" bash -c \
+      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" "LOCAL=${BOX_LOCAL_BRANCH:-}" "SHA=${BOX_GATED_SHA:-}" bash -c \
         'export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 CI=true &&
-         if [ -n "$LOCAL" ]; then ref=$(git -C ~/ops-ai rev-parse --verify "refs/heads/$BRANCH"); else git -C ~/ops-ai fetch -q origin "$BRANCH" && ref=$(git -C ~/ops-ai rev-parse FETCH_HEAD); fi &&
+         if [ -n "$LOCAL" ]; then ref=$(git -C ~/ops-ai rev-parse --verify "refs/heads/$BRANCH"); else git -C ~/ops-ai fetch -q origin "${SHA:-$BRANCH}" && ref=$(git -C ~/ops-ai rev-parse FETCH_HEAD); fi &&
          if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$ref"; else git -C ~/ops-ai worktree add -q --detach ~/uc "$ref"; fi &&
          cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
         || die "could not check $branch out in $sprite"
