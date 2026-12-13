@@ -1,1 +1,1 @@
-{"date": "2026-12-13", "title": "The knowledge command line deletes one document and shows where each passage sits", "description": "opsai kb delete-document removes a single document from its source, and opsai kb search prints each passage's piece number and place, as the pieces tab and --json show them.", "tag": "new"}
+{"date": "2026-12-13", "title": "The CLI deletes one document and shows passage places", "description": "opsai kb delete-document removes one document from its source, and opsai kb search prints each passage's number and place.", "tag": "new"}
