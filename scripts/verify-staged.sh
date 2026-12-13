@@ -165,7 +165,7 @@ if [ "${#py[@]}" -gt 0 ] && git -C "$root" rev-parse -q --verify MERGE_HEAD >/de
   py=("${kept[@]}")
 fi
 if [ "${#py[@]}" -gt 0 ]; then
-  fixhint="verify-staged: ruff refused the files above; run uv run ruff check --fix <file> and uv run ruff format <file>, stage the file, commit again"
+  fixhint="verify-staged: ruff refused the files above; run .venv/bin/ruff check --fix <file> and .venv/bin/ruff format <file>, stage the file, commit again"
   if [ "${#fix_skipped[@]}" -gt 0 ]; then fixhint="$fixhint (not fixed here because the working copy differs from the staged copy: ${fix_skipped[*]})"; fi
   "$root/.venv/bin/ruff" check "${py[@]}" || { echo "$fixhint"; exit 1; }
   "$root/.venv/bin/ruff" format --check "${py[@]}" || { echo "$fixhint"; exit 1; }
