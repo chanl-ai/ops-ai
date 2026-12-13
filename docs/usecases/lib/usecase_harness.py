@@ -957,7 +957,8 @@ def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team
     """A standard dev user's headers: the role's seeded person (services/platform-service/seed/dev-roles.json:
     admin, builder, approver, viewer, security, platform) signed in through the password sign-in, acting in the team the
     sign-in names unless `team` is given. The same map and rule `make api AS=<role>` uses (scripts/api_as.py).
-    `roles_team=2` signs in the role's person of the second roles team (deploy/fly/role_accounts.py TEAMS)."""
+    `roles_team=2` signs in the role's person of the second roles team (deploy/fly/role_accounts.py TEAMS); `3` the
+    Security team's Builder, on staging only."""
     if OPS_ENV == "staging":
         return _staging_role(api, role, team, roles_team)
     if roles_team != 1:
@@ -1426,8 +1427,9 @@ _MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\
 
 
 def target_team(roles_team: int = 1) -> str:
-    """A team a use case acts in: roles team 1 (STG_ROLES_TEAM on staging, the sample team locally) or 2
-    (STG_ROLES_TEAM_2, its dev-seed stand-in locally). A use case writes nowhere else."""
+    """A team a use case acts in: roles team 1 (STG_ROLES_TEAM on staging, the sample team locally), 2
+    (STG_ROLES_TEAM_2, its dev-seed stand-in locally) or 3 (the Security team, STG_ROLES_TEAM_3, typed by a person,
+    with a Builder account only; no local stand-in has one). A use case writes nowhere else."""
     accounts = role_accounts()
     keys = accounts.TEAMS[roles_team]
     if OPS_ENV == "local":
