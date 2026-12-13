@@ -57,7 +57,7 @@ the team. A team is the data boundary: another team's records answer 404 on ever
 | Team | Id | What it holds | Who belongs |
 |---|---|---|---|
 | Harbor & Pine Operations | `team_a0877a1d8907` | The demo: the seeded bank's agents, handbooks, skills, guardrails, workflows (the dispute intake `northfield_card_dispute_intake`; the court order workflows `*_a0877a1d`, which `mailbox_demo.py levy` makes, since `--no-levy` leaves them out of the seed), runs, cases and chats, and the court order story by mailbox | admin@, builder@ and approver@demo.example with their roles, demo@example.com (viewer), the seed's four bank staff, the first admin |
-| Security | `team_security` | The workspace Security team: egress, secrets, the bank module and the platform tools; test leftovers from earlier walks | The first admin, approver@example.com, admin@demo.example (admin, for the mailbox and its secret), `walk3-builder@` (builder, the roles account for team 3) |
+| Security | `team_security` | The workspace Security team: egress, secrets, the bank module and the platform tools; test leftovers from earlier walks | The first admin, approver@example.com, admin@demo.example (admin, for the mailbox and its secret), `walk3-admin@` (admin) and `walk3-builder@` (builder), the roles accounts for team 3, once its id is typed and the seed has run |
 | Customer Operations | `team_319b708e5de1` | A test team: the first seed and probe records; its handbooks renamed "(Customer Operations test team)" | The seed's four bank staff, the first admin |
 
 Walks and probes act in a test team and remove what they make where a route allows:
@@ -89,7 +89,7 @@ a test team's record is absent from it. `--tool-access` grants the team's workfl
 Staging runs with `OPS_ENVIRONMENT = "production"` (`deploy/fly/fly.toml`), so platform-service seeds no people and
 accepts no shared password: the dev people of `services/platform-service/seed/dev-roles.json` do not exist here and
 answer 401. Staging has its own account for each member role (admin, builder, approver, viewer, chat_user) in each of
-two roles teams, and one Builder in the Security team, kept in `~/.config/ops-ai/staging-roles.env` (template
+two roles teams, and an Admin and a Builder in the Security team, kept in `~/.config/ops-ai/staging-roles.env` (template
 `deploy/fly/staging-roles.env.example`; the GitHub secret `STAGING_ROLES_ENV` on a runner). Emails and passwords are
 never printed.
 
@@ -97,7 +97,7 @@ never printed.
 |---|---|---|
 | Roles team 1, where use cases write | `STG_ROLES_TEAM`, `STG_ROLE_<ROLE>_EMAIL`, `STG_ROLE_<ROLE>_PASSWORD` | The team id is set by hand; the seed invites the accounts (`walk-<role>@`) |
 | Roles team 2, for checks across teams | `STG_ROLES_TEAM_2`, `STG_ROLE2_<ROLE>_EMAIL`, `STG_ROLE2_<ROLE>_PASSWORD` | The seed makes the team "Roles team 2" as the first admin (found by name on a later run) and invites its own accounts (`walk2-<role>@`) |
-| The Security team (`team_security`), for what only a Security-team member sees | `STG_ROLES_TEAM_3`, `STG_ROLE3_BUILDER_EMAIL`, `STG_ROLE3_BUILDER_PASSWORD` | The team is the workspace's own and the seed never makes it. A person types its id (Settings, Workspace) as `STG_ROLES_TEAM_3`; only then does the seed invite one Builder (`walk3-builder@`), so a routine seed or walk never does. Seed and check fail when the id is not the workspace's Security team, and the seed leaves an address that already holds another role in the team as it is. Only a Builder: an Admin of the Security team is a Security admin (egress, any team's secrets), which no walk needs |
+| The Security team (`team_security`), for what only a Security-team member sees | `STG_ROLES_TEAM_3`, `STG_ROLE3_<ROLE>_EMAIL`, `STG_ROLE3_<ROLE>_PASSWORD` for `ADMIN` and `BUILDER` | The team is the workspace's own and the seed never makes it. A person types its id (Settings, Workspace) as `STG_ROLES_TEAM_3`; only then does the seed invite an Admin and a Builder (`walk3-admin@`, `walk3-builder@`), so a routine seed or walk never does. Seed and check fail when the id is not the workspace's Security team, and the seed leaves an address that already holds another role in the team as it is. The Admin is a Security admin (decides module reviews, manages the allowed hosts, reads any team's secrets), so the file that holds its password is kept at mode 600 like the rest; no other role has an account there. A database reset clears the typed id with the other team ids (`stg_db_reset.sh`): type the new Security team's id again before the next seed |
 
 A use case acts as a team-2 account with `client(service, role, team=2)` and reads the team's id with `target_team(2)`
 (`docs/usecases/lib/usecase_harness.py`); on a local stack the dev seed's Security team stands in for team 2. The sweep

@@ -13,9 +13,10 @@ Where the accounts come from depends on the install's mode:
   There are two roles teams, so a use case can check what one team's people may do in the other: team 1's id is set by
   hand (STG_ROLES_TEAM, STG_ROLE_<ROLE>_*), team 2 is made by name on first use (STG_ROLES_TEAM_2, STG_ROLE2_<ROLE>_*).
   A file with no STG_ROLES_TEAM_2 skips team 2 unless --generate is given, so a runner's older file still deploys.
-  Team 3 is the workspace's own Security team, which the seed never makes: it holds one account, a Builder
-  (STG_ROLES_TEAM_3, STG_ROLE3_BUILDER_*), so a use case can sign in as a member of the team where the workspace's
-  settings live without holding an Admin's Security cells. Its id is typed into the file by a person (Settings,
+  Team 3 is the workspace's own Security team, which the seed never makes: it holds two accounts, an Admin and a
+  Builder (STG_ROLES_TEAM_3, STG_ROLE3_ADMIN_*, STG_ROLE3_BUILDER_*), so a use case can sign in as the Security admin
+  who decides module reviews and manages the allowed hosts, and as a member of the team who holds none of those cells.
+  Its id is typed into the file by a person (Settings,
   Workspace names it), and that line is the opt-in: a file without it skips the team, with or without --generate, so
   a routine seed or walk never invites anyone there. Seed and check fail when the id is not the Security team the
   workspace names, and the seed leaves alone an address that already holds another role in the team.
@@ -78,12 +79,13 @@ class RolesTeam:
 
 
 # Each team has its own addresses: an invitation to an address that has an account joins that person to the team, and
-# one person in two teams would make every cross-team check pass for nothing. The Security team's only account is a
-# Builder: an Admin there is a Security admin (egress, any team's secrets), which no walk needs.
+# one person in two teams would make every cross-team check pass for nothing. The Security team holds an Admin, who is
+# a Security admin (decides module reviews, manages the allowed hosts: the cells the walks of those decisions need), and
+# a Builder, who may only ask for them.
 TEAMS = {
     1: RolesTeam(TEAM_KEY, "STG_ROLE_", "walk-", "Roles team 1", "team_ops"),
     2: RolesTeam("STG_ROLES_TEAM_2", "STG_ROLE2_", "walk2-", "Roles team 2", "team_security"),
-    3: RolesTeam("STG_ROLES_TEAM_3", "STG_ROLE3_", "walk3-", None, "team_security", ("builder",), True),
+    3: RolesTeam("STG_ROLES_TEAM_3", "STG_ROLE3_", "walk3-", None, "team_security", ("admin", "builder"), True),
 }
 
 
@@ -250,7 +252,15 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
             # invitation into it would answer 403 team_forbidden (ops_identity/resolve.py `_pick_team`).
             admin = sample_team.sign_in(urls, admin_email, admin_values["OPS_BOOTSTRAP_ADMIN_PASSWORD"], team)
         if keys.security:
-            workspace_security = sample_team.data(admin("platform").get("/v1/me")).get("securityTeamId")
+            try:
+                workspace_security = sample_team.data(admin("platform").get("/v1/me")).get("securityTeamId")
+            except sample_team.Refused as refused:
+                # A crash here would lose the accounts the earlier teams just had invited: their lines are written
+                # to the file only after every team is done.
+                failed += 1
+                why = refused.code or refused.status
+                print(f"FAIL team {n}: the workspace's Security team could not be read ({why})")
+                continue
             if values[keys.key] != workspace_security:
                 failed += 1
                 print(
@@ -287,16 +297,24 @@ def _seed_team(
                 print(f"FAIL role {role}{named}: no account in {path}; fix: {SEED_FIX} on a machine that keeps it")
                 continue
             who = Account(f"{keys.address}{role.replace('_', '-')}@{domain}", secrets.token_urlsafe(18), team)
-        if keys.security and (held := _role_held(sample_team, admin, team, who.email)) not in (None, role):
-            # ensure_members would set the file's role on an active member and delete a pending invitation; in the
-            # Security team that could demote an admin whose address the file names.
-            failed += 1
-            print(
-                f"FAIL role {role}{named}: the account in {keys.role_key}{role.upper()}_EMAIL already holds {held} in "
-                "this team, and the seed does not change a Security-team member's role; name another address in the "
-                "file or change the role in the console"
-            )
-            continue
+        if keys.security:
+            try:
+                held = _role_held(sample_team, admin, team, who.email)
+            except sample_team.Refused as refused:
+                failed += 1
+                why = refused.code or refused.status
+                print(f"FAIL role {role}{named}: the team's members could not be read ({why}); nobody was invited")
+                continue
+            if held not in (None, role):
+                # ensure_members would set the file's role on an active member and delete a pending invitation; in
+                # the Security team that could demote an admin whose address the file names.
+                failed += 1
+                print(
+                    f"FAIL role {role}{named}: the account in {keys.role_key}{role.upper()}_EMAIL already holds {held} "
+                    "in this team, and the seed does not change a Security-team member's role; name another address "
+                    "in the file or change the role in the console"
+                )
+                continue
         try:
             # ensure_members prints the address; a deploy log is public, so its lines are kept out of it.
             with contextlib.redirect_stdout(io.StringIO()) as said:
