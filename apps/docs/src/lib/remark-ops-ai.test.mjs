@@ -26,12 +26,12 @@ const attr = (node, name) => node.attributes.find((a) => a.name === name)?.value
 
 test('a lone video on this site plays as a captioned video served from the site', async () => {
   const { tree, errors } = await render(
-    '# T\n\n![Create the agent](https://opsai.chanl.ai/docs/media/wealth-agent-1-create.mp4)\n',
+    '# T\n\n![Create the agent](https://opsai.chanl.ai/docs/media/wealth-agent-create.mp4)\n',
   );
   assert.deepEqual(errors, []);
   const [video] = jsxNamed(tree, 'OpsVideo');
   assert.ok(video, 'no OpsVideo element');
-  assert.equal(attr(video, 'src'), '/media/wealth-agent-1-create.mp4');
+  assert.equal(attr(video, 'src'), '/media/wealth-agent-create.mp4');
   assert.equal(attr(video, 'caption'), 'Create the agent');
 });
 
