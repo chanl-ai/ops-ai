@@ -49,7 +49,7 @@ test('a person who can chat and open the Overview opens Work on the Overview', (
   assert.equal(firstPageOf('Work', everything), '/overview');
 });
 
-const RISK_ROWS = ['/risk', '/risk/corpus'];
+const RISK_ROWS = ['/risk', '/risk/library'];
 const riskRows = (allows: Allows) => rowsOfArea('Govern', allows).map((i) => i.url).filter((u) => RISK_ROWS.includes(u));
 
 // The risk rows exist only while the install turns risk_area on: off, Governance reads as it did before them.

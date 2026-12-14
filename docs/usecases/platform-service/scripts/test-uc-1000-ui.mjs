@@ -184,7 +184,7 @@ await run(
         await page.screenshot({ path: join(SHOTS, 'no-library-1440.png') });
         await page.unroute(CORPUS);
         await page.unroute(ANSWERS);
-        const ok = says && words.includes('Add your policies first') && !/\(\w+\.\w+\)/.test(words) && boxOff && toSettings === '/risk/corpus';
+        const ok = says && words.includes('Add your policies first') && !/\(\w+\.\w+\)/.test(words) && boxOff && toSettings === '/risk/library';
         check('7 the Portfolio Ask before a Policy library exists says to add policies first, with no permission code', ok, { says, words, boxOff, toSettings });
       }, page);
 
@@ -269,7 +269,7 @@ await run(
         const OLD = /\bcorpus\b|knowledge base|residual|\btier\b|\brp_[a-z0-9]+/i;
         const found = [];
         const asks = {};
-        for (const [path, ask] of [['/risk', 'risk-ask-corpus'], ['/risk/hub/rp_demo_card_limits', 'risk-ask-project'], ['/risk/corpus', 'risk-ask-library']]) {
+        for (const [path, ask] of [['/risk', 'risk-ask-corpus'], ['/risk/hub/rp_demo_card_limits', 'risk-ask-project'], ['/risk/library', 'risk-ask-library']]) {
           await page.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
           await page.locator('main h1').first().waitFor({ timeout: 60_000 });
           await page.waitForLoadState('networkidle').catch(() => {});
@@ -286,11 +286,73 @@ await run(
         const hit = `${dialog}\n${dialogTitle}`.match(OLD);
         if (hit) found.push({ path: 'New project', word: hit[0] });
         await page.keyboard.press('Escape');
-        const named = asks['/risk'] === 'Ask library' && asks['/risk/hub/rp_demo_card_limits'] === 'Ask project' && asks['/risk/corpus'] === 'Ask library';
+        const named = asks['/risk'] === 'Ask library' && asks['/risk/hub/rp_demo_card_limits'] === 'Ask project' && asks['/risk/library'] === 'Ask library';
         check('12 risk pages use one word for each thing and name what each Ask searches', found.length === 0 && named, { found, asks });
       }, page);
 
-      check('13 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('13 the Policy library page has its own address and draws each state as mock-v2 does', async () => {
+        // Each state is the corpus read answered in this browser only; the library's real base is not touched.
+        const READ = '**/v1/risk/corpus';
+        const ME = '**/v1/me';
+        const answer = async (data) => {
+          await page.unroute(READ).catch(() => {});
+          await page.route(READ, (route) =>
+            route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { source: 'stored', documents: null, ...data } }) }) : route.continue(),
+          );
+        };
+        const at = async (path) => {
+          await page.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
+          await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+          await page.waitForLoadState('networkidle').catch(() => {});
+          return page.locator('main');
+        };
+        const seen = {};
+        await page.goto(`${consoleUrl}/risk/corpus`, { waitUntil: 'domcontentloaded' });
+        await page.waitForURL((u) => u.pathname === '/risk/library', { timeout: 30_000 }).catch(() => {});
+        seen.oldAddress = new URL(page.url()).pathname;
+
+        await answer({ kbId: null, state: 'none' });
+        let main = await at('/risk/library');
+        seen.none = { title: (await main.getByTestId('risk-library-empty').innerText().catch(() => '')).split('\n')[0], make: await main.getByRole('button', { name: 'Make the Policy library', exact: true }).count() };
+        await page.screenshot({ path: join(SHOTS, 'library-none-1440.png') });
+
+        // A role with AI Risk but not team.manage: told who can make it, offered nothing.
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'team' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await page.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        main = await at('/risk/library');
+        const cannot = await main.getByTestId('risk-library-empty').innerText().catch(() => '');
+        seen.cannot = { title: cannot.split('\n')[0], buttons: await main.getByTestId('risk-library-empty').getByRole('button').count() };
+        await page.unroute(ME);
+
+        await answer({ kbId: 'kb_gone_library', state: 'missing' });
+        main = await at('/risk/library');
+        seen.missing = { says: (await main.getByRole('alert').innerText().catch(() => '')).includes('The Policy library was deleted in Knowledge.'), again: await main.getByRole('button', { name: 'Make the Policy library again', exact: true }).count() };
+
+        await answer({ kbId: 'kb_empty_library', state: 'ready', documents: 0 });
+        main = await at('/risk/library');
+        seen.emptyAskOff = await main.getByTestId('risk-ask-library').isDisabled().catch(() => null);
+        await page.screenshot({ path: join(SHOTS, 'library-empty-1440.png') });
+        await page.unroute(READ);
+
+        // The Portfolio's first step and the Settings card both lead here.
+        await at('/settings/team/risk');
+        seen.settingsLink = await page.getByTestId('team-corpus-link').getAttribute('href').catch(() => null);
+
+        const ok =
+          seen.oldAddress === '/risk/library' &&
+          seen.none.title === 'No Policy library yet' && seen.none.make === 1 &&
+          seen.cannot.title === 'Only a team admin makes the Policy library' && seen.cannot.buttons === 0 &&
+          seen.missing.says && seen.missing.again === 1 &&
+          seen.emptyAskOff === true &&
+          seen.settingsLink === '/risk/library';
+        check('13 the Policy library page has its own address and draws each state as mock-v2 does', ok, seen);
+      }, page);
+
+      check('14 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
