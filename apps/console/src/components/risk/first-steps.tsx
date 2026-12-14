@@ -25,9 +25,9 @@ export function RiskFirstSteps({ onNewProject }: { onNewProject?: () => void }) 
     {
       id: 'library',
       done: libraryDone,
-      title: 'Add your policies to the Policy library',
-      description: libraryDone ? `Done · ${plural(library.data?.documents ?? 0, 'document')}` : 'Ask reads the team’s policies and standards from it.',
-      action: <Button asChild size="sm" variant={libraryDone ? 'outline' : 'default'}><Link href="/risk/library">{libraryDone ? 'Open' : 'Set up'}</Link></Button>,
+      title: libraryDone ? 'Policy library made' : 'Make the Policy library',
+      description: libraryDone ? `${plural(library.data?.documents ?? 0, 'document')}. Ask reads them.` : 'The team’s own policies and standards. Make it once, then add your documents.',
+      action: <Button asChild size="sm" variant={libraryDone ? 'outline' : 'default'}><Link href="/risk/library">{libraryDone ? 'Open library' : 'Make library'}</Link></Button>,
     },
     {
       id: 'lines',
