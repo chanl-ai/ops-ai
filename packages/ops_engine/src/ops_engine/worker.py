@@ -583,6 +583,8 @@ class Worker:
             await self._event(run, generation, "waiting_external", node, due)
             if isinstance(asked := payload.get("reading"), dict):
                 await self._reading_ended(run, waiting, cast(Json, asked))
+            if isinstance(asked := payload.get("split"), dict):
+                await self._split_ended(run, waiting, cast(Json, asked))
             if payload.get("after"):
                 await self._signed_in_since(run, waiting, payload)
         else:
@@ -621,10 +623,43 @@ class Worker:
         documents = self.host.ports.documents
         if documents is None:
             return
+        await self._woken_if_ended(
+            run,
+            waiting,
+            "reading",
+            lambda: documents.reading(run.id, str(asked.get("fileId")), ocr=str(asked.get("ocr")), ask=False),
+            lambda now: {"status": now.get("status")},
+        )
+
+    async def _split_ended(self, run: RunRow, waiting: Json, asked: Json) -> None:
+        """The same for a split: one that ended between the step's ask and its park posted split.finished before the
+        wait was written. The wake carries the split's id, which the step reads the split by (it never asks again)."""
+        documents = self.host.ports.documents
+        if documents is None:
+            return
+        split_id = str(asked.get("splitId"))
+        await self._woken_if_ended(
+            run,
+            waiting,
+            "split",
+            lambda: documents.split_state(run.id, split_id),
+            lambda now: {"splitId": split_id, "status": now.get("status")},
+        )
+
+    async def _woken_if_ended(
+        self,
+        run: RunRow,
+        waiting: Json,
+        what: str,
+        read: Callable[[], Awaitable[Json]],
+        event: Callable[[Json], Json],
+    ) -> None:
+        """Reads what the step waits on once the wait exists, and queues its wake with `event(now)` if it ended (done
+        or failed). Queued under a key of the wait, so a read made twice wakes the step once."""
         try:
-            now = await documents.reading(run.id, str(asked.get("fileId")), ocr=str(asked.get("ocr")), ask=False)
+            now = await read()
         except Exception as e:  # the event or the time limit still wakes the step
-            log.warning("engine_reading_recheck_failed", run=run.id, error=type(e).__name__)
+            log.warning("engine_recheck_failed", what=what, run=run.id, error=type(e).__name__)
             return
         if now.get("status") not in ("done", "failed"):
             return
@@ -632,9 +667,8 @@ class Worker:
         await self.queue.enqueue(
             run.id,
             "resume",
-            f"reading:{run.id}:{node}:{iteration}:{interrupt_id}",
-            {"resume": {"event": {"status": now.get("status")}}, "interruptId": interrupt_id}
-            | {"node": node, "iteration": iteration},
+            f"{what}:{run.id}:{node}:{iteration}:{interrupt_id}",
+            {"resume": {"event": event(now)}, "interruptId": interrupt_id} | {"node": node, "iteration": iteration},
         )
 
     async def _signed_in_since(self, run: RunRow, waiting: Json, payload: Json) -> None:
