@@ -23,7 +23,7 @@ def _polls_retry_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def fake_sprite(bin_dir: Path, log: Path) -> None:
     exe = bin_dir / "sprite"
-    exe.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\nexit 0\n')
+    exe.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\ncase "$*" in *"-- busy"*) echo free ;; esac\nexit 0\n')
     exe.chmod(0o755)
 
 
@@ -35,6 +35,7 @@ def fake_box_sprite(bin_dir: Path, log: Path, existing: str, status: str) -> Non
         'case "$1" in\n'
         f'  list) printf "%s   \\n" "{existing}" ;;\n'
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"' + status + "\"}' ;;\n"
+        f'  exec) case "$*" in *"-- busy"*) echo free ;; esac; printf "%s\\n" "$*" >> "{log}" ;;\n'
         f'  *) printf "%s\\n" "$*" >> "{log}" ;;\n'
         "esac\n"
     )
@@ -233,7 +234,8 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
         "#!/bin/sh\n"
         'case "$1" in\n'
         '  list) printf "ops-ai-box-1   \\n" ;;\n'
-        '  exec) case "$*" in *VERB=take*) echo "box held by builder-a for 3 min" >&2; exit 1 ;; esac;'
+        '  exec) case "$*" in *"-- busy"*) echo free ;; '
+        '*VERB=take*) echo "box held by builder-a for 3 min" >&2; exit 1 ;; esac;'
         f' printf "%s\\n" "$*" >> "{log}" ;;\n'
         f'  *) printf "%s\\n" "$*" >> "{log}" ;;\n'
         "esac\n"
@@ -290,6 +292,7 @@ def start_usecases_on_a_counting_box(
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
         '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
         f'    case "$*" in *VERB=runs*) LOCK_FILE="{box}/lock" RUNS_DIR="{box}/runs" "$@" ;;'
+        ' *"-- busy"*) echo free ;;'
         f' *) echo "exec $*" >>"{log}" ;; esac ;;\n'
         "esac\n"
     )
@@ -407,7 +410,8 @@ def flaky_exec_sprite(tmp_path: Path, failures: int, message: str) -> tuple[dict
         '  list) printf "ops-ai-box-1   \\n" ;;\n'
         '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
         f'  exec) echo x >> "{count}"; n=$(wc -l < "{count}")\n'
-        f'    if [ "$n" -le {failures} ]; then echo "{message}" >&2; exit 1; fi ;;\n'
+        f'    if [ "$n" -le {failures} ]; then echo "{message}" >&2; exit 1; fi\n'
+        '    case "$*" in *"-- busy"*) echo free ;; esac ;;\n'
         "esac\n"
     )
     (bin_dir / "sprite").chmod(0o755)
@@ -475,7 +479,8 @@ def box_run(tmp_path: Path, *args: str, owner: str | None = "builder-a", **extra
         '  list) printf "ops-ai-box-1   \\n" ;;\n'
         '  checkpoint) [ "$2" = list ] && [ -n "$BASE_LISTED" ] && printf "v1  box-base old\\n" ;;\n'
         '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
-        '  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *usecase-test*) sleep "${SLOW:-0}" ;; esac ;;\n'
+        '  exec) case "$*" in *"-- busy"*) echo free ;; '
+        '*VERB=take*) echo "box locked by x" ;; *usecase-test*) sleep "${SLOW:-0}" ;; esac ;;\n'
         "esac\n"
     )
     (bin_dir / "sprite").chmod(0o755)
@@ -533,7 +538,8 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
         'case "$1" in\n'
         '  list) printf "ops-ai-box-1   \\n" ;;\n'
         '  api) printf \'{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
-        f'  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *"tar -xz -C"*) cat > "{shipped}" ;;'
+        f'  exec) case "$*" in *"-- busy"*) echo free ;; '
+        f'*VERB=take*) echo "box locked by x" ;; *"tar -xz -C"*) cat > "{shipped}" ;;'
         f' *"tar -cz"*) cat "{archive}" ;;'
         ' *ui_walk.mjs*) echo "OK /work admin 390" ;; esac ;;\n'
         "esac\n"
@@ -623,7 +629,8 @@ def test_setup_starts_the_stack_with_the_same_start_a_use_case_run_uses(tmp_path
         'case "$1" in\n'
         '  list) printf "ops-ai-box-1   \\n" ;;\n'
         '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
-        f'  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *BOX_RESET=*) cat > "{sent}" ;; esac ;;\n'
+        f'  exec) case "$*" in *"-- busy"*) echo free ;; '
+        f'*VERB=take*) echo "box locked by x" ;; *BOX_RESET=*) cat > "{sent}" ;; esac ;;\n'
         "esac\n"
     )
     (bin_dir / "sprite").chmod(0o755)
@@ -696,12 +703,14 @@ def restart_on_a_fake_box(
     qa_batch: str = "",
     usecases_live: bool = False,
     env: dict[str, str] | None = None,
+    busy_says: str | None = None,
 ) -> tuple[Run, Path]:
     """Runs sprite-lane.sh against a fake box. The sprite stub runs box-lock.sh and the `busy` verb of
     qa-batch-box.sh for real in a fake home and only logs every other exec. `lock` is "<owner> <age in s> <run|hold>";
     `run_id` is a run the box has going: a live process whose command line names its folder, as the box reads it;
     `qa_batch` is the tag in ~/qa-batch.lock; `usecases_live` makes `pgrep` find use-case processes (a stand-in, so the
-    processes of the machine running the tests decide nothing); `env` is added to the script's environment."""
+    processes of the machine running the tests decide nothing); `env` is added to the script's environment;
+    `busy_says` is what the box answers to `busy`."""
     home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
     (home / "box").mkdir(parents=True)
     bin_dir.mkdir()
@@ -711,6 +720,8 @@ def restart_on_a_fake_box(
         (home / "usecases-live").write_text("")
     if qa_batch:
         (home / "qa-batch.lock").write_text(f"{qa_batch}\n")
+    if busy_says is not None:
+        (home / "busy-says").write_text(f"{busy_says}\n" if busy_says else "")
     now = int(time.time())
     if lock:
         who, age, kind = lock.split()
@@ -731,7 +742,9 @@ def restart_on_a_fake_box(
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
         '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
         '    case "$*" in\n'
-        f'      *VERB=*|"bash -s -- busy") HOME="{home}" "$@" ;;\n'
+        f'      "bash -s -- busy") if [ -e "{home}/busy-says" ]; then cat "{home}/busy-says";'
+        f' else HOME="{home}" "$@"; fi ;;\n'
+        f'      *VERB=*) HOME="{home}" "$@" ;;\n'
         f'      *) echo "exec $*" >>"{log}" ;;\n'
         "    esac ;;\n"
         f'  *) echo "$*" >>"{log}" ;;\n'
@@ -846,4 +859,19 @@ def test_a_restart_is_refused_while_the_qa_batch_or_use_cases_hold_the_box(
     result, _ = restart_on_a_fake_box(tmp_path, ("reset", "ops-ai-box-1"), **busy)  # type: ignore[arg-type]
     assert result.returncode == 2, (result.returncode, result.stdout, result.stderr)
     assert f"box ops-ai-box-1 is held by unknown {said}" in result.stderr, result.stderr
+    if "usecases_live" in busy:  # leftovers of a run cut at its limit: the refusal names what clears them
+        assert "qa-batch-stop-uc ops-ai-box-1" in result.stderr, result.stderr
+    assert not [c for c in RESTART_CALLS if c in result.log], result.log
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["Welcome to the box", "Welcome to the box\nbusy: run 20261214-101010 is running", ""],
+    ids=["banner", "banner-then-run", "empty"],
+)
+def test_a_restart_is_refused_when_the_busy_answer_cannot_be_read(tmp_path: Path, answer: str) -> None:
+    """The guard passed on anything that was not a busy line, so a banner or an empty answer let a restart through."""
+    result, _ = restart_on_a_fake_box(tmp_path, ("reset", "ops-ai-box-1"), busy_says=answer)
+    assert result.returncode == 2, (result.returncode, result.stdout, result.stderr)
+    assert "box answered '" in result.stderr and answer.split("\n", maxsplit=1)[0] in result.stderr, result.stderr
     assert not [c for c in RESTART_CALLS if c in result.log], result.log
