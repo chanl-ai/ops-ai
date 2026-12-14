@@ -10,6 +10,9 @@
 #   lane.sh --card <id> <lane> <branch>  the same, and link the branch to its card; --set-card <branch> <id> links an existing branch
 #   lane.sh venv <lane>     give an existing lane its own .venv: a lane made before this has a link to the main checkout's,
 #                           and a `uv sync` or `uv run` in it re-points every editable install of that shared .venv at the lane
+#   lane.sh brief [lane-or-branch]  one screen for a helper starting in a tree (default: the current one): branch and path,
+#                           ahead and behind origin/develop, last 5 commits, diff stat, uncommitted files, PR and failing
+#                           checks, the review verdict for the head, the card's acceptance lines, the test files touched
 #   lane.sh --link <dir>    link the main checkout's .venv into a worktree that has none and is not a lane (verify-staged.sh
 #                           calls this); it installs nothing, because a pnpm install in a commit hook rewrites the shared git
 #                           hooks while the hook runs
@@ -294,23 +297,22 @@ brief_cap() {
   awk -v max=9 '{ b[NR] = $0 } END { if (NR == 0) print "none"; else if (NR <= max) for (i = 1; i <= NR; i++) print b[i]; else { for (i = 1; i < max; i++) print b[i]; print "(+" NR - max + 1 " more)" } }'
 }
 
-# PR number, state, head, failing checks by name, and whether a `Code review at <head>` line (the first 9 characters of the head
-# sha, as scripts/pr_flow.py reads it) is in a comment.
+# PR number, state, head, failing checks by name, and the review verdict for the head, read by `pr_flow.py head-verdict` (the
+# queue's reader: first line of a comment only), so the two never disagree about what counts as a verdict.
 brief_pr() { # tree, branch
   local json
   [ -n "$2" ] || { echo none; return 0; }
   json=$(cd "$1" && gh pr view "$2" --json number,state,headRefOid,statusCheckRollup,comments 2>/dev/null) || { echo none; return 0; }
   printf '%s' "$json" | python3 -c '
-import json, re, sys
+import json, sys
 d = json.load(sys.stdin)
 head = d.get("headRefOid") or ""
 bad = {"FAILURE", "TIMED_OUT", "CANCELLED", "ERROR", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 fails = [c.get("name") or c.get("context") or "?" for c in d.get("statusCheckRollup") or [] if (c.get("conclusion") or c.get("state") or "").upper() in bad]
-seen = bool(head) and any(re.search("^code review at " + re.escape(head[:9]), c.get("body") or "", re.I | re.M) for c in d.get("comments") or [])
 print("#%s %s head %s" % (d.get("number"), d.get("state"), head[:12]))
 print("failing: " + (", ".join(fails) or "none"))
-print("code review at head: " + ("yes" if seen else "no"))
-' || echo none
+' || { echo none; return 0; }
+  echo "code review at head: $(printf '%s' "$json" | python3 "$(dirname "$self")/pr_flow.py" head-verdict 2>/dev/null || echo unreadable)"
 }
 
 # The card id the branch is linked to (lane.sh --set-card) and only the acceptance array of `cl story read <id> --json`.

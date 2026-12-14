@@ -16,6 +16,8 @@
                         A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
   overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
                         shared CI file (SHARED_CI); never fails
+  head-verdict          stdin: `gh pr view --json headRefOid,comments`. Prints the newest review verdict for the head
+                        (`pass, level standard`, `changes, level strong`) or `none`; scripts/lane.sh brief calls it
   --self-test           every decision below on planted input
 
 The decisions are pure functions (first_error, ready_reasons, queue_step, develop_push_step, overlap_warnings); the
@@ -464,6 +466,29 @@ def verdict_problems(
     return [f"it has no review verdict on its head ({shape})" + (f"; {elsewhere}" if elsewhere else "")]
 
 
+def head_verdict(comments: list[dict], head: str) -> tuple[str, str]:
+    """The newest review verdict for `head` among a pull request's comments, as (result, level); ("none", "") when
+    there is none. Read the way verdict_problems reads one: only the first line of a comment counts, it must match
+    VERDICT_LINE with a known level, and its sha must be the start of the head. Who wrote it and a verdict carried over
+    from an earlier push are not checked (that needs GitHub and git); the queue's verdict_problems is the gate."""
+    for comment in reversed(comments):
+        found = VERDICT_LINE.match(first_line(comment.get("body") or ""))
+        if not found:
+            continue
+        level = (found.group(2) or "standard").lower()
+        if level in REVIEW_LEVELS and head.lower().startswith(found.group(1).lower()):
+            return found.group(3).lower(), level
+    return "none", ""
+
+
+def cmd_head_verdict() -> int:
+    """Reads `gh pr view --json headRefOid,comments` on stdin and prints the head's verdict (head_verdict)."""
+    pr = json.load(sys.stdin)
+    result, level = head_verdict(pr.get("comments") or [], pr.get("headRefOid") or "")
+    print(f"{result}, level {level}" if level else result)
+    return 0
+
+
 def verdict_covers(pr: dict, develop: str, cwd: str | None = None) -> Callable[[str], tuple[bool, str]]:
     """The `covers` of verdict_problems: a sha speaks for the head when it is the head's, or when it names one commit
     pushed to the branch and carried_over keeps that review (only develop was merged in since)."""
@@ -881,7 +906,9 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure", "overlap"])
+    ap.add_argument(
+        "command", nargs="?", choices=["verify", "failures", "ready", "queue-failure", "overlap", "head-verdict"]
+    )
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--pr", type=int, default=0)
     ap.add_argument("--branch", default="")
@@ -901,6 +928,8 @@ def main() -> int:
         return cmd_ready()
     if a.command == "overlap":
         return cmd_overlap(a.pr or sys.exit("usage: pr_flow.py overlap --pr <number>"))
+    if a.command == "head-verdict":
+        return cmd_head_verdict()
     if a.command == "queue-failure":
         return cmd_queue_failure(a.run, a.attempt, a.conclusion, branch=a.branch, url=a.url, dry=a.dry_run)
     ap.print_help()
