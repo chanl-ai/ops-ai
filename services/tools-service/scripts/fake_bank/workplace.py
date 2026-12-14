@@ -196,7 +196,7 @@ def get_meeting(meeting_id: Annotated[str, PathParam(description="The meeting id
     responses={200: {"description": "Rows", "x-ops-shape": "rows"}},
 )
 def search_mail(query: Annotated[str, Query(description="A name or words, such as Okafor")]) -> list[Message]:
-    q = query.strip().lower()
-    if len(q) < 3:
-        return []
-    return [m for m in mail() if q in f"{m.sender} {m.subject} {m.body}".lower()]
+    # Any word of three letters or more matches, as an inbox search does: "Okafor Family Trust" finds Grace Okafor's
+    # email though no message holds that whole phrase.
+    words = [w for w in query.lower().split() if len(w) >= 3]
+    return [m for m in mail() if any(w in f"{m.sender} {m.subject} {m.body}".lower() for w in words)]
