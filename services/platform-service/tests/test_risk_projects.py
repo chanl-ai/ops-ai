@@ -377,8 +377,11 @@ async def test_a_repeated_create_returns_the_project_or_repairs_its_base(edge: E
     # A base the process made before it stopped, with no row: the same id saves the row on that base.
     me = edge.kb.bases["kb_rp_inventory"]["owner"]
 
+    # The base says whose documents it holds by the project's name, never its raw id, which Knowledge shows to people.
+    assert edge.kb.bases["kb_rp_inventory"]["description"] == f"Documents of the AI Risk project {body['name']}."
+
     def made_by_create(project: str, name: str, *, team: str, owner: str = me) -> dict[str, Any]:
-        mark = f"Documents of AI Risk project {project}."
+        mark = f"Documents of the AI Risk project {name}."
         return {"id": f"kb_{project}", "team": team, "name": f"Risk: {name}", "description": mark, "owner": owner}
 
     edge.kb.bases["kb_rp_orphan"] = made_by_create("rp_orphan", "Orphan", team=signin.security_team)

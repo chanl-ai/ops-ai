@@ -264,7 +264,33 @@ await run(
         check('11 a member without the AI Risk permission is refused its settings', refused && cards === 0, { refused, cards });
       }, page);
 
-      check('12 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('12 risk pages use one word for each thing and name what each Ask searches', async () => {
+        // Old words: the store's name for the library, Knowledge's internal noun, the rating's old names, a raw project id.
+        const OLD = /\bcorpus\b|knowledge base|residual|\btier\b|\brp_[a-z0-9]+/i;
+        const found = [];
+        const asks = {};
+        for (const [path, ask] of [['/risk', 'risk-ask-corpus'], ['/risk/hub/rp_demo_card_limits', 'risk-ask-project'], ['/risk/corpus', 'risk-ask-library']]) {
+          await page.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
+          await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+          await page.waitForLoadState('networkidle').catch(() => {});
+          const text = await page.locator('main').innerText();
+          const hit = text.match(OLD);
+          if (hit) found.push({ path, word: hit[0] });
+          const button = page.getByTestId(ask);
+          asks[path] = (await button.count()) ? (await button.innerText()).trim() : null;
+        }
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        const dialog = await page.getByTestId('risk-new-project').innerText();
+        const dialogTitle = await page.getByRole('dialog').innerText();
+        const hit = `${dialog}\n${dialogTitle}`.match(OLD);
+        if (hit) found.push({ path: 'New project', word: hit[0] });
+        await page.keyboard.press('Escape');
+        const named = asks['/risk'] === 'Ask the Policy library' && asks['/risk/hub/rp_demo_card_limits'] === 'Ask this project' && asks['/risk/corpus'] === 'Ask the Policy library';
+        check('12 risk pages use one word for each thing and name what each Ask searches', found.length === 0 && named, { found, asks });
+      }, page);
+
+      check('13 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
