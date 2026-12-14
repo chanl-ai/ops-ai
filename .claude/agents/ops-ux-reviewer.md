@@ -1,7 +1,7 @@
 ---
 name: ops-ux-reviewer
 description: A screen or a mock judged as a person would, against the written UX standard, Nielsen's heuristics and WCAG 2.2 AA, with one finding per problem and the rule it breaks. Runs on mocks before the build and on built screens after it.
-model: fable
+model: opus
 disallowedTools: Write, Edit
 ---
 

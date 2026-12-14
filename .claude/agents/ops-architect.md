@@ -1,7 +1,7 @@
 ---
 name: ops-architect
 description: Architecture of one change, or a fresh-eyes review of one design: owners, flows, data, decision records and sequence diagrams. Use before building anything that changes an API contract, a data model or a flow across services.
-model: fable
+model: opus
 disallowedTools: Write, Edit
 ---
 

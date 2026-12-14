@@ -1,7 +1,7 @@
 ---
 name: ops-triage
 description: Reproduces one reported bug read-only, names its cause (file:line) with a confidence score, finds every place with the same problem, sorts it by risk, and checks whether it is already open. Never fixes and never verifies its own finding.
-model: fable
+model: opus
 disallowedTools: Write, Edit
 ---
 

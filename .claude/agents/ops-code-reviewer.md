@@ -1,7 +1,7 @@
 ---
 name: ops-code-reviewer
 description: A thorough review of one built branch against its design, the written rules and its evidence, including a security review. Approves, or sends it back with findings that cite the rule and file:line. Never merges.
-model: fable
+model: opus
 disallowedTools: Write, Edit
 ---
 
