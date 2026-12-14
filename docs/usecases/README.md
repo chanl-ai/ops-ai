@@ -456,3 +456,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-995 | tools-service | A team is never offered another team's tool | api | passing |
 | uc-996 | tools-service | A tool asks first at once | api | draft |
 | uc-997 | documents-service | Split a loan packet and move a page | api | draft |
+| uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | draft |
