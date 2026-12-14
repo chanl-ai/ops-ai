@@ -174,11 +174,30 @@ def pages(k: httpx.Client, kb_id: str, docs: list[tuple[str, str]], where: str) 
         say("FOUND", f"{where}: {len(docs)} documents")
 
 
-def sign_in() -> dict[str, str]:
+def sign_in() -> str:
     signed = data(
         httpx.post(f"{PLATFORM}/v1/auth/sign-in", json={"email": LEAD, "password": PASSWORD}, timeout=20), "sign in"
     )
-    return {"Authorization": f"Bearer {signed['token']}", **({"X-Team-Id": TEAM} if TEAM else {})}
+    return str(signed["token"])
+
+
+class Session(httpx.Auth):
+    """One sign-in shared by both clients. Writes such as a policy or a new knowledge base move the permission
+    version, after which the old token is refused as permissions_changed; the call is then sent once more on a fresh
+    sign-in."""
+
+    requires_response_body = True
+
+    def __init__(self) -> None:
+        self.token = sign_in()
+
+    def auth_flow(self, request: httpx.Request):  # type: ignore[no-untyped-def]
+        request.headers["Authorization"] = f"Bearer {self.token}"
+        response = yield request
+        if response.status_code == 401 and "permissions_changed" in response.text:
+            self.token = sign_in()
+            request.headers["Authorization"] = f"Bearer {self.token}"
+            yield request
 
 
 def staging_gate(p: httpx.Client) -> None:
@@ -199,10 +218,11 @@ def staging_gate(p: httpx.Client) -> None:
 
 
 def main() -> None:
-    h = sign_in()
+    auth = Session()
+    h = {"X-Team-Id": TEAM} if TEAM else {}
     with (
-        httpx.Client(base_url=PLATFORM, headers=h, timeout=120) as p,
-        httpx.Client(base_url=KB, headers=h, timeout=120) as k,
+        httpx.Client(base_url=PLATFORM, headers=h, auth=auth, timeout=120) as p,
+        httpx.Client(base_url=KB, headers=h, auth=auth, timeout=120) as k,
     ):
         if STAGING:
             staging_gate(p)
@@ -226,10 +246,6 @@ def main() -> None:
                 "business lines",
             )
             say("MADE", f"business lines {', '.join(LINES)}")
-            # A policy write moves the permission version, so the token signed in before it is refused from here on.
-            fresh = sign_in()
-            p.headers.update(fresh)
-            k.headers.update(fresh)
 
         corpus = data(p.post("/v1/risk/corpus", json={"requestId": CORPUS_REQUEST}), "the Policy library")
         say("OK", f"Policy library {corpus['state']}")

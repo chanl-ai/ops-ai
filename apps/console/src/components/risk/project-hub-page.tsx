@@ -167,6 +167,25 @@ export function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview
 
 function HubBody({ h }: { h: RiskProjectHub }) {
   const s = h.stats;
+  // A saved project has its documents and the Ask today; assessments, risks, required documents and activity are not
+  // saved yet, so their counts would read as measured zeros.
+  if (h.source === 'stored')
+    return (
+      <div className="space-y-6" data-testid="risk-hub">
+        <StatCardGrid>
+          <StatCard label="Residual risk" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: 'Rated once an assessment is saved' }} />
+        </StatCardGrid>
+        <Card data-testid="risk-hub-later">
+          <CardHeader>
+            <CardTitle className="text-base font-medium">What works today</CardTitle>
+            <CardDescription>
+              Add the project’s documents on the Documents tab, and use Ask to question them together with the Policy library. Assessments, risks by
+              category, required documents and activity come in a later release; until then they are not tracked.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      </div>
+    );
   return (
     <div className="space-y-6" data-testid="risk-hub">
       <StatCardGrid>
