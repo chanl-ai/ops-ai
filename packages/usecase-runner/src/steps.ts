@@ -20,18 +20,20 @@ export const PEOPLE = {
 
 const here = (port: number) => `http://127.0.0.1:${port}`;
 
-/** An SDK client pointed at the run's services, signed in with `session` fields from `options` when given. */
-export function clientFor(options: ConstructorParameters<typeof OpsAI>[0] = {}): OpsAI {
-  return new OpsAI({
-    baseUrl: here(PLATFORM_PORT),
-    services: { platform: here(PLATFORM_PORT), agents: here(AGENTS_PORT), tools: here(TOOLS_PORT), kb: here(KB_PORT), files: here(FILES_PORT), documents: here(DOCUMENTS_PORT) },
-    ...options,
-  });
+/** The address of the run's platform and of each service on its own port. */
+const connection = () => ({
+  baseUrl: here(PLATFORM_PORT),
+  services: { platform: here(PLATFORM_PORT), agents: here(AGENTS_PORT), tools: here(TOOLS_PORT), kb: here(KB_PORT), files: here(FILES_PORT), documents: here(DOCUMENTS_PORT) },
+});
+
+/** An SDK client pointed at the run's services, acting as the person `options` holds the credential of (`accessToken` and `session`). */
+export function clientFor(options: NonNullable<ConstructorParameters<typeof OpsAI>[0]>): OpsAI {
+  return new OpsAI({ ...connection(), ...options });
 }
 
 /** Signs a seeded person in through the SDK and returns the client acting in `team` (`null`: in none, for the workspace admin). */
 export function signInAs(email: string, { team = 'team_ops', password = PASSWORD }: { team?: string | null; password?: string } = {}): Promise<OpsAI> {
-  return OpsAI.signIn(email, password, clientFor(team === null ? {} : { team }).config);
+  return OpsAI.signIn(email, password, { ...connection(), ...(team === null ? {} : { team }) });
 }
 
 /**

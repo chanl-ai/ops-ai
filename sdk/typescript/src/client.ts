@@ -3,14 +3,15 @@
  * `resources`, `usage`), `raw` for every other public operation, typed from the services' OpenAPI.
  *
  *   const ops = new OpsAI({ apiKey: 'ok_...', baseUrl: 'https://ops.example.com', team: 'team_claims' });
- *   for await (const agent of ops.agents.list()) console.log(agent);
+ *   const agent = ops.agent('ag_...');   // a handle: await agent('question') keeps one conversation going
+ *   for await (const row of ops.agents.list()) console.log(row);
  *   const started = await ops.runs.start('wf_card_dispute', { input: { account: '123' } });
  *   const run = await ops.runs.wait(started.runId);   // when it ends or stops at a human task
  *   if (run.taskId) await ops.tasks.decide(run.taskId, 'approve');
  */
 import type { operations as AgentsOps } from './generated/agents.js';
 import { agentsOperations } from './generated/agents-operations.js';
-import { RunFailed } from './errors.js';
+import { MissingCredential, RunFailed } from './errors.js';
 import type { operations as DocumentsOps } from './generated/documents.js';
 import { documentsOperations } from './generated/documents-operations.js';
 import type { operations as FilesOps } from './generated/files.js';
@@ -22,7 +23,7 @@ import { platformOperations } from './generated/platform-operations.js';
 import type { operations as ToolsOps } from './generated/tools.js';
 import { toolsOperations } from './generated/tools-operations.js';
 import { type CallArgs, type Config, eachPage, type Operation, pageItems, result, type Service, Transport } from './transport.js';
-import { Agents, based } from './agents.js';
+import { type AgentHandle, agentHandle, Agents, based } from './agents.js';
 import { Chat } from './chat.js';
 import { savedOptions } from './profile.js';
 import { Templates } from './templates.js';
@@ -385,27 +386,19 @@ export class OpsAI {
   readonly usage: Usage;
   readonly me: Me;
 
-  /** Options win over OPS_BASE_URL, OPS_API_KEY and OPS_TEAM, which win over the saved sign-in `opsai login` keeps (`profile` names another). */
-  constructor(options: Partial<Config> & { profile?: string } = {}) {
-    // Node's environment when there is one; a browser has none.
-    const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-    const { profile, ...given } = options;
-    const saved = savedOptions(profile);
-    // A caller who names its own credential is not given the saved person's.
-    if (given.accessToken !== undefined || given.session) {
-      delete saved.accessToken;
-      delete saved.session;
+  /**
+   * The client's settings come from `options` alone: a credential (`apiKey`, `accessToken`, `session`, or a `fetch` that
+   * carries one, as the console's does) and the `baseUrl`. Nothing is read from OPS_* variables or the saved login;
+   * `OpsAI.fromLogin()` reads the login `opsai login` saved.
+   */
+  constructor(options: Partial<Config> = {}) {
+    if (!(options.apiKey || options.accessToken || options.session || options.fetch)) {
+      throw new MissingCredential(
+        'No credential: pass apiKey (or accessToken), or use OpsAI.fromLogin() for the login that `opsai login` saved. OPS_* variables are not read.',
+      );
     }
-    const baseUrl = given.baseUrl ?? env.OPS_BASE_URL ?? saved.baseUrl;
-    if (!baseUrl) throw new TypeError('No Ops AI address: pass baseUrl, set OPS_BASE_URL or save a sign-in with opsai');
-    this.config = {
-      ...saved,
-      ...given,
-      baseUrl,
-      apiKey: given.apiKey ?? env.OPS_API_KEY ?? saved.apiKey,
-      team: given.team ?? env.OPS_TEAM ?? saved.team,
-      services: { ...saved.services, ...given.services },
-    };
+    if (!options.baseUrl) throw new TypeError("No Ops AI address: pass baseUrl, as in baseUrl: 'https://ops.example.com'");
+    this.config = { ...options, baseUrl: options.baseUrl, services: { ...options.services } };
     const t = new Transport(this.config);
     this.raw = new Raw(t);
     this.teams = new Resource(t, NOUNS.teams);
@@ -436,10 +429,35 @@ export class OpsAI {
     this.workflows = new Workflows(this.raw, this.runs);
   }
 
+  /** The agent as a handle: `await ops.agent(id)('question')` asks it and every later question goes to the same thread. */
+  agent(id: string): AgentHandle {
+    return agentHandle(this.agents, id);
+  }
+
+  /** The client for the login `opsai login` saved under `profile` (else the file's current one): its address, team and
+   * credential, renewed and written back when the person's session lapses. `options` adds or overrides the address, team
+   * and the rest; no credential comes from them. Node only; a browser has no login file. */
+  static fromLogin(profile?: string, options: Omit<Partial<Config>, 'apiKey' | 'accessToken' | 'session'> = {}): OpsAI {
+    const saved = savedOptions(profile);
+    if (!(saved.apiKey || saved.accessToken)) {
+      throw new MissingCredential(`No saved login${profile ? ` for profile ${profile}` : ''}: run \`opsai login\`, or pass apiKey to new OpsAI().`);
+    }
+    const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as typeof options;
+    return new OpsAI({ ...saved, ...given, services: { ...saved.services, ...given.services } });
+  }
+
+  /** A client that sends no credential and no team, for the routes that need none (sign-in). A caller that brings its own
+   * `fetch` carries the credential there. */
+  static anonymous(baseUrl: string, options: Omit<Partial<Config>, 'baseUrl' | 'apiKey' | 'accessToken' | 'session' | 'team'> = {}): OpsAI {
+    // A fetch is what says the caller carries identity itself, so the constructor lets the client be made without a key.
+    return new OpsAI({ ...options, baseUrl, fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)) });
+  }
+
   /** A client acting as a person. A session carries the teams the person was in when it was made. */
   static async signIn(email: string, password: string, options: Partial<Config> = {}): Promise<OpsAI> {
-    const session = await new OpsAI(options).raw.platform.auth_sign_in({ body: { email, password } });
-    return new OpsAI({ ...options, accessToken: session.token, session: { accessToken: session.token, refreshToken: session.refreshToken } });
+    const { apiKey: _key, accessToken: _token, session: _session, team, ...open } = options;
+    const answer = await OpsAI.anonymous(open.baseUrl ?? '', open).raw.platform.auth_sign_in({ body: { email, password } });
+    return new OpsAI({ ...open, team, accessToken: answer.token, session: { accessToken: answer.token, refreshToken: answer.refreshToken } });
   }
 
   /** The same credential and address, acting in another team; a signed-in session is shared, so a renewal reaches both. */
