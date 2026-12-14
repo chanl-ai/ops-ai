@@ -83,4 +83,19 @@ with scratch() as run, client("platform", "admin") as admin, client("kb", "admin
     refused = member.post(f"/v1/risk/projects/{body['id']}/answers", json={"question": QUESTION})
     check("8 a builder of the team, without access.manage, is refused the project's Ask (403)", refused.status_code == 403, refused.text[:200])
 
+    reads = {
+        "portfolio": "/v1/risk/portfolio",
+        "project page": f"/v1/risk/projects/{body['id']}/hub",
+        "Policy library": "/v1/risk/corpus",
+    }
+    admin_reads = {what: admin.get(path).status_code for what, path in reads.items()}
+    check("9 the admin role reads the portfolio, the project page and the Policy library (200 each)", set(admin_reads.values()) == {200}, admin_reads)
+    member_reads = {what: member.get(path).status_code for what, path in reads.items()}
+    check("10 a builder is refused each of them (403)", set(member_reads.values()) == {403}, member_reads)
+
+    # The corpus is the team's own and outlives the run, so the page this run added is removed from it.
+    page_id = data(page).get("id") if page.status_code == 201 else None
+    gone = kb.delete(f"/v1/items/{page_id}") if page_id else None
+    check("the policy page this run added is deleted from the Team corpus", gone is not None and gone.status_code == 204, gone.text[:200] if gone is not None else "no page")
+
 finish()

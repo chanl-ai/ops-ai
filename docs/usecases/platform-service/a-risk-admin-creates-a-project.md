@@ -32,6 +32,7 @@ returns the matching passages without writing an answer.
 | S3 | Priya makes the Team corpus and asks the project, and the answer cites the corpus page labelled Team corpus | api | 4-6 | 6 |
 | S4 | Asking from the Risk home reads the corpus alone | api | 7 | 7 |
 | S5 | A member of the team is refused the project's Ask | api | 8 | 8 |
+| S6 | An admin reaches every risk read, and a member none of them | api | 9-10 | 10 |
 
 ## Preconditions
 
@@ -52,6 +53,10 @@ returns the matching passages without writing an answer.
 | 6 | Priya asks the project who must be told when a vendor changes its model | 200; it read the project's base then the corpus; a citation has role corpus and label Team corpus |
 | 7 | Priya asks the same from the Risk home | 200; it read the corpus alone, with citations |
 | 8 | James asks the project | 403 |
+| 9 | Priya opens the portfolio, the project page and the Policy library | 200 each: the admin role holds every cell the risk routes check |
+| 10 | James opens the same three | 403 each |
+
+The run deletes the policy page it added at the end, since the corpus is the team's and outlives the run.
 
 ## Acceptance layers
 
