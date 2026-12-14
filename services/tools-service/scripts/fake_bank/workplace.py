@@ -121,7 +121,8 @@ _MAIL = [
 
 
 def _at(days: int, hour: int, minutes: int = 0) -> dt.datetime:
-    day = dt.date.today() + dt.timedelta(days=days)
+    # UTC, the date agents are told it is: a local date puts "tomorrow" a day early after midnight UTC.
+    day = dt.datetime.now(dt.UTC).date() + dt.timedelta(days=days)
     return dt.datetime(day.year, day.month, day.day, hour, minutes)
 
 

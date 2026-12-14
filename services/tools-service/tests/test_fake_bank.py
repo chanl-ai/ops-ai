@@ -102,7 +102,7 @@ def test_a_wealth_portfolio_is_found_by_name_and_read_with_its_drift() -> None:
 
 def test_tomorrows_meeting_and_the_clients_email_are_found_whatever_day_it_runs() -> None:
     bank = client()
-    tomorrow = (datetime.now().date() + timedelta(days=1)).isoformat()
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
     found = bank.get("/workplace/meetings", params={"start": tomorrow}, headers=KEY)
     assert found.status_code == 200, found.text
     assert [m["client"] for m in found.json()] == ["Okafor Family Trust", "Rajendran, Arun"]
