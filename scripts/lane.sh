@@ -284,6 +284,94 @@ create() {
   echo "lane: $lane is on $branch at $(git -C "$dir" rev-parse --short HEAD) in $dir"
 }
 
+# `lane.sh brief [lane-or-branch]`: what a helper agent needs before its first edit, in one call in place of the separate git log,
+# git diff, git status, git fetch, gh pr view and card read each helper started with. It defaults to the current tree and prints
+# one section per question. A section is at most 10 lines with its header (a longer one ends "(+N more)"), and a missing PR,
+# card or develop prints "none" and does not fail, since a new branch has neither.
+brief_head() { printf '== %s ==\n' "$1"; }
+
+brief_cap() {
+  awk -v max=9 '{ b[NR] = $0 } END { if (NR == 0) print "none"; else if (NR <= max) for (i = 1; i <= NR; i++) print b[i]; else { for (i = 1; i < max; i++) print b[i]; print "(+" NR - max + 1 " more)" } }'
+}
+
+# PR number, state, head, failing checks by name, and whether a `Code review at <head>` line (the first 9 characters of the head
+# sha, as scripts/pr_flow.py reads it) is in a comment.
+brief_pr() { # tree, branch
+  local json
+  [ -n "$2" ] || { echo none; return 0; }
+  json=$(cd "$1" && gh pr view "$2" --json number,state,headRefOid,statusCheckRollup,comments 2>/dev/null) || { echo none; return 0; }
+  printf '%s' "$json" | python3 -c '
+import json, re, sys
+d = json.load(sys.stdin)
+head = d.get("headRefOid") or ""
+bad = {"FAILURE", "TIMED_OUT", "CANCELLED", "ERROR", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+fails = [c.get("name") or c.get("context") or "?" for c in d.get("statusCheckRollup") or [] if (c.get("conclusion") or c.get("state") or "").upper() in bad]
+seen = bool(head) and any(re.search("^code review at " + re.escape(head[:9]), c.get("body") or "", re.I | re.M) for c in d.get("comments") or [])
+print("#%s %s head %s" % (d.get("number"), d.get("state"), head[:12]))
+print("failing: " + (", ".join(fails) or "none"))
+print("code review at head: " + ("yes" if seen else "no"))
+' || echo none
+}
+
+# The card id the branch is linked to (lane.sh --set-card) and only the acceptance array of `cl story read <id> --json`.
+brief_card() { # tree, branch
+  local id json
+  id=$([ -z "$2" ] || git -C "$1" config --get "branch.$2.card" 2>/dev/null || true)
+  [ -n "$id" ] || { echo none; return 0; }
+  echo "$id"
+  json=$(cd "$1" && cl story read "$id" --json 2>/dev/null) || { echo "acceptance: none (cl story read failed)"; return 0; }
+  printf '%s' "$json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+a = d.get("acceptance")
+if a is None and isinstance(d.get("story"), dict):
+    a = d["story"].get("acceptance")
+if isinstance(a, str):
+    a = a.splitlines()
+items = []
+for x in a or []:
+    if isinstance(x, dict):
+        x = x.get("text") or x.get("criterion") or x.get("title") or next((v for v in x.values() if isinstance(v, str)), "")
+    x = " ".join(str(x).split())
+    if x:
+        items.append("- " + x)
+print("\n".join(items) if items else "acceptance: none")
+' || echo "acceptance: none"
+}
+
+brief_cmd() {
+  local arg=${1:-} main dir branch base mb behind ahead
+  local re='(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$'
+  main=$(main_checkout .)
+  if [ -z "$arg" ]; then
+    dir=$(git rev-parse --show-toplevel)
+  else
+    dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${arg//\//-}"
+    [ -e "$dir/.git" ] || dir=$(git -C "$main" worktree list --porcelain | awk -v b="branch refs/heads/$arg" '/^worktree /{ p = substr($0, 10) } $0 == b { print p; exit }')
+    { [ -n "$dir" ] && [ -e "$dir/.git" ]; } || { echo "lane: no tree for lane or branch '$arg'" >&2; exit 2; }
+  fi
+  dir=$(cd -P "$dir" && pwd -P)
+  branch=$(git -C "$dir" branch --show-current)
+  base=${LANE_BASE:-origin/develop}
+  # One fetch, quiet and allowed to fail: offline, the counts read the develop fetched last.
+  [ -n "${LANE_BASE:-}" ] || git -C "$dir" fetch -q origin develop 2>/dev/null || true
+  brief_head lane; printf 'branch: %s\ntree: %s\n' "${branch:-(detached HEAD)}" "$dir"
+  brief_head develop
+  if mb=$(git -C "$dir" merge-base "$base" HEAD 2>/dev/null); then
+    read -r behind ahead < <(git -C "$dir" rev-list --left-right --count "$base...HEAD")
+    echo "ahead $ahead, behind $behind of $base"
+  else
+    mb=; echo none
+  fi
+  brief_head commits; git -C "$dir" log -5 --format='%h %s' | brief_cap
+  brief_head diff; if [ -n "$mb" ]; then git -C "$dir" diff --stat "$mb" HEAD | brief_cap; else echo none; fi
+  brief_head uncommitted; git -C "$dir" status --porcelain -uall | brief_cap
+  brief_head pr; brief_pr "$dir" "$branch" | brief_cap
+  brief_head card; brief_card "$dir" "$branch" | brief_cap
+  brief_head tests
+  if [ -n "$mb" ]; then { git -C "$dir" diff --name-only "$mb"; git -C "$dir" ls-files --others --exclude-standard; } | sort -u | { grep -E "$re" || true; } | brief_cap; else echo none; fi
+}
+
 self_test() {
   local tmp fail=0
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
@@ -540,6 +628,7 @@ case "${1:-}" in
     git config "branch.$4.card" "$card"
     ;;
   venv) venv_cmd "${2:-}" ;;
-  "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <lane> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
+  brief) brief_cmd "${2:-}" ;;
+  "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <lane> | brief [lane-or-branch] | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
   *) create "$1" "${2:?usage: lane.sh <lane> <branch>}" ;;
 esac

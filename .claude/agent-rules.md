@@ -35,6 +35,8 @@ changed) and Code review before it merges.
 Repeatable work is a script, run first, so the agent spends its context on judgement. Each takes `--help`; the
 profile's "Commands an agent runs" table names the make targets.
 
+A helper in a lane starts with `scripts/lane.sh brief` (one screen: branch, ahead and behind develop, last commits, diff, PR and checks, card acceptance, touched tests) in place of separate git and gh calls.
+
 | Script | Writes | Used by |
 |---|---|---|
 | `scripts/agents/review_context.py` | One bundle: diff stat, changed files by layer with the docs they map to, tests added or changed, new public surface, the leak scan and lint results | `ops-code-reviewer`, `ops-architect` in review, `ops-test-auditor` |
