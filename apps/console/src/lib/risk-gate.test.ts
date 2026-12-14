@@ -3,14 +3,10 @@ import { test } from 'node:test';
 
 import { riskAreaView } from './risk-gate.ts';
 
-// A member typed /risk and saw a 403 error state, while the same page with the flag off is not found. Platform-service
-// refuses the data routes with 403 to a person who cannot manage access; the page reads as absent, as with the flag off.
-test('a member who cannot manage access sees the same not-found view as with the flag off', () => {
-  assert.equal(riskAreaView('on', false), riskAreaView('off', true));
-  assert.equal(riskAreaView('on', false), 'missing');
-});
-
-test('the area shows only with the flag on and the access.manage cell held', () => {
+// With the area off there is nothing to find; with it on, a member is told they lack access rather than shown a 404.
+test('the area is not found with the flag off, and refused with the flag on to someone who cannot manage access', () => {
+  assert.equal(riskAreaView('off', true), 'missing');
+  assert.equal(riskAreaView('on', false), 'forbidden');
   assert.equal(riskAreaView('on', true), 'show');
 });
 
