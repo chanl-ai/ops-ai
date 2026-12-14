@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 # folder rather than by a relative import.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bank_auth import router as auth_router  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
+from wealth import app as wealth_app  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
 
 KEY = os.environ.get("FAKE_BANK_KEY", "dev-bank-key")
 
@@ -35,6 +36,8 @@ PUBLIC_URL = os.environ.get("FAKE_BANK_PUBLIC_URL", "https://api.bank.test")
 app = FastAPI(title="Harbor & Pine Core Banking", version="1.0.0", servers=[{"url": PUBLIC_URL}])
 # The bank's sign-in and the routes protected each way a connection signs in; kept out of the OpenAPI document.
 app.include_router(auth_router)  # pyright: ignore[reportUnknownArgumentType]
+# The wealth portfolio system: its own OpenAPI document at /wealth/openapi.json, so it imports as its own module.
+app.mount("/wealth", wealth_app)  # pyright: ignore[reportUnknownArgumentType]
 
 
 # Declared as a security scheme so the OpenAPI document names it, as a real bank's would; the importer turns the
