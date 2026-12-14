@@ -88,12 +88,24 @@ async def fee_source(client: httpx.AsyncClient, kb_id: str, name: str = "Fee pag
     return src
 
 
+class OneTenantStore(KnowledgeStore):
+    """The store the schedule visits one tenant of. A pass visits every tenant holding a source, and the sources other
+    tests left in the database are stale too: the cap of two rebuilds would hand them out before the test's own."""
+
+    def __init__(self, engine: AsyncEngine, tenant: str) -> None:
+        super().__init__(engine)
+        self.only = tenant
+
+    async def tenants(self) -> list[str]:
+        return [self.only]
+
+
 def beat_service(
-    engine: AsyncEngine, intake: KnowledgeFiles, readings: LocalReadings | None = None
+    engine: AsyncEngine, tenant: str, intake: KnowledgeFiles, readings: LocalReadings | None = None
 ) -> KnowledgeService:
     """The service the knowledge schedule runs on, with the environment's switch as it is when this is called."""
     return KnowledgeService(
-        KnowledgeStore(engine),
+        OneTenantStore(engine, tenant),
         intake,
         HybridRetriever(engine),
         StaticAgents(),
@@ -102,7 +114,7 @@ def beat_service(
 
 
 async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -> None:
-    """One pass of the knowledge schedule as its background process runs it, over every tenant. The process ends
+    """One pass of the knowledge schedule as its background process runs it, over the service's tenant. The process ends
     itself after the last step of the pass, so a test sees exactly one and the rebuilds it started keep running."""
     stop = asyncio.Event()
     last = schedule.purge_scores
@@ -190,7 +202,7 @@ async def test_the_schedule_moves_a_source_saved_with_the_old_steps_to_table_row
     assert "fee 21 dollars" in whole and "fee 51 dollars" in whole, whole
 
     monkeypatch.delenv(SWITCH)
-    service = beat_service(engine, intake)
+    service = beat_service(engine, tenant, intake)
     for _ in range(2):
         await one_pass(service, monkeypatch)
         await settled(service)
@@ -204,7 +216,7 @@ async def test_the_schedule_moves_a_source_saved_with_the_old_steps_to_table_row
     assert len(runs) == 1, f"the second pass started another run: {runs}"
 
     monkeypatch.setenv(SWITCH, "false")
-    service = beat_service(engine, intake)
+    service = beat_service(engine, tenant, intake)
     await one_pass(service, monkeypatch)
     await settled(service)
     async with kb_client(engine, tenant, files=intake) as back:
@@ -252,7 +264,7 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     monkeypatch.delenv(SWITCH)
     readings = BrokenReadings(intake)
     readings.broken = frozenset({file_id})
-    service = beat_service(engine, intake, readings)
+    service = beat_service(engine, tenant, intake, readings)
     for _ in range(3):
         await one_pass(service, monkeypatch)
         await settled(service)
@@ -284,7 +296,7 @@ async def test_the_schedule_never_runs_more_than_two_rebuilds_at_once(
             return await embed_now(self, tenant_id)
 
         monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
-        service = beat_service(engine, intake)
+        service = beat_service(engine, tenant, intake)
         running: list[int] = []
         for _ in range(2):
             await one_pass(service, monkeypatch)
