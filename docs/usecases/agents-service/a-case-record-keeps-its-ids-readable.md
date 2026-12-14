@@ -1,6 +1,6 @@
 # A case record keeps its case number and account id readable and masks a person's own numbers
 
-Status: draft. Id: `uc-agents-6`. Service: `agents-service`. Layers: api.
+Status: passing. Id: `uc-agents-6`. Service: `agents-service`. Layers: api.
 
 Short title: A case record keeps its case number and account id readable and masks a person's own numbers
 
