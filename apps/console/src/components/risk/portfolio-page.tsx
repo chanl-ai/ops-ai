@@ -23,6 +23,7 @@ import { type RiskPortfolio, type RiskProjectRow, useAskRiskCorpus, useRiskCorpu
 import { plural } from '@/lib/format';
 import { KIND_WORDS, kindWord, projectLine } from '@/lib/risk-project-words';
 
+import { RiskFirstSteps } from './first-steps';
 import { NewProjectDialog } from './new-project-dialog';
 import { LIBRARY_CLOSES, LIBRARY_NONE, LIBRARY_UNREADABLE, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { change, outOf, SampleSourceBadge } from './risk-parts';
@@ -150,6 +151,13 @@ export function RiskPortfolioPage() {
 function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: () => void }) {
   const s = p.summary;
   const stored = p.source === 'stored';
+  // A saved team with no project yet: every tile and chart would read zero, so the page is its first steps instead.
+  if (stored && p.projects.length === 0)
+    return (
+      <div className="space-y-6" data-testid="risk-portfolio">
+        <RiskFirstSteps onNewProject={onNewProject} />
+      </div>
+    );
   return (
     <div className="space-y-6" data-testid="risk-portfolio">
       {stored ? (
