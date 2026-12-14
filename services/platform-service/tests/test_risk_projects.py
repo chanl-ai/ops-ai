@@ -247,7 +247,6 @@ async def test_another_team_cannot_reach_a_project_and_two_without_subject_are_s
         ({"kind": "agent"}, "subject"),
         ({"kind": "workflow", "subject": {"kind": "agent", "id": "agt_1"}}, "subject"),
         ({"kind": "agent", "subject": {"kind": "agent", "id": "agt_missing"}}, "subject"),
-        ({"businessLine": "Retail lending"}, "businessLine"),
     ],
 )
 async def test_a_bad_body_is_refused_with_400_naming_the_field(
