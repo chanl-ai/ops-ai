@@ -72,8 +72,10 @@ await withUiStack(
 
       await page.getByTestId('document-page-next').click();
       await page.getByTestId('document-text').getByText('Replay after an outage').waitFor({ timeout: 60_000 });
+      // Page 2 is drawn after the stepper turns to it, and the original shows it; a wait here keeps a later shot from an empty place.
+      const drawnSecond = await page.getByTestId('viewer-page-2').locator('img').waitFor({ timeout: 120_000 }).then(() => true, () => false);
       const gone = await page.getByTestId('document-text').getByText('The event queue went live').count();
-      check('10 turning to page 2 shows page 2 and only its paragraph', (await page.getByText('Page 2 of 2').count()) === 1 && gone === 0, { url: page.url(), gone });
+      check('10 turning to page 2 shows page 2 and only its paragraph, and its page is drawn', (await page.getByText('Page 2 of 2').count()) === 1 && gone === 0 && drawnSecond, { url: page.url(), gone, drawnSecond });
 
       await shootBothWidths(page, 'knowledge', 'uc-956-document-view', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

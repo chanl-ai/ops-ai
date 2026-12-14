@@ -35,8 +35,8 @@ import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
  * was drawn into, when it was; else the viewer says it shows PDFs and images and the text stays on the right. */
 function Original({ fileId, text, page, onPage, selected, onSelect, stepper }: { fileId: string; text: ItemText | undefined; page: number; onPage: (n: number) => void; selected: string | null; onSelect: (key: string) => void; stepper: boolean }) {
   const file = useFile(fileId);
-  // A pager and a highlight hint belong to drawn pages; a file shown as its text has neither.
-  const pages = text?.paged && documentCore.drawn(file.data?.mime ?? '') ? text.pages.length : 0;
+  // The pager turns the text's pages, so a file that is not drawn has it too.
+  const pages = documentCore.stepPages(text);
   if (file.isError) return <p className="rounded-lg border p-6 text-sm text-muted-foreground">The original could not be shown. Download it to open it.</p>;
   if (!file.data) return <Skeleton className="h-[min(78vh,960px)] w-full rounded-lg" data-testid="document-original-loading" />;
   return (
@@ -93,7 +93,7 @@ export default function KnowledgeDocumentPage() {
     if (answered != null && answered !== page && !text.isPlaceholderData) setPage(answered);
   }, [answered, page, text.isPlaceholderData]);
 
-  const stepPages = text.data?.paged && documentCore.drawn(text.data.renditionId ? 'application/pdf' : item.data?.mimeType ?? '') ? text.data.pages.length : 0;
+  const stepPages = documentCore.stepPages(text.data);
   // Arrow keys and Page Up and Down turn the pages from anywhere on the page except a field, a tab or a divider.
   React.useEffect(() => {
     if (stepPages < 2) return;

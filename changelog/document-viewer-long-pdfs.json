@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "tag": "fix",
+  "title": "Long PDFs open on their first page at once",
+  "description": "A document of hundreds of pages shows page 1 within seconds and draws each other page as you scroll to it."
+}

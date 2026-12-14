@@ -35,6 +35,37 @@ test('only a PDF or a picture is drawn as pages', () => {
   assert.equal(documentCore.drawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), false);
 });
 
+const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const slides = (count: number, paged = true, mimeType: string | null = DECK, renditionId: string | null = null) => ({
+  paged,
+  mimeType,
+  renditionId,
+  pages: Array.from({ length: count }, (_, i) => ({ number: i + 1, readBy: 'text', warnings: [] })),
+});
+
+// The stepper turns the text's own pages. It waited for a converter to draw the file as a PDF, so a deck on a system
+// with none showed its slides' text with no way to reach the second slide.
+test('a deck with no page converter steps through its slides', () => {
+  assert.equal(documentCore.stepPages(slides(12)), 12);
+});
+
+// The reader marks an item paged unless it says otherwise, so a long text file can arrive paged with many "pages" that are
+// only cut points. The stepper is for items whose pages come from the source: a PDF, a deck, or a Word file the converter
+// drew into pages.
+test('a long plain text item has no stepper, though it arrives marked paged', () => {
+  assert.equal(documentCore.stepPages(slides(30, true, 'text/plain')), 0);
+  assert.equal(documentCore.stepPages(slides(30, true, 'text/markdown')), 0);
+  assert.equal(documentCore.stepPages(slides(30, true, null)), 0);
+  assert.equal(documentCore.stepPages(slides(30, true, 'application/pdf')), 30);
+  assert.equal(documentCore.stepPages(slides(8, true, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'ren_1')), 8);
+  assert.equal(documentCore.stepPages(slides(8, true, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')), 0);
+});
+
+test('text that is not read page by page has no stepper', () => {
+  assert.equal(documentCore.stepPages(slides(1, false)), 0);
+  assert.equal(documentCore.stepPages(undefined), 0);
+});
+
 // A Word file, deck or sheet without drawn pages says a page preview is not available, in one wording.
 test('a file that is not drawn says a page preview is not available, by kind', () => {
   const word = documentCore.undrawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
