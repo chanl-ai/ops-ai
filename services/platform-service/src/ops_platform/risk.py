@@ -195,10 +195,9 @@ class RiskProjectHub(Out):
     assessments: list[AssessmentRow]
     # What the drafts answer from; policies and the taxonomy outrank past assessments.
     sources: list[KnowledgeSource]
-    # A saved project's knowledge base, the team's corpus base (none until the Ask is built) and its subject; all
-    # null on the sample source.
+    # A saved project's knowledge base and its subject; both null on the sample source. The team corpus is read from
+    # GET /v1/risk/corpus.
     kb_id: str | None = None
-    corpus_kb_id: str | None = None
     subject: RiskSubject | None = None
 
 

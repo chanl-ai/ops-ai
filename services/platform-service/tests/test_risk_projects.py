@@ -274,6 +274,11 @@ async def test_knowledge_down_or_silent_leaves_no_row_and_no_base(edge: Edge, si
     assert edge.kb.bases == {}
     portfolio = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]
     assert portfolio["projects"] == []
+    # The dialog keeps the project id after a 503, so the retry reuses the id of the base the failed press deleted.
+    edge.kb.mode = "up"
+    retried = await signin.public.post(PROJECTS, json=_body("Silent", id="rp_silent1"), headers=signin.admin)
+    assert (retried.status_code, retried.json()["data"]["kbId"]) == (201, "kb_rp_silent1"), retried.text
+    assert list(edge.kb.bases) == ["kb_rp_silent1"]
 
 
 async def test_a_lost_row_removes_its_base_and_a_failed_removal_is_logged(edge: Edge, signin: SignInRig) -> None:

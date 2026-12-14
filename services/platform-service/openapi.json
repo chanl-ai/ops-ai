@@ -5990,17 +5990,6 @@
             "title": "Categories",
             "type": "array"
           },
-          "corpusKbId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Corpuskbid"
-          },
           "documentGroups": {
             "items": {
               "$ref": "#/components/schemas/DocumentGroup"

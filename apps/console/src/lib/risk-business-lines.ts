@@ -2,8 +2,8 @@
 export const BUSINESS_LINE_MAX = 80;
 
 /**
- * Why a typed business line is not added, or undefined. Names compare in any case, as the server keeps one spelling of
- * a line, and the reason quotes the spelling already in the list so the person sees what it clashes with.
+ * Why a typed business line is not added, or undefined. Names compare in any case here, so "Retail" and "retail" are
+ * not both offered on a project; the server drops only exact repeats. The reason quotes the spelling already in the list.
  */
 export function refuseBusinessLine(typed: string, lines: string[]): string | undefined {
   if (typed.length > BUSINESS_LINE_MAX) return `Use ${BUSINESS_LINE_MAX} characters or fewer.`;

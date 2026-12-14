@@ -203,6 +203,10 @@ async def test_a_corpus_create_that_fails_leaves_no_base(
     assert [p for m, p in rig.kb.calls if m == "DELETE"] == [f"/v1/knowledge-bases/kb_{rid(2)}"]
     assert rig.kb.bases == {}
     assert (await signin.public.get(CORPUS, headers=signin.admin)).json()["data"]["state"] == "none"
+    # The card keeps its request id after a 503, so the retry reuses the id of the base that failed press deleted.
+    retried = await _corpus(signin, 1)
+    assert (retried.status_code, retried.json()["data"]["state"]) == (201, "ready"), retried.text
+    assert list(rig.kb.bases) == [f"kb_{rid(1)}"]
 
 
 async def test_a_repeated_corpus_create_returns_the_corpus_and_a_deleted_one_is_made_again_under_a_new_id(

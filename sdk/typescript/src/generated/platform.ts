@@ -4118,8 +4118,6 @@ export interface components {
             assessments: components["schemas"]["AssessmentRow"][];
             /** Categories */
             categories: components["schemas"]["ProjectCategory"][];
-            /** Corpuskbid */
-            corpusKbId?: string | null;
             /** Documentgroups */
             documentGroups: components["schemas"]["DocumentGroup"][];
             /** Kbid */

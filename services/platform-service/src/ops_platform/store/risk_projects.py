@@ -110,7 +110,11 @@ class RiskProjects(TenantDb):
             found = (
                 await c.execute(
                     sa.select(
-                        risk_projects.c.id, risk_projects.c.name, risk_projects.c.name_key, risk_projects.c.subject_id
+                        risk_projects.c.id,
+                        risk_projects.c.name,
+                        risk_projects.c.name_key,
+                        risk_projects.c.subject_kind,
+                        risk_projects.c.subject_id,
                     ).where(
                         risk_projects.c.tenant_id == tenant_id,
                         risk_projects.c.team_id == team_id,
@@ -120,7 +124,7 @@ class RiskProjects(TenantDb):
                 )
             ).all()
         by_name = next((str(r.name) for r in found if r.name_key == name.lower()), None)
-        holder = next((r for r in found if subject is not None and r.subject_id == subject[1]), None)
+        holder = next((r for r in found if subject is not None and (r.subject_kind, r.subject_id) == subject), None)
         return Taken(by_name, str(holder.name) if holder else None, str(holder.id) if holder else None)
 
     async def insert(self, tenant_id: str, p: RiskProjectRecord, *, actor: str, request_id: str) -> None:

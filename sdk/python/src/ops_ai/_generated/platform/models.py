@@ -1455,7 +1455,6 @@ class RiskProjectHub(TypedDict, closed=True):
     activity: list[ActivityItem]
     assessments: list[AssessmentRow]
     categories: list[ProjectCategory]
-    corpusKbId: NotRequired[str | None]
     documentGroups: list[DocumentGroup]
     kbId: NotRequired[str | None]
     project: ProjectRow
