@@ -17,7 +17,8 @@
   overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
                         shared CI file (SHARED_CI); never fails
   head-verdict          stdin: `gh pr view --json headRefOid,comments`. Prints the newest review verdict for the head
-                        (`pass, level standard`, `changes, level strong`) or `none`; scripts/lane.sh brief calls it
+                        (`pass, level standard`, `changes, level strong`), `malformed` when the newest line that starts
+                        `Code review at` does not parse, or `none`; scripts/lane.sh brief calls it
   --self-test           every decision below on planted input
 
 The decisions are pure functions (first_error, ready_reasons, queue_step, develop_push_step, overlap_warnings); the
@@ -468,15 +469,20 @@ def verdict_problems(
 
 def head_verdict(comments: list[dict], head: str) -> tuple[str, str]:
     """The newest review verdict for `head` among a pull request's comments, as (result, level); ("none", "") when
-    there is none. Read the way verdict_problems reads one: only the first line of a comment counts, it must match
-    VERDICT_LINE with a known level, and its sha must be the start of the head. Who wrote it and a verdict carried over
-    from an earlier push are not checked (that needs GitHub and git); the queue's verdict_problems is the gate."""
+    there is none. Read the way verdict_problems reads one: only the first line of a comment counts, and the newest
+    first line that starts `Code review at` decides: ("malformed", "") when it does not match VERDICT_LINE or names an
+    unknown level (the queue refuses on it, so an older pass is never shown). A parsed line for another sha is
+    skipped. Who wrote it and a verdict carried over from an earlier push are not checked (that needs GitHub and
+    git); the queue's verdict_problems is the gate."""
     for comment in reversed(comments):
-        found = VERDICT_LINE.match(first_line(comment.get("body") or ""))
-        if not found:
+        line = first_line(comment.get("body") or "")
+        if not line.lower().startswith(VERDICT_START):
             continue
-        level = (found.group(2) or "standard").lower()
-        if level in REVIEW_LEVELS and head.lower().startswith(found.group(1).lower()):
+        found = VERDICT_LINE.match(line)
+        level = ((found.group(2) if found else "") or "standard").lower()
+        if not found or level not in REVIEW_LEVELS:
+            return "malformed", ""
+        if head.lower().startswith(found.group(1).lower()):
             return found.group(3).lower(), level
     return "none", ""
 
