@@ -34,6 +34,7 @@ from .tool_catalog import (
     SIGN_IN_WORDS,
     ToolEntry,
     ToolRows,
+    about,
     app_of,
     directory_tools,
     options_cut,
@@ -69,7 +70,7 @@ def _int(value: object) -> int:
 
 
 def _text(t: ToolEntry) -> str:
-    return f"{t.get('title') or ''} {t['name']} {t['description']}".lower()
+    return f"{t.get('title') or ''} {t['name']} {about(t)}".lower()
 
 
 def _label(t: ToolEntry) -> str:
@@ -96,7 +97,8 @@ async def _read(rt: Runtime, p: Principal, agent_id: str) -> tuple[dict[str, Gro
         reg = registry(rt)
         row = await reg.row(agent_id)
         spec = (await reg.version(agent_id, row.version)).spec
-        tools = await team_tools(rt, team, listed=listed or [])
+        # An agent is never a tool of its own: the Agents group lists the team's other agents only.
+        tools = [t for t in await team_tools(rt, team, listed=listed or []) if t["id"] != f"agent:{agent_id}"]
     held = {str(t) for t in cast(list[object], spec.get("toolIds") or [])}
 
     groups: dict[str, Group] = {}
@@ -117,7 +119,8 @@ async def _read(rt: Runtime, p: Principal, agent_id: str) -> tuple[dict[str, Gro
     # Every grant is named somewhere: the agent's page lists an operation tools-service stopped offering as stale, and
     # this group holds the rest nothing offers (a paused agent's, or every operation while tools-service is down).
     offered = {t["id"] for t in tools}
-    gone = [i for i in sorted(held) if i not in offered]
+    # A grant of itself that an older version saved is not listed as one nothing offers: there is no tool to remove.
+    gone = [i for i in sorted(held) if i not in offered and i != f"agent:{agent_id}"]
     shown_stale = set(stale_tool_ids(gone, offered if listed is not None else None))
     if other := [i for i in gone if i not in shown_stale]:
         groups[OTHER] = Group(OTHER, "Other", OTHER, None, [_unoffered(i) for i in other])
@@ -152,6 +155,8 @@ def _app(g: Group, held: set[str], q: str) -> Json:
     return {
         "id": g.id,
         "name": g.name,
+        # The name the team gave its account, when it is not the app's own: the card's title in the picker.
+        "accountName": card.get("accountName"),
         "kind": g.kind if g.kind in ("plugin", "builtin", "custom", "workflows", "agents", OTHER) else "custom",
         "connected": _connected(g),
         "appState": card.get("appState"),
@@ -219,7 +224,7 @@ async def app_tools(
         {
             "id": t["id"],
             "label": _label(t),
-            "description": t["description"],
+            "description": about(t),
             "access": t["access"],
             "requiresApproval": t["requiresApproval"],
             "approval": t["approval"],

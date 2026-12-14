@@ -238,16 +238,28 @@ def engine_input_schema(definition: Json) -> Json:
     return {"type": "object"}
 
 
+def engine_tool_summary(row: Mapping[str, JsonValue]) -> str:
+    """What a person reads of the workflow in a picker: the description its author wrote, none when there is none."""
+    return str(narrow.an_object(row.get("definition") or {}, "workflow definition").get("description") or "").strip()
+
+
 def engine_tool_description(row: Mapping[str, JsonValue]) -> str:
-    about = str(narrow.an_object(row.get("definition") or {}, "workflow definition").get("description") or "").strip()
     name = str(row.get("name") or row["workflow_id"])
-    return f"{name}: {about} Starts the workflow and returns its outcome.".replace(":  ", ": ")
+    return f"{name}: {engine_tool_summary(row)} Starts the workflow and returns its outcome.".replace(":  ", ": ")
+
+
+def workflow_tool_summary(row: Mapping[str, JsonValue]) -> str:
+    """What a person reads of the workflow in a picker: its registry description, none when there is none."""
+    return str(row.get("description") or "").strip()
 
 
 def workflow_tool_description(row: Mapping[str, JsonValue]) -> str:
     """What an agent reads to choose the workflow: its registry name and description, and what the call does."""
-    about = str(row.get("description") or "").strip()
-    return f"{row['name']}: {about} Starts the workflow on an email and returns its outcome.".replace(":  ", ": ")
+    return (
+        f"{row['name']}: {workflow_tool_summary(row)} Starts the workflow on an email and returns its outcome.".replace(
+            ":  ", ": "
+        )
+    )
 
 
 def _started_by(parent_meta: Json) -> str:

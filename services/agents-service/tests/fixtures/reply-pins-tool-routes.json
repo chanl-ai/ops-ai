@@ -418,7 +418,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Ask Branch Concierge, the Books appointments and answers product questions.",
+            "description": "Books appointments and answers product questions",
             "id": "agent:ag_branch",
             "inputSchema": {
               "properties": {
@@ -448,7 +448,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Ask Card Dispute Resolver, the Investigates and drafts card dispute outcomes.",
+            "description": "Investigates and drafts card dispute outcomes",
             "id": "agent:ag_dispute",
             "inputSchema": {
               "properties": {
@@ -478,7 +478,7 @@
             "access": "workflow",
             "app": null,
             "approval": null,
-            "description": "Dispute email: Seeded definition Starts the workflow on an email and returns its outcome.",
+            "description": "Seeded definition",
             "id": "workflow:dispute_email",
             "inputSchema": {
               "properties": {
@@ -521,7 +521,7 @@
             "access": "workflow",
             "app": null,
             "approval": null,
-            "description": "Levy-case: Seeded definition Starts the workflow on an email and returns its outcome.",
+            "description": "Seeded definition",
             "id": "workflow:levy-case",
             "inputSchema": {
               "properties": {
@@ -660,7 +660,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Ask Ops Assistant, the Answers from the apps and knowledge your team has, as you, and drafts changes for your approval.",
+            "description": "Answers from the apps and knowledge your team has, as you, and drafts changes for your approval",
             "id": "agent:<ag>",
             "inputSchema": {
               "properties": {
@@ -858,7 +858,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Ask Wire Fraud Sentinel, the Scores outbound wires and places holds.",
+            "description": "Scores outbound wires and places holds",
             "id": "agent:ag_fraud",
             "inputSchema": {
               "properties": {
@@ -888,7 +888,7 @@
             "access": "workflow",
             "app": null,
             "approval": null,
-            "description": "Wire hold review: Wire Fraud Sentinel reads the request, then a fraud analyst approves or rejects the hold. Starts the workflow on an email and returns its outcome.",
+            "description": "Wire Fraud Sentinel reads the request, then a fraud analyst approves or rejects the hold.",
             "id": "workflow:wire_hold_review",
             "inputSchema": {
               "properties": {
@@ -1047,7 +1047,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Ask Wire Fraud Sentinel, the Scores outbound wires and places holds.",
+            "description": "Scores outbound wires and places holds",
             "id": "agent:ag_fraud",
             "inputSchema": {
               "properties": {
@@ -1077,7 +1077,7 @@
             "access": "workflow",
             "app": null,
             "approval": null,
-            "description": "Wire hold review: Wire Fraud Sentinel reads the request, then a fraud analyst approves or rejects the hold. Starts the workflow on an email and returns its outcome.",
+            "description": "Wire Fraud Sentinel reads the request, then a fraud analyst approves or rejects the hold.",
             "id": "workflow:wire_hold_review",
             "inputSchema": {
               "properties": {

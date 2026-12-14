@@ -575,6 +575,9 @@ class AgentToolApp(Out):
 
     id: str
     name: str
+    # The name the team gave the app's account when it differs from `name` ("Harbor Pine Salesforce"), which the card
+    # leads with; none when the account carries the app's own name, and for a group with no app card.
+    account_name: str | None = None
     # `other` holds the agent's grants that nothing offers now (a paused agent, or any tool while tools-service is
     # down), so each can still be removed.
     kind: Literal["plugin", "builtin", "custom", "workflows", "agents", "other"]

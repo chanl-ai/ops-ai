@@ -25,9 +25,11 @@ from ..child_runs import (
     EMAIL_SCHEMA,
     engine_input_schema,
     engine_tool_description,
+    engine_tool_summary,
     engine_workflows,
     published_workflows,
     workflow_tool_description,
+    workflow_tool_summary,
 )
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -38,7 +40,8 @@ Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI re
 
 
 class ToolEntry(TypedDict):
-    """A tool as the catalogue lists it; `title` only on a registry operation."""
+    """A tool as the catalogue lists it; `title` only on a registry operation. `description` is what the model reads to
+    choose the tool; `summary`, on a workflow or an agent, is what a person reads instead (`about`)."""
 
     id: str
     name: str
@@ -46,6 +49,7 @@ class ToolEntry(TypedDict):
     server: str
     moduleId: str | None
     description: str
+    summary: NotRequired[str]
     access: str
     inputSchema: Json
     requiresApproval: bool
@@ -53,6 +57,12 @@ class ToolEntry(TypedDict):
 
 
 ToolRows = list[ToolEntry]
+
+
+def about(tool: ToolEntry) -> str:
+    """What a person reads of a tool: the summary a workflow or an agent carries, else the description (a plugin's
+    own words, written for people as much as for the model)."""
+    return tool["summary"] if "summary" in tool else tool["description"]
 
 
 class AppRef(TypedDict):
@@ -139,6 +149,7 @@ async def known_tools(rt: Runtime, *, fresh: bool = False, listed: ToolRows | No
                 "server": "Workflows",
                 "moduleId": None,
                 "description": engine_tool_description(d),
+                "summary": engine_tool_summary(d),
                 "access": "workflow",
                 "inputSchema": engine_input_schema(dict(d["definition"] or {})),
                 "requiresApproval": False,
@@ -153,6 +164,7 @@ async def known_tools(rt: Runtime, *, fresh: bool = False, listed: ToolRows | No
                 "server": "Workflows",
                 "moduleId": None,
                 "description": workflow_tool_description(w),
+                "summary": workflow_tool_summary(w),
                 "access": "workflow",
                 "inputSchema": EMAIL_SCHEMA,
                 # The workflow's own review steps are its gate, not an approval of the call.
@@ -172,6 +184,7 @@ async def known_tools(rt: Runtime, *, fresh: bool = False, listed: ToolRows | No
                 "server": "Agents",
                 "moduleId": None,
                 "description": f"Ask {a.name}, the {a.role}.",
+                "summary": a.role,
                 "access": "read",
                 "inputSchema": QUESTION_SCHEMA,
                 "requiresApproval": False,
@@ -231,9 +244,11 @@ async def tool_rows(rt: Runtime, person: str | None, team: str | None) -> list[C
         by: dict[str, list[UserRef]] = {
             k: [{"id": u["id"], "name": u["name"]} for u in used if u["kind"] == k] for k in ("agent", "workflow")
         }
+        shown = cast(ToolEntry, {k: v for k, v in t.items() if k != "summary"})
         rows.append(
             {
-                **t,
+                **shown,
+                "description": about(t),
                 "title": t.get("title") or t["name"],
                 "app": app,
                 "kind": _kind_of(t, card),
@@ -401,7 +416,7 @@ async def tool_options(
         offset = 0
     else:
         q = search.strip().lower()
-        hits = [t for t in tools if q in f"{t.get('title') or ''} {t['name']} {t['server']} {t['description']}".lower()]
+        hits = [t for t in tools if q in f"{t.get('title') or ''} {t['name']} {t['server']} {about(t)}".lower()]
         offset, _ = options_window(cursor, limit)
     page = options_cut(hits, offset, limit)
     # The agent's tools rows (stored grants) say who signs in to each tool's app, in the app page's words.
