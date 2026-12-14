@@ -13,11 +13,13 @@ export const MASK_WORDS: Record<string, string> = {
   // The digits after "card ending" or "last 4": inside a sentence they already read as a hidden number and stay.
   '••••': 'digits',
 };
+// A token followed by "(" is the text of a markdown link ([account](url)), which the reply wrote itself; wording it
+// would turn the link into "(account number hidden)(url)".
 const INLINE = new RegExp(
-  Object.keys(MASK_WORDS)
+  `(?:${Object.keys(MASK_WORDS)
     .filter((t) => t.startsWith('['))
     .map((t) => t.replace(/[[\]]/g, '\\$&'))
-    .join('|'),
+    .join('|')})(?!\\()`,
   'g',
 );
 

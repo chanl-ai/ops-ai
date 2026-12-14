@@ -44,6 +44,12 @@ test('a masked value on a card or in a tool input reads as hidden in words, neve
   });
 });
 
+test('the text of a markdown link is left alone, and a token beside it is still worded', () => {
+  const link = '[account](https://app.example/accounts/42)';
+  assert.equal(shownMasked(link), link);
+  assert.equal(shownMasked(`Open the ${link}, then call [phone]`), `Open the ${link}, then call (phone hidden)`);
+});
+
 test('a text that is the name of an object method is not read as a masking token', () => {
   assert.deepEqual(shownMasked({ note: 'constructor', other: 'toString', raw: '[phone]' }), { note: 'constructor', other: 'toString', raw: 'Hidden' });
 });
