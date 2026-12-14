@@ -186,7 +186,7 @@ await withUiStack(
       await page.setViewportSize({ width: 400, height: 800 });
       await page.screenshot({ path: join(taskShots, 'task-acknowledgement-400.png') });
       await page.setViewportSize({ width: 1440, height: 1000 });
-      check('4b as a page the acknowledgement asks whether to send it to its sender, shows the email and the reply, and decides by Send or Do not send', ackQuestion === `Send the acknowledgement to ${SENDER}?` && /We received your document/.test(ackEvidence) && ackButtons.some((b) => /^Send/.test(b)) && ackButtons.some((b) => /Do not send/.test(b)) && caseLinks.every((h) => /^\/cases\//.test(h ?? '')), { ackQuestion, ackEvidence: ackEvidence.slice(0, 120), ackButtons, ackFooter, caseLinks, who });
+      check('4b as a page the acknowledgement asks whether to send it to its sender, shows the email and the reply, and decides by Send or Do not send', ackQuestion === `Send the acknowledgement to ${SENDER}?` && /We received your document/.test(ackEvidence) && ackButtons.some((b) => /^Send/.test(b)) && ackButtons.some((b) => /Do not send/.test(b)) && caseLinks.every((h) => /^\/work\/cases\//.test(h ?? '')), { ackQuestion, ackEvidence: ackEvidence.slice(0, 120), ackButtons, ackFooter, caseLinks, who });
 
       // The levy case's own Human Task as a page: one plain question naming both choices, the notice beside it,
       // and a footer that is one row saying what each choice does. No tool name, raw key or raw float on the page.
@@ -211,17 +211,21 @@ await withUiStack(
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(`${consoleUrl}/reviews/${encodeURIComponent(heldId)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const heldTitle = await page.getByTestId('decision-question').innerText();
-      // The notice sits beside the panel, in the task's own column.
-      const viewer = await page.locator('main').getByTestId('document-viewer').first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      // The notice's column has no height of its own at this width, so the viewer grows to its content unless it is capped
-      // (a long document would then draw every page at once); it stays within 85% of the screen and scrolls inside.
-      const viewerHeight = (await page.locator('main').getByTestId('document-viewer').first().boundingBox())?.height ?? 0;
       // Each choice is a labelled option whose second line says what it does; the footer holds Decide and Reassign.
+      // Read with Decide open: below 2xl the panel is hidden while the Evidence tab is.
       const options = await page.getByTestId('option-decision-form').locator('[data-testid^="option-"]:not([data-testid="option-reason"])').allInnerTexts();
       const footerHeight = (await page.getByTestId('decision-footer').boundingBox())?.height ?? 0;
       const secondSays = (options[1] ?? '').split('\n').slice(1).join(' ').trim();
       const shown = [heldTitle, await page.getByTestId('task-decide').innerText(), await page.getByTestId('decision-footer').innerText()].join('\n');
       const rawText = shown.match(/\b[a-z]+_[a-z_]+\b|\d\.0\b|\{'/);
+      // The notice sits beside the panel from 1536 wide; below that it is the Evidence tab's, and 1280 is below it.
+      const evidenceTab = page.getByTestId('pane-evidence');
+      if (await evidenceTab.isVisible()) await evidenceTab.click();
+      const viewer = await page.locator('main').getByTestId('document-viewer').first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      // The Evidence column has no height of its own below 2xl, so the viewer grows to its content unless it is capped
+      // (a long document would then draw every page at once); it stays within 85% of the screen and scrolls inside.
+      const viewerHeight = (await page.locator('main').getByTestId('document-viewer').first().boundingBox())?.height ?? 0;
+      if (await evidenceTab.isVisible()) await page.getByTestId('pane-decide').click();
       await page.screenshot({ path: join(taskShots, 'task-held-action-1280.png') });
       await page.setViewportSize({ width: 400, height: 800 });
       await page.screenshot({ path: join(taskShots, 'task-held-action-400.png') });
