@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAgentToolAppTools, useAgentToolApps } from '@/hooks/agent-tool-apps-queries';
+import { appCardLines } from '@/lib/tool-picker';
 import type { AgentToolApp } from '@/lib/types/agent-tool-apps';
 
 type Change = { add?: string[]; remove?: string[] };
@@ -51,14 +52,15 @@ function HeldTools({ agentId, app, onChange }: { agentId: string; app: AgentTool
 
 function AppRow({ agentId, app, onChange }: { agentId: string; app: AgentToolApp; onChange: (c: Change) => void }) {
   const [open, setOpen] = React.useState(false);
+  const lines = appCardLines(app);
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
       <li data-testid={`agent-tools-app-${app.id}`}>
         <div className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-2.5">
           <AppLogo name={app.name} className="size-8" />
           <div className="min-w-40 flex-1">
-            <p className="break-words text-sm font-medium">{app.name}</p>
-            <p className="text-xs text-muted-foreground tabular-nums">{[app.signIn, toolsOnWords(app)].filter(Boolean).join(' · ')}</p>
+            <p className="break-words text-sm font-medium">{lines.title}</p>
+            <p className="text-xs text-muted-foreground tabular-nums">{[lines.subtitle, toolsOnWords(app)].filter(Boolean).join(' · ')}</p>
             <NotAddedLine app={app} testId={`agent-tools-not-added-${app.id}`} />
           </div>
           <AppStateChip app={app} />
