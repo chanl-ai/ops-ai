@@ -90,7 +90,7 @@ export function PolicyLibraryPage() {
         }
         actions={
           <Button onClick={() => setAsking(true)} title="Ask the Policy library" data-testid="risk-ask-library">
-            <MessageCircleQuestion className="size-4" aria-hidden /> Ask
+            <MessageCircleQuestion className="size-4" aria-hidden /> Ask library
           </Button>
         }
         tabs={

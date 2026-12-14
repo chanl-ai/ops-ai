@@ -152,7 +152,7 @@ class ProjectCreate:
         await self._names_free(actor, person, calls, body.name, body.subject)
         kb_id = f"kb_{project_id}"
         try:
-            await self._make_base(person, calls, kb_id, body.name, project_id=project_id, owner=actor.user_id)
+            await self._make_base(person, calls, kb_id, body.name, owner=actor.user_id)
         except ServiceUnavailable:
             # It may have made the base before the connection broke: one delete, unless a create of this id saved
             # its row meanwhile and so owns the base.
@@ -279,14 +279,12 @@ class ProjectCreate:
             )
         return found
 
-    async def _make_base(
-        self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, project_id: str, owner: str
-    ) -> None:
+    async def _make_base(self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, owner: str) -> None:
         body: NewBase = {
             "id": kb_id,
             "name": f"Risk: {name}",
             "owner": owner,
-            "description": f"Documents of AI Risk project {project_id}.",
+            "description": f"Documents of the AI Risk project {name}.",
         }
         try:
             await calls.make_base(person, body)

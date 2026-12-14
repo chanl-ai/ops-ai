@@ -201,7 +201,7 @@ await run(
         const steps = page.getByTestId('risk-first-steps');
         const shown = await steps.waitFor({ timeout: 60_000 }).then(() => true, () => false);
         const order = shown ? await steps.locator('[data-testid^="risk-first-step-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))) : [];
-        const tiles = await page.getByText('Rated high residual', { exact: true }).count();
+        const tiles = await page.getByText('Risk level high', { exact: true }).count();
         await page.screenshot({ path: join(SHOTS, 'first-steps-1440.png'), fullPage: true });
         await page.setViewportSize({ width: 390, height: 844 });
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -286,7 +286,7 @@ await run(
         const hit = `${dialog}\n${dialogTitle}`.match(OLD);
         if (hit) found.push({ path: 'New project', word: hit[0] });
         await page.keyboard.press('Escape');
-        const named = asks['/risk'] === 'Ask the Policy library' && asks['/risk/hub/rp_demo_card_limits'] === 'Ask this project' && asks['/risk/corpus'] === 'Ask the Policy library';
+        const named = asks['/risk'] === 'Ask library' && asks['/risk/hub/rp_demo_card_limits'] === 'Ask project' && asks['/risk/corpus'] === 'Ask library';
         check('12 risk pages use one word for each thing and name what each Ask searches', found.length === 0 && named, { found, asks });
       }, page);
 

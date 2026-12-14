@@ -80,7 +80,7 @@ const projectColumns: ColumnDef<RiskProjectRow>[] = [
   },
   {
     accessorKey: 'residual',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Residual" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Risk level" />,
     sortingFn: (a, b) => rank(a.original.residual) - rank(b.original.residual),
     filterFn: (row, _id, value: string[]) => value.includes(row.original.residual ?? 'unrated'),
     cell: ({ row }) => <ResidualBadge level={row.original.residual} />,
@@ -136,7 +136,7 @@ export function RiskPortfolioPage() {
     p.source === 'stored' && (
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => setAsking(true)} title="Ask the Policy library" data-testid="risk-ask-corpus">
-          <MessageCircleQuestion className="h-4 w-4" aria-hidden /> Ask
+          <MessageCircleQuestion className="h-4 w-4" aria-hidden /> Ask library
         </Button>
         {canCreate && (
           <Button onClick={() => setCreating(true)} data-testid="risk-new-project-button">
@@ -163,14 +163,14 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
       {stored ? (
         <StatCardGrid>
           <StatCard label="Projects" value={p.projects.length} icon={FolderKanban} footer={{ text: `${p.businessLines.length} business ${p.businessLines.length === 1 ? 'line' : 'lines'}` }} />
-          <StatCard label="Rated high residual" value={p.residualMix.high} icon={Gauge} footer={{ text: `${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
+          <StatCard label="Risk level high" value={p.residualMix.high} icon={Gauge} footer={{ text: `${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
           <StatCard label="In review" value={s.projectsInReview} icon={CheckCircle2} footer={{ text: `${plural(s.projectsInReview, 'project')} waiting on the second line` }} />
           <StatCard label="Using AI" value={s.projectsUsingAi} icon={Bot} footer={{ text: `of ${plural(p.projects.length, 'project')}` }} />
         </StatCardGrid>
       ) : (
       <StatCardGrid>
         <StatCard label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: change(s.openRisksChange, 'risks'), subtext: `${plural(s.projectsInReview, 'project')} in review` }} />
-        <StatCard label="Above appetite" value={s.aboveAppetite} icon={Gauge} footer={{ text: change(s.aboveAppetiteChange, 'risks'), subtext: `${p.residualMix.high} rated high residual` }} />
+        <StatCard label="Above appetite" value={s.aboveAppetite} icon={Gauge} footer={{ text: change(s.aboveAppetiteChange, 'risks'), subtext: `${p.residualMix.high} with risk level high` }} />
         <StatCard label="Median days to sign-off" value={s.medianDaysToSignOff} icon={CheckCircle2} footer={{ text: `Was ${s.previousMedianDaysToSignOff} days last quarter`, subtext: `${plural(s.projectsUsingAi, 'project')} ${s.projectsUsingAi === 1 ? 'uses' : 'use'} AI` }} />
         <StatCard label="Mitigations overdue" value={s.mitigationsOverdue} icon={Clock} footer={{ text: `On ${plural(s.projectsWithOverdueMitigations, 'project')}`, subtext: `${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week` }} />
       </StatCardGrid>
@@ -232,7 +232,7 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
         {!stored && (
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle className="text-base font-medium">Residual risk by category</CardTitle>
+            <CardTitle className="text-base font-medium">Risk level by category</CardTitle>
           </CardHeader>
           <CardContent>
             {p.categories.length === 0 ? (
@@ -291,7 +291,7 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
       <Card>
         <CardHeader>
           <CardTitle className="text-base font-medium">Projects</CardTitle>
-          <CardDescription>Highest residual risk first</CardDescription>
+          <CardDescription>Highest risk level first</CardDescription>
         </CardHeader>
         <CardContent>
           {p.projects.length === 0 ? (
@@ -312,7 +312,7 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
                 searchPlaceholder="Search projects…"
                 filters={[
                   ...(stored ? [{ column: 'kind', title: 'Kind', options: Object.entries(KIND_WORDS).map(([value, label]) => ({ label, value })) }] : []),
-                  { column: 'residual', title: 'Residual', options: [{ label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] },
+                  { column: 'residual', title: 'Risk level', options: [{ label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] },
                 ]}
                 hideViewSwitcher
                 hidePaginationOnOnePage

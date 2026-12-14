@@ -121,7 +121,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         title={h.project.name}
         actions={
           <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
-            <MessageCircleQuestion className="size-4" aria-hidden /> Ask
+            <MessageCircleQuestion className="size-4" aria-hidden /> Ask project
           </Button>
         }
         description={
@@ -177,7 +177,7 @@ export function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview
   if (kb.isError && kb.error instanceof ApiError && kb.error.status === 403)
     return (
       <p className="rounded-lg border p-6 text-sm" role="alert" data-testid="risk-kb-refused">
-        {documentCore.refusal(kb.error.status, 'knowledge base')}
+        {documentCore.refusal(kb.error.status, 'project documents')}
       </p>
     );
   if (kb.isError) return <QueryError what="this project's documents" error={kb.error} onRetry={() => void kb.refetch()} retrying={kb.isFetching} testId="risk-kb-error" />;
@@ -198,7 +198,7 @@ function HubBody({ h }: { h: RiskProjectHub }) {
     return (
       <div className="space-y-6" data-testid="risk-hub">
         <StatCardGrid>
-          <StatCard label="Residual risk" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: 'Rated once an assessment is saved' }} />
+          <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: 'Rated once an assessment is saved' }} />
         </StatCardGrid>
         <Card data-testid="risk-hub-later">
           <CardHeader>
@@ -214,7 +214,7 @@ function HubBody({ h }: { h: RiskProjectHub }) {
   return (
     <div className="space-y-6" data-testid="risk-hub">
       <StatCardGrid>
-        <StatCard label="Residual risk" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
+        <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
         <StatCard label="Risks" value={s.risks} icon={AlertTriangle} footer={{ text: `${s.internalRisks} internal, ${s.thirdPartyRisks} third-party` }} />
         <StatCard label="Documents approved" value={outOf(s.documentsApproved, s.documentsRequired)} icon={FileText} footer={{ text: `${s.documentsInReview} in review, ${s.documentsDrafting} drafting` }} />
         <StatCard label="Open questions" value={s.openQuestions} icon={MessageCircleQuestion} footer={{ text: `${s.questionsWaitingOnProject} waiting on the project` }} />

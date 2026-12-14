@@ -117,7 +117,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
         onOpenChange={(o) => (o ? onOpenChange(true) : close())}
         size="md"
         title="New project"
-        description={`A knowledge base named “Risk: ${name.trim() || 'project name'}” is made in this team for the project’s documents.`}
+        description={`The project’s documents are kept in Knowledge as “Risk: ${name.trim() || 'project name'}”, in this team.`}
         onSubmit={() => void submit()}
         footer={
           <div className="flex w-full items-center justify-end gap-2">
@@ -227,7 +227,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
           <FormField id="risk-project-owner" label="Owner" hint="Whoever creates a project owns it.">
             <Input id="risk-project-owner" value={owner ?? 'You'} readOnly disabled />
           </FormField>
-            <FormField id="risk-project-residual" label="Residual rating" optional hint="Leave it until the first assessment if you are not sure.">
+            <FormField id="risk-project-residual" label="Risk level" optional hint="Leave it until the first assessment if you are not sure.">
               <Controller
                 control={control}
                 name="residual"
