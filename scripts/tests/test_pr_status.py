@@ -31,6 +31,7 @@ def fake(monkeypatch, labels=(), verdict=""):
     monkeypatch.setattr(pr_status, "prs", lambda nums: {nums[0]: pr})
     monkeypatch.setattr(pr_status, "ci_ok", lambda sha: "success")
     monkeypatch.setattr(pr_status, "review_verdict", lambda n: verdict)
+    monkeypatch.setattr(pr_status, "stale_label", lambda n, pr: (False, ""))
     monkeypatch.setattr(pr_status, "run", lambda *cmd, **kw: calls.append(cmd) or ENQUEUED)
     return calls
 

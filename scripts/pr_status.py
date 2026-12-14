@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -210,15 +211,27 @@ def cmd_queue(args: list[str]) -> None:
     if why:
         sys.exit(f"queue: refused #{n}: {why}")
     full = pr["headRefOid"]
+    stale, why = stale_label(n, pr)
+    if why:
+        sys.exit(f"queue: refused #{n}: {why}")
+    if stale:
+        lifted = remove_label(n, "reviewed")
+        give_label(n)
+        print(f"queue: #{n} reviewed was older than the head; {lifted}, then given again")
     # expectedHeadOid makes GitHub refuse the enqueue if the head moved after the guards.
     mutation = (
         f'mutation{{enqueuePullRequest(input:{{pullRequestId:"{pr["id"]}",expectedHeadOid:"{full}"}})'
         "{mergeQueueEntry{position state}}}"
     )
     out = json.loads(run("gh", "api", "graphql", "-f", f"query={mutation}"))
-    run("gh", "api", "-X", "POST", f"repos/{REPO}/issues/{n}/labels", "-f", "labels[]=reviewed")
+    give_label(n)
     entry = out["data"]["enqueuePullRequest"]["mergeQueueEntry"]
     print(f"queue: #{n} enqueued at {full[:9]} and labelled reviewed: pos {entry['position']} {entry['state']}")
+
+
+def give_label(n: int) -> None:
+    """Add `reviewed`. A label that is already on makes no new `labeled` event, so this cannot refresh a stale one."""
+    run("gh", "api", "-X", "POST", f"repos/{REPO}/issues/{n}/labels", "-f", "labels[]=reviewed")
 
 
 def remove_label(n: int, name: str) -> str:
@@ -279,6 +292,38 @@ def review_verdict(n: int) -> str:
             return "; ".join(gate.verdict_reasons(pr, events, "origin/develop", cwd=str(ROOT)))
     except (SystemExit, ValueError, KeyError, TypeError, OSError) as err:
         return f"the review verdict could not be read ({err})"
+
+
+def stale_label(n: int, pr: dict) -> tuple[bool, str]:
+    """(whether the queue would drop pull request `n` for a `reviewed` label older than its head, why the label may not
+    be given again). The age rule is the queue's own (pr_flow.review_problems, which lets a label stand across a push
+    that only merged develop in). A label is given again only on a verdict line that names the head itself: the
+    queue's verdict rule also stretches an earlier commit's pass over a develop merge, but the label, given before
+    that commit was reviewed, is not stretched with it. Anything unreadable refuses."""
+    try:
+        with merge_queue_gate() as gate:
+            facts, events, pushed = gate.review_facts(n)
+            who = functools.cache(gate.permission_of)
+
+            def carried(label_at: str) -> tuple[bool, str]:
+                return review_carried(pr, label_at)
+
+            # With the head's push time blanked no label is too old, so the reasons left are all the others.
+            others = gate.review_problems(facts, events, "", who, carried)
+            if all(why in others for why in gate.review_problems(facts, events, pushed, who, carried)):
+                return False, ""
+
+            def names_head(sha: str) -> tuple[bool, str]:
+                return facts["head_sha"].startswith(sha), f"{sha} is not the head"
+
+            problems = gate.verdict_reasons(facts, events, "origin/develop", cwd=str(ROOT), covers=names_head)
+            if problems:
+                head = facts["head_sha"][:9]
+                said = f"the reviewed label is older than the head, and no review verdict names the head {head}"
+                return True, f"{said}: " + "; ".join(problems)
+            return True, ""
+    except (SystemExit, ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as err:
+        return True, f"the reviewed label could not be checked against the head ({err})"
 
 
 def cmd_relabel(args: list[str]) -> None:

@@ -479,14 +479,22 @@ def verdict_covers(pr: dict, develop: str, cwd: str | None = None) -> Callable[[
     return covers
 
 
-def verdict_reasons(pr: dict, events: list[dict], develop: str, cwd: str | None = None) -> list[str]:
+def verdict_reasons(
+    pr: dict,
+    events: list[dict],
+    develop: str,
+    cwd: str | None = None,
+    covers: Callable[[str], tuple[bool, str]] | None = None,
+) -> list[str]:
     """verdict_problems with its inputs read: the strong paths from `develop`'s copy of the list, git for the
-    carry-over and GitHub for who may write. Used by the queue run and by `make queue`, so they never disagree."""
+    carry-over and GitHub for who may write. Used by the queue run and by `make queue`, so they never disagree.
+    `covers` stands in for verdict_covers when a caller needs a narrower rule (`make queue` asks which verdict names
+    the head itself)."""
     try:
         text = git("show", f"{develop}:{LEVELS_FILE}", cwd=cwd)
     except (subprocess.CalledProcessError, OSError) as err:
         raise ValueError(f"{LEVELS_FILE} could not be read from {develop}") from err
-    return verdict_problems(pr, events, permission_of, read_levels(text), verdict_covers(pr, develop, cwd))
+    return verdict_problems(pr, events, permission_of, read_levels(text), covers or verdict_covers(pr, develop, cwd))
 
 
 def permission_of(actor: str) -> str:
