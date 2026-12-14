@@ -14,7 +14,8 @@ add the client lookups as tools and publish it so the team can chat with it. Eac
 |---|---|
 | Ops AI running and you signed in | [Quickstart](quickstart.md), about ten minutes on one machine |
 | The Builder role on your team | A team admin grants it ([Teams and access](teams-and-access.md)) |
-| A second person with the Reviewer role | They approve the first publish; see step 5 |
+| A second publisher on your team | They approve a publish that changes instructions or tools; see step 5 |
+| Salesforce connected for your team, and your own Salesforce sign-in | A team admin adds the Salesforce app; each person signs in the first time a tool calls it |
 
 ## Steps
 
@@ -33,11 +34,21 @@ add the client lookups as tools and publish it so the team can chat with it. Eac
    Balanced portfolio and where excess cash goes first. Hover a source under the reply to see the passage it came from. Change the instructions and
    ask again until the answer reads the way an adviser needs it.
 
-4. **Add the holdings tool.** On the **Tools** section, add the holdings lookup. The agent now looks up the client's
-   holdings and compares them with the target mix before it writes the brief.
+4. **Add the client lookups.** On the **Tools** section, press **Add tools** and search for each tool by name:
+   `salesforce_search`, `salesforce_query` and `salesforce_account_cases` from the Salesforce app,
+   `search_portfolios` and `get_portfolio` from the Wealth Portfolios app, and `list_meetings`, `get_meeting` and
+   `search_mail` from the Calendar and Mail app. In the instructions, say which to call in what order: the day's
+   meetings first, asking which one when there are several; then the client's latest email; then the account, its
+   open cases and recent activity; then the portfolio's holdings and drift. Asked for a brief without a client, the
+   draft checks the calendar and asks which meeting. Salesforce calls run
+   under each person's own Salesforce sign-in, which the draft's test chat cannot use yet, so try the lookups in chat
+   after step 5.
 
-5. **Publish.** Press **Publish**, say what changed and send it for review. Once a reviewer approves, the published
-   version is the one the team chats with; later edits stay in the draft until the next publish.
+5. **Publish.** Press **Publish**, say what changed and send it for review. A change to instructions or tools waits
+   for another publisher on the team to approve it; once they do, the published version is the one the team chats
+   with, and later edits stay in the draft until the next publish. In chat, ask for a brief: the agent asks which
+   meeting, then answers from the client's email, Salesforce, the portfolio and the guide, and cites the guide for
+   each point it raises.
 
 ## Watch each step
 
@@ -47,14 +58,14 @@ add the client lookups as tools and publish it so the team can chat with it. Eac
 
 ![Ask the draft a question and check the source of its answer](https://opsai.chanl.ai/docs/media/wealth-agent-try.mp4)
 
-![Add the holdings lookup and see the agent use it](https://opsai.chanl.ai/docs/media/wealth-agent-tool.mp4)
+![Add the calendar, mail, Salesforce and portfolio lookups, then see the draft ask which meeting](https://opsai.chanl.ai/docs/media/wealth-agent-tool.mp4)
 
-![Publish the agent so the team can chat with it](https://opsai.chanl.ai/docs/media/wealth-agent-publish.mp4)
+![Publish the agent, have a second publisher approve it, then ask for a brief in chat](https://opsai.chanl.ai/docs/media/wealth-agent-publish.mp4)
 
-The whole agent in one take: its instructions, the holdings tool and the knowledge attached, then a file added to the
-test chat and a question answered from all of them.
+The whole agent in one take: its instructions, the client lookups and the knowledge attached, then a brief asked for
+in chat and answered from all of them.
 
-![The whole agent in one take, tested with an attached file](https://opsai.chanl.ai/docs/media/wealth-agent-whole-agent.mp4)
+![The whole agent in one take, asked for a meeting brief in chat](https://opsai.chanl.ai/docs/media/wealth-agent-whole-agent.mp4)
 
 ## Related
 
