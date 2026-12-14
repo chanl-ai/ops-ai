@@ -13,7 +13,7 @@ from usecase_harness import TOOLS_PORT, agents, check, data, finish, in_team, lo
 
 RUN = int(time.time())
 LENDING, CARDS = "team_lending", "team_cards"
-WORKSPACE_MODULE = "mod_runtime_demo"  # the dev seed's module with no team: every team and every request reads it
+WORKSPACE_MODULE = "mod_platform_tools"  # the module with no team that every tenant has: every team and request reads it
 
 
 def asking(team: str | None) -> dict[str, str]:

@@ -1524,6 +1524,52 @@
       "title": "Place wire hold"
      },
      {
+      "access": "write",
+      "added": true,
+      "answer": "none",
+      "approvers": 1,
+      "description": "Open a case for a customer issue in your team; returns its id. Calling again with the same call key returns the same case.",
+      "inputSchema": {
+       "additionalProperties": false,
+       "properties": {
+        "customerId": {
+         "description": "The customer's id in the bank's system",
+         "type": "string"
+        },
+        "customerName": {
+         "type": "string"
+        },
+        "priority": {
+         "enum": [
+          "low",
+          "normal",
+          "high",
+          "urgent"
+         ],
+         "type": "string"
+        },
+        "subject": {
+         "description": "What the issue is, in a line",
+         "type": "string"
+        }
+       },
+       "required": [
+        "subject"
+       ],
+       "type": "object"
+      },
+      "moduleId": "mod_platform_tools",
+      "moduleName": "Platform tools",
+      "name": "open_case",
+      "outputShape": null,
+      "requiresApproval": false,
+      "reviewerRole": null,
+      "source": "team",
+      "stepUp": false,
+      "testAccount": false,
+      "title": "Open case"
+     },
+     {
       "access": "read",
       "added": true,
       "answer": "none",
@@ -1582,52 +1628,6 @@
       "stepUp": false,
       "testAccount": false,
       "title": "Lookup customer"
-     },
-     {
-      "access": "write",
-      "added": true,
-      "answer": "none",
-      "approvers": 1,
-      "description": "Open a case for a customer issue in your team; returns its id. Calling again with the same call key returns the same case.",
-      "inputSchema": {
-       "additionalProperties": false,
-       "properties": {
-        "customerId": {
-         "description": "The customer's id in the bank's system",
-         "type": "string"
-        },
-        "customerName": {
-         "type": "string"
-        },
-        "priority": {
-         "enum": [
-          "low",
-          "normal",
-          "high",
-          "urgent"
-         ],
-         "type": "string"
-        },
-        "subject": {
-         "description": "What the issue is, in a line",
-         "type": "string"
-        }
-       },
-       "required": [
-        "subject"
-       ],
-       "type": "object"
-      },
-      "moduleId": "mod_runtime_demo",
-      "moduleName": "Runtime demo tools",
-      "name": "open_case",
-      "outputShape": null,
-      "requiresApproval": false,
-      "reviewerRole": null,
-      "source": "team",
-      "stepUp": false,
-      "testAccount": false,
-      "title": "Open case"
      },
      {
       "access": "write",
@@ -3045,7 +3045,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -3296,7 +3296,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -3384,7 +3384,7 @@
        "id": "mod_runtime_demo",
        "major": 1,
        "name": "runtime-demo-tools",
-       "operationCount": 4,
+       "operationCount": 3,
        "ownerTeam": "Platform",
        "p95Ms": "<timing>",
        "pendingApprovals": 0,
@@ -3537,7 +3537,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -3573,7 +3573,7 @@
        "id": "mod_runtime_demo",
        "major": 1,
        "name": "runtime-demo-tools",
-       "operationCount": 4,
+       "operationCount": 3,
        "ownerTeam": "Platform",
        "p95Ms": "<timing>",
        "pendingApprovals": 0,
@@ -3719,7 +3719,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -3811,7 +3811,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -3958,7 +3958,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -4071,7 +4071,7 @@
        "id": "mod_runtime_demo",
        "major": 1,
        "name": "runtime-demo-tools",
-       "operationCount": 4,
+       "operationCount": 3,
        "ownerTeam": "Platform",
        "p95Ms": "<timing>",
        "pendingApprovals": 0,
@@ -4711,7 +4711,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -5017,7 +5017,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -5263,7 +5263,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,
@@ -5502,7 +5502,7 @@
        "id": "mod_runtime_demo",
        "major": 1,
        "name": "runtime-demo-tools",
-       "operationCount": 4,
+       "operationCount": 3,
        "ownerTeam": "Platform",
        "p95Ms": "<timing>",
        "pendingApprovals": 0,
@@ -5551,7 +5551,7 @@
       "expiringApprovals": 2,
       "expiringModules": 2,
       "modules": 15,
-      "operations": 31
+      "operations": 30
      },
      "viewCounts": {
       "all": 15,

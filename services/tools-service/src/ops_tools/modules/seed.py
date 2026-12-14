@@ -883,7 +883,9 @@ def aggregates(
         )
     )
     held = {o["name"] for m in out for o in m["operations"]}
-    rest = [t for t in [*catalogued, *PLATFORM_TOOLS] if t["name"] not in held and not t.get("system")]
+    # The platform's own tools (open_case) are not listed here: ensure_platform_tools gives every team the Platform
+    # tools module for them, so a Runtime module for them alone would show every team a second, "demo" copy.
+    rest = [t for t in catalogued if t["name"] not in held and not t.get("system")]
     if rest:
         # The catalogue's runtime tools are the platform's, like the platform tools module: no team owns them.
         out.append(runtime_module(rest, tenant_id=tenant_id, team_id=None, me=seed["currentUser"], at=ago(30)))
