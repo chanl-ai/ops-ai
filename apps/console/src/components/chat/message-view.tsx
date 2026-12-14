@@ -20,7 +20,7 @@ import { failureKindWords } from '@/lib/failure-words';
 import { codeOf } from '@chanl-ai/ops-ai';
 import { foldedLine, orderReply } from '@/lib/reply-order';
 import { teamLoginLines } from '@/lib/login-words';
-import { shownMasked } from '@/lib/masked-values';
+import { shown, shownMasked } from '@/lib/masked-values';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
@@ -275,7 +275,7 @@ export function AssistantMessage({
       {settled && onReply && !readOnly && !!followUps?.length && (
         <Suggestions data-testid="follow-ups" className="flex-wrap">
           {followUps.slice(0, 3).map((f) => (
-            <Suggestion key={f} suggestion={f} onClick={() => onReply(f)} className="h-7 rounded-full px-3 text-xs font-normal" data-testid="follow-up" />
+            <Suggestion key={f} suggestion={f} onClick={() => onReply(f)} className="h-7 rounded-full px-3 text-xs font-normal" data-testid="follow-up">{shown(f)}</Suggestion>
           ))}
         </Suggestions>
       )}
