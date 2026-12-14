@@ -51,7 +51,11 @@ case "$1 $2" in
     printf '['; sep=''
     for n in $(cat "$FAKE_DIR/apps.txt"); do printf '%s{"Name":"%s"}' "$sep" "$n"; sep=','; done
     printf ']\\n'; exit 0 ;;
-  "apps create") echo "$3" >> "$FAKE_DIR/apps.txt"; [ "${FAKE_FAIL_ON:-}" != "apps create" ] || exit 1; exit 0 ;;
+  "apps create")
+    echo "$3" >> "$FAKE_DIR/apps.txt"
+    # FAKE_TAKEN: another run created the name first, so the listing holds an app this run did not make.
+    [ "${FAKE_TAKEN:-}" != 1 ] || { echo "Error: Name has already been taken" >&2; exit 1; }
+    [ "${FAKE_FAIL_ON:-}" != "apps create" ] || exit 1; exit 0 ;;
   "apps destroy")
     grep -vxF "$3" "$FAKE_DIR/apps.txt" > "$FAKE_DIR/apps.new" || true
     mv "$FAKE_DIR/apps.new" "$FAKE_DIR/apps.txt"; exit 0 ;;
@@ -92,8 +96,11 @@ def run(
     migration: bool = False,
     apps: tuple[str, ...] = (),
     machines: dict[str, str] | None = None,
+    via_make: bool = False,
     **given: str,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """`via_make` starts the real `stg-prototype-<mode>` target of make/staging.mk, with the real make/python.mk beside
+    it (which defines KEEP), instead of the script, so a variable make also sets reaches the script as make sends it."""
     repo, bin_dir, conf, fake, tmp = (tmp_path / d for d in ("repo", "bin", "conf", "fake", "tmp"))
     for d in (bin_dir, conf, fake, tmp):
         d.mkdir(parents=True)
@@ -104,6 +111,11 @@ def run(
         else:  # the script under test is missing: the run then fails for that reason, not for a missing copy source
             (repo / name).write_text("")
     (repo / "deploy/fly/stg_deploy.sh").write_text(FAKE_DEPLOY)
+    if via_make:
+        (repo / "make").mkdir()
+        for name in ("make/python.mk", "make/staging.mk"):
+            shutil.copy(ROOT / name, repo / name)
+        (repo / "Makefile").write_text("ROOT := $(CURDIR)\ninclude make/python.mk\ninclude make/staging.mk\n")
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
@@ -125,9 +137,9 @@ def run(
         (fake / f"machines-{app}.json").write_text(text)
     for log in ("calls.log", "secrets.log", "stdin.log", "deploy.log"):
         (fake / log).touch()
-    kept = {
-        k: v for k, v in os.environ.items() if not k.startswith(("STG_", "PG", "FAKE_")) and k not in {"DRY", "KEEP"}
-    }
+    # MAKEFLAGS and its kin come from the make that runs the script tests and would steer the one this test starts.
+    dropped = {"DRY", "KEEP", "PROTO_KEEP", "MAKEFLAGS", "MFLAGS", "MAKELEVEL"}
+    kept = {k: v for k, v in os.environ.items() if not k.startswith(("STG_", "PG", "FAKE_")) and k not in dropped}
     env = {
         **kept,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -141,8 +153,9 @@ def run(
         "NAME": "pilot",
         **given,
     }
+    command = ["make", "-s", "-C", str(repo), f"stg-prototype-{mode}"] if via_make else None
     done = subprocess.run(
-        ["sh", str(repo / "deploy/fly/stg_prototype.sh"), mode],
+        command or ["sh", str(repo / "deploy/fly/stg_prototype.sh"), mode],
         env=env,
         capture_output=True,
         text=True,
@@ -262,6 +275,27 @@ def test_a_failed_step_destroys_the_app_and_leaves_no_secrets_behind(tmp_path: P
     ) < made.index(f"apps destroy {APP} --yes"), made
     assert list((tmp_path / "tmp").iterdir()) == []
     assert leaked(done, fake) == []
+
+
+def test_the_make_target_keeps_the_app_when_the_variable_named_in_its_help_is_set(tmp_path: Path) -> None:
+    """Fails when the variable that keeps the app is one a make file also sets. make/python.mk defines KEEP, so
+    `KEEP=1 make stg-prototype-up` handed the script that file's command line, not 1, and ended the app it was told
+    to keep; a test that starts the script alone sets KEEP itself and cannot see it."""
+    done, fake = run(tmp_path, via_make=True, PROTO_KEEP="1")
+    assert done.returncode == 0, done.stdout + done.stderr
+    made = calls(fake)
+    assert not any(c.startswith("apps destroy") for c in made), made
+    assert "kept" in done.stdout and "stg-prototype-down NAME=pilot" in done.stdout, done.stdout
+
+
+def test_a_create_that_loses_the_name_to_another_run_leaves_that_runs_app_alone(tmp_path: Path) -> None:
+    """Fails when a failed `fly apps create` ends the app of the name, though the failure says another run made it
+    (two `up` of one NAME at once pass the existence check, and the loser would destroy the winner mid-deploy)."""
+    done, fake = run(tmp_path, FAKE_TAKEN="1")
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert not any(c.startswith("apps destroy") for c in calls(fake)), calls(fake)
+    assert APP in (fake / "apps.txt").read_text().split(), "the other run's app was removed"
+    assert "already been taken" in done.stderr, done.stderr
 
 
 def test_an_existing_app_of_that_name_is_refused_and_never_destroyed(tmp_path: Path) -> None:
