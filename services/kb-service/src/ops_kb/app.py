@@ -196,8 +196,14 @@ def platform_people(settings: Settings) -> PlatformPeople | None:
     no platform-service, where the stored owner is shown as it is."""
     if settings.platform is None:
         return None
+    # One short try, as agents_usage does: a slow directory leaves the stored owner shown instead of holding every page
+    # for the endpoint's timeout and retries.
+    platform = settings.endpoint("platform").model_copy(
+        update={"timeout_s": settings.kb_people_timeout_s, "retries": 0}
+    )
+    short = settings.model_copy(update={"platform": platform})
     return PlatformPeople(
-        ServiceClient.for_settings(settings, service="kb", audience="platform", scopes=["settings:view"])
+        ServiceClient.for_settings(short, service="kb", audience="platform", scopes=["settings:view"])
     )
 
 
