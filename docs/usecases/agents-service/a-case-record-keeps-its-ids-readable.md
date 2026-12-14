@@ -35,14 +35,15 @@ tokens the console words.
 
 | Needs | How |
 |---|---|
-| platform-service, models-service on the fake OpenAI, the agents service and a worker | `scripts/ai_steps_stack.py` |
-| The fake model's answer | `services/agents-service/tests/fixtures/ai-steps-fake-openai/script.json` (UCAG6 marker) |
+| PostgreSQL | `make db-up` |
+| The run | `make usecase-test UC=uc-agents-6 LAYER=api` |
+| The fake model's answer | `services/models-service/seed/demo-fake-openai/script.json` (UCAG6-CASE rule) |
 
 ## Steps and expected results
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Create and publish an agent; ask it for Ann's case (the fake model presents CaseNumber, AccountId, memberId, accountNumber under a 15 character value, and ssnLast4) | The record streams with the case number `00044817` and the account id `001300000000ACMEAA` as written, `[account]` for the member number and the account number, `[SSN]` for the last four, and "Ann Lee" |
+| 1 | As the builder create and publish an agent (the approver approves it if it waits); ask it for Ann's case (the fake model presents CaseNumber, AccountId, memberId, accountNumber under a 15 character value, and ssnLast4) | The record streams with the case number `00044817` and the account id `001300000000ACMEAA` as written, `[account]` for the member number and the account number, `[SSN]` for the last four, and "Ann Lee" |
 | 2 | Read the thread | The stored record is the same |
 
 ## Acceptance layers
