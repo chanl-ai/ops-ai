@@ -1,0 +1,145 @@
+// uc-1000 a risk admin creates a project, ui layer: docs/usecases/platform-service/a-risk-admin-creates-a-project.md.
+// A stack on saved risk data (OPS_RISK_SOURCE=stored) with the Policy library made, as `make demo-risk` leaves it. Priya,
+// an admin, reads the Portfolio: counted numbers only, with the rest under Not tracked yet. She then asks the Policy
+// library from the Portfolio. The Ask route is slowed, failed or altered in the browser only, so each case is certain:
+// she closes the sheet while an answer is written and finds it there on reopening; a failed answer is asked again on
+// its own turn with Try again; an answer the model did not write says so and why; a reload while an answer is on its
+// way leaves Try again, not a spinner. Screenshots go to evidenceDir('1000', 'uc').
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+
+const ADMIN = 'p.shah@harborpine.example';
+const PASSWORD = 'northfield-demo';
+const SHOTS = evidenceDir('1000', 'uc');
+const ANSWERS = '**/v1/risk/answers';
+const QUESTION = 'Who must tell Model Risk when a vendor changes its model?';
+
+async function step(name, body, page) {
+  try {
+    await body();
+  } catch (e) {
+    await page?.screenshot({ path: join(SHOTS, `failed-${name.split(' ')[0]}.png`) }).catch(() => {});
+    check(name, false, `${String(e).slice(0, 300)} at ${page?.url() ?? 'no page'}`);
+  }
+}
+
+// OPS_LANE_CONSOLE_URL: a lane's own running stack that `make demo-risk` seeded, used as it is; else the harness starts
+// one (or, with OPS_USECASE_BASE_URL, uses a deployed one).
+const lane = process.env.OPS_LANE_CONSOLE_URL?.replace(/\/+$/, '');
+const run = lane ? (body) => body(lane) : (body) => withUiStack(body, { platform: true, platformEnv: { OPS_FLAGS: JSON.stringify(['risk_area']), OPS_RISK_SOURCE: 'stored' } });
+
+await run(
+  async (consoleUrl) => {
+    mkdirSync(SHOTS, { recursive: true });
+    const errors = [];
+    const browser = await chromium.launch();
+    try {
+      const page = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
+      const sheet = page.getByTestId('risk-ask-corpus-sheet');
+      const open = async () => {
+        await page.getByTestId('risk-ask-corpus').click();
+        await sheet.waitFor({ timeout: 30_000 });
+      };
+      const close = async () => {
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({ state: 'detached', timeout: 30_000 });
+      };
+      const ask = async (question) => {
+        await sheet.getByTestId('risk-ask-question').fill(question);
+        await sheet.getByTestId('risk-ask-question').press('Enter');
+      };
+      const settled = (turn) => turn.locator('[data-testid="risk-ask-answer"], [data-testid="risk-ask-no-answer"]').first();
+
+      await step('1 the Portfolio shows counted numbers and lists the rest as not tracked yet', async () => {
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
+        const notTracked = await page.getByTestId('risk-not-tracked').isVisible();
+        const portfolio = page.getByTestId('risk-portfolio');
+        // A number nothing counts yet is never shown as a tile, a chart or a table column.
+        const uncounted = {};
+        for (const label of ['Open risks', 'Above appetite', 'Median days to sign-off', 'Mitigations overdue']) uncounted[label] = await portfolio.getByText(label, { exact: true }).count();
+        const charts = (await page.getByTestId('risk-trend-empty').count()) + (await page.getByTestId('risk-categories-empty').count());
+        const ok = notTracked && charts === 0 && Object.values(uncounted).every((n) => n === 0);
+        check('1 the Portfolio shows counted numbers and lists the rest as not tracked yet', ok, { notTracked, charts, uncounted });
+        await page.screenshot({ path: join(SHOTS, 'portfolio-1440.png'), fullPage: true });
+      }, page);
+
+      await step('2 an answer written while the sheet is closed is there on reopening', async () => {
+        await page.route(ANSWERS, async (route) => {
+          await new Promise((r) => setTimeout(r, 4000));
+          await route.continue();
+        });
+        await open();
+        const before = await sheet.getByTestId('risk-ask-turn').count();
+        await ask(QUESTION);
+        await sheet.getByTestId('risk-ask-turn').nth(before).waitFor({ timeout: 10_000 });
+        await close();
+        await page.waitForResponse(ANSWERS, { timeout: 90_000 });
+        await page.unroute(ANSWERS);
+        await open();
+        const turn = sheet.getByTestId('risk-ask-turn').nth(before);
+        const arrived = await settled(turn).waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const spinning = await turn.getByRole('status').count();
+        check('2 an answer written while the sheet is closed is there on reopening', arrived && spinning === 0, { arrived, spinning });
+        await page.screenshot({ path: join(SHOTS, 'kept-after-reopen-1440.png') });
+      }, page);
+
+      await step('3 Try again asks a failed question again on its own turn', async () => {
+        let failed = false;
+        await page.route(ANSWERS, async (route) => {
+          if (failed) return route.continue();
+          failed = true;
+          await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'knowledge_unavailable', message: 'Knowledge could not be reached.' } }) });
+        });
+        const before = await sheet.getByTestId('risk-ask-turn').count();
+        await ask('Which policy covers model changes?');
+        const turn = sheet.getByTestId('risk-ask-turn').nth(before);
+        await turn.getByTestId('risk-ask-failed').waitFor({ timeout: 30_000 });
+        await turn.getByTestId('risk-ask-try-again').click();
+        const answered = await settled(turn).waitFor({ timeout: 90_000 }).then(() => true, () => false);
+        const turns = await sheet.getByTestId('risk-ask-turn').count();
+        await page.unroute(ANSWERS);
+        check('3 Try again asks a failed question again on its own turn', answered && turns === before + 1, { answered, turns, before });
+      }, page);
+
+      await step('4 an answer the model did not write says so and why', async () => {
+        await page.route(ANSWERS, async (route) => {
+          const real = await route.fetch();
+          const body = await real.json();
+          body.data = { ...body.data, noAnswer: false, shape: 'passages', answerSkipped: 'timeout' };
+          await route.fulfill({ response: real, body: JSON.stringify(body) });
+        });
+        const before = await sheet.getByTestId('risk-ask-turn').count();
+        await ask('What does the vendor policy say about notice?');
+        const notice = sheet.getByTestId('risk-ask-turn').nth(before).getByTestId('risk-ask-answer-skipped');
+        const shown = await notice.waitFor({ timeout: 90_000 }).then(() => true, () => false);
+        const words = shown ? await notice.innerText() : '';
+        await page.unroute(ANSWERS);
+        check('4 an answer the model did not write says so and why', shown && words.includes('took longer'), { shown, words });
+      }, page);
+
+      await step('5 a reload while an answer is on its way leaves Try again, not a spinner', async () => {
+        await page.route(ANSWERS, () => new Promise(() => {}));
+        const before = await sheet.getByTestId('risk-ask-turn').count();
+        await ask('Is a vendor model change a material change?');
+        await sheet.getByTestId('risk-ask-turn').nth(before).waitFor({ timeout: 10_000 });
+        await page.unroute(ANSWERS);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
+        await open();
+        const turn = sheet.getByTestId('risk-ask-turn').nth(before);
+        const offered = await turn.getByTestId('risk-ask-try-again').waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const spinning = await turn.getByRole('status').count();
+        check('5 a reload while an answer is on its way leaves Try again, not a spinner', offered && spinning === 0, { offered, spinning });
+        await page.screenshot({ path: join(SHOTS, 'reload-pending-1440.png') });
+      }, page);
+
+      check('6 no page error', errors.length === 0, errors.slice(0, 3));
+    } finally {
+      await browser.close();
+    }
+  },
+);
+finish();
