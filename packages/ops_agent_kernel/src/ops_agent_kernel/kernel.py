@@ -1448,9 +1448,11 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         modes=modes.Modes(fixed=req.loop.kind != "auto"),
     )
     # search_knowledge is never deferred: search_tools does not return it, so a hidden one would leave the agent's
-    # bases unreachable and its answer uncited once it has more tools than the threshold.
+    # bases unreachable and its answer uncited once it has more tools than the threshold. A pinned tool is the
+    # builder's choice to offer on every step, so it is never deferred either.
+    kept = {SEARCH_KNOWLEDGE, *req.settings.pinned_tools}
     tools = [
-        _tool(state, ports, g, deferred=searching and g.name != SEARCH_KNOWLEDGE)
+        _tool(state, ports, g, deferred=searching and g.name not in kept)
         for g in sorted(req.tools, key=lambda t: t.name)
     ] + (
         [
@@ -1595,6 +1597,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 run=state.run.model_copy(deep=True) if state.tracks else None,
                 modes=list(state.modes.steps),
                 plan_required=state.plan_required,
+                discovery_cap_reached=req.settings.max_builtin_calls if state.builtins_refused is not None else None,
                 **extra,
             )
         )

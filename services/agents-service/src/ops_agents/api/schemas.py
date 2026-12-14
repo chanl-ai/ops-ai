@@ -220,6 +220,19 @@ class PatternsView(Out):
     parallel_reads: bool = True
 
 
+class ToolUseView(Out):
+    """How the agent uses its tools, as replied; saved as the spec's `tools`. Unset values are null."""
+
+    # Granted tools offered on every turn, even above the count where the rest hide behind search.
+    pinned: list[str] = Field(default_factory=list[str])
+    # The agent's own per-turn cap on search_tools, present and load_skill (0-20); null takes the install's.
+    discovery_cap: int | None = None
+    # Whether it may search its own knowledge; null is on when it has knowledge bases.
+    knowledge_search: bool | None = None
+    # The install's cap, which a null discoveryCap runs on; on the detail reply only, never saved.
+    discovery_cap_default: int | None = None
+
+
 class AgentUses(Out):
     """How many of each kind the agent holds, for the page's one-line summary."""
 
@@ -282,6 +295,7 @@ class Agent(Out):
     # brief: the prompt is written from the brief. full: the builder's own instructions, with the never rules last.
     prompt_mode: Literal["brief", "full"] | None = None
     patterns: PatternsView = Field(default_factory=PatternsView)
+    tools: ToolUseView = Field(default_factory=ToolUseView)
     # The model settings the version saved, by knob name; empty runs on the model's defaults.
     model_settings: dict[str, float | int | str] = Field(default_factory=dict[str, float | int | str])
     uses: AgentUses = Field(default_factory=AgentUses)

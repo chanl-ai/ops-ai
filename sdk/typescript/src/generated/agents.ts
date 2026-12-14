@@ -4860,6 +4860,7 @@ export interface components {
             templateId?: string | null;
             /** Toolids */
             toolIds: string[];
+            tools?: components["schemas"]["ToolUseView"];
             /** Updatedat */
             updatedAt: string;
             /** Usedin */
@@ -5039,6 +5040,7 @@ export interface components {
             /** Templateid */
             templateId?: string | null;
             toolIds?: components["schemas"]["JsonValue"];
+            tools?: components["schemas"]["JsonValue"];
             widgetPins?: components["schemas"]["JsonValue"];
             widgets?: components["schemas"]["JsonValue"];
         };
@@ -5256,6 +5258,7 @@ export interface components {
             skills?: (string | components["schemas"]["SkillRef"])[] | null;
             /** Toolids */
             toolIds?: string[] | null;
+            tools?: components["schemas"]["ToolUse"] | null;
             /**
              * Whenunsure
              * @default handoff
@@ -16612,6 +16615,34 @@ export interface components {
              * @enum {string}
              */
             type: "tool_start";
+        };
+        /**
+         * ToolUse
+         * @description How the agent uses its tools: `pinned` tools are offered on every turn and must be among `toolIds` (else
+         *     `pin_not_granted`); `discoveryCap` is its own per-turn cap on search_tools, present and load_skill, 0 to 20 (else
+         *     `discovery_cap_out_of_range`), unset for the install's; `knowledgeSearch` unset is on when it has bases.
+         */
+        ToolUse: {
+            /** Discoverycap */
+            discoveryCap?: number | null;
+            /** Knowledgesearch */
+            knowledgeSearch?: boolean | null;
+            /** Pinned */
+            pinned?: string[] | null;
+        };
+        /**
+         * ToolUseView
+         * @description How the agent uses its tools, as replied; saved as the spec's `tools`. Unset values are null.
+         */
+        ToolUseView: {
+            /** Discoverycap */
+            discoveryCap?: number | null;
+            /** Discoverycapdefault */
+            discoveryCapDefault?: number | null;
+            /** Knowledgesearch */
+            knowledgeSearch?: boolean | null;
+            /** Pinned */
+            pinned?: string[];
         };
         /** ToolUsedBy */
         ToolUsedBy: {

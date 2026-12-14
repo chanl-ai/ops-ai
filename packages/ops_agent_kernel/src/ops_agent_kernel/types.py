@@ -203,6 +203,8 @@ class AgentSettings:
     # answer "answer in text now" and are withdrawn. None: no cap. They reach no system, so max_tool_calls never
     # charges them, and without this a model can spend every step on them.
     max_builtin_calls: int | None = MAX_BUILTIN_CALLS
+    # Granted tools offered on every step even when the rest hide behind search_tools (the agent's pinned tools).
+    pinned_tools: frozenset[str] = frozenset[str]()
     # Check the finished answer with no model call (answer_check.py): an error code, a stray last word, a question
     # after reads that all succeeded, uncited knowledge. A defect gets one correction call naming it.
     end_check: bool = False
@@ -541,3 +543,6 @@ class TurnResult:
     plan_required: bool = False
     # Whether the answer met the loop's quality bar; None when the loop sets none.
     bar_met: bool | None = None
+    # The per-turn cap on search_tools, present and load_skill when a call reached it (max_builtin_calls); None when
+    # none did. The turn may still answer (stop reason final), so the run trace shows the cap from this.
+    discovery_cap_reached: int | None = None

@@ -237,6 +237,27 @@ def memory_of(spec: Json) -> AgentMemory:
     return cast(AgentMemory, {"enabled": True, "kinds": ["fact", "preference", "episode"], **held})
 
 
+class ToolUse(TypedDict):
+    """How the agent uses its tools (the spec's `tools`): tools offered on every turn, its own per-turn cap on
+    search_tools, present and load_skill (None takes the install's), and whether it may search its knowledge (None is
+    on when it has bases)."""
+
+    pinned: list[str]
+    discoveryCap: int | None
+    knowledgeSearch: bool | None
+
+
+def tool_use_of(spec: Json) -> ToolUse:
+    """The stored `tools` settings, each unset value as None; a version saved before them has none."""
+    held = json_object(spec.get("tools"))
+    cap, search = held.get("discoveryCap"), held.get("knowledgeSearch")
+    return {
+        "pinned": [str(t) for t in json_list(held.get("pinned"))],
+        "discoveryCap": cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
+        "knowledgeSearch": search if isinstance(search, bool) else None,
+    }
+
+
 def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
     """The catalogue definition the runtime serves for one version."""
     s = cast(AgentSpec, spec)
@@ -254,13 +275,19 @@ def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
     widget_settings = s.get("widgets") or {}
     caps = s.get("guardrails") or {}
     document = json_object(json_object(spec.get(DOCUMENT_KEY)).get("written"))
+    use = tool_use_of(spec)
+    granted = list(s.get("toolIds") or [])
     return AgentDefinition(
         id=agent_id,
         name=s["name"],
         role=s["role"],
         version=version,
         instructions=fragments,
-        tools=list(s.get("toolIds") or []),
+        tools=granted,
+        # A pin whose grant is gone is inert: the save drops it, and a version stored before that offers nothing extra.
+        pinned_tools=[t for t in use["pinned"] if t in granted],
+        max_builtin_calls=use["discoveryCap"],
+        knowledge_search=use["knowledgeSearch"],
         default_kb_ids=list(s.get("collections") or []),
         all_team_knowledge=bool(s.get("allTeamKnowledgeBases")),
         accounts={str(k): str(v) for k, v in dict(s.get("accounts") or {}).items()},
@@ -641,6 +668,8 @@ class AgentView(TypedDict):
     brief: Json | None
     promptMode: str | None
     patterns: Json
+    # tool_use_of's settings; the agents route adds `discoveryCapDefault`, the install's cap, on every reply.
+    tools: Json
     modelSettings: dict[str, float | int | str]
     uses: agent_brief.Uses
     controls: Json
@@ -712,6 +741,7 @@ def agent_view(row: Mapping[str, JsonValue], spec: Json, tasks: int) -> AgentVie
             "brief": s.get("brief"),
             "promptMode": agent_brief.mode_of(spec),
             "patterns": agent_brief.patterns_of(spec).model_dump(by_alias=True),
+            "tools": cast(Json, tool_use_of(spec)),
             "modelSettings": model_settings_of(spec),
             "uses": agent_brief.uses_of(spec),
             "controls": CONTROLS,

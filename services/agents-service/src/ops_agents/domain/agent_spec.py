@@ -32,6 +32,8 @@ API_VERSION: Final = "ops.ai/v2"
 # their defaults; the helper and case caps are also the schema's maxItems.
 SPEC_MAX_BYTES: Final = 262_144
 OUTPUT_SCHEMA_MAX_BYTES: Final = 32 * 1024
+# An agent's own per-turn cap on search_tools, present and load_skill; 0 is an agent that never discovers.
+DISCOVERY_CAP_MAX: Final = 20
 # The key of a stored version that holds the document as written and the per-field digests.
 DOCUMENT_KEY: Final = "specDocument"
 # What a version saved without a cap runs on (api/agent_registry.py PLATFORM_MODEL_CALLS).
@@ -103,6 +105,19 @@ class Widgets(In):
     pins: list[WidgetRef] = Field(default_factory=list[WidgetRef])
     compose: bool = False
     per_turn: int | None = Field(default=None, ge=0, le=10)
+
+
+class ToolUse(In):
+    """How the agent uses its tools: `pinned` tools are offered on every turn and must be among `toolIds` (else
+    `pin_not_granted`); `discoveryCap` is its own per-turn cap on search_tools, present and load_skill, 0 to 20 (else
+    `discovery_cap_out_of_range`), unset for the install's; `knowledgeSearch` unset is on when it has bases."""
+
+    pinned: list[ToolId] | None = Field(default=None, max_length=200)
+    discovery_cap: int | None = None
+    knowledge_search: bool | None = None
+
+    def unset(self) -> bool:
+        return not self.pinned and self.discovery_cap is None and self.knowledge_search is None
 
 
 class Budget(In):
@@ -323,6 +338,7 @@ class AgentSpec(In):
     ) = Field(default=None, max_length=12)
     channels: list[Literal["voice", "chat", "email", "api"]] | None = None
     tool_ids: list[ToolId] | None = Field(default=None, max_length=200)
+    tools: ToolUse | None = None
     collections: list[Annotated[str, Field(pattern=r"^kb_[a-z0-9_]+$")]] | None = None
     all_team_knowledge_bases: bool = False
     skills: list[Annotated[str, Field(pattern=r"^sk_[a-z0-9_]+$")] | SkillRef] | None = Field(
@@ -433,6 +449,43 @@ def modes_available(spec: AgentSpec) -> set[str]:
     return out
 
 
+def _tool_use_problems(spec: AgentSpec) -> list[Problem]:
+    """A pin only keeps a granted tool offered, so it never grants one; the cap is 0 to DISCOVERY_CAP_MAX."""
+    use = spec.tools
+    if use is None:
+        return []
+    granted = set(spec.tool_ids or [])
+    out = [
+        Problem(pointer("tools", "pinned", i), "pin_not_granted", f"Grant {t} before pinning it.")
+        for i, t in enumerate(use.pinned or [])
+        if t not in granted
+    ]
+    cap = use.discovery_cap
+    if cap is not None and not 0 <= cap <= DISCOVERY_CAP_MAX:
+        out.append(
+            Problem(
+                "/tools/discoveryCap",
+                "discovery_cap_out_of_range",
+                f"The discovery cap is {cap}; set 0 to {DISCOVERY_CAP_MAX}, or leave it out for the install's.",
+            )
+        )
+    return out
+
+
+def without_removed_pins(raw: Json, held_tool_ids: list[str]) -> Json:
+    """`raw` without the pins on tools the saved version granted and this save takes away: removing a grant removes
+    its pin, while a pin on a tool never granted is still refused (`pin_not_granted`)."""
+    use = raw.get("tools")
+    if not isinstance(use, dict) or not isinstance(pinned := use.get("pinned"), list):
+        return raw
+    granted = raw.get("toolIds")
+    kept_ids = set(cast(list[str], granted)) if isinstance(granted, list) else set[str]()
+    removed = set(held_tool_ids) - kept_ids
+    if not removed:
+        return raw
+    return {**raw, "tools": {**use, "pinned": [p for p in pinned if p not in removed]}}
+
+
 def document_problems(spec: AgentSpec) -> list[Problem]:
     """Rules 2, 6, 8, 12, 13 (the ceiling against the default), 14 (the fallback against the model) and 15: what the
     document breaks on its own."""
@@ -453,6 +506,7 @@ def document_problems(spec: AgentSpec) -> list[Problem]:
                     f"A helper used as a tool needs loop kind auto or supervisor, not {kind}.",
                 )
             )
+    out.extend(_tool_use_problems(spec))
     if kind == "long_running":
         if spec.sandbox is None:
             out.append(Problem("/loop", "sandbox_required", "A long-running loop needs a sandbox."))
@@ -648,6 +702,12 @@ def to_stored(
         "thinking": str((spec.model_settings or {}).get("thinking") or "default"),
         "parallelReads": loop.parallel_reads if loop is not None else True,
     }
+    if spec.tools is not None and not spec.tools.unset():
+        out["tools"] = {
+            "pinned": list(spec.tools.pinned or []),
+            "discoveryCap": spec.tools.discovery_cap,
+            "knowledgeSearch": spec.tools.knowledge_search,
+        }
     if (brief := stored_brief(spec)) is not None:
         # A menu section is stored under the list's label, as the brief editor's save stores it.
         brief = brief.model_copy(
@@ -721,6 +781,7 @@ FIELDS: Final = (
     "modelSettings",
     "channels",
     "toolIds",
+    "tools",
     "collections",
     "allTeamKnowledgeBases",
     "skills",
@@ -826,6 +887,10 @@ def canonical(stored: Mapping[str, JsonValue], labels: Mapping[str, str] | None 
         out["limits"] = {**cast(Json, out.get("limits") or {}), "conversationBudget": budget}
     if (loop := _loop_of(doc, caps, patterns)) is not None:
         out["loop"] = loop
+    # Only what is set: an agent that never set them reads back with no `tools`, as it was saved.
+    use: Json = {k: v for k, v in cast(Json, stored.get("tools") or {}).items() if v not in (None, [])}
+    if use:
+        out["tools"] = use
     for key in DOCUMENT_ONLY:
         if key in doc:
             out[key] = doc[key]
