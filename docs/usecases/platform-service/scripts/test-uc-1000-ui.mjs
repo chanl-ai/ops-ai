@@ -352,6 +352,8 @@ await run(
         });
         await page.goto(`${consoleUrl}/risk/library`, { waitUntil: 'domcontentloaded' });
         await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+        // The header paints before the body; the read is held four seconds, so the shape has time to appear.
+        await page.locator('main [data-slot="skeleton"]').first().waitFor({ timeout: 3000 }).catch(() => {});
         seen.loading = {
           skeleton: await page.locator('main [data-testid$="skeleton"], main [data-slot="skeleton"]').count(),
           empty: await page.getByTestId('risk-library-empty').count(),
