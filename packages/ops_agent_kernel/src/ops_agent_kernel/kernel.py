@@ -1483,7 +1483,12 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         },
         modes=modes.Modes(fixed=req.loop.kind != "auto"),
     )
-    tools = [_tool(state, ports, g, deferred=searching) for g in sorted(req.tools, key=lambda t: t.name)] + (
+    # search_knowledge is never deferred: search_tools does not return it, so a hidden one would leave the agent's
+    # bases unreachable and its answer uncited once it has more tools than the threshold.
+    tools = [
+        _tool(state, ports, g, deferred=searching and g.name != SEARCH_KNOWLEDGE)
+        for g in sorted(req.tools, key=lambda t: t.name)
+    ] + (
         [
             _present(state),
             *([_plan(state)] if plans else []),
