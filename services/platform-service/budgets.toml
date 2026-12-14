@@ -100,6 +100,11 @@ queries = 8   # the access.view decision a Chat user fails reads the caller's ro
 ["GET /v1/risk/assessments/{assessment_id}/draft"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 
+["GET /v1/risk/corpus"]
+queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
+transactions = 3   # listed: a saved corpus is read from knowledge-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
+connections = 3
+
 ["GET /v1/risk/portfolio"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 

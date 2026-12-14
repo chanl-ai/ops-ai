@@ -63,6 +63,7 @@ from ..oauth.token import Tokens
 from ..passwords import Passwords, email_key_from
 from ..policies import Policies
 from ..risk import source_for as risk_source_for
+from ..risk_corpus import CORPUS_KEY, refuse_generic_write
 from ..roles import Roles, permissions_view
 from ..signin_options import SignInOptions
 from ..signin_settings import ProviderMetadata, SignInSettings
@@ -1207,7 +1208,7 @@ def create_public_app(
     policies = Policies(
         policy_store,
         people,
-        guards={REQUIRED: break_glass.guard_policy},
+        guards={REQUIRED: break_glass.guard_policy, CORPUS_KEY: refuse_generic_write},
         risk_area=lambda: settings.feature_flags.on("risk_area"),
     )
 

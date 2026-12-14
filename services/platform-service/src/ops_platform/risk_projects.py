@@ -22,19 +22,20 @@ No other service is called while a platform transaction is open: each store call
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from ops_identity.client import ServiceCallError, ServiceUnreachable
 from ops_service_kit.errors import Conflict, ServiceUnavailable, ValidationFailed
-from ops_service_kit.http import In, Out
+from ops_service_kit.http import In, Json, Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.names import Name120
 
-from .as_person import Person, PersonCalls
+from .as_person import NewBase, Person, PersonCalls
 from .risk import Level, ProjectKind, ProjectStatus
 from .store.members import Actor
 from .store.policies import PolicyStore
@@ -127,7 +128,7 @@ class ProjectCreate:
     stored: bool
 
     async def create(
-        self, actor: Actor, person: Person, calls: PersonCalls, body: RiskProjectIn
+        self, actor: Actor, person: Person, calls_of: Callable[[], PersonCalls], body: RiskProjectIn
     ) -> tuple[int, RiskProject]:
         """The project and 201, or 200 with the project a repeat of the same create already saved."""
         if not self.stored:
@@ -136,6 +137,8 @@ class ProjectCreate:
                 "to saved data.",
                 code="sample_source",
             )
+        # Built here, not by the route: an install on sample data has no kb or agents endpoint to build it from.
+        calls = calls_of()
         await self._check_body(actor, body)
         project_id = body.id or new_id("rp")
         if (held := await self._held(actor, body, project_id)) is not None:
@@ -231,7 +234,7 @@ class ProjectCreate:
                 code="conflict",
             )
 
-    async def _subject_in_team(self, person: Person, calls: PersonCalls, subject: SubjectIn) -> dict[str, Any]:
+    async def _subject_in_team(self, person: Person, calls: PersonCalls, subject: SubjectIn) -> Json:
         try:
             found = await calls.subject(person, subject.kind, subject.id)
         except ServiceUnreachable as e:
@@ -244,12 +247,12 @@ class ProjectCreate:
                 "subject: that agent or workflow is not in this team. Pick one from this team's list.",
                 details={"field": "subject"},
             )
-        return cast(dict[str, Any], found)
+        return found
 
     async def _make_base(
         self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, project_id: str, owner: str
     ) -> None:
-        body = {
+        body: NewBase = {
             "id": kb_id,
             "name": f"Risk: {name}",
             "owner": owner,
@@ -275,18 +278,17 @@ class ProjectCreate:
             raise
 
     @staticmethod
-    async def _own_base(person: Person, calls: PersonCalls, made: dict[str, str]) -> bool:
+    async def _own_base(person: Person, calls: PersonCalls, made: NewBase) -> bool:
         """Whether the base at the id is one this create made: kb-service shows the person only bases of the acting
         team (and workspace ones), and the name, description and owner this create writes must all match, so a base
         someone else made at a chosen id is never adopted."""
         try:
             found = await calls.read_base(person, made["id"])
-        except (ServiceCallError, ServiceUnreachable):
+        except (ServiceCallError, ServiceUnreachable, ValidationError):
             return False
-        if not isinstance(found, dict) or cast(dict[str, Any], found).get("protection") is not None:
+        if found is None or found.protection is not None:
             return False
-        seen = cast(dict[str, Any], found)
-        return all(seen.get(k) == made[k] for k in ("name", "description", "owner"))
+        return (found.name, found.description, found.owner) == (made["name"], made["description"], made["owner"])
 
     async def _drop(self, actor: Actor, person: Person, calls: PersonCalls, kb_id: str, project_id: str) -> None:
         """Deletes the base, unless a row at the project id now points at it."""

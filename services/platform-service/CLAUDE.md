@@ -77,6 +77,8 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 - A route that decides the members list's admins => do it in one read; per-member reads break the statement budget
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/platform-service -q <tests>` before the push
 - A test that flips `OPS_FLAGS` or `OPS_RISK_SOURCE` after the `signin` rig is built => the app read its settings at build, so set them in a fixture listed before `signin`
+- A Risk route that passes `calls()` into its use case => a sample install has no `OPS_KB_URL` to build the client from and answers 500; pass `calls` itself and build the client after the sample check
+- A test that expects an unhandled error from a route to raise => the kit's middleware answers 500 instead; assert the status and what was cleaned up
 
 ## Reference docs
 

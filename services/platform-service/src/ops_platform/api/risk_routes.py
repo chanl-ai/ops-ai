@@ -1,5 +1,5 @@
-"""The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub and /v1/risk/assessments/{id}/draft, and
-POST /v1/risk/projects.
+"""The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub, /v1/risk/assessments/{id}/draft and
+/v1/risk/corpus, and POST /v1/risk/projects, /v1/risk/projects/{id}/answers, /v1/risk/answers and /v1/risk/corpus.
 
 Each acts in one team, chosen as every team route chooses it (`acting`: X-Team-Id among the caller's teams, else 403),
 and reads through the source on `app.state.risk_source` (ops_platform.risk). The routes are always registered, so the
@@ -8,8 +8,9 @@ does not exist would. The area adds no cell to the roles grid yet, so reading it
 team (403 `admin_required` otherwise); a cell of its own comes with stored assessments. Only a person uses the area: an
 API key in either header is refused 401 `person_sign_in_required` before any credential is read.
 
-The create and the hub call kb-service and agents-service as the person (`ops_platform.as_person`), so they take no
-request transaction: no other service is called while a platform transaction is open.
+The create, the hub, the corpus and the Ask call kb-service and agents-service as the person
+(`ops_platform.as_person`), so they take no request transaction: no other service is called while a platform
+transaction is open. Creating the corpus also needs `team.manage` in the acting team, checked after the sample check.
 """
 
 from collections.abc import Awaitable, Callable
@@ -27,6 +28,8 @@ from ops_store import isolation
 
 from ..as_person import Person, PersonCalls
 from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSource, RiskSubject, risk_source
+from ..risk_ask import Asking, RiskAnswer, RiskAskIn
+from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
 from ..risk_projects import ProjectCreate, RiskProject, RiskProjectIn
 from ..store.members import Actor
 from ..store.policies import PolicyStore
@@ -94,7 +97,10 @@ def install_risk_routes(
     def person_of(request: Request, actor: Actor) -> Person:
         return Person(request.headers.get("authorization", ""), actor.tenant_id, actor.team_id)
 
-    creating = ProjectCreate(projects, policy_store, stored=settings.risk_source == "stored")
+    stored = settings.risk_source == "stored"
+    creating = ProjectCreate(projects, policy_store, stored=stored)
+    corpus = TeamCorpus(policy_store, people, stored=stored)
+    asking = Asking(projects, corpus)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)
@@ -132,8 +138,84 @@ def install_risk_routes(
         answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
         an install that shows sample data; 409 for a name (any case) or an agent or workflow already a project here;
         503 `knowledge_unavailable` when Knowledge did not answer, with nothing left behind."""
-        status, made = await creating.create(actor, person_of(request, actor), calls(), body)
+        status, made = await creating.create(actor, person_of(request, actor), calls, body)
         return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.get(
+        "/v1/risk/corpus",
+        name="corpus",
+        tags=["risk"],
+        response_model=Envelope[RiskCorpus],
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def read_corpus(request: Request, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
+        """Whether the team has a corpus, the knowledge base AI Risk answers from beside each project's documents, and
+        whether the caller can read it: `none` (not created), `ready` (with its document count) or `missing` (its base
+        was deleted in Knowledge). Any AI Risk user may read it; creating it needs `team.manage`."""
+        return ok((await corpus.show(actor, person_of(request, actor), calls)).model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/corpus",
+        name="create_corpus",
+        tags=["risk"],
+        status_code=201,
+        response_model=Envelope[RiskCorpus],
+        responses={
+            **ERRORS,
+            200: {"model": Envelope[RiskCorpus], "description": "The corpus the team already has, readable."},
+        },
+        dependencies=[key, on_no_tx],
+    )
+    async def create_corpus(  # pyright: ignore[reportUnusedFunction]
+        request: Request, body: RiskCorpusIn, actor: Annotated[Actor, Depends(acting)]
+    ) -> JSONResponse:
+        """Creates the team's corpus, a knowledge base named "Team corpus" made in Knowledge as the caller (who needs
+        `knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting team. Send a
+        `requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id again finds
+        the base an interrupted create left and sets it, and a team that already has a readable corpus answers 200
+        with it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an install that shows
+        sample data; 409 `corpus_name_taken` when another base holds the name; 503 `knowledge_unavailable` when
+        Knowledge did not answer, with nothing left behind."""
+        status, made = await corpus.create(actor, person_of(request, actor), calls, body)
+        return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.post(
+        "/v1/risk/projects/{project_id}/answers",
+        name="ask_project",
+        tags=["risk"],
+        response_model=Envelope[RiskAnswer],
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def ask_project(  # pyright: ignore[reportUnusedFunction]
+        request: Request, body: RiskAskIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """One written answer from a project's documents and the team corpus, with citations that say which of the two
+        each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no corpus, or one that
+        cannot be read, it answers from the project's documents and says so in `notice`. 409 `project_base_missing`
+        when the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the
+        team has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time."""
+        answered = await asking.project(actor, person_of(request, actor), calls, project_id, body.question)
+        return ok(answered.model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/answers",
+        name="ask_portfolio",
+        tags=["risk"],
+        response_model=Envelope[RiskAnswer],
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def ask_portfolio(  # pyright: ignore[reportUnusedFunction]
+        request: Request, body: RiskAskIn, actor: Annotated[Actor, Depends(acting)]
+    ) -> Any:
+        """One written answer from the team corpus alone, never from a project's documents. Asked as the caller, who
+        needs `knowledge.view`. 409 `corpus_not_set` when the team has no corpus, `corpus_missing` when it cannot be
+        read, `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did
+        not answer in time."""
+        answered = await asking.portfolio(actor, person_of(request, actor), calls, body.question)
+        return ok(answered.model_dump(by_alias=True, mode="json"))
 
     @app.get(
         "/v1/risk/projects/{project_id}/hub",

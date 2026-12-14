@@ -195,12 +195,13 @@ async def test_a_corpus_create_that_fails_leaves_no_base(
     async def refuses(self: PolicyStore, *args: Any, **kwargs: Any) -> None:
         raise RuntimeError("the database refused the setting")
 
-    monkeypatch.setattr(PolicyStore, "set", refuses)
-    with pytest.raises(RuntimeError):
-        await _corpus(signin, 2)
+    with monkeypatch.context() as patched:
+        patched.setattr(PolicyStore, "set", refuses)
+        failed = await _corpus(signin, 2)
+    # The kit's middleware turns the unhandled error into a 500 answer; the base made a moment before is deleted.
+    assert failed.status_code == 500, failed.text
     assert [p for m, p in rig.kb.calls if m == "DELETE"] == [f"/v1/knowledge-bases/kb_{rid(2)}"]
     assert rig.kb.bases == {}
-    monkeypatch.undo()
     assert (await signin.public.get(CORPUS, headers=signin.admin)).json()["data"]["state"] == "none"
 
 
@@ -211,10 +212,10 @@ async def test_a_repeated_corpus_create_returns_the_corpus_and_a_deleted_one_is_
     repeat = await _corpus(signin, 1)
     other_id = await _corpus(signin, 2)
     assert (first.status_code, repeat.status_code, other_id.status_code) == (201, 200, 200), (first.text, other_id.text)
-    assert repeat.json()["data"] == first.json()["data"] == other_id.json()["data"]
-    assert first.json()["data"] | {"documents": 3} == {
-        "source": "stored", "kbId": f"kb_{rid(1)}", "state": "ready", "documents": 3,
-    }  # fmt: skip
+    # A base just made holds no document; a repeat reads the base, which the fake says holds three.
+    ready = {"source": "stored", "kbId": f"kb_{rid(1)}", "state": "ready"}
+    assert first.json()["data"] == {**ready, "documents": 0}
+    assert repeat.json()["data"] == other_id.json()["data"] == {**ready, "documents": 3}
     assert len(rig.kb.made()) == 1 and list(rig.kb.bases) == [f"kb_{rid(1)}"]
     # The process stopped after the base and before the setting: the same id writes the setting on that base.
     owner = rig.kb.bases[f"kb_{rid(1)}"]["owner"]
@@ -324,3 +325,18 @@ async def test_asks_and_the_corpus_create_on_a_sample_install_are_refused_before
         ],
     ]
     assert codes == ["sample_source"] * 3 and kb.calls == []
+
+
+async def test_a_sample_install_with_no_knowledge_endpoint_answers_every_risk_write_and_read(
+    sample: None, signin: SignInRig
+) -> None:
+    # No `_wire`: the knowledge client is built on first use from settings, and a sample install has no endpoint to
+    # build it from, so a route that builds it before checking the source answers 500.
+    answers = [
+        await signin.public.get(CORPUS, headers=signin.admin),
+        await signin.public.post(CORPUS, json={"requestId": rid(1)}, headers=signin.admin),
+        await _ask(signin),
+        await signin.public.post(PROJECTS, json=_body("Claims triage"), headers=signin.admin),
+    ]
+    assert [a.status_code for a in answers] == [200, 409, 409, 409], [a.text for a in answers]
+    assert answers[0].json()["data"] == {"source": "sample", "kbId": None, "state": "none", "documents": None}

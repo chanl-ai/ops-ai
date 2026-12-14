@@ -7,13 +7,17 @@ it on these routes, so it decides nothing. Sign-in tokens name kb and agents as 
 the forwarded sign-in is valid there.
 
 A write is never tried again (`ServiceClient`), since the callee may have acted. The subject read makes one attempt
-with the wait `risk_subject_read_timeout_s`, so a slow agents-service delays a hub by at most that.
+with the wait `risk_subject_read_timeout_s`, so a slow agents-service delays a hub by at most that. The Ask makes one
+attempt with the wait `risk_answer_timeout_s`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal, TypedDict
+
+from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic.alias_generators import to_camel
 
 from ops_identity import ServiceClient
 from ops_identity.client import ServiceCallError, ServiceUnreachable, segment
@@ -41,11 +45,78 @@ class SubjectRead:
     removed: bool
 
 
+class Acting(TypedDict):
+    """The keyword arguments that make a `ServiceClient` call as a person."""
+
+    headers: dict[str, str]
+    tenant: str
+    team: str
+    token_header: str
+
+
+class NewBase(TypedDict):
+    """The body of kb-service's create, as the Risk area writes it."""
+
+    id: str
+    name: str
+    owner: str
+    description: str
+
+
+class _Reply(BaseModel):
+    """A callee's reply as far as this service reads it: a field the callee adds later is not an error here."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore", frozen=True)
+
+
+class BaseStats(_Reply):
+    documents: int = 0
+
+
+class BaseRead(_Reply):
+    """One knowledge base as kb-service shows it to the person."""
+
+    id: str
+    name: str
+    description: str | None = None
+    owner: str | None = None
+    # Set on a base the product made for itself and keeps out of a team's own list.
+    protection: JsonValue = None
+    stats: BaseStats = BaseStats()
+
+
+class KbCitation(_Reply):
+    n: int
+    kb_id: str
+    document_id: str
+    title: str
+    section: str
+    page: int | None = None
+    piece_number: int | None = None
+    version: str
+    snippet: str
+
+
+class KbAnswer(_Reply):
+    """kb-service's one answer over one or two bases."""
+
+    id: str
+    question: str
+    answer: str
+    citations: list[KbCitation]
+    # The bases it read, in the order asked: a further base the person may not read, or one deleted, is left out.
+    read: list[str]
+    no_answer: bool | None = None
+    shape: str
+    answer_skipped: str | None = None
+
+
 @dataclass
 class PersonCalls:
     kb: ServiceClient
     agents: ServiceClient
     subject_timeout_s: float
+    answer_timeout_s: float
 
     @classmethod
     def build(
@@ -60,10 +131,10 @@ class PersonCalls:
         kb = kb or ServiceClient.for_settings(settings, service="platform", audience="kb")
         agents = agents or ServiceClient.for_settings(settings, service="platform", audience="agents")
         agents.retries = 0
-        return cls(kb, agents, settings.risk_subject_read_timeout_s)
+        return cls(kb, agents, settings.risk_subject_read_timeout_s, settings.risk_answer_timeout_s)
 
     @staticmethod
-    def _as(person: Person) -> dict[str, Any]:
+    def _as(person: Person) -> Acting:
         return {
             "headers": {"Authorization": person.authorization, "X-Team-Id": person.team_id},
             "tenant": person.tenant_id,
@@ -71,22 +142,35 @@ class PersonCalls:
             "token_header": "X-Service-Authorization",
         }
 
-    async def make_base(self, person: Person, body: dict[str, Any]) -> Any:
+    async def make_base(self, person: Person, body: NewBase) -> None:
         """kb-service's create, as the person. ServiceCallError for its refusal, ServiceUnreachable when it did not
         answer (it may have acted)."""
-        return await self.kb.post("/v1/knowledge-bases", json=body, **self._as(person))
+        await self.kb.post("/v1/knowledge-bases", json=body, **self._as(person))
 
-    async def read_base(self, person: Person, kb_id: str) -> Any | None:
+    async def read_base(self, person: Person, kb_id: str) -> BaseRead | None:
         """One base as the person reads it; None when they cannot (not found, or another team's)."""
         try:
-            return await self.kb.get(f"/v1/knowledge-bases/{segment(kb_id)}", **self._as(person))
+            found = await self.kb.get(f"/v1/knowledge-bases/{segment(kb_id)}", **self._as(person))
         except ServiceCallError as e:
             if e.status == 404:
                 return None
             raise
+        return BaseRead.model_validate(found)
 
     async def drop_base(self, person: Person, kb_id: str) -> None:
         await self.kb.delete(f"/v1/knowledge-bases/{segment(kb_id)}", **self._as(person))
+
+    async def answer_over(self, person: Person, kb_ids: list[str], question: str) -> KbAnswer:
+        """kb-service's one answer over one or two bases, the first of which it must be able to read (404 otherwise;
+        a further one it cannot read is left out of `read`). One attempt; ServiceCallError for its refusal,
+        ServiceUnreachable when it did not answer in `answer_timeout_s`."""
+        found = await self.kb.post(
+            "/v1/knowledge-bases/answers",
+            json={"kbIds": kb_ids, "question": question},
+            timeout=self.answer_timeout_s,
+            **self._as(person),
+        )
+        return KbAnswer.model_validate(found)
 
     async def subject(self, person: Person, kind: SubjectKind, subject_id: str) -> Json | None:
         """The agent or workflow as the person reads it in the acting team; None when not found there. Raises what the
