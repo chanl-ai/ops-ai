@@ -43,6 +43,23 @@ The failure modes the tests guard are listed in `docs/packages/ops_ingest/tests.
 Settings models mirror `apps/console/src/lib/types/knowledge-ingest.ts` and `knowledge.ts` (`Rule`,
 `MetadataMapping`, `ParsingSettings`) in snake_case and accept the console's camelCase JSON unchanged.
 
+## Presets
+
+`ops_ingest.split.PRESETS` names the steps of each preset. A source's preset is the first one whose steps match
+its own, so the label is read from the steps and never stored on its own.
+
+| Preset | Steps | A table in the document |
+|---|---|---|
+| `documents` (`DOCUMENTS_SPLIT`) | `structure`, `context_headers`, `table_rows` | A lookup table (two or more columns and two or more rows with content) is one piece per row, each carrying the title and section; a smaller table stays in its section's text |
+| `policy_manual` | `structure`, `context_headers`, `parent_child` | In its section's text |
+| `help_centre` | `clean`, `structure`, `context_headers` | In its section's text |
+| `rate_table` | `table_rows` | As for `documents`; a document with no lookup table is split at its headings, with a note |
+| `email_templates` (`LEGACY_DOCUMENTS_SPLIT`) | `structure`, `context_headers` | In its section's text. These are the steps `documents` had before rows became pieces, so a source saved then reads as Email templates until it is upgraded |
+
+Under `table_rows` a header that is blank becomes `Column N`, a repeated one takes its count (`Fee`, `Fee (2)`), and a
+cell past the last header is named `Column N`, so no cell is merged or dropped. A table's caption is searched on each
+of its rows and is not part of the row's text.
+
 ## Not built yet
 
 | Gap | Note |

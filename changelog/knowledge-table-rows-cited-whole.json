@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-14",
+  "title": "Table answers cite the whole row",
+  "description": "A question answered by one row of a fee or price table now cites that whole row, so the right value is found.",
+  "tag": "improved"
+}
