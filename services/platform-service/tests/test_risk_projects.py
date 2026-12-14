@@ -407,6 +407,29 @@ async def test_a_repeated_create_returns_the_project_or_repairs_its_base(edge: E
     assert {"rp_theirs", "rp_plain", "rp_lent"}.isdisjoint(p["id"] for p in portfolio["projects"]), portfolio
 
 
+async def test_a_new_business_line_typed_by_a_team_admin_is_added_with_the_project_once(
+    edge: Edge, signin: SignInRig
+) -> None:
+    # A team admin types a line the team does not have: it is added to the team's lines with the project.
+    made = await signin.public.post(
+        PROJECTS,
+        json=_body("Suitability checker", id="rp_suitable", businessLine="Wealth advisory"),
+        headers=signin.admin,
+    )
+    assert (made.status_code, made.json()["data"]["businessLine"]) == (201, "Wealth advisory"), made.text
+    lines = (await signin.public.get("/v1/risk/business-lines", headers=signin.admin)).json()["data"]["data"]
+    assert lines == ["Wealth advisory"], lines
+    # The same line in another case is the team's line, not a second one.
+    again = await signin.public.post(
+        PROJECTS, json=_body("Suitability two", id="rp_suitable2", businessLine="wealth advisory"), headers=signin.admin
+    )
+    assert again.status_code == 201, again.text
+    assert again.json()["data"]["businessLine"] == "Wealth advisory", again.text
+    assert (await signin.public.get("/v1/risk/business-lines", headers=signin.admin)).json()["data"]["data"] == [
+        "Wealth advisory"
+    ]
+
+
 async def test_a_saved_create_repeats_after_its_line_is_removed_and_an_id_clash_is_not_a_name_clash(
     edge: Edge, signin: SignInRig
 ) -> None:
