@@ -503,6 +503,7 @@ def _stack(a: argparse.Namespace) -> Stack:
         return {
             "answer": _calls(urls["models"], who, a.alias),
             "embedding": _calls(urls["models"], who, a.embedding_alias),
+            "total": sum(int(k["calls"]) for k in _call_totals(urls["models"], who)),
         }
 
     return Stack(urls, session, signed_in, reader, counts)
@@ -547,6 +548,7 @@ def _save(
     passes: list[dict[str, Any]],
     calls: dict[str, int],
     misses: list[str],
+    meaning_ran: bool = False,
 ) -> None:
     """Prints the model calls and writes the run's result file, which `--compare` reads."""
     held = {m["role"]: m["modelId"] for m in models}
@@ -555,7 +557,7 @@ def _save(
         table_total=total, passes=passes, calls=calls, misses=misses,
     )  # fmt: skip
     path = table_eval.write_result(RESULTS, result)
-    print(table_eval.calls_line(calls))
+    print(table_eval.calls_line(calls, meaning_ran=meaning_ran))
     print(f"label {label}: the stack splits tables {'into rows' if on else 'as one piece'}; result {path}")
 
 
@@ -657,7 +659,11 @@ def _table_run(a: argparse.Namespace, mode: str, asked: list[dict[str, Any]], st
             )
         print(line)
     if code != 2:
-        _save(mode=mode, label=label, on=on, models=models, total=total, passes=passes, calls=calls, misses=misses)
+        meaning = "meaning" in ran
+        _save(
+            mode=mode, label=label, on=on, models=models, total=total, passes=passes, calls=calls, misses=misses,
+            meaning_ran=meaning,
+        )  # fmt: skip
     return code
 
 

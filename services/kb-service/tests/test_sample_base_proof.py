@@ -161,7 +161,8 @@ def test_a_run_that_would_exceed_the_call_cap_is_refused_before_it_starts(capsys
 
 def _result(mode: str, label: str, hits: int) -> dict[str, Any]:
     return {
-        "mode": mode, "label": label, "table_total": 24, "calls": {}, "passes": [{"points": None, "table_hits": hits}],
+        "mode": mode, "label": label, "table_rows": label == "after", "table_total": 24, "calls": {},
+        "passes": [{"points": None, "table_hits": hits}],
     }  # fmt: skip
 
 
@@ -179,6 +180,8 @@ def test_compare_exits_non_zero_when_the_after_run_finds_fewer_table_rows(tmp_pa
     assert proof.main(["proof.py", "--compare", files["before"], files["lower"]]) == 1
     assert proof.main(["proof.py", "--compare", files["before"], files["same"]]) == 0
     assert proof.main(["proof.py", "--compare", files["before"], files["answers"]]) == 2
+    # Two runs on the same side of the switch (kb-service was not restarted between them) compare nothing.
+    assert proof.main(["proof.py", "--compare", files["lower"], files["same"]]) == 2
 
 
 def test_the_table_subset_is_the_24_and_the_full_set_stays_the_54() -> None:

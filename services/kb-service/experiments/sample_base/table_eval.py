@@ -82,6 +82,7 @@ def retrieval_hits(
     found: list[dict[str, Any]] = []
     ran: set[str] = set()
     skipped: set[str] = set()
+    mapped = 0
     for start in range(0, len(asked), batch):
         with signed_in() as ops:
             for q in asked[start : start + batch]:
@@ -96,8 +97,13 @@ def retrieval_hits(
                         "from": [names.get(p["itemId"], "unknown") for p in top],
                     }
                 )
+                mapped += sum(p["itemId"] in names for p in top)
                 ran.update(reply["lanes"]["ran"])
                 skipped.update(f"{s['lane']}: {s['reason']}" for s in reply["lanes"]["skipped"])
+    if not mapped:
+        # A passage whose document is not in `names` can never match, so every run would score 0 alike and a compare
+        # of two of them would pass.
+        raise Refused("NOT MEASURABLE: no passage the search returned belongs to a document the run loaded")
     return found, sorted(ran), sorted(skipped)
 
 
@@ -132,23 +138,36 @@ def calls_in(
 ) -> dict[str, int]:
     """Real model calls as models-service lists them, per alias: while asking, and while the documents were indexed,
     with the answers the replies say were written and the rerank steps that ran. The answer alias also serves rerank,
-    so its count is answers plus rerank; the embedding alias serves the question and each piece."""
+    so its count is answers plus rerank; the embedding alias serves the question and each piece. `other_alias` is what
+    every alias together made beyond those two (a source's own ingest model, a mistyped --embedding-alias)."""
+    asking = {k: after[k] - indexed[k] for k in ("answer", "embedding", "total")}
+    indexing = {k: indexed[k] - before[k] for k in ("answer", "embedding", "total")}
     return {
-        "answer_alias": after["answer"] - indexed["answer"],
-        "embedding_alias": after["embedding"] - indexed["embedding"],
-        "answer_alias_indexing": indexed["answer"] - before["answer"],
-        "embedding_alias_indexing": indexed["embedding"] - before["embedding"],
+        "answer_alias": asking["answer"],
+        "embedding_alias": asking["embedding"],
+        "other_alias": asking["total"] - asking["answer"] - asking["embedding"],
+        "answer_alias_indexing": indexing["answer"],
+        "embedding_alias_indexing": indexing["embedding"],
+        "other_alias_indexing": indexing["total"] - indexing["answer"] - indexing["embedding"],
         "answers_written": answers_written,
         "reranked": reranked,
     }
 
 
-def calls_line(c: dict[str, int]) -> str:
-    return (
-        f"model calls: asking {c['answer_alias']} on the answer alias (answers and rerank) and "
-        f"{c['embedding_alias']} on the embedding alias; indexing {c['answer_alias_indexing']} and "
-        f"{c['embedding_alias_indexing']}; {c['answers_written']} answers written, rerank ran on {c['reranked']}"
+def calls_line(c: dict[str, int], *, meaning_ran: bool = False) -> str:
+    """The calls on one line, and a warning when questions were embedded but no call was counted on the embedding
+    alias: the alias name is then the likely mistake, and the counts above are not to be trusted."""
+    line = (
+        f"model calls: asking {c['answer_alias']} on the answer alias (answers and rerank), "
+        f"{c['embedding_alias']} on the embedding alias and {c['other_alias']} on other aliases; indexing "
+        f"{c['answer_alias_indexing']}, {c['embedding_alias_indexing']} and {c['other_alias_indexing']}; "
+        f"{c['answers_written']} answers written, rerank ran on {c['reranked']}"
     )
+    if c["embedding_alias"] == 0 and (meaning_ran or c["answers_written"]):
+        line += (
+            "\nWARNING: questions were embedded but none was counted on the embedding alias; check --embedding-alias"
+        )
+    return line
 
 
 def record(
@@ -208,8 +227,9 @@ def _hits(r: dict[str, Any]) -> float:
 
 def compare(before: dict[str, Any], after: dict[str, Any]) -> tuple[int, list[str]]:
     """The exit code and the lines for two runs: 2 when they are not the same kind of run (a table hit means a different
-    thing on the search route and the query route) or are the wrong way round, 1 when the after run is lower in table
-    hits, else 0. Points and calls are printed, never judged: they move between two real runs."""
+    thing on the search route and the query route), are the wrong way round, or were taken on the same side of the
+    stack's table rows switch; 1 when the after run is lower in table hits, else 0. Points and calls are printed,
+    never judged: they move between two real runs."""
     if before["mode"] != after["mode"] or before["table_total"] != after["table_total"]:
         return 2, [
             f"not comparable: {before['mode']} over {before['table_total']} questions against "
@@ -217,6 +237,10 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> tuple[int, list[st
         ]
     if before.get("label") == "after" and after.get("label") == "before":
         return 2, ["the runs are the wrong way round: name the before run first"]
+    if before.get("table_rows") is not None and before.get("table_rows") == after.get("table_rows"):
+        return 2, [
+            "not comparable: both runs report the stack's table rows switch the same way; was kb-service restarted?"
+        ]
     lines = [_describe("before", before), _describe("after", after)]
     low, high = _hits(before), _hits(after)
     if high < low:
