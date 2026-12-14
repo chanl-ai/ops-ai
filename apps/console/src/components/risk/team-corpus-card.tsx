@@ -27,6 +27,9 @@ const newRequestId = () => Array.from(crypto.getRandomValues(new Uint8Array(20))
 export function useMakePolicyLibrary() {
   const create = useCreateRiskCorpus();
   const canCreateBase = useCan('knowledge', 'create');
+  // The route also needs team.manage (the library is the team's setting); either missing means the person cannot make it.
+  const canManage = useCan('team', 'manage');
+  const canMake = canCreateBase === false || canManage === false ? false : canCreateBase === true && canManage === true ? true : undefined;
   const requestId = React.useRef<string | null>(null);
   const make = async () => {
     requestId.current ??= newRequestId();
@@ -39,7 +42,7 @@ export function useMakePolicyLibrary() {
       toast.error('Couldn’t make the Policy library', { description: (e as Error).message });
     }
   };
-  return { make, isPending: create.isPending, canCreateBase };
+  return { make, isPending: create.isPending, canCreateBase, canMake };
 }
 
 /** The team's Policy library in Settings, AI Risk: makes it, and links to it once it exists. */
@@ -81,7 +84,7 @@ export function TeamCorpusCard() {
         )}
         {c.state === 'ready' && c.kbId && (
           <p>
-            <Link href={`/data/knowledge/${c.kbId}`} className="font-medium underline underline-offset-4" data-testid="team-corpus-link">
+            <Link href="/risk/library" className="font-medium underline underline-offset-4" data-testid="team-corpus-link">
               Policy library
             </Link>{' '}
             <span className="text-muted-foreground tabular-nums">· {plural(c.documents ?? 0, 'document')}</span>

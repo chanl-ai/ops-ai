@@ -129,7 +129,7 @@ export const NAV: NavGroup[] = [
       // risk_area). Risk has no cell of its own yet, so platform-service answers /v1/risk/* to who holds access.manage
       // in the team, and both rows are offered to the same people.
       { title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('access', 'manage') },
-      { title: 'Policy library', url: '/risk/corpus', icon: IconBooks, flag: 'risk_area', needs: cell('access', 'manage') },
+      { title: 'Policy library', url: '/risk/library', icon: IconBooks, flag: 'risk_area', needs: cell('access', 'manage') },
       // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
       { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu }] },
       // Every review of every team, past and present; Human Tasks under Work is the queue waiting for the person.

@@ -2,17 +2,20 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Library, MessageCircleQuestion } from 'lucide-react';
+import { Library, LockKeyhole, MessageCircleQuestion } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageLayout } from '@/components/page-layout';
+import { DisabledReason } from '@/components/shared/disabled-reason';
 import { EmptyState } from '@/components/shared/empty-state';
-import { PageSkeleton } from '@/components/shared/page-skeleton';
+import { LoadingButton } from '@/components/shared/loading-button';
 import { PageTabPanel, PageTabs } from '@/components/shared/page-tabs';
 import { QueryError } from '@/components/shared/query-states';
+import { RecordSkeleton } from '@/components/shared/record-skeleton';
+import { Note } from '@/components/shared/setting/note';
 import { useKnowledgeBase } from '@/hooks/knowledge-queries';
-import { useCanBuild } from '@/hooks/me-queries';
+import { useCanBuild, useHolders } from '@/hooks/me-queries';
 import { useAskRiskCorpus, useRiskCorpus } from '@/hooks/risk-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
 import { count } from '@/lib/format';
@@ -22,7 +25,7 @@ import { LIBRARY_CLOSES, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { useMakePolicyLibrary } from './team-corpus-card';
 
 const TITLE = 'Policy library';
-const DESCRIPTION = 'The team’s own policies and standards. Every Ask reads them.';
+const DESCRIPTION = 'The team’s own policies and standards. Ask reads them.';
 const SETTINGS = '/settings/team/risk';
 const TABS = ['documents', 'sources'] as const;
 type Tab = (typeof TABS)[number];
@@ -45,7 +48,7 @@ export function PolicyLibraryPage() {
   if (corpus.isPending)
     return (
       <PageLayout icon={Library} title={TITLE} description={DESCRIPTION}>
-        <PageSkeleton statCards={0} tableRows={4} showToolbar={false} />
+        <RecordSkeleton />
       </PageLayout>
     );
   if (corpus.isError)
@@ -68,6 +71,7 @@ export function PolicyLibraryPage() {
 
   // The base's own edit flag decides who can add documents; the team's permission stands in until the base loads.
   const canBuild = kb.data?.canEdit ?? teamCanBuild;
+  const empty = (kb.data?.stats.documents ?? c.documents) === 0;
   return (
     <PageTabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
       <RiskAskSheet
@@ -85,13 +89,16 @@ export function PolicyLibraryPage() {
         title={TITLE}
         description={
           <>
-            {DESCRIPTION} Set up in <Link href={SETTINGS} className="underline underline-offset-4">Settings, AI Risk</Link>.
+            {DESCRIPTION} Business lines are kept in <Link href={SETTINGS} className="underline underline-offset-4">Settings, AI Risk</Link>.
           </>
         }
         actions={
-          <Button onClick={() => setAsking(true)} title="Ask the Policy library" data-testid="risk-ask-library">
-            <MessageCircleQuestion className="size-4" aria-hidden /> Ask library
-          </Button>
+          // Off, with its reason, until the library holds a document: an Ask before then can only say there is nothing to read.
+          <DisabledReason reason={empty ? 'Add a policy first.' : undefined}>
+            <Button onClick={() => setAsking(true)} disabled={empty} title={empty ? undefined : 'Ask the Policy library'} data-testid="risk-ask-library">
+              <MessageCircleQuestion className="size-4" aria-hidden /> Ask library
+            </Button>
+          </DisabledReason>
         }
         tabs={
           <TabsList>
@@ -114,25 +121,45 @@ export function PolicyLibraryPage() {
 }
 
 /**
- * Before the team has a library, or once it cannot be read: it is made here, on its own page, where the Portfolio's
- * first step sends the person; Settings, AI Risk keeps the same action. Making it needs permission to create knowledge
- * bases.
+ * Before the team has a library (mock-v2 4c), or once its base was deleted in Knowledge (4f): it is made here, where the
+ * Portfolio's first step sends the person; Settings, AI Risk keeps the same action. A person who cannot make it is told
+ * who can (4d), with no action and no permission code.
  */
 function MakeLibrary({ missing }: { missing: boolean }) {
-  const { make, isPending, canCreateBase } = useMakePolicyLibrary();
+  const { make, isPending, canMake } = useMakePolicyLibrary();
+  const holders = useHolders('team', 'manage', canMake === false);
+  if (canMake === undefined) return <RecordSkeleton />;
+  if (canMake === false) {
+    const people = (holders.data?.holders ?? []).map((h) => h.name);
+    return (
+      <EmptyState
+        icon={LockKeyhole}
+        title="Only a team admin makes the Policy library"
+        description={`${people.length ? `Ask ${listed(people)} to make it.` : 'Ask a team admin to make it.'} You can read it here once it exists.`}
+        testId="risk-library-empty"
+      />
+    );
+  }
+  const button = (label: string) => (
+    <LoadingButton type="button" isLoading={isPending} loadingText="Making…" onClick={() => void make()} data-testid="risk-library-make">
+      <Library className="size-4" aria-hidden /> {label}
+    </LoadingButton>
+  );
+  if (missing)
+    return (
+      <div className="space-y-4">
+        <Note tone="warning" title="The Policy library was deleted in Knowledge.">
+          Projects keep their own documents, but Ask cannot read the policies until it is made again.
+        </Note>
+        {button('Make the Policy library again')}
+      </div>
+    );
   return (
-    <EmptyState
-      icon={Library}
-      title={missing ? 'The Policy library could not be read' : 'Add your policies first'}
-      description={
-        missing
-          ? 'It was deleted in Knowledge, or your role cannot see it. If it was deleted, make it again and add the team’s documents.'
-          : 'Make the Policy library, then add the team’s policies and standards. Ask reads them on every project and from the Portfolio.'
-      }
-      action={canCreateBase === true ? { label: isPending ? 'Making…' : missing ? 'Make it again' : 'Make the Policy library', onClick: () => void make(), disabled: isPending } : undefined}
-      testId="risk-library-empty"
-    >
-      {canCreateBase === false && <p className="text-xs text-muted-foreground">Making it needs permission to create knowledge bases in this team. Ask a team admin.</p>}
+    <EmptyState icon={Library} title="No Policy library yet" description="Make it once, then add the team’s policies and standards. Ask reads them." testId="risk-library-empty">
+      {button('Make the Policy library')}
     </EmptyState>
   );
 }
+
+/** "a", "a or b", "a, b or c". */
+const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);

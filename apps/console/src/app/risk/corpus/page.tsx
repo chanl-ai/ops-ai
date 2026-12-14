@@ -1,13 +1,6 @@
-'use client';
+import { redirect } from 'next/navigation';
 
-import { PolicyLibraryPage } from '@/components/risk/policy-library-page';
-import { RiskAreaGate } from '@/components/risk/risk-parts';
-
-/** The team's Policy library, under the risk_area flag like the rest of the risk pages. */
-export default function Page() {
-  return (
-    <RiskAreaGate>
-      <PolicyLibraryPage />
-    </RiskAreaGate>
-  );
+/** The Policy library moved to its own address; old links and bookmarks land there. */
+export default function PolicyLibraryRedirect() {
+  redirect('/risk/library');
 }

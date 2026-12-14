@@ -47,14 +47,14 @@ export interface AskClosed {
 /** The Policy library's Ask before the team has one: nothing to read yet, so the box points at where it is set up. */
 export const LIBRARY_NONE: AskClosed = {
   message: 'Add your policies first. Ask reads the team’s Policy library, and there is none yet.',
-  action: { label: 'Set up the Policy library', href: '/risk/corpus' },
+  action: { label: 'Set up the Policy library', href: '/risk/library' },
   testId: 'risk-ask-no-library',
 };
 
 /** The Policy library's Ask when its base answers 404 to this person. */
 export const LIBRARY_UNREADABLE: AskClosed = {
   message: 'The Policy library could not be read: it was deleted in Knowledge, or your role cannot see it.',
-  action: { label: 'Open the Policy library', href: '/risk/corpus' },
+  action: { label: 'Open the Policy library', href: '/risk/library' },
   testId: 'risk-ask-library-unreadable',
 };
 
