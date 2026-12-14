@@ -324,6 +324,21 @@ def ensure_publish_review(admin: Any, modes: dict[str, str]) -> None:
     say("MADE", "publish review", ", ".join(f"{area}: {mode}" for area, mode in modes.items()))
 
 
+def ensure_team_switches(admin: Any, team: str, keys: list[str]) -> None:
+    """Per-team switches the story needs on (aiSteps for a workflow with AI steps). A write sets the switch for the
+    team the admin is signed in to; the read answers every team's, so this team's entry says whether it is on."""
+    from sample_team import data, say  # noqa: PLC0415
+
+    api = admin("platform")
+    for key in keys:
+        current = data(api.get(f"/v1/policies/{key}")).get("value")
+        if isinstance(current, dict) and current.get(team) is True:
+            say("FOUND", f"switch {key}", "on")
+            continue
+        data(api.put(f"/v1/policies/{key}", json={"value": True}))
+        say("MADE", f"switch {key}", "on for the team")
+
+
 def ensure_salesforce(admin: Any, mode: str) -> None:
     """Salesforce on for the team, each person signing in to their own account: the team's credential first."""
     from sample_team import ROOT as SAMPLE_ROOT  # noqa: PLC0415
@@ -428,6 +443,7 @@ def seed(args: argparse.Namespace) -> int:
         made = ensure_people(admin, team, spec["people"], password())
     with team_write(args.run_dir, "publish review policy"):
         ensure_publish_review(admin, spec["publishReview"])
+        ensure_team_switches(admin, team, spec.get("teamSwitches", []))
     # Each invitation and the review policy change the team's permissions, so everyone signs in again once all are in.
     # Every write that does is above this line, so nothing after it makes a token a take holds go stale.
     people = {k: settled(sign_in(urls, p.email, password(), team)) for k, p in made.items()}

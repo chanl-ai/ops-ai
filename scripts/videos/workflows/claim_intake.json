@@ -16,7 +16,7 @@
    "type": "ops.ai.extract",
    "typeVersion": 1,
    "name": "Read the claim form",
-   "parameters": {"file": "$.input.attachments[0].fileId", "documentType": {"id": "claim_form"}}
+   "parameters": {"file": "$.input.attachments.0.fileId", "documentType": {"id": "claim_form"}}
   },
   {
    "id": "policy",
