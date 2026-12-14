@@ -1,0 +1,98 @@
+{
+ "schemaVersion": 2,
+ "id": "claim_intake",
+ "name": "Claim intake",
+ "description": "An emailed claim form: read it, check it against the policy wording, then settle a small claim or ask a claims manager to approve a large one.",
+ "nodes": [
+  {
+   "id": "start",
+   "type": "ops.trigger.email",
+   "typeVersion": 1,
+   "name": "Claim email",
+   "parameters": {"mailbox": "{mailbox}", "folder": "inbox", "hasAttachment": true}
+  },
+  {
+   "id": "read",
+   "type": "ops.ai.extract",
+   "typeVersion": 1,
+   "name": "Read the claim form",
+   "parameters": {"file": "$.input.attachments[0].fileId", "documentType": {"id": "claim_form"}}
+  },
+  {
+   "id": "policy",
+   "type": "ops.ai.knowledge",
+   "typeVersion": 1,
+   "name": "Find the policy wording",
+   "parameters": {
+    "query": "Is this covered and what is the payout limit? {$.nodes.read.out.fields.claimant_name.value} claims {$.nodes.read.out.fields.amount_claimed.value} for: {$.input.body}",
+    "kbIds": ["{kb:Home Policy Wording}"],
+    "limit": 3
+   }
+  },
+  {
+   "id": "decide",
+   "type": "ops.ai.draft",
+   "typeVersion": 1,
+   "name": "Draft the decision",
+   "parameters": {
+    "text": "Claim: {$.nodes.read.out.fields}. Email: {$.input.body}. Policy wording: {$.nodes.policy.out.passages}",
+    "instructions": "Write a three-line claim decision: covered or not, the amount, and the policy section it rests on, citing the section number."
+   }
+  },
+  {
+   "id": "large",
+   "type": "ops.flow.if",
+   "typeVersion": 1,
+   "name": "Above the payout limit?",
+   "parameters": {
+    "conditions": [{"left": "$.nodes.read.out.fields.amount_claimed.value", "op": "gt", "right": 5000}]
+   }
+  },
+  {
+   "id": "approve",
+   "type": "ops.flow.humanReview",
+   "typeVersion": 1,
+   "name": "Claims manager approves",
+   "parameters": {
+    "title": "Approve a claim above $5,000",
+    "summary": {"claim": "$.nodes.read.out.fields", "decision": "$.nodes.decide.out"}
+   }
+  },
+  {
+   "id": "case",
+   "type": "ops.action.openCase",
+   "typeVersion": 1,
+   "name": "Write the claim case",
+   "parameters": {
+    "subject": "Claim {$.nodes.read.out.fields.policy_number.value}: {$.nodes.read.out.fields.claimant_name.value}",
+    "customerName": "$.nodes.read.out.fields.claimant_name.value",
+    "fields": {
+     "policyNumber": "$.nodes.read.out.fields.policy_number.value",
+     "amountClaimed": "$.nodes.read.out.fields.amount_claimed.value",
+     "incidentDate": "$.nodes.read.out.fields.incident_date.value",
+     "decision": "$.nodes.decide.out"
+    }
+   }
+  },
+  {"id": "settled", "type": "ops.flow.end", "typeVersion": 1, "name": "Claim written", "parameters": {"outcome": "claim_written"}},
+  {"id": "declined", "type": "ops.flow.end", "typeVersion": 1, "name": "Not approved", "parameters": {"outcome": "not_approved"}},
+  {"id": "manual", "type": "ops.flow.end", "typeVersion": 1, "name": "Needs a person", "parameters": {"outcome": "needs_a_person", "result": "failed"}}
+ ],
+ "connections": [
+  {"from": {"node": "start", "port": "payload"}, "to": {"node": "read", "port": "in"}},
+  {"from": {"node": "read", "port": "ok"}, "to": {"node": "policy", "port": "in"}},
+  {"from": {"node": "read", "port": "review"}, "to": {"node": "manual", "port": "in"}},
+  {"from": {"node": "read", "port": "unreadable"}, "to": {"node": "manual", "port": "in"}},
+  {"from": {"node": "read", "port": "error"}, "to": {"node": "manual", "port": "in"}},
+  {"from": {"node": "policy", "port": "found"}, "to": {"node": "decide", "port": "in"}},
+  {"from": {"node": "policy", "port": "notFound"}, "to": {"node": "manual", "port": "in"}},
+  {"from": {"node": "decide", "port": "ok"}, "to": {"node": "large", "port": "in"}},
+  {"from": {"node": "decide", "port": "error"}, "to": {"node": "manual", "port": "in"}},
+  {"from": {"node": "large", "port": "true"}, "to": {"node": "approve", "port": "in"}},
+  {"from": {"node": "large", "port": "false"}, "to": {"node": "case", "port": "in"}},
+  {"from": {"node": "approve", "port": "approve"}, "to": {"node": "case", "port": "in"}},
+  {"from": {"node": "approve", "port": "reject"}, "to": {"node": "declined", "port": "in"}},
+  {"from": {"node": "case", "port": "opened"}, "to": {"node": "settled", "port": "in"}},
+  {"from": {"node": "case", "port": "error"}, "to": {"node": "manual", "port": "in"}}
+ ]
+}

@@ -1,0 +1,36 @@
+{
+  "$comment": "The team the claim intake videos film in (scripts/videos/demo_team.py --team claims-ops seed). The mailbox and the workflow are made on camera, so they are not here.",
+  "team": { "name": "Claims Operations" },
+  "builder": "handler",
+  "people": [
+    { "key": "handler", "name": "Jordan Ellis", "email": "jordan.ellis@claims-ops.example", "role": "builder" },
+    { "key": "manager", "name": "Maya Okonkwo", "email": "maya.okonkwo@claims-ops.example", "role": "admin" }
+  ],
+  "knowledge": [
+    {
+      "key": "policy",
+      "name": "Home Policy Wording",
+      "source": "Policy wording",
+      "description": "What the home policy covers, the payout limit and what a claim needs.",
+      "color": "green",
+      "documents": [{ "name": "home-policy-wording-2026.pdf", "html": "policy-wording.html" }]
+    }
+  ],
+  "documentTypes": [
+    {
+      "id": "claim_form",
+      "name": "Claim form",
+      "description": "A signed home insurance claim form.",
+      "sample": "claim-form-small.html",
+      "fields": [
+        { "key": "claimant_name", "label": "Claimant name", "type": "text", "description": "Who is claiming" },
+        { "key": "policy_number", "label": "Policy number", "type": "text", "description": "The policy, HP- then digits" },
+        { "key": "amount_claimed", "label": "Amount claimed", "type": "money", "description": "The total amount claimed" },
+        { "key": "incident_date", "label": "Incident date", "type": "date", "description": "When the damage happened" }
+      ]
+    }
+  ],
+  "publishReview": { "workflows": "always" },
+  "secrets": [{ "name": "CLAIMS_MAILBOX_PASSWORD", "value": "dev-claims-mailbox" }],
+  "toolModules": []
+}

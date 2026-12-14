@@ -31,7 +31,8 @@ sys.path.insert(0, str(HERE))
 
 import story as stories  # noqa: E402
 
-MANIFEST = HERE / "teams" / "wealth-desk.json"
+TEAMS = HERE / "teams"
+DEFAULT_TEAM = "wealth-desk"
 TEST_PREFIX = "[test] "
 SALESFORCE_APP = "plugin:opsai.salesforce"
 # What a list route is, per kind of row: the service that holds it and the route. Clean can delete the first two.
@@ -75,6 +76,15 @@ def plan_clean(
 
 
 # ── Seed file and sessions ───────────────────────────────────────────────────────────────────────────────────────────
+
+
+def manifest(team: str) -> dict[str, Any]:
+    """A team file under teams/, named without its extension (wealth-desk, claims-ops)."""
+    path = TEAMS / f"{team}.json"
+    if not path.exists():
+        names = ", ".join(sorted(p.stem for p in TEAMS.glob("*.json")))
+        raise SystemExit(f"demo_team: no team file {path.name}; the team files are {names}")
+    return json.loads(path.read_text())
 
 
 def read_seed(run_dir: Path) -> dict[str, Any]:
@@ -227,6 +237,29 @@ def ensure_guide(who: Any, base: dict[str, Any], run_dir: Path) -> str:
     return str(made["id"])
 
 
+def ensure_document_type(builder: Any, kind: dict[str, Any], run_dir: Path) -> None:
+    """A document type the team owns, with its fields and a sample file printed from HTML. Its id is workspace-wide,
+    so an id another team holds fails the seed rather than reusing that team's type."""
+    from sample_team import data, say, upload  # noqa: PLC0415
+
+    docs = builder("documents")
+    held = docs.get(f"/v1/document-types/{kind['id']}")
+    if held.status_code == 200:
+        say("FOUND", f"document type {kind['name']}", kind["id"])
+        return
+    sample = kind["sample"].replace(".html", ".pdf")
+    body = render_pdf(HERE / "assets" / kind["sample"], run_dir / sample)
+    fid = upload(builder, sample, body, "application/pdf", "document_type_sample")
+    made = docs.post(
+        "/v1/document-types",
+        json={k: kind[k] for k in ("id", "name", "description", "fields")} | {"sampleFileId": fid},
+    )
+    if made.status_code == 409:
+        raise SystemExit(f"seed: document type id {kind['id']} is another team's; give the team file another id")
+    data(made)
+    say("MADE", f"document type {kind['name']}", f"{kind['id']}, {len(kind['fields'])} fields")
+
+
 def ensure_module(builder: Any, admin: Any, spec: dict[str, Any]) -> None:
     """A tool module the team owns, from an OpenAPI document, reviewed and approved by the workspace's security team."""
     from sample_team import Refused, data, items, say, sign_in  # noqa: PLC0415
@@ -377,7 +410,7 @@ def seed(args: argparse.Namespace) -> int:
         sign_in,
     )
 
-    spec = json.loads(MANIFEST.read_text())
+    spec = manifest(args.team)
     urls = service_urls(args.origin)
     email, secret = admin_login(args.admin_env)
     admin = sign_in(urls, email, secret)
@@ -393,16 +426,20 @@ def seed(args: argparse.Namespace) -> int:
     # Every write that does is above this line, so nothing after it makes a token a take holds go stale.
     people = {k: settled(sign_in(urls, p.email, password(), team)) for k, p in made.items()}
     admin = settled(admin)
-    advisor = people["advisor"]
+    builder = people[spec.get("builder", "advisor")]
     args.run_dir.mkdir(parents=True, exist_ok=True)
-    knowledge = {base["name"]: ensure_guide(advisor, base, args.run_dir) for base in spec["knowledge"]}
-    for secret_spec in spec["secrets"]:
+    knowledge = {base["name"]: ensure_guide(builder, base, args.run_dir) for base in spec.get("knowledge", [])}
+    for secret_spec in spec.get("secrets", []):
         ensure_team_secret(admin, team, secret_spec["name"], secret_spec["value"])
-    for module in spec["toolModules"]:
-        ensure_module(advisor, admin, module)
-    ensure_salesforce(admin, args.salesforce)
+    for module in spec.get("toolModules", []):
+        ensure_module(builder, admin, module)
+    for kind in spec.get("documentTypes", []):
+        ensure_document_type(builder, kind, args.run_dir)
+    if spec.get("salesforceSignIn"):
+        ensure_salesforce(admin, args.salesforce)
     state = {
         "origin": args.origin,
+        "teamFile": args.team,
         "team": {"id": team, "name": spec["team"]["name"]},
         "people": {k: {"email": p.email, "name": made[k].name} for k, p in people.items()},
         "knowledge": knowledge,
@@ -431,10 +468,8 @@ def clean(args: argparse.Namespace) -> int:
     who = admin_session(seed_state, args.admin_env)
     team = seed_state["team"]["id"]
     creates = story.get("creates") or []
-    doomed = [
-        dict(r, owner=None)
-        for r in plan_clean(live_rows(who), creates, team, protected(json.loads(MANIFEST.read_text())))
-    ]
+    seeded = protected(manifest(seed_state.get("teamFile", DEFAULT_TEAM)))
+    doomed = [dict(r, owner=None) for r in plan_clean(live_rows(who), creates, team, seeded)]
     # A conversation belongs to its person, so each seeded person's own list is read and cleaned in their own session.
     sessions = {key: person(seed_state, key) for key in seed_state["people"]}
     for key, session in sessions.items():
@@ -504,6 +539,7 @@ def main() -> int:
     ap.add_argument("--admin-env", type=Path, default=run_dir / "dev-admin.env")
     console = f"http://localhost:{os.environ.get('OPS_CONSOLE_PORT', '3016')}"
     ap.add_argument("--origin", default=console)
+    ap.add_argument("--team", default=DEFAULT_TEAM, help="the team file under teams/, without .json")
     sub = ap.add_subparsers(dest="command", required=True)
     one = sub.add_parser("seed")
     one.add_argument("--salesforce", choices=["real", "fake"], default="real")
@@ -520,11 +556,7 @@ def main() -> int:
     if args.command == "plan-clean":
         story = stories.load(args.story)
         rows = json.loads(args.rows.read_text())
-        print(
-            json.dumps(
-                plan_clean(rows, story.get("creates") or [], args.team_id, protected(json.loads(MANIFEST.read_text())))
-            )
-        )
+        print(json.dumps(plan_clean(rows, story.get("creates") or [], args.team_id, protected(manifest(args.team)))))
         return 0
     sys.path.insert(0, str(ROOT / "scripts"))
     return {"seed": seed, "clean": clean, "scrub": scrub}[args.command](args)
