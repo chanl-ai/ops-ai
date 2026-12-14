@@ -20,7 +20,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { useWorkspaceIdentity, useCan } from '@/hooks/me-queries';
+import { useCan, useHolders, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { fixedOptions, riskSubjectOptions } from '@/hooks/options-queries';
 import { useCreateRiskProject, useRiskBusinessLines } from '@/hooks/risk-queries';
 import { type CreateRefusal, idSpent, newProjectBody, placeRefusal } from '@/lib/risk-new-project';
@@ -62,6 +62,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
   const create = useCreateRiskProject();
   const { lines, known } = useRiskBusinessLines();
   const canSettings = useCan('team', 'manage') === true;
+  const lineHolders = useHolders('team', 'manage', known && lines.length === 0 && !canSettings);
   const owner = useWorkspaceIdentity()?.user.name;
   const projectId = React.useRef('');
   // A refusal for a project that already exists links to it.
@@ -110,6 +111,17 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
   });
 
   const rootError = formState.errors.root?.message;
+  const line = watch('businessLine');
+  const noLines = known && lines.length === 0;
+  const isNewLine = !!line && !lines.some((l) => l.toLowerCase() === line.toLowerCase());
+  const lineAdmins = (lineHolders.data?.holders ?? []).map((h) => h.name);
+  const lineHint = isNewLine
+    ? 'Added to this team’s business lines when you create the project. Cancel leaves nothing behind.'
+    : noLines && !canSettings
+      ? `Only a team admin adds business lines. ${lineAdmins.length ? `Ask ${lineAdmins.join(' or ')}.` : 'Ask a team admin.'}`
+      : canSettings
+        ? 'Optional. Type a name that is not listed to add it.'
+        : undefined;
   return (
     <>
       <DialogShell
@@ -187,43 +199,37 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
               )}
             </FormField>
           )}
-          <FormField
-              id="risk-project-line"
-              label="Business line"
-              optional
-              error={formState.errors.businessLine?.message}
-              hint={
-                known && lines.length === 0 ? (
-                  canSettings ? (
-                    <>
-                      No business lines yet. Add them in{' '}
-                      <Link href="/settings/team/risk" className="underline underline-offset-2">
-                        Settings, AI Risk
-                      </Link>
-                      .
-                    </>
-                  ) : (
-                    'No business lines yet. Ask a team admin to add them in Settings, AI Risk.'
-                  )
-                ) : undefined
-              }
-            >
-              <Controller
-                control={control}
-                name="businessLine"
-                render={({ field }) => (
-                  <SearchSelect
-                    id="risk-project-line"
-                    source={fixedOptions(`risk-business-lines:${lines.join('|')}`, lines.map((l) => ({ id: l, label: l })))}
-                    value={field.value ? { id: field.value, label: field.value } : null}
-                    onChange={(id) => field.onChange(id)}
-                    placeholder={known && lines.length === 0 ? 'No business lines yet' : 'Choose a business line'}
-                    noneLabel="No business line"
-                    disabled={known && lines.length === 0}
-                  />
-                )}
-              />
-            </FormField>
+          <FormField id="risk-project-line" label="Business line" optional error={formState.errors.businessLine?.message} hint={lineHint}>
+            <Controller
+              control={control}
+              name="businessLine"
+              render={({ field }) => (
+                <SearchSelect
+                  id="risk-project-line"
+                  source={fixedOptions(`risk-business-lines:${lines.join('|')}`, lines.map((l) => ({ id: l, label: l })))}
+                  value={field.value ? { id: field.value, label: field.value } : null}
+                  onChange={(id) => field.onChange(id)}
+                  placeholder={noLines && !canSettings ? 'No business lines yet' : 'Choose a business line'}
+                  searchPlaceholder={canSettings ? 'Search or type a new business line' : 'Search business lines'}
+                  emptyText="No business line matches."
+                  noneLabel="No business line"
+                  disabled={noLines && !canSettings}
+                  testId="risk-project-line"
+                  // A team admin adds a line here; it is sent with the project and kept once the project is saved.
+                  add={
+                    canSettings
+                      ? {
+                          label: (n) => `Add “${n}” as a business line`,
+                          noMatch: (n) => `No business line matches “${n}”.`,
+                          note: 'It is added when you create the project. Cancel leaves nothing behind.',
+                          onAdd: (n) => field.onChange(n),
+                        }
+                      : undefined
+                  }
+                />
+              )}
+            />
+          </FormField>
           <FormField id="risk-project-owner" label="Owner" hint="Whoever creates a project owns it.">
             <Input id="risk-project-owner" value={owner ?? 'You'} readOnly disabled />
           </FormField>
