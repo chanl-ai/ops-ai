@@ -2,26 +2,17 @@
 numbers, emails and phone numbers. Names are not masked: no pattern finds them without a model call. A caller decides
 what is shown; the real value stays wherever it is kept or sent on (an agent's model, a document type's examples).
 
-A value is also masked by the name of its field, whatever it holds: a last four ("4471") or a lettered account id
-("BUS-7781") matches no pattern on its own, and a number is not text at all. A field is named as personal data when its
-name holds "ssn", or "account", "acct", "iban", "card", "tax" or "taxpayer" followed only by identifier words (id, ids,
-number, no, last 4, ref, code, key, token, ...), or account, acct, iban or card alone: ssnLast4, accountIds,
-account_number, accountid, bankAccount, debitCard, card_token, taxId. A name that only mentions one (accountName,
-accountCount, cards, card_limit, tax) is not, so chat's cards and a tax amount stay readable. The name is a JSON key
-(an object under it has its identifiers masked: account.id, ssn.last4), the label, name, key or field of a
-{label, value} row, or a key written in text: JSON, a repr, key=value, an arrow, a table cell, a tab, XML, or a call
-worded "account_id CHQ-2219". A value with no digit is masked only after a separator, so prose about a field is kept.
+A value is also masked by the name of its field, whatever it holds, a number included (`field_kind` says which names
+count): a last four ("4471") or a lettered account id ("BUS-7781") matches no pattern on its own. The name is a JSON key
+(an object under it has its identifiers masked), the label, name, key or field of a {label, value} row, or a key
+written in text: JSON, a repr, key=value, an arrow, a table cell, a tab, XML, or a call worded "account_id CHQ-2219".
 
-A record's own number is not personal data and is never masked: a value under a field named as a record's number
-(CaseNumber, ticket_id) when it is one id-shaped run, a record number after its words in text ("case_number 00045120"),
-and a Salesforce Account's id (the 001 key prefix, 15 or 18 characters) under AccountId or an Account object's Id. It is
-kept the same in every shape a record is written: a key, a {label, value} row, an object under Account, XML and a
-labelled text. Any other value under an id is masked as it is in text: a digit run under id, customer_id, memberId or
-ContactId reads as an account number, a number (not only a text) under such a name too, and a lettered id passes because
-no pattern finds it. The Account id's shape under accountNumber or bankAccount is a number someone typed and is masked.
+A record's own number is not personal data and is never masked (`_shown_as_is`): a case or ticket number under
+CaseNumber or ticket_id, a record number after its words in text, and a Salesforce Account's id under AccountId. It is
+kept the same in every shape a record is written. Any other value under an id is masked as it is in text.
 
 A pattern is masked whole, never a part of it: streamed text is held back by HOLD characters and cut only at
-whitespace, so a number arriving across two chunks is masked as one, and an email (no whitespace in it) is never cut.
+whitespace, so a number arriving across two chunks is masked as one, and an email is never cut.
 """
 
 from __future__ import annotations
@@ -174,7 +165,12 @@ def _words(name: str) -> list[str]:
 
 def field_kind(name: str) -> str | None:
     """What a value under the field `name` is shown as when the name says it is personal data: [SSN], [account],
-    [card] or [tax ID]; None for any other name."""
+    [card] or [tax ID]; None for any other name. A name says so when it holds "ssn", or "account", "acct", "iban",
+    "card", "tax" or "taxpayer" followed only by identifier words (id, ids, number, no, last 4, ref, code, key, token),
+    or account, acct, iban or card alone: ssnLast4, accountIds, account_number, accountid, bankAccount, debitCard,
+    card_token, taxId. A name that only mentions one (accountName, accountCount, cards, card_limit, tax) does not, so
+    chat's cards and a tax amount stay readable. In text, a value with no digit is taken as the value only after a
+    separator, so prose about a field is kept."""
     words = _words(name)
     if "ssn" in words or ("social", "security") in pairwise(words):
         return "[SSN]"
