@@ -104,6 +104,10 @@ class _GatewayModel(OpenAIModel):
     def format_request(self, *args: Any, **kwargs: Any) -> Json:
         request = super().format_request(*args, **kwargs)
         request["extra_headers"] = {**self.call_headers}
+        # Strands always sends a tools list; Anthropic refuses an empty one, and a turn offering none needs no list.
+        if not request.get("tools"):
+            request.pop("tools", None)
+            request.pop("tool_choice", None)
         if self.response_format is not None:
             request["response_format"] = self.response_format
         return request

@@ -93,6 +93,9 @@ async def test_a_closed_schema_is_sent_strict_and_an_open_one_is_not() -> None:
     model, wire = answering(json.dumps({"category": "dispute", "amount": 42.5}))
     await turn(model)
     assert "strict" not in cast(Json, response_format(wire)["json_schema"]), response_format(wire)
+    # A turn with no tools sends no tools list: Anthropic refuses an empty one (400 "tools: List should have at
+    # least 1 item"), and an AI step offers none.
+    assert "tools" not in wire.requests[0], wire.requests[0].get("tools")
 
 
 async def test_output_not_matching_the_schema_is_a_schema_error() -> None:
