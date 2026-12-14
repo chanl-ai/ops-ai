@@ -1,3 +1,4 @@
+import type { ToolUseDraft, ToolUseView } from '@/lib/tool-use';
 import type { EmailWorkflowConfig } from './cases';
 import type { WidgetPin, WidgetSettings } from './widgets';
 
@@ -88,6 +89,8 @@ export interface Agent {
   patterns?: AgentPatterns;
   /** What the agent holds, counted by the service. */
   uses?: AgentUses;
+  /** How the agent uses its tools; absent on a version saved before these settings, and in the mock's seeded agents. */
+  tools?: ToolUseView;
 }
 
 export type PromptMode = 'brief' | 'full';
@@ -256,6 +259,8 @@ export type AgentPatch = Partial<AgentInput> & {
   brief?: AgentBrief;
   promptMode?: PromptMode;
   patterns?: AgentPatterns;
+  /** The agent's pinned tools, search cap and knowledge switch; written whole to the spec's `tools`. */
+  toolUse?: ToolUseDraft;
   note?: string;
 };
 
