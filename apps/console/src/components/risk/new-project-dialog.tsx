@@ -20,7 +20,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { useWorkspaceIdentity, useCanInTeam } from '@/hooks/me-queries';
+import { useWorkspaceIdentity, useCan } from '@/hooks/me-queries';
 import { fixedOptions, riskSubjectOptions } from '@/hooks/options-queries';
 import { useCreateRiskProject, useRiskBusinessLines } from '@/hooks/risk-queries';
 import { type CreateRefusal, newProjectBody, placeRefusal } from '@/lib/risk-new-project';
@@ -61,7 +61,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
   const router = useRouter();
   const create = useCreateRiskProject();
   const { lines, known } = useRiskBusinessLines();
-  const canSettings = useCanInTeam('team', 'manage') === true;
+  const canSettings = useCan('team', 'manage') === true;
   const owner = useWorkspaceIdentity()?.user.name;
   const projectId = React.useRef('');
   const rootRef = React.useRef<HTMLDivElement>(null);

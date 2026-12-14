@@ -5,7 +5,7 @@ import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
 import { FlagGate } from '@/components/shared/flag-gate';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { NoAccess } from '@/components/shared/query-states';
-import { useCan, useCanInTeam } from '@/hooks/me-queries';
+import { useCan } from '@/hooks/me-queries';
 
 /** The page exists while the install turns risk_area on; its settings are the team's, so team.manage opens it. */
 export default function AiRiskSettingsPage() {
@@ -17,8 +17,8 @@ export default function AiRiskSettingsPage() {
 }
 
 function AiRiskSettings() {
-  // The service checks team.manage in the team the request acts in; a cell held only in another team does not open it.
-  const manage = useCanInTeam('team', 'manage');
+  // useCan reads the cell in the team the console acts in. useCanInTeam holds only Security-team cells, so a team admin fails it.
+  const manage = useCan('team', 'manage');
   // Business lines are a policy, and platform-service reads policies to whoever holds access.view.
   const read = useCan('access', 'view');
   return (
