@@ -157,7 +157,12 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
         echo "pre-push: $script_why, so ruff cannot run; git fetch origin develop and merge it, then push again"
         exit 1
       fi
-      sh "$tmp/.hook-uv-shim.sh" "$tmp/.bin"
+      # Without the stand-in first on PATH, `uv run ruff` is the real uv and syncs the .venv this tree shares; refuse.
+      if ! sh "$tmp/.hook-uv-shim.sh" "$tmp/.bin" || [ ! -x "$tmp/.bin/uv" ]; then
+        rm -rf "$tmp"
+        echo "pre-push: the uv stand-in could not be written by scripts/hook-uv-shim.sh, so ruff would run through real uv and re-point the shared .venv; fix that script on develop, or push with OPS_RUFF=<path to ruff>"
+        exit 1
+      fi
       lint_path="$tmp/.bin:$root/.venv/bin:$PATH"
     fi
     # shellcheck disable=SC2086
