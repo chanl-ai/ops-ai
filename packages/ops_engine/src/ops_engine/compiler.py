@@ -1001,9 +1001,9 @@ async def ai_extract(call: NodeCall) -> Outcome:
         )
     if status == "failed":
         error = cast(Json, answer.get("error") or {})
-        # The document, the model's reply or the alias decided these, so running the step again fails the same way (or
-        # asks the model again, which documents-service has already done for a reply that ended early): the workflow's
-        # error port handles them.
+        # The document, the model's reply, the alias or the model decided these, so running the step again fails the
+        # same way (or asks the model again, which documents-service has already done for a reply that ended early):
+        # the workflow's error port handles them.
         if error.get("code") in (
             "schema_error",
             "check_rejected",
@@ -1013,6 +1013,7 @@ async def ai_extract(call: NodeCall) -> Outcome:
             "reply_filtered",
             "alias_not_found",
             "unknown_model_alias",
+            "model_not_found",
         ):
             return Outcome(
                 "error", {"error": error.get("message"), "code": error.get("code"), "details": error.get("details")}
