@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
 import { AlertTriangle, BookOpen, ChartBar, FileText, FolderKanban, MessageCircleQuestion } from 'lucide-react';
@@ -8,6 +9,7 @@ import { documentCore } from '@/components/knowledge/document-core';
 import { KbDocumentsTab } from '@/components/knowledge/kb-documents-tab';
 import { KbSourcesTab } from '@/components/knowledge/kb-sources-tab';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -22,12 +24,13 @@ import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
 import { RiskBadge, RiskReviewStatusBadge } from '@/components/status-badges';
 import { useKnowledgeBase } from '@/hooks/knowledge-queries';
 import { useCanBuild } from '@/hooks/me-queries';
-import { type RiskProjectHub, useRiskProjectHub } from '@/hooks/risk-queries';
+import { type RiskProjectHub, useAskRiskProject, useRiskProjectHub } from '@/hooks/risk-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
 import { ApiError } from '@/lib/api/contract';
 import { count } from '@/lib/format';
 import { projectLine, subjectWords } from '@/lib/risk-project-words';
 
+import { RiskAskSheet } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
@@ -61,6 +64,8 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const kb = useKnowledgeBase(kbId ?? '', kbId !== null);
   const teamCanBuild = useCanBuild();
   const [tab, setTab] = useTabParam(TABS, kbId ? 'documents' : 'overview');
+  const [asking, setAsking] = React.useState(false);
+  const ask = useAskRiskProject(projectId);
   const back = { backHref: '/risk' };
   if (q.isPending) return <PageLayout icon={FolderKanban} title="Project" {...back}><PageSkeleton statCards={4} tableRows={4} showToolbar={false} /></PageLayout>;
   if (q.isError)
@@ -88,9 +93,22 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const canBuild = kb.data?.canEdit ?? teamCanBuild;
   return (
     <PageTabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
+      <RiskAskSheet
+        open={asking}
+        onOpenChange={setAsking}
+        title={`Ask about ${h.project.name}`}
+        description="Answers from this project’s documents and the Team corpus. Nothing is saved."
+        ask={ask}
+        testId="risk-ask-project-sheet"
+      />
       <PageLayout
         icon={FolderKanban}
         title={h.project.name}
+        actions={
+          <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
+            <MessageCircleQuestion className="size-4" aria-hidden /> Ask
+          </Button>
+        }
         description={
           <span data-testid="risk-hub-line">
             {projectLine(h.project, true)}

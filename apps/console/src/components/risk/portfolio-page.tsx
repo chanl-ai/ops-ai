@@ -19,11 +19,12 @@ import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
 import { ResidualBadge, RiskReviewStatusBadge } from '@/components/status-badges';
 import { useCan } from '@/hooks/me-queries';
 import { useBrand } from '@/hooks/queries';
-import { type RiskPortfolio, type RiskProjectRow, useRiskPortfolio } from '@/hooks/risk-queries';
+import { type RiskPortfolio, type RiskProjectRow, useAskRiskCorpus, useRiskPortfolio } from '@/hooks/risk-queries';
 import { plural } from '@/lib/format';
 import { KIND_WORDS, kindWord, projectLine } from '@/lib/risk-project-words';
 
 import { NewProjectDialog } from './new-project-dialog';
+import { RiskAskSheet } from './risk-ask-sheet';
 import { change, outOf, SampleSourceBadge } from './risk-parts';
 
 const TREND: ChartConfig = { opened: { label: 'Opened', color: 'var(--chart-4)' }, closed: { label: 'Closed', color: 'var(--chart-2)' } };
@@ -92,6 +93,9 @@ export function RiskPortfolioPage() {
   const [creating, setCreating] = React.useState(false);
   // Projects can be saved only on a stored source; the area gate already needs access.manage, which saving needs too.
   const canCreate = useCan('access', 'manage') === true && q.data?.source === 'stored';
+  // Asking reads the team corpus as the person; the route answers why when there is none, so the button stays offered.
+  const [asking, setAsking] = React.useState(false);
+  const ask = useAskRiskCorpus();
   const shell = (body: React.ReactNode, badge?: React.ReactNode, actions?: React.ReactNode) => (
     <PageLayout icon={Gauge} title="Portfolio" description={description} badge={badge} actions={actions}>
       {body}
@@ -104,12 +108,29 @@ export function RiskPortfolioPage() {
     <>
       <PortfolioBody p={p} onNewProject={canCreate ? () => setCreating(true) : undefined} />
       {canCreate && <NewProjectDialog open={creating} onOpenChange={setCreating} />}
+      {p.source === 'stored' && (
+        <RiskAskSheet
+          open={asking}
+          onOpenChange={setAsking}
+          title="Ask the Team corpus"
+          description="Answers from the team’s own policies and standards, across every project. Nothing is saved."
+          ask={ask}
+          testId="risk-ask-corpus-sheet"
+        />
+      )}
     </>,
     <SampleSourceBadge source={p.source} />,
-    canCreate && (
-      <Button onClick={() => setCreating(true)} data-testid="risk-new-project-button">
-        <Plus className="h-4 w-4" aria-hidden /> New project
-      </Button>
+    p.source === 'stored' && (
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={() => setAsking(true)} title="Ask the Team corpus" data-testid="risk-ask-corpus">
+          <MessageCircleQuestion className="h-4 w-4" aria-hidden /> Ask
+        </Button>
+        {canCreate && (
+          <Button onClick={() => setCreating(true)} data-testid="risk-new-project-button">
+            <Plus className="h-4 w-4" aria-hidden /> New project
+          </Button>
+        )}
+      </div>
     ),
   );
 }

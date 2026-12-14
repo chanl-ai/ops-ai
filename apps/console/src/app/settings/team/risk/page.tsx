@@ -1,6 +1,7 @@
 'use client';
 
 import { BusinessLinesCard } from '@/components/risk/business-lines-card';
+import { TeamCorpusCard } from '@/components/risk/team-corpus-card';
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
 import { FlagGate } from '@/components/shared/flag-gate';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
@@ -30,7 +31,10 @@ function AiRiskSettings() {
       ) : read === false ? (
         <NoAccess what="this team’s policies" needs={{ area: 'access', action: 'view' }} />
       ) : (
-        <BusinessLinesCard />
+        <div className="space-y-6">
+          <TeamCorpusCard />
+          <BusinessLinesCard />
+        </div>
       )}
     </SettingsPageLayout>
   );

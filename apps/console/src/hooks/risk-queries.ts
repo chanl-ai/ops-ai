@@ -26,6 +26,9 @@ export type RiskProjectKind = NonNullable<NewRiskProject['kind']>;
 export type RiskProjectRow = RiskPortfolio['projects'][number];
 export type RiskProjectHub = Data<'risk_project_hub'>;
 export type RiskAssessmentDraft = Data<'risk_assessment_draft'>;
+export type RiskCorpus = Data<'risk_corpus'>;
+export type RiskAnswer = Data<'risk_ask_project'>;
+export type RiskCitation = RiskAnswer['citations'][number];
 export type RiskLevel = NonNullable<RiskProjectRow['residual']>;
 export type RiskProjectStatus = RiskProjectRow['status'];
 export type RiskAssessmentStatus = RiskAssessmentDraft['status'];
@@ -88,5 +91,41 @@ export function useCreateRiskProject() {
   return useMutation({
     mutationFn: (body: NewRiskProject) => sdk((ops) => ops.raw.platform.risk_create_project({ body })),
     onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
+/** The team's corpus: none yet, ready (with its base and document count), or missing (its base was deleted). */
+export const useRiskCorpus = () => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'corpus'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_corpus()),
+    enabled: on,
+  });
+};
+
+/**
+ * Makes the team's corpus base as the person. The caller keeps `requestId` until a create succeeds, so pressing Create
+ * again after a failure returns or repairs the base the first press made instead of making a second one.
+ */
+export function useCreateRiskCorpus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => sdk((ops) => ops.raw.platform.risk_create_corpus({ body: { requestId } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
+/** Asks one project: its own documents and the team corpus. Nothing is saved. */
+export function useAskRiskProject(projectId: string) {
+  return useMutation({
+    mutationFn: (question: string) => sdk((ops) => ops.raw.platform.risk_ask_project({ path: { project_id: projectId }, body: { question } })),
+  });
+}
+
+/** Asks the team corpus from the Risk home, with no project. Nothing is saved. */
+export function useAskRiskCorpus() {
+  return useMutation({
+    mutationFn: (question: string) => sdk((ops) => ops.raw.platform.risk_ask_portfolio({ body: { question } })),
   });
 }
