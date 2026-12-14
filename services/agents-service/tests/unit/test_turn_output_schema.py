@@ -127,6 +127,16 @@ STRING: dict[str, Any] = {"type": "string"}
             False,
             id="ref to an open definition",
         ),
+        pytest.param(_obj({"anything": {}}), False, id="field with an empty schema"),
+        pytest.param(_obj({"note": {"description": "free"}}), False, id="field with only a description"),
+        pytest.param({**_obj({}), "patternProperties": {"^x": STRING}}, False, id="patternProperties"),
+        pytest.param({**_obj({}), "unevaluatedProperties": True}, False, id="unevaluatedProperties"),
+        pytest.param({"type": "array", "items": _obj({"name": STRING})}, False, id="root that is not an object"),
+        pytest.param(
+            _obj({"score": {"type": "integer", "minimum": 1, "maximum": 5}, "tag": {"enum": ["a", "b"]}}),
+            True,
+            id="bounded number and enum",
+        ),
     ],
 )
 async def test_strict_is_sent_only_when_every_object_is_closed(schema: dict[str, Any], strict: bool) -> None:
@@ -135,6 +145,14 @@ async def test_strict_is_sent_only_when_every_object_is_closed(schema: dict[str,
     model, wire = answering("{}")
     await turn(model, schema=schema)
     assert cast(Json, response_format(wire)["json_schema"]).get("strict") is (True if strict else None), schema
+
+
+async def test_a_turn_with_no_tools_sends_no_parallel_tool_calls() -> None:
+    """With parallel reads off the kernel sends parallel_tool_calls false; with no tools list beside it, OpenAI and
+    Anthropic refuse the request."""
+    model, wire = answering(json.dumps({"category": "dispute", "amount": 42.5}))
+    await turn(model, settings=replace(SETTINGS, parallel_reads=False))
+    assert "parallel_tool_calls" not in wire.requests[0], wire.requests[0]
 
 
 async def test_output_not_matching_the_schema_is_a_schema_error() -> None:
