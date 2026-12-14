@@ -480,6 +480,50 @@ EOF
   : > "$tmp/none-names"
   check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
   check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
+  # brief: the one screen a helper reads before it starts. gh and cl are stand-ins that print the fields brief reads: gh pr view
+  # gives a PR with one failed check, one errored status and a review comment for the head (GH_MODE=stale: for another sha,
+  # GH_MODE=none: no PR); cl story read --json gives a card with a plan that must not be printed and acceptance lines
+  # (CL_MODE=many: fourteen of them).
+  cat > "$tmp/bin/gh" <<'EOF'
+#!/bin/sh
+[ "${GH_MODE:-}" != none ] || { echo "no pull requests found" >&2; exit 1; }
+h=$(git rev-parse HEAD); r=$h; [ "${GH_MODE:-}" != stale ] || r=0000000000000000
+printf '{"number":42,"state":"OPEN","headRefOid":"%s","statusCheckRollup":[{"name":"unit","conclusion":"SUCCESS"},{"name":"lint-ruff","conclusion":"FAILURE"},{"context":"legacy-status","state":"ERROR"}],"comments":[{"body":"thanks"},{"body":"Code review at %s, level standard: pass"}]}\n' "$h" "$(echo "$r" | cut -c1-9)"
+EOF
+  cat > "$tmp/bin/cl" <<'EOF'
+#!/bin/sh
+[ "$1 $2 $4" = "story read --json" ] || exit 2
+[ "${CL_MODE:-}" != none ] || exit 1
+n=2; [ "${CL_MODE:-}" != many ] || n=14
+printf '{"id":"%s","plan":"PLAN-TEXT-NOT-FOR-THE-BRIEF","acceptance":[' "$3"
+i=1; while [ "$i" -le "$n" ]; do [ "$i" -eq 1 ] || printf ','; printf '"criterion %s"' "$i"; i=$((i + 1)); done
+printf ']}\n'
+EOF
+  chmod +x "$tmp/bin/gh" "$tmp/bin/cl"
+  # A branch six commits ahead of develop (the first adds a test file and a source file), one behind it, with one file not committed.
+  local bt="$tmp/bt" bp out rc
+  git -C "$m" worktree add -q --no-track -b fix/brief-x "$bt" HEAD
+  git -C "$m" -c user.name=t -c user.email=t@t commit -q --allow-empty -m develop-moves
+  git -C "$m" push -q origin HEAD:refs/heads/develop
+  mkdir -p "$bt/tests" "$bt/src"; echo 1 > "$bt/tests/test_widget.py"; echo 1 > "$bt/src/widget.py"
+  git -C "$bt" add tests src; git -C "$bt" -c user.name=t -c user.email=t@t commit -q -m "add widget"
+  for i in 2 3 4 5 6; do git -C "$bt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "step $i"; done
+  echo dirt > "$bt/src/dirty.txt"
+  (cd "$bt" && bash "$self" --set-card fix/brief-x c-9)
+  bp=$(cd -P "$bt" && pwd -P)
+  run_brief() { out=$(cd "$bt" && bash "$self" brief 2>&1) && rc=0 || rc=$?; }
+  part() { printf '%s\n' "$out" | awk -v h="== $1 ==" '$0 == h { f = 1; next } /^== / { f = 0 } f'; }
+  run_brief
+  check "brief, run in a tree, exits 0 and gives the branch, the tree and how far it is ahead of and behind origin/develop" '[ "$rc" -eq 0 ] && part lane | grep -qx "branch: fix/brief-x" && part lane | grep -qxF "tree: $bp" && part develop | grep -q "ahead 6, behind 1"'
+  check "brief given a branch name from the main checkout finds the same tree" 'o=$(cd "$m" && bash "$self" brief fix/brief-x 2>&1) && echo "$o" | grep -qxF "tree: $bp"'
+  check "brief lists the last 5 commits, one line each, and not the sixth" '[ "$(part commits | wc -l | tr -d " ")" = 5 ] && part commits | grep -q "step 6" && ! part commits | grep -q "add widget"'
+  check "brief gives the diff stat, the uncommitted files and only the test files the diff touches" 'part diff | grep -q "src/widget.py" && part uncommitted | grep -q "src/dirty.txt" && [ "$(part tests)" = "tests/test_widget.py" ]'
+  check "brief gives the PR number, state and head, the failing checks by name only and a review line for the head" 'part pr | grep -qx "#42 OPEN head $(git -C "$bt" rev-parse HEAD | cut -c1-12)" && part pr | grep -qx "failing: lint-ruff, legacy-status" && part pr | grep -qx "code review at head: yes"'
+  check "a review line for another sha does not count as one for the head" 'GH_MODE=stale run_brief; part pr | grep -qx "code review at head: no"'
+  check "brief gives the card id and its acceptance lines and no other part of the card" 'run_brief; part card | grep -qx "c-9" && part card | grep -qx -- "- criterion 2" && ! echo "$out" | grep -q PLAN-TEXT'
+  check "no section runs past 10 lines with its header, and a longer one says how many it left out" 'CL_MODE=many run_brief; [ "$(printf "%s\n" "$out" | awk "/^== /{ if (n > m) m = n; n = 0 } { n++ } END { if (n > m) m = n; print m }")" -le 10 ] && part card | grep -q "more)"'
+  check "a branch with no PR and no card prints none for each and still exits 0" 'git -C "$bt" config --unset branch.fix/brief-x.card; GH_MODE=none run_brief; [ "$rc" -eq 0 ] && [ "$(part pr)" = none ] && [ "$(part card)" = none ]'
+  git -C "$m" worktree remove --force "$bt"
   [ "$fail" -eq 0 ] && echo "lane self-test: $cases cases passed"
   return "$fail"
 }
