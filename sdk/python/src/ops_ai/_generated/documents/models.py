@@ -114,9 +114,11 @@ class ErrorEnvelope(TypedDict, closed=True):
 
 
 class ExtractionError(TypedDict, closed=True):
+    cause: NotRequired[str | None]
     code: str | None
     details: NotRequired[list[str] | None]
     message: str | None
+    tries: NotRequired[int | None]
 
 
 class ExtractionRequest(TypedDict, closed=True):

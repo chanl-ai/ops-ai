@@ -399,7 +399,10 @@ class ExtractionsStore(Store):
                     key=extraction_id, payload=payload, actor=row.asked_by,
                 )  # fmt: skip
                 doc_type = an_object(json.loads(row.request), "a stored request").get("documentType")
-                if status == "done" and outcome in ("ok", "review") and isinstance(doc_type, dict):
+                # A result with a reason is a read no model reply answered: every value is null, and extraction.read
+                # saves its fields on the file, so a read of nulls must not become the file's data.
+                answered = not (result or {}).get("reason")
+                if status == "done" and outcome in ("ok", "review") and answered and isinstance(doc_type, dict):
                     read = file_read(row.file_id, extraction_id, doc_type, result or {})
                     await add(
                         c, service_outbox, tenant_id=tenant, team_id=row.team, name=READ_EVENT,
