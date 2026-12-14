@@ -325,9 +325,13 @@ function ReviewerApprovalView({ widget, onAction }: WidgetProps<ApprovalWidget>)
 function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
   const [values, setValues] = React.useState<Record<string, string>>(() => Object.fromEntries(widget.fields.map((f) => [f.key, widget.values?.[f.key] ?? f.value ?? ''])));
   const [busy, setBusy] = React.useState(false);
+  // A field shows "is required" only once the person has left it empty: a form that opens in red reads as a mistake
+  // they made before typing anything. The disabled button and its hint say what is missing until then.
+  const [touched, setTouched] = React.useState<Record<string, boolean>>({});
   const submitted = widget.state === 'submitted';
   const missing = widget.fields.some((f) => f.required && !values[f.key]?.trim());
   const set = (k: string, v: string) => setValues((s) => ({ ...s, [k]: v }));
+  const leave = (k: string) => setTouched((s) => (s[k] ? s : { ...s, [k]: true }));
   const submit = async () => {
     setBusy(true);
     try {
@@ -349,11 +353,11 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
         <fieldset disabled={submitted || busy || !onAction} className="grid gap-3 sm:grid-cols-2">
           {widget.fields.map((f) => {
             const fid = `${widget.id}-${f.key}`;
-            const error = !submitted && f.required && !values[f.key]?.trim() ? `${f.label} is required.` : undefined;
+            const error = !submitted && touched[f.key] && f.required && !values[f.key]?.trim() ? `${f.label} is required.` : undefined;
             return (
               <FormField key={f.key} id={fid} label={f.label} optional={!f.required} error={error} className={f.type === 'textarea' ? 'sm:col-span-2' : undefined}>
                 {f.type === 'select' ? (
-                  <Select value={values[f.key]} onValueChange={(v) => set(f.key, v)} disabled={submitted || busy || !onAction}>
+                  <Select value={values[f.key]} onValueChange={(v) => set(f.key, v)} onOpenChange={(open) => !open && leave(f.key)} disabled={submitted || busy || !onAction}>
                     <SelectTrigger id={fid} className="w-full" aria-invalid={!!error}>
                       <SelectValue placeholder="Choose…" />
                     </SelectTrigger>
@@ -366,9 +370,9 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
                     </SelectContent>
                   </Select>
                 ) : f.type === 'textarea' ? (
-                  <Textarea id={fid} rows={2} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} aria-invalid={!!error} />
+                  <Textarea id={fid} rows={2} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} onBlur={() => leave(f.key)} aria-invalid={!!error} />
                 ) : (
-                  <Input id={fid} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} aria-invalid={!!error} />
+                  <Input id={fid} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} onBlur={() => leave(f.key)} aria-invalid={!!error} />
                 )}
               </FormField>
             );
