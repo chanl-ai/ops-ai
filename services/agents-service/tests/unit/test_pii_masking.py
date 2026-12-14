@@ -81,6 +81,9 @@ def test_long_text_with_nothing_to_mask_is_read_in_linear_time(text: str) -> Non
         "Case 00045120: Update the beneficiary",
         "case number 00045120",
         "Ticket #00045120 and order no. 1234567890",
+        # The same number as a tool writes it: snake case in a worded call, camel case in JSON text.
+        "get_case: case_number 00045120",
+        '{"CaseNumber": "00045120", "Subject": "Update the beneficiary"}',
         "wire W-88213",
         "page 1 of 3, in 2026",
         # Ids carry digit runs glued to letters (uc-233: a run's file id came back as fil_13cf059e[account]...).
@@ -136,6 +139,21 @@ def test_a_value_is_masked_by_its_field_name_whatever_its_type(key: str, value: 
     # A field drawn as a labelled row ({label, value}) is named by its label.
     label = " ".join(key.replace("_", " ").split())
     assert masked([{"label": label, "value": value}]) == [{"label": label, "value": shown}]
+
+
+def test_a_salesforce_case_keeps_its_record_ids_and_case_number_and_masks_its_contact() -> None:
+    """A case card and the next call's input read its ids as they are: an eight digit case number and a Salesforce
+    record id under AccountId came back as [account], and the model passed that on as the id. Contact details on the
+    same record stay masked."""
+    case = {
+        "Id": "5003000000D8cuIAAR",
+        "CaseNumber": "00044817",
+        "AccountId": "001300000000ACMEAA",
+        "ContactId": "30045120",
+        "SuppliedPhone": "(415) 555-0134",
+        "SuppliedEmail": "dana@acme.example",
+    }
+    assert masked(case) == {**case, "SuppliedPhone": "[phone]", "SuppliedEmail": "[email]"}
 
 
 @pytest.mark.parametrize(
