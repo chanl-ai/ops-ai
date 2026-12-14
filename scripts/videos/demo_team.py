@@ -265,7 +265,13 @@ def ensure_module(builder: Any, admin: Any, spec: dict[str, Any]) -> None:
     from sample_team import Refused, data, items, say, sign_in  # noqa: PLC0415
 
     api = builder("tools")
-    listed = items(data(api.get("/v1/tool-modules", params={"search": spec["name"], "pageSize": 50})))
+    # The list answers for every team, so another team's module of this name must not stand in for the seed's own: the
+    # review below would be posted to that team's module.
+    listed = [
+        m
+        for m in items(data(api.get("/v1/tool-modules", params={"search": spec["name"], "pageSize": 50})))
+        if (m.get("teamId") or m.get("ownerTeam")) == builder.team
+    ]
     if any(m["name"] == spec["name"] and m.get("status") == "published" for m in listed):
         say("FOUND", f"module {spec['name']}")
         return
