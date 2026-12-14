@@ -30,7 +30,7 @@ import { ApiError } from '@/lib/api/contract';
 import { count } from '@/lib/format';
 import { projectLine, subjectWords } from '@/lib/risk-project-words';
 
-import { RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
+import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
@@ -52,6 +52,14 @@ const sourceColumns: ColumnDef<Source>[] = [
   { accessorKey: 'weight', header: 'Weight', cell: ({ row }) => <Badge variant={row.original.weight === 'authoritative' ? 'secondary' : 'outline'}>{WEIGHT_WORDS[row.original.weight]}</Badge> },
   { accessorKey: 'items', header: () => <div className="text-right">Items</div>, cell: ({ row }) => <div className="text-right tabular-nums">{row.original.items.toLocaleString()}</div> },
 ];
+
+/** A project whose base was deleted in Knowledge: no route makes it again yet, so the page says so and sends the
+ * person back to the Portfolio rather than to an admin who cannot help either. */
+const DOCUMENTS_GONE: AskClosed = {
+  message: 'This project’s documents were deleted in Knowledge. They cannot be restored yet, so nothing can be asked here.',
+  action: { label: 'Back to the Portfolio', href: '/risk' },
+  testId: 'risk-ask-documents-gone',
+};
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -92,6 +100,9 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const subject = subjectWords(h.subject);
   // The base's own edit flag decides who can add documents; the team's permission stands in until the base loads.
   const canBuild = kb.data?.canEdit ?? teamCanBuild;
+  // The project's own base answers 404 only once it was deleted: the team's admin made it, and a person who may not
+  // read knowledge bases gets 403.
+  const gone = kb.isError && kb.error instanceof ApiError && kb.error.status === 404;
   return (
     <PageTabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
       <RiskAskSheet
@@ -102,6 +113,8 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         ask={ask}
         memoryKey={`project:${projectId}`}
         testId="risk-ask-project-sheet"
+        closed={gone ? DOCUMENTS_GONE : undefined}
+        closes={{ project_base_deleted: DOCUMENTS_GONE }}
       />
       <PageLayout
         icon={FolderKanban}
@@ -151,7 +164,17 @@ const TAB_WORDS: Record<Tab, string> = { overview: 'Overview', documents: 'Docum
  */
 export function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview'>; kb: ReturnType<typeof useKnowledgeBase>; canBuild: boolean }) {
   if (kb.isPending) return <PageSkeleton statCards={0} tableRows={4} showToolbar={false} />;
-  if (kb.isError && kb.error instanceof ApiError && (kb.error.status === 403 || kb.error.status === 404))
+  if (kb.isError && kb.error instanceof ApiError && kb.error.status === 404)
+    return (
+      <EmptyState
+        icon={AlertTriangle}
+        title="This project’s documents were deleted"
+        description="They were deleted in Knowledge and cannot be restored yet. The project itself is kept."
+        action={{ label: 'Back to the Portfolio', href: '/risk' }}
+        testId="risk-kb-gone"
+      />
+    );
+  if (kb.isError && kb.error instanceof ApiError && kb.error.status === 403)
     return (
       <p className="rounded-lg border p-6 text-sm" role="alert" data-testid="risk-kb-refused">
         {documentCore.refusal(kb.error.status, 'knowledge base')}

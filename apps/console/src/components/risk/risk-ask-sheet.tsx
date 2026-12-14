@@ -37,6 +37,13 @@ interface Turn {
 
 type Ask = { mutateAsync: (question: string) => Promise<RiskAnswer>; isPending: boolean };
 
+/** Why nothing can be asked here yet, and where the person goes instead. The question box is off while it shows. */
+export interface AskClosed {
+  message: string;
+  action: { label: string; href: string };
+  testId: string;
+}
+
 /**
  * Ask questions of a project's documents and the Policy library, or of the library alone. Each answer comes from
  * platform-service's Ask route, which reads the bases as the person; citations say which base they came from. Nothing is
@@ -57,6 +64,8 @@ export function RiskAskSheet({
   ask,
   memoryKey,
   testId,
+  closed,
+  closes,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -65,6 +74,10 @@ export function RiskAskSheet({
   ask: Ask;
   memoryKey: string;
   testId: string;
+  /** Known before asking (the page already read that the documents are gone): the box opens turned off. */
+  closed?: AskClosed;
+  /** A refusal code that turns the box off once the server answers it. */
+  closes?: Record<string, AskClosed>;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -75,7 +88,7 @@ export function RiskAskSheet({
           </SheetTitle>
           <SheetDescription>{description}</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <AskPanel ask={ask} memoryKey={`risk-ask-turns:${memoryKey}`} />}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <AskPanel ask={ask} memoryKey={`risk-ask-turns:${memoryKey}`} closed={closed} closes={closes} />}</div>
       </SheetContent>
     </Sheet>
   );
@@ -87,8 +100,10 @@ function askFailure(e: unknown): string {
   return 'The answer could not be fetched. Try again in a moment.';
 }
 
-function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
+function AskPanel({ ask, memoryKey, closed, closes }: { ask: Ask; memoryKey: string; closed?: AskClosed; closes?: Record<string, AskClosed> }) {
   const [input, setInput] = React.useState('');
+  const [refused, setRefused] = React.useState<AskClosed>();
+  const shut = closed ?? refused;
   const [turns, setTurns, key] = useKeptTurns<Turn>(memoryKey);
   const endRef = React.useRef<HTMLDivElement>(null);
   const tooLong = input.trim().length > QUESTION_MAX;
@@ -100,7 +115,7 @@ function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
 
   async function send(text: string, retry?: string) {
     const question = text.trim();
-    if (!question || question.length > QUESTION_MAX || ask.isPending) return;
+    if (!question || question.length > QUESTION_MAX || ask.isPending || shut) return;
     // Try again answers on the failed turn itself, so the person does not hunt for the question in the box.
     const id = retry ?? `q_${Date.now()}`;
     if (retry) patch(id, { error: undefined, answer: undefined });
@@ -111,12 +126,27 @@ function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
     try {
       patch(id, { answer: await follow(key, id, ask.mutateAsync(question)) });
     } catch (e) {
-      patch(id, { error: askFailure(e) });
+      const stop = e instanceof ApiError && e.code ? closes?.[e.code] : undefined;
+      // A refusal that no retry can fix turns the box off and says what to do instead; the turn shows no Try again.
+      if (stop) {
+        setRefused(stop);
+        setTurns((ts) => ts.filter((t) => t.id !== id));
+      } else patch(id, { error: askFailure(e) });
     }
   }
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="risk-ask">
+      {shut && (
+        <Alert data-testid={shut.testId}>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            {shut.message}
+            <Button asChild size="sm" variant="outline">
+              <Link href={shut.action.href}>{shut.action.label}</Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       <form
         className="flex flex-col gap-2"
         onSubmit={(e) => {
@@ -139,6 +169,7 @@ function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
             }
           }}
           placeholder="e.g. which policy covers vendor model changes?"
+          disabled={!!shut}
           aria-invalid={tooLong}
           aria-describedby={tooLong ? 'risk-ask-too-long' : undefined}
           data-testid="risk-ask-question"
@@ -148,7 +179,7 @@ function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
             A question can be up to {QUESTION_MAX} characters.
           </p>
         )}
-        <LoadingButton type="submit" className="self-start" disabled={!input.trim() || tooLong} isLoading={ask.isPending} loadingText="Asking…" data-testid="risk-ask-send">
+        <LoadingButton type="submit" className="self-start" disabled={!input.trim() || tooLong || !!shut} isLoading={ask.isPending} loadingText="Asking…" data-testid="risk-ask-send">
           <Send className="size-4" aria-hidden /> Ask
         </LoadingButton>
       </form>

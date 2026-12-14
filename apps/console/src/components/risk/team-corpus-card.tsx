@@ -68,7 +68,9 @@ export function TeamCorpusCard() {
         {c.source === 'stored' && c.state === 'none' && <p className="text-muted-foreground">No Policy library yet. Until there is one, Ask reads only the project’s own documents.</p>}
         {c.source === 'stored' && c.state === 'missing' && (
           <Alert variant="destructive">
-            <AlertDescription>The Policy library was deleted in Knowledge. Make it again, then add the team’s documents to it.</AlertDescription>
+            <AlertDescription>
+              The Policy library could not be read: it was deleted in Knowledge, or your role cannot see it. If it was deleted, make it again, then add the team’s documents to it.
+            </AlertDescription>
           </Alert>
         )}
         {c.state === 'ready' && c.kbId && (

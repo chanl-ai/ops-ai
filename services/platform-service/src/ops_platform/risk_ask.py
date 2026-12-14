@@ -126,7 +126,7 @@ class Asking:
         except ServiceCallError as e:
             if e.status == 404:
                 raise Conflict(
-                    "This project's documents were deleted. Ask a team admin to recreate them.",
+                    "This project's documents were deleted in Knowledge. They cannot be restored yet.",
                     code="project_base_deleted",
                 ) from None
             raise
