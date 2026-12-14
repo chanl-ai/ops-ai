@@ -319,3 +319,23 @@ def test_the_expired_sweep_destroys_only_expired_prototypes(tmp_path: Path) -> N
     assert done.returncode == 0, done.stdout + done.stderr
     assert [c for c in calls(fake) if c.startswith("apps destroy")] == ["apps destroy stgtest-proto-old --yes"]
     assert "stgtest-proto-none" in done.stdout and "no expiry" in done.stdout, done.stdout
+
+
+def test_up_first_ends_every_expired_prototype_and_keeps_a_live_one(tmp_path: Path) -> None:
+    """Fails when `up` leaves a kept or killed prototype past its expiry running (nothing else sweeps on a schedule, so
+    it would be billed and share staging's database), or sweeps after creating its own app, or ends one still live."""
+    now = int(time.time())
+
+    def mark(at: int) -> str:
+        return json.dumps([{"config": {"metadata": {"proto_expires": str(at)}}}])
+
+    done, fake = run(
+        tmp_path,
+        apps=("stgtest-proto-old", "stgtest-proto-fresh"),
+        machines={"stgtest-proto-old": mark(now - 60), "stgtest-proto-fresh": mark(now + 3600)},
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    made = calls(fake)
+    destroyed = [c for c in made if c.startswith("apps destroy")]
+    assert destroyed == ["apps destroy stgtest-proto-old --yes", f"apps destroy {APP} --yes"], made
+    assert made.index("apps destroy stgtest-proto-old --yes") < made.index(f"apps create {APP} --org stgtest-org --yes")

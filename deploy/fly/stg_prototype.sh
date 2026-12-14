@@ -4,7 +4,7 @@
 # before it reaches the staging app. The prototype is deployed by stg_deploy.sh (the one deploy path), shares staging's
 # database, and is destroyed when `up` ends unless KEEP=1; every prototype also records an expiry two hours out.
 #
-#   up    refuses a branch with a migration develop lacks (the database is shared), reads staging's files with
+#   up    ends every prototype past its expiry first, refuses a branch with a migration develop lacks (the database is shared), reads staging's files with
 #         OPS_SECRETS_CMD into a private folder removed at exit, creates the app in STG_FLY_ORG, imports the secrets over
 #         stdin, runs stg_deploy.sh with STG_APP set to the prototype, then checks the expiry is on the machine.
 #   down  destroys NAME's app, or with EXPIRED=1 every <prefix>-proto-* app whose expiry has passed. An app that is
@@ -115,6 +115,8 @@ up() {
   [ -z "$extra" ] || refuse "$sha has a migration that develop, main and release/* lack, and a prototype shares staging's database: merge it to develop first"
   if [ -n "${STG_PROTO_PYTHON:-}" ]; then py=$STG_PROTO_PYTHON; else py="uv run --quiet --project $root python"; fi
   expires=$(( $(date +%s) + 7200 ))
+  # Nothing sweeps on a schedule, so each new prototype first ends any kept or orphaned one past its expiry.
+  sweep
 
   if [ "$dry" = 1 ]; then
     work=${TMPDIR:-/tmp}/stg-prototype.XXXXXX
