@@ -53,5 +53,7 @@ async def paused(engine: AsyncEngine, first: WorkflowDefinition) -> tuple[str, s
     w = worker(engine, CountingTools(), InMemorySaver())
     w.host.ports.task_types = StoredTaskTypes(engine)
     await drain(w)
-    rt: Any = SimpleNamespace(db=engine, settings=SimpleNamespace(lease_ttl_seconds=6.0, review_sla_hours=24.0))
+    rt: Any = SimpleNamespace(
+        db=engine, policies=None, settings=SimpleNamespace(lease_ttl_seconds=6.0, review_sla_hours=24.0)
+    )
     return tenant, run_id, rt, w
