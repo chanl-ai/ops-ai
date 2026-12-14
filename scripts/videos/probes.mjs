@@ -90,7 +90,11 @@ export async function feedbackVisible(page) {
         '[role="progressbar"], [aria-busy="true"], .animate-spin, .animate-pulse, [data-testid*="loading"], [data-testid*="spinner"], [data-testid*="skeleton"], [data-streaming="true"]',
       );
       if ([...marks].some(shown)) return true;
-      return /\b(loading|thinking|working|searching|generating|saving|running|reading)\b[^.\n]{0,24}(…|\.\.\.)/i.test(document.body?.innerText ?? '');
+      // A chat that is replying offers Stop, and labels the reply and each tool call while they run.
+      const stop = [...document.querySelectorAll('button')].some((b) => shown(b) && /^stop( generating)?$/i.test((b.getAttribute('aria-label') ?? b.innerText ?? '').trim()));
+      if (stop) return true;
+      const text = document.body?.innerText ?? '';
+      return /\b(replying|running)\b/i.test(text) || /\b(loading|thinking|working|searching|generating|saving|reading)\b[^.\n]{0,24}(…|\.\.\.)/i.test(text);
     })
     .catch(() => false);
 }
