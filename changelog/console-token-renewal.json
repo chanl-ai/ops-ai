@@ -1,0 +1,1 @@
+{"date": "2026-12-13", "title": "Signed-in pages renew a lapsing sign-in before loading data", "description": "A sign-in about to expire is renewed before a page loads data, so a tab left open no longer logs a failed request.", "tag": "fix"}
