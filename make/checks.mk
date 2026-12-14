@@ -131,7 +131,7 @@ check-paths.known-traps = (^|/)CLAUDE\.md$$|^scripts/check-known-traps\.mjs$$
 
 # The staging Caddyfile, validated by the Caddy the image runs (stg_deploy.sh runs the same check before building).
 check-run.caddyfile = bash deploy/fly/check_caddyfile.sh && bash deploy/fly/check_caddyfile.sh --self-test
-check-paths.caddyfile = ^deploy/fly/(Caddyfile|risk-lab\.caddy|env\.sh|Dockerfile|check_caddyfile\.sh)$$
+check-paths.caddyfile = ^deploy/fly/(Caddyfile|risk-lab\.caddy|model-gateway\.caddy|env\.sh|Dockerfile|check_caddyfile\.sh)$$
 
 # The risk lab's password gate, input checks and job limits (experiments/risk-team/lab). The proposal sample prints
 # through Chromium, so that one case is left out where CHROMIUM_PATH is unset (CI); the others need no browser.
