@@ -14,6 +14,8 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import ModelsQuery
 from ops_service_kit.model_calls import ModelCalls
@@ -21,7 +23,6 @@ from ops_service_kit.model_calls import ModelCalls
 from .conftest import kb_client
 from .test_bases_and_sources import data
 from .test_query_answer import FACT, LEAD, NO_ANSWER, ScriptedChat
-from .test_retrieval import agents
 
 OPS, FRAUD = {"X-Team-Id": "team_ops"}, {"X-Team-Id": "team_fraud"}
 ASK = "international wire fee"
@@ -99,8 +100,15 @@ async def test_a_service_token_is_refused_even_with_knowledge_view(
     chat = ScriptedChat()
     async with _client(engine, tenant, tmp_path, chat) as client:
         corpus = await _base(client, "Wire policy", f"{LEAD}{FACT}", OPS)
+        # Named to the base's team, so only the person-only check can refuse it.
+        token = mint_service_token(
+            dev_service_signer(), service="agents", audience="kb", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S,
+            scopes=["knowledge:view"], team_id=OPS["X-Team-Id"],
+        )  # fmt: skip
         r = await client.post(
-            "/v1/knowledge-bases/answers", json={"kbIds": [corpus], "question": ASK}, headers=agents(tenant)
+            "/v1/knowledge-bases/answers",
+            json={"kbIds": [corpus], "question": ASK},
+            headers={"Authorization": f"Bearer {token}"},
         )
     assert (r.status_code, r.json()["error"]["code"]) == (403, "scope_required"), r.text
     assert chat.asked == []

@@ -195,7 +195,8 @@ export interface paths {
         /**
          * Answer
          * @description One written answer from up to two bases, each citation naming its base: the first must be readable (404 as
-         *     search answers otherwise); a further base the caller may not read is skipped and left out of `read`.
+         *     search answers otherwise); a further base the caller may not read is skipped and left out of `read`. A person
+         *     asks; a service token is refused.
          */
         post: operations["knowledge_bases_answer"];
         delete?: never;
