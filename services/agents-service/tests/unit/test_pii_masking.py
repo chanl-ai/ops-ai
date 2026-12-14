@@ -198,12 +198,21 @@ def test_a_record_number_and_an_account_id_are_kept_in_every_shape_a_record_is_w
             {"Account": {"Number": "[account]", "Id": "[account]"}},
         ),
         ({"AccountId": "123456789"}, {"AccountId": "[account]"}),
+        # Under the Account id's own name, a value without the Account key prefix is some other account's number.
+        ({"AccountId": "CHQAB0123456789XYZ"}, {"AccountId": "[account]"}),
         (
             [{"label": "Account number", "value": "001300000000ACM"}],
             [{"label": "Account number", "value": "[account]"}],
         ),
     ],
-    ids=["account-number", "bank-account", "nested-number-and-lettered-id", "digits-only", "label-value-row"],
+    ids=[
+        "account-number",
+        "bank-account",
+        "nested-number-and-lettered-id",
+        "digits-only",
+        "no-account-prefix",
+        "label-value-row",
+    ],
 )
 def test_a_value_shaped_as_an_account_id_is_masked_under_any_other_name(record: Any, shown: Any) -> None:
     assert masked(record) == shown
