@@ -143,6 +143,22 @@ export const LIVE_TREE: SidebarTree = {
 };
 
 /**
+ * The page the settings sidebar lights for `pathname`: the longest matching route, so /settings/team lights for General
+ * and not for Webhooks beneath it. Matched against every page, offered or not, so a hidden row never hands its light to
+ * the parent page above it. A page whose row this person is not offered (a member opening a team admin page, which shows
+ * its no-access page) lights the Settings title instead, so the sidebar still shows they are in Settings.
+ */
+export function litSetting(tree: SidebarTree, pathname: string, offered: SidebarTree['groups']): string | undefined {
+  const hrefsOf = (groups: SidebarTree['groups']) =>
+    groups.flatMap((g) => g.items.flatMap((i) => [i.href, ...(i.children?.map((c) => c.href) ?? [])]));
+  const current = hrefsOf(tree.groups)
+    .filter((h) => pathname === h || pathname.startsWith(`${h}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (current === undefined || hrefsOf(offered).includes(current)) return current;
+  return tree.home;
+}
+
+/**
  * The groups the sidebar draws for a person: each row and child whose `needs` they hold (lib/nav.ts `Allows`) and whose
  * `flag` the install turns on. A section whose every page is hidden is left out, so no heading opens onto nothing.
  */
