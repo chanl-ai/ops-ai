@@ -140,8 +140,14 @@ default_owner() {
 }
 hold_box() {
   local out parent=$$
-  [ "${BOX_LOCK_HELD:-}" = "$1" ] && return 0
   default_owner "$1"
+  # A nested call ($0 reset|up|stop from base and branch) runs under its parent's lock, which BOX_LOCK_HELD names. The
+  # variable is only a claim, since any shell can inherit it: the box answers it, because a renew succeeds for the lock's
+  # own OWNER and nobody else. Without that answer the lock is taken like any other.
+  if [ "${BOX_LOCK_HELD:-}" = "$1" ] && box_lock "$1" renew >/dev/null 2>&1; then
+    BOX_LOCK_KIND=${BOX_LOCK_KIND:-run}
+    return 0
+  fi
   out=$(box_lock "$1" take) || exit 1
   echo "$out"
   # Whether this run took the lock (and gives it back) or found the owner's hold, from what box-lock.sh answered.
@@ -160,16 +166,16 @@ release_box() {
   [ "$BOX_LOCK_KIND" = hold ] || box_lock "$1" release >/dev/null || true
 }
 
-# A verb that restarts or replaces the box's stack (up, reset, branch, base, stop, sleep) is refused, exit 2, naming the
-# holder and the run, while another owner's lock is fresh or a run is going on the box. The decision is box-lock.sh's
-# `guard`; the run is the one qa-batch-box.sh `running` prints. It is asked before the lock is taken, because a take of
-# a stale lock would hide a run that is still going. A nested call runs under its caller's lock, which passed.
+# A verb that restarts or replaces the box's stack (up, reset, branch, base, stop, sleep, walk) is refused, exit 2, naming
+# the holder and what holds the box, while another owner's lock is fresh or the box is busy: a run is going, the qa batch
+# holds it, or use cases are running (the answer of qa-batch-box.sh `busy`, the question the qa batch asks too). The
+# decision is box-lock.sh's `guard`. It is asked before the lock is taken, because a take of a stale lock would hide a
+# run that is still going, and in nested calls too: BOX_LOCK_HELD says nothing about whether the box is busy.
 guard_restart() { # <sprite>
-  [ "${BOX_LOCK_HELD:-}" = "$1" ] && return 0
   default_owner "$1"
-  local going rc=0
-  going=$(sprite_exec "$1" bash -s -- running <"$(dirname "$0")/qa-batch-box.sh") || die "could not ask $1 whether a run is going"
-  sprite_exec "$1" env VERB=guard "OWNER=$OWNER" "NAME=$1" "RUN=$going" bash -s \
+  local busy rc=0
+  busy=$(sprite_exec "$1" bash -s -- busy <"$(dirname "$0")/qa-batch-box.sh") || die "could not ask $1 whether it is busy"
+  sprite_exec "$1" env VERB=guard "OWNER=$OWNER" "NAME=$1" "BUSY=$busy" bash -s \
     <"$(dirname "$0")/box-lock.sh" || rc=$?
   [ "$rc" -eq 0 ] || exit "$rc"
 }
@@ -490,6 +496,7 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]}")
     routes=${3:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]} as=${4:-admin,member} widths=${5:-1440,390}
     exists "$sprite" || die "no box named $sprite"
+    guard_restart "$sprite"
     hold_box "$sprite"
     resume_services "$sprite"
     # The walk runs inside the box against the box's own console on localhost, where dev sign-in works; through the

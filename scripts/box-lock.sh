@@ -3,7 +3,9 @@
 # "<owner> <epoch seconds> <kind>" by the box's clock; kind is `run` (taken for one command, given back when it ends)
 # or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex directory, so two
 # takers of a stale lock cannot both win.
-#   VERB=take|renew|put|release|show|runs OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
+#   VERB=take|renew|put|release|show|runs|guard OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
+# guard: read-only, BUSY=<qa-batch-box.sh busy's line> NAME=<box>: exit 2 naming the holder and what holds the box while
+# it is busy or another owner's lock is fresh (sprite-lane.sh asks it before up, reset, branch, base, stop, sleep, walk).
 # take: free or stale (older than BOX_LOCK_STALE, 45 minutes) is taken and prints "box locked"; this owner's `hold`
 # prints "kept" and stays a hold; any fresh run lock, this owner's included, is refused. renew: only the owner's, its kind kept. put: written whatever is there (after a checkpoint restore,
 # which brings back the lock the checkpoint was saved with). release: only by the owner.
@@ -33,22 +35,30 @@ case "${VERB:-}" in
     ;;
   guard)
     # Read-only; asked by every verb of sprite-lane.sh that restarts or replaces the box's stack (up, reset, branch,
-    # base, stop, sleep) before it takes the lock. Refused (exit 2, nothing written) while a box run is going (RUN=<id>,
-    # the id qa-batch-box.sh `running` prints; its folder is under RUNS_DIR), whoever holds the lock and even when the
-    # lock is stale, since a run outlives the session that renewed it; or while another OWNER holds a lock that is not
-    # stale. The lock's own OWNER passes the lock test. NAME= is the box, for the message.
+    # base, stop, sleep, walk) before it takes the lock. Refused (exit 2, nothing written) while the box is busy
+    # (BUSY=<the line qa-batch-box.sh `busy` printed>: a run is going, the qa batch holds the box, or use cases are
+    # running), whoever holds the lock and even when the lock is stale, since a run outlives the session that renewed
+    # it; or while another OWNER holds a lock that is not stale. The lock's own OWNER passes the lock test. NAME= is
+    # the box, for the message; a run's start comes from its folder under RUNS_DIR, the batch's from QA_LOCK's mtime.
     if held_by; then holder=$who held_since=$since; else holder=unknown held_since=; fi
-    [[ -z "${RUN:-}" || "${RUN:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "box-lock: RUN must be a run id" >&2; exit 2; }
-    refuse=
-    [[ -n "${RUN:-}" ]] && refuse=1
+    refuse= started=$held_since what="its ${was:-run} lock"
+    busy=${BUSY:-}
+    re_run='^busy: run ([A-Za-z0-9._-]+) is running$'
+    re_batch='^busy: qa batch ([A-Za-z0-9._-]+) holds the box$'
+    if [[ "$busy" =~ $re_run ]]; then
+      refuse=1 what="run ${BASH_REMATCH[1]}"
+      started=$(cat "${RUNS_DIR:-$HOME/box/runs}/${BASH_REMATCH[1]}/started" 2>/dev/null) || started=$held_since
+    elif [[ "$busy" =~ $re_batch ]]; then
+      refuse=1 what="qa batch ${BASH_REMATCH[1]}"
+      qa=${QA_LOCK:-$HOME/qa-batch.lock}
+      started=$(stat -c %Y "$qa" 2>/dev/null || stat -f %m "$qa" 2>/dev/null) || started=
+    elif [[ "$busy" == "busy: use cases are running" ]]; then
+      refuse=1 what="use cases running" started=
+    elif [[ "$busy" == busy:* ]]; then
+      refuse=1 what=${busy#busy: } started=
+    fi
     [[ -n "$held_since" && "$holder" != "$owner" ]] && ((now - held_since <= stale)) && refuse=1
     [[ -n "$refuse" ]] || exit 0
-    started=$held_since
-    what="its ${was:-run} lock"
-    if [[ -n "${RUN:-}" ]]; then
-      what="run $RUN"
-      started=$(cat "${RUNS_DIR:-$HOME/box/runs}/$RUN/started" 2>/dev/null) || started=$held_since
-    fi
     when=unknown
     if [[ "$started" =~ ^[0-9]+$ ]]; then
       when=$(date -u -d "@$started" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -r "$started" '+%Y-%m-%d %H:%M UTC')
