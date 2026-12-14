@@ -93,7 +93,8 @@ blocks:
     - {kind: waitText, text: Never invent a client fact.}
     - {kind: wait, css: '[data-testid="save-state"][data-state="saved"]', timeout: 30000}
 
-  # A search lists at most five matching tools under each app, so each tool is searched by its own name.
+  # A search lists at most five matching tools under each app, so each tool is searched by its own name. A click on a
+  # match ticks it and the ticks stay across searches; nothing is granted until the footer's Add is clicked.
   pick:
     - {kind: type, testid: tools-picker-search, value: "{{id}}", delay: 40}
     - {kind: click, testid: "tools-match-{{id}}", within: {testid: tools-picker-apps}, timeout: 30000}
@@ -109,7 +110,7 @@ blocks:
     - {use: pick, args: {id: salesforce_account_cases}}
     - {use: pick, args: {id: search_portfolios}}
     - {use: pick, args: {id: get_portfolio}}
-    - {kind: press, key: Escape}
+    - {kind: click, testid: tools-app-add}
     - {kind: waitTestId, testid: tools-picker-dialog, state: detached}
     - {kind: wait, css: '[data-testid="save-state"][data-state="saved"]', timeout: 30000}
 
@@ -165,7 +166,8 @@ blocks:
     - {kind: caption, text: "One agent: instructions, tools and knowledge.", keep: true, ms: 1600}
     - {kind: click, testid: agent-instructions-tab-trigger}
     - {kind: waitTestId, testid: agent-brief, timeout: 30000}
-    - {kind: highlight, testid: agent-brief, ms: 1600}
+    # The whole brief is taller than the window once the instructions are in; its How to answer section fits.
+    - {kind: highlight, css: '[data-testid="agent-brief"] section[aria-label="How to answer"]', ms: 1600}
     - {kind: click, testid: agent-tools-tab-trigger}
     - {kind: wait, css: '#agent-tools [data-testid="agent-tools-rows"]', timeout: 30000}
     - {kind: highlight, css: '#agent-tools', ms: 1600}

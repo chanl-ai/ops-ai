@@ -72,7 +72,7 @@ const { frameOf, unframe, showCaption, hideCaption } = await import('./overlay.m
 const { pageFindings, feedbackVisible, SLOW_MS } = await import('./probes.mjs');
 
 for (const dir of [frames, videoDir]) rmSync(dir, { recursive: true, force: true });
-for (const ext of ['webm', 'mp4', 'findings.json', 'findings.md']) rmSync(join(out, `${stem}.${ext}`), { force: true });
+for (const ext of ['webm', 'mp4', 'findings.json', 'findings.md', 'take.json']) rmSync(join(out, `${stem}.${ext}`), { force: true });
 mkdirSync(frames, { recursive: true });
 
 // ---- targets ---------------------------------------------------------------------------------------------------
@@ -277,6 +277,10 @@ let failed = null;
 let context;
 let recordedAt = 0;
 let count = 0;
+// The take's window, from before the sign-in (the token is issued there) to the last step: findings.py sets a team
+// write that lands inside it against the 401s that follow.
+const takeFrom = Date.now();
+let takeTo = takeFrom;
 try {
   // Sign in where nothing records; the session seeds the recorded context.
   const login = await browser.newContext({ viewport: SIZE });
@@ -358,6 +362,7 @@ try {
 } finally {
   // Closing the page makes the browser log errors of its own (sessionStorage after the context goes), which no viewer sees.
   filming = false;
+  takeTo = Date.now();
   await context?.close().catch(() => {});
   await browser.close().catch(() => {});
 }
@@ -385,6 +390,7 @@ const list = [...found.values()]
   .map(({ count, ...f }) => ({ ...f, what: count > 1 ? `${f.what} (x${count})` : f.what }))
   .sort((a, b) => a.t - b.t);
 writeFileSync(join(out, `${stem}.findings.json`), `${JSON.stringify(list, null, 2)}\n`);
+writeFileSync(join(out, `${stem}.take.json`), `${JSON.stringify({ from: takeFrom, mark: started || recordedAt || takeFrom, to: takeTo })}\n`);
 if (failed) {
   console.log(failed);
   process.exit(1);

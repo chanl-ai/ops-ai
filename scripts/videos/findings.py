@@ -2,21 +2,27 @@
 
     findings.py check STORY [--n N] [--run-dir DIR]
 
-Three files feed a video's findings:
+Four files feed a video's findings:
   <series>/<n>-<name>.findings.json   the recorder's scripted checks: console errors, failed requests, raw ids and
                                       placeholders on screen, clipped or off-screen text, a red error, a slow step
   <series>/<n>-<name>.review.yaml     what a person reading the contact sheets added (confusing wording and the like)
   <story>.known.yaml                  findings the story accepts, each with a reason; it sits beside the story file and
                                       does not void the rehearsal stamp
-Each is a list of {t, kind, severity, what}; a known entry is {video, match, kind, why} with `video` and `kind` optional
-and `match` a case-insensitive part of the line. The result is <n>-<name>.findings.md, a line per finding:
-`- 0:03 [bug, high] what a person sees`. A bug or privacy finding that is not known fails the check; a UX finding
-never does.
+  <series>/<n>-<name>.take.json       the take's window in epoch ms ({from, mark, to}), read with
+  team-writes.jsonl                   the seed's log of its member and policy writes ({what, from, to}, epoch ms)
+Each findings file is a list of {t, kind, severity, what}; a known entry is {video, match, kind, why} with `video` and
+`kind` optional and `match` a case-insensitive part of the line. The result is <n>-<name>.findings.md, a line per
+finding: `- 0:03 [bug, high] what a person sees`. A bug or privacy finding that is not known fails the check; a UX
+finding never does.
+
+A team write inside the take's window is a bug finding of its own: every token issued before it gets one 401 and a red
+console line, so each 401 after it is also marked with the time of that write.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -64,6 +70,40 @@ def _rows(path: Path, stem: str) -> list[dict[str, Any]]:
     return out
 
 
+def team_writes_in(where: Path, stem: str) -> list[dict[str, Any]]:
+    """The seed's team writes that fall inside this take, as findings placed where they land in the video.
+
+    A write before the mark is placed at the start: the recorded session is older than it, and so is every token in it.
+    """
+    take_file, log = where / f"{stem}.take.json", where.parent / "team-writes.jsonl"
+    if not take_file.exists() or not log.exists():
+        return []
+    take = json.loads(take_file.read_text())
+    out = []
+    for line in filter(None, (raw.strip() for raw in log.read_text().splitlines())):
+        write = json.loads(line)
+        if write["to"] < take["from"] or write["from"] > take["to"]:
+            continue
+        out.append(
+            {
+                "t": (max(write["from"], take["mark"]) - take["mark"]) / 1000 + 0.3,
+                "kind": "bug",
+                "severity": "high",
+                "what": f"a team write changed the {write['what']} during the take; "
+                "every token issued before it gets one 401 and a red console line",
+            }
+        )
+    return out
+
+
+def mark_after_writes(rows: list[dict[str, Any]], writes: list[dict[str, Any]]) -> None:
+    """Names the team write a 401 follows, since that write is its likely cause."""
+    for row in rows:
+        before = [w["t"] for w in writes if w["t"] <= row["t"]]
+        if before and "HTTP 401" in row["what"]:
+            row["what"] += f" (after the team write at {stamp(max(before))})"
+
+
 def known_for(story_path: Path) -> list[dict[str, Any]]:
     stem = story_path.name.removesuffix(".yaml").removesuffix(".yml")
     path = story_path.with_name(f"{stem}.known.yaml")
@@ -81,7 +121,10 @@ def report(story_arg: str, story: dict[str, Any], n: int, stem: str, where: Path
     raw = where / f"{stem}.findings.json"
     if not raw.exists():
         return [], [f"FAIL findings {stem}: the recorder wrote no {raw.name}; record the video again"]
-    rows = sorted(_rows(raw, stem) + _rows(where / f"{stem}.review.yaml", stem), key=lambda r: r["t"])
+    seen = _rows(raw, stem) + _rows(where / f"{stem}.review.yaml", stem)
+    writes = team_writes_in(where, stem)
+    mark_after_writes(seen, writes)
+    rows = sorted(seen + writes, key=lambda r: r["t"])
     known = [k for k in known_for(stories.path_of(story_arg)) if k.get("video") in (None, n)]
     used: set[int] = set()
     fails: list[str] = []

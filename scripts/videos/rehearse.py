@@ -102,13 +102,22 @@ def gate(story: str, run_dir: Path) -> int:
 
 
 def tools_picked(story: dict[str, Any]) -> list[str]:
-    """The tool ids the film's own steps pick, so the rehearsed agent holds exactly what the video shows."""
+    """The tool ids the film's own steps pick, so the rehearsed agent holds exactly what the video shows.
+
+    A click on a match only ticks the tool; the agent holds it once the picker's Add is clicked, so ticks that no Add
+    follows in the same video are not counted.
+    """
     out: list[str] = []
     for v in story.get("videos") or []:
+        ticked: list[str] = []
         for step in stories.expand(story, v.get("film")) + stories.expand(story, v.get("leaves")):
-            match = re.fullmatch(r"tools-match-(.+)", str(step.get("testid") or ""))
-            if match and match.group(1) not in out:
-                out.append(match.group(1))
+            testid = str(step.get("testid") or "")
+            match = re.fullmatch(r"tools-match-(.+)", testid)
+            if match and match.group(1) not in ticked:
+                ticked.append(match.group(1))
+            elif testid == "tools-app-add":
+                out.extend(t for t in ticked if t not in out)
+                ticked = []
     return out
 
 
