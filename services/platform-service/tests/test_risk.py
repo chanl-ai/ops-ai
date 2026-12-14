@@ -1,7 +1,7 @@
 """The Risk area's reads, by failure mode: served while the install has not turned risk_area on; an answer that is not
-the typed contract or does not say it is sample data; an unknown record; a person reading in a team they are not in;
-and a route that asks the source for another team than the one the caller acts in. The rig's client checks every answer
-against the committed OpenAPI document."""
+the typed contract or does not say it is sample data; an unknown record; a member of the team who lacks access.manage;
+a person reading in a team they are not in; and a route that asks the source for another team than the one the caller
+acts in. The rig's client checks every answer against the committed OpenAPI document."""
 
 from __future__ import annotations
 
@@ -18,6 +18,13 @@ ROUTES = (
 )
 
 
+async def member_of_own_team(signin: SignInRig, email: str, role: str) -> dict[str, str]:
+    """Headers of a signed-in person who is a member, with `role`, of a team of their own."""
+    await signin.person(email, role=role)
+    r = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
+    return {"Authorization": f"Bearer {r.json()['data']['token']}"}
+
+
 @pytest.fixture
 def risk_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
@@ -31,6 +38,15 @@ def risk_off(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_every_risk_route_is_not_found_while_the_flag_is_off(risk_off: None, signin: SignInRig) -> None:
     for path in ROUTES:
         r = await signin.public.get(path, headers=signin.admin)
+        assert r.status_code == 404, (path, r.text)
+
+
+async def test_a_member_without_access_manage_gets_not_found_while_the_flag_is_off(
+    risk_off: None, signin: SignInRig
+) -> None:
+    token = await member_of_own_team(signin, f"risk-viewer-off@{signin.zone}", "viewer")
+    for path in ROUTES:
+        r = await signin.public.get(path, headers=token)
         assert r.status_code == 404, (path, r.text)
 
 
@@ -55,11 +71,15 @@ async def test_an_unknown_project_or_assessment_is_not_found(risk_on: None, sign
         assert r.status_code == 404, (path, r.text)
 
 
+async def test_a_member_without_access_manage_is_refused_every_risk_route(risk_on: None, signin: SignInRig) -> None:
+    token = await member_of_own_team(signin, f"risk-member@{signin.zone}", "viewer")
+    for path in ROUTES:
+        r = await signin.public.get(path, headers=token)
+        assert r.status_code == 403, (path, r.text)
+
+
 async def test_a_person_reading_in_a_team_they_are_not_in_is_refused(risk_on: None, signin: SignInRig) -> None:
-    email = f"risk-viewer@{signin.zone}"
-    await signin.person(email)
-    r = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
-    token = {"Authorization": f"Bearer {r.json()['data']['token']}"}
+    token = await member_of_own_team(signin, f"risk-admin@{signin.zone}", "admin")
     # Their own team reads; the rig's operations team, which they are not in, is refused on every route.
     assert (await signin.public.get(ROUTES[0], headers=token)).status_code == 200
     for path in ROUTES:
@@ -81,10 +101,8 @@ async def test_another_teams_caller_cannot_read_this_teams_assessment(risk_on: N
     try:
         own = await signin.public.get(ROUTES[2], headers={**signin.admin, "X-Team-Id": signin.security_team})
         assert own.status_code == 200, own.text
-        email = f"risk-other@{signin.zone}"
-        await signin.person(email)
-        r = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
-        other = await signin.public.get(ROUTES[2], headers={"Authorization": f"Bearer {r.json()['data']['token']}"})
+        other_team = await member_of_own_team(signin, f"risk-other@{signin.zone}", "admin")
+        other = await signin.public.get(ROUTES[2], headers=other_team)
         assert other.status_code == 404, other.text
     finally:
         signin.app.state.risk_source = sample

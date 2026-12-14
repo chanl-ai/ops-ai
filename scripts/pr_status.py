@@ -74,9 +74,9 @@ def check_runs(sha: str) -> list[dict]:
 
 
 def ci_ok(sha: str) -> str:
-    runs = api(f"repos/{REPO}/commits/{sha}/check-runs?check_name=ci-ok&filter=all")["check_runs"]
-    runs = sorted(runs, key=lambda c: c["started_at"] or "")
-    return (runs[-1]["conclusion"] or runs[-1]["status"]) if runs else "none"
+    """The ci-ok state of a head (pr_flow.ci_ok, the reader the box gate shares); `unreadable` when gh cannot say."""
+    with merge_queue_gate() as gate:
+        return gate.ci_ok(sha, REPO) or "unreadable"
 
 
 def behind(sha: str) -> int:
@@ -189,21 +189,6 @@ def cmd_queue_why(args: list[str]) -> None:
             print("  no failed check run on the queue commit")
 
 
-def ci_local_refusal(full: str) -> str:
-    """Why walks.log holds no passing `make ci-local` of this head ('' when it does): scripts/walk_log.py owns the rule,
-    and `make requeue` asks it the same way."""
-    walk_log = Path(__file__).resolve().parent / "walk_log.py"
-    done = subprocess.run(
-        [sys.executable, str(walk_log), "ci-has", "--sha", full, "--tree", str(ROOT)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if done.returncode == 0:
-        return ""
-    return (done.stdout or done.stderr).strip() or f"no ci-local pass of {full[:9]} is logged"
-
-
 def cmd_queue(args: list[str]) -> None:
     if len(args) != 2 or not args[1]:
         sys.exit("queue: set PR=<number> SHA=<head sha you reviewed>")
@@ -218,8 +203,6 @@ def cmd_queue(args: list[str]) -> None:
         why = f"head is {pr['headRefOid'][:9]}, not {sha}"
     elif "hold" in labels(pr):
         why = "hold label is set"
-    elif refusal := ci_local_refusal(pr["headRefOid"]):
-        why = refusal
     elif (ok := ci_ok(pr["headRefOid"])) != "success":
         why = f"ci-ok on {sha[:9]} is {ok}"
     elif verdict := review_verdict(n):

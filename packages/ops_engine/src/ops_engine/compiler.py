@@ -38,6 +38,7 @@ from ops_checkpointer import LeaseSupersededError
 from ops_contracts import readings as readings_contract
 from ops_contracts.errors import CODES, code_of
 from ops_service_kit.http import Json, JsonList, JsonValue
+from ops_service_kit.logging import get_logger
 
 from . import ai_steps
 from .definition import FALLBACK, MAPPING_PREFIX, TEXT_PATH, NodeInstance, WorkflowDefinition
@@ -52,6 +53,7 @@ from .ports import (
     CaseNotFoundError,
     CaseTypeNotFoundError,
     DocumentsPort,
+    DocumentsRefusedError,
     EnginePorts,
     OutsideAnswerError,
     RunPort,
@@ -60,6 +62,8 @@ from .ports import (
     ToolResult,
     is_outside,
 )
+
+log = get_logger("ops_engine.compiler")
 
 CHANNEL = "node:"
 INPUT = "input"
@@ -939,6 +943,9 @@ async def ai_prompt(call: NodeCall) -> Outcome:
 
 # How long Extract from file waits for a background read by default: 20 minutes.
 EXTRACT_WAIT_SECONDS = 1200.0
+# Failures of a read that documents-service keeps as its answer (its FINAL_ERRORS): the document or the request
+# decided them, so asking again fails the same way and the step leaves by its error port with the code.
+FINAL_READ_ERRORS = ("schema_error", "check_rejected", "page_out_of_range")
 
 
 async def ai_extract(call: NodeCall) -> Outcome:
@@ -947,6 +954,9 @@ async def ai_extract(call: NodeCall) -> Outcome:
     the model out of reach) is raised, so the wrapper retries it under the same key."""
     if call.ports.documents is None:
         raise RuntimeError("no documents port: this worker cannot run Extract from file")
+    pages = _pages_of(call)
+    if isinstance(pages, Outcome):
+        return pages
     file_id = str(call.params.get("file") or "")
     below = call.params.get("reviewBelow")
     request: Json = {
@@ -975,15 +985,23 @@ async def ai_extract(call: NodeCall) -> Outcome:
     # that resolved to nothing (a read request that asked for none) is today's read.
     read = call.params.get("read")
     if read == "text":
-        return await _full_text(call, call.ports.documents, file_id)
+        return await _full_text(call, call.ports.documents, file_id, pages)
     if read == "propose":
         request = {"read": read, "ocr": request["ocr"], "reviewBelow": request["reviewBelow"]}
         request |= {k: call.params[k] for k in ("hint", "proposePages") if call.params.get(k) not in (None, "")}
+    if pages:
+        # After every branch above, each of which builds its own request.
+        request["pages"] = [*pages]
     for limit in ("maxPages", "maxTokens"):
         if isinstance(call.params.get(limit), int):
             request[limit] = call.params[limit]
     key = f"{call.run_id}:{call.node.id}:{call.iteration}"
-    answer = await call.ports.documents.extract(call.run_id, file_id, request, key=key)
+    try:
+        answer = await call.ports.documents.extract(call.run_id, file_id, request, key=key)
+    except DocumentsRefusedError as e:
+        # A request documents-service refused for good (a page the file does not have, a file that is not the team's):
+        # a second try gets the same answer.
+        return Outcome("error", {"error": str(e), "code": e.code})
     status = answer.get("status")
     if status in ("queued", "running"):
         # A long file is read in the background: the step parks until documents-service reports the read
@@ -1002,7 +1020,7 @@ async def ai_extract(call: NodeCall) -> Outcome:
     if status == "failed":
         error = cast(Json, answer.get("error") or {})
         # The document itself decided these, so a retry fails the same way: the workflow's error port handles them.
-        if error.get("code") in ("schema_error", "check_rejected"):
+        if error.get("code") in FINAL_READ_ERRORS:
             return Outcome(
                 "error", {"error": error.get("message"), "code": error.get("code"), "details": error.get("details")}
             )
@@ -1023,16 +1041,32 @@ async def ai_extract(call: NodeCall) -> Outcome:
     return Outcome(str(answer["outcome"]), out)
 
 
+def _pages_of(call: NodeCall) -> list[int] | Outcome | None:
+    """The page numbers a step was told to read, sorted and distinct; None when it names none. A step that names
+    pages which came to nothing (a path the run does not have, an empty list) is the error Outcome: reading the whole
+    file for it would give every document of a packet the whole packet."""
+    if "pages" not in call.params and "pages" not in call.node.parameters:
+        return None
+    raw = call.params.get("pages")
+    name = call.node.name or "Extract from file"
+    if raw in (None, []):
+        return Outcome("error", {"error": f"{name} was told to read pages, but none came through.", "code": "no_pages"})
+    if not isinstance(raw, list) or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in raw):
+        return Outcome("error", {"error": f"{name} reads pages by number, from 1.", "code": "invalid_pages"})
+    return sorted(set(cast(list[int], raw)))
+
+
 def woken_with() -> Any:
     """What woke a parked step, on the pass that runs it again; None on a pass that never parked. The value interrupt()
     will return, read without using it up, so a step can choose what to ask before it reaches its park again."""
     return _resumed(0)
 
 
-async def _full_text(call: NodeCall, documents: DocumentsPort, file_id: str) -> Outcome:
+async def _full_text(call: NodeCall, documents: DocumentsPort, file_id: str, only: list[int] | None = None) -> Outcome:
     """Full text: the file's one shared reading (every caller of the same file and OCR choice gets it, and no model is
     asked), trimmed as documents-service trims a read (ops_contracts.readings.within), each page with its text and
-    tables. A reading still under way parks the step on reading.finished; the pass after its end reads it as it is."""
+    tables. A reading still under way parks the step on reading.finished; the pass after its end reads it as it is.
+    `only` keeps just those page numbers, before the page and size limits count."""
     ocr = "off" if call.params.get("ocr") is False else "auto"
     reading = await documents.reading(call.run_id, file_id, ocr=ocr, ask=False)
     status = reading.get("status")
@@ -1070,7 +1104,11 @@ async def _full_text(call: NodeCall, documents: DocumentsPort, file_id: str) -> 
         )
     if status != "done":
         raise OutsideAnswerError(f"documents-service answered a reading with status {status!r}")
-    pages = {int(cast(int, p.get("number") or 0)): p for p in cast(list[Json], reading.get("pages") or [])}
+    pages = {
+        int(cast(int, p.get("number") or 0)): p
+        for p in cast(list[Json], reading.get("pages") or [])
+        if only is None or p.get("number") in only
+    }
     max_pages, max_tokens = call.params.get("maxPages"), call.params.get("maxTokens")
     numbers, said = readings_contract.within(
         [(n, str(p.get("text") or "")) for n, p in pages.items()],
@@ -1097,6 +1135,103 @@ async def _full_text(call: NodeCall, documents: DocumentsPort, file_id: str) -> 
     ]
     text = "\n\n".join(str(p.get("text")) for p in keep if p.get("text"))
     return Outcome("ok", cast(Json, {"fileId": file_id, "text": text, "pages": out_pages, **said}))
+
+
+def _split_id_of(woken: Any) -> str | None:
+    """The split a service event woke the step for, from split.finished's payload; None for any other wake."""
+    event = cast(Json, woken).get("event") if isinstance(woken, dict) else None
+    found = cast(Json, event).get("splitId") if isinstance(event, dict) else None
+    return found if isinstance(found, str) and found else None
+
+
+async def ai_split(call: NodeCall) -> Outcome:
+    """Split a file: documents-service cuts the file into the documents it holds, each with one of the team's types
+    (or none), its page numbers and a confidence, and the step lists them for a loop to start one child per document.
+    A split under way parks the step on split.finished, keyed by the split's id, and holds no worker.
+
+    A pass that no event woke asks (the same file is the same split, a failed one is queued again, so a re-run or a new
+    run is how a failed split is tried again). A pass the split's own event woke reads the split by id and never asks:
+    asking a failed split requeues it, and the step would wait for the split it had just seen end."""
+    documents = call.ports.documents
+    if documents is None:
+        raise RuntimeError("no documents port: this worker cannot run Split a file")
+    file_id = str(call.params.get("file") or "")
+    seconds = float(cast(float | str, call.params.get("waitSeconds") or EXTRACT_WAIT_SECONDS))
+    woken = woken_with()
+    if isinstance(woken, dict) and cast(Json, woken).get("timeout"):
+        return _split_timed_out(seconds)
+    try:
+        if ended := _split_id_of(woken):
+            split = await documents.split_state(call.run_id, ended)
+        else:
+            # One line per ask: two asks under one run id are a pass that ran again, two under different run ids are a
+            # worker that took another run's row.
+            log.info("split_asked", run=call.run_id, node=call.node.id, iteration=call.iteration)
+            split = await documents.split(call.run_id, file_id, key=f"{call.run_id}:{call.node.id}:{call.iteration}")
+    except DocumentsRefusedError as e:
+        # The team has no document types, or the file is not the team's: a second try gets the same answer.
+        return Outcome("error", {"error": str(e), "code": e.code})
+    status = split.get("status")
+    if status in ("queued", "running"):
+        if woken is not None:
+            # Woken, yet the split is under way again: another run asked it again after it failed. This step's wait is
+            # over, and parking a second time on one wake would leave the pass with two values to tell apart.
+            return Outcome(
+                "error",
+                {"error": "The split was reported finished, but it is under way again.", "code": "split_unfinished"},
+            )
+        split_id = str(split.get("id") or "")
+        # The worker reads the split once more after the wait is written (`split` on the wait), so one that ended
+        # between the ask and the park wakes the step at once.
+        park_external(
+            call,
+            event=SPLIT_FINISHED,
+            key=split_id,
+            title=call.node.name or "Split a file",
+            timeout_seconds=seconds,
+            split={"splitId": split_id},
+        )
+        # Back here only when a wake that is neither the time limit nor the split's event reached the park.
+        return _split_timed_out(seconds)
+    if status == "failed":
+        error = cast(Json, split.get("error") or {})
+        return Outcome(
+            "error",
+            {
+                "error": error.get("message") or "The file could not be split",
+                "code": error.get("code") or "split_failed",
+            },
+        )
+    if status != "done":
+        raise OutsideAnswerError(f"documents-service answered a split with status {status!r}")
+    found = [cast(Json, s) for s in cast(list[Any], split.get("segments") or [])]
+    listed: list[JsonValue] = [
+        {
+            "id": s.get("id"),
+            "typeId": s.get("typeId"),
+            "pages": list(cast(list[int], s.get("pages") or [])),
+            "confidence": s.get("confidence"),
+        }
+        for s in found
+    ]
+    out: Json = {
+        "splitId": split.get("id"),
+        "fileId": split.get("fileId") or file_id,
+        "count": len(listed),
+        "documents": listed,
+    }
+    # Every document is listed either way, so the loop starts a child for each; a person looks at the ones the split is
+    # unsure of (low confidence) or could not name a type for, such as a cover sheet, and at a file with none found.
+    unsure = not found or any(s.get("typeId") is None or s.get("confidence") == "low" for s in found)
+    return Outcome("review" if unsure else "ok", out)
+
+
+# The service event that ends a split, keyed by the split's id.
+SPLIT_FINISHED = "split.finished"
+
+
+def _split_timed_out(seconds: float) -> Outcome:
+    return Outcome("error", {"error": f"The split did not finish in {seconds:g} seconds", "code": "split_timeout"})
 
 
 def read_on_file(read: Json, *, checked: bool, type_name: Any) -> Json | None:
@@ -1544,6 +1679,7 @@ EXECUTORS: dict[str, Executor] = {
     "review.open": review_open,
     "kernel.turn": kernel_turn,
     "ai.extract": ai_extract,
+    "ai.split": ai_split,
     "ai.prompt": ai_prompt,
     "files.setData": files_set_data,
     "documents.purge": documents_purge,

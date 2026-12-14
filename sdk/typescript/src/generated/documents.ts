@@ -1424,6 +1424,8 @@ export interface components {
             pages?: number | {
                 [key: string]: components["schemas"]["JsonValue"];
             }[] | null;
+            /** Pagesread */
+            pagesRead?: number[] | null;
             /** Partial */
             partial?: boolean | null;
             /** Path */
@@ -1545,6 +1547,8 @@ export interface components {
             ocr: boolean;
             /** Pageimages */
             pageImages?: boolean | null;
+            /** Pages */
+            pages?: number[] | null;
             /** Proposepages */
             proposePages?: number | null;
             /**

@@ -1804,6 +1804,20 @@
             ],
             "title": "Pages"
           },
+          "pagesRead": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pagesread"
+          },
           "partial": {
             "anyOf": [
               {
@@ -2210,6 +2224,20 @@
               }
             ],
             "title": "Pageimages"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
           },
           "proposePages": {
             "anyOf": [

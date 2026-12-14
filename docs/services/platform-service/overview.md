@@ -192,8 +192,9 @@ as picker choices by email (a Human Task sent back to a person), searched in the
 (`src/ops_platform/api/risk_routes.py`) answer only while the install turns `risk_area` on; off, each answers 404. Each
 acts in one team as every team route does (another team: 403 `team_forbidden`) and reads through one `RiskSource`
 (`src/ops_platform/risk.py`), chosen by `OPS_RISK_SOURCE`. The only source today serves a fictional sample; every
-answer carries `source`, `sample` or `stored`, which the console shows as a Sample data badge. Any member of the team
-reads them: the area adds no cell to the roles grid yet. Use case: uc-991.
+answer carries `source`, `sample` or `stored`, which the console shows as a Sample data badge. The area adds no cell to
+the roles grid yet, so each route needs `access.manage` in the acting team (403 `admin_required` otherwise) and the
+console offers the AI Risk row to the same people. Use case: uc-991.
 
 ## Operations
 
