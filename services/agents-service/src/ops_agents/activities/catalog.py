@@ -14,6 +14,7 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from ops_access import tool_waits
+from ops_agent_kernel.kernel import SEARCH_KNOWLEDGE
 from ops_agent_kernel.types import (
     NEVER_HEADING,
     TOOL_SEARCH_ABOVE,
@@ -265,6 +266,16 @@ class AgentDefinition(_Model):
     # The agents a swarm turn may hand the conversation to: the spec's `agents` with `use: handoff`.
     handoffs: list[str] = []
 
+    def granted_tools(self) -> list[str]:
+        """The tool names a turn of this agent is granted: its own, plus search_knowledge when it has knowledge to
+        search. The automatic knowledge block searches with the person's message, which on a follow-up ("The Okafor
+        review.") misses what the agent's bases hold; the tool lets the model search with the topic's words. The
+        kernel keeps each call to the turn's own bases (or the team's, for an agent given every base)."""
+        tools = list(self.tools)
+        if (self.default_kb_ids or self.all_team_knowledge) and SEARCH_KNOWLEDGE not in tools:
+            tools.append(SEARCH_KNOWLEDGE)
+        return tools
+
     def loop_settings(self) -> LoopSettings:
         """The turn's loop: the spec's kind and its own settings, defaults where the spec leaves one out."""
         lp, d = self.loop, LoopSettings()
@@ -457,7 +468,7 @@ class Catalog(_Model):
         return max(found, key=lambda w: w.version) if found else None
 
     def grants_for(self, agent: AgentDefinition) -> list[ToolGrant]:
-        return [t.grant() for name in agent.tools if (t := self.tool(name))]
+        return [t.grant() for name in agent.granted_tools() if (t := self.tool(name))]
 
 
 def load_catalog(

@@ -279,7 +279,7 @@ class KernelAgents:
             turn_id=request.turn_id,
             run_id=request.turn_id,
             settings=settings,
-            tools=await grants_for(self.directory, list(agent.tools)),
+            tools=await grants_for(self.directory, agent.granted_tools()),
             transcript=[],
             user_turn=request.message,
             search_text=prompt if sep else request.message,
