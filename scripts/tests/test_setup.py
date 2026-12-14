@@ -109,14 +109,14 @@ def test_a_mirror_that_lists_a_package_and_refuses_its_pinned_file_fails_naming_
 def test_a_second_run_keeps_a_hand_edited_value_until_the_answer_changes(tmp_path: Path) -> None:
     target = tmp_path / ".env"
     target.write_text("KEEP=me\n")
-    first = Result("model", True, "ok", {"DEMO_MODEL": "gpt-5-mini"}, answer="openai|gpt-5-mini")
+    first = Result("model", True, "ok", {"DEMO_MODEL": "gpt-5.4-mini"}, answer="openai|gpt-5.4-mini")
     write(target, [first])
-    target.write_text(target.read_text().replace("DEMO_MODEL=gpt-5-mini", "DEMO_MODEL=gpt-5-nano"))
+    target.write_text(target.read_text().replace("DEMO_MODEL=gpt-5.4-mini", "DEMO_MODEL=gpt-5.4-nano"))
     write(target, [first])
-    assert "DEMO_MODEL=gpt-5-nano" in target.read_text() and "KEEP=me" in target.read_text()
+    assert "DEMO_MODEL=gpt-5.4-nano" in target.read_text() and "KEEP=me" in target.read_text()
     write(target, [Result("model", True, "ok", {"DEMO_MODEL": "fake"}, answer="fake")])
     text = target.read_text()
-    assert "DEMO_MODEL=fake" in text and "gpt-5-nano" not in text
+    assert "DEMO_MODEL=fake" in text and "gpt-5.4-nano" not in text
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
 
@@ -149,12 +149,12 @@ def test_a_docker_install_gets_install_sh_answers(tmp_path: Path) -> None:
     key = "sk-test-0123456789abcdef"
     passed = [
         Result("database", True, "ok", {"OPS_DATABASE_URL": URL}),
-        Result("model", True, "ok", {"DEMO_MODEL": "gpt-5-mini", "OPENAI_API_KEY": key}),
+        Result("model", True, "ok", {"DEMO_MODEL": "gpt-5.4-mini", "OPENAI_API_KEY": key}),
     ]
     target = tmp_path / ".env.install"
     write(target, questions.for_install(passed))
     keys = dict(line.split("=", 1) for line in target.read_text().splitlines() if "=" in line and line[0] != "#")
-    assert keys == {"DATABASE": URL, "MODEL": model.OPENAI, "MODEL_NAME": "gpt-5-mini", "MODEL_API_KEY": key}
+    assert keys == {"DATABASE": URL, "MODEL": model.OPENAI, "MODEL_NAME": "gpt-5.4-mini", "MODEL_API_KEY": key}
     assert set(keys) <= set(questions.INSTALL_KEYS)
     os.environ.pop("SETUP_FILE", None)
 
@@ -186,20 +186,20 @@ def test_each_reply_names_the_part_that_is_wrong_and_only_200_passes() -> None:
     # Split so no scanner reads it as a real project key.
     key = "sk-" + "proj-abcdef0123456789"
     quoted = f'{{"error": {{"message": "Incorrect API key provided: {key[:3]}{key[3:8]}****{key[-4:]}."}}}}'.encode()
-    missing = b'{"error": {"message": "The model `gpt-5-nanno` does not exist or you do not have access to it."}}'
+    missing = b'{"error": {"message": "The model `gpt-5.4-nanno` does not exist or you do not have access to it."}}'
     routes = {
-        "/v1/models/gpt-5-nano": (200, b'{"id": "gpt-5-nano", "object": "model", "owned_by": "system"}'),
-        "/v1/models/gpt-5-nanno": (404, missing),
-        "/v1/models/gpt-5-mini": (400, b'{"error": {"message": "bad request"}}'),
+        "/v1/models/gpt-5.4-nano": (200, b'{"id": "gpt-5.4-nano", "object": "model", "owned_by": "system"}'),
+        "/v1/models/gpt-5.4-nanno": (404, missing),
+        "/v1/models/gpt-5.4-mini": (400, b'{"error": {"message": "bad request"}}'),
     }
     with server(routes) as base:
-        ok = model.check("openai", f"{base}/v1", "gpt-5-nano", key)
-        typo = model.check("openai", f"{base}/v1", "gpt-5-nanno", key)
-        error = model.check("openai", f"{base}/v1", "gpt-5-mini", key)
-    with server({"/v1/models/gpt-5-nano": (401, quoted)}) as base:
-        refused = model.check("openai", f"{base}/v1", "gpt-5-nano", key)
-    assert ok.ok and ok.settings["DEMO_MODEL"] == "gpt-5-nano" and ok.settings["OPENAI_API_KEY"] == key
-    assert not typo.ok and "gpt-5-nanno" in typo.reason
+        ok = model.check("openai", f"{base}/v1", "gpt-5.4-nano", key)
+        typo = model.check("openai", f"{base}/v1", "gpt-5.4-nanno", key)
+        error = model.check("openai", f"{base}/v1", "gpt-5.4-mini", key)
+    with server({"/v1/models/gpt-5.4-nano": (401, quoted)}) as base:
+        refused = model.check("openai", f"{base}/v1", "gpt-5.4-nano", key)
+    assert ok.ok and ok.settings["DEMO_MODEL"] == "gpt-5.4-nano" and ok.settings["OPENAI_API_KEY"] == key
+    assert not typo.ok and "gpt-5.4-nanno" in typo.reason
     assert not error.ok and "400" in error.reason
     assert not refused.ok and "the key was refused" in refused.line() and key[-4:] not in refused.line()
 
@@ -208,6 +208,6 @@ def test_a_provider_error_that_quotes_the_key_never_prints_it() -> None:
     """A proxy or gateway in front of the provider may echo the request's key in its error; the line masks it."""
     key = "sk-test-echoed-0123456789"
     echoed = f'{{"error": {{"message": "bad model for key {key}"}}}}'.encode()
-    with server({"/v1/models/gpt-5-mini": (400, echoed)}) as base:
-        r = model.check("openai", f"{base}/v1", "gpt-5-mini", key)
+    with server({"/v1/models/gpt-5.4-mini": (400, echoed)}) as base:
+        r = model.check("openai", f"{base}/v1", "gpt-5.4-mini", key)
     assert not r.ok and "bad model for key ***" in r.line() and key not in r.line(), r.line()

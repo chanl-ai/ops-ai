@@ -643,7 +643,6 @@ def queue_writes(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, log: list[d
     monkeypatch.setattr(pr_status, "ROOT", pr.repo)
     monkeypatch.setattr(pr_status, "prs", lambda nums: {nums[0]: state})
     monkeypatch.setattr(pr_status, "ci_ok", lambda _sha: "success")
-    monkeypatch.setattr(pr_status, "ci_local_refusal", lambda _sha: "")
     monkeypatch.setattr(
         pr_status, "remove_label", lambda _n, name: writes.append(f"remove {name}") or f"removed {name}"
     )
