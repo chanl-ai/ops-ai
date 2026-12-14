@@ -42,11 +42,18 @@ class FakeKnowledge:
     mode: str = "up"
     # Holds each create until this many have arrived, so two creates both pass the platform's checks first.
     together: asyncio.Barrier | None = None
+    # Set: the second create past the barrier waits on it, then times out without making anything.
+    hold: asyncio.Event | None = None
+    past: int = 0
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
         if request.method == "POST" and self.together is not None:
             await self.together.wait()
+            self.past += 1
+            if self.hold is not None and self.past == 2:
+                await self.hold.wait()
+                raise httpx.ReadTimeout("no answer", request=request)
         assert request.headers["authorization"].startswith("Bearer "), "the person's own sign-in is forwarded"
         team = request.headers.get("x-team-id")
         if self.mode == "down":
@@ -312,6 +319,39 @@ async def test_a_repeated_create_returns_the_project_or_repairs_its_base(edge: E
         assert edge.kb.bases[f"kb_{project}"] == base, "a base the create did not make is left as it was"
     portfolio = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]
     assert {"rp_theirs", "rp_plain", "rp_lent"}.isdisjoint(p["id"] for p in portfolio["projects"]), portfolio
+
+
+async def test_two_overlapping_creates_of_one_id_never_delete_the_saved_projects_base(
+    edge: Edge, signin: SignInRig
+) -> None:
+    async def overlap(first: dict[str, Any], second: dict[str, Any]) -> list[httpx.Response]:
+        edge.kb.together, edge.kb.past = asyncio.Barrier(2), 0
+        return list(
+            await asyncio.gather(
+                signin.public.post(PROJECTS, json=first, headers=signin.admin),
+                signin.public.post(PROJECTS, json=second, headers=signin.admin),
+            )
+        )
+
+    same = _body("Fraud model", id="rp_fraud")
+    pair = await overlap(same, same)
+    assert sorted(r.status_code for r in pair) == [200, 201], [r.text for r in pair]
+    assert pair[0].json()["data"] == pair[1].json()["data"]
+    other = _body("Credit model", id="rp_credit")
+    pair = await overlap(other, {**other, "residual": "high"})
+    assert sorted(r.status_code for r in pair) == [201, 409], [r.text for r in pair]
+    # The loser's base call times out while the winner saves its row.
+    edge.kb.together, edge.kb.past, edge.kb.hold = asyncio.Barrier(2), 0, asyncio.Event()
+    late = _body("Late model", id="rp_late")
+    tasks = [asyncio.create_task(signin.public.post(PROJECTS, json=late, headers=signin.admin)) for _ in range(2)]
+    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    edge.kb.hold.set()
+    answers = sorted(r.status_code for r in await asyncio.gather(*tasks))
+    assert answers == [200, 201], [t.result().text for t in tasks]
+    assert [p for m, p in edge.kb.calls if m == "DELETE"] == []
+    assert {"kb_rp_fraud", "kb_rp_credit", "kb_rp_late"} <= set(edge.kb.bases), edge.kb.bases
+    portfolio = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]
+    assert {p["id"] for p in portfolio["projects"]} == {"rp_fraud", "rp_credit", "rp_late"}, portfolio
 
 
 async def test_the_hub_shows_the_agents_current_name_or_removed(edge: Edge, signin: SignInRig) -> None:
