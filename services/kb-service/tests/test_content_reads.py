@@ -24,6 +24,7 @@ ROUTES: dict[str, tuple[str, str]] = {
     "citation": ("GET", "/v1/items/{item}"),
     "card": ("GET", "/v1/items/{item}/card"),
     "query": ("POST", "/v1/knowledge-bases/{kb}/query"),
+    "answers": ("POST", "/v1/knowledge-bases/answers"),
     "drafts": ("GET", "/v1/knowledge-changes?view=all&kbId={kb}"),
     "draft": ("GET", "/v1/knowledge-changes/{change}"),
     "bases": ("GET", "/v1/knowledge-bases"),
@@ -60,7 +61,9 @@ async def _call(c: httpx.AsyncClient, route: str, ids: dict[str, str]) -> httpx.
     method, path = ROUTES[route]
     url = path.format(**ids)
     if method == "POST":
-        return await c.post(url, json={"question": "lodging cap"})
+        # The answer over several bases names them in its body; query names its base in the path.
+        named = {"kbIds": [ids["kb"]]} if route == "answers" else {}
+        return await c.post(url, json={"question": "lodging cap", **named})
     return await c.get(url)
 
 
