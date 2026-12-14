@@ -62,7 +62,7 @@ For each app, a team admin decides whose login the tools use. The choice sits on
 
 <!-- site: compare caption="The two answers to who signs in to an app, and what the chat user and the audit see" -->
 - **Everyone uses the team's login**: Suits a shared mailbox.
-  - **Chat user sees**: No sign-in and no question. Under the reply: "Runs in `<app>` as `<login>` (team login). You are recorded as the person who asked."
+  - **Chat user sees**: No sign-in and no question. Under the reply: "Used the team’s login for `<app>`".
   - **Audit keeps**: The team login and the person who asked
 - **Each person signs in**: Suits a system that records who did what, such as a core banking API.
   - **Chat user sees**: The first time, one card: **Sign in to `<app>` to continue**. After signing in the chat carries on, and later actions in that app ask nothing

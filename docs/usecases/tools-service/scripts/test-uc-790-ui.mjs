@@ -158,7 +158,7 @@ try {
           await james.locator('button[type=submit][aria-label="Send"]').click();
         };
 
-        await step('5 on the team-login desk the reply says which login acted and that Lena asked, with no sign-in card', async () => {
+        await step('5 on the team-login desk the reply says the team’s login was used for the app, with no sign-in card', async () => {
           await open();
           await send('Read the team record rec-1042.');
           await james.getByText('The team record is read.').waitFor({ timeout: 90_000 });
@@ -167,8 +167,8 @@ try {
           const body = (await james.locator('main').innerText()).replace(/\s+/g, ' ');
           const cut = await shoot(james, 'chat-team-login');
           check(
-            '5 on the team-login desk the reply says which login acted and that Lena asked, with no sign-in card',
-            /^Runs in .+ as .+ \(team login\)\. You are recorded as the person who asked\.$/.test(line) && cards === 0 && !CHOICE.test(body) && cut.length === 0,
+            '5 on the team-login desk the reply says the team’s login was used for the app, with no sign-in card',
+            /^Used the team’s login for .+$/.test(line) && cards === 0 && !CHOICE.test(body) && cut.length === 0,
             { line, cards, cut },
           );
         }, james);
