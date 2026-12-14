@@ -64,7 +64,7 @@ kill_timeout = 30
   OPS_PROVIDER_MODEL_ID = "gpt-5.4-mini"
   OPS_PROVIDER_KEY_NAME = "openai"
   OPS_PROVIDER_KEY_ENV = "OPENAI_API_KEY"
-  OPS_PRICES = '{"default": {"input": "0.75", "output": "4.5"}, "assistant": {"input": "0.75", "output": "4.5"}}'
+  OPS_PRICES = '{"default": {"input": "0.75", "output": "4.5"}, "assistant": {"input": "0.75", "output": "4.5"}, "judge": {"input": "0.75", "output": "4.5"}}'
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   # The features this install turns on, separated by commas (docs/deploy/install.md, Feature flags); unset turns none on.
