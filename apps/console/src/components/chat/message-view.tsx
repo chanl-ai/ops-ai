@@ -163,7 +163,10 @@ export function AssistantMessage({
   onOpenMemory?: () => void;
 }) {
   // One place for the whole reply: its text, cards, widgets and tool inputs read a masked value as hidden in words.
+  // What a click sends back (a form's values, a button's reply) is left as written, and the account a person picks is
+  // read from `given`: the words stand for a value the services must still see as masked.
   const message = React.useMemo(() => shownMasked(given), [given]);
+  const asGiven = (c: ToolCall) => given.toolCalls?.find((x) => x.id === c.id) ?? c;
   const [feedbackOpen, setFeedbackOpen] = React.useState(false);
   const [reason, setReason] = React.useState(FEEDBACK_REASONS[0]);
   const [comment, setComment] = React.useState('');
@@ -210,7 +213,7 @@ export function AssistantMessage({
         if (need) return <ConnectionRequiredCard key={c.id} call={c} need={need} onReply={readOnly ? undefined : onReply} />;
         const off = appOffForTeam(c);
         if (off) return <AppOffCard key={c.id} call={c} off={off} readOnly={readOnly} />;
-        const choice = accountChoice(c);
+        const choice = accountChoice(asGiven(c));
         if (choice) return <AccountChoiceCard key={c.id} call={c} choice={choice} onReply={readOnly ? undefined : onReply} />;
         return cards ? <OpsCallCards key={c.id} call={c} cards={cards} readOnly={cardsReadOnly} /> : <ToolCallCard key={c.id} call={c} />;
       })}
