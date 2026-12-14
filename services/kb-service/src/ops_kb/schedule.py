@@ -94,16 +94,15 @@ async def rebuilt_lately(service: KnowledgeService, tenant: str, s: SourceRow, n
 
 
 async def rebuild_stale(service: KnowledgeService) -> list[str]:
-    """Starts, in the background, the rebuild of each source whose items were built under other settings, after saving
-    the default split's steps, once, on a source still holding the other side of the kill switch's (`upgrade_split`);
-    returns the ids of the sources it started one on. A source waits for a later pass while this process holds
-    REBUILDS_AT_ONCE runs, and when no stale item keeps a file to rebuild from. One rebuilt from a settings change
-    within REBUILD_AGAIN_AFTER waits too, unless this pass saved new steps on it. A paused source is rebuilt: its
-    items are split again from their stored readings and nothing is fetched. A sync holding the source ends the
-    attempt, and the next pass makes it again."""
+    """Settles the table rows default on each source once (`upgrade_split`: the marks every source gets on first sight,
+    and the move of one still on the other side of the kill switch's steps), and starts, in the background, the rebuild
+    of each source with items split under other steps; returns the ids of the sources it started one on. Only the split
+    counts here: a file read under another OCR mode is left for a save or a sync. A rebuild waits for a later pass
+    while this process holds REBUILDS_AT_ONCE runs (a move waits with it; a mark alone does not), and when no such
+    item keeps a file to rebuild from. A source rebuilt from a settings change within REBUILD_AGAIN_AFTER waits too,
+    unless this pass saved new steps on it. A paused source is rebuilt: its items are split again from their stored
+    readings and nothing is fetched. A run holding the source ends the attempt, and the next pass makes it again."""
     started: list[str] = []
-    if len(service.rebuilds) >= REBUILDS_AT_ONCE:
-        return started
     now = datetime.now(UTC)
     for tenant in await service.store.tenants():
         with isolation.tenant_wide(FIND_REBUILD, tenant_id=tenant):
@@ -112,22 +111,24 @@ async def rebuild_stale(service: KnowledgeService) -> list[str]:
             for item in await service.store.items(tenant):
                 items.setdefault(str(item.source_id), []).append(item)
         for s in sources:
-            if len(service.rebuilds) >= REBUILDS_AT_ONCE:
-                return started
+            busy = len(service.rebuilds) >= REBUILDS_AT_ONCE
             # One source whose stored settings no rule reads must not stop the others being rebuilt.
             try:
-                moves = service.split_upgrade(s) is not None
-                stale = any(i.file_id for i in service.stale_items(s, items.get(str(s.id), [])))
+                change = service.split_upgrade(s)
+                moves = change is not None and "settings" in change
+                marks = change is not None and not moves
+                stale = any(i.file_id for i in service.stale_items(s, items.get(str(s.id), []), reread=False))
             except Exception as e:
                 log.warning("kb_rebuild_unreadable", source=s.id, error=type(e).__name__)
                 continue
-            if not (moves or stale):
-                continue
             with isolation.scope(tenant, str(s.team_id)):
-                if not moves and await rebuilt_lately(service, tenant, s, now):
+                rebuild = (moves or stale) and not busy and (moves or not await rebuilt_lately(service, tenant, s, now))
+                if not (rebuild or marks):
                     continue
                 try:
-                    run = await service.upgrade_split(Who(tenant, "knowledge schedule", str(s.team_id)), s)
+                    run = await service.upgrade_split(
+                        Who(tenant, "knowledge schedule", str(s.team_id)), s, rebuild=rebuild
+                    )
                 except ApiError as e:
                     log.info("kb_rebuild_skipped", source=s.id, code=e.code)
                     continue

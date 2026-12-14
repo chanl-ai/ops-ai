@@ -105,7 +105,8 @@ class SourceConfig(TypedDict, total=False):
     failedFetches: JsonValue
     repeats: JsonValue
     # When the table rows default was settled on the source, made under it or moved to it, or moved off it
-    # (service.TABLE_ROWS_MOVED, TABLE_ROWS_REVERTED); a sync saves the config whole, so it keeps them.
+    # (service.TABLE_ROWS_MOVED, TABLE_ROWS_REVERTED); a sync saves the config whole from the row it reads under its
+    # lease (`sync_tool`), as the schedule saves them under the same lease, so it keeps them.
     tableRowsMoved: str | None
     tableRowsReverted: str | None
 
