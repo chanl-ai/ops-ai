@@ -453,6 +453,8 @@ def turn_event(r: TurnResult, *, loop: str, version: int | None) -> Json:
             "outputTokens": r.usage.output_tokens,
         },
         **({"barMet": r.bar_met} if r.bar_met is not None else {}),
+        # The discovery cap a call reached; the turn may still have answered, so the stop reason alone does not say.
+        **({"discoveryCapReached": r.discovery_cap_reached} if r.discovery_cap_reached is not None else {}),
         # The streamed text is replaced by the checked one when a guardrail rewrote the answer.
         **({"guardrail": cast(JsonValue, r.guardrail), "text": r.text} if r.guardrail else {}),
     }

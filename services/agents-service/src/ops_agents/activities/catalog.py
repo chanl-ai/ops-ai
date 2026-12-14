@@ -232,6 +232,10 @@ class AgentDefinition(_Model):
     max_model_calls: int = 8
     # Calls to present, search_tools and load_skill per turn; None takes the deployment's (OPS_MAX_BUILTIN_CALLS).
     max_builtin_calls: int | None = None
+    # Granted tools offered on every turn even when the rest hide behind search (the spec's tools.pinned).
+    pinned_tools: list[str] = []
+    # Whether its turns may call search_knowledge (the spec's tools.knowledgeSearch); None is on when it has bases.
+    knowledge_search: bool | None = None
     # Mask personal data in what the agent's turns show and return (guardrails.redactPii); on by default.
     redact_pii: bool = True
     # Per conversation: a chat thread's budget when it starts, and what each Continue adds. Always numbers; the
@@ -274,7 +278,10 @@ class AgentDefinition(_Model):
         """The tool names a turn of this agent is granted: its own, plus search_knowledge when it has knowledge to
         search. The automatic knowledge block searches with the person's message, which on a follow-up ("The Okafor
         review.") misses what the agent's bases hold; the tool lets the model search with the topic's words. The
-        kernel keeps each call to the turn's own bases (or the team's, for an agent given every base)."""
+        kernel keeps each call to the turn's own bases (or the team's, for an agent given every base). A builder who
+        turns knowledge search off takes the tool away, granted by name or not."""
+        if self.knowledge_search is False:
+            return [t for t in self.tools if t != SEARCH_KNOWLEDGE]
         tools = list(self.tools)
         if (self.default_kb_ids or self.all_team_knowledge) and SEARCH_KNOWLEDGE not in tools:
             tools.append(SEARCH_KNOWLEDGE)
@@ -443,6 +450,7 @@ class Catalog(_Model):
             tool_search_above=self.tool_search_above,
             tool_search_tokens=self.tool_search_tokens,
             max_builtin_calls=self.max_builtin_calls if agent.max_builtin_calls is None else agent.max_builtin_calls,
+            pinned_tools=frozenset(agent.pinned_tools),
             redact_pii=agent.redact_pii,
             guardrails=[
                 Guardrail(
