@@ -387,6 +387,11 @@ def pagination(total: int, page: int, page_size: int) -> PageJSON:
 DOCUMENT_FACETS = ("sourceId", "status", "collection", "docType", "freshness", "sensitivity", "tags")
 # The settings a source's patch may change, each validated and applied by its stage (source_settings.py).
 SETTINGS_KEYS = ("parsing", "cleaning", "ingest", "rules", "metadataMapping", "schedule", "aiCeiling")
+# The keys in a source's `config` that settle the table rows default on it (`split_upgrade`); the API never shows them.
+# The schedule cannot tell a person's choice of the old steps from the old default, so a source is moved once. MOVED:
+# the source was made while rows are the default, or the schedule moved it there. REVERTED: the schedule moved it back.
+TABLE_ROWS_MOVED = "tableRowsMoved"
+TABLE_ROWS_REVERTED = "tableRowsReverted"
 # The service event a source raises when it keeps failing, so a workflow can tell its owner.
 FAILING_EVENT = "knowledge.source.failing"
 FAILING_AFTER_RUNS = 2
@@ -1214,8 +1219,9 @@ class KnowledgeService:
             created_at=now,
             last_sync_at=None,
             last_run_status=None,
-            # Read through a connection's tools: what tools-service declares for the team, checked now.
-            config=await source_config(self.tools, who, i.get("config") or {}) if kind == "tool" else None,
+            # Read through a connection's tools: what tools-service declares for the team, checked now. A source made
+            # while table rows are the default is marked as moved: the old steps on it are a person's choice.
+            config=await self._made_config(who, i, kind),
             lease_until=None,
             lease_owner=None,
             settings=None,
@@ -1244,6 +1250,14 @@ class KnowledgeService:
             # Add source's Create and sync: the first run starts now, in the background, and shows on the source.
             self._in_background(self._first_sync(who, row))
         return self._source(row, kb_ids)
+
+    async def _made_config(self, who: Who, i: SourceInput, kind: str) -> Json | None:
+        """The `config` a new source is saved with: a tool source's reading, and, for any source made while table rows
+        are the default, the mark that it already follows it, so the schedule never moves it (`split_upgrade`)."""
+        cfg: Json = dict(await source_config(self.tools, who, i.get("config") or {})) if kind == "tool" else {}
+        if self.table_rows:
+            cfg[TABLE_ROWS_MOVED] = datetime.now(UTC).isoformat(timespec="seconds")
+        return cfg or None
 
     def _in_background(self, work: Coroutine[Any, Any, Any]) -> None:
         """Work that outlives the request, ended when the service stops (as a rebuild is)."""
@@ -3026,36 +3040,42 @@ class KnowledgeService:
     def split_upgrade(self, s: SourceRow) -> SourceChanges | None:
         """The settings a source moves to when its saved steps, the card aside, are the default on the other side of
         the kill switch (settings.kb_table_rows_default): the steps before table rows while rows are the default, the
-        steps with them once the switch is off. None for any other steps, which are somebody's choice, and for a source
-        saved with no steps, which follows the default by itself."""
+        steps with them once the switch is off. None for any other steps, which are somebody's choice, for a source
+        saved with no steps, which follows the default by itself, and for one already moved (its marks in `config`)."""
         now = self.settings_of(s)
+        marks: Json = dict(s.config or {})
         steps = list(now.ingest.strategies)
         plain = [x for x in steps if x != "card"]
-        if self.table_rows and plain == LEGACY_DOCUMENTS_SPLIT:
-            moved = list(FILE_SPLIT)
-        elif not self.table_rows and plain == FILE_SPLIT:
-            moved = list(LEGACY_DOCUMENTS_SPLIT)
+        # Rule: each way moves a source once; forward is skipped once either mark exists, so mixed switches settle.
+        either = TABLE_ROWS_MOVED in marks or TABLE_ROWS_REVERTED in marks
+        if self.table_rows and plain == LEGACY_DOCUMENTS_SPLIT and not either:
+            moved, mark = list(FILE_SPLIT), TABLE_ROWS_MOVED
+        elif not self.table_rows and plain == FILE_SPLIT and TABLE_ROWS_REVERTED not in marks:
+            moved, mark = list(LEGACY_DOCUMENTS_SPLIT), TABLE_ROWS_REVERTED
         else:
             return None
         if "card" in steps:
             moved.append("card")
-        return {"settings": wire(self._merged(now, {"ingest": {"strategies": [*moved]}}))}
+        settings = wire(self._merged(now, {"ingest": {"strategies": [*moved]}}))
+        return {"settings": settings, "config": {**marks, mark: datetime.now(UTC).isoformat(timespec="seconds")}}
 
     async def upgrade_split(self, who: Who, s: SourceRow) -> RunView | None:
-        """Saves the steps `split_upgrade` names, as the schedule's own settings change in the audit log, then rebuilds
-        the items built under other settings, from their stored readings. The source is read again first, so a save a
-        person made a moment ago is not written over. None when no run started: no stale item keeps a file to rebuild
-        from (one fetched before fetched content was kept is rebuilt at its next sync, so a run for it would end the
-        same and start again), or a sync holds the source and the next pass asks again."""
+        """Saves the steps `split_upgrade` names with the mark that the source moved, as the schedule's own settings
+        change in the audit log, then rebuilds the items built under other settings, from their stored readings. The
+        source is read again first, so a save a person made a moment ago is not written over. None when no run started:
+        no stale item keeps a file to rebuild from (one fetched before fetched content was kept is rebuilt at its next
+        sync, so a run for it would end the same and start again), or a sync holds the source and the next pass asks
+        again."""
         tenant, source_id = who.tenant_id, str(s.id)
         found = await self.store.sources(tenant, [source_id])
         if not found:
             return None
         s = found[0]
         if (values := self.split_upgrade(s)) is not None:
+            # The audit entry is the record a person reads, so it names the steps; the mark in `config` is not shown.
             entry = audit_entry(
-                who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(), values,
-                actor=who.email,
+                who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(),
+                {"settings": values.get("settings", {})}, actor=who.email,
             )  # fmt: skip
             await self.store.update_source(tenant, source_id, values, audit=entry)
             s = s.model_copy(update=values)

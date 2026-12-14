@@ -95,8 +95,8 @@ async def rebuilt_lately(service: KnowledgeService, tenant: str, s: SourceRow, n
 
 async def rebuild_stale(service: KnowledgeService) -> list[str]:
     """Starts, in the background, the rebuild of each source whose items were built under other settings, after saving
-    the default split's steps on a source still holding the other side of the kill switch's (`upgrade_split`); returns
-    the ids of the sources it started one on. A source waits for a later pass while this process holds
+    the default split's steps, once, on a source still holding the other side of the kill switch's (`upgrade_split`);
+    returns the ids of the sources it started one on. A source waits for a later pass while this process holds
     REBUILDS_AT_ONCE runs, and when no stale item keeps a file to rebuild from. One rebuilt from a settings change
     within REBUILD_AGAIN_AFTER waits too, unless this pass saved new steps on it. A paused source is rebuilt: its
     items are split again from their stored readings and nothing is fetched. A sync holding the source ends the
