@@ -18,8 +18,9 @@ if run.get("taskId"):
 ```
 
 `AsyncOpsAI` has the same surface with every call awaited. Any public operation without a named method is
-`ops.raw.<service>.<operationId>(...)`. The address, key and team can also come from `OPS_BASE_URL`, `OPS_API_KEY`
-and `OPS_TEAM`, or from a profile file you write at `~/.config/ops-ai/config.json`.
+`ops.raw.<service>.<operationId>(...)`. A client reads nothing from the environment: pass `api_key` and `base_url`, or use
+`OpsAI.from_login()` for the person `opsai login` saved in `~/.config/ops-ai/config.json`. `ops.agent(id)` is a handle
+that keeps one conversation: `agent("question")`.
 
 Lists: `ops.agents.list(search="claims")` follows every page (50 rows at a time); a `raw` operation returns one page as
 `{"data": [...], "pagination": {...}, "facets": {...}}`. A refused call raises a subclass of `OpsError` with `status`,

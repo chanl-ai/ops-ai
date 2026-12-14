@@ -55,20 +55,26 @@ finished. The sections below show how to avoid both.
 
 ## Connect to your install
 
-| Setting | Argument | Environment |
-|---|---|---|
-| Address of the deployment | `base_url` | `OPS_BASE_URL` |
-| API key | `api_key` | `OPS_API_KEY` |
-| Team the calls act in | `team` | `OPS_TEAM` |
+A client is made from the arguments you pass and reads nothing from the environment, so a script acts as the credential
+it names and nobody else. A client with no credential raises `MissingCredential`, and one with no address raises
+`ValueError`.
 
-Arguments win over the environment, which wins over the profile that `opsai login` saves (`OpsAI(profile="builder")`
-names another). The exception is the credential. When a profile holds a saved sign-in, Python sends that token ahead of an
-API key, so a script that must act as its key runs without a saved profile (point `OPS_CONFIG` at a file that holds `{}`).
-The TypeScript SDK sends the key first. On an install with no proxy in front, pass `services={"agents": "<address>", ...}` with each area's own
-address. Calls time out after 30 seconds, and `timeout=` and `max_retries=` change that.
+| To act as | Make the client with |
+|---|---|
+| An API key | `OpsAI(api_key="ok_...", base_url="https://ops.example.com", team="team_claims")` |
+| A person whose token you hold | `OpsAI(access_token=..., base_url=..., team=...)` |
+| A person, from their password | `OpsAI.sign_in(email, password, base_url=..., team=...)`: the session renews on its own |
+| The person `opsai login` saved | `OpsAI.from_login("builder")`: the profile named, or the file's current one without a name |
+| No one, for routes that need no credential such as sign-in | `OpsAI.anonymous(base_url)` |
 
-To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
-on its own, and `ops.with_team("team_lending")` returns a client for the same credential in another team.
+`from_login` is the one constructor that reads a file: `~/.config/ops-ai/config.json`, or the file `OPS_CONFIG` names. It
+renews a saved person's token when it lapses and writes the new pair back to the file. A script that wants its
+settings from the environment reads them and passes them in, as in `OpsAI(api_key=os.environ["OPS_API_KEY"],
+base_url=os.environ["OPS_BASE_URL"])`.
+
+On an install with no proxy in front, pass `services={"agents": "<address>", ...}` with each area's own address. Calls
+time out after 30 seconds, and `timeout=` and `max_retries=` change that. `ops.with_team("team_lending")` returns a
+client for the same credential in another team.
 
 ## What the client offers
 
@@ -89,6 +95,25 @@ on its own, and `ops.with_team("team_lending")` returns a client for the same cr
 
 `list` walks every page, 50 rows at a time, so a loop over it sees every row. Each call returns the response's data as a
 dictionary typed from the API reference.
+
+### Talk to one agent
+
+`ops.agent(id)` is a handle on one agent. Calling it asks the published agent and keeps the conversation, so the next
+call goes to the same thread and the agent remembers what was said.
+
+```python
+agent = ops.agent("ag_dispute_desk")
+print(agent("What is the dispute window for card charges?"))
+reply = agent("And for a charge abroad?")  # the same thread
+print(reply.thread_id, reply.tool_calls)   # a Reply is the text, with the rest of the turn beside it
+agent.reset()                              # the next question starts a new thread
+```
+
+The handle also holds `chat(message, thread_id=)`, `spec()`, `export()`, `update(fields)`, `apply_spec(spec)` (saves on
+this agent whatever name the spec gives), `diff(spec)`, `publish(note=)` and `delete()`. `ops.agents.find(name)` returns
+every agent with that exact name as a list, empty when there is none, because a name is not unique; choose by id.
+`apply_spec` raises `AmbiguousName` when two agents share the spec's name, and takes a YAML or JSON file as well as a
+dictionary.
 
 ### Authoring and running workflows
 
@@ -130,7 +155,7 @@ custom app's connection id), and an account is a connection id.
 | `policies` | `get(key)`, `set(key, value)`: the team's policies a Security admin changes, such as `toolWritesNeedApproval` (use `with_team` to act in another team) |
 | `files.watches` | `list()`, `get(id)`, `add(name, plugin=, source=, values=, connection_id=)`, `change(id, name=, values=)`, `delete(id)`, `check(id, wait=seconds)`, `events(id, after=)`: the team's watched folders, which copy an app's folders into Files. Adding, changing, checking and deleting need watches.manage (Admin, Builder). `opsai files watch list \| show \| add \| check \| events \| delete` calls the same methods |
 | `egress` | `list()`, `allow_host(host)`, `allow_range(cidr)`, `remove_host`, `remove_range`; Security admins only |
-| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since; a `brief` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections and replaces the agent's instructions), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `spec(id)` (the agent as a spec document with its version and digest), `validate_spec(spec)`, `diff(id, spec, against=)`, `save_spec(id, spec, base=)` (raises `StaleBase` when the agent was saved after `base`), `apply_spec(spec)` (creates, saves, or answers `unchanged`), `export(id)`, `draft(description, ...)` (a spec drafted from a description, nothing saved), `try_spec(spec, say)` (one test turn of an unsaved spec; a write never runs), `loops()` (the loop kinds a spec may name), `eval(id, cases=None)` (runs the saved cases, or scores the ones you pass); `apply` sends an `apiVersion: ops.ai/v2` file to `apply_spec`. For older files, `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
+| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since; a `brief` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections and replaces the agent's instructions), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `spec(id)` (the agent as a spec document with its version and digest), `validate_spec(spec)`, `diff(id, spec, against=)`, `save_spec(id, spec, base=)` (raises `StaleBase` when the agent was saved after `base`), `apply_spec(spec, id=)` (creates, saves, or answers `unchanged`; a name two agents share raises `AmbiguousName`), `find(name)` (every agent with that name), `delete(id)`, `export(id)`, `draft(description, ...)` (a spec drafted from a description, nothing saved), `try_spec(spec, say)` (one test turn of an unsaved spec; a write never runs), `loops()` (the loop kinds a spec may name), `eval(id, cases=None)` (runs the saved cases, or scores the ones you pass); `apply` sends an `apiVersion: ops.ai/v2` file to `apply_spec`. For older files, `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
 | `resources` | `list(app)`, `plan(resources)`, `add(resource)` (a copy in the team), `update(copy)`, `remove(copy)` |
 | `usage` | `list(**filters)`: this team's tool calls, newest first; `every(**filters)` pages through all of them |
 
@@ -237,7 +262,7 @@ has the fields of a row, the `split.finished` event and the limits.
 
 ## The command line
 
-`opsai` ships with this package and uses the same saved sign-in as `OpsAI(profile=...)`. Every area and verb is on
+`opsai` ships with this package and uses the same saved sign-in as `OpsAI.from_login(...)`. Every area and verb is on
 [the opsai command line](../reference/cli.md) page.
 
 Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md#upgrade-to-100).

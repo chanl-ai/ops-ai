@@ -35,7 +35,7 @@ SDKs for all of it. The samples below use the Python SDK. Routes on this page ar
    ```python tab="Python"
    from ops_ai import OpsAI
 
-   ops = OpsAI()
+   ops = OpsAI.from_login()
    docs = ops.raw.documents
    fields = [
        {"key": "invoice", "type": "text", "required": True},

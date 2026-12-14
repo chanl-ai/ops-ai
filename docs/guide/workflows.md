@@ -100,7 +100,7 @@ From Python, it looks like this. TypeScript has the same method names on `ops.wo
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 check = ops.workflows.validate("workflow.yaml")
 check.raise_for_errors()
 draft = ops.workflows.apply("workflow.yaml")

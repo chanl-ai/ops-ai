@@ -29,14 +29,14 @@ The ui layer starts its own stack on the scripted model and signs in on the logi
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
 
-builder = OpsAI(profile="builder")
+builder = OpsAI.from_login("builder")
 ```
 
 ```ts tab="TypeScript"
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const builder = new OpsAI({ profile: 'builder' });
+const builder = OpsAI.fromLogin('builder');
 const node = (id: string, type: string, name: string, parameters: object = {}) => ({ id, type, typeVersion: 1, name, parameters });
 const link = (from: string, to: string) => ({ from: { node: from, port: 'payload' }, to: { node: to, port: 'in' } });
 ```

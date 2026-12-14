@@ -27,14 +27,14 @@ from ops_ai import OpsAI
 from ops_ai.errors import BadRequest
 import pytest
 
-ops = OpsAI(profile="builder")
+ops = OpsAI.from_login("builder")
 ```
 
 ```ts tab="TypeScript"
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'builder' });
+const ops = OpsAI.fromLogin('builder');
 ```
 
 ```bash tab="CLI"

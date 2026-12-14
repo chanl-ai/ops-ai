@@ -22,14 +22,14 @@ In this example we will add a file that is already in Files and a file we have j
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="builder")
+ops = OpsAI.from_login("builder")
 ```
 
 ```ts tab="TypeScript"
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'builder' });
+const ops = OpsAI.fromLogin('builder');
 const text = (s: string) => new TextEncoder().encode(s) as Uint8Array<ArrayBuffer>;
 ```
 

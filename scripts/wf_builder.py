@@ -11,7 +11,7 @@ and create it only when they say so, on the profile they name.
 `create` takes a goal (`{"id", "goal", "example"}`: the seeded example to adapt) or a definition, writes
 `workflows/<id>.json` beside the developer, has the engine validate it, and prints its steps and ports. Nothing is
 created without `--create`; on a profile that is not local (named other than `local`, or not on this machine) the
-workflow id must also be typed back. Creating acts as a person (OPS_TOKEN, or the profile's accessToken); an API key
+workflow id must also be typed back. Creating acts as a person (the profile's accessToken); an API key
 reads and validates only. Every call goes through the Python SDK on the named profile (the opsai CLI is not
 built yet): the node catalog is read live from that profile, never from a copy.
 """
@@ -29,9 +29,9 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = ROOT / "services" / "agents-service" / "seed" / "engine_workflows.json"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-# A workflow is a person's change: the SDK sends a person's token (OPS_TOKEN, or the profile's accessToken) ahead of
+# A workflow is a person's change: the SDK sends a person's token (the profile's accessToken) ahead of
 # an API key, which can read and validate but not create.
-NEEDS_A_PERSON = "Creating a workflow needs a person: set OPS_TOKEN, or the profile's accessToken, to a session token."
+NEEDS_A_PERSON = "Creating a workflow needs a person: sign in with `opsai login` so the profile holds a session token."
 
 
 def profile_of(name: str) -> dict[str, Any]:
