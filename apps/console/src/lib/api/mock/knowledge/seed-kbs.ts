@@ -1,4 +1,5 @@
 import type { AnswerSettings, BaseSourceDefaults, KnowledgeBase, RetrievalSettings, SyncSettings } from "@/lib/types/knowledge"
+import { FILE_SOURCE_STEPS } from "./file-source-defaults"
 import { ago, daysAgo } from "./time"
 
 export const NO_ANSWER = "I could not find that in the knowledge base."
@@ -11,7 +12,7 @@ export const retrievalPresets: Record<"balanced" | "precise" | "raw", Partial<Re
 
 export const defaultAnswer: AnswerSettings = { shape: "answer_with_citations", withholdUncited: true, declineOtherSubjects: true, noAnswerMessage: NO_ANSWER }
 export const defaultSync: SyncSettings = { changes: "apply", removedAtSource: "remove", staleAfterDays: 90, notifyOnFailure: true }
-export const defaultSourceDefaults: BaseSourceDefaults = { strategies: ["structure", "context_headers"], size: 400, overlap: 40, childSize: 120 }
+export const defaultSourceDefaults: BaseSourceDefaults = { strategies: [...FILE_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120 }
 
 export const defaultRetrieval: RetrievalSettings = {
   searchMode: "hybrid",

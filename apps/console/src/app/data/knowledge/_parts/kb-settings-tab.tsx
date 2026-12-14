@@ -25,6 +25,7 @@ import { peopleOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
 import { GIVES_BACK } from '@/lib/knowledge-words';
+import { DEFAULT_SOURCE_STEPS, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
 const MODES = [
@@ -51,6 +52,7 @@ const schema = z
       size: whole(MIN_SIZE, MAX_SIZE, `${MIN_SIZE} to ${count(MAX_SIZE)} tokens.`),
       overlap: z.number().int('A whole number.').min(0, 'Zero or more.'),
       contextHeaders: z.boolean(),
+      tableRows: z.boolean(),
       parentChild: z.boolean(),
       childSize: z.number().int('A whole number.').min(1, 'More than zero.'),
       clean: z.boolean(),
@@ -99,18 +101,10 @@ type Values = z.infer<typeof schema>;
 /** The stored sections as the form's values. */
 function valuesOf(kb: KnowledgeBaseDetail): Values {
   const r = kb.retrieval;
-  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: ['structure', 'context_headers'] as BaseSourceDefaults['strategies'], size: 400, overlap: 40, childSize: 120 };
+  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120 };
   const first = r.filters?.conditions?.[0];
   return {
-    chunking: {
-      split: sd.strategies.includes('table_rows') ? 'table_rows' : sd.strategies.includes('fixed') ? 'fixed' : 'structure',
-      size: sd.size,
-      overlap: sd.overlap,
-      contextHeaders: sd.strategies.includes('context_headers'),
-      parentChild: sd.strategies.includes('parent_child'),
-      childSize: sd.childSize,
-      clean: sd.strategies.includes('clean'),
-    },
+    chunking: { ...splitFieldsOf(sd.strategies), size: sd.size, overlap: sd.overlap, childSize: sd.childSize },
     search: {
       searchMode: MODES.some((m) => m.value === r.searchMode) ? (r.searchMode as Values['search']['searchMode']) : 'hybrid',
       hybridWeight: r.hybridWeight,
@@ -141,11 +135,7 @@ function patchOf(kb: KnowledgeBaseDetail, before: Values, v: Values): KnowledgeB
   const patch: KnowledgeBasePatch = {};
   if (!same(before.chunking, v.chunking)) {
     const c = v.chunking;
-    const strategies: BaseSourceDefaults['strategies'] = [c.split];
-    if (c.contextHeaders) strategies.push('context_headers');
-    if (c.parentChild && c.split !== 'fixed') strategies.push('parent_child');
-    if (c.clean) strategies.push('clean');
-    patch.sourceDefaults = { strategies, size: c.size, overlap: c.overlap, childSize: c.childSize };
+    patch.sourceDefaults = { strategies: stepsOfSplitFields(c), size: c.size, overlap: c.overlap, childSize: c.childSize };
   }
   if (!same(before.search, v.search)) {
     const s = v.search;
