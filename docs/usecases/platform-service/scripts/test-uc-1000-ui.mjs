@@ -71,7 +71,7 @@ await run(
       await step('2 an answer written while the sheet is closed is there on reopening', async () => {
         await page.route(ANSWERS, async (route) => {
           await new Promise((r) => setTimeout(r, 4000));
-          await route.continue();
+          await route.continue().catch(() => {});
         });
         await open();
         const before = await sheet.getByTestId('risk-ask-turn').count();
@@ -207,9 +207,22 @@ await run(
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
         await page.screenshot({ path: join(SHOTS, 'first-steps-390.png'), fullPage: true });
         await page.setViewportSize({ width: 1440, height: 1000 });
+        // Step 1 in mock-v2 1a and 1b's words: the lane's library exists, then (answered in this browser) it does not.
+        const first = page.getByTestId('risk-first-step-library');
+        const made = { text: await first.innerText().catch(() => ''), button: await first.getByRole('link').innerText().catch(() => '') };
+        const CORPUS_READ = '**/v1/risk/corpus';
+        await page.route(CORPUS_READ, (route) =>
+          route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { source: 'stored', kbId: null, state: 'none', documents: null } }) }) : route.continue(),
+        );
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await first.waitFor({ timeout: 60_000 }).catch(() => {});
+        await page.waitForLoadState('networkidle').catch(() => {});
+        const none = { text: await first.innerText().catch(() => ''), button: await first.getByRole('link').innerText().catch(() => '') };
+        await page.unroute(CORPUS_READ);
         await page.unroute(PORTFOLIO);
-        const ok = shown && order.join() === 'risk-first-step-library,risk-first-step-lines,risk-first-step-project' && tiles === 0 && !sideways;
-        check('8 a team with no project sees three ordered first steps, not zeros', ok, { shown, order, tiles, sideways });
+        const worded = made.text.includes('Policy library made') && made.button === 'Open library' && none.text.includes('Make the Policy library') && none.button === 'Make library';
+        const ok = shown && order.join() === 'risk-first-step-library,risk-first-step-lines,risk-first-step-project' && tiles === 0 && !sideways && worded;
+        check('8 a team with no project sees three ordered first steps, not zeros', ok, { shown, order, tiles, sideways, made, none });
       }, page);
 
       await step('9 a create refused because the agent already has a project links to that project', async () => {
@@ -307,12 +320,55 @@ await run(
           return page.locator('main');
         };
         const seen = {};
-        await page.goto(`${consoleUrl}/risk/corpus`, { waitUntil: 'domcontentloaded' });
+        let main;
+        // The old address answers one redirect before any page renders, and keeps the query (a link to a tab).
+        const hop = await page.request.get(`${consoleUrl}/risk/corpus?tab=sources`, { maxRedirects: 0 });
+        seen.oldAddress = { status: hop.status(), to: hop.headers().location ?? null };
+        await page.goto(`${consoleUrl}/risk/corpus?tab=sources`, { waitUntil: 'domcontentloaded' });
         await page.waitForURL((u) => u.pathname === '/risk/library', { timeout: 30_000 }).catch(() => {});
-        seen.oldAddress = new URL(page.url()).pathname;
+        seen.oldAddress.landed = new URL(page.url()).pathname + new URL(page.url()).search;
+
+        // 4a: the library with its documents, read from the lane's real library. Then 390 wide, with no sideways scroll.
+        main = await at('/risk/library');
+        await main.getByRole('tab', { name: /Documents/ }).waitFor({ timeout: 60_000 }).catch(() => {});
+        await page.waitForLoadState('networkidle').catch(() => {});
+        seen.list = {
+          tabs: await main.getByRole('tab').allInnerTexts(),
+          rows: await main.locator('table tbody tr').count(),
+          askOn: await main.getByTestId('risk-ask-library').isEnabled().catch(() => null),
+        };
+        await page.screenshot({ path: join(SHOTS, 'library-list-1440.png') });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForTimeout(300);
+        seen.list.sideways390 = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        await page.screenshot({ path: join(SHOTS, 'library-list-390.png'), fullPage: true });
+        await page.setViewportSize({ width: 1440, height: 1000 });
+
+        // 4e: while the library is read the page draws its shape, not an empty or error state.
+        await page.route(READ, async (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          await new Promise((r) => setTimeout(r, 4000));
+          await route.continue().catch(() => {});
+        });
+        await page.goto(`${consoleUrl}/risk/library`, { waitUntil: 'domcontentloaded' });
+        await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+        seen.loading = {
+          skeleton: await page.locator('main [data-testid$="skeleton"], main [data-slot="skeleton"]').count(),
+          empty: await page.getByTestId('risk-library-empty').count(),
+        };
+        await page.unroute(READ);
+
+        // A member without AI Risk is refused the page by its address.
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
+        await member.goto(`${consoleUrl}/risk/library`, { waitUntil: 'domcontentloaded' });
+        seen.member = {
+          refused: await member.getByTestId('query-forbidden').waitFor({ timeout: 60_000 }).then(() => true, () => false),
+          library: await member.getByTestId('risk-ask-library').count(),
+        };
+        await member.close();
 
         await answer({ kbId: null, state: 'none' });
-        let main = await at('/risk/library');
+        main = await at('/risk/library');
         seen.none = { title: (await main.getByTestId('risk-library-empty').innerText().catch(() => '')).split('\n')[0], make: await main.getByRole('button', { name: 'Make the Policy library', exact: true }).count() };
         await page.screenshot({ path: join(SHOTS, 'library-none-1440.png') });
 
@@ -343,7 +399,10 @@ await run(
         seen.settingsLink = await page.getByTestId('team-corpus-link').getAttribute('href').catch(() => null);
 
         const ok =
-          seen.oldAddress === '/risk/library' &&
+          seen.oldAddress.status === 307 && seen.oldAddress.to?.endsWith('/risk/library?tab=sources') && seen.oldAddress.landed === '/risk/library?tab=sources' &&
+          seen.list.tabs.some((t) => t.startsWith('Documents')) && seen.list.tabs.some((t) => t.startsWith('Sources')) && seen.list.rows > 0 && seen.list.askOn === true && !seen.list.sideways390 &&
+          seen.loading.skeleton > 0 && seen.loading.empty === 0 &&
+          seen.member.refused && seen.member.library === 0 &&
           seen.none.title === 'No Policy library yet' && seen.none.make === 1 &&
           seen.cannot.title === 'Only a team admin makes the Policy library' && seen.cannot.buttons === 0 &&
           seen.missing.says && seen.missing.again === 1 &&
