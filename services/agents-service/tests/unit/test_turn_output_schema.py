@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx2
+import pytest
 from openai import AsyncOpenAI
 
 from ops_agent_kernel.contract import ModelEndpoint
@@ -96,6 +97,44 @@ async def test_a_closed_schema_is_sent_strict_and_an_open_one_is_not() -> None:
     # A turn with no tools sends no tools list: Anthropic refuses an empty one (400 "tools: List should have at
     # least 1 item"), and an AI step offers none.
     assert "tools" not in wire.requests[0], wire.requests[0].get("tools")
+
+
+def _obj(props: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "additionalProperties": False, "required": [*props], "properties": props}
+
+
+BARE: dict[str, Any] = {"type": "object"}
+STRING: dict[str, Any] = {"type": "string"}
+
+
+@pytest.mark.parametrize(
+    ("schema", "strict"),
+    [
+        pytest.param(BARE, False, id="bare object"),
+        pytest.param({"type": "object", "additionalProperties": STRING}, False, id="map"),
+        pytest.param(_obj({"extra": BARE}), False, id="nested free-form object"),
+        pytest.param(_obj({"rows": {"type": "array", "items": BARE}}), False, id="array of bare objects"),
+        pytest.param(_obj({"either": {"anyOf": [STRING, BARE]}}), False, id="anyOf with a bare object"),
+        pytest.param(_obj({"default": BARE}), False, id="field named default holding a bare object"),
+        pytest.param(_obj({"properties": STRING}), True, id="field named properties"),
+        pytest.param(
+            {**_obj({"who": {"$ref": "#/$defs/person"}}), "$defs": {"person": _obj({"name": STRING})}},
+            True,
+            id="ref to a closed definition",
+        ),
+        pytest.param(
+            {**_obj({"who": {"$ref": "#/$defs/person"}}), "$defs": {"person": BARE}},
+            False,
+            id="ref to an open definition",
+        ),
+    ],
+)
+async def test_strict_is_sent_only_when_every_object_is_closed(schema: dict[str, Any], strict: bool) -> None:
+    """OpenAI refuses `strict` unless every object in the schema, however deep, lists all its properties as required
+    and refuses extra keys; a loose answer format sent strict fails a step that works without it."""
+    model, wire = answering("{}")
+    await turn(model, schema=schema)
+    assert cast(Json, response_format(wire)["json_schema"]).get("strict") is (True if strict else None), schema
 
 
 async def test_output_not_matching_the_schema_is_a_schema_error() -> None:
