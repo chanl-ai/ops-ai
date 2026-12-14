@@ -462,8 +462,15 @@ def seed(args: argparse.Namespace) -> int:
 # ── clean and scrub ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+def read_seed_for(args: argparse.Namespace) -> dict[str, Any]:
+    """The seed file, with its origin replaced by --origin when one was passed: the file records the console the seed
+    ran against, which a later run on another port or host must be able to override."""
+    state = read_seed(args.run_dir)
+    return {**state, "origin": args.origin} if args.origin else state
+
+
 def clean(args: argparse.Namespace) -> int:
-    seed_state = read_seed(args.run_dir)
+    seed_state = read_seed_for(args)
     story = stories.load(args.story)
     who = admin_session(seed_state, args.admin_env)
     team = seed_state["team"]["id"]
@@ -512,7 +519,7 @@ def clean(args: argparse.Namespace) -> int:
 
 
 def scrub(args: argparse.Namespace) -> int:
-    seed_state = read_seed(args.run_dir)
+    seed_state = read_seed_for(args)
     story = stories.load(args.story)
     allowed = {(r["kind"], r["name"]) for r in seed_state["baseline"]} | {
         (c["kind"], c["name"]) for c in story.get("creates") or []
@@ -538,7 +545,8 @@ def main() -> int:
     run_dir = Path(os.environ.get("OPS_RUN_DIR") or ROOT / ".run")
     ap.add_argument("--admin-env", type=Path, default=run_dir / "dev-admin.env")
     console = f"http://localhost:{os.environ.get('OPS_CONSOLE_PORT', '3016')}"
-    ap.add_argument("--origin", default=console)
+    # No default here: clean and scrub tell an origin passed on the command line from none and fall back to the seed's.
+    ap.add_argument("--origin", default=None)
     ap.add_argument("--team", default=DEFAULT_TEAM, help="the team file under teams/, without .json")
     sub = ap.add_subparsers(dest="command", required=True)
     one = sub.add_parser("seed")
@@ -553,6 +561,8 @@ def main() -> int:
     plan.add_argument("--story", required=True)
     plan.add_argument("--team-id", required=True)
     args = ap.parse_args()
+    if args.command == "seed" and args.origin is None:
+        args.origin = console
     if args.command == "plan-clean":
         story = stories.load(args.story)
         rows = json.loads(args.rows.read_text())
