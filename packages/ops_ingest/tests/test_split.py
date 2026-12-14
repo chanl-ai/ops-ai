@@ -241,6 +241,25 @@ def test_a_table_too_small_to_look_up_stays_in_the_text_beside_one_that_becomes_
         assert cell in text, cell
 
 
+def test_a_rows_only_source_splits_every_table_into_rows_however_small() -> None:
+    """With no text splitter beside it, a small table has nowhere to go but its rows: sent to pipe text it indexed the
+    columns marked ignored or metadata and printed the no-tables note for a document that has a table."""
+    one_row = table_doc((["Product", "Monthly fee", "Internal note"], [["Everyday Account", "5", "legacy pricing"]]))
+    result = split(one_row, settings(strategies=PRESETS["rate_table"], columns=[c.model_dump() for c in fee_columns()]))
+    [row] = result.chunks
+    assert (row.kind, row.text, row.indexed_text) == (
+        "row",
+        "Product: Everyday Account\nMonthly fee: 5",
+        "Product: Everyday Account",
+    )
+    assert result.notes == []
+
+    one_column = table_doc((["Topic"], [["wire holds"], ["recall rules"]]))
+    result = split(one_column, settings(strategies=PRESETS["rate_table"]))
+    assert [(c.kind, c.text) for c in result.chunks] == [("row", "Topic: wire holds"), ("row", "Topic: recall rules")]
+    assert result.notes == []
+
+
 def faq_reply(prompt: str) -> str:
     section = re.search(r"Section: (.*)", prompt)
     name = section.group(1) if section else "this"
