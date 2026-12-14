@@ -38,7 +38,13 @@ CALLER_SET = {
     "X-Request-Hash": "hash-1",
 }
 
-pytestmark = pytest.mark.skipif(shutil.which("caddy") is None, reason="caddy is not on PATH")
+
+@pytest.fixture(autouse=True)
+def caddy_is_installed() -> None:
+    """The route is proved by a real Caddy, so a machine without one fails here: a skip would let a CI job that lacks
+    Caddy report green with nothing checked (make/checks.mk `gateway-route`; CI installs the image's pin)."""
+    if shutil.which("caddy") is None:
+        pytest.fail("caddy is not on PATH; install the version deploy/fly/Dockerfile pins (caddy-image)")
 
 
 class Upstream:

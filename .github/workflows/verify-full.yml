@@ -45,4 +45,13 @@ jobs:
           node: "true"
           browser: "true"
           infra: "true"
+      # `make verify` runs the check list, whose gateway-route check needs the image's Caddy (ci.yml installs it the same way).
+      - name: Install the image's Caddy for the gateway route check
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
       - run: make verify
