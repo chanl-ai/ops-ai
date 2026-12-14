@@ -43,9 +43,8 @@ def rid(n: int) -> str:
 
 @dataclass
 class Kb(FakeKnowledge):
-    """The knowledge fake with kb-service's retired ids, its readable check on the answer route and a document count."""
+    """The knowledge fake with kb-service's readable check on the answer route and a document count."""
 
-    retired: set[str] = field(default_factory=set[str])
     asked: list[list[str]] = field(default_factory=list[list[str]])
     no_view: bool = False
 
@@ -54,11 +53,6 @@ class Kb(FakeKnowledge):
         if request.method == "POST" and path.endswith("/answers"):
             self.calls.append((request.method, path))
             return self._answer(json.loads(request.content), team)
-        if request.method == "POST" and self.mode == "up" and json.loads(request.content)["id"] in self.retired:
-            self.calls.append((request.method, path))
-            return _json(409, {"code": "conflict", "message": "That id belonged to a deleted knowledge base."})
-        if request.method == "DELETE" and self.mode == "up":
-            self.retired.add(path.rsplit("/", 1)[-1])
         reply = await super().__call__(request)
         if request.method == "GET" and reply.status_code == 200:
             data = json.loads(reply.content)["data"]
@@ -204,10 +198,15 @@ async def test_a_corpus_create_that_fails_leaves_no_base(
     assert [p for m, p in rig.kb.calls if m == "DELETE"] == [f"/v1/knowledge-bases/kb_{rid(2)}"]
     assert rig.kb.bases == {}
     assert (await signin.public.get(CORPUS, headers=signin.admin)).json()["data"]["state"] == "none"
-    # The card keeps its request id after a 503, so the retry reuses the id of the base that failed press deleted.
+    # The card keeps its request id after a 503, but Knowledge never issues the id of a base it deleted again: the retry
+    # with that id is told so and makes nothing, and a new request id makes the base.
     retried = await _corpus(signin, 1)
-    assert (retried.status_code, retried.json()["data"]["state"]) == (201, "ready"), retried.text
-    assert list(rig.kb.bases) == [f"kb_{rid(1)}"]
+    assert (retried.status_code, retried.json()["error"]["code"]) == (409, "id_retired"), retried.text
+    assert rig.kb.bases == {}
+    assert (await signin.public.get(CORPUS, headers=signin.admin)).json()["data"]["state"] == "none"
+    fresh = await _corpus(signin, 3)
+    assert (fresh.status_code, fresh.json()["data"]["state"]) == (201, "ready"), fresh.text
+    assert list(rig.kb.bases) == [f"kb_{rid(3)}"]
 
 
 async def test_a_repeated_corpus_create_returns_the_corpus_and_a_deleted_one_is_made_again_under_a_new_id(

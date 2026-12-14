@@ -36,9 +36,11 @@ def _json(status: int, data: Any) -> httpx.Response:
 @dataclass
 class FakeKnowledge:
     """kb-service's base routes, as the person: create, read one, delete. `mode` makes it refuse connections
-    (`down`), accept and never answer (`silent`), or refuse deletes (`no_delete`)."""
+    (`down`), accept and never answer (`silent`), or refuse deletes (`no_delete`). A delete that removes a base retires
+    its id, and a create under a retired id is refused 409 `id_retired` in every mode, as kb-service refuses it."""
 
     bases: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
+    retired: set[str] = field(default_factory=set[str])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     mode: str = "up"
     # Holds each create until this many have arrived, so two creates both pass the platform's checks first.
@@ -61,10 +63,12 @@ class FakeKnowledge:
             raise httpx.ConnectError("refused", request=request)
         kb_id = request.url.path.rsplit("/", 1)[-1]
         if request.method == "POST":
-            if self.mode == "silent":
-                self.bases[json.loads(request.content)["id"]] = {"team": team, **json.loads(request.content)}
-                raise httpx.ReadTimeout("no answer", request=request)
             body = json.loads(request.content)
+            if body["id"] in self.retired:
+                return _json(409, {"code": "id_retired", "message": f"The id {body['id']} belonged to a deleted base."})
+            if self.mode == "silent":
+                self.bases[body["id"]] = {"team": team, **body}
+                raise httpx.ReadTimeout("no answer", request=request)
             if any(b["name"].lower() == body["name"].lower() and b["team"] == team for b in self.bases.values()):
                 return _json(409, {"code": "conflict", "message": "A knowledge base with this name already exists."})
             if body["id"] in self.bases:
@@ -80,7 +84,8 @@ class FakeKnowledge:
         if request.method == "DELETE":
             if self.mode == "no_delete":
                 return _json(403, {"code": "forbidden", "message": "Your role cannot delete knowledge bases."})
-            self.bases.pop(kb_id, None)
+            if self.bases.pop(kb_id, None) is not None:
+                self.retired.add(kb_id)
             return httpx.Response(204)
         raise AssertionError(request.method)
 
@@ -274,11 +279,17 @@ async def test_knowledge_down_or_silent_leaves_no_row_and_no_base(edge: Edge, si
     assert edge.kb.bases == {}
     portfolio = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]
     assert portfolio["projects"] == []
-    # The dialog keeps the project id after a 503, so the retry reuses the id of the base the failed press deleted.
+    # The dialog keeps the project id after a 503, but Knowledge never issues the id of a base it deleted again: the
+    # retry with that id is told so, in words that do not blame the name, and saves nothing. A fresh id saves.
     edge.kb.mode = "up"
     retried = await signin.public.post(PROJECTS, json=_body("Silent", id="rp_silent1"), headers=signin.admin)
-    assert (retried.status_code, retried.json()["data"]["kbId"]) == (201, "kb_rp_silent1"), retried.text
-    assert list(edge.kb.bases) == ["kb_rp_silent1"]
+    assert (retried.status_code, retried.json()["error"]["code"]) == (409, "id_retired"), retried.text
+    assert "already exists" not in retried.json()["error"]["message"], retried.text
+    assert edge.kb.bases == {}
+    assert (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"] == []
+    fresh = await signin.public.post(PROJECTS, json=_body("Silent", id="rp_silent2"), headers=signin.admin)
+    assert (fresh.status_code, fresh.json()["data"]["kbId"]) == (201, "kb_rp_silent2"), fresh.text
+    assert list(edge.kb.bases) == ["kb_rp_silent2"]
 
 
 async def test_a_lost_row_removes_its_base_and_a_failed_removal_is_logged(edge: Edge, signin: SignInRig) -> None:
