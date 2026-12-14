@@ -137,6 +137,7 @@ class Box:
             "STUB_HOME": str(self.home),
             "STUB_STATE": str(self.state),
             "OWNER": "qa-batch-test",  # these runs take the stand-in box's lock and give it back
+            "BOX_LOCK_RENEW": "97",  # the lock renewer's wait; shim_sleep lets it through unrecorded
             "BOX_RUN_POLL": "0.3",
             "BOX_RUN_BACKOFF": "0",
             "BOX_STOP_GRACE": "0",
@@ -180,7 +181,7 @@ class Box:
         shim = self.tmp / "shim"
         shim.mkdir()
         (shim / "sleep").write_text(
-            '#!/bin/sh\ncase "$1" in 0.2) exec /bin/sleep 0.2 ;; esac\necho "$1" >>"$STUB_STATE/sleeps"\n'
+            '#!/bin/sh\ncase "$1" in 0.2|97) exec /bin/sleep "$1" ;; esac\necho "$1" >>"$STUB_STATE/sleeps"\n'
         )
         (shim / "sleep").chmod(0o755)
         return {"PATH": f"{shim}:{os.environ['PATH']}", "STUB_BOX_PATH": os.environ["PATH"]}
