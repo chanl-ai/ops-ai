@@ -9,15 +9,18 @@ import { connectWaitActions, signInFor, signInChoiceWords, signInTitle, teamLogi
 // card in other words than the app setting, a Human Task that offers the person both their own login and the team's,
 // and a screen that still says "team account" where every other one says "login".
 
-test('a team-login action says once per app which login acted and that the person asked', () => {
-  const team = { whose: 'team' as const, login: 'ops@harborpine.example', app: 'Salesforce' };
+test('a team-login action says in one line which apps the team’s login was used for', () => {
+  const team = (app: string) => ({ whose: 'team' as const, login: app, app });
   const calls = [
-    { server: 'Salesforce', signedIn: team },
-    { server: 'Salesforce', signedIn: team },
+    { server: 'Calendar', signedIn: team('Calendar') },
+    { server: 'Calendar', signedIn: team('Calendar') },
+    { server: 'Mail', signedIn: team('Mail') },
     { server: 'Zendesk', signedIn: { whose: 'person' as const, login: 'james@harborpine.example', app: 'Zendesk' } },
     { server: 'kernel' },
   ];
-  assert.deepEqual(teamLoginLines(calls), ['Runs in Salesforce as ops@harborpine.example (team login). You are recorded as the person who asked.']);
+  assert.deepEqual(teamLoginLines(calls), ['Used the team’s login for Calendar and Mail']);
+  assert.deepEqual(teamLoginLines([{ server: 'Salesforce', signedIn: team('Salesforce') }]), ['Used the team’s login for Salesforce']);
+  assert.deepEqual(teamLoginLines([{ server: 'Zendesk' }]), []);
 });
 
 test('the app setting has two answers in the words the chat and the guide use', () => {
