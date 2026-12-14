@@ -55,3 +55,15 @@ test('the Risk area is offered only while its flag is on', () => {
   assert.deepEqual(rowsOfArea('Risk', flagOff), []);
   assert.deepEqual(rowsOfArea('Risk', everything).map((i) => i.url), ['/risk']);
 });
+
+// platform-service answers /v1/risk/* to who holds access.manage, so a row offered to everyone leads a member to a refusal.
+test('the Risk area is offered only to a person who holds access.manage', () => {
+  // The rule useNavAllows applies: a row naming no cell is offered, a flag is as the install has it, a cell as the person holds it.
+  const holding = (accessManage: boolean) => (needs?: NavGate) =>
+    !needs || 'flag' in needs || (needs.area === 'access' && needs.action === 'manage' ? accessManage : true);
+  const member = holding(false);
+  assert.deepEqual(rowsOfArea('Risk', member), []);
+  assert.ok(!offeredAreas(member).includes('Risk'));
+  assert.ok(!sidebarSections(member).some((s) => s.label === 'AI Risk'));
+  assert.deepEqual(rowsOfArea('Risk', holding(true)).map((i) => i.url), ['/risk']);
+});

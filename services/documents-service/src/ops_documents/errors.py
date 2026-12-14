@@ -25,6 +25,10 @@ class InvalidRequestError(DocumentsError):
     """The request names something wrong: a field type, a record, a value (400)."""
 
 
+class PageOutOfRangeError(InvalidRequestError):
+    """The request names a page the file does not have (400, code page_out_of_range)."""
+
+
 class StateError(DocumentsError):
     """The extraction is not in a state this asks for, such as correcting one not done (409)."""
 

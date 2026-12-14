@@ -6,12 +6,17 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { useFlagState } from '@/hooks/flag-queries';
+import { useCan } from '@/hooks/me-queries';
+import { riskAreaView } from '@/lib/risk-gate';
 
-/** A Risk page exists only while the install turns risk_area on; off, it is not found, as platform-service answers. */
+/**
+ * A Risk page exists only while the install turns risk_area on and the person holds access.manage in the team, as
+ * platform-service checks on every Risk route; otherwise it is not found, the same page whichever is missing.
+ */
 export function RiskAreaGate({ children }: { children: ReactNode }) {
-  const flag = useFlagState('risk_area');
-  if (flag === 'loading') return <PageSkeleton statCards={4} tableRows={5} />;
-  if (flag === 'off') notFound();
+  const view = riskAreaView(useFlagState('risk_area'), useCan('access', 'manage'));
+  if (view === 'loading') return <PageSkeleton statCards={4} tableRows={5} />;
+  if (view === 'missing') notFound();
   return <>{children}</>;
 }
 
