@@ -26,7 +26,7 @@ import { guardrailOptions, knowledgeBaseOptions, useOptionLabels, widgetOptionsF
 import { useGuardrailsByIds, type Guardrail } from '@/hooks/guardrail-queries';
 import type { Lookups } from '@/lib/api';
 import { relativeTime } from '@/lib/format';
-import { DISCOVERY_CAP_MAX, knowledgeSearchOn, parseDiscoveryCap, pinsGranted, type ToolUseDraft, type ToolUseProblems, toolUseDraftOf } from '@/lib/tool-use';
+import { type AgentKnowledge, DISCOVERY_CAP_MAX, type KnowledgeReach, knowledgeReach, parseDiscoveryCap, pinsGranted, searchesKnowledge, type ToolUseDraft, type ToolUseProblems, toolUseDraftOf } from '@/lib/tool-use';
 import type { WidgetPin, WidgetSettings } from '@/lib/types/widgets';
 import type { Agent, AgentControls, AgentGuardrails, AgentLimits, AgentPatterns, AgentPublicKeyOverride, AgentRun, Channel, GrantableTool, MemorySettings, ModelAlias, ModelSettings, SkillMenu } from '@/lib/types/domain';
 
@@ -164,6 +164,13 @@ export function InstructionsSection({ draft, set, toolbar, footer, textareaRef }
   );
 }
 
+/** What the knowledge switch says, by what the agent can search and whether the switch is on. */
+const KNOWLEDGE_COPY: Record<KnowledgeReach, { on: string; off: string }> = {
+  team: { on: 'It searches all of the team’s knowledge and cites it in answers. Turn off to have it answer without it.', off: 'Off: it answers without the team’s knowledge and cites nothing from it.' },
+  bases: { on: 'It searches its knowledge bases and cites them in answers. Turn off to have it answer without them.', off: 'Off: it answers without its knowledge bases and cites nothing from them.' },
+  none: { on: '', off: 'It has no knowledge bases to search. Add one under Knowledge.' },
+};
+
 /**
  * The tools the agent may call, grouped by app, added through the two-step picker. Grants the registry no longer
  * offers (unpublished, hidden or removed from their module) are listed apart with Remove.
@@ -177,7 +184,7 @@ export function ToolsSection({
   onChange,
   stale = [],
   canEdit,
-  hasKnowledge,
+  knowledge,
   defaultCap,
   problems,
 }: {
@@ -190,8 +197,8 @@ export function ToolsSection({
   stale?: string[];
   /** Whether the person may change the agent; the section stays readable (rows open) when not. */
   canEdit: boolean;
-  /** The agent holds at least one knowledge base, which is what "on by default" means for the knowledge switch. */
-  hasKnowledge: boolean;
+  /** What the agent can search; the knowledge switch reads on by default when there is anything to search. */
+  knowledge: AgentKnowledge;
   /** The install's cap on tool searches per reply, shown while the agent sets none of its own. */
   defaultCap: number | null;
   /** What the service refused in the last save, by field. */
@@ -199,7 +206,8 @@ export function ToolsSection({
 }) {
   const use = draft.toolUse;
   const setUse = (change: Partial<ToolUseDraft>) => set('toolUse', { ...use, ...change });
-  const searching = knowledgeSearchOn(use, hasKnowledge);
+  const reach = knowledgeReach(knowledge);
+  const searching = searchesKnowledge(use, knowledge);
   return (
     <AgentToolsByApp
       agentId={agentId}
@@ -235,10 +243,10 @@ export function ToolsSection({
             <div className="min-w-0">
               <Label htmlFor="agent-knowledge-search">Search its knowledge</Label>
               <p className="text-xs text-muted-foreground">
-                {searching ? 'It searches its knowledge bases and cites them in answers. Turn off to have it answer without them.' : hasKnowledge ? 'Off: it answers without its knowledge bases and cites nothing from them.' : 'It has no knowledge bases to search. Add one under Knowledge.'}
+                {KNOWLEDGE_COPY[reach][searching ? 'on' : 'off']}
               </p>
             </div>
-            <Switch id="agent-knowledge-search" data-testid="agent-knowledge-search" checked={searching} onCheckedChange={(v) => setUse({ knowledgeSearch: v === hasKnowledge ? null : v })} />
+            <Switch id="agent-knowledge-search" data-testid="agent-knowledge-search" checked={searching} disabled={reach === 'none'} onCheckedChange={(v) => setUse({ knowledgeSearch: v ? null : false })} />
           </div>
         </div>
       </Editable>

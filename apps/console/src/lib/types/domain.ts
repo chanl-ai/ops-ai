@@ -46,6 +46,8 @@ export interface Agent {
   /** Granted tool ids the catalogue no longer offers (unpublished, hidden or deleted); saving the agent drops them. */
   staleToolIds: string[];
   collections: string[];
+  /** The agent searches every knowledge base of its team, whatever `collections` lists; always present on a read. */
+  allTeamKnowledgeBases: boolean;
   /** The owning team: the creator's team from their token. The console names it from the person's teams list. */
   teamId: string | null;
   /**
