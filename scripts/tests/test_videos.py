@@ -66,6 +66,87 @@ def test_overlay_frames_a_clipped_element_whole_and_refuses_one_wider_than_the_w
     assert "PASS wider than the viewport fails" in done.stdout
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_page_probes_find_what_a_viewer_trips_on_and_nothing_on_a_clean_page() -> None:
+    # fails-when: a raw id, placeholder, off-screen text, clipped line or red error on a page goes unreported
+    # fails-when: a clean page reports a finding, or a spinner is not taken for progress
+    done = subprocess.run(
+        ["node", str(VIDEOS / "record.mjs"), "--self-test"],
+        capture_output=True,
+        check=False,
+        text=True,
+        cwd=ROOT,
+        timeout=180,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    for line in (
+        "PASS probes report a raw id, a placeholder, off-screen text, a clipped line and a red error",
+        "PASS probes report nothing on a clean page",
+        "PASS a spinner counts as progress and a plain page does not",
+    ):
+        assert line in done.stdout, done.stdout
+
+
+def test_findings_fail_a_take_on_a_bug_or_privacy_finding_unless_it_is_known(tmp_path: Path) -> None:
+    # fails-when: a console error or a raw id in a take does not fail the check, or a UX finding does
+    # fails-when: a known entry hides a finding it does not match, or a finding the story lists as known still fails
+    # fails-when: the findings file leaves out a finding, a note read by eye or the time in the video
+    story = tmp_path / "demo.yaml"
+    story.write_text(STORY)
+    where = tmp_path / "run" / "demo"
+    where.mkdir(parents=True)
+    (where / "1-create.findings.json").write_text(
+        json.dumps(
+            [
+                {"t": 3.2, "kind": "bug", "severity": "high", "what": "request failed: HTTP 404 GET /v1/agents/ag_x"},
+                {
+                    "t": 12.0,
+                    "kind": "privacy",
+                    "severity": "medium",
+                    "what": "a raw record id is on screen: ag_0123456789ab",
+                },
+                {
+                    "t": 20.5,
+                    "kind": "UX",
+                    "severity": "low",
+                    "what": "text is cut off with an ellipsis: Wealth Advisory Gu",
+                },
+            ]
+        )
+    )
+    (where / "1-create.review.yaml").write_text(
+        "- {t: 7, kind: UX, severity: medium, what: the Role box has no hint}\n"
+    )
+
+    def check() -> subprocess.CompletedProcess[str]:
+        return python("findings.py", "check", str(story), "--n", "1", "--run-dir", str(tmp_path / "run"))
+
+    first = check()
+    out = first.stdout + first.stderr
+    assert first.returncode == 1, out
+    assert "FAIL finding 1-create 0:03 [bug, high] request failed: HTTP 404" in out
+    assert "FAIL finding 1-create 0:12 [privacy, medium] a raw record id" in out
+    assert "findings 1-create: 4 (bug 1, privacy 1, UX 2; known 0)" in out
+    sheet = (where / "1-create.findings.md").read_text()
+    assert sheet.count("\n- ") == 4 and "0:07 [UX, medium] the Role box has no hint" in sheet, sheet
+
+    (tmp_path / "demo.known.yaml").write_text(
+        "- {video: 1, match: 'HTTP 404 GET /v1/agents', why: the agent is gone on purpose}\n"
+    )
+    second = check()
+    assert second.returncode == 1, "the privacy finding is not listed as known"
+    assert "FAIL finding 1-create 0:03" not in second.stdout and "FAIL finding 1-create 0:12" in second.stdout
+
+    (tmp_path / "demo.known.yaml").write_text(
+        "- {video: 1, match: 'HTTP 404', why: the agent is gone on purpose}\n"
+        "- {video: 1, match: 'raw record id', kind: privacy, why: shown by design}\n"
+    )
+    third = check()
+    assert third.returncode == 0, third.stdout + third.stderr
+    assert "known 2" in third.stdout
+    assert "known: the agent is gone on purpose" in (where / "1-create.findings.md").read_text()
+
+
 def test_take_is_refused_without_two_clean_rehearsals_of_the_current_story(tmp_path: Path) -> None:
     # fails-when: a rehearsal log with an HTTP error line still lets a take start
     # fails-when: a story edited after its rehearsals still counts as rehearsed
