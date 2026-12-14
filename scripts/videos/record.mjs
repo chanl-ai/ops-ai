@@ -6,7 +6,9 @@
 // The person signs in where nothing records, and that session seeds the recorded context. The steps before the mark run
 // quietly (no captions, outlines or typing delay) so a video opens where the one before it ended; the mp4 starts at the
 // mark. Output: <out>/<n>-<name>.{webm,mp4}, and under <out>/<n>-<name>.frames/ a screenshot at each caption and the
-// page text after every filmed step, which check_video.py scans.
+// page text after every filmed step, which check_video.py scans. While filming it also collects findings (console and
+// page errors, failed requests, what probes.mjs reads off the page after each step, steps over 5 s with nothing on
+// screen showing progress) with their time in the video, in <out>/<n>-<name>.findings.json; findings.py judges them.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -67,9 +69,10 @@ process.env.OPS_USECASE_AGENTS_PORT ??= process.env.OPS_AGENTS_PORT ?? '8700';
 process.env.OPS_USECASE_PLATFORM_PORT ??= process.env.OPS_PLATFORM_PORT ?? '8710';
 const { chromium, approvePublishRequest } = await import('@ops-ai/usecase-runner/harness');
 const { frameOf, unframe, showCaption, hideCaption } = await import('./overlay.mjs');
+const { pageFindings, feedbackVisible, SLOW_MS } = await import('./probes.mjs');
 
 for (const dir of [frames, videoDir]) rmSync(dir, { recursive: true, force: true });
-for (const ext of ['webm', 'mp4']) rmSync(join(out, `${stem}.${ext}`), { force: true });
+for (const ext of ['webm', 'mp4', 'findings.json', 'findings.md']) rmSync(join(out, `${stem}.${ext}`), { force: true });
 mkdirSync(frames, { recursive: true });
 
 // ---- targets ---------------------------------------------------------------------------------------------------
@@ -126,7 +129,20 @@ let caption = null;
 let shots = 0;
 let started = 0;
 let filming = false;
-const problems = [];
+
+// Findings, each reported once with how many times it came up. The mp4 starts 0.3 s before the mark, so a finding's
+// time in the video is its time since the mark plus that.
+const found = new Map();
+const videoTime = () => (started ? Math.max(0, (Date.now() - started) / 1000 + 0.3) : 0);
+function note(kind, severity, what, t = videoTime()) {
+  if (!filming) return;
+  const key = `${kind}|${what}`;
+  const seen = found.get(key);
+  if (seen) seen.count += 1;
+  else found.set(key, { t: Number(t.toFixed(1)), kind, severity, what, count: 1 });
+}
+// Steps that wait on the app. A step that only waits for a caption, a hover or typing is slow on purpose.
+const WAITS_ON_APP = new Set(['goto', 'click', 'wait', 'waitText', 'waitTestId', 'waitUrl', 'remember', 'approve']);
 
 async function shot(page, label) {
   shots += 1;
@@ -278,13 +294,14 @@ try {
   await context.addInitScript((t) => sessionStorage.setItem('ops-team', t), team);
   recordedAt = Date.now();
   const page = await context.newPage();
-  const problem = (line) => {
+  const problem = (severity, line) => {
     console.log(`PROBLEM ${line}`);
-    if (filming) problems.push(line);
+    note('bug', severity, line);
   };
-  page.on('pageerror', (e) => problem(`page error: ${e.message.slice(0, 200)}`));
-  page.on('console', (m) => m.type() === 'error' && problem(`console error: ${m.text().slice(0, 240)}`));
-  page.on('response', (r) => r.status() >= 400 && problem(`HTTP ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname.slice(0, 160)}`));
+  page.on('pageerror', (e) => problem('high', `page error: ${e.message.slice(0, 200)}`));
+  // The browser logs "Failed to load resource" for each failed request, which the response listener already names.
+  page.on('console', (m) => m.type() === 'error' && !/^Failed to load resource/.test(m.text()) && problem('high', `console error: ${m.text().slice(0, 240)}`));
+  page.on('response', (r) => r.status() >= 400 && problem(r.status() >= 500 ? 'high' : 'medium', `request failed: HTTP ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname.slice(0, 160)}`));
 
   const steps = [
     ...(plan.start ? [{ kind: 'goto', ...plan.start, timeout: 60_000, after: 0 }] : []),
@@ -298,12 +315,28 @@ try {
   for (const [i, step] of steps.entries()) {
     const label = `step ${i + 1}/${steps.length} ${describe(step)}`;
     if (i === markAt) filming = true;
+    // Past SLOW_MS a step needs something on screen that says the app is working; look once a second.
+    const began = Date.now();
+    const beganAt = videoTime();
+    let quiet = false;
+    const watch =
+      filming && WAITS_ON_APP.has(step.kind)
+        ? setInterval(async () => {
+            if (!quiet && Date.now() - began >= SLOW_MS && !(await feedbackVisible(page))) quiet = true;
+          }, 1000)
+        : null;
     try {
       await run(page, step);
+      clearInterval(watch);
+      if (quiet) note('UX', 'medium', `${describe(step)} took ${((Date.now() - began) / 1000).toFixed(1)} s and nothing on screen showed progress`, beganAt + SLOW_MS / 1000);
       count += 1;
-      if (filming) await dumpText(page, `step-${String(i + 1).padStart(3, '0')}`);
+      if (filming) {
+        await dumpText(page, `step-${String(i + 1).padStart(3, '0')}`);
+        for (const f of await pageFindings(page)) note(f.kind, f.severity, f.what);
+      }
       console.log(`ok   ${label}`);
     } catch (e) {
+      clearInterval(watch);
       const msg = String(e?.message ?? e).split('\n')[0].slice(0, 240);
       if (step.optional) {
         console.log(`WARN ${label}: ${msg}`);
@@ -317,11 +350,14 @@ try {
   if (!failed) {
     await shot(page, 'end');
     await dumpText(page, 'end');
+    for (const f of await pageFindings(page)) note(f.kind, f.severity, f.what);
     await page.waitForTimeout(1500);
   }
 } catch (e) {
   failed = failed ?? `FAIL setup: ${String(e?.message ?? e).split('\n')[0].slice(0, 240)}`;
 } finally {
+  // Closing the page makes the browser log errors of its own (sessionStorage after the context goes), which no viewer sees.
+  filming = false;
   await context?.close().catch(() => {});
   await browser.close().catch(() => {});
 }
@@ -344,7 +380,11 @@ if (webms.length) {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', skip.toFixed(2), '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', '22', '-movflags', '+faststart', mp4]);
   console.log(`video ${mp4}`);
 }
-if (!failed && problems.length) failed = `FAIL ${problems.length} problem(s) while filming; the first: ${problems[0]}`;
+// Written whatever the outcome, so a failed take still says what it saw. findings.py decides which ones fail the check.
+const list = [...found.values()]
+  .map(({ count, ...f }) => ({ ...f, what: count > 1 ? `${f.what} (x${count})` : f.what }))
+  .sort((a, b) => a.t - b.t);
+writeFileSync(join(out, `${stem}.findings.json`), `${JSON.stringify(list, null, 2)}\n`);
 if (failed) {
   console.log(failed);
   process.exit(1);

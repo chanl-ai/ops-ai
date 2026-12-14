@@ -28,6 +28,17 @@
         { "name": "search_portfolios", "access": "read" },
         { "name": "get_portfolio", "access": "read" }
       ]
+    },
+    {
+      "name": "calendar-and-mail",
+      "displayName": "Calendar and Mail",
+      "note": "Read-only meeting and inbox lookups for client meeting prep.",
+      "source": { "kind": "openapi", "specUrl": "https://api.bank.test/workplace/openapi.json" },
+      "operations": [
+        { "name": "list_meetings", "access": "read" },
+        { "name": "get_meeting", "access": "read" },
+        { "name": "search_mail", "access": "read" }
+      ]
     }
   ],
   "salesforceSignIn": ["advisor"]
