@@ -5,7 +5,7 @@
 
 import type { WorkspacePolicy } from './types/workspace-policies';
 
-const asMap =(v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const asMap = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /**
  * Whether whoever asked may approve their own request in `teamId`. A boolean holds for every team (a value stored
