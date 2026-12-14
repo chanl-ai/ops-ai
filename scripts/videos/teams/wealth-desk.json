@@ -1,0 +1,34 @@
+{
+  "$comment": "The team the demo videos film in (scripts/videos/demo_team.py seed). Not in scripts/sample-team/teams: `make sample-teams` installs every manifest there.",
+  "team": { "name": "Wealth Advisory Desk" },
+  "people": [
+    { "key": "advisor", "name": "Avery Quinn", "email": "avery.quinn@wealth-desk.example", "role": "builder" },
+    { "key": "publisher", "name": "Morgan Hale", "email": "morgan.hale@wealth-desk.example", "role": "admin" },
+    { "key": "viewer", "name": "Riley Ortiz", "email": "riley.ortiz@wealth-desk.example", "role": "viewer" }
+  ],
+  "knowledge": [
+    {
+      "key": "guide",
+      "name": "Wealth Advisory Guide",
+      "source": "Advisory guide",
+      "description": "The firm's house view, rebalancing rules and what to check before a client meeting.",
+      "color": "blue",
+      "documents": [{ "name": "wealth-advisory-guide-december-2026.pdf", "html": "house-view.html" }]
+    }
+  ],
+  "publishReview": { "agents": "always" },
+  "secrets": [{ "name": "BANK_API_KEY", "value": "dev-bank-key" }],
+  "toolModules": [
+    {
+      "name": "wealth-portfolios",
+      "displayName": "Wealth Portfolios",
+      "note": "Read-only portfolio lookups for client meeting prep.",
+      "source": { "kind": "openapi", "specUrl": "https://api.bank.test/wealth/openapi.json" },
+      "operations": [
+        { "name": "search_portfolios", "access": "read" },
+        { "name": "get_portfolio", "access": "read" }
+      ]
+    }
+  ],
+  "salesforceSignIn": ["advisor"]
+}
