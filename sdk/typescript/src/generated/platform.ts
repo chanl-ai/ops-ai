@@ -911,7 +911,7 @@ export interface paths {
         put?: never;
         /**
          * Ask Portfolio
-         * @description One written answer from the team corpus alone, never from a project's documents. Asked as the caller, who
+         * @description One written answer from the Policy library alone, never from a project's documents. Asked as the caller, who
          *     needs `knowledge.view`. 409 `corpus_not_set` when the team has no corpus, `corpus_missing` when it cannot be
          *     read, `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did
          *     not answer in time.
@@ -953,7 +953,8 @@ export interface paths {
         };
         /**
          * Corpus
-         * @description Whether the team has a corpus, the knowledge base AI Risk answers from beside each project's documents, and
+         * @description Whether the team has a Policy library (its corpus), the knowledge base AI Risk answers from beside each
+         *     project's documents, and
          *     whether the caller can read it: `none` (not created), `ready` (with its document count) or `missing` (its base
          *     was deleted in Knowledge). Any AI Risk user may read it; creating it needs `team.manage`.
          */
@@ -961,13 +962,15 @@ export interface paths {
         put?: never;
         /**
          * Create Corpus
-         * @description Creates the team's corpus, a knowledge base named "Team corpus" made in Knowledge as the caller (who needs
-         *     `knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting team. Send a
-         *     `requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id again finds
+         * @description Creates the team's Policy library, a knowledge base named "Policy library" made in Knowledge as the caller
+         *     (who needs `knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting
+         *     team. Send a `requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id
+         *     again finds
          *     the base an interrupted create left and sets it, and a team that already has a readable corpus answers 200
          *     with it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an install that shows
-         *     sample data; 409 `corpus_name_taken` when another base holds the name; 503 `knowledge_unavailable` when
-         *     Knowledge did not answer, with nothing left behind.
+         *     sample data; 409 `corpus_name_taken` when another base holds the name; 409 `id_retired` when the
+         *     `requestId` named a base that was deleted (nothing is made; send a new `requestId`); 503
+         *     `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.
          */
         post: operations["risk_create_corpus"];
         delete?: never;
@@ -1012,8 +1015,9 @@ export interface paths {
          *     caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
          *     answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
          *     an install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the
-         *     holding `projectId`) for an agent or workflow already a project here; 503 `knowledge_unavailable` when
-         *     Knowledge did not answer, with nothing left behind.
+         *     holding `projectId`) for an agent or workflow already a project here; 409 `id_retired` when the `id` belonged
+         *     to a base that was deleted, which Knowledge never issues again (nothing is made; send a new `id`); 503
+         *     `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.
          */
         post: operations["risk_create_project"];
         delete?: never;
@@ -1033,9 +1037,10 @@ export interface paths {
         put?: never;
         /**
          * Ask Project
-         * @description One written answer from a project's documents and the team corpus, with citations that say which of the two
-         *     each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no corpus, or one that
-         *     cannot be read, it answers from the project's documents and says so in `notice`. 409 `project_base_deleted`
+         * @description One written answer from a project's documents and the Policy library, with citations that say which of
+         *     the two each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no library, or
+         *     one that cannot be read, it answers from the project's documents and says so in `notice`. 409
+         *     `project_base_deleted`
          *     when the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the
          *     team has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time.
          */

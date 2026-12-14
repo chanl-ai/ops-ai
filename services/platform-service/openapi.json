@@ -15333,7 +15333,7 @@
     },
     "/v1/risk/answers": {
       "post": {
-        "description": "One written answer from the team corpus alone, never from a project's documents. Asked as the caller, who\nneeds `knowledge.view`. 409 `corpus_not_set` when the team has no corpus, `corpus_missing` when it cannot be\nread, `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did\nnot answer in time.",
+        "description": "One written answer from the Policy library alone, never from a project's documents. Asked as the caller, who\nneeds `knowledge.view`. 409 `corpus_not_set` when the team has no corpus, `corpus_missing` when it cannot be\nread, `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did\nnot answer in time.",
         "operationId": "risk_ask_portfolio",
         "parameters": [
           {
@@ -15681,7 +15681,7 @@
     },
     "/v1/risk/corpus": {
       "get": {
-        "description": "Whether the team has a corpus, the knowledge base AI Risk answers from beside each project's documents, and\nwhether the caller can read it: `none` (not created), `ready` (with its document count) or `missing` (its base\nwas deleted in Knowledge). Any AI Risk user may read it; creating it needs `team.manage`.",
+        "description": "Whether the team has a Policy library (its corpus), the knowledge base AI Risk answers from beside each\nproject's documents, and\nwhether the caller can read it: `none` (not created), `ready` (with its document count) or `missing` (its base\nwas deleted in Knowledge). Any AI Risk user may read it; creating it needs `team.manage`.",
         "operationId": "risk_corpus",
         "parameters": [
           {
@@ -15842,7 +15842,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "Creates the team's corpus, a knowledge base named \"Team corpus\" made in Knowledge as the caller (who needs\n`knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting team. Send a\n`requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id again finds\nthe base an interrupted create left and sets it, and a team that already has a readable corpus answers 200\nwith it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an install that shows\nsample data; 409 `corpus_name_taken` when another base holds the name; 503 `knowledge_unavailable` when\nKnowledge did not answer, with nothing left behind.",
+        "description": "Creates the team's Policy library, a knowledge base named \"Policy library\" made in Knowledge as the caller\n(who needs `knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting\nteam. Send a `requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id\nagain finds\nthe base an interrupted create left and sets it, and a team that already has a readable corpus answers 200\nwith it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an install that shows\nsample data; 409 `corpus_name_taken` when another base holds the name; 409 `id_retired` when the\n`requestId` named a base that was deleted (nothing is made; send a new `requestId`); 503\n`knowledge_unavailable` when Knowledge did not answer, with nothing left behind.",
         "operationId": "risk_create_corpus",
         "parameters": [
           {
@@ -16188,7 +16188,7 @@
     },
     "/v1/risk/projects": {
       "post": {
-        "description": "Saves a risk project in the acting team and makes its knowledge base, \"Risk: {name}\", in Knowledge as the\ncaller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again\nanswers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on\nan install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the\nholding `projectId`) for an agent or workflow already a project here; 503 `knowledge_unavailable` when\nKnowledge did not answer, with nothing left behind.",
+        "description": "Saves a risk project in the acting team and makes its knowledge base, \"Risk: {name}\", in Knowledge as the\ncaller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again\nanswers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on\nan install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the\nholding `projectId`) for an agent or workflow already a project here; 409 `id_retired` when the `id` belonged\nto a base that was deleted, which Knowledge never issues again (nothing is made; send a new `id`); 503\n`knowledge_unavailable` when Knowledge did not answer, with nothing left behind.",
         "operationId": "risk_create_project",
         "parameters": [
           {
@@ -16371,7 +16371,7 @@
     },
     "/v1/risk/projects/{project_id}/answers": {
       "post": {
-        "description": "One written answer from a project's documents and the team corpus, with citations that say which of the two\neach came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no corpus, or one that\ncannot be read, it answers from the project's documents and says so in `notice`. 409 `project_base_deleted`\nwhen the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the\nteam has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time.",
+        "description": "One written answer from a project's documents and the Policy library, with citations that say which of\nthe two each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no library, or\none that cannot be read, it answers from the project's documents and says so in `notice`. 409\n`project_base_deleted`\nwhen the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the\nteam has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time.",
         "operationId": "risk_ask_project",
         "parameters": [
           {

@@ -465,6 +465,9 @@ def create_kb_app(
 
     @kbs.post("", name="create", status_code=201, response_model=Envelope[KnowledgeBase])
     async def create_knowledge_base(body: KnowledgeBaseIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Makes a knowledge base in the acting team. 409 when the name or the `id` is already held, and 409
+        `id_retired` when the `id` belonged to a base that was deleted: a deleted base's id is never issued again, so
+        the caller makes the base under a new id."""
         return ok(await service.create_base(who, cast(BaseInput, body.model_dump(by_alias=True))), 201)
 
     @kbs.patch("/{kb_id}", name="update", response_model=Envelope[KnowledgeBase])
