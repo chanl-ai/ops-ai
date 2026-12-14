@@ -528,6 +528,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_add_business_line": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/business-lines",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "risk_ask_portfolio": {
         "body": "json",
         "headers": [],
@@ -552,6 +561,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/risk/assessments/{assessment_id}/draft",
         "pathParams": ["assessment_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_business_lines": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/business-lines",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -1301,6 +1319,14 @@ class Operations:
             SERVICE, OPERATIONS["risk_assessment_draft"], {"assessment_id": assessment_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    def risk_business_lines(self) -> BusinessLinesOut:
+        "Business Lines"
+        return self._t.call(SERVICE, OPERATIONS["risk_business_lines"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_add_business_line(self, body: BusinessLineIn) -> BusinessLinesOut:
+        "Add Business Line"
+        return self._t.call(SERVICE, OPERATIONS["risk_add_business_line"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     def risk_corpus(self) -> RiskCorpus:
         "Corpus"
         return self._t.call(SERVICE, OPERATIONS["risk_corpus"], {}, {}, {}, None)  # type: ignore[no-any-return]
@@ -2014,6 +2040,14 @@ class AsyncOperations:
         return await self._t.call(
             SERVICE, OPERATIONS["risk_assessment_draft"], {"assessment_id": assessment_id}, {}, {}, None
         )  # type: ignore[no-any-return]
+
+    async def risk_business_lines(self) -> BusinessLinesOut:
+        "Business Lines"
+        return await self._t.call(SERVICE, OPERATIONS["risk_business_lines"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_add_business_line(self, body: BusinessLineIn) -> BusinessLinesOut:
+        "Add Business Line"
+        return await self._t.call(SERVICE, OPERATIONS["risk_add_business_line"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def risk_corpus(self) -> RiskCorpus:
         "Corpus"

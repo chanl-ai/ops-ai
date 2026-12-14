@@ -123,6 +123,14 @@ class BusinessLine(TypedDict, closed=True):
     projects: int
 
 
+class BusinessLineIn(TypedDict, closed=True):
+    name: str
+
+
+class BusinessLinesOut(TypedDict, closed=True):
+    data: list[str]
+
+
 class CategoryMix(TypedDict, closed=True):
     high: int
     low: int
@@ -206,6 +214,11 @@ class DraftRisk(TypedDict, closed=True):
 
 class EnvelopeAuditEventOut(TypedDict, closed=True):
     data: AuditEventOut
+    success: Literal[True]
+
+
+class EnvelopeBusinessLinesOut(TypedDict, closed=True):
+    data: BusinessLinesOut
     success: Literal[True]
 
 

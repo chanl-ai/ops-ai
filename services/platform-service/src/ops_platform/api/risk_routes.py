@@ -1,6 +1,6 @@
 """The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub, /v1/risk/assessments/{id}/draft,
-/v1/risk/subject-options and /v1/risk/corpus, and POST /v1/risk/projects, /v1/risk/projects/{id}/answers,
-/v1/risk/answers and /v1/risk/corpus.
+/v1/risk/subject-options, /v1/risk/business-lines and /v1/risk/corpus, and POST /v1/risk/projects,
+/v1/risk/projects/{id}/answers, /v1/risk/answers, /v1/risk/business-lines and /v1/risk/corpus.
 
 Each acts in one team, chosen as every team route chooses it (`acting`: X-Team-Id among the caller's teams, else 403),
 and reads through the source on `app.state.risk_source` (ops_platform.risk). The routes are always registered, so the
@@ -31,6 +31,7 @@ from ..as_person import Person, PersonCalls
 from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSource, RiskSubject, risk_source
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
+from ..risk_lines import BusinessLineIn, BusinessLines, BusinessLinesOut
 from ..risk_projects import ProjectCreate, RiskProject, RiskProjectIn
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
@@ -104,6 +105,7 @@ def install_risk_routes(
     corpus = TeamCorpus(policy_store, people, stored=stored)
     asking = Asking(projects, corpus)
     picker = SubjectPicker(projects, stored=stored)
+    lines = BusinessLines(policy_store, people)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)
@@ -173,6 +175,42 @@ def install_risk_routes(
             actor, person_of(request, actor), calls(), search=search, cursor=cursor, limit=limit, ids=ids or []
         )
         return ok(found.model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/business-lines",
+        name="business_lines",
+        tags=["risk"],
+        response_model=Envelope[BusinessLinesOut],
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def business_lines(actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
+        """The acting team's business lines, in the order they were added: the list New project picks from. The same
+        value Settings, AI Risk keeps."""
+        return ok((await lines.list(actor)).model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/business-lines",
+        name="add_business_line",
+        tags=["risk"],
+        response_model=Envelope[BusinessLinesOut],
+        status_code=201,
+        responses={
+            **ERRORS,
+            200: {
+                "model": Envelope[BusinessLinesOut],
+                "description": "The team already has the line; nothing changed.",
+            },
+        },
+        dependencies=[key, on_no_tx],
+    )
+    async def add_business_line(  # pyright: ignore[reportUnusedFunction]
+        body: BusinessLineIn, actor: Annotated[Actor, Depends(acting)]
+    ) -> JSONResponse:
+        """Adds a business line to the acting team and answers the team's lines: 201 when added, 200 when the team
+        already has it in any case. Needs `team.manage`; 409 `too_many_lines` past 50."""
+        status, shown = await lines.add(actor, body.name)
+        return ok(shown.model_dump(by_alias=True, mode="json"), status)
 
     @app.get(
         "/v1/risk/corpus",
