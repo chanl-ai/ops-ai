@@ -11,7 +11,7 @@ VIDEO_RUN_DIR ?= $(OPS_RUN_DIR)/videos
 VIDEO_PY ?= uv run --quiet python
 export VIDEO_RUN_DIR VIDEO_PY
 
-video-seed: ## Seed the team the stories film on (Wealth Advisory Desk: three people, a knowledge base, a bank tool, Salesforce on): make video-seed [SF=real|fake] [ORIGIN=<console url>]
+video-seed: ## Seed the team the stories film on (Wealth Advisory Desk: three people, a knowledge base, portfolio and calendar and mail tools, Salesforce on): make video-seed [SF=real|fake] [ORIGIN=<console url>]
 	@$(VIDEO_PY) scripts/videos/demo_team.py --run-dir "$(VIDEO_RUN_DIR)" $(if $(ORIGIN),--origin "$(ORIGIN)") seed --salesforce $(or $(SF),real)
 
 video-rehearse: ## Build the story's agent through the API and chat with it on the real model, TIMES (default 2) times; a clean log stamps the story: make video-rehearse STORY=client-meeting-prep [TIMES=2]
@@ -20,12 +20,12 @@ video-rehearse: ## Build the story's agent through the API and chat with it on t
 
 # The gate is the first line: a story that was not rehearsed twice since its last edit is refused before anything else
 # runs. take.sh then cleans, scrubs and records each video, cleans again whatever happens, and checks the files.
-video: ## Record the story's videos (N=3 for one) as mp4 under the run folder; refused until two clean rehearsals of the current story: make video STORY=client-meeting-prep [N=] [HEADED=1] [ORIGIN=<console url>]
+video: ## Record the story's videos (N=3 for one) as mp4 under the run folder and print each one's findings count; refused until two clean rehearsals of the current story: make video STORY=client-meeting-prep [N=] [HEADED=1] [ORIGIN=<console url>]
 	@$(VIDEO_PY) scripts/videos/rehearse.py gate "$(STORY)" --run-dir "$(VIDEO_RUN_DIR)"
 	@command -v ffmpeg >/dev/null || { echo "make video: ffmpeg is not installed (brew install ffmpeg); it makes the mp4" >&2; exit 1; }
 	@VIDEO_HEADED="$(HEADED)" VIDEO_ORIGIN="$(ORIGIN)" bash scripts/videos/take.sh "$(STORY)" $(N)
 
-video-check: ## Scan a recorded video's captions, frames and page text for paths, host names, user names and test leftovers, and build its contact sheets: make video-check STORY=client-meeting-prep [N=]
+video-check: ## Scan a recorded video's captions, frames and page text for paths, host names, user names and test leftovers, build its contact sheets and findings file, and fail on a bug or privacy finding the story does not list as known: make video-check STORY=client-meeting-prep [N=]
 	$(call need,STORY,STORY=client-meeting-prep)
 	@command -v ffmpeg >/dev/null || { echo "make video-check: ffmpeg is not installed (brew install ffmpeg)" >&2; exit 1; }
 	@$(VIDEO_PY) scripts/videos/check_video.py "$(STORY)" --run-dir "$(VIDEO_RUN_DIR)" $(if $(N),--n $(N))

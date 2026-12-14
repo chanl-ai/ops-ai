@@ -12,9 +12,17 @@ start: {url: /build/agents, waitTestId: create-agent-button}
 
 agent:
   name: Client Meeting Prep
-  role: "Prepares advisors for client meetings. Staff only. Asks which client and why first. Client facts come only from its tools; firm rules come from the knowledge base."
+  role: "Prepares advisors for client meetings. Staff only. Reads the calendar first and asks which meeting when there are several. Client facts come only from its tools; firm rules come from the knowledge base."
   instructionsFile: client-meeting-prep.instructions.txt
-  tools: [salesforce_search, salesforce_query, salesforce_account_cases, search_portfolios, get_portfolio]
+  tools:
+    - list_meetings
+    - get_meeting
+    - search_mail
+    - salesforce_search
+    - salesforce_query
+    - salesforce_account_cases
+    - search_portfolios
+    - get_portfolio
   knowledge: [Wealth Advisory Guide]
 
 # What clean may delete from the team after a take; the seed's own rows are never in this list.
@@ -93,6 +101,9 @@ blocks:
   add-tools:
     - {kind: click, testid: agent-tools-tab-trigger}
     - {kind: click, testid: agent-tools-picker, timeout: 60000}
+    - {use: pick, args: {id: list_meetings}}
+    - {use: pick, args: {id: get_meeting}}
+    - {use: pick, args: {id: search_mail}}
     - {use: pick, args: {id: salesforce_search}}
     - {use: pick, args: {id: salesforce_query}}
     - {use: pick, args: {id: salesforce_account_cases}}
@@ -103,7 +114,7 @@ blocks:
     - {kind: wait, css: '[data-testid="save-state"][data-state="saved"]', timeout: 30000}
 
   tool:
-    - {kind: caption, text: "Let it read Salesforce and the portfolio service.", keep: true, ms: 2000}
+    - {kind: caption, text: "Let it read the calendar, mail, Salesforce and the portfolio service.", keep: true, ms: 2400}
     - add-tools
     - {kind: clearCaption}
     - {kind: highlight, css: '#agent-tools', ms: 1600}
@@ -111,11 +122,11 @@ blocks:
     - use: ask-in-panel
       args: {question: "Prep me for my meeting tomorrow.", nth: 0}
     - {kind: clearCaption}
-    - {kind: caption, text: "It asks which client and why before it looks anything up.", ms: 3600}
+    - {kind: caption, text: "It checks the calendar and asks which meeting before it looks anything else up.", ms: 3800}
 
   publish:
     - {kind: click, testid: request-agent-publish}
-    - {kind: type, label: What changed, value: "Prepares client meeting briefs from Salesforce, the portfolio and the guide", delay: 30}
+    - {kind: type, label: What changed, value: "Prepares client meeting briefs from the calendar, mail, Salesforce, the portfolio and the guide", delay: 30}
     - {kind: click, role: button, name: "/^(Request publish|Publish)$/", within: {role: dialog, name: "/^(Request publish of|Publish) v/"}}
     - {kind: waitTestId, testid: request-agent-publish, state: detached, timeout: 60000}
 
@@ -132,21 +143,21 @@ blocks:
     - {kind: wait, label: Message, timeout: 60000}
     - {kind: waitText, text: Ask Client Meeting Prep anything, timeout: 30000}
 
-  # The advisor asks without naming anyone; the agent asks which client and why, then runs the Salesforce and portfolio
-  # tools and applies the guide. Ends hovering the guide citation on the brief.
+  # The advisor asks without naming a meeting; the agent reads the calendar and asks which of tomorrow's two, then reads
+  # the client's email, Salesforce and the portfolio and applies the guide. Ends hovering the guide citation.
   brief-in-chat:
     - {kind: caption, text: "An advisor asks it to prepare for a meeting.", keep: true, ms: 1600}
     - use: ask-in-chat
       args: {question: "Prep me for my meeting tomorrow.", nth: 0}
     - {kind: clearCaption}
-    - {kind: caption, text: "It asks which client and why before it looks anything up.", keep: true, ms: 2600}
+    - {kind: caption, text: "It checks the calendar and asks which meeting.", ms: 2600}
     # Chat may offer to remember a preference after a turn; decline it so it does not sit in the shot.
     - {kind: click, role: button, name: "No", exact: true, optional: true, timeout: 4000}
+    # The second caption stays up while the second turn runs, so the viewer reads it as the lookups happen.
+    - {kind: caption, text: "It reads the email, Salesforce and the portfolio, then applies the guide.", keep: true, ms: 3200}
     - use: ask-in-chat
-      args: {question: "Okafor Family Trust, their annual review.", nth: 1}
+      args: {question: "The Okafor review.", nth: 1}
     - {kind: click, role: button, name: "No", exact: true, optional: true, timeout: 3000}
-    - {kind: clearCaption}
-    - {kind: caption, text: "It reads Salesforce and the portfolio, then applies the guide.", keep: true, ms: 3000}
     - {kind: hover, role: button, name: "/^Citation 1:/", nth: -1, ms: 2400}
     - {kind: clearCaption}
 

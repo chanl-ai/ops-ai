@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Takes a story's videos one at a time:  take.sh STORY [N...]   (every video of the story when no N is given)
 # For each: delete what an earlier take left on the team, scrub (fail if any row outside the seed and the story's own would
-# be filmed), record, delete again whatever the outcome, then check the files. `make video` runs this after its rehearsal
-# gate. VIDEO_PY is the python command, VIDEO_HEADED=1 shows the browser, VIDEO_ORIGIN picks another console.
+# be filmed), record, delete again whatever the outcome, then check the files and print the video's findings count
+# (check_video.py, which also fails on a bug or privacy finding the story does not list as known). `make video` runs
+# this after its rehearsal gate. VIDEO_PY is the python command, VIDEO_HEADED=1 shows the browser, VIDEO_ORIGIN picks another console.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)

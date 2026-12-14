@@ -7,7 +7,8 @@ VIDEO_FORBIDDEN, comma separated), `[test] ` rows and other test leftovers, and 
 story's captions and typed or pasted text and, unless --text-only, from the page text the recorder dumped beside each
 frame.
 Unless --text-only, each video's mp4 is also turned into one frame per second, tiled into contact sheets
-(<series>/<n>-<name>.contact-01.png, ...), which are read by eye.
+(<series>/<n>-<name>.contact-01.png, ...), which are read by eye, and its findings are written beside it and counted
+(findings.py): a bug or privacy finding the story does not list as known fails the check.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 
+import findings  # noqa: E402
 import story as stories  # noqa: E402
 
 DEFAULT_RUN_DIR = Path(os.environ.get("VIDEO_RUN_DIR") or ROOT / ".run" / "videos")
@@ -122,7 +124,7 @@ def main() -> int:
             raise SystemExit(
                 "check_video: ffmpeg is not installed; install it (brew install ffmpeg) to make contact sheets"
             )
-        for _, stem, mp4, frames in video_files(story, args.n, where):
+        for n, stem, mp4, frames in video_files(story, args.n, where):
             if not mp4.exists() or mp4.stat().st_size == 0:
                 problems.append(f"FAIL missing video: {mp4.name} was not recorded")
                 continue
@@ -130,11 +132,15 @@ def main() -> int:
                 problems += scan(f"{stem} frame {dump.stem}", dump.read_text(), forbidden, frames=True)
             for sheet in contact_sheet(mp4, stem, where):
                 print(f"contact sheet {sheet}")
+            shown, failed = findings.report(args.story, story, n, stem, where)
+            for line in shown:
+                print(line)
+            problems += failed
     for line in problems:
         print(line)
     if problems:
         return 1
-    print("check: nothing a viewer could read names a path, host, user or test row")
+    print("check: no path, host, user or test row on screen, and no bug or privacy finding the story does not list")
     if args.publish and not args.text_only:
         args.publish.mkdir(parents=True, exist_ok=True)
         for _, stem, mp4, _frames in video_files(story, args.n, args.run_dir / story["series"]):
