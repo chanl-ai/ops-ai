@@ -10,10 +10,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-from pydantic import Field
-
 from ops_service_kit.errors import Conflict, ValidationFailed
 from ops_service_kit.http import In, Out
+from ops_service_kit.names import Name80
 
 from .store.members import Actor
 from .store.policies import Expect, PolicyChanged, PolicyStore
@@ -29,7 +28,7 @@ class BusinessLinesOut(Out):
 
 
 class BusinessLineIn(In):
-    name: str = Field(min_length=1, max_length=80)
+    name: Name80
 
 
 def team_part(values: Mapping[str, Any], team_id: str) -> Any:
