@@ -673,6 +673,20 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_subject_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/subject-options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
+    "stream": false
+  },
   "roles_create": {
     "body": "json",
     "headers": [],

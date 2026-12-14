@@ -146,6 +146,29 @@ class RiskProjects(TenantDb):
         holder = next((r for r in found if subject is not None and (r.subject_kind, r.subject_id) == subject), None)
         return Taken(by_name, str(holder.name) if holder else None, str(holder.id) if holder else None)
 
+    async def holding(
+        self, tenant_id: str, team_id: str, subjects: list[tuple[str, str]]
+    ) -> dict[tuple[str, str], tuple[str, str]]:
+        """Each (kind, id) of `subjects` already a project in the team, with that project's id and name."""
+        if not subjects:
+            return {}
+        # One OR of pairs, not a row IN: SQL Server has no row-value IN. A page holds at most 50 subjects.
+        pairs = sa.or_(
+            *(sa.and_(risk_projects.c.subject_kind == k, risk_projects.c.subject_id == i) for k, i in subjects)
+        )
+        async with self.team_tx(tenant_id, team_id) as c:
+            found = await c.execute(
+                sa.select(
+                    risk_projects.c.subject_kind, risk_projects.c.subject_id, risk_projects.c.id, risk_projects.c.name
+                ).where(
+                    risk_projects.c.tenant_id == tenant_id,
+                    risk_projects.c.team_id == team_id,
+                    team_visible(risk_projects),
+                    pairs,
+                )
+            )
+            return {(str(r.subject_kind), str(r.subject_id)): (str(r.id), str(r.name)) for r in found}
+
     async def insert(self, tenant_id: str, p: RiskProjectRecord, *, actor: str, request_id: str) -> None:
         """Saves `p` and its audit entry together. ProjectConflict when a row already holds its id, name or subject."""
         async with self.team_tx(tenant_id, p.team_id) as c:

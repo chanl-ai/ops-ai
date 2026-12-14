@@ -600,6 +600,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_subject_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/subject-options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
     "roles_create": {
         "body": "json",
         "headers": [],
@@ -1316,6 +1325,24 @@ class Operations:
         "Project Hub"
         return self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def risk_subject_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> SubjectOptions:
+        "Subject Options"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_subject_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def roles_list(
         self,
         *,
@@ -2011,6 +2038,24 @@ class AsyncOperations:
     async def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return await self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_subject_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> SubjectOptions:
+        "Subject Options"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_subject_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     async def roles_list(
         self,

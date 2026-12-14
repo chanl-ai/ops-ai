@@ -110,6 +110,17 @@ class FakeAgents:
             raise httpx.ConnectError("refused", request=request)
         if self.mode == "refuse":
             return _json(403, {"code": "forbidden", "message": "Your role cannot read agents."})
+        listed = request.url.path.rsplit("/", 1)[-1]
+        if listed in ("agents", "workflows"):
+            # The list, as the person: their team's only, of the kind asked (agt_ or wf_ ids), filtered by name.
+            prefix, search = ("agt_" if listed == "agents" else "wf_"), request.url.params.get("search", "").lower()
+            rows = [
+                {"id": i, "name": n, "teamId": t}
+                for i, (n, t) in self.agents.items()
+                if i.startswith(prefix) and t == request.headers.get("x-team-id") and search in n.lower()
+            ]
+            # agents-service's list shape: the rows and their paging, inside the envelope.
+            return _json(200, {"data": rows, "pagination": {"page": 1, "hasNext": False}})
         found = self.agents.get(request.url.path.rsplit("/", 1)[-1])
         if found is None or found[1] != request.headers.get("x-team-id"):
             return _json(404, {"code": "not_found", "message": "No agent."})
@@ -267,6 +278,33 @@ async def test_a_taken_name_in_any_case_or_a_taken_subject_never_reaches_knowled
     held = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"][0]["id"]
     assert (subject_err["code"], subject_err["details"]) == ("subject_taken", {"field": "subject", "projectId": held})
     assert len(edge.kb.made()) == made
+
+
+async def test_the_picker_searches_the_teams_agents_and_marks_one_already_a_project(
+    edge: Edge, signin: SignInRig
+) -> None:
+    edge.agents.agents |= {
+        "agt_intake": ("Intake assistant", signin.security_team),
+        "agt_claims": ("Claims helper", signin.security_team),
+        "wf_refunds": ("Refund approvals", signin.security_team),
+        "agt_theirs": ("Intake twin", signin.ops_team),
+    }
+    built = {"kind": "agent", "subject": {"kind": "agent", "id": "agt_intake"}}
+    made = await signin.public.post(PROJECTS, json=_body("Intake review", **built), headers=signin.admin)
+    assert made.status_code == 201, made.text
+    every = await signin.public.get("/v1/risk/subject-options", headers=signin.admin)
+    assert every.status_code == 200, every.text
+    shown = {o["id"]: o["disabled"] for o in every.json()["data"]["data"]}
+    assert shown == {
+        "agent:agt_intake": "Already a project: Intake review",
+        "agent:agt_claims": None,
+        "workflow:wf_refunds": None,
+    }, shown
+    searched = await signin.public.get("/v1/risk/subject-options", params={"search": "intake"}, headers=signin.admin)
+    assert [o["id"] for o in searched.json()["data"]["data"]] == ["agent:agt_intake"], searched.text
+    edge.agents.mode = "down"
+    down = await signin.public.get("/v1/risk/subject-options", headers=signin.admin)
+    assert (down.status_code, down.json()["error"]["code"]) == (503, "agents_unavailable"), down.text
 
 
 async def test_knowledge_down_or_silent_leaves_no_row_and_no_base(edge: Edge, signin: SignInRig) -> None:

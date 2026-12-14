@@ -166,6 +166,16 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
                     placeholder="Search agents and workflows"
                     searchPlaceholder="Search agents and workflows"
                     emptyText="No agents or workflows match. Only this team’s are listed."
+                    renderOption={(o) => (
+                      <span className="flex min-w-0 flex-col">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="truncate">{o.label}</span>
+                          {o.hint && <span className="shrink-0 text-xs text-muted-foreground">{o.hint}</span>}
+                        </span>
+                        {o.disabled && <span className="truncate text-xs text-muted-foreground">{o.disabled}</span>}
+                      </span>
+                    )}
+                    testId="risk-project-subject"
                     error={formState.errors.subject?.message}
                   />
                 )}

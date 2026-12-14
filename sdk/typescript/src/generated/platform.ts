@@ -1077,6 +1077,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/subject-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subject Options
+         * @description The agents and workflows a new project can stand for, searched by name as the caller lists them in
+         *     agents-service; each id is `agent:<id>` or `workflow:<id>`. One already a project here is
+         *     `disabled` with that project's name. `ids` labels stored choices. 409 `sample_source` on an install that shows
+         *     sample data; 503 `agents_unavailable` when agents-service did not answer.
+         */
+        get: operations["risk_subject_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/roles": {
         parameters: {
             query?: never;
@@ -2911,6 +2934,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[SubjectOptions] */
+        Envelope_SubjectOptions_: {
+            data: components["schemas"]["SubjectOptions"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[TeamDeleteCheckOut] */
         Envelope_TeamDeleteCheckOut_: {
             data: components["schemas"]["TeamDeleteCheckOut"];
@@ -4643,6 +4675,24 @@ export interface components {
              * @enum {string}
              */
             kind: "agent" | "workflow";
+        };
+        /** SubjectOption */
+        SubjectOption: {
+            /** Disabled */
+            disabled?: string | null;
+            /** Hint */
+            hint: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** SubjectOptions */
+        SubjectOptions: {
+            /** Data */
+            data: components["schemas"]["SubjectOption"][];
+            /** Nextcursor */
+            nextCursor: string | null;
         };
         /**
          * TeamDeleteCheckOut
@@ -10333,6 +10383,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RiskProjectHub_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_subject_options: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                cursor?: string | null;
+                limit?: number;
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SubjectOptions_"];
                 };
             };
             /** @description Invalid request */

@@ -14,7 +14,7 @@ attempt with the wait `risk_answer_timeout_s`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from pydantic.alias_generators import to_camel
@@ -182,6 +182,24 @@ class PersonCalls:
                 return None
             raise
         return found if found and found.get("teamId") in (None, person.team_id) else None
+
+    async def subjects(
+        self, person: Person, kind: SubjectKind, *, search: str | None, page: int, page_size: int, ids: list[str]
+    ) -> tuple[list[Json], bool]:
+        """One page of the team's agents or workflows as the person lists them, by name (`search`), or the ones named
+        in `ids`; and whether another page follows. One attempt, a short wait."""
+        params: dict[str, Any] = {"page": page, "pageSize": page_size}
+        if ids:
+            params["ids"] = ids
+        elif search:
+            params["search"] = search
+        found = json_object(
+            await self.agents.get(f"/v1/{kind}s", params=params, timeout=self.subject_timeout_s, **self._as(person))
+        )
+        items = found.get("data")
+        rows = [row for item in (items if isinstance(items, list) else []) if (row := json_object(item))]
+        paging = json_object(found.get("pagination"))
+        return rows, not ids and paging.get("hasNext") is True
 
     async def subject_name(self, person: Person, kind: SubjectKind, subject_id: str) -> SubjectRead:
         """For the hub: one attempt, a short wait. Anything but a not-found (slow, down, refused) leaves the name

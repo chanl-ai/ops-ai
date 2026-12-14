@@ -16,7 +16,7 @@ transaction is open. Creating the corpus also needs `team.manage` in the acting 
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, Path, Request
+from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse
 
 from ops_identity.fastapi import Tx
@@ -31,6 +31,7 @@ from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSourc
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
 from ..risk_projects import ProjectCreate, RiskProject, RiskProjectIn
+from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
 from ..store.risk_projects import RiskProjects
@@ -101,6 +102,7 @@ def install_risk_routes(
     creating = ProjectCreate(projects, policy_store, stored=stored)
     corpus = TeamCorpus(policy_store, people, stored=stored)
     asking = Asking(projects, corpus)
+    picker = SubjectPicker(projects, stored=stored)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)
@@ -144,6 +146,32 @@ def install_risk_routes(
         `knowledge_unavailable` when Knowledge did not answer, with nothing left behind."""
         status, made = await creating.create(actor, person_of(request, actor), calls, body)
         return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.get(
+        "/v1/risk/subject-options",
+        name="subject_options",
+        tags=["risk"],
+        response_model=Envelope[SubjectOptions],
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def subject_options(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        actor: Annotated[Actor, Depends(acting)],
+        *,
+        search: Annotated[str | None, Query(max_length=120)] = None,
+        cursor: Annotated[str | None, Query(max_length=10)] = None,
+        limit: Annotated[int, Query(ge=2, le=50)] = 25,
+        ids: Annotated[list[str] | None, Query(max_length=50)] = None,
+    ) -> Any:
+        """The agents and workflows a new project can stand for, searched by name as the caller lists them in
+        agents-service; each id is `agent:<id>` or `workflow:<id>`. One already a project here is
+        `disabled` with that project's name. `ids` labels stored choices. 409 `sample_source` on an install that shows
+        sample data; 503 `agents_unavailable` when agents-service did not answer."""
+        found = await picker.options(
+            actor, person_of(request, actor), calls(), search=search, cursor=cursor, limit=limit, ids=ids or []
+        )
+        return ok(found.model_dump(by_alias=True, mode="json"))
 
     @app.get(
         "/v1/risk/corpus",
