@@ -275,7 +275,8 @@ the source:
 | Website, SharePoint, Confluence | The next sync skips the document until you allow it again under **Removed addresses** on the source's **Sync history** tab |
 
 A delete is refused with 409 `sync_running` while the source is syncing or rebuilding, so retry when the run ends.
-From code, call `DELETE /v1/items/{id}`, which answers 204, or `ops.raw.kb.items_delete(item_id)` in Python.
+From code, call `DELETE /v1/items/{id}`, which answers 204, or `ops.raw.kb.items_delete(item_id)` in Python. From the
+command line, run `opsai kb delete-document <id>` with the id `opsai kb documents` lists.
 
 ## Sources
 

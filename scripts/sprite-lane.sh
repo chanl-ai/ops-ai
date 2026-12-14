@@ -20,6 +20,8 @@
 #   scripts/sprite-lane.sh usecases <name> [branch] [uc] [layer]  run the use cases on the branch, logs to .logs/usecases/
 #       BOX_LOCAL_BRANCH=1 takes the branch from the box's own clone, not from origin (the qa batch's evidence branches);
 #       a uc holding a space or a colon is a list of id[:layer] run with ci_usecases.py, result in .logs/usecases/qa-batch.json
+#       CONVERTER=1 runs the document converter worker on the box for the run (a use case that converts a deck or a Word
+#       page needs it; the box has no docker), installing LibreOffice first when it is missing; without it none runs
 #       The run is detached on the box and followed with short polls, so a dropped connection costs a poll and not the run
 #       (BOX_RUN_LIMIT, BOX_RUN_POLL, BOX_RUN_EXEC, BOX_RUN_TRIES and BOX_RUN_BACKOFF below); its id is printed first.
 #   scripts/sprite-lane.sh usecases <name> --attach <id>  follow a run that is already going (the session that started it is
@@ -435,16 +437,37 @@ case "${1:-}" in
     # every earlier run's files would come along (2591 files, 91 MB took 28 minutes on the box's disk), and a use case that
     # did not run this time would leave an older result to be mistaken for this run's. The folder is made again because
     # ci_usecases.py writes its result file into it.
+    # CONVERTER reaches the run only when set. A use case that converts a deck or a Word page asks the worker at
+    # 8780 + OPS_PORT_OFFSET, and a box has no docker for `make up CONVERTER=1`, so the run starts the worker as a process
+    # (the container image runs the same server.py) and stops it with a trap, whatever the run ends with. LibreOffice is
+    # installed here and not in box-setup.sh, because that file's apt list is hashed into the base checkpoint key and
+    # touching it rebuilds the base of every box. No LibreOffice after the install, or a worker that does not answer
+    # /health in 90 seconds (server.py answers it without soffice, so the install is checked on its own), ends the run red.
     script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external
+       if [ -n "${CONVERTER:-}" ]; then
+         # The package lists date from when the base was saved; once the mirrors drop those versions the install fails.
+         command -v soffice >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null; }
+         command -v soffice >/dev/null || { echo "soffice is missing and apt did not install libreoffice; see the apt output in the run log"; exit 1; }
+         port=$((8780 + ${OPS_PORT_OFFSET:-0})); up=
+         OPS_CONVERTER_HOST=127.0.0.1 OPS_CONVERTER_PORT=$port python3 deploy/images/converter/server.py >~/box/converter.log 2>&1 &
+         worker=$!; trap "kill $worker 2>/dev/null; wait $worker 2>/dev/null" EXIT
+         for _ in $(seq 90); do
+           curl -fs -o /dev/null "http://127.0.0.1:$port/health" && { up=1; break; }
+           kill -0 $worker 2>/dev/null || break
+           sleep 1
+         done
+         [ -n "$up" ] || { echo "converter did not answer on :$port; log: $HOME/box/converter.log"; exit 1; }
+       fi
        case "$UC" in
          *[\ :]*) "${secrets[@]}" python3 scripts/ci_usecases.py run --no-gate --out .logs/usecases/qa-batch.json $UC ;;
          *) "${secrets[@]}" make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER} ;;
        esac'
     rc=0
     box_detached "$sprite" "$id" "$out" "$attach" "make box-usecases NAME=$2 ATTACH=" "$script" "UC=$uc" "LAYER=$layer" \
-      BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} || rc=$?
+      BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} \
+      ${CONVERTER:+"CONVERTER=$CONVERTER"} || rc=$?
     # This run's own results: the box copied ~/uc/.logs/usecases into the run's folder (BOX_RUN_KEEP) when the script ended,
     # and the folder came back with it. ~/uc/.logs/usecases itself holds whichever run ended last, so an earlier run's id
     # would bring back another run's results. Not when the polls gave up: the box did not answer them, the run is not over.
