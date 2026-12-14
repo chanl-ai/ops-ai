@@ -70,9 +70,9 @@ class FakeKnowledge:
                 self.bases[body["id"]] = {"team": team, **body}
                 raise httpx.ReadTimeout("no answer", request=request)
             if any(b["name"].lower() == body["name"].lower() and b["team"] == team for b in self.bases.values()):
-                return _json(409, {"code": "conflict", "message": "A knowledge base with this name already exists."})
+                return _json(409, {"code": "name_taken", "message": "A knowledge base with this name already exists."})
             if body["id"] in self.bases:
-                return _json(409, {"code": "conflict", "message": f"A knowledge base with id {body['id']} exists."})
+                return _json(409, {"code": "id_taken", "message": f"A knowledge base with id {body['id']} exists."})
             self.bases[body["id"]] = {"team": team, **body}
             return _json(201, {"id": body["id"], "name": body["name"]})
         if request.method == "GET":
@@ -326,8 +326,11 @@ async def test_a_repeated_create_returns_the_project_or_repairs_its_base(edge: E
     assert (first.status_code, repeat.status_code) == (201, 200), (first.text, repeat.text)
     assert repeat.json()["data"] == first.json()["data"]
     assert len(edge.kb.made()) == 1
+    # The first reply was lost and the form was changed: the person is told the project exists, with its id to open.
     changed = await signin.public.post(PROJECTS, json={**body, "residual": "high"}, headers=signin.admin)
-    assert changed.status_code == 409, changed.text
+    err = changed.json()["error"]
+    assert (changed.status_code, err["code"], err["details"]) == (409, "already_created", {"projectId": "rp_inventory"})
+    assert "rp_inventory" not in err["message"], err
     # A base the process made before it stopped, with no row: the same id saves the row on that base.
     me = edge.kb.bases["kb_rp_inventory"]["owner"]
 
@@ -350,8 +353,44 @@ async def test_a_repeated_create_returns_the_project_or_repairs_its_base(edge: E
         refused = await signin.public.post(PROJECTS, json=_body(name, id=project), headers=signin.admin)
         assert refused.status_code == 409, (project, refused.text)
         assert edge.kb.bases[f"kb_{project}"] == base, "a base the create did not make is left as it was"
+        # Another team's base clashes on the id alone: the dialog makes a new id, and the name is never blamed.
+        if project == "rp_theirs":
+            assert refused.json()["error"]["code"] == "id_taken", refused.text
+            assert "Rename" not in refused.json()["error"]["message"], refused.text
     portfolio = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]
     assert {"rp_theirs", "rp_plain", "rp_lent"}.isdisjoint(p["id"] for p in portfolio["projects"]), portfolio
+
+
+async def test_a_saved_create_repeats_after_its_line_is_removed_and_an_id_clash_is_not_a_name_clash(
+    edge: Edge, signin: SignInRig
+) -> None:
+    lines = await signin.public.put(
+        "/v1/policies/riskBusinessLines", json={"value": ["Retail lending"]}, headers=signin.admin
+    )
+    assert lines.is_success, lines.text
+    admin = signin.admin
+    body = _body("Branch chatbot", id="rp_branch", businessLine="Retail lending")
+    first = await signin.public.post(PROJECTS, json=body, headers=admin)
+    assert first.status_code == 201, first.text
+    cleared = await signin.public.put("/v1/policies/riskBusinessLines", json={"value": []}, headers=admin)
+    assert cleared.is_success, cleared.text
+    # The first reply was lost; the line has gone since, and the repeat still answers with the saved project.
+    repeat = await signin.public.post(PROJECTS, json=body, headers=admin)
+    assert (repeat.status_code, repeat.json()["data"]["id"]) == (200, "rp_branch"), repeat.text
+    # Another team's row already holds the id: the database refuses the row on its key, and the answer says the id
+    # is in use, not that the name is.
+    async with seed_tx(signin.engine, signin.tenant) as c:
+        await c.execute(
+            sa.text(
+                "INSERT INTO risk_projects (tenant_id, id, team_id, name, name_key, owner_user_id, uses_ai, status, "
+                "kb_id, revision, created_by, created_at, updated_at) VALUES (:t, 'rp_twin', :team, 'Twin', 'twin', "
+                "'usr_x', true, 'scoping', 'kb_elsewhere', 0, 'usr_x', 'now', 'now')"
+            ),
+            {"t": signin.tenant, "team": signin.ops_team},
+        )
+    twin = await signin.public.post(PROJECTS, json=_body("Twin", id="rp_twin"), headers=admin)
+    assert (twin.status_code, twin.json()["error"]["code"]) == (409, "id_taken"), twin.text
+    assert "kb_rp_twin" not in edge.kb.bases, "the base made for the refused row is removed"
 
 
 async def test_two_overlapping_creates_of_one_id_never_delete_the_saved_projects_base(
