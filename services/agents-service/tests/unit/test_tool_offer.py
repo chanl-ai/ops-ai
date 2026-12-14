@@ -5,8 +5,14 @@ turn's do, with the install flag tool_search on."""
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from ops_agent_kernel.types import ToolGrant
-from ops_agents.activities.catalog import load_catalog
+from ops_agents.activities.catalog import AgentDefinition, load_catalog
+from ops_agents.api.agent_registry import definition_of
+from ops_agents.api.run_trace import trace_of
+from ops_agents.graphs.common import turn_event
+from ops_agents.store.events import EventOut
 from ops_service_kit.http import Json
 from tests.conftest import SEED as SEED_DIR
 from tests.unit.test_tool_search_mode import BALANCE, FILLER, Model, Tools, call, say, turn
@@ -49,3 +55,42 @@ async def test_the_deployment_discovery_cap_reaches_the_turn_and_an_agent_value_
     own = AGENT.model_copy(update={"max_builtin_calls": 2})
     caps = [SETTINGS, deployment.settings_for(AGENT, "m"), deployment.settings_for(own, "m")]
     assert [s.max_builtin_calls for s in caps] == [6, 4, 2], "the kernel's default, the deployment's, the agent's"
+
+
+def _defined(tools: Json, **spec: Any) -> AgentDefinition:
+    """An agent version as the registry stores it after a spec save with the agent's tool settings."""
+    stored: Json = {"name": "Wealth desk", "role": "Answers advisers.", "model": "", "tools": tools, **spec}
+    return definition_of("ag_wealth", 1, stored)
+
+
+async def test_a_pinned_tool_is_offered_above_the_hide_point() -> None:
+    # Fails when a pin does not reach the turn: the balance tool hides behind search with the other 30.
+    agent = _defined({"pinned": ["get_account_balance"]}, toolIds=["get_account_balance"])
+    model = Model([say("Priya's balance is ready.")])
+    settings = CATALOG.settings_for(agent, "m")
+    await turn(model, Tools(), [*FILLER[:30], BALANCE], user_turn="What is Priya's balance?", settings=settings)
+    assert model.offered[0] == ["get_account_balance", *BUILTINS_ONLY], model.offered[0]
+
+
+async def test_the_agent_discovery_cap_stops_searches_and_the_trace_names_it() -> None:
+    # Fails when discoveryCap does not reach the turn (the default 6 lets all 3 searches run), or when a turn that hit
+    # the cap and still answered leaves no mark the run trace can show.
+    settings = CATALOG.settings_for(_defined({"discoveryCap": 2}), "m")
+    steps = [call("search_tools", {"queries": [f"balance {n}"]}) for n in range(3)] + [say("Balance ready.")]
+    result = await turn(Model(steps), Tools(), [BALANCE], user_turn="What is Priya's balance?", settings=settings)
+    searches = [c.status for c in result.tool_calls if c.tool == "search_tools"]
+    assert result.status == "completed" and result.text == "Balance ready.", (result.status, result.error)
+    reached = cast(int | None, getattr(result, "discovery_cap_reached", None))
+    assert len(searches) == 3 and reached == 2, (searches, reached)
+    data = turn_event(result, loop="auto", version=1)
+    event = EventOut(id="e1", seq=1, type="turn", thread_id="th", run_id="r1", node=None, at="2026-12-13", data=data)
+    step = trace_of("th", "r1", [event]).steps[0]
+    assert step.detail == {"discoveryCapReached": 2}, step.detail
+
+
+def test_knowledge_search_off_leaves_the_tool_out_and_on_restores_it() -> None:
+    # Fails when the switch is ignored (search_knowledge still granted) or when unset stops being today's default.
+    bases: Json = {"collections": ["kb_house_view"], "toolIds": ["search_knowledge", "get_account_balance"]}
+    granted = [_defined({"knowledgeSearch": on}, **bases).granted_tools() for on in (False, True, None)]
+    assert granted[0] == ["get_account_balance"], granted[0]
+    assert all("search_knowledge" in g for g in granted[1:]), granted
