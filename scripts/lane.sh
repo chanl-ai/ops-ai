@@ -582,9 +582,10 @@ s=$(echo "$r" | cut -c1-9)
 case "${GH_MODE:-}" in
   notfirst) c="Thanks for the change.\\nCode review at $s, level standard: pass" ;;
   changes) c="Code review at $s, level strong: changes" ;;
+  malformed) o=",{\"body\":\"Code review at $s, level standard: pass\"}"; c="Code review at $s, level weak: pass" ;;
   *) c="Code review at $s, level standard: pass" ;;
 esac
-printf '{"number":42,"state":"OPEN","headRefOid":"%s","statusCheckRollup":[{"name":"unit","conclusion":"SUCCESS"},{"name":"lint-ruff","conclusion":"FAILURE"},{"context":"legacy-status","state":"ERROR"}],"comments":[{"body":"thanks"},{"body":"%s"}]}\n' "$h" "$c"
+printf '{"number":42,"state":"OPEN","headRefOid":"%s","statusCheckRollup":[{"name":"unit","conclusion":"SUCCESS"},{"name":"lint-ruff","conclusion":"FAILURE"},{"context":"legacy-status","state":"ERROR"}],"comments":[{"body":"thanks"}%s,{"body":"%s"}]}\n' "$h" "$o" "$c"
 EOF
   cat > "$tmp/bin/cl" <<'EOF'
 #!/bin/sh
@@ -618,6 +619,7 @@ EOF
   check "a review line for another sha does not count as one for the head" 'GH_MODE=stale run_brief; part pr | grep -qx "code review at head: none"'
   check "a review line that is not the first line of its comment is not a verdict" 'GH_MODE=notfirst run_brief; part pr | grep -qx "code review at head: none"'
   check "a changes verdict for the head is shown as changes, with its level" 'GH_MODE=changes run_brief; part pr | grep -qx "code review at head: changes, level strong"'
+  check "a newer malformed verdict line above an older pass is shown as malformed, not as the older pass" 'GH_MODE=malformed run_brief; part pr | grep -qx "code review at head: malformed"'
   check "brief gives the card id and its acceptance lines and no other part of the card" 'run_brief; part card | grep -qx "c-9" && part card | grep -qx -- "- criterion 2" && ! echo "$out" | grep -q PLAN-TEXT'
   check "no section runs past 10 lines with its header, and a longer one says how many it left out" 'CL_MODE=many run_brief; [ "$(printf "%s\n" "$out" | awk "/^== /{ if (n > m) m = n; n = 0 } { n++ } END { if (n > m) m = n; print m }")" -le 10 ] && part card | grep -q "more)"'
   check "a branch with no PR and no card prints none for each and still exits 0" 'git -C "$bt" config --unset branch.fix/brief-x.card; GH_MODE=none run_brief; [ "$rc" -eq 0 ] && [ "$(part pr)" = none ] && [ "$(part card)" = none ]'

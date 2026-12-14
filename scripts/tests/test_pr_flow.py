@@ -295,6 +295,20 @@ def test_a_changes_line_refuses_however_it_is_written(
     assert "says changes" in reasons[0], reasons
 
 
+@pytest.mark.parametrize(
+    "garbled",
+    [
+        pytest.param("Code review at {sha}, level standard: pas", id="a result that is neither word"),
+        pytest.param("Code review at {sha}, level weak: pass", id="a level that does not exist"),
+    ],
+)
+def test_head_verdict_stops_at_a_newer_malformed_line_and_never_reads_the_older_pass(garbled: str) -> None:
+    head = "a" * 40
+    older_pass = {"body": f"Code review at {head[:9]}, level standard: pass"}
+    newer = {"body": garbled.format(sha=head[:9])}
+    assert pr_flow.head_verdict([older_pass, newer], head) == ("malformed", "")
+
+
 def test_a_verdict_below_the_first_line_of_a_comment_is_not_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
