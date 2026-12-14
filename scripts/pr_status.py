@@ -316,8 +316,7 @@ def stale_label(n: int, pr: dict) -> tuple[bool, str]:
             def names_head(sha: str) -> tuple[bool, str]:
                 return facts["head_sha"].startswith(sha), f"{sha} is not the head"
 
-            strong = gate.read_levels(gate.git("show", f"origin/develop:{gate.LEVELS_FILE}", cwd=str(ROOT)))
-            problems = gate.verdict_problems(facts, events, who, strong, names_head)
+            problems = gate.verdict_reasons(facts, events, "origin/develop", cwd=str(ROOT), covers=names_head)
             if problems:
                 head = facts["head_sha"][:9]
                 said = f"the reviewed label is older than the head, and no review verdict names the head {head}"

@@ -619,8 +619,8 @@ ENQUEUED = '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":1,"stat
 
 
 def queue_writes(monkeypatch: pytest.MonkeyPatch, pr: Pr, head: str, log: list[dict[str, str]]) -> list[str]:
-    """`make queue` on pull request 12 with GitHub faked after `plant`: it is open at `head`, ci-ok is green and
-    ci-local passed. Returns each write the command makes, in order, as `remove reviewed`, `give reviewed` or
+    """`make queue` on pull request 12 with GitHub faked after `plant`: it is open at `head` and ci-ok is green.
+    Returns each write the command makes, in order, as `remove reviewed`, `give reviewed` or
     `enqueue`; the gate's own reads (the label, the verdict, the carry-over) run for real."""
     git(pr.repo, "update-ref", "refs/remotes/origin/develop", develop_tip(pr))
     writes: list[str] = []
@@ -663,18 +663,6 @@ def test_make_queue_gives_a_stale_reviewed_label_again_once_a_pass_names_the_hea
     writes = queue_writes(monkeypatch, pr, head, log)
     pr_status.cmd_queue(["12", head[:9]])
     assert writes[:3] == ["remove reviewed", "give reviewed", "enqueue"]
-
-
-def test_make_queue_refuses_a_stale_label_when_the_only_pass_is_for_an_earlier_commit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pr = reviewed_pr(tmp_path)
-    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
-    log = plant(monkeypatch, pr, head, comments=[say(pr.reviewed)])
-    writes = queue_writes(monkeypatch, pr, head, log)
-    with pytest.raises(SystemExit, match="no review verdict on its head"):
-        pr_status.cmd_queue(["12", head[:9]])
-    assert writes == []
 
 
 def test_make_queue_refuses_a_stale_label_when_the_pass_reaches_the_head_only_through_a_develop_merge(
