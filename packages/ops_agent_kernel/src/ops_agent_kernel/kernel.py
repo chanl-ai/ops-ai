@@ -1067,13 +1067,20 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
 
 async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> list[Passage]:
     """The knowledge block: the bases' own retrieval settings decide how many passages return (kb-service), and
-    their answer settings are kept for the end of the turn."""
-    query = (req.search_text or req.user_turn or "").strip()
+    their answer settings are kept for the end of the turn. A chat turn also searches with the person's previous
+    message: a reply to the agent's own question ("Okafor, their annual review") rarely names what the bases cover."""
+    query = (req.search_text or _with_previous_ask(req)).strip()
     if not req.kb_ids or not query:
         return []
     found = await ports.knowledge.search(query, req.kb_ids)
     state.kb_answers.update(getattr(found, "answers", None) or {})
     return list(found)
+
+
+def _with_previous_ask(req: TurnRequest) -> str:
+    now = req.user_turn or ""
+    before = next((m.content for m in reversed(req.transcript) if m.role == "user"), "")
+    return f"{before}\n{now}" if before and now else now
 
 
 def _own_knowledge(req: TurnRequest, arguments: Json) -> Json | None:

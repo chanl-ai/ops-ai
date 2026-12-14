@@ -19,6 +19,7 @@ from ops_agent_kernel.types import (
     KnowledgeFound,
     Passage,
     PromptFragment,
+    TranscriptMessage,
     TurnRequest,
     TurnResult,
 )
@@ -100,3 +101,32 @@ async def test_an_answer_from_a_file_attached_in_the_turn_is_kept_when_the_bases
     result = await turn("2 pages.", WITHHOLDS, [], attached=pages)
     assert result.text == "2 pages."
     assert not result.no_answer
+
+
+async def test_a_follow_up_turn_searches_with_the_ask_it_answers() -> None:
+    """A reply to the agent's own question ("Okafor, their annual review") names no topic the bases know, so the
+    search also carries the person's earlier ask."""
+    asked: list[str] = []
+
+    class Recording(Knowledge):
+        async def search(self, query: str, kb_ids: list[str]) -> list[Passage]:
+            asked.append(query)
+            return self.found
+
+    req = TurnRequest(
+        "t1",
+        "th1",
+        SETTINGS,
+        [],
+        transcript=[
+            TranscriptMessage("user", "What does a wire cost?"),
+            TranscriptMessage("assistant", "Which account is it from?"),
+        ],
+        user_turn="The savings one.",
+        kb_ids=["kb_fees"],
+    )
+    ports = KernelPorts(model=writer("About 25.00 [1]."), tools=Tools(), knowledge=Recording([FEES], WITHHOLDS))
+    _ = [e async for e in run_turn(req, ports)]
+    assert asked
+    assert "wire cost" in asked[0]
+    assert "savings" in asked[0]
