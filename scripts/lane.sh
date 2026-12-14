@@ -407,6 +407,22 @@ EOF
     [ "$rc" -eq 0 ] && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 1)) ]
   }
   check "a process or stack service in a tree refuses its install and is named; the command's own shell and pipeline do not" 'busy_refused'
+  # An older lane's link is not swapped under something running in the tree: lane.sh venv refuses and names it, make lane keeps the
+  # link and warns, and the shared .venv's files stay as they were. Once the process is gone the conversion goes through.
+  busy_link_kept() {
+    local sp out rc
+    rm -rf "$dir/.venv"; ln -s "$m/.venv" "$dir/.venv"
+    set -m; (cd "$dir" && exec sleep 60) & sp=$!; set +m; sleep 1
+    out=$(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console 2>&1); rc=$?
+    if [ "$rc" -ne 0 ] && echo "$out" | grep -q "pid $sp " && [ -L "$dir/.venv" ]; then
+      out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
+      [ "$rc" -eq 0 ] && echo "$out" | grep -q "pid $sp " && echo "$out" | grep -q "stays linked" && [ -L "$dir/.venv" ] || rc=1
+    else rc=1; fi
+    kill "$sp"; { wait "$sp"; } 2>/dev/null
+    [ "$rc" -eq 0 ] && cmp -s "$shared" "$tmp/pth.main" || return 1
+    (cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console >/dev/null 2>&1) && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]
+  }
+  check "an older lane's link is kept, and the process named, while something runs in the tree; the conversion goes through once it is gone" 'busy_link_kept'
   check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   # A first sync that fails after it made a folder: the lane is recorded, no half-built .venv stays, and the next make lane builds it.
