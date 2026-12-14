@@ -92,11 +92,29 @@ matches nothing in its video is reported, so a fixed bug does not leave its entr
 |---|---|
 | `make video-seed [SF=real\|fake] [ORIGIN=<console url>]` | Creates or finds the team, people, knowledge base, tool and Salesforce sign-in |
 | `make video-rehearse STORY= [TIMES=2]` | Builds the agent and chats with it on the real model; stamps a clean story |
-| `make video STORY= [N=] [HEADED=1] [ORIGIN=]` | Records the videos and prints each one's findings count; the first line refuses an unstamped story |
+| `make video STORY= [N=] [HEADED=1] [ORIGIN=] [BRAND=<file>]` | Records the videos and prints each one's findings count; the first line refuses an unstamped story |
 | `make video-check STORY= [N=]` | Scans the files for leaks, builds contact sheets and findings files, fails on an unlisted bug or privacy finding |
 | `make video-clean STORY= [CONFIRM=1]` | Lists what the story created and `[test]` rows on its team; deletes them with `CONFIRM=1` |
 | `make video-scrub STORY=` | Fails when a filmed list holds a row that is neither the seed nor made by the story |
 | `make video-publish STORY=` | Copies checked mp4 files to `docs/media` |
+
+## Your own brand
+
+`make video STORY=client-meeting-prep BRAND=my-brand.json` films in your colours, with your logo and names. Copy
+`scripts/videos/brands/ops-ai.json` and change the values:
+
+| Key | Meaning |
+|---|---|
+| `productName`, `companyName` | Shown under every caption as `Product · Company` |
+| `primary` | The caption's background, as a hex colour; the text turns dark when the colour is pale |
+| `accent` | The outline around a highlighted element and the caption's small heading, as a hex colour |
+| `logo` | Optional. A `.svg`, `.png`, `.jpg`, `.webp` or `.gif` file, read from beside the brand file; drawn in the top right corner of every frame |
+
+Without `BRAND` the recording is unchanged. The example file holds the colours the recorder uses without a brand; its
+names and logo appear only when you pass it. A file that is missing or wrong stops `make video` before the team is
+cleaned, with `FAIL brand <path>: <reason>`; `node scripts/videos/record.mjs --check-brand <file>` checks one on its own.
+There is no title card step, so the logo stays in the corner. `make video-self-test` proves the colours, names, logo and
+refusals without a stack.
 
 ## Write a story
 

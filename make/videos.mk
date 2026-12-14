@@ -20,10 +20,10 @@ video-rehearse: ## Build the story's agent through the API and chat with it on t
 
 # The gate is the first line: a story that was not rehearsed twice since its last edit is refused before anything else
 # runs. take.sh then cleans, scrubs and records each video, cleans again whatever happens, and checks the files.
-video: ## Record the story's videos (N=3 for one) as mp4 under the run folder and print each one's findings count; refused until two clean rehearsals of the current story: make video STORY=client-meeting-prep [N=] [HEADED=1] [ORIGIN=<console url>]
+video: ## Record the story's videos (N=3 for one) as mp4 under the run folder and print each one's findings count; refused until two clean rehearsals of the current story: make video STORY=client-meeting-prep [N=] [HEADED=1] [ORIGIN=<console url>] [BRAND=<brand file>]
 	@$(VIDEO_PY) scripts/videos/rehearse.py gate "$(STORY)" --run-dir "$(VIDEO_RUN_DIR)"
 	@command -v ffmpeg >/dev/null || { echo "make video: ffmpeg is not installed (brew install ffmpeg); it makes the mp4" >&2; exit 1; }
-	@VIDEO_HEADED="$(HEADED)" VIDEO_ORIGIN="$(ORIGIN)" bash scripts/videos/take.sh "$(STORY)" $(N)
+	@VIDEO_HEADED="$(HEADED)" VIDEO_ORIGIN="$(ORIGIN)" VIDEO_BRAND="$(BRAND)" bash scripts/videos/take.sh "$(STORY)" $(N)
 
 video-check: ## Scan a recorded video's captions, frames and page text for paths, host names, user names and test leftovers, build its contact sheets and findings file, and fail on a bug or privacy finding the story does not list as known: make video-check STORY=client-meeting-prep [N=]
 	$(call need,STORY,STORY=client-meeting-prep)
@@ -44,3 +44,8 @@ video-self-test: ## Plant two outlines the recorder's overlay must refuse and it
 video-publish: ## Copy a story's checked mp4s to docs/media/<series>-<n>-<name>.mp4: make video-publish STORY=client-meeting-prep
 	$(call need,STORY,STORY=client-meeting-prep)
 	@$(VIDEO_PY) scripts/videos/check_video.py "$(STORY)" --run-dir "$(VIDEO_RUN_DIR)" --publish "$(ROOT)/docs/media"
+
+.PHONY: video-story
+video-story: ## Draft a story, chat script and seed from one series of a storylines page, with a TODO line for every step that names no console screen; files go in OUT (default: drafts in the run folder) and are never overwritten: make video-story FROM=<storylines.md> [SERIES=2] [OUT=<dir>]
+	$(call need,FROM,FROM=docs/plans/ops-ai/videos/storylines.md)
+	@$(VIDEO_PY) scripts/videos/from_storyline.py "$(FROM)" $(if $(SERIES),--series "$(SERIES)") --out "$(or $(OUT),$(VIDEO_RUN_DIR)/drafts)"

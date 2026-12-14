@@ -19,7 +19,7 @@ export async function pageFindings(page) {
       ({ rawId, token, errorWords }) => {
         const out = [];
         const add = (kind, severity, what) => out.push({ kind, severity, what });
-        const overlay = (el) => Boolean(el.closest('#__story-caption, #__story-hl'));
+        const overlay = (el) => Boolean(el.closest('#__story-caption, #__story-hl, #__story-logo'));
         const shown = (el) => {
           const r = el.getBoundingClientRect();
           const s = getComputedStyle(el);

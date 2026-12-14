@@ -3,7 +3,8 @@
 # For each: delete what an earlier take left on the team, scrub (fail if any row outside the seed and the story's own would
 # be filmed), record, delete again whatever the outcome, then check the files and print the video's findings count
 # (check_video.py, which also fails on a bug or privacy finding the story does not list as known). `make video` runs
-# this after its rehearsal gate. VIDEO_PY is the python command, VIDEO_HEADED=1 shows the browser, VIDEO_ORIGIN picks another console.
+# this after its rehearsal gate. VIDEO_PY is the python command, VIDEO_HEADED=1 shows the browser, VIDEO_ORIGIN picks another console,
+# VIDEO_BRAND=<file> draws the captions, outline, logo and names in that brand (scripts/videos/brands/ops-ai.json is the example).
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -14,8 +15,11 @@ shift
 
 team() { $PY "$HERE/demo_team.py" --run-dir "$RUN" ${VIDEO_ORIGIN:+--origin "$VIDEO_ORIGIN"} "$@"; }
 record() {
-  node "$HERE/record.mjs" "$STORY" --video "$1" --out "$OUT" ${VIDEO_HEADED:+--headed} ${VIDEO_ORIGIN:+--origin "$VIDEO_ORIGIN"}
+  node "$HERE/record.mjs" "$STORY" --video "$1" --out "$OUT" ${VIDEO_HEADED:+--headed} ${VIDEO_ORIGIN:+--origin "$VIDEO_ORIGIN"} ${VIDEO_BRAND:+--brand "$VIDEO_BRAND"}
 }
+
+# A brand file that is missing or wrong stops the run here, before anything on the team is cleaned or recorded.
+if [ -n "${VIDEO_BRAND:-}" ]; then node "$HERE/record.mjs" --check-brand "$VIDEO_BRAND" || exit 1; fi
 
 numbers=("$@")
 if [ ${#numbers[@]} -eq 0 ] || [ -z "${numbers[0]}" ]; then

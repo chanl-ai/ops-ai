@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Records one video of a story on the console: what a person would do, with captions and outlines drawn over it.
-//   node scripts/videos/record.mjs <story> --video N [--seed FILE] [--out DIR] [--origin URL] [--headed]
+//   node scripts/videos/record.mjs <story> --video N [--seed FILE] [--out DIR] [--origin URL] [--brand FILE] [--headed]
 //   node scripts/videos/record.mjs --self-test
+//   node scripts/videos/record.mjs --check-brand FILE     refuse a brand file that is missing or wrong, naming its path
 // The steps come from `story.py plan`, so the recorder, the rehearsal and the check read one expansion of the story.
 // The person signs in where nothing records, and that session seeds the recorded context. The steps before the mark run
 // quietly (no captions, outlines or typing delay) so a video opens where the one before it ended; the mp4 starts at the
@@ -17,6 +18,20 @@ import { fileURLToPath } from 'node:url';
 if (process.argv.includes('--self-test')) {
   const { selfTest } = await import('./tests/self_test.mjs');
   process.exit(await selfTest());
+}
+
+// Checks a brand file and exits, so a take refuses a bad BRAND before it cleans the team or signs anyone in.
+const checkAt = process.argv.indexOf('--check-brand');
+if (checkAt !== -1) {
+  const { loadBrand } = await import('./overlay.mjs');
+  try {
+    const checked = loadBrand(resolve(process.argv[checkAt + 1] ?? ''));
+    console.log(`brand ${checked.file}: ${checked.productName}, ${checked.companyName}`);
+    process.exit(0);
+  } catch (e) {
+    console.log(String(e?.message ?? e));
+    process.exit(1);
+  }
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -37,9 +52,10 @@ const videoNo = Number(flag('--video'));
 const seedFlag = flag('--seed');
 const outFlag = flag('--out');
 const originFlag = flag('--origin');
+const brandFlag = flag('--brand');
 const storyArg = args[0];
 if (!storyArg || !Number.isInteger(videoNo)) {
-  console.error('usage: node scripts/videos/record.mjs <story> --video N [--seed FILE] [--out DIR] [--origin URL] [--headed]');
+  console.error('usage: node scripts/videos/record.mjs <story> --video N [--seed FILE] [--out DIR] [--origin URL] [--brand FILE] [--headed]');
   process.exit(2);
 }
 
@@ -68,8 +84,19 @@ const slowMo = Number(process.env.VIDEO_SLOWMO ?? 60);
 process.env.OPS_USECASE_AGENTS_PORT ??= process.env.OPS_AGENTS_PORT ?? '8700';
 process.env.OPS_USECASE_PLATFORM_PORT ??= process.env.OPS_PLATFORM_PORT ?? '8710';
 const { chromium, approvePublishRequest } = await import('@ops-ai/usecase-runner/harness');
-const { frameOf, unframe, showCaption, hideCaption } = await import('./overlay.mjs');
+const { frameOf, unframe, showCaption, hideCaption, loadBrand, useBrand, brandPage } = await import('./overlay.mjs');
 const { pageFindings, feedbackVisible, SLOW_MS } = await import('./probes.mjs');
+// With no --brand the overlay draws as it always has.
+let brand = null;
+if (brandFlag) {
+  try {
+    brand = loadBrand(resolve(brandFlag));
+  } catch (e) {
+    console.log(String(e?.message ?? e));
+    process.exit(1);
+  }
+  useBrand(brand);
+}
 
 for (const dir of [frames, videoDir]) rmSync(dir, { recursive: true, force: true });
 for (const ext of ['webm', 'mp4', 'findings.json', 'findings.md', 'take.json']) rmSync(join(out, `${stem}.${ext}`), { force: true });
@@ -262,6 +289,8 @@ async function run(page, step) {
     default:
       throw new Error(`unknown step kind ${step.kind}`);
   }
+  // A page load drops the overlay; the logo goes back on at once, not at the next caption.
+  if (brand) await brandPage(page).catch(() => {});
   await page.waitForTimeout(step.after ?? between);
 }
 

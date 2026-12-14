@@ -1,4 +1,6 @@
 // What a take draws over the console: the caption bar and the outline around the thing it is talking about.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, extname, resolve } from 'node:path';
 
 export const PAD = 6;
 // An element inside a row or card is framed as the whole row: a viewer reads "this item", not the text inside it.
@@ -32,14 +34,90 @@ export function planFrame(box, viewport, pad = PAD) {
   return { ok: true, rect: { x, y, width: right - x, height: bottom - y } };
 }
 
+// ---- brand -----------------------------------------------------------------------------------------------------
+// A brand file recolours the caption and outline and puts a logo and the names on screen. With none loaded nothing below
+// runs and the page gets exactly CSS above.
+const LOGO_TYPES = { '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+let brand = null;
+
+/** Reads and checks a brand file; every refusal reads `FAIL brand <file>: <why>`. A relative `logo` is read from beside the file. */
+export function loadBrand(file) {
+  const refuse = (why) => {
+    throw new Error(`FAIL brand ${file}: ${why}`);
+  };
+  if (!existsSync(file)) refuse('no such file');
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    refuse(`not readable JSON (${String(e?.message ?? e).split('\n')[0]})`);
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) refuse('expected a JSON object');
+  for (const key of ['productName', 'companyName']) {
+    if (typeof raw[key] !== 'string' || !raw[key].trim()) refuse(`${key} must be a non-empty string`);
+  }
+  for (const key of ['primary', 'accent']) {
+    if (typeof raw[key] !== 'string' || !HEX.test(raw[key])) refuse(`${key} must be a hex colour such as #1a2b3c`);
+  }
+  let logoUrl = null;
+  if (raw.logo != null) {
+    if (typeof raw.logo !== 'string') refuse('logo must be a path');
+    const logo = resolve(dirname(file), raw.logo);
+    if (!existsSync(logo)) refuse(`logo ${logo} does not exist`);
+    const type = LOGO_TYPES[extname(logo).toLowerCase()];
+    if (!type) refuse(`logo ${logo} is not one of ${Object.keys(LOGO_TYPES).join(', ')}`);
+    // Embedded, so the page needs no server for it.
+    logoUrl = `data:${type};base64,${readFileSync(logo).toString('base64')}`;
+  }
+  return { file, productName: raw.productName.trim(), companyName: raw.companyName.trim(), primary: raw.primary, accent: raw.accent, logoUrl };
+}
+
+/** The brand every caption, outline and corner logo after this call is drawn in; null draws as before. */
+export function useBrand(next) {
+  brand = next;
+}
+
+const channels = (hex) => {
+  const h = hex.slice(1);
+  const full = h.length === 3 ? [...h].map((c) => c + c).join('') : h;
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+};
+
+function styles() {
+  if (!brand) return CSS;
+  const [r, g, b] = channels(brand.primary);
+  const [ar, ag, ab] = channels(brand.accent);
+  const pale = 0.299 * r + 0.587 * g + 0.114 * b > 160;
+  return `${CSS}
+#__story-caption{background:rgba(${r},${g},${b},.92);color:${pale ? '#111827' : '#fff'}}
+#__story-caption small{color:${brand.accent};opacity:1}
+#__story-caption .brand{display:block;margin-top:6px;font-size:13px;opacity:.8;letter-spacing:.04em}
+#__story-hl{border-color:${brand.accent};box-shadow:0 0 0 6px rgba(${ar},${ag},${ab},.25)}
+#__story-logo{position:fixed;top:16px;right:16px;height:40px;max-width:160px;object-fit:contain;z-index:2147483647;pointer-events:none}`;
+}
+
 async function addStyle(page) {
-  await page.evaluate((css) => {
-    if (document.getElementById('__story-style')) return;
-    const s = document.createElement('style');
-    s.id = '__story-style';
-    s.textContent = css;
-    document.head.appendChild(s);
-  }, CSS);
+  await page.evaluate(({ css, logo }) => {
+    if (!document.getElementById('__story-style')) {
+      const s = document.createElement('style');
+      s.id = '__story-style';
+      s.textContent = css;
+      document.head.appendChild(s);
+    }
+    if (logo && !document.getElementById('__story-logo')) {
+      const img = document.createElement('img');
+      img.id = '__story-logo';
+      img.alt = '';
+      img.src = logo;
+      document.body.appendChild(img);
+    }
+  }, { css: styles(), logo: brand?.logoUrl ?? null });
+}
+
+/** Puts the brand's logo back after a page load; a page that was just opened has none of the overlay until the next caption. */
+export async function brandPage(page) {
+  if (brand) await addStyle(page);
 }
 
 /**
@@ -75,7 +153,8 @@ export async function unframe(page) {
 
 export async function showCaption(page, text, kicker) {
   await addStyle(page);
-  await page.evaluate(({ text, kicker }) => {
+  const tag = brand ? `${brand.productName} · ${brand.companyName}` : null;
+  await page.evaluate(({ text, kicker, tag }) => {
     let el = document.getElementById('__story-caption');
     if (!el) {
       el = document.createElement('div');
@@ -89,8 +168,14 @@ export async function showCaption(page, text, kicker) {
       el.appendChild(k);
     }
     el.appendChild(document.createTextNode(text));
+    if (tag) {
+      const t = document.createElement('span');
+      t.className = 'brand';
+      t.textContent = tag;
+      el.appendChild(t);
+    }
     requestAnimationFrame(() => el.classList.add('on'));
-  }, { text, kicker });
+  }, { text, kicker, tag });
 }
 
 export async function hideCaption(page) {
