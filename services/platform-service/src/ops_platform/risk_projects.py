@@ -290,7 +290,14 @@ class ProjectCreate:
 
     async def _drop(self, actor: Actor, person: Person, calls: PersonCalls, kb_id: str, project_id: str) -> None:
         """Deletes the base, unless a row at the project id now points at it."""
-        if await self.store.one(actor.tenant_id, actor.team_id, project_id) is not None:
+        try:
+            held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
+        except Exception as e:
+            # The database that refused the row may refuse this read too: keep the base, say so, and let the caller
+            # raise its own error.
+            log.warning("risk_project_base_left", kb_id=kb_id, project_id=project_id, error=str(e))
+            return
+        if held is not None:
             return
         try:
             await calls.drop_base(person, kb_id)

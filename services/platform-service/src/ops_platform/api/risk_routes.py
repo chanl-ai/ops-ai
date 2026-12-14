@@ -65,10 +65,17 @@ def install_risk_routes(
     # FastAPI caches both, so the route gets the same transaction and actor. The flag is checked before the cell, so
     # an install with the area off answers 404 to everyone and a refusal never says the area exists. The cell is read
     # from the roles the database holds now (`require_admin`), so a demoted admin loses the area at once.
-    async def gate(actor: Actor) -> None:
+    def flag_on() -> None:
         if not settings.feature_flags.on("risk_area"):
             raise NotFound("Not found.")
+
+    async def gate(actor: Actor) -> None:
+        flag_on()
         await people.require_admin(actor, "access", "manage")
+
+    # Signed in first (401 before 404), then the flag; no transaction of its own, as `acting` is cached.
+    async def area_flag(_: Annotated[Actor, Depends(acting)]) -> None:
+        flag_on()
 
     async def area_on(_tx: Tx, actor: Annotated[Actor, Depends(acting)]) -> None:
         await gate(actor)
@@ -134,7 +141,8 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskProjectHub],
         responses=ERRORS,
-        dependencies=[key],
+        # The flag as a dependency too, so with the area off even a malformed id answers 404, never 400.
+        dependencies=[key, Depends(area_flag)],
     )
     async def project_hub(  # pyright: ignore[reportUnusedFunction]
         request: Request, actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId
