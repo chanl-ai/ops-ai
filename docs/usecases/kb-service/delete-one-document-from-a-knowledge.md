@@ -78,5 +78,8 @@ own unknown-verb error is non-zero too.
 
 Step 11 fails when the command's plain search view drops a passage's piece number or place: the `--json` search lists
 `pieceNumber` and `location` for the Card limits passage and the plain output has no `#<piece number> <place>` for it.
-It was run on a box with `kb.py` put back to develop's version, where `_answer` reads `chunks` first and prints neither;
-the same step passes with the file as it is.
+Seen red on box-1 at 2fa8cae0c with only `answer.get("passages") or` taken out of `_answer` in `kb.py` (run
+20261213-212927): steps 6 to 10 passed and step 11 failed, the plain line reading `0.01639 Card limits Card limits >
+Limits: ...` with no `#1`. With `kb.py` put back to develop's version the same step fails too (run 20261213-212743, with
+steps 8 to 10 failing on the missing verb). With the file as it is, the run at the same commit passed all 6 cli checks
+(run 20261213-211128).
