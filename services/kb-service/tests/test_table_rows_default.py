@@ -2,8 +2,9 @@
 that are never rebuilt once the default gains `table_rows`, a base that saved the old default pinning new sources to it,
 the switch back to the old split, and the knowledge schedule that moves existing sources over: one that never upgrades
 a source saved with the old steps, starts a run on every pass for an item that cannot be rebuilt, starts every rebuild
-at once, or leaves a document card naming the pieces the rows replaced. The schedule is driven as its background
-process runs it (`keep_syncing`), one pass at a time, over a real store."""
+at once, or leaves a document card naming the pieces the rows replaced; and one that cannot tell a person's choice of
+steps from the old default, so a rollback or a choice is undone on the next pass. The schedule is driven as its
+background process runs it (`keep_syncing`), one pass at a time, over a real store."""
 
 from __future__ import annotations
 
@@ -349,3 +350,118 @@ async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_
         kept = await store.card(tenant, item_id)
     assert kept is not None and kept.claims, kept
     assert [json_object(c)["pieceId"] in live for c in kept.claims] == [True], (kept.claims, live)
+
+
+async def steps_of(client: httpx.AsyncClient, source_id: str) -> list[str]:
+    return list(data(await client.get(f"/v1/sources/{source_id}"))["ingest"]["strategies"])
+
+
+async def chosen(client: httpx.AsyncClient, source_id: str, steps: list[str]) -> None:
+    """A person's save of the source's split steps, with the rebuild it starts run to its end."""
+    saved = data(await client.patch(f"/v1/sources/{source_id}", json={"ingest": {"strategies": steps}}))
+    if saved["rebuild"]:
+        await finished(client, saved["rebuild"]["id"])
+
+
+async def moved_by_the_schedule(engine: AsyncEngine, source_id: str) -> int:
+    """How many settings changes the schedule made on the source, as the audit log received them."""
+    log = AuditLog()
+    relay = outbox_relay(engine, {"platform": log.client()})
+    while await relay.once():
+        pass
+    return len([e for e in log.about(source_id) if e["actor"] == "knowledge schedule"])
+
+
+async def test_a_source_a_person_set_back_to_the_old_steps_is_not_upgraded_again_but_one_never_upgraded_is(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The schedule cannot tell a person's choice of the old steps from the old default, so the per-source rollback
+    (Table rows off) was saved to table rows again within a minute while the switch is on. The upgrade is one step per
+    source: a source it already moved stays where the person put it, and another with the old steps is still moved."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        first = await fee_source(old, kb_id, "Fee pages")
+    monkeypatch.delenv(SWITCH)
+    service = beat_service(engine, tenant, intake)
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        assert await steps_of(client, first["id"]) == [*WITH_ROWS, "card"], "the first pass upgrades it"
+        await chosen(client, first["id"], [*LEGACY, "card"])
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        second = await fee_source(old, kb_id, "Fee pages 2")
+    monkeypatch.delenv(SWITCH)
+    service = beat_service(engine, tenant, intake)
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        now = {"first": await steps_of(client, first["id"]), "second": await steps_of(client, second["id"])}
+    assert now == {"first": [*LEGACY, "card"], "second": [*WITH_ROWS, "card"]}, now
+
+
+async def test_a_process_with_the_switch_on_and_one_with_it_off_do_not_undo_each_other_every_pass(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """During a deploy or a rollback two processes hold different switches: each pass of one flipped the source the
+    other had just flipped, a rebuild a minute for ever. Each direction runs once per source."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    off = beat_service(engine, tenant, intake)
+    monkeypatch.delenv(SWITCH)
+    on = beat_service(engine, tenant, intake)
+    for service in (on, off, on, off, on, off):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        steps = await steps_of(client, src["id"])
+    assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*LEGACY, "card"], 2)
+
+
+async def test_a_source_made_after_the_change_and_left_on_the_old_steps_by_choice_stays_there(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source made while the switch is on already follows the default, so the old steps on it are a person's
+    choice, not the old default the schedule moves."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        await chosen(client, src["id"], [*LEGACY, "card"])
+    service = beat_service(engine, tenant, intake)
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        steps = await steps_of(client, src["id"])
+    assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*LEGACY, "card"], 0)
+
+
+async def test_table_rows_a_person_chose_after_the_schedule_reverted_a_source_stay_while_the_switch_is_off(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The way back (switch off) reverts a source once; the person who then turns Table rows on for it is not
+    reverted on the next pass."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    off = beat_service(engine, tenant, intake)
+    monkeypatch.delenv(SWITCH)
+    on = beat_service(engine, tenant, intake)
+    for service in (on, off):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        assert await steps_of(client, src["id"]) == [*LEGACY, "card"], "the way back reverted it"
+        await chosen(client, src["id"], [*WITH_ROWS, "card"])
+    for _ in range(2):
+        await one_pass(off, monkeypatch)
+        await settled(off)
+    async with kb_client(engine, tenant, files=intake) as client:
+        steps = await steps_of(client, src["id"])
+    assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*WITH_ROWS, "card"], 2)
