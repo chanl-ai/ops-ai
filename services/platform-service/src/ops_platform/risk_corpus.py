@@ -1,4 +1,4 @@
-"""The team corpus: one knowledge base per team that AI Risk answers from beside each project's own documents.
+"""The Policy library (the corpus in code): one knowledge base per team that AI Risk reads beside each project.
 
 A team admin creates it once in Settings, AI Risk. The base is made as the person (so kb-service applies their cells,
 `knowledge.create`) and the setting `riskCorpusKbId` then points the team at it. Nobody points the setting at a base

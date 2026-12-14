@@ -15925,7 +15925,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "Creates the team's Policy library, a knowledge base named \"Policy library\" made in Knowledge as the caller\n(who needs `knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting\nteam. Send a `requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id\nagain finds\nthe base an interrupted create left and sets it, and a team that already has a readable corpus answers 200\nwith it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an install that shows\nsample data; 409 `corpus_name_taken` when another base holds the name; 409 `id_retired` when the\n`requestId` named a base that was deleted, and `id_taken` when another base holds its id (nothing is made;\nsend a new `requestId`); 503\n`knowledge_unavailable` when Knowledge did not answer, with nothing left behind.",
+        "description": "Creates the team's Policy library, a knowledge base named \"Policy library\" made in Knowledge as the caller\n(who needs `knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting\nteam. Send a `requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id\nagain finds the base an interrupted create left and sets it, and a team that already has a readable corpus\nanswers 200 with it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an\ninstall that shows sample data; 409 `corpus_name_taken` when another base holds the name; 409 `id_retired`\nwhen the `requestId` named a base that was deleted, and `id_taken` when another base holds its id (nothing is\nmade; send a new `requestId`); 503 `knowledge_unavailable` when Knowledge did not answer, with nothing left\nbehind.",
         "operationId": "risk_create_corpus",
         "parameters": [
           {
@@ -16271,7 +16271,7 @@
     },
     "/v1/risk/projects": {
       "post": {
-        "description": "Saves a risk project in the acting team and makes its knowledge base, \"Risk: {name}\", in Knowledge as the\ncaller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again\nanswers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on\nan install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the\nholding `projectId`) for an agent or workflow already a project here; 409 `already_created` (with its\n`projectId`) when this `id` was saved with other values; 409 `id_retired` when the `id` belonged to a base\nthat was deleted, which Knowledge never issues again, and `id_taken` when another team holds it (nothing is\nmade; send a new `id`); 503\n`knowledge_unavailable` when Knowledge did not answer, with nothing left behind.",
+        "description": "Saves a risk project in the acting team and makes its knowledge base, \"Risk: {name}\", in Knowledge as the\ncaller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again\nanswers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on\nan install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the\nholding `projectId`) for an agent or workflow already a project here; 409 `already_created` (with its\n`projectId`) when this `id` was saved with other values; 409 `id_retired` when the `id` belonged to a base\nthat was deleted, which Knowledge never issues again, and `id_taken` when another team holds it (nothing is\nmade; send a new `id`); 503 `knowledge_unavailable` when Knowledge did not answer, with nothing left\nbehind.",
         "operationId": "risk_create_project",
         "parameters": [
           {
@@ -16454,7 +16454,7 @@
     },
     "/v1/risk/projects/{project_id}/answers": {
       "post": {
-        "description": "One written answer from a project's documents and the Policy library, with citations that say which of\nthe two each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no library, or\none that cannot be read, it answers from the project's documents and says so in `notice`. 409\n`project_base_deleted`\nwhen the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the\nteam has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time.",
+        "description": "One written answer from a project's documents and the Policy library, with citations that say which of\nthe two each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no library, or\none that cannot be read, it answers from the project's documents and says so in `notice`. 409\n`project_base_deleted` when the project's documents were deleted, `sample_source` on an install that shows\nsample data; 404 when the team has no such project; 503 `knowledge_unavailable` when Knowledge did not answer\nin time.",
         "operationId": "risk_ask_project",
         "parameters": [
           {

@@ -965,13 +965,12 @@ export interface paths {
          * @description Creates the team's Policy library, a knowledge base named "Policy library" made in Knowledge as the caller
          *     (who needs `knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting
          *     team. Send a `requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id
-         *     again finds
-         *     the base an interrupted create left and sets it, and a team that already has a readable corpus answers 200
-         *     with it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an install that shows
-         *     sample data; 409 `corpus_name_taken` when another base holds the name; 409 `id_retired` when the
-         *     `requestId` named a base that was deleted, and `id_taken` when another base holds its id (nothing is made;
-         *     send a new `requestId`); 503
-         *     `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.
+         *     again finds the base an interrupted create left and sets it, and a team that already has a readable corpus
+         *     answers 200 with it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an
+         *     install that shows sample data; 409 `corpus_name_taken` when another base holds the name; 409 `id_retired`
+         *     when the `requestId` named a base that was deleted, and `id_taken` when another base holds its id (nothing is
+         *     made; send a new `requestId`); 503 `knowledge_unavailable` when Knowledge did not answer, with nothing left
+         *     behind.
          */
         post: operations["risk_create_corpus"];
         delete?: never;
@@ -1019,8 +1018,8 @@ export interface paths {
          *     holding `projectId`) for an agent or workflow already a project here; 409 `already_created` (with its
          *     `projectId`) when this `id` was saved with other values; 409 `id_retired` when the `id` belonged to a base
          *     that was deleted, which Knowledge never issues again, and `id_taken` when another team holds it (nothing is
-         *     made; send a new `id`); 503
-         *     `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.
+         *     made; send a new `id`); 503 `knowledge_unavailable` when Knowledge did not answer, with nothing left
+         *     behind.
          */
         post: operations["risk_create_project"];
         delete?: never;
@@ -1043,9 +1042,9 @@ export interface paths {
          * @description One written answer from a project's documents and the Policy library, with citations that say which of
          *     the two each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no library, or
          *     one that cannot be read, it answers from the project's documents and says so in `notice`. 409
-         *     `project_base_deleted`
-         *     when the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the
-         *     team has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time.
+         *     `project_base_deleted` when the project's documents were deleted, `sample_source` on an install that shows
+         *     sample data; 404 when the team has no such project; 503 `knowledge_unavailable` when Knowledge did not answer
+         *     in time.
          */
         post: operations["risk_ask_project"];
         delete?: never;

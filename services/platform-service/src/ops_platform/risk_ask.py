@@ -1,4 +1,4 @@
-"""The Ask in AI Risk: one written answer over a project's documents and the team corpus, or over the corpus alone.
+"""The Ask in AI Risk: one written answer over a project's documents and the Policy library, or over the library alone.
 
 Both routes resolve the base ids and forward to kb-service's one answer route as the person (`as_person`), which reads
 the first base it is given or refuses it as unknown, reads a second only when the person can read it, and lists the
@@ -48,7 +48,7 @@ class RiskCitation(Out):
 
     n: int
     kb_id: str
-    # Which of the two bases that is, so no screen has to match ids: Project documents or Team corpus.
+    # Which of the two bases that is, so no screen has to match ids: Project documents or Policy library.
     role: CitationRole
     label: str
     document_id: str
