@@ -7,16 +7,21 @@
 
 Everything goes through the HTTP API as the team's own people, the way sample_team.py seeds a team, and writes only into
 the team it names. The seed also writes <run-dir>/seed.json: the team's id, its people, the guide's id and the rows the
-seed left, which the recorder, the rehearsal and the scrub read.
+seed left, which the recorder, the rehearsal and the scrub read, and appends the window of each write that changes the
+team's members or policies to <run-dir>/team-writes.jsonl, which findings.py reads. The seed makes all of those writes
+first and has everyone sign in again afterwards; none of this runs while a take does.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
 import sys
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +42,7 @@ KINDS: dict[str, tuple[str, str]] = {
 }
 DELETABLE = {"agent", "kb"}
 DEFAULT_RUN_DIR = Path(os.environ.get("VIDEO_RUN_DIR") or ROOT / ".run" / "videos")
+TEAM_WRITES = "team-writes.jsonl"
 
 
 # ── What clean deletes: a function of rows, so it can be checked without a stack ─────────────────────────────────────
@@ -345,6 +351,19 @@ def sign_in_salesforce(seed: dict[str, Any], who: str, mode: str) -> bool:
     return ok
 
 
+@contextlib.contextmanager
+def team_write(run_dir: Path, what: str) -> Iterator[None]:
+    """Logs the window (epoch ms) of a write that changes who may do what. After one, every token issued before it gets
+    one 401, so findings.py names a write that falls inside a take as the cause of the 401s that follow it."""
+    start = int(time.time() * 1000)
+    try:
+        yield
+    finally:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        with (run_dir / TEAM_WRITES).open("a") as log:
+            log.write(json.dumps({"what": what, "from": start, "to": int(time.time() * 1000)}) + "\n")
+
+
 def seed(args: argparse.Namespace) -> int:
     sys.path.insert(0, str(ROOT / "scripts"))
     from sample_team import (  # noqa: PLC0415
@@ -366,9 +385,12 @@ def seed(args: argparse.Namespace) -> int:
     admin = sign_in(urls, email, secret, team)
     if not local(admin):
         raise SystemExit("seed: the demo videos run against a local stack only")
-    made = ensure_people(admin, team, spec["people"], password())
-    ensure_publish_review(admin, spec["publishReview"])
+    with team_write(args.run_dir, "members and invitations"):
+        made = ensure_people(admin, team, spec["people"], password())
+    with team_write(args.run_dir, "publish review policy"):
+        ensure_publish_review(admin, spec["publishReview"])
     # Each invitation and the review policy change the team's permissions, so everyone signs in again once all are in.
+    # Every write that does is above this line, so nothing after it makes a token a take holds go stale.
     people = {k: settled(sign_in(urls, p.email, password(), team)) for k, p in made.items()}
     admin = settled(admin)
     advisor = people["advisor"]
