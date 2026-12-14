@@ -13,6 +13,9 @@ and the client may send the project id, so a repeat of the same create finds wha
 | the row is refused after the base was made | nothing, once the one delete lands | 409 |
 | the process stops between base and row, or a delete fails | the base, logged with its id | a repeat repairs it |
 | the same create after it succeeded | the first project | 200 with it |
+| two creates of one id overlap | the saved project and its base | 200 with it, or 409 for another body |
+
+Before any delete the row at the project id is read again: a row there owns the base, so nothing is deleted.
 
 No other service is called while a platform transaction is open: each store call is its own short transaction.
 """
@@ -135,14 +138,20 @@ class ProjectCreate:
             )
         await self._check_body(actor, body)
         project_id = body.id or new_id("rp")
-        if (held := await self.store.one(actor.tenant_id, actor.team_id, project_id)) is not None:
-            if _same(held, body):
-                return 200, project_out(held)
-            raise Conflict(f"A different risk project already has the id {project_id}.", code="conflict")
+        if (held := await self._held(actor, body, project_id)) is not None:
+            return held
         subject = (body.subject.kind, body.subject.id) if body.subject else None
         await self._names_free(actor, person, calls, body.name, body.subject)
         kb_id = f"kb_{project_id}"
-        await self._make_base(person, calls, kb_id, body.name, project_id=project_id, owner=actor.user_id)
+        try:
+            await self._make_base(person, calls, kb_id, body.name, project_id=project_id, owner=actor.user_id)
+        except ServiceUnavailable:
+            # It may have made the base before the connection broke: one delete, unless a create of this id saved
+            # its row meanwhile and so owns the base.
+            if (held := await self._held(actor, body, project_id)) is not None:
+                return held
+            await self._drop(actor, person, calls, kb_id, project_id)
+            raise
         now = now_iso()
         record = RiskProjectRecord(
             id=project_id,
@@ -165,12 +174,24 @@ class ProjectCreate:
         try:
             await self.store.insert(actor.tenant_id, record, actor=actor.user_id, request_id=actor.request_id)
         except ProjectConflict:
-            await self._drop(person, calls, kb_id, project_id)
+            # A create of this id that saved first adopted the same base, so it answers for this one too.
+            if (held := await self._held(actor, body, project_id)) is not None:
+                return held
+            await self._drop(actor, person, calls, kb_id, project_id)
             raise Conflict("Another risk project with this name or subject was just saved in this team.") from None
         except Exception:
-            await self._drop(person, calls, kb_id, project_id)
+            await self._drop(actor, person, calls, kb_id, project_id)
             raise
         return 201, project_out(record)
+
+    async def _held(self, actor: Actor, body: RiskProjectIn, project_id: str) -> tuple[int, RiskProject] | None:
+        """200 with the project saved at the id for the same body, 409 for a different one, None when none is saved."""
+        held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
+        if held is None:
+            return None
+        if _same(held, body):
+            return 200, project_out(held)
+        raise Conflict(f"A different risk project already has the id {project_id}.", code="conflict")
 
     async def _check_body(self, actor: Actor, body: RiskProjectIn) -> None:
         wants = body.kind if body.kind in ("agent", "workflow") else None
@@ -237,8 +258,6 @@ class ProjectCreate:
         try:
             await calls.make_base(person, body)
         except ServiceUnreachable as e:
-            # It may have made the base before the connection broke: one delete, so nothing is left.
-            await self._drop(person, calls, kb_id, project_id)
             raise ServiceUnavailable(UNREACHABLE, code="knowledge_unavailable") from e
         except ServiceCallError as e:
             if e.status == 409 and await self._own_base(person, calls, body):
@@ -269,8 +288,10 @@ class ProjectCreate:
         seen = cast(dict[str, Any], found)
         return all(seen.get(k) == made[k] for k in ("name", "description", "owner"))
 
-    @staticmethod
-    async def _drop(person: Person, calls: PersonCalls, kb_id: str, project_id: str) -> None:
+    async def _drop(self, actor: Actor, person: Person, calls: PersonCalls, kb_id: str, project_id: str) -> None:
+        """Deletes the base, unless a row at the project id now points at it."""
+        if await self.store.one(actor.tenant_id, actor.team_id, project_id) is not None:
+            return
         try:
             await calls.drop_base(person, kb_id)
         except (ServiceCallError, ServiceUnreachable) as e:
