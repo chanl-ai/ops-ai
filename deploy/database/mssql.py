@@ -238,7 +238,8 @@ RUNTIME_GRANTS: dict[str, Grants] = {
         # The shared scope's audit entries, written in the change's transaction; the system user relays them.
         "models_outbox": (("INSERT",), ()),
     },
-    "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ())},
+    # The tenant role may not delete a risk project (platform 20261213_2000).
+    "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ()), "risk_projects": (_SIU, ())},
     "tools": {"connection_audit": (_SI, ()), "secret_audit": (_SI, ()), "service_outbox": (_SI, ())},
 }
 
