@@ -21,6 +21,7 @@ from structlog.testing import capture_logs
 
 from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
+from ops_platform.store.risk_projects import RiskProjects
 from ops_service_kit.settings import Settings
 
 from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
@@ -391,6 +392,34 @@ async def test_a_saved_create_repeats_after_its_line_is_removed_and_an_id_clash_
     twin = await signin.public.post(PROJECTS, json=_body("Twin", id="rp_twin"), headers=admin)
     assert (twin.status_code, twin.json()["error"]["code"]) == (409, "id_taken"), twin.text
     assert "kb_rp_twin" not in edge.kb.bases, "the base made for the refused row is removed"
+
+
+async def test_a_create_cancelled_after_its_base_is_made_removes_the_base(
+    edge: Edge, signin: SignInRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The client goes away (or the server stops the request) while the row is being saved: the base made for it is
+    # removed, so the name is free for the next create.
+    saving = asyncio.Event()
+
+    async def stuck(*_args: Any, **_kwargs: Any) -> None:
+        saving.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(RiskProjects, "insert", stuck)
+    request = asyncio.create_task(
+        signin.public.post(PROJECTS, json=_body("Cancelled model", id="rp_cancelled"), headers=signin.admin)
+    )
+    await asyncio.wait_for(saving.wait(), timeout=10)
+    assert "kb_rp_cancelled" in edge.kb.bases
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    for _ in range(50):
+        if "kb_rp_cancelled" not in edge.kb.bases:
+            break
+        await asyncio.sleep(0.02)
+    assert ("DELETE", "/v1/knowledge-bases/kb_rp_cancelled") in edge.kb.calls
+    assert "kb_rp_cancelled" not in edge.kb.bases
 
 
 async def test_two_overlapping_creates_of_one_id_never_delete_the_saved_projects_base(
