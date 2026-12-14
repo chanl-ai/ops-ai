@@ -396,7 +396,7 @@ CREATE TABLE risk_projects (
 	owner_user_id VARCHAR(64) NOT NULL, 
 	uses_ai BIT NOT NULL, 
 	status VARCHAR(24) NOT NULL, 
-	residual VARCHAR(8) NOT NULL, 
+	residual VARCHAR(8) NULL, 
 	kb_id VARCHAR(64) NOT NULL, 
 	revision INTEGER NOT NULL, 
 	created_by VARCHAR(64) NOT NULL, 

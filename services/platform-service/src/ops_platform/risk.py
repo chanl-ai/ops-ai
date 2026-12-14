@@ -101,7 +101,8 @@ class ProjectRow(Out):
     business_line: str
     uses_ai: bool
     status: ProjectStatus
-    residual: Level
+    # None: not rated (a saved project before its assessment).
+    residual: Level | None
     internal_risks: int
     third_party_risks: int
     documents_approved: int
@@ -124,7 +125,8 @@ class RiskPortfolio(Out):
 
 
 class ProjectStats(Out):
-    residual: Level
+    # None: not rated.
+    residual: Level | None
     above_appetite: int
     risks: int
     internal_risks: int
@@ -311,6 +313,11 @@ class _SampleFile(_Seed):
 _RESIDUAL_ORDER: dict[str, int] = {"high": 0, "medium": 1, "low": 2}
 
 
+def _residual_rank(level: str | None) -> int:
+    """Highest first; a project not rated yet lists after every rated one."""
+    return _RESIDUAL_ORDER.get(level, len(_RESIDUAL_ORDER)) if level is not None else len(_RESIDUAL_ORDER)
+
+
 @dataclass(frozen=True)
 class SampleRiskSource:
     """The fictional portfolio in one file, the same for every team; read once, at start, so a bad file stops the
@@ -325,7 +332,7 @@ class SampleRiskSource:
     async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio:
         del tenant_id, team_id
         p = self.data.portfolio
-        rows = sorted((x.row() for x in self.data.projects), key=lambda r: _RESIDUAL_ORDER[r.residual])
+        rows = sorted((x.row() for x in self.data.projects), key=lambda r: _residual_rank(r.residual))
         return RiskPortfolio(
             source="sample",
             summary=p.summary,
@@ -385,7 +392,7 @@ def _row(p: RiskProjectRecord) -> ProjectRow:
         business_line=p.business_line or "",
         uses_ai=p.uses_ai,
         status=cast(ProjectStatus, p.status),
-        residual=cast(Level, p.residual),
+        residual=cast(Level | None, p.residual),
         internal_risks=0,
         third_party_risks=0,
         documents_approved=0,
@@ -403,7 +410,7 @@ class StoredRiskSource:
 
     async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio:
         saved = await self.store.of_team(tenant_id, team_id)
-        rows = sorted((_row(p) for p in saved), key=lambda r: _RESIDUAL_ORDER[r.residual])
+        rows = sorted((_row(p) for p in saved), key=lambda r: _residual_rank(r.residual))
         mix = Counter(r.residual for r in rows)
         lines = Counter(p.business_line for p in saved if p.business_line)
         return RiskPortfolio(
@@ -442,7 +449,7 @@ class StoredRiskSource:
             source="stored",
             project=_row(p),
             stats=ProjectStats(
-                residual=cast(Level, p.residual),
+                residual=cast(Level | None, p.residual),
                 above_appetite=0,
                 risks=0,
                 internal_risks=0,

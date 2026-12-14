@@ -76,7 +76,7 @@ function HubBody({ h }: { h: RiskProjectHub }) {
   return (
     <div className="space-y-6" data-testid="risk-hub">
       <StatCardGrid>
-        <StatCard label="Residual risk" value={s.residual[0].toUpperCase() + s.residual.slice(1)} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
+        <StatCard label="Residual risk" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
         <StatCard label="Risks" value={s.risks} icon={AlertTriangle} footer={{ text: `${s.internalRisks} internal, ${s.thirdPartyRisks} third-party` }} />
         <StatCard label="Documents approved" value={outOf(s.documentsApproved, s.documentsRequired)} icon={FileText} footer={{ text: `${s.documentsInReview} in review, ${s.documentsDrafting} drafting` }} />
         <StatCard label="Open questions" value={s.openQuestions} icon={MessageCircleQuestion} footer={{ text: `${s.questionsWaitingOnProject} waiting on the project` }} />

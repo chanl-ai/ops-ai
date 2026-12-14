@@ -199,7 +199,7 @@ people. Use case: uc-991.
 
 `POST /v1/risk/projects` saves a project (`src/ops_platform/risk_projects.py`): name (unique in the team in any case),
 kind (`agent`, `workflow`, `outside_system`, `vendor_feature`, `model`, or none for Other), the agent or workflow for
-those two kinds by id only, business line from the team's `riskBusinessLines`, uses AI and residual rating. Every
+those two kinds by id only, business line from the team's `riskBusinessLines`, uses AI and residual rating (left out: Not rated until assessed). Every
 check runs first; then it makes the knowledge base `kb_<project id>`, "Risk: {name}", in kb-service as the person
 (`src/ops_platform/as_person.py`), then the row and its audit entry. A sample install refuses 409 `sample_source`;
 kb-service not answering gets one delete and 503 `knowledge_unavailable`; a row refused after the base gets one delete

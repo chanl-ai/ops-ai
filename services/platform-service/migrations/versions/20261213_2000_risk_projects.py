@@ -70,7 +70,7 @@ def upgrade() -> None:
         sa.Column("owner_user_id", sa.String(64), nullable=False),
         sa.Column("uses_ai", sa.Boolean(), nullable=False),
         sa.Column("status", sa.String(24), nullable=False),
-        sa.Column("residual", sa.String(8), nullable=False),
+        sa.Column("residual", sa.String(8)),
         sa.Column("kb_id", sa.String(64), nullable=False),
         sa.Column("revision", sa.Integer(), nullable=False),
         sa.Column("created_by", sa.String(64), nullable=False),
@@ -87,8 +87,8 @@ def upgrade() -> None:
         TABLE,
         ["tenant_id", "team_id", "subject_kind", "subject_id"],
         unique=True,
-        postgresql_where=sa.text("subject_id IS NOT NULL"),
-        mssql_where=sa.text("subject_id IS NOT NULL"),
+        postgresql_where=sa.text("subject_id IS NOT NULL AND subject_kind IS NOT NULL"),
+        mssql_where=sa.text("subject_id IS NOT NULL AND subject_kind IS NOT NULL"),
     )
     op.create_index("ix_risk_projects_team", TABLE, ["tenant_id", "team_id", "residual"])
     if dialect == "mssql":

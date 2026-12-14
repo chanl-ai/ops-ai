@@ -36,7 +36,7 @@ class RiskProjectRecord:
     owner_user_id: str
     uses_ai: bool
     status: str
-    residual: str
+    residual: str | None
     kb_id: str
     revision: int
     created_by: str

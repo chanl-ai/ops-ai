@@ -14,7 +14,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { QueryError } from '@/components/shared/query-states';
 import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
-import { RiskBadge, RiskReviewStatusBadge } from '@/components/status-badges';
+import { ResidualBadge, RiskReviewStatusBadge } from '@/components/status-badges';
 import { useBrand } from '@/hooks/queries';
 import { type RiskPortfolio, type RiskProjectRow, useRiskPortfolio } from '@/hooks/risk-queries';
 
@@ -42,6 +42,8 @@ const lineColumns: ColumnDef<BusinessLine>[] = [
 ];
 
 const RESIDUAL_RANK = { high: 0, medium: 1, low: 2 } as const;
+// Not rated sorts after every rated project and filters as `unrated`.
+const rank = (level: RiskProjectRow['residual']) => (level ? RESIDUAL_RANK[level] : 3);
 const projectColumns: ColumnDef<RiskProjectRow>[] = [
   {
     accessorKey: 'name',
@@ -62,9 +64,9 @@ const projectColumns: ColumnDef<RiskProjectRow>[] = [
   {
     accessorKey: 'residual',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Residual" />,
-    sortingFn: (a, b) => RESIDUAL_RANK[a.original.residual] - RESIDUAL_RANK[b.original.residual],
-    filterFn: (row, id, value: string[]) => value.includes(row.getValue(id)),
-    cell: ({ row }) => <RiskBadge risk={row.original.residual} />,
+    sortingFn: (a, b) => rank(a.original.residual) - rank(b.original.residual),
+    filterFn: (row, _id, value: string[]) => value.includes(row.original.residual ?? 'unrated'),
+    cell: ({ row }) => <ResidualBadge level={row.original.residual} />,
   },
   { accessorKey: 'status', header: 'Status', cell: ({ row }) => <RiskReviewStatusBadge status={row.original.status} /> },
   { id: 'risks', header: () => <div className="text-right">Internal / third-party</div>, cell: ({ row }) => <div className="text-right tabular-nums">{row.original.internalRisks} / {row.original.thirdPartyRisks}</div> },
@@ -204,7 +206,7 @@ function PortfolioBody({ p }: { p: RiskPortfolio }) {
                 getRowId={(x) => x.id}
                 searchColumn="name"
                 searchPlaceholder="Search projects…"
-                filters={[{ column: 'residual', title: 'Residual', options: [{ label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }] }]}
+                filters={[{ column: 'residual', title: 'Residual', options: [{ label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] }]}
                 hideViewSwitcher
                 hidePaginationOnOnePage
                 rowNoun="project"

@@ -59,7 +59,8 @@ class RiskProjectIn(In):
     subject: SubjectIn | None = None
     business_line: str | None = Field(default=None, min_length=1, max_length=80)
     uses_ai: bool
-    residual: Level
+    # None: not rated until the project is assessed.
+    residual: Level | None = None
 
 
 class RiskSubjectRef(Out):
@@ -76,7 +77,7 @@ class RiskProject(Out):
     owner_user_id: str
     uses_ai: bool
     status: ProjectStatus
-    residual: Level
+    residual: Level | None
     kb_id: str
     revision: int
     created_at: str

@@ -571,7 +571,7 @@ class ProjectRow(TypedDict, closed=True):
     internalRisks: int
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
     name: str
-    residual: Literal["high", "medium", "low"]
+    residual: Literal["high", "medium", "low"] | None
     status: Literal[
         "scoping",
         "drafting",
@@ -593,7 +593,7 @@ class ProjectStats(TypedDict, closed=True):
     internalRisks: int
     openQuestions: int
     questionsWaitingOnProject: int
-    residual: Literal["high", "medium", "low"]
+    residual: Literal["high", "medium", "low"] | None
     risks: int
     thirdPartyRisks: int
 
@@ -1389,7 +1389,7 @@ class RiskProject(TypedDict, closed=True):
     kind: Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None
     name: str
     ownerUserId: str
-    residual: Literal["high", "medium", "low"]
+    residual: Literal["high", "medium", "low"] | None
     revision: int
     status: Literal[
         "scoping",
@@ -1422,7 +1422,7 @@ class RiskProjectIn(TypedDict, closed=True):
     id: NotRequired[str | None]
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
     name: str
-    residual: Literal["high", "medium", "low"]
+    residual: NotRequired[Literal["high", "medium", "low"] | None]
     subject: NotRequired[SubjectIn | None]
     usesAi: bool
 

@@ -3735,11 +3735,8 @@ export interface components {
             kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
             /** Name */
             name: string;
-            /**
-             * Residual
-             * @enum {string}
-             */
-            residual: "high" | "medium" | "low";
+            /** Residual */
+            residual: ("high" | "medium" | "low") | null;
             /**
              * Status
              * @enum {string}
@@ -3768,11 +3765,8 @@ export interface components {
             openQuestions: number;
             /** Questionswaitingonproject */
             questionsWaitingOnProject: number;
-            /**
-             * Residual
-             * @enum {string}
-             */
-            residual: "high" | "medium" | "low";
+            /** Residual */
+            residual: ("high" | "medium" | "low") | null;
             /** Risks */
             risks: number;
             /** Thirdpartyrisks */
@@ -3924,11 +3918,8 @@ export interface components {
             name: string;
             /** Owneruserid */
             ownerUserId: string;
-            /**
-             * Residual
-             * @enum {string}
-             */
-            residual: "high" | "medium" | "low";
+            /** Residual */
+            residual: ("high" | "medium" | "low") | null;
             /** Revision */
             revision: number;
             /**
@@ -3975,11 +3966,8 @@ export interface components {
             kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
             /** Name */
             name: string;
-            /**
-             * Residual
-             * @enum {string}
-             */
-            residual: "high" | "medium" | "low";
+            /** Residual */
+            residual?: ("high" | "medium" | "low") | null;
             subject?: components["schemas"]["SubjectIn"] | null;
             /** Usesai */
             usesAi: boolean;

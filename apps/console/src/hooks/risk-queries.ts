@@ -19,7 +19,7 @@ export type RiskPortfolio = Data<'risk_portfolio'>;
 export type RiskProjectRow = RiskPortfolio['projects'][number];
 export type RiskProjectHub = Data<'risk_project_hub'>;
 export type RiskAssessmentDraft = Data<'risk_assessment_draft'>;
-export type RiskLevel = RiskProjectRow['residual'];
+export type RiskLevel = NonNullable<RiskProjectRow['residual']>;
 export type RiskProjectStatus = RiskProjectRow['status'];
 export type RiskAssessmentStatus = RiskAssessmentDraft['status'];
 

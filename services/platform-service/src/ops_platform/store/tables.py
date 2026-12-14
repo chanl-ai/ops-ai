@@ -645,7 +645,7 @@ risk_projects = sa.Table(
     sa.Column("owner_user_id", sa.String(64), nullable=False),
     sa.Column("uses_ai", sa.Boolean, nullable=False),
     sa.Column("status", sa.String(24), nullable=False),
-    sa.Column("residual", sa.String(8), nullable=False),
+    sa.Column("residual", sa.String(8)),  # None: not rated
     sa.Column("kb_id", sa.String(64), nullable=False),
     sa.Column("revision", sa.Integer, nullable=False),
     sa.Column("created_by", sa.String(64), nullable=False),
@@ -660,6 +660,8 @@ risk_projects = sa.Table(
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 # One project per agent or workflow in a team; filtered, since SQL Server lets a unique index hold one null row only.
+# Both columns, as the SQL Server compiler filters every nullable column of a unique index.
+_SUBJECT_SET = sa.and_(risk_projects.c.subject_id.isnot(None), risk_projects.c.subject_kind.isnot(None))
 sa.Index(
     "ux_risk_projects_subject",
     risk_projects.c.tenant_id,
@@ -667,9 +669,9 @@ sa.Index(
     risk_projects.c.subject_kind,
     risk_projects.c.subject_id,
     unique=True,
-    postgresql_where=risk_projects.c.subject_id.isnot(None),
-    mssql_where=risk_projects.c.subject_id.isnot(None),
-    sqlite_where=risk_projects.c.subject_id.isnot(None),
+    postgresql_where=_SUBJECT_SET,
+    mssql_where=_SUBJECT_SET,
+    sqlite_where=_SUBJECT_SET,
 )
 
 SIGNIN_TABLES = (

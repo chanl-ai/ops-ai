@@ -4987,13 +4987,20 @@
             "type": "string"
           },
           "residual": {
-            "enum": [
-              "high",
-              "medium",
-              "low"
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Residual",
-            "type": "string"
+            "title": "Residual"
           },
           "status": {
             "enum": [
@@ -5067,13 +5074,20 @@
             "type": "integer"
           },
           "residual": {
-            "enum": [
-              "high",
-              "medium",
-              "low"
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Residual",
-            "type": "string"
+            "title": "Residual"
           },
           "risks": {
             "title": "Risks",
@@ -5592,13 +5606,20 @@
             "type": "string"
           },
           "residual": {
-            "enum": [
-              "high",
-              "medium",
-              "low"
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Residual",
-            "type": "string"
+            "title": "Residual"
           },
           "revision": {
             "title": "Revision",
@@ -5799,13 +5820,20 @@
             "type": "string"
           },
           "residual": {
-            "enum": [
-              "high",
-              "medium",
-              "low"
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Residual",
-            "type": "string"
+            "title": "Residual"
           },
           "subject": {
             "anyOf": [
@@ -5824,8 +5852,7 @@
         },
         "required": [
           "name",
-          "usesAi",
-          "residual"
+          "usesAi"
         ],
         "title": "RiskProjectIn",
         "type": "object"
