@@ -104,7 +104,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
     } catch (err) {
       if (idSpent(err)) projectId.current = newProjectId();
       const shown = placeRefusal(err as CreateRefusal);
-      setSaved(shown.field === 'root' ? shown.projectId : undefined);
+      setSaved(shown.projectId);
       setError(shown.field, { message: shown.message });
     }
   });
@@ -137,7 +137,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
                 <CircleX className="size-4" aria-hidden />
                 <AlertDescription className="flex flex-col items-start gap-2">
                   {rootError}
-                  {saved && (
+                  {saved && !formState.errors.subject && (
                     <Link href={`/risk/hub/${saved}`} className="underline underline-offset-4" data-testid="risk-new-project-open-saved">
                       Open the project
                     </Link>
@@ -170,6 +170,11 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
                   />
                 )}
               />
+              {formState.errors.subject && saved && (
+                <Link href={`/risk/hub/${saved}`} className="text-sm underline underline-offset-4" data-testid="risk-new-project-open-subject-project">
+                  Open that project
+                </Link>
+              )}
             </FormField>
           )}
           <FormField
