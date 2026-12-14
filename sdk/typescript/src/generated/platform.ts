@@ -771,9 +771,9 @@ export interface paths {
         };
         /**
          * Names
-         * @description The display names of the people `emails` names, so a list naming who did something shows a name
-         *     rather than an address. A person needs access.view where the request acts (no console screen calls it, a Chat
-         *     user's none); a service token needs the `settings:view` scope.
+         * @description The display names of the people `emails` and `ids` (user ids) name, so a list naming who did something
+         *     shows a name rather than an address or an id. A person needs access.view where the request acts (no console
+         *     screen calls it, a Chat user's none); a service token needs the `settings:view` scope.
          */
         get: operations["people_names"];
         put?: never;
@@ -3584,6 +3584,8 @@ export interface components {
         PersonName: {
             /** Email */
             email: string;
+            /** Id */
+            id: string;
             /** Name */
             name: string;
         };
@@ -8427,8 +8429,9 @@ export interface operations {
     };
     people_names: {
         parameters: {
-            query: {
-                emails: string[];
+            query?: {
+                emails?: string[] | null;
+                ids?: string[] | null;
             };
             header?: never;
             path?: never;

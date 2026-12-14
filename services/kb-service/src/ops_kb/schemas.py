@@ -337,6 +337,8 @@ class KnowledgeBase(Out):
     description: str
     color: str
     owner: str
+    # The owner's display name, read from platform-service; "Former member" when the workspace no longer knows them.
+    owner_name: str
     sources: list[KbSourceLink]
     collections: list[str]
     precedence: list[PrecedenceRule]

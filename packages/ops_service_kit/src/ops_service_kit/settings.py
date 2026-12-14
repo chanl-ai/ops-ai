@@ -618,6 +618,7 @@ class Settings(BaseSettings):
             # documents:view, documents:run: kb-service indexes each file of a source from its reading in
             # documents-service. audit:create: its relay writes its settings changes to the account's audit log.
             # knowledge:run: a source's sync reaches the addresses the source names (a crawled site) through tools.
+            # settings:view: a base shows its owner by name, which platform-service gives for an email or user id.
             "kb": [
                 "files:view",
                 "files:create",
@@ -627,6 +628,7 @@ class Settings(BaseSettings):
                 "documents:run",
                 "audit:create",
                 "knowledge:run",
+                "settings:view",
                 # events:emit: it reports a source that keeps failing as a service event.
                 "events:emit",
             ],
