@@ -1,0 +1,436 @@
+"""The demo video tooling (scripts/videos): a story is checked before it films, a take waits for two clean rehearsals of
+the story as it stands, nothing a viewer should not see reaches a published video, and the seed and clean steps only
+ever write to the team's own rows. The recorder's overlay and probes have their own check: `record.mjs --self-test`.
+
+Names, hosts and paths are invented. The operating system's answers (host name, user name, home folder) and ffmpeg are
+faked at the edge; the platform's services are a loopback server that records every call it receives."""
+
+from __future__ import annotations
+
+import http.server
+import json
+import re
+import subprocess
+import sys
+import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit
+
+import pytest
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "videos"))
+import check_video
+import demo_team
+import findings
+import rehearse
+import sample_team
+import story as stories
+
+HOST, USER = "halcyon-mbp", "quillmoor"
+# Built from parts so this file holds no real path.
+HOME_PATH = "/".join(["", "Users", "jdoe", "Projects", "ops"])
+TEAM = "team_wealth_desk"
+OTHER_TEAM = "team_other"
+ADVISOR = "advisor@desk.example"
+Cli = Callable[..., tuple[int, str]]
+
+
+# ── helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def write_story(folder: Path, name: str = "demo", **parts: Any) -> Path:
+    """A story file in `folder`; a part given as None is left out of it."""
+    story: dict[str, Any] = {
+        "series": name,
+        "team": "Wealth Advisory Desk",
+        "as": "advisor",
+        "creates": [{"kind": "agent", "name": "Client Meeting Prep"}],
+        "blocks": {"open": [{"kind": "pause", "ms": 100}]},
+        "videos": [{"n": 1, "name": "intro", "film": ["open"]}],
+    }
+    for key, value in parts.items():
+        if value is None:
+            story.pop(key, None)
+        else:
+            story[key] = value
+    path = folder / f"{name}.yaml"
+    path.write_text(yaml.safe_dump(story, sort_keys=False))
+    return path
+
+
+def film(*steps: dict[str, Any]) -> dict[str, Any]:
+    return {"videos": [{"n": 1, "name": "intro", "film": list(steps)}]}
+
+
+@pytest.fixture
+def cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Cli:
+    """Runs a tool's own `main()` on the given command line; returns its exit code and everything it printed."""
+
+    def call(module: Any, *argv: object) -> tuple[int, str]:
+        monkeypatch.setattr(sys, "argv", [f"{module.__name__}.py", *map(str, argv)])
+        try:
+            code = module.main()
+        except SystemExit as stop:
+            code = stop.code if isinstance(stop.code, int) else 1
+            if isinstance(stop.code, str):
+                print(stop.code, file=sys.stderr)
+        seen = capsys.readouterr()
+        return code, seen.out + seen.err
+
+    return call
+
+
+@pytest.fixture
+def this_machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """check_video asks the operating system who and where it is; these tests answer with invented names."""
+    monkeypatch.setattr(check_video.socket, "gethostname", lambda: f"{HOST}.local")
+    monkeypatch.setattr(check_video.getpass, "getuser", lambda: USER)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("VIDEO_FORBIDDEN", raising=False)
+
+
+def rehearsed(folder: Path, passes: int = 2) -> tuple[Path, Path]:
+    """A story with its chat script and instructions, and a run folder whose log holds `passes` clean rehearsals."""
+    story_file = write_story(folder, agent={"instructionsFile": "demo.instructions.txt"})
+    (folder / "demo.chat.yaml").write_text("steps:\n  - say: Prep me for tomorrow.\n")
+    (folder / "demo.instructions.txt").write_text("Ask which client first.\n")
+    run = folder / "run"
+    (run / "demo").mkdir(parents=True)
+    (run / "demo" / "rehearsal.log").write_text("".join(f"PASS rehearsal {i} of 2\n" for i in range(1, passes + 1)))
+    return story_file, run
+
+
+# ── a loopback stand-in for the platform's services ───────────────────────────────────────────────────────────────────
+
+
+class Stack:
+    """The rows and calls of the services the tooling talks to. Every list answers with every team's rows, as the
+    knowledge-base list does, so the tooling's own team check is what keeps another team's rows safe."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, list[dict[str, Any]]] = {
+            "agents": [],
+            "knowledge-bases": [],
+            "tool-modules": [],
+            "app-credentials": [],
+        }
+        self.threads: dict[str, list[dict[str, Any]]] = {}
+        self.calls: list[tuple[str, str, Any]] = []
+        self.origin = ""
+
+    def deleted(self) -> list[str]:
+        return sorted(path for method, path, _ in self.calls if method == "DELETE")
+
+    def written(self) -> list[tuple[str, str, Any]]:
+        return [call for call in self.calls if call[0] in ("POST", "PUT")]
+
+
+def handler_for(stack: Stack) -> type[http.server.BaseHTTPRequestHandler]:
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_: object) -> None:
+            return
+
+        def answer(self, status: int, body: Any = None) -> None:
+            payload = b"" if body is None else json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def route(self) -> None:
+            path = unquote(urlsplit(self.path).path)
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length)) if length else None
+            token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            stack.calls.append((self.command, path, body))
+            if path == "/api/platform/v1/health":
+                return self.answer(200, {})
+            if path == "/api/platform/v1/auth/sign-in":
+                return self.answer(200, {"data": {"token": body["email"]}})
+            thread = re.fullmatch(r"/api/agents/v1/threads(?:/(\w+))?", path)
+            if thread:
+                if self.command == "DELETE":
+                    mine = stack.threads.get(token, [])
+                    stack.threads[token] = [t for t in mine if t["threadId"] != thread[1]]
+                    return self.answer(204)
+                return self.answer(200, {"data": stack.threads.get(token, [])})
+            row = re.fullmatch(r"/api/\w+/v1/([a-z-]+)(?:/([\w.-]+))?", path)
+            if row and row[1] in stack.rows:
+                rows = stack.rows[row[1]]
+                if row[2] is None:
+                    if self.command == "POST":
+                        made = {"id": f"{row[1]}_made", **(body or {})}
+                        rows.append(made)
+                        return self.answer(201, {"data": made})
+                    return self.answer(200, {"data": rows})
+                found = next((r for r in rows if r["id"] == row[2]), None)
+                if found is None:
+                    return self.answer(404, {"error": {"code": "not_found"}})
+                if self.command == "DELETE":
+                    rows.remove(found)
+                    return self.answer(204)
+                return self.answer(200, {"data": found})
+            return self.answer(200, {"data": {}})
+
+        do_GET = do_POST = do_PUT = do_DELETE = route  # noqa: N815
+
+    return Handler
+
+
+@pytest.fixture
+def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stack]:
+    fake = Stack()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_for(fake))
+    port = server.server_address[1]
+    fake.origin = f"http://127.0.0.1:{port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # If the health probe ever failed, the tooling would fall back to the real stack's ports: aim those at the fake too.
+    for service in sample_team.SERVICES:
+        monkeypatch.setenv(f"OPS_{service.upper()}_PORT", str(port))
+    monkeypatch.setenv("OPS_PLATFORM_DEMO_PASSWORD", "not-a-real-password")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    monkeypatch.setattr(sample_team, "FAILED", [])
+    yield fake
+    server.shutdown()
+    server.server_close()
+
+
+def seeded(folder: Path, fake: Stack) -> tuple[Path, Path]:
+    """The seed.json and the admin env file that clean and scrub read, for a team on `fake`."""
+    run = folder / "run"
+    run.mkdir(exist_ok=True)
+    people = {k: {"email": f"{k}@desk.example", "name": k.title()} for k in ("advisor", "publisher")}
+    seed = {
+        "origin": fake.origin,
+        "team": {"id": TEAM, "name": "Wealth Advisory Desk"},
+        "people": people,
+        "knowledge": {"Wealth Advisory Guide": "kb_1"},
+        "baseline": [{"kind": "kb", "name": "Wealth Advisory Guide"}, {"kind": "module", "name": "wealth-portfolios"}],
+    }
+    (run / "seed.json").write_text(json.dumps(seed))
+    env = folder / "admin.env"
+    env.write_text("OPS_DEMO_ADMIN_EMAIL=admin@desk.example\nOPS_DEMO_ADMIN_PASSWORD=not-a-real-password\n")
+    return run, env
+
+
+# ── tests ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_story_missing_a_field_gives_the_recorder_no_plan_and_names_the_field(tmp_path: Path) -> None:
+    """A story without a series, team, person or video name, with an unknown block or a missing slot, is refused."""
+    blocks = {"ask": [{"kind": "type", "label": "Message", "value": "{{question}}"}]}
+    cases: list[tuple[dict[str, Any], int, str]] = [
+        ({"series": None}, 1, "series"),
+        ({"team": None}, 1, "team"),
+        ({"as": None}, 1, "as"),
+        ({"videos": [{"n": 1, "film": ["open"]}]}, 1, "name"),
+        (film({"use": "no-such-block"}), 1, "no-such-block"),
+        ({}, 2, "video 2"),
+        ({"blocks": blocks} | film({"use": "ask"}), 1, "question"),
+    ]
+    for parts, n, field in cases:
+        path = write_story(tmp_path, **parts)
+        with pytest.raises((SystemExit, KeyError)) as refused:
+            stories.plan(stories.load(path), n)
+        assert re.search(rf"\b{field}\b", str(refused.value)), f"{parts}: {refused.value!r} does not name {field!r}"
+    path = tmp_path / "list.yaml"
+    path.write_text("- not\n- a story\n")
+    with pytest.raises(SystemExit, match="series"):
+        stories.load(path)
+
+
+def test_a_take_is_refused_until_two_clean_rehearsals_are_stamped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No stamp, one clean rehearsal, or a failed rehearsal in the log after the stamp all keep the gate shut."""
+    story_file, run = rehearsed(tmp_path, passes=1)
+    log = run / "demo" / "rehearsal.log"
+    assert rehearse.gate(str(story_file), run) == 1
+    assert "no rehearsal stamp" in capsys.readouterr().err
+    assert rehearse.stamp(str(story_file), run) == 1
+    assert "1 clean rehearsal(s) of 2" in capsys.readouterr().err
+    log.write_text("PASS rehearsal 1 of 2\nPASS rehearsal 2 of 2\n")
+    assert rehearse.stamp(str(story_file), run) == 0
+    assert rehearse.gate(str(story_file), run) == 0
+    log.write_text(log.read_text() + "HTTP 500 POST /v1/agents\n")
+    capsys.readouterr()
+    assert rehearse.gate(str(story_file), run) == 1
+    assert "HTTP 500" in capsys.readouterr().err
+
+
+def test_the_stamp_goes_stale_when_the_story_its_chat_script_or_instructions_change(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A take on an agent that differs from the rehearsed one is refused; the known-findings file is not part of it."""
+    story_file, run = rehearsed(tmp_path)
+    assert rehearse.stamp(str(story_file), run) == 0
+    assert rehearse.gate(str(story_file), run) == 0
+    for edited in (story_file, tmp_path / "demo.chat.yaml", tmp_path / "demo.instructions.txt"):
+        before = edited.read_text()
+        edited.write_text(before + "\n# edited after the rehearsal\n")
+        capsys.readouterr()
+        assert rehearse.gate(str(story_file), run) == 1, f"editing {edited.name} left the stamp valid"
+        assert "changed since its rehearsals" in capsys.readouterr().err
+        edited.write_text(before)
+        assert rehearse.gate(str(story_file), run) == 0
+    (tmp_path / "demo.known.yaml").write_text("- {match: HTTP 404, why: probed before it is made}\n")
+    assert rehearse.gate(str(story_file), run) == 0
+
+
+@pytest.mark.usefixtures("this_machine")
+def test_a_path_host_user_or_test_row_in_a_caption_or_typed_text_fails_the_check(tmp_path: Path, cli: Cli) -> None:
+    """Captions, kickers, typed or pasted values and unused blocks are scanned for what a viewer must not read."""
+    caption: Callable[[str], dict[str, Any]] = lambda text: {"kind": "caption", "text": text}  # noqa: E731
+    leaks: list[tuple[str, dict[str, Any]]] = [
+        ("home path", film(caption(f"Open {HOME_PATH}"))),
+        ("host name", film({"kind": "type", "testid": "search", "value": f"Signed in from {HOST}"})),
+        ("user name", film({"kind": "caption", "text": "Your desk", "kicker": f"{USER}'s team"})),
+        ("test leftover", film({"kind": "paste", "value": "[test] Client Meeting Prep rehearsal 1"})),
+        ("test leftover", {"blocks": {"unused": [caption("Lorem ipsum dolor sit amet")]}} | film()),
+    ]
+    for kind, parts in leaks:
+        path = write_story(tmp_path, **parts)
+        code, out = cli(check_video, path, "--text-only")
+        assert code == 1 and f"FAIL {kind}" in out, f"{kind}: exit {code}, printed {out!r}"
+    clean = write_story(tmp_path, **film(caption("Create a new agent and give it a name.")))
+    code, out = cli(check_video, clean, "--text-only")
+    assert code == 0 and "check: no path, host, user or test row" in out, out
+
+
+@pytest.mark.usefixtures("this_machine")
+def test_a_path_host_user_test_row_or_local_address_in_page_text_fails_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cli: Cli
+) -> None:
+    """The page text the recorder dumps after each step is scanned, with ffmpeg faked, and a clean page passes."""
+    monkeypatch.setattr(check_video.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(check_video.subprocess, "run", lambda cmd, **_: subprocess.CompletedProcess(cmd, 0, "", ""))
+    story_file = write_story(tmp_path)
+    run = tmp_path / "run"
+    where = run / "demo"
+    (where / "1-intro.frames").mkdir(parents=True)
+    (where / "1-intro.mp4").write_bytes(b"not a real video")
+    (where / "1-intro.findings.json").write_text("[]")
+    page = where / "1-intro.frames" / "step-001.txt"
+    leaks = {
+        "home path": f"Saved to {HOME_PATH}",
+        "host name": f"Connected to {HOST}",
+        "user name": f"Welcome back, {USER}",
+        "test leftover": "[test] Client Meeting Prep rehearsal 1",
+        "local address": "Open http://localhost:3016/build/agents",
+    }
+    for kind, text in leaks.items():
+        page.write_text(f"Agents\n{text}\n")
+        code, out = cli(check_video, story_file, "--run-dir", run)
+        assert code == 1 and f"FAIL {kind}: 1-intro frame step-001" in out, f"{kind}: exit {code}, printed {out!r}"
+    page.write_text("Agents\nClient Meeting Prep\nWealth Advisory Guide\n")
+    code, out = cli(check_video, story_file, "--run-dir", run)
+    assert code == 0 and "check: no path, host, user or test row" in out, out
+
+
+def test_a_bug_or_privacy_finding_the_story_does_not_list_fails_and_a_listed_one_does_not(
+    tmp_path: Path, cli: Cli
+) -> None:
+    """An unlisted bug or privacy finding fails; a UX finding, or one the story lists as known, does not."""
+    bug = {"t": 4.2, "kind": "bug", "severity": "high", "what": "request failed: HTTP 500 POST /v1/agents"}
+    privacy = {"t": 7, "kind": "privacy", "severity": "medium", "what": "a raw record id is on screen: ag_0123456789ab"}
+    ux = {"t": 9, "kind": "UX", "severity": "medium", "what": "the page scrolls sideways"}
+    story_file = write_story(tmp_path)
+    run = tmp_path / "run"
+    (run / "demo").mkdir(parents=True)
+    known = tmp_path / "demo.known.yaml"
+
+    def check(rows: list[dict[str, Any]], listed: list[dict[str, Any]]) -> tuple[int, str]:
+        (run / "demo" / "1-intro.findings.json").write_text(json.dumps(rows))
+        known.write_text(yaml.safe_dump(listed))
+        return cli(findings, "check", story_file, "--run-dir", run)
+
+    code, out = check([bug], [])
+    assert code == 1 and "FAIL finding 1-intro 0:04 [bug, high] request failed: HTTP 500" in out, out
+    code, out = check([privacy], [])
+    assert code == 1 and "FAIL finding 1-intro 0:07 [privacy, medium]" in out, out
+    code, out = check([ux], [])
+    assert code == 0 and "FAIL" not in out and "UX 1" in out, out
+    why = "the console probes for a record made later in the take"
+    code, out = check([bug, privacy], [{"video": 1, "match": "http 500 post /v1/agents", "kind": "bug", "why": why}])
+    assert code == 1 and "FAIL finding 1-intro 0:07" in out and "0:04" not in out, out
+    assert f"(known: {why})" in (run / "demo" / "1-intro.findings.md").read_text()
+    for listed in (
+        {"video": 2, "match": "HTTP 500", "kind": "bug", "why": why},
+        {"video": 1, "match": "HTTP 500", "kind": "privacy", "why": why},
+    ):
+        code, out = check([bug], [listed])
+        assert code == 1 and "FAIL finding 1-intro 0:04" in out, f"{listed} excused a finding it does not match: {out}"
+
+
+def test_scrub_refuses_a_stray_row_on_the_team_and_passes_a_clean_team(tmp_path: Path, stack: Stack, cli: Cli) -> None:
+    """A row that is neither the seed nor made by the story fails the scrub; a clean team passes."""
+    story_file = write_story(tmp_path)
+    run, env = seeded(tmp_path, stack)
+    stack.rows["knowledge-bases"] = [{"id": "kb_1", "name": "Wealth Advisory Guide", "owner": ADVISOR}]
+    stack.rows["tool-modules"] = [{"id": "mod_1", "name": "wealth-portfolios", "teamId": TEAM}]
+    stack.rows["agents"] = [{"id": "ag_1", "name": "Client Meeting Prep", "teamId": TEAM}]
+    code, out = cli(demo_team, "--run-dir", run, "--admin-env", env, "scrub", story_file)
+    assert code == 0 and "holds only the seed and what" in out, out
+    for stray in ("Weekend Draft", "[test] Client Meeting Prep rehearsal 1"):
+        stack.rows["agents"].append({"id": "ag_9", "name": stray, "teamId": TEAM})
+        code, out = cli(demo_team, "--run-dir", run, "--admin-env", env, "scrub", story_file)
+        assert code == 1 and f"FAIL scrub: agent {stray!r}" in out, f"{stray}: exit {code}, printed {out!r}"
+        stack.rows["agents"].pop()
+
+
+def test_clean_deletes_only_what_the_story_made_on_its_own_team(tmp_path: Path, stack: Stack, cli: Cli) -> None:
+    """A clean leaves the seed, the team's other rows and another team's same-named row alone."""
+    story_file = write_story(tmp_path)
+    run, env = seeded(tmp_path, stack)
+    stack.rows["agents"] = [
+        {"id": "ag_1", "name": "Client Meeting Prep", "teamId": TEAM},
+        {"id": "ag_2", "name": "[test] Client Meeting Prep rehearsal 1", "teamId": TEAM},
+        {"id": "ag_3", "name": "Client Meeting Prep", "teamId": OTHER_TEAM},
+        {"id": "ag_4", "name": "Quarterly Draft", "teamId": TEAM},
+    ]
+    stack.rows["knowledge-bases"] = [{"id": "kb_1", "name": "Wealth Advisory Guide", "owner": ADVISOR}]
+    stack.threads = {
+        ADVISOR: [
+            {"threadId": "th_1", "metadata": {"agentName": "Client Meeting Prep"}},
+            {"threadId": "th_2", "metadata": {"agentName": "Quarterly Draft"}},
+        ]
+    }
+    args = ("--run-dir", run, "--admin-env", env, "clean")
+    code, out = cli(demo_team, *args, story_file)
+    assert code == 0 and "WOULD DELETE" in out and stack.deleted() == [], f"a clean without --confirm deleted: {out}"
+    code, out = cli(demo_team, *args, story_file, "--confirm")
+    assert code == 0, out
+    assert stack.deleted() == [
+        "/api/agents/v1/agents/ag_1",
+        "/api/agents/v1/agents/ag_2",
+        "/api/agents/v1/threads/th_1",
+    ], stack.deleted()
+    assert [r["id"] for r in stack.rows["agents"]] == ["ag_3", "ag_4"]
+    assert [r["id"] for r in stack.rows["knowledge-bases"]] == ["kb_1"]
+    greedy = write_story(tmp_path, "greedy", creates=[{"kind": "kb", "name": "Wealth Advisory Guide"}])
+    code, out = cli(demo_team, *args, greedy, "--confirm")
+    assert code != 0 and "which the seed makes" in out, out
+    assert len(stack.deleted()) == 3 and [r["id"] for r in stack.rows["knowledge-bases"]] == ["kb_1"]
+
+
+def test_the_seed_writes_the_salesforce_secret_only_to_its_own_teams_credential(stack: Stack) -> None:
+    """Another team's credential for the app is in the list; the seed makes its own and writes the secret there."""
+    stack.rows["app-credentials"] = [{"id": "cred_other", "teamId": OTHER_TEAM, "app": demo_team.SALESFORCE_APP}]
+    admin = sample_team.sign_in(
+        sample_team.service_urls(stack.origin), "admin@desk.example", "not-a-real-password", TEAM
+    )
+    demo_team.ensure_salesforce(admin, "fake")
+    writes = {(method, path): body for method, path, body in stack.written()}
+    mine = "app-credentials_made"
+    assert ("PUT", f"/api/tools/v1/app-credentials/{mine}/secret") in writes, list(writes)
+    assert not [path for _, path in writes if "cred_other" in path], (
+        f"wrote into another team's credential: {list(writes)}"
+    )
+    team_setting = writes[("PUT", f"/api/tools/v1/apps/{demo_team.SALESFORCE_APP}/team")]
+    assert team_setting["credentialId"] == mine, team_setting
