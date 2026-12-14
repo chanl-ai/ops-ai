@@ -33,7 +33,7 @@ COPIED = (
     "scripts/env_pull.py",
 )
 CANARIES = ("CANARYDBPW", "CANARYADMIN", "CANARYLOGIN", "CANARYMODEL", "CANARYKEYS", "CANARYOPENAI", "CANARYROLES")
-CHAINS = ("agents", "documents", "files", "kb", "models", "platform", "tools")
+CHAINS = ("agents", "documents", "files", "kb", "models", "platform", "runner", "tools")
 SECRETS = {
     "FILE_STAGING_ENV": "STG_APP_PREFIX=stgtest\nSTG_APP=stgtest-app\nSTG_DB_APP=stgtest-db\nSTG_FLY_ORG=stgtest-org\n",
     "FILE_STAGING_DB_URL_TXT": "postgres://stg:CANARYDBPW@db.internal:5432/ops?sslmode=disable\n",

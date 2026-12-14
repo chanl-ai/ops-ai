@@ -1,7 +1,7 @@
 # Staging on one Fly app from one image (docs/deploy/fly-staging.md): build, deploy, migrate, grants, health, click walk, smoke check.
 # App names come from ~/.config/ops-ai/staging.env (deploy/fly/staging.env.example); each recipe loads it with stg_env.sh
 # and stops with a message when it is missing.
-.PHONY: env-pull stg-deploy stg-deploy-ci stg-health stg-model-keys model-key-create model-key-revoke model-gateway-probe stg-rollback stg-smoke stg-db-reset stg-db-restore stg-db-snapshot
+.PHONY: env-pull stg-deploy stg-deploy-ci stg-health stg-model-keys model-key-create model-key-revoke model-gateway-probe stg-rollback stg-smoke stg-db-reset stg-db-restore stg-db-snapshot stg-prototype-up stg-prototype-down
 
 ##@ Staging
 
@@ -10,6 +10,12 @@ stg-deploy: ## Build and deploy REF (default HEAD) to your staging app (STG_APP)
 
 stg-deploy-ci: ## Deploy REF (default develop) to staging on GitHub (deploy-staging.yml) and watch the run; SKIP_WALK=1, REASON=; changes the live app
 	sh $(ROOT)/deploy/fly/stg_deploy_ci.sh
+
+stg-prototype-up: ## Try a risky change on a throwaway Fly app <prefix>-proto-<NAME> that shares staging's database: make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project> OPENAI_API_KEY=<in env> [KEEP=1] [DRY=1]; refuses a branch with a migration; ends the app on exit unless KEEP=1; expires in 2 hours
+	sh $(ROOT)/deploy/fly/stg_prototype.sh up
+
+stg-prototype-down: ## Destroy a throwaway app: make stg-prototype-down NAME=<short>, or EXPIRED=1 for every one past its expiry; an app already gone is fine; DRY=1 prints the steps
+	sh $(ROOT)/deploy/fly/stg_prototype.sh down
 
 stg-rollback: ## Swap the machine back to the image of the release before the current one (or TO=<sha>) and check every process: no build, grants or walk
 	@. $(ROOT)/deploy/fly/stg_env.sh; ref="$(TO)"; [ -n "$$ref" ] || ref=$$(fly releases -a "$$STG_APP" --json | python3 -c \

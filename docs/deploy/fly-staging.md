@@ -253,6 +253,10 @@ After a push to develop deploys staging, the `staging-batch` job of `ci.yml` dec
 When due, it runs `make usecase-test ENV=staging` (every use case marked safe) against staging and writes the `batch` status on the deployed commit: success, or failure naming the count of failed cases; the click walk and smoke check stay in the deploy.
 It is advisory: `ci-ok` does not need it and has finished before it starts, so a red batch never blocks a merge. A deploy skipped by a freeze still ends green, so a batch can then run against the release staging already had. Not yet run on GitHub.
 
+### A throwaway app for a risky change
+
+`make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project>` (with `OPENAI_API_KEY` in the environment and `OPS_SECRETS_CMD` set as for `make env-pull`) tries a change on its own Fly app, `<app-prefix>-proto-<NAME>`, before it reaches staging. It runs `stg_deploy.sh` with `STG_APP` set to that app, so the build, grants, process checks and model-key check are the staging ones, and the app uses staging's database; a branch that adds a migration develop lacks is refused in one line, since the database is shared. The staging files are read with `OPS_SECRETS_CMD` into a mode-700 folder that is removed when the run ends, the secrets go to Fly over stdin, and no value is printed. The app is ended when `up` ends, on success, failure or interrupt, unless `KEEP=1`; every app records an expiry two hours out on its machine, and `make stg-prototype-down EXPIRED=1` destroys those past it. `make stg-prototype-down NAME=<short>` ends one and succeeds when it is already gone. `DRY=1` prints every step, with values masked, and runs none. The click walk and smoke check are skipped unless `SKIP_WALK=0`. Not yet run against Fly: that the `[metadata]` expiry reaches the machine (`up` fails and ends the app if it does not), that a new app creates its volume on deploy, and the machine size, which is the staging default.
+
 ### Production on GitHub: not built yet
 
 No workflow deploys production. A tag `vX.Y.Z` is made by `release-finish.yml` on the merge of a release or hotfix pull request into `main`; nothing deploys
