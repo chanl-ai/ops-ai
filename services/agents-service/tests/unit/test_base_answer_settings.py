@@ -79,6 +79,12 @@ async def test_a_cited_answer_from_a_withholding_base_is_kept() -> None:
     assert result.text == "An outgoing wire costs 25.00 [1]."
 
 
+async def test_a_question_back_to_the_person_is_kept_but_an_uncited_claim_before_one_is_not() -> None:
+    asked = "Which account is the wire from, and is it going abroad?"
+    assert (await turn(asked, WITHHOLDS, [FEES])).text == asked
+    assert (await turn("A wire costs about 30.00. Anything else?", WITHHOLDS, [FEES])).text == MESSAGE
+
+
 async def test_a_base_that_gives_back_pieces_only_never_withholds() -> None:
     result = await turn("A wire costs about 30.00, I think.", PIECES_ONLY, [FEES])
     assert result.text == "A wire costs about 30.00, I think."
