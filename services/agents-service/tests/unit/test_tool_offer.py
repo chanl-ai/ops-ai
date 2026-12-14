@@ -88,9 +88,17 @@ async def test_the_agent_discovery_cap_stops_searches_and_the_trace_names_it() -
     assert step.detail == {"discoveryCapReached": 2}, step.detail
 
 
-def test_knowledge_search_off_leaves_the_tool_out_and_on_restores_it() -> None:
-    # Fails when the switch is ignored (search_knowledge still granted) or when unset stops being today's default.
-    bases: Json = {"collections": ["kb_house_view"], "toolIds": ["search_knowledge", "get_account_balance"]}
-    granted = [_defined({"knowledgeSearch": on}, **bases).granted_tools() for on in (False, True, None)]
-    assert granted[0] == ["get_account_balance"], granted[0]
-    assert all("search_knowledge" in g for g in granted[1:]), granted
+def test_knowledge_search_off_gives_the_turn_no_knowledge_and_on_restores_it() -> None:
+    # Fails when the switch is ignored (search_knowledge still granted), when off still hands the turn its bases (the
+    # automatic knowledge block would search them and the answer cite them; every turn path reads the bases from the
+    # definition), or when unset stops being today's default.
+    bases: Json = {
+        "collections": ["kb_house_view"],
+        "allTeamKnowledgeBases": True,
+        "toolIds": ["search_knowledge", "get_account_balance"],
+    }
+    agents = [_defined({"knowledgeSearch": on}, **bases) for on in (False, True, None)]
+    assert agents[0].granted_tools() == ["get_account_balance"], agents[0].granted_tools()
+    assert (agents[0].default_kb_ids, agents[0].all_team_knowledge) == ([], False), agents[0]
+    assert all("search_knowledge" in a.granted_tools() for a in agents[1:]), [a.granted_tools() for a in agents]
+    assert all((a.default_kb_ids, a.all_team_knowledge) == (["kb_house_view"], True) for a in agents[1:])
