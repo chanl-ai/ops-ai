@@ -1,30 +1,56 @@
 """Table rows as the default split of a file source, by failure mode: items built before they recorded their settings
 that are never rebuilt once the default gains `table_rows`, a base that saved the old default pinning new sources to it,
-and the switch back to the old split."""
+the switch back to the old split, and the knowledge schedule that moves existing sources over: one that never upgrades
+a source saved with the old steps, starts a run on every pass for an item that cannot be rebuilt, starts every rebuild
+at once, or leaves a document card naming the pieces the rows replaced. The schedule is driven as its background
+process runs it (`keep_syncing`), one pass at a time, over a real store."""
 
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
+from typing import Any
 
 import httpx
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity.fastapi import DEV_TEAM
+from ops_kb import schedule
+from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
-from ops_kb.store.knowledge import kb_items, kb_sources
+from ops_kb.search import HybridRetriever
+from ops_kb.service import KnowledgeService
+from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import CardWrite, kb_items, kb_sources, outbox_relay
+from ops_service_kit.http import JsonValue
+from ops_service_kit.narrow import json_object
 from ops_store import isolation
+from ops_store.team_scope import acting_as
 
 from .conftest import kb_client
 from .pdfs import HARDSHIP
+from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
+from .test_rebuild import finished
+from .test_settings_audit import AuditLog
 from .test_sync import file_source, upload
-from .test_sync_settings import base
+from .test_sync_settings import base, texts
 
 SWITCH = "OPS_KB_TABLE_ROWS_DEFAULT"
 LEGACY = ["structure", "context_headers"]
 WITH_ROWS = ["structure", "context_headers", "table_rows"]
+# Two rows that differ by a number: a table kept whole in its text puts both fees in one piece.
+FEES = (
+    "Fees by currency.\n\n| Currency | Fee | Settles |\n|---|---|---|\n"
+    "| Swiss franc 1 | fee 21 dollars | in 1 days |\n"
+    "| Swiss franc 4 | fee 51 dollars | in 2 days |\n"
+    "| Euro 2 | fee 32 dollars | in 3 days |"
+)
+ASK = "what is the fee for Swiss franc 4"
 
 
 async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> None:
@@ -41,6 +67,68 @@ async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> N
                 .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
                 .values(indexed_with=None)
             )
+
+
+async def _without_file(engine: AsyncEngine, tenant: str, source_id: str) -> None:
+    """The item as an app connection's fetch made it before fetched content was kept as a file."""
+    with isolation.tenant_wide("test: an item that kept no file", tenant_id=tenant):
+        async with engine.begin() as c:
+            await c.execute(
+                sa.update(kb_items)
+                .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
+                .values(file_id="")
+            )
+
+
+async def fee_source(client: httpx.AsyncClient, kb_id: str, name: str = "Fee pages") -> dict[str, Any]:
+    """A text source read by the base, with the fee table written into it as one item."""
+    src = data(await client.post("/v1/sources", json={"type": "text", "name": name, "kbIds": [kb_id]}), 201)
+    item = {"name": "wire-fees", "title": "Wire fees", "text": FEES}
+    data(await client.post(f"/v1/sources/{src['id']}/items", json=item))
+    return src
+
+
+def beat_service(
+    engine: AsyncEngine, intake: KnowledgeFiles, readings: LocalReadings | None = None
+) -> KnowledgeService:
+    """The service the knowledge schedule runs on, with the environment's switch as it is when this is called."""
+    return KnowledgeService(
+        KnowledgeStore(engine),
+        intake,
+        HybridRetriever(engine),
+        StaticAgents(),
+        readings=readings or LocalReadings(intake),
+    )
+
+
+async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One pass of the knowledge schedule as its background process runs it, over every tenant. The process ends
+    itself after the last step of the pass, so a test sees exactly one and the rebuilds it started keep running."""
+    stop = asyncio.Event()
+    last = schedule.purge_scores
+
+    async def then_stop(svc: KnowledgeService, now: datetime) -> int:
+        try:
+            return await last(svc, now)
+        finally:
+            stop.set()
+
+    monkeypatch.setattr(schedule, "purge_scores", then_stop)
+    try:
+        await asyncio.wait_for(schedule.keep_syncing(service, stop), timeout=20)
+    finally:
+        monkeypatch.setattr(schedule, "purge_scores", last)
+
+
+async def settled(service: KnowledgeService) -> None:
+    """The rebuilds a pass started, and any they started in turn, run to their end; one that raised left its run."""
+    while service.rebuilds:
+        await asyncio.gather(*list(service.rebuilds), return_exceptions=True)
+
+
+async def settings_runs(client: httpx.AsyncClient, source_id: str) -> list[dict[str, Any]]:
+    runs = data(await client.get(f"/v1/sources/{source_id}/runs"))["data"]
+    return [r for r in runs if r["trigger"] == "settings"]
 
 
 async def test_items_with_no_recorded_settings_are_rebuilt_once_the_default_gains_table_rows(
@@ -84,3 +172,168 @@ async def test_switching_the_default_off_gives_a_new_source_the_old_split(
             made = data(await client.post("/v1/sources", json={"type": "push", "name": f"Fees {flag}"}), 201)
             steps[flag] = made["ingest"]["strategies"]
     assert steps == {"true": [*WITH_ROWS, "card"], "false": [*LEGACY, "card"]}
+
+
+async def test_the_schedule_moves_a_source_saved_with_the_old_steps_to_table_rows_and_back_with_the_switch(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A preset change re-indexes nothing: a source saved with the old steps keeps them, and its table keeps both
+    fees in one piece, until the schedule saves the new steps and rebuilds it, in the audit log as the schedule's
+    change. Turned off, the same pass puts it back at once, though the last rebuild was moments ago."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        src = await fee_source(old, kb_id)
+        assert src["ingest"]["strategies"] == [*LEGACY, "card"]
+        whole = (await texts(old, kb_id, ASK))[0]
+    assert "fee 21 dollars" in whole and "fee 51 dollars" in whole, whole
+
+    monkeypatch.delenv(SWITCH)
+    service = beat_service(engine, intake)
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as new:
+        shown = data(await new.get(f"/v1/sources/{src['id']}"))
+        row = (await texts(new, kb_id, ASK))[0]
+        runs = await settings_runs(new, src["id"])
+    assert shown["ingest"]["strategies"] == [*WITH_ROWS, "card"], shown["ingest"]
+    assert (shown["ingest"]["preset"], shown["reindexNeeded"]) == ("documents", False), shown
+    assert "fee 51 dollars" in row and "fee 21 dollars" not in row, row
+    assert len(runs) == 1, f"the second pass started another run: {runs}"
+
+    monkeypatch.setenv(SWITCH, "false")
+    service = beat_service(engine, intake)
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as back:
+        shown = data(await back.get(f"/v1/sources/{src['id']}"))
+        again = (await texts(back, kb_id, ASK))[0]
+    assert (shown["ingest"]["strategies"], shown["reindexNeeded"]) == ([*LEGACY, "card"], False), shown
+    assert "fee 21 dollars" in again and "fee 51 dollars" in again, again
+
+    log = AuditLog()
+    relay = outbox_relay(engine, {"platform": log.client()})
+    while await relay.once():
+        pass
+    moved = [e for e in log.about(src["id"]) if e["payload"]["action"] == "knowledge.source.settings"]
+    assert [e["actor"] for e in moved] == ["knowledge schedule", "knowledge schedule"], moved
+
+
+class BrokenReadings(LocalReadings):
+    """Fails to read the files named in `broken`, as a document the split cannot take does."""
+
+    broken: frozenset[str] = frozenset()
+
+    async def reading(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, Any]:
+        if file_id in self.broken:
+            raise RuntimeError("the reading cannot be split")
+        return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+
+
+async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passes_after(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An item that fails to rebuild, or has no stored file to rebuild from, stays built under the old settings, so
+    each pass would find it again and start a run: one a minute for ever. The one with no file still gets its steps."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        failing = await fee_source(old, kb_id, "Fee pages")
+        no_file = await fee_source(old, kb_id, "Fee pages from an app")
+        file_id = data(await old.get(f"/v1/sources/{failing['id']}/items"))["data"][0]["fileId"]
+    await _as_first_built(engine, tenant, failing["id"])
+    await _without_file(engine, tenant, no_file["id"])
+
+    monkeypatch.delenv(SWITCH)
+    readings = BrokenReadings(intake)
+    readings.broken = frozenset({file_id})
+    service = beat_service(engine, intake, readings)
+    for _ in range(3):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        failing_runs = await settings_runs(client, failing["id"])
+        no_file_runs = await settings_runs(client, no_file["id"])
+        no_file_steps = data(await client.get(f"/v1/sources/{no_file['id']}"))["ingest"]["strategies"]
+    assert len(failing_runs) == 1, f"a run on every pass: {failing_runs}"
+    assert no_file_runs == [] and no_file_steps == [*WITH_ROWS, "card"], (no_file_runs, no_file_steps)
+
+
+async def test_the_schedule_never_runs_more_than_two_rebuilds_at_once(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every source of every tenant is stale after a deploy, and each rebuild splits and embeds its documents: started
+    together they would hold a process's database connections and the model's calls. The rest wait for a later pass."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        kb_id = await base(client, "Wire fees")
+        mine = [await fee_source(client, kb_id, f"Fee pages {n}") for n in range(3)]
+        for src in mine:
+            await _as_first_built(engine, tenant, src["id"])
+        gate = asyncio.Event()
+        embed_now = KnowledgeService.embed_now
+
+        async def held_embed(self: KnowledgeService, tenant_id: str) -> int:
+            if tenant_id == tenant:
+                await gate.wait()
+            return await embed_now(self, tenant_id)
+
+        monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
+        service = beat_service(engine, intake)
+        running: list[int] = []
+        for _ in range(2):
+            await one_pass(service, monkeypatch)
+            running.append(len(service.rebuilds))
+        stale = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
+        gate.set()
+        await settled(service)
+        for _ in range(3):
+            await one_pass(service, monkeypatch)
+            running.append(len(service.rebuilds))
+            await settled(service)
+        left = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
+    assert running[:2] == [2, 2] and len(stale) >= 1 and max(running) <= 2, (running, stale)
+    assert left == [], "the rebuilds that waited were started by a later pass"
+
+
+async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_replaced_the_table(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card is kept while the document's text is the same, and a split does not change the text; its claims name the
+    pieces of the old split, and the piece that held the table is withdrawn for its rows."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        src = await fee_source(old, kb_id)
+        approved = data(await old.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        await finished(old, approved["rebuild"]["id"])
+        item_id = data(await old.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+        with acting_as(DEV_TEAM):
+            item = (await store.items(tenant, item_id=item_id))[0]
+            table_piece = (await store.chunks(tenant, item_id))[0].id
+            claim: dict[str, JsonValue] = {
+                "text": "Swiss franc 4 costs 51 dollars.",
+                "pieceId": table_piece,
+                "page": None,
+                "quote": "fee 51 dollars",
+            }
+            card = CardWrite(type="Fee list", author="", doc_date="", summary="Wire fees.", claims=[claim])
+            await store.put_card(
+                tenant, item.team_id, item_id, version=item.version, digest=item.content_digest, card=card
+            )
+    monkeypatch.delenv(SWITCH)
+    async with kb_client(engine, tenant, files=intake) as new:
+        saved = data(await new.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": [*WITH_ROWS, "card"]}}))
+        await finished(new, saved["rebuild"]["id"])
+    with acting_as(DEV_TEAM):
+        live = {c.id for c in await store.chunks(tenant, item_id)}
+        kept = await store.card(tenant, item_id)
+    assert kept is not None and kept.claims, kept
+    assert [json_object(c)["pieceId"] in live for c in kept.claims] == [True], (kept.claims, live)
