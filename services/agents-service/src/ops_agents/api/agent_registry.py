@@ -248,11 +248,13 @@ class ToolUse(TypedDict):
 
 
 def tool_use_of(spec: Json) -> ToolUse:
-    """The stored `tools` settings, each unset value as None; a version saved before them has none."""
+    """The stored `tools` settings, each unset value as None; a version saved before them has none. A pin whose
+    grant is gone (dropped as stale by a grant route) is left out: it offers nothing."""
     held = json_object(spec.get("tools"))
     cap, search = held.get("discoveryCap"), held.get("knowledgeSearch")
+    granted = {str(t) for t in json_list(spec.get("toolIds"))}
     return {
-        "pinned": [str(t) for t in json_list(held.get("pinned"))],
+        "pinned": [str(t) for t in json_list(held.get("pinned")) if str(t) in granted],
         "discoveryCap": cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
         "knowledgeSearch": search if isinstance(search, bool) else None,
     }
@@ -284,8 +286,7 @@ def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
         version=version,
         instructions=fragments,
         tools=granted,
-        # A pin whose grant is gone is inert: the save drops it, and a version stored before that offers nothing extra.
-        pinned_tools=[t for t in use["pinned"] if t in granted],
+        pinned_tools=use["pinned"],
         max_builtin_calls=use["discoveryCap"],
         knowledge_search=use["knowledgeSearch"],
         default_kb_ids=list(s.get("collections") or []),
