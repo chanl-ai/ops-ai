@@ -136,7 +136,7 @@ class Box:
             "SPRITE_BIN": str(stub),
             "STUB_HOME": str(self.home),
             "STUB_STATE": str(self.state),
-            "BOX_LOCK_HELD": "ops-ai-box-1",  # the box lock has its own rules; these runs take none
+            "OWNER": "qa-batch-test",  # these runs take the stand-in box's lock and give it back
             "BOX_RUN_POLL": "0.3",
             "BOX_RUN_BACKOFF": "0",
             "BOX_STOP_GRACE": "0",

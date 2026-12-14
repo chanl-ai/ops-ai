@@ -687,14 +687,30 @@ RESTART_CALLS = ("config update", "make -s down", "BRANCH=", "BOX_STEP=", "check
 
 
 def restart_on_a_fake_box(
-    tmp_path: Path, args: tuple[str, ...], lock: str = "", run_id: str = "", owner: str = "builder-a"
+    tmp_path: Path,
+    args: tuple[str, ...],
+    *,
+    lock: str = "",
+    run_id: str = "",
+    owner: str = "builder-a",
+    qa_batch: str = "",
+    usecases_live: bool = False,
+    env: dict[str, str] | None = None,
 ) -> tuple[Run, Path]:
-    """Runs sprite-lane.sh against a fake box. The sprite stub runs box-lock.sh and the `running` verb of
+    """Runs sprite-lane.sh against a fake box. The sprite stub runs box-lock.sh and the `busy` verb of
     qa-batch-box.sh for real in a fake home and only logs every other exec. `lock` is "<owner> <age in s> <run|hold>";
-    `run_id` is a run the box has going: a live process whose command line names its folder, as the box reads it."""
+    `run_id` is a run the box has going: a live process whose command line names its folder, as the box reads it;
+    `qa_batch` is the tag in ~/qa-batch.lock; `usecases_live` makes `pgrep` find use-case processes (a stand-in, so the
+    processes of the machine running the tests decide nothing); `env` is added to the script's environment."""
     home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
     (home / "box").mkdir(parents=True)
     bin_dir.mkdir()
+    (bin_dir / "pgrep").write_text(f'#!/bin/sh\n[ -e "{home}/usecases-live" ]\n')
+    (bin_dir / "pgrep").chmod(0o755)
+    if usecases_live:
+        (home / "usecases-live").write_text("")
+    if qa_batch:
+        (home / "qa-batch.lock").write_text(f"{qa_batch}\n")
     now = int(time.time())
     if lock:
         who, age, kind = lock.split()
@@ -715,18 +731,29 @@ def restart_on_a_fake_box(
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
         '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
         '    case "$*" in\n'
-        f'      *VERB=*|"bash -s -- running") HOME="{home}" "$@" ;;\n'
+        f'      *VERB=*|"bash -s -- busy") HOME="{home}" "$@" ;;\n'
         f'      *) echo "exec $*" >>"{log}" ;;\n'
         "    esac ;;\n"
         f'  *) echo "$*" >>"{log}" ;;\n'
         "esac\n"
     )
     stub.chmod(0o755)
-    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": owner}
-    env.update(BOX_SLEEP_WAIT="1", BOX_SLEEP_POLL="1")
+    proc_env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "SPRITE_ORG": "chanl",
+        "OWNER": owner,
+    }
+    proc_env.update(BOX_SLEEP_WAIT="1", BOX_SLEEP_POLL="1", **(env or {}))
     try:
         done = subprocess.run(
-            ["bash", str(SCRIPT), *args], cwd=ROOT, env=env, capture_output=True, text=True, check=False, timeout=90
+            ["bash", str(SCRIPT), *args],
+            cwd=ROOT,
+            env=proc_env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=90,
         )
     finally:
         if going:
@@ -772,3 +799,51 @@ def test_a_stale_lock_does_not_block_a_restart(tmp_path: Path) -> None:
     result, _ = restart_on_a_fake_box(tmp_path, ("stop", "ops-ai-box-1"), lock="builder-b 3000 run")
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert "stale lock of builder-b" in result.stdout and "make -s down" in result.log
+
+
+HELD_FLAG = {"BOX_LOCK_HELD": "ops-ai-box-1", "BOX_LOCK_KIND": "run"}
+
+
+def test_an_inherited_held_flag_does_not_skip_the_guard(tmp_path: Path) -> None:
+    """A nested call ($0 reset|up|stop) skipped the guard and the lock on BOX_LOCK_HELD, which any shell can inherit."""
+    result, home = restart_on_a_fake_box(tmp_path, ("reset", "ops-ai-box-1"), lock="builder-b 600 run", env=HELD_FLAG)
+    assert result.returncode == 2, (result.returncode, result.stdout, result.stderr)
+    assert "box ops-ai-box-1 is held by builder-b for " in result.stderr and "; wait or ask the holder" in result.stderr
+    assert not [c for c in RESTART_CALLS if c in result.log], result.log
+    assert (home / "box" / "lock").read_text().startswith("builder-b "), "the holder's lock was overwritten"
+
+
+def test_an_inherited_held_flag_does_not_stand_in_for_the_lock(tmp_path: Path) -> None:
+    """With the flag set and no proof from the box that this owner holds the lock, the restart takes the lock."""
+    result, home = restart_on_a_fake_box(tmp_path, ("stop", "ops-ai-box-1"), lock="builder-b 3000 run", env=HELD_FLAG)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert "stale lock of builder-b" in result.stdout, result.stdout
+    assert not (home / "box" / "lock").exists(), "the lock this run took was not given back"
+
+
+def test_walk_is_refused_over_a_live_run_even_when_the_lock_is_stale(tmp_path: Path) -> None:
+    """walk took the stale lock, started the side services under the live run, then gave the lock back."""
+    result, _ = restart_on_a_fake_box(
+        tmp_path, ("walk", "ops-ai-box-1", "/work"), lock="builder-b 3000 run", run_id="20261214-101010"
+    )
+    assert result.returncode == 2, (result.returncode, result.stdout, result.stderr)
+    assert "box ops-ai-box-1 is held by builder-b for run 20261214-101010 since " in result.stderr, result.stderr
+    assert "bash -s side" not in result.log, result.log
+
+
+@pytest.mark.parametrize(
+    ("busy", "said"),
+    [
+        ({"qa_batch": "nightly-1"}, "for qa batch nightly-1 since "),
+        ({"usecases_live": True}, "for use cases running since "),
+    ],
+    ids=["qa-batch-lock", "use-case-processes"],
+)
+def test_a_restart_is_refused_while_the_qa_batch_or_use_cases_hold_the_box(
+    tmp_path: Path, busy: dict[str, object], said: str
+) -> None:
+    """The guard asks what qa-batch-box.sh `busy` asks; `running` alone misses the qa batch lock."""
+    result, _ = restart_on_a_fake_box(tmp_path, ("reset", "ops-ai-box-1"), **busy)  # type: ignore[arg-type]
+    assert result.returncode == 2, (result.returncode, result.stdout, result.stderr)
+    assert f"box ops-ai-box-1 is held by unknown {said}" in result.stderr, result.stderr
+    assert not [c for c in RESTART_CALLS if c in result.log], result.log
