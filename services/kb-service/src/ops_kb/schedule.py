@@ -6,7 +6,11 @@ Every minute it reads each tenant's sources, of every kind, and syncs each one t
 (ops_store.schedule): manual never, every N hours, daily at a time, or weekly on a day, in the schedule's time zone.
 The sync takes the source's lease, so a manual sync, a rebuild and the beat, or two kb-service processes, never run
 one source at once. A source paused, waiting for a reconnect, or whose plugin is off answers as its sync would and is
-tried again at the next due time."""
+tried again at the next due time.
+
+It also starts the rebuild of every source whose items were split under other settings than it now has, which is how a
+change of the default split (table rows) reaches the sources and items that already exist: a settings save starts a
+rebuild itself, but a new default saves nothing. Each pass is safe to run again after a deploy killed a rebuild."""
 
 from __future__ import annotations
 
@@ -19,11 +23,15 @@ from ops_store import background, isolation
 from ops_store.schedule import due as schedule_due
 
 from .service import KnowledgeService, Who
-from .store.knowledge import SourceRow
+from .store.knowledge import ItemRow, SourceRow
 
 log = get_logger(__name__)
 
 FIND_DUE = "background process: the knowledge schedule reads each tenant's tool sources to find the due ones"
+FIND_REBUILD = (
+    "background process: the knowledge schedule reads each tenant's sources and items to find those built under "
+    "other settings"
+)
 FIND_READING = "background process: the knowledge schedule reads each tenant's items waiting for their file's reading"
 FIND_STALE = "background process: the knowledge schedule ends each tenant's runs left running by a stopped process"
 PURGE_WITHDRAWN = (
@@ -32,6 +40,14 @@ PURGE_WITHDRAWN = (
 PURGE_SCORES = "background process: the knowledge schedule deletes each tenant's cached rerank scores past their age"
 # How long a withdrawn piece is kept after a newer version replaced it, as a knowledge snapshot is.
 WITHDRAWN_KEPT = timedelta(days=30)
+# The most background runs one process holds at once (`service.rebuilds`). After a deploy every source is stale, and
+# each rebuild splits and embeds all its documents, so the rest wait for the pass after.
+REBUILDS_AT_ONCE = 2
+# How long a source is left alone after a rebuild from a settings change started on it. An item that cannot be rebuilt
+# stays built under the old settings and would start a run on every pass; steps the pass itself just saved are new work.
+REBUILD_AGAIN_AFTER = timedelta(hours=1)
+# How many of a source's newest runs are read to find that rebuild.
+RUNS_READ = 20
 
 
 def due(service: KnowledgeService, s: SourceRow, now: datetime) -> bool:
@@ -69,6 +85,55 @@ async def run_due(service: KnowledgeService, now: datetime) -> list[str]:
                 except ApiError as e:
                     log.info("kb_schedule_skipped", source=s.id, code=e.code)
     return ran
+
+
+async def rebuilt_lately(service: KnowledgeService, tenant: str, s: SourceRow, now: datetime) -> bool:
+    """Whether a rebuild from a settings change started on the source within REBUILD_AGAIN_AFTER."""
+    runs = await service.store.runs(tenant, source_id=str(s.id), limit=RUNS_READ)
+    return any(r.trigger == "settings" and r.started_at.astimezone(UTC) > now - REBUILD_AGAIN_AFTER for r in runs)
+
+
+async def rebuild_stale(service: KnowledgeService) -> list[str]:
+    """Starts, in the background, the rebuild of each source whose items were built under other settings, after saving
+    the default split's steps on a source still holding the other side of the kill switch's (`upgrade_split`); returns
+    the ids of the sources it started one on. A source waits for a later pass while this process holds
+    REBUILDS_AT_ONCE runs, and when no stale item keeps a file to rebuild from. One rebuilt from a settings change
+    within REBUILD_AGAIN_AFTER waits too, unless this pass saved new steps on it. A paused source is rebuilt: its
+    items are split again from their stored readings and nothing is fetched. A sync holding the source ends the
+    attempt, and the next pass makes it again."""
+    started: list[str] = []
+    if len(service.rebuilds) >= REBUILDS_AT_ONCE:
+        return started
+    now = datetime.now(UTC)
+    for tenant in await service.store.tenants():
+        with isolation.tenant_wide(FIND_REBUILD, tenant_id=tenant):
+            sources = await service.store.sources(tenant)
+            items: dict[str, list[ItemRow]] = {}
+            for item in await service.store.items(tenant):
+                items.setdefault(str(item.source_id), []).append(item)
+        for s in sources:
+            if len(service.rebuilds) >= REBUILDS_AT_ONCE:
+                return started
+            # One source whose stored settings no rule reads must not stop the others being rebuilt.
+            try:
+                moves = service.split_upgrade(s) is not None
+                stale = any(i.file_id for i in service.stale_items(s, items.get(str(s.id), [])))
+            except Exception as e:
+                log.warning("kb_rebuild_unreadable", source=s.id, error=type(e).__name__)
+                continue
+            if not (moves or stale):
+                continue
+            with isolation.scope(tenant, str(s.team_id)):
+                if not moves and await rebuilt_lately(service, tenant, s, now):
+                    continue
+                try:
+                    run = await service.upgrade_split(Who(tenant, "knowledge schedule", str(s.team_id)), s)
+                except ApiError as e:
+                    log.info("kb_rebuild_skipped", source=s.id, code=e.code)
+                    continue
+            if run is not None:
+                started.append(str(s.id))
+    return started
 
 
 async def finish_readings(service: KnowledgeService) -> int:
@@ -123,6 +188,7 @@ async def keep_syncing(service: KnowledgeService, stop: asyncio.Event) -> None:
         now = datetime.now(UTC)
         synced = len(await run_due(service, now))
         settled = await finish_readings(service) + await end_stale_runs(service, now)
-        return synced + settled + await purge_withdrawn(service, now) + await purge_scores(service, now)
+        rebuilt = len(await rebuild_stale(service))
+        return synced + settled + rebuilt + await purge_withdrawn(service, now) + await purge_scores(service, now)
 
     await background.run("knowledge_schedule", once, stop=stop, store=background.LOCAL)

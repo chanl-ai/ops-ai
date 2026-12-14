@@ -23,7 +23,7 @@ It does not own agents or their grants: "used by" asks agents-service (`agents.p
 | `src/ops_kb/query_steps.py` | Rerank and question rewrite around a search, through models-service on a chat-model alias |
 | `src/ops_kb/files.py` | Where a source's files are kept, through files-service |
 | `src/ops_kb/readings.py` | A file's reading from documents-service and its split; `POST /v1/events` takes `reading.finished` and `reading.failed`, and the knowledge schedule asks again for items still `reading` |
-| `src/ops_kb/tool_sources.py`, `schedule.py` | Knowledge read through a connection's tools (the loop is `packages/ops_sources`; this file is its knowledge state and what a fetched item becomes), and the beat that syncs them on schedule |
+| `src/ops_kb/tool_sources.py`, `schedule.py` | Knowledge read through a connection's tools (the loop is `packages/ops_sources`; this file is its knowledge state and what a fetched item becomes), and the beat that syncs them on schedule and starts the rebuild of sources built under other settings (`rebuild_stale`) |
 | `src/ops_kb/seed.py`, `seed/` | The banker demo's two knowledge bases (markdown rendered to PDFs), seeded when a dev kb-service starts |
 | `src/ops_kb/store/` | All database code; `store/knowledge.py:34` names the tenant role `ops_kb_tenant` |
 | `scripts/seed_demo_knowledge.py` | Seeds the demo through the API against a running stack (`--agents` also wires the agents) |
@@ -72,6 +72,7 @@ To check a cited answer end to end, attach a base to a chat turn: `make chat AS=
 - Storing why a reading failed => fixed words per code (`READING_FAILED` in service.py); the reader's message can name the file or a disk path. A settle write passes `only_if="reading"` so a second worker writes nothing
 - A reply that gains a field => run once with `KB_REPIN=1`, read the fixture diff, commit it
 - A change to the default split steps => keep the old steps in `legacy_key` for items with no `indexed_with`, and read a base's saved copy of the old list as unset in `sections_of`; else old items never rebuild and old bases pin new sources to the old steps
+- A beat step that starts rebuilds => cap them by `len(service.rebuilds)`, leave a source rebuilt from settings in the last hour and one whose stale items keep no file (`rebuild_stale`): an item that cannot be rebuilt stays stale and would start a run every minute; a new `tenant_wide` reason also needs its row in `packages/ops_store/tests/test_isolation_sites.py`
 - A list route that accepts `search` => pass the search columns to `list_page`
 - A startup probe of files-service => give it a short per-try timeout so a slow neighbour does not hold the start
 - A new route that reads a base, a source or a run => add `dependencies=SEARCHERS` and a row to `ROUTES` in `tests/test_content_reads.py`, so a person refused search is refused it too

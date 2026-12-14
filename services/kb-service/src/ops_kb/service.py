@@ -52,7 +52,7 @@ from ops_store.schedule import last_slot, next_run
 
 from .agents import AgentDirectory, Usage
 from .ai import CARD_STEP, AiClients, ai_run, on_step, spent_on
-from .cards import on_stored_pieces, shown_claims, write_card
+from .cards import on_stored_pieces, repointed, shown_claims, write_card
 from .embedding import Embedder, EmbedFailed, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
@@ -2137,13 +2137,22 @@ class KnowledgeService:
         """Whether an indexed item's pieces were split, or its file read, under settings the source no longer has.
         An item indexed before items recorded their settings was split with its kind's defaults of the time, which
         are not today's once table rows are a default."""
-        if item.status != "indexed":
-            return False
-        settings = self.settings_of(s)
-        built = item.indexed_with or legacy_key(kind_of(s), ocr=self.ocr)
-        read_ocr = (item.read_with or "").split(":")
-        reread = s.type != "tool" and len(read_ocr) > 1 and read_ocr[1] != settings.parsing.ocr
-        return built != self.key_of(s) or reread
+        return bool(self.stale_items(s, [item]))
+
+    def stale_items(self, s: SourceRow, items: Iterable[ItemRow]) -> list[ItemRow]:
+        """The indexed `items` built under other settings than the source has (`built_under_other_settings`), with the
+        source's settings and key worked out once: the schedule asks this of every item of every source each pass."""
+        settings, key = self.settings_of(s), self.key_of(s)
+        legacy = legacy_key(kind_of(s), ocr=self.ocr)
+        stale: list[ItemRow] = []
+        for item in items:
+            if item.status != "indexed":
+                continue
+            read_ocr = (item.read_with or "").split(":")
+            reread = s.type != "tool" and len(read_ocr) > 1 and read_ocr[1] != settings.parsing.ocr
+            if (item.indexed_with or legacy) != key or reread:
+                stale.append(item)
+        return stale
 
     async def _read_file(
         self,
@@ -2463,7 +2472,9 @@ class KnowledgeService:
         """The version's document card, written by the model on the run's client and ceiling under the source's
         approved card step; nothing is asked for a source whose card step is off or not approved. A card that cannot be
         written leaves the document indexed without one. A card already written for the same text (`digest`) stays,
-        so a rebuild or a version that changes no words does not pay for it again."""
+        so a rebuild or a version that changes no words does not pay for it again. Its claims follow their pieces: a
+        split that replaced the piece a claim names (a table's text, withdrawn for its rows) changes no word of the
+        document, so the card stays and each claim is tied to the live piece that holds its quote."""
         settings = split_settings(self.settings_of(s))
         if not card_on(settings) or not chunks:
             return
@@ -2471,6 +2482,19 @@ class KnowledgeService:
             async with isolation.request_transaction():
                 held = await self.store.card(who.tenant_id, item_id)
             if held is not None and held.content_digest == digest:
+                async with isolation.request_transaction():
+                    live = [(c.id, c.page, c.text) for c in await self.store.chunks(who.tenant_id, item_id)]
+                if (claims := repointed(held.claims, live)) is not None:
+                    kept: CardWrite = {
+                        "type": held.type,
+                        "author": held.author,
+                        "doc_date": held.doc_date,
+                        "summary": held.summary,
+                        "claims": claims,
+                    }
+                    await self.store.put_card(
+                        who.tenant_id, s.team_id, item_id, version=held.version, digest=digest, card=kept
+                    )
                 return
         with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling) as run:
             if run.client is None:
@@ -2998,6 +3022,46 @@ class KnowledgeService:
             rebuild = await self.start_rebuild(who, changed, cards=newly_carded)
         _, by_source = await self._joined(who.tenant_id)
         return {**self._source(changed, by_source.get(source_id, [])), "rebuild": rebuild}
+
+    def split_upgrade(self, s: SourceRow) -> SourceChanges | None:
+        """The settings a source moves to when its saved steps, the card aside, are the default on the other side of
+        the kill switch (settings.kb_table_rows_default): the steps before table rows while rows are the default, the
+        steps with them once the switch is off. None for any other steps, which are somebody's choice, and for a source
+        saved with no steps, which follows the default by itself."""
+        now = self.settings_of(s)
+        steps = list(now.ingest.strategies)
+        plain = [x for x in steps if x != "card"]
+        if self.table_rows and plain == LEGACY_DOCUMENTS_SPLIT:
+            moved = list(FILE_SPLIT)
+        elif not self.table_rows and plain == FILE_SPLIT:
+            moved = list(LEGACY_DOCUMENTS_SPLIT)
+        else:
+            return None
+        if "card" in steps:
+            moved.append("card")
+        return {"settings": wire(self._merged(now, {"ingest": {"strategies": [*moved]}}))}
+
+    async def upgrade_split(self, who: Who, s: SourceRow) -> RunView | None:
+        """Saves the steps `split_upgrade` names, as the schedule's own settings change in the audit log, then rebuilds
+        the items built under other settings, from their stored readings. The source is read again first, so a save a
+        person made a moment ago is not written over. None when no run started: no stale item keeps a file to rebuild
+        from (one fetched before fetched content was kept is rebuilt at its next sync, so a run for it would end the
+        same and start again), or a sync holds the source and the next pass asks again."""
+        tenant, source_id = who.tenant_id, str(s.id)
+        found = await self.store.sources(tenant, [source_id])
+        if not found:
+            return None
+        s = found[0]
+        if (values := self.split_upgrade(s)) is not None:
+            entry = audit_entry(
+                who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(), values,
+                actor=who.email,
+            )  # fmt: skip
+            await self.store.update_source(tenant, source_id, values, audit=entry)
+            s = s.model_copy(update=values)
+        if not any(i.file_id for i in self.stale_items(s, await self.store.items(tenant, source_ids=[source_id]))):
+            return None
+        return await self.start_rebuild(who, s)
 
     async def estimate_ai_steps(self, who: Who, source_id: str) -> AiEstimateView:
         """The chosen AI steps' calls and tokens, from a preview split of up to ESTIMATE_SAMPLE indexed items with a
@@ -3753,10 +3817,14 @@ def audit_entry(  # noqa: PLR0917 - each argument a different part of the entry
     name: str,
     before: Mapping[str, JsonValue],
     values: BaseChanges | SourceChanges,
+    *,
+    actor: str | None = None,
 ) -> AuditEntry | None:
     """The audit entry for a settings change: who made it, which fields changed, and each field before and after
-    (for a nested setting, its changed keys). None when nothing changed. The seed, with no caller, is not audited."""
-    if who.caller is None:
+    (for a nested setting, its changed keys). None when nothing changed. `actor` names a change no person made (the
+    schedule's, with no caller behind it); the seed, with neither, is not audited."""
+    by = actor or (who.caller.sub if who.caller is not None else None)
+    if by is None:
         return None
     changes: Json = {}
     for key, after in values.items():
@@ -3772,7 +3840,7 @@ def audit_entry(  # noqa: PLR0917 - each argument a different part of the entry
     if not changes:
         return None
     return {
-        "actor": who.caller.sub,
+        "actor": by,
         "action": action,
         "target_kind": target_kind,
         "target_id": target_id,
