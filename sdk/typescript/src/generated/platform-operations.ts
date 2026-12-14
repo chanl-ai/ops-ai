@@ -606,6 +606,15 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_create_project": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/projects",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "risk_portfolio": {
     "body": null,
     "headers": [],

@@ -46,8 +46,12 @@ class Policy:
     choices: tuple[tuple[str, str, str], ...] = ()
     # A fact no value of the policy changes, said under it on the Policies page.
     note: str = ""
-    # An "hours" policy's largest value; None takes the general limit of a year.
+    # An "hours" policy's largest value, or a "names" policy's longest name; None takes the general limit (a year of
+    # hours, 200 characters).
     maximum: int | None = None
+    # The console page that draws the policy: "policies" (the Policies page), "approvals" (the team's approval rules,
+    # on the Approvals page) or "risk" (Settings, AI Risk; listed only while the install's risk_area is on).
+    shown_on: str = "policies"
 
 
 KINDS = (
@@ -83,6 +87,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         held_in="team",
         title="Requester may decide",
+        shown_on="approvals",
     ),
     Policy(
         "approvalsFloor",
@@ -92,6 +97,7 @@ POLICIES: tuple[Policy, ...] = (
         "an agent's change to an app always waits for the person or a reviewer.",
         kind="floor_rules",
         title="Approval floor",
+        shown_on="approvals",
     ),
     Policy(
         "extractionFloor",
@@ -196,6 +202,7 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Ask before an agent changes anything in an app",
+        shown_on="approvals",
     ),
     Policy(
         "appChangesByApp",
@@ -208,6 +215,7 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Approval by app",
+        shown_on="approvals",
     ),
     Policy(
         "toolWritesNeedApproval",
@@ -219,6 +227,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Approve every tool write",
+        shown_on="approvals",
     ),
     Policy(
         "appWritesNeedApproval",
@@ -232,6 +241,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Approve writes of these apps",
+        shown_on="approvals",
     ),
     Policy(
         "appsChangeWithoutAsking",
@@ -245,6 +255,7 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Apps that change without asking",
+        shown_on="approvals",
     ),
     Policy(
         "aiSteps",
@@ -358,6 +369,21 @@ POLICIES: tuple[Policy, ...] = (
         "Only the security team adds secrets. Off: builders add and use their own team's secrets.",
         title="Only Security adds secrets",
     ),
+    Policy(
+        "riskBusinessLines",
+        # None until a team admin adds them: a project then names no business line. Once the list has any, a new risk
+        # project's business line must be one of them. Each name fits the project's column (80 characters).
+        {},
+        "The business lines this team's AI Risk projects belong to. A new project names one of them.",
+        kind="names",
+        changed_by=("team", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Business lines",
+        maximum=80,
+        shown_on="risk",
+    ),
 )
 
 BY_KEY: dict[str, Policy] = {p.key: p for p in POLICIES}
@@ -386,7 +412,7 @@ def check_value(key: str, value: Any) -> Any:
         policy.kind == "names"
         and isinstance(value, list)
         and len(cast(list[Any], value)) <= 500
-        and all(isinstance(n, str) and 0 < len(n) <= 200 for n in cast(list[Any], value))
+        and all(isinstance(n, str) and 0 < len(n) <= (policy.maximum or 200) for n in cast(list[Any], value))
     ):
         return list(dict.fromkeys(cast(list[str], value)))
     if policy.kind == "choice" and isinstance(value, str) and value in {c[0] for c in policy.choices}:
@@ -446,7 +472,7 @@ def check_value(key: str, value: Any) -> Any:
         "floor": "a number from 0 to 1, or null",
         "days": "a whole number of days, or null",
         "hours": f"a whole number of hours from 1 to {policy.maximum or 8760}",
-        "names": "a list of up to 500 names, each 1 to 200 characters",
+        "names": f"a list of up to 500 names, each 1 to {policy.maximum or 200} characters",
         "publish_modes": f"an object of area ({', '.join(PUBLISH_AREAS)}) to mode ({', '.join(PUBLISH_MODES)})",
         "choice": f"one of {', '.join(c[0] for c in policy.choices)}",
         "app_changes": "{ask, answer (none, person or reviewer), reviewerRole, testAccountsNeverAsk, testRunsAsk, "

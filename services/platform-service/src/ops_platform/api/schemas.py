@@ -973,6 +973,9 @@ class PolicyOut(Out):
         "by_area", "floor_rules",
     ]  # fmt: skip
     title: str
+    # The console page that draws it: "policies", "approvals" (the team's approval rules) or "risk" (Settings, AI
+    # Risk; listed only while the area is on).
+    shown_on: Literal["policies", "approvals", "risk"]
     # A "choice" policy's options, in order.
     choices: list[PolicyChoice] | None = None
     # A fact no value of the policy changes.

@@ -3,7 +3,9 @@
  * `ops_access.policies.requester_may_decide`; this mirrors its contract for the console, with no area.
  */
 
-const asMap = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+import type { WorkspacePolicy } from './types/workspace-policies';
+
+const asMap =(v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /**
  * Whether whoever asked may approve their own request in `teamId`. A boolean holds for every team (a value stored
@@ -22,9 +24,7 @@ export function requesterMayDecideOf(value: unknown, teamId: string): boolean {
 }
 
 /**
- * Policies Governance › Policies does not list: the approval rules are set on Approvals (the old keys are derived from
- * them), and `approvalsFloor` has no editor until its own screen ships (the generic switch cannot send its object).
+ * Whether Governance › Policies lists a policy: the server says which page draws each one (`shownOn`). The approval
+ * rules and their floor are set on Approvals, and the AI Risk settings under Settings, AI Risk.
  */
-const NOT_ON_POLICIES = new Set(['appChanges', 'appChangesByApp', 'toolWritesNeedApproval', 'appWritesNeedApproval', 'appsChangeWithoutAsking', 'requesterMayDecide', 'approvalsFloor']);
-
-export const listedOnPolicies = (key: string) => !NOT_ON_POLICIES.has(key);
+export const listedOnPolicies = (p: Pick<WorkspacePolicy, 'shownOn'>) => p.shownOn === 'policies';

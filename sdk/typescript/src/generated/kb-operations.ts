@@ -173,6 +173,15 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "knowledge_bases_answer": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/knowledge-bases/answers",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "knowledge_bases_attach_sources": {
     "body": "json",
     "headers": [],

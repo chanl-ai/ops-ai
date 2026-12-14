@@ -942,6 +942,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Project
+         * @description Saves a risk project in the acting team and makes its knowledge base, "Risk: {name}", in Knowledge as the
+         *     caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
+         *     answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
+         *     an install that shows sample data; 409 for a name (any case) or an agent or workflow already a project here;
+         *     503 `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.
+         */
+        post: operations["risk_create_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/projects/{project_id}/hub": {
         parameters: {
             query?: never;
@@ -952,7 +976,9 @@ export interface paths {
         /**
          * Project Hub
          * @description One project's hub: its numbers, risk by category, documents by what triggers them, the latest activity, its
-         *     assessments and the knowledge its drafts answer from. 404 when the team has no such project.
+         *     assessments and the knowledge its drafts answer from. A saved project also names its knowledge base and the
+         *     agent or workflow it stands for, by that one's current name (null when it could not be read in time;
+         *     `removed` when it no longer exists). 404 when the team has no such project.
          */
         get: operations["risk_project_hub"];
         put?: never;
@@ -2662,6 +2688,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[RiskProject] */
+        Envelope_RiskProject_: {
+            data: components["schemas"]["RiskProject"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[RoleCreatedOut] */
         Envelope_RoleCreatedOut_: {
             data: components["schemas"]["RoleCreatedOut"];
@@ -3624,6 +3659,11 @@ export interface components {
             kind: "bool" | "floor" | "days" | "hours" | "publish_modes" | "names" | "choice" | "app_changes" | "app_changes_by_app" | "by_area" | "floor_rules";
             /** Note */
             note?: string | null;
+            /**
+             * Shownon
+             * @enum {string}
+             */
+            shownOn: "policies" | "approvals" | "risk";
             /** Title */
             title: string;
             /** Value */
@@ -3691,6 +3731,8 @@ export interface components {
             id: string;
             /** Internalrisks */
             internalRisks: number;
+            /** Kind */
+            kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
             /** Name */
             name: string;
             /**
@@ -3866,6 +3908,38 @@ export interface components {
             /** Weeks */
             weeks: components["schemas"]["RiskWeek"][];
         };
+        /** RiskProject */
+        RiskProject: {
+            /** Businessline */
+            businessLine: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Id */
+            id: string;
+            /** Kbid */
+            kbId: string;
+            /** Kind */
+            kind: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
+            /** Name */
+            name: string;
+            /** Owneruserid */
+            ownerUserId: string;
+            /**
+             * Residual
+             * @enum {string}
+             */
+            residual: "high" | "medium" | "low";
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scoping" | "drafting" | "in_review" | "evidence_gaps" | "mitigation_overdue" | "approved";
+            subject: components["schemas"]["RiskSubjectRef"] | null;
+            /** Usesai */
+            usesAi: boolean;
+        };
         /** RiskProjectHub */
         RiskProjectHub: {
             /** Activity */
@@ -3874,8 +3948,12 @@ export interface components {
             assessments: components["schemas"]["AssessmentRow"][];
             /** Categories */
             categories: components["schemas"]["ProjectCategory"][];
+            /** Corpuskbid */
+            corpusKbId?: string | null;
             /** Documentgroups */
             documentGroups: components["schemas"]["DocumentGroup"][];
+            /** Kbid */
+            kbId?: string | null;
             project: components["schemas"]["ProjectRow"];
             /**
              * Source
@@ -3885,6 +3963,54 @@ export interface components {
             /** Sources */
             sources: components["schemas"]["KnowledgeSource"][];
             stats: components["schemas"]["ProjectStats"];
+            subject?: components["schemas"]["RiskSubject"] | null;
+        };
+        /** RiskProjectIn */
+        RiskProjectIn: {
+            /** Businessline */
+            businessLine?: string | null;
+            /** Id */
+            id?: string | null;
+            /** Kind */
+            kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
+            /** Name */
+            name: string;
+            /**
+             * Residual
+             * @enum {string}
+             */
+            residual: "high" | "medium" | "low";
+            subject?: components["schemas"]["SubjectIn"] | null;
+            /** Usesai */
+            usesAi: boolean;
+        };
+        /**
+         * RiskSubject
+         * @description The agent or workflow a project stands for, kept by id; its name is read from agents-service when the hub
+         *     opens. `name` is None when it could not be read; `removed` is true only when agents-service no longer has it.
+         */
+        RiskSubject: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "workflow";
+            /** Name */
+            name: string | null;
+            /** Removed */
+            removed: boolean;
+        };
+        /** RiskSubjectRef */
+        RiskSubjectRef: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "workflow";
         };
         /** RiskSummary */
         RiskSummary: {
@@ -4334,6 +4460,16 @@ export interface components {
         StepUpSsoStartIn: {
             /** Next */
             next?: string | null;
+        };
+        /** SubjectIn */
+        SubjectIn: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "workflow";
         };
         /**
          * TeamDeleteCheckOut
@@ -9380,6 +9516,120 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RiskPortfolio_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_create_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskProjectIn"];
+            };
+        };
+        responses: {
+            /** @description The same create again: the project it saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskProject_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskProject_"];
                 };
             };
             /** @description Invalid request */

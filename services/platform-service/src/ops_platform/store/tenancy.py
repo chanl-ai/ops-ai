@@ -71,3 +71,12 @@ class TenantDb(Store):
         with isolation.scope(tenant_id or "", None):
             async with self.tx() as c:
                 yield c
+
+    @asynccontextmanager
+    async def team_tx(self, tenant_id: str, team_id: str) -> AsyncGenerator[AsyncConnection]:
+        """`tenant_tx` in one team, for the platform's team-owned tables (risk_projects): the team policy on
+        PostgreSQL and SQL Server shows and accepts only that team's rows. The acting team is not entered by the
+        request (platform's `acting` names it per call), so the store enters it here."""
+        with isolation.scope(tenant_id, team_id):
+            async with self.tx() as c:
+                yield c

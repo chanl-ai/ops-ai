@@ -1,0 +1,133 @@
+"""Saved AI Risk projects (`risk_projects`), each owned by one team.
+
+Every transaction is `team_tx(tenant, team)`, so the team policy on both databases shows and accepts only the acting
+team's rows, and every query also carries `team_visible`. A project's create and its audit entry land in one
+transaction; the insert runs in a savepoint, so a unique conflict (a name, a subject or an id another request saved
+first) is answered as `ProjectConflict` and the request's connection stays usable.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
+
+from ops_store.team_scope import team_visible
+
+from .audit import record
+from .tables import risk_projects
+from .tenancy import TenantDb
+
+
+class ProjectConflict(Exception):
+    """Another row already holds this project's id, name or subject in the team."""
+
+
+@dataclass(frozen=True)
+class RiskProjectRecord:
+    id: str
+    team_id: str
+    name: str
+    kind: str | None
+    subject_kind: str | None
+    subject_id: str | None
+    business_line: str | None
+    owner_user_id: str
+    uses_ai: bool
+    status: str
+    residual: str
+    kb_id: str
+    revision: int
+    created_by: str
+    created_at: str
+    updated_at: str
+
+
+_COLUMNS = [risk_projects.c[f] for f in RiskProjectRecord.__dataclass_fields__]
+
+
+def _record(row: sa.Row[tuple[object, ...]]) -> RiskProjectRecord:
+    return RiskProjectRecord(*row)  # pyright: ignore[reportArgumentType] - columns in the dataclass field order
+
+
+@dataclass(frozen=True)
+class Taken:
+    """What already holds a new project's name or subject in the team: the project's name, or None."""
+
+    name: str | None
+    subject: str | None
+
+
+class RiskProjects(TenantDb):
+    async def one(self, tenant_id: str, team_id: str, project_id: str) -> RiskProjectRecord | None:
+        async with self.team_tx(tenant_id, team_id) as c:
+            row = (
+                await c.execute(
+                    sa.select(*_COLUMNS).where(
+                        risk_projects.c.tenant_id == tenant_id,
+                        risk_projects.c.team_id == team_id,
+                        risk_projects.c.id == project_id,
+                        team_visible(risk_projects),
+                    )
+                )
+            ).first()
+        return _record(row) if row is not None else None
+
+    async def of_team(self, tenant_id: str, team_id: str) -> list[RiskProjectRecord]:
+        """Every project of the team, in one statement; the portfolio orders them."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            found = await c.execute(
+                sa.select(*_COLUMNS)
+                .where(
+                    risk_projects.c.tenant_id == tenant_id,
+                    risk_projects.c.team_id == team_id,
+                    team_visible(risk_projects),
+                )
+                .order_by(risk_projects.c.name_key)
+            )
+            return [_record(r) for r in found]
+
+    async def taken(self, tenant_id: str, team_id: str, name: str, subject: tuple[str, str] | None) -> Taken:
+        """The projects already holding `name` (any case) or `subject` in the team, in one statement."""
+        held = risk_projects.c.name_key == name.lower()
+        if subject is not None:
+            held = sa.or_(
+                held, sa.and_(risk_projects.c.subject_kind == subject[0], risk_projects.c.subject_id == subject[1])
+            )
+        async with self.team_tx(tenant_id, team_id) as c:
+            found = (
+                await c.execute(
+                    sa.select(risk_projects.c.name, risk_projects.c.name_key, risk_projects.c.subject_id).where(
+                        risk_projects.c.tenant_id == tenant_id,
+                        risk_projects.c.team_id == team_id,
+                        team_visible(risk_projects),
+                        held,
+                    )
+                )
+            ).all()
+        by_name = next((str(r.name) for r in found if r.name_key == name.lower()), None)
+        by_subject = next((str(r.name) for r in found if subject is not None and r.subject_id == subject[1]), None)
+        return Taken(by_name, by_subject)
+
+    async def insert(self, tenant_id: str, p: RiskProjectRecord, *, actor: str, request_id: str) -> None:
+        """Saves `p` and its audit entry together. ProjectConflict when a row already holds its id, name or subject."""
+        async with self.team_tx(tenant_id, p.team_id) as c:
+            try:
+                async with self.attempt(c):
+                    await c.execute(
+                        risk_projects.insert().values(tenant_id=tenant_id, name_key=p.name.lower(), **p.__dict__)
+                    )
+            except IntegrityError as e:
+                raise ProjectConflict(p.id) from e
+            await record(
+                c,
+                tenant_id=tenant_id,
+                team_id=p.team_id,
+                actor=actor,
+                action="risk_project.created",
+                target_kind="risk_project",
+                target_id=p.id,
+                request_id=request_id,
+                detail={"name": p.name, "kind": p.kind, "kbId": p.kb_id},
+            )

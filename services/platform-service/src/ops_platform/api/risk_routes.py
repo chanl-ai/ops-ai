@@ -1,24 +1,35 @@
-"""The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub and /v1/risk/assessments/{id}/draft.
+"""The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub and /v1/risk/assessments/{id}/draft, and
+POST /v1/risk/projects.
 
 Each acts in one team, chosen as every team route chooses it (`acting`: X-Team-Id among the caller's teams, else 403),
 and reads through the source on `app.state.risk_source` (ops_platform.risk). The routes are always registered, so the
 committed OpenAPI document does not depend on the install's flags; with risk_area off each answers 404, as a route that
 does not exist would. The area adds no cell to the roles grid yet, so reading it needs `access.manage` in the acting
-team (403 `admin_required` otherwise); a cell of its own comes with stored assessments.
+team (403 `admin_required` otherwise); a cell of its own comes with stored assessments. Only a person uses the area: an
+API key in either header is refused 401 `person_sign_in_required` before any credential is read.
+
+The create and the hub call kb-service and agents-service as the person (`ops_platform.as_person`), so they take no
+request transaction: no other service is called while a platform transaction is open.
 """
 
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Path
+from fastapi import Depends, FastAPI, Header, Path, Request
+from fastapi.responses import JSONResponse
 
 from ops_identity.fastapi import Tx
-from ops_service_kit.errors import NotFound
+from ops_identity.resolve import is_api_key
+from ops_service_kit.errors import NotFound, Unauthorized
 from ops_service_kit.http import Envelope, error_responses, ok
 from ops_service_kit.settings import Settings
 
-from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSource, risk_source
+from ..as_person import Person, PersonCalls
+from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSource, RiskSubject, risk_source
+from ..risk_projects import ProjectCreate, RiskProject, RiskProjectIn
 from ..store.members import Actor
+from ..store.policies import PolicyStore
+from ..store.risk_projects import RiskProjects
 from ..teams import Members
 
 RecordId = Annotated[str, Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")]
@@ -28,8 +39,25 @@ Source = Annotated[RiskSource, Depends(risk_source)]
 ERRORS = error_responses()
 
 
+def person_only(
+    authorization: Annotated[str | None, Header()] = None, x_api_key: Annotated[str | None, Header()] = None
+) -> None:
+    """AI Risk is used by a person, signed in to the console; a script's API key is told so."""
+    if is_api_key(authorization, x_api_key):
+        raise Unauthorized(
+            "AI Risk changes need a person's sign-in. Sign in to the console and try again.",
+            code="person_sign_in_required",
+        )
+
+
 def install_risk_routes(
-    app: FastAPI, acting: Callable[..., Awaitable[Actor]], settings: Settings, people: Members
+    app: FastAPI,
+    acting: Callable[..., Awaitable[Actor]],
+    settings: Settings,
+    people: Members,
+    *,
+    projects: RiskProjects,
+    policy_store: PolicyStore,
 ) -> None:
     # Signed in first, so a caller with no credentials gets 401 as on every other route, never a 404 that
     # tells them whether the area is on. Tx comes first so `acting` reads inside the request's one transaction;
@@ -41,7 +69,25 @@ def install_risk_routes(
             raise NotFound("Not found.")
         await people.require_admin(actor, "access", "manage")
 
+    # The same check in the same order, with no request transaction: for the routes that call another service.
+    async def area_on_no_tx(actor: Annotated[Actor, Depends(acting)]) -> None:
+        if not settings.feature_flags.on("risk_area"):
+            raise NotFound("Not found.")
+        await people.require_admin(actor, "access", "manage")
+
+    def calls() -> PersonCalls:
+        """Built on first use, so an install on sample data needs no kb or agents endpoint."""
+        if getattr(app.state, "risk_calls", None) is None:
+            app.state.risk_calls = PersonCalls.build(settings)
+        return app.state.risk_calls
+
+    def person_of(request: Request, actor: Actor) -> Person:
+        return Person(request.headers.get("authorization", ""), actor.tenant_id, actor.team_id)
+
+    creating = ProjectCreate(projects, policy_store, stored=settings.risk_source == "stored")
+    key = Depends(person_only)
     on = Depends(area_on)
+    on_no_tx = Depends(area_on_no_tx)
 
     @app.get(
         "/v1/risk/portfolio",
@@ -49,12 +95,35 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskPortfolio],
         responses=ERRORS,
-        dependencies=[on],
+        dependencies=[key, on],
     )
     async def portfolio(_: Tx, actor: Annotated[Actor, Depends(acting)], source: Source) -> Any:  # pyright: ignore[reportUnusedFunction]
         """Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line
         and by category, what needs a decision, and the projects, highest residual risk first."""
         return ok((await source.portfolio(actor.tenant_id, actor.team_id)).model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/projects",
+        name="create_project",
+        tags=["risk"],
+        status_code=201,
+        response_model=Envelope[RiskProject],
+        responses={
+            **ERRORS,
+            200: {"model": Envelope[RiskProject], "description": "The same create again: the project it saved."},
+        },
+        dependencies=[key, on_no_tx],
+    )
+    async def create_project(  # pyright: ignore[reportUnusedFunction]
+        request: Request, body: RiskProjectIn, actor: Annotated[Actor, Depends(acting)]
+    ) -> JSONResponse:
+        """Saves a risk project in the acting team and makes its knowledge base, "Risk: {name}", in Knowledge as the
+        caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
+        answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
+        an install that shows sample data; 409 for a name (any case) or an agent or workflow already a project here;
+        503 `knowledge_unavailable` when Knowledge did not answer, with nothing left behind."""
+        status, made = await creating.create(actor, person_of(request, actor), calls(), body)
+        return ok(made.model_dump(by_alias=True, mode="json"), status)
 
     @app.get(
         "/v1/risk/projects/{project_id}/hub",
@@ -62,14 +131,22 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskProjectHub],
         responses=ERRORS,
-        dependencies=[on],
+        dependencies=[key, on_no_tx],
     )
-    async def project_hub(_: Tx, actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId) -> Any:  # pyright: ignore[reportUnusedFunction]
+    async def project_hub(  # pyright: ignore[reportUnusedFunction]
+        request: Request, actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId
+    ) -> Any:
         """One project's hub: its numbers, risk by category, documents by what triggers them, the latest activity, its
-        assessments and the knowledge its drafts answer from. 404 when the team has no such project."""
+        assessments and the knowledge its drafts answer from. A saved project also names its knowledge base and the
+        agent or workflow it stands for, by that one's current name (null when it could not be read in time;
+        `removed` when it no longer exists). 404 when the team has no such project."""
         hub = await source.project_hub(actor.tenant_id, actor.team_id, project_id)
         if hub is None:
             raise NotFound("No risk project with that id in this team.")
+        if hub.subject is not None:
+            read = await calls().subject_name(person_of(request, actor), hub.subject.kind, hub.subject.id)
+            subject = RiskSubject(kind=hub.subject.kind, id=hub.subject.id, name=read.name, removed=read.removed)
+            hub = hub.model_copy(update={"subject": subject})
         return ok(hub.model_dump(by_alias=True, mode="json"))
 
     @app.get(
@@ -78,7 +155,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskAssessmentDraft],
         responses=ERRORS,
-        dependencies=[on],
+        dependencies=[key, on],
     )
     async def assessment_draft(
         _: Tx, actor: Annotated[Actor, Depends(acting)], source: Source, assessment_id: RecordId

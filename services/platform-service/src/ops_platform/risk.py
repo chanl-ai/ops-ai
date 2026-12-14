@@ -1,14 +1,16 @@
 """The Risk area's reads (flag risk_area): the portfolio, one project's hub and one assessment's draft.
 
-The routes read through `RiskSource`, held on `app.state.risk_source` and chosen once by `source_for(settings)`. The one
-source today, `SampleRiskSource`, serves a fictional portfolio from one file to every team and marks each answer
-`source: "sample"`; a source over stored assessments replaces it in `source_for` alone, and answers `"stored"`. The
-models below are the contract either source answers in, so the console and the SDKs do not change when it does.
+The routes read through `RiskSource`, held on `app.state.risk_source` and chosen once by `source_for(settings)`.
+`SampleRiskSource` serves a fictional portfolio from one file to every team and marks each answer `source: "sample"`;
+`StoredRiskSource` serves each team's saved projects (`risk_projects`) and answers `"stored"`. The install reads one or
+the other, never both. The models below are the contract either source answers in, so the console and the SDKs do not
+change when the install switches.
 """
 
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -21,9 +23,14 @@ from pydantic.alias_generators import to_camel
 from ops_service_kit.http import Out
 from ops_service_kit.settings import Settings
 
+from .store.risk_projects import RiskProjectRecord, RiskProjects
+
 Source = Literal["sample", "stored"]
 Level = Literal["high", "medium", "low"]
 ProjectStatus = Literal["scoping", "drafting", "in_review", "evidence_gaps", "mitigation_overdue", "approved"]
+# What a project assesses: one of the team's agents or workflows (kept by id), an outside system, a vendor's feature
+# or a model. None reads as Other.
+ProjectKind = Literal["agent", "workflow", "outside_system", "vendor_feature", "model"]
 AssessmentStatus = Literal["not_started", "drafting", "in_review", "approved"]
 
 
@@ -99,6 +106,8 @@ class ProjectRow(Out):
     third_party_risks: int
     documents_approved: int
     documents_required: int
+    # None (and every sample row): Other.
+    kind: ProjectKind | None = None
 
 
 class RiskPortfolio(Out):
@@ -162,6 +171,16 @@ class KnowledgeSource(Out):
     weight: Literal["authoritative", "regulation", "reference"]
 
 
+class RiskSubject(Out):
+    """The agent or workflow a project stands for, kept by id; its name is read from agents-service when the hub
+    opens. `name` is None when it could not be read; `removed` is true only when agents-service no longer has it."""
+
+    kind: Literal["agent", "workflow"]
+    id: str
+    name: str | None
+    removed: bool
+
+
 class RiskProjectHub(Out):
     source: Source
     project: ProjectRow
@@ -172,6 +191,11 @@ class RiskProjectHub(Out):
     assessments: list[AssessmentRow]
     # What the drafts answer from; policies and the taxonomy outrank past assessments.
     sources: list[KnowledgeSource]
+    # A saved project's knowledge base, the team's corpus base (none until the Ask is built) and its subject; all
+    # null on the sample source.
+    kb_id: str | None = None
+    corpus_kb_id: str | None = None
+    subject: RiskSubject | None = None
 
 
 class DraftQuestion(Out):
@@ -351,11 +375,111 @@ class SampleRiskSource:
         return RiskAssessmentDraft(source="sample", project_name=project.name, **found.model_dump())
 
 
-def source_for(settings: Settings) -> RiskSource:
+_NO_LEVELS = LevelMix(high=0, medium=0, low=0, total=0)
+
+
+def _row(p: RiskProjectRecord) -> ProjectRow:
+    return ProjectRow(
+        id=p.id,
+        name=p.name,
+        business_line=p.business_line or "",
+        uses_ai=p.uses_ai,
+        status=cast(ProjectStatus, p.status),
+        residual=cast(Level, p.residual),
+        internal_risks=0,
+        third_party_risks=0,
+        documents_approved=0,
+        documents_required=0,
+        kind=cast(ProjectKind | None, p.kind),
+    )
+
+
+@dataclass(frozen=True)
+class StoredRiskSource:
+    """Each team's saved projects (`risk_projects`). Assessments, risks and documents are not saved yet, so every
+    count they feed is 0 and every list of them is empty; nothing sample is mixed in, and each answer says `stored`."""
+
+    store: RiskProjects
+
+    async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio:
+        saved = await self.store.of_team(tenant_id, team_id)
+        rows = sorted((_row(p) for p in saved), key=lambda r: _RESIDUAL_ORDER[r.residual])
+        mix = Counter(r.residual for r in rows)
+        lines = Counter(p.business_line for p in saved if p.business_line)
+        return RiskPortfolio(
+            source="stored",
+            summary=RiskSummary(
+                open_risks=0,
+                open_risks_change=0,
+                above_appetite=0,
+                above_appetite_change=0,
+                projects_in_review=sum(r.status == "in_review" for r in rows),
+                projects_using_ai=sum(r.uses_ai for r in rows),
+                median_days_to_sign_off=0,
+                previous_median_days_to_sign_off=0,
+                mitigations_overdue=0,
+                projects_with_overdue_mitigations=0,
+                open_questions=0,
+                questions_older_than_a_week=0,
+            ),
+            residual_mix=LevelMix(high=mix["high"], medium=mix["medium"], low=mix["low"], total=len(rows)),
+            origin=OriginMix(internal=0, third_party=0, total=0),
+            weeks=[],
+            business_lines=[
+                BusinessLine(name=n, projects=c, open_risks=0, above_appetite=0, median_days_to_sign_off=0)
+                for n, c in sorted(lines.items())
+            ],
+            categories=[],
+            attention=[],
+            projects=rows,
+        )
+
+    async def project_hub(self, tenant_id: str, team_id: str, project_id: str) -> RiskProjectHub | None:
+        p = await self.store.one(tenant_id, team_id, project_id)
+        if p is None:
+            return None
+        return RiskProjectHub(
+            source="stored",
+            project=_row(p),
+            stats=ProjectStats(
+                residual=cast(Level, p.residual),
+                above_appetite=0,
+                risks=0,
+                internal_risks=0,
+                third_party_risks=0,
+                documents_approved=0,
+                documents_required=0,
+                documents_in_review=0,
+                documents_drafting=0,
+                open_questions=0,
+                questions_waiting_on_project=0,
+            ),
+            categories=[],
+            document_groups=[],
+            activity=[],
+            assessments=[],
+            sources=[],
+            kb_id=p.kb_id,
+            subject=(
+                RiskSubject(kind=cast(Literal["agent", "workflow"], p.subject_kind), id=p.subject_id, name=None,
+                            removed=False)
+                if p.subject_kind and p.subject_id
+                else None
+            ),
+        )  # fmt: skip
+
+    async def draft(self, tenant_id: str, team_id: str, assessment_id: str) -> RiskAssessmentDraft | None:
+        del tenant_id, team_id, assessment_id
+        return None
+
+
+def source_for(settings: Settings, store: RiskProjects) -> RiskSource:
     """The one place the Risk area's source is chosen (settings.risk_source)."""
     match settings.risk_source:
         case "sample":
             return SampleRiskSource.from_file(settings.risk_sample_file)
+        case "stored":
+            return StoredRiskSource(store)
 
 
 def risk_source(request: Request) -> RiskSource:

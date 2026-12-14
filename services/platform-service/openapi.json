@@ -2128,6 +2128,25 @@
         "title": "Envelope[RiskProjectHub]",
         "type": "object"
       },
+      "Envelope_RiskProject_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskProject"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskProject]",
+        "type": "object"
+      },
       "Envelope_RoleCreatedOut_": {
         "additionalProperties": false,
         "properties": {
@@ -4740,6 +4759,15 @@
             ],
             "title": "Note"
           },
+          "shownOn": {
+            "enum": [
+              "policies",
+              "approvals",
+              "risk"
+            ],
+            "title": "Shownon",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -4782,7 +4810,8 @@
           "changedBy",
           "effect",
           "kind",
-          "title"
+          "title",
+          "shownOn"
         ],
         "title": "PolicyOut",
         "type": "object"
@@ -4934,6 +4963,24 @@
           "internalRisks": {
             "title": "Internalrisks",
             "type": "integer"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agent",
+                  "workflow",
+                  "outside_system",
+                  "vendor_feature",
+                  "model"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           },
           "name": {
             "title": "Name",
@@ -5492,6 +5539,115 @@
         "title": "RiskPortfolio",
         "type": "object"
       },
+      "RiskProject": {
+        "additionalProperties": false,
+        "properties": {
+          "businessLine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Businessline"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kbId": {
+            "title": "Kbid",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agent",
+                  "workflow",
+                  "outside_system",
+                  "vendor_feature",
+                  "model"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ownerUserId": {
+            "title": "Owneruserid",
+            "type": "string"
+          },
+          "residual": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Residual",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "scoping",
+              "drafting",
+              "in_review",
+              "evidence_gaps",
+              "mitigation_overdue",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskSubjectRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usesAi": {
+            "title": "Usesai",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "subject",
+          "businessLine",
+          "ownerUserId",
+          "usesAi",
+          "status",
+          "residual",
+          "kbId",
+          "revision",
+          "createdAt"
+        ],
+        "title": "RiskProject",
+        "type": "object"
+      },
       "RiskProjectHub": {
         "additionalProperties": false,
         "properties": {
@@ -5516,12 +5672,34 @@
             "title": "Categories",
             "type": "array"
           },
+          "corpusKbId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corpuskbid"
+          },
           "documentGroups": {
             "items": {
               "$ref": "#/components/schemas/DocumentGroup"
             },
             "title": "Documentgroups",
             "type": "array"
+          },
+          "kbId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kbid"
           },
           "project": {
             "$ref": "#/components/schemas/ProjectRow"
@@ -5543,6 +5721,16 @@
           },
           "stats": {
             "$ref": "#/components/schemas/ProjectStats"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskSubject"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5556,6 +5744,154 @@
           "sources"
         ],
         "title": "RiskProjectHub",
+        "type": "object"
+      },
+      "RiskProjectIn": {
+        "additionalProperties": false,
+        "properties": {
+          "businessLine": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Businessline"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "pattern": "^rp_[a-z0-9_]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agent",
+                  "workflow",
+                  "outside_system",
+                  "vendor_feature",
+                  "model"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "residual": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Residual",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubjectIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usesAi": {
+            "title": "Usesai",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "usesAi",
+          "residual"
+        ],
+        "title": "RiskProjectIn",
+        "type": "object"
+      },
+      "RiskSubject": {
+        "additionalProperties": false,
+        "description": "The agent or workflow a project stands for, kept by id; its name is read from agents-service when the hub\nopens. `name` is None when it could not be read; `removed` is true only when agents-service no longer has it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "agent",
+              "workflow"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "removed"
+        ],
+        "title": "RiskSubject",
+        "type": "object"
+      },
+      "RiskSubjectRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "agent",
+              "workflow"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "RiskSubjectRef",
         "type": "object"
       },
       "RiskSummary": {
@@ -6930,6 +7266,32 @@
           }
         },
         "title": "StepUpSsoStartIn",
+        "type": "object"
+      },
+      "SubjectIn": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "agent",
+              "workflow"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "SubjectIn",
         "type": "object"
       },
       "TeamDeleteCheckOut": {
@@ -14675,22 +15037,6 @@
           },
           {
             "in": "header",
-            "name": "x-team-id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Team-Id"
-            }
-          },
-          {
-            "in": "header",
             "name": "authorization",
             "required": false,
             "schema": {
@@ -14703,6 +15049,38 @@
                 }
               ],
               "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
             }
           }
         ],
@@ -14822,22 +15200,6 @@
         "parameters": [
           {
             "in": "header",
-            "name": "x-team-id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Team-Id"
-            }
-          },
-          {
-            "in": "header",
             "name": "authorization",
             "required": false,
             "schema": {
@@ -14850,6 +15212,38 @@
                 }
               ],
               "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
             }
           }
         ],
@@ -14962,21 +15356,41 @@
         "x-ops-public": "sdk"
       }
     },
-    "/v1/risk/projects/{project_id}/hub": {
-      "get": {
-        "description": "One project's hub: its numbers, risk by category, documents by what triggers them, the latest activity, its\nassessments and the knowledge its drafts answer from. 404 when the team has no such project.",
-        "operationId": "risk_project_hub",
+    "/v1/risk/projects": {
+      "post": {
+        "description": "Saves a risk project in the acting team and makes its knowledge base, \"Risk: {name}\", in Knowledge as the\ncaller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again\nanswers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on\nan install that shows sample data; 409 for a name (any case) or an agent or workflow already a project here;\n503 `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.",
+        "operationId": "risk_create_project",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
+            "in": "header",
+            "name": "authorization",
+            "required": false,
             "schema": {
-              "maxLength": 80,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9_-]+$",
-              "title": "Project Id",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
             }
           },
           {
@@ -14994,6 +15408,153 @@
               ],
               "title": "X-Team-Id"
             }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskProjectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskProject_"
+                }
+              }
+            },
+            "description": "The same create again: the project it saved."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskProject_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Create Project",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/projects/{project_id}/hub": {
+      "get": {
+        "description": "One project's hub: its numbers, risk by category, documents by what triggers them, the latest activity, its\nassessments and the knowledge its drafts answer from. A saved project also names its knowledge base and the\nagent or workflow it stands for, by that one's current name (null when it could not be read in time;\n`removed` when it no longer exists). 404 when the team has no such project.",
+        "operationId": "risk_project_hub",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Project Id",
+              "type": "string"
+            }
           },
           {
             "in": "header",
@@ -15009,6 +15570,38 @@
                 }
               ],
               "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
             }
           }
         ],

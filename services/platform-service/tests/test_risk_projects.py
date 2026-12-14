@@ -1,0 +1,318 @@
+"""Saved risk projects, by failure mode: a write served with the area off, with no sign-in or to an API key; a member
+without access.manage creating one; another team reading a team's project, and a second project with no subject;
+a bad body accepted or answered 422, and a write accepted on a sample install; a taken name or subject reaching the
+knowledge service; the knowledge service down or silent leaving a row or a base; a lost row leaving its base; a
+repeated create making a second project or failing to repair; the agent's name copied onto the row; a slow, down or
+refusing agents-service failing the hub or showing the subject removed. Knowledge and agents are faked at the HTTP
+edge; the platform app, its store and its database are real."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+import pytest
+from structlog.testing import capture_logs
+
+from ops_identity import ServiceClient, dev_service_signer
+from ops_platform.as_person import PersonCalls
+from ops_service_kit.settings import Settings
+
+from .conftest import DEMO_PASSWORD, SignInRig
+
+PROJECTS = "/v1/risk/projects"
+
+
+def _json(status: int, data: Any) -> httpx.Response:
+    body = {"success": status < 400, **({"data": data} if status < 400 else {"error": data})}
+    return httpx.Response(status, content=json.dumps(body).encode(), headers={"content-type": "application/json"})
+
+
+@dataclass
+class FakeKnowledge:
+    """kb-service's base routes, as the person: create, read one, delete. `mode` makes it refuse connections
+    (`down`), accept and never answer (`silent`), or refuse deletes (`no_delete`)."""
+
+    bases: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
+    calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    mode: str = "up"
+    # Holds each create until this many have arrived, so two creates both pass the platform's checks first.
+    together: asyncio.Barrier | None = None
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append((request.method, request.url.path))
+        if request.method == "POST" and self.together is not None:
+            await self.together.wait()
+        assert request.headers["authorization"].startswith("Bearer "), "the person's own sign-in is forwarded"
+        team = request.headers.get("x-team-id")
+        if self.mode == "down":
+            raise httpx.ConnectError("refused", request=request)
+        kb_id = request.url.path.rsplit("/", 1)[-1]
+        if request.method == "POST":
+            if self.mode == "silent":
+                self.bases[json.loads(request.content)["id"]] = {"team": team, **json.loads(request.content)}
+                raise httpx.ReadTimeout("no answer", request=request)
+            body = json.loads(request.content)
+            if any(b["name"].lower() == body["name"].lower() and b["team"] == team for b in self.bases.values()):
+                return _json(409, {"code": "conflict", "message": "A knowledge base with this name already exists."})
+            if body["id"] in self.bases:
+                return _json(409, {"code": "conflict", "message": f"A knowledge base with id {body['id']} exists."})
+            self.bases[body["id"]] = {"team": team, **body}
+            return _json(201, {"id": body["id"], "name": body["name"]})
+        if request.method == "GET":
+            found = self.bases.get(kb_id)
+            if found is None or found["team"] != team:
+                return _json(404, {"code": "not_found", "message": "No knowledge base."})
+            return _json(200, {"id": kb_id, "name": found["name"]})
+        if request.method == "DELETE":
+            if self.mode == "no_delete":
+                return _json(403, {"code": "forbidden", "message": "Your role cannot delete knowledge bases."})
+            self.bases.pop(kb_id, None)
+            return httpx.Response(204)
+        raise AssertionError(request.method)
+
+    def made(self) -> list[str]:
+        return [p for m, p in self.calls if m == "POST"]
+
+
+@dataclass
+class FakeAgents:
+    """agents-service's read of one agent or workflow, as the person: 404 outside the agent's team."""
+
+    agents: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
+    calls: int = 0
+    mode: str = "up"
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls += 1
+        if self.mode == "slow":
+            raise httpx.ReadTimeout("slow", request=request)
+        if self.mode == "down":
+            raise httpx.ConnectError("refused", request=request)
+        if self.mode == "refuse":
+            return _json(403, {"code": "forbidden", "message": "Your role cannot read agents."})
+        found = self.agents.get(request.url.path.rsplit("/", 1)[-1])
+        if found is None or found[1] != request.headers.get("x-team-id"):
+            return _json(404, {"code": "not_found", "message": "No agent."})
+        return _json(200, {"id": request.url.path.rsplit("/", 1)[-1], "name": found[0], "teamId": found[1]})
+
+
+@dataclass
+class Edge:
+    kb: FakeKnowledge
+    agents: FakeAgents
+
+
+def _wire(signin: SignInRig, kb: FakeKnowledge, agents: FakeAgents) -> Edge:
+    def client(audience: str, handler: Callable[[httpx.Request], Any]) -> ServiceClient:
+        http = httpx.AsyncClient(base_url=f"http://{audience}", transport=httpx.MockTransport(handler))
+        return ServiceClient(http, dev_service_signer(), "platform", audience)
+
+    signin.app.state.risk_calls = PersonCalls.build(Settings(), kb=client("kb", kb), agents=client("agents", agents))
+    return Edge(kb, agents)
+
+
+@pytest.fixture
+def stored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+    monkeypatch.setenv("OPS_RISK_SOURCE", "stored")
+
+
+@pytest.fixture
+def edge(stored: None, signin: SignInRig) -> Edge:
+    return _wire(signin, FakeKnowledge(), FakeAgents())
+
+
+async def _own_team(signin: SignInRig, email: str, role: str) -> dict[str, str]:
+    await signin.person(email, role=role)
+    r = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
+    return {"Authorization": f"Bearer {r.json()['data']['token']}"}
+
+
+def _body(name: str, **more: Any) -> dict[str, Any]:
+    return {"name": name, "kind": "vendor_feature", "usesAi": True, "residual": "medium", **more}
+
+
+@pytest.fixture
+def area_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPS_FLAGS", raising=False)
+    monkeypatch.setenv("OPS_RISK_SOURCE", "stored")
+
+
+@pytest.fixture
+def sample_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+    monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
+
+
+async def test_a_write_with_the_area_off_is_not_found(area_off: None, signin: SignInRig) -> None:
+    edge = _wire(signin, FakeKnowledge(), FakeAgents())
+    off = await signin.public.post(PROJECTS, json=_body("Off"), headers=signin.admin)
+    assert off.status_code == 404, off.text
+    assert edge.kb.calls == []
+
+
+async def test_a_write_is_refused_unsigned_by_key_or_without_access_manage(edge: Edge, signin: SignInRig) -> None:
+    unsigned = await signin.public.post(PROJECTS, json=_body("Unsigned"))
+    assert unsigned.status_code == 401, unsigned.text
+    for key in ({"Authorization": "Bearer ok_abc123.secret"}, {"X-Api-Key": "ok_abc123.secret"}):
+        by_key = await signin.public.post(PROJECTS, json=_body("By key"), headers=key)
+        assert (by_key.status_code, by_key.json()["error"]["code"]) == (401, "person_sign_in_required"), by_key.text
+    member = await _own_team(signin, f"risk-member@{signin.zone}", "viewer")
+    refused = await signin.public.post(PROJECTS, json=_body("Member"), headers=member)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "admin_required"), refused.text
+    assert edge.kb.calls == []
+
+
+async def test_another_team_cannot_reach_a_project_and_two_without_subject_are_saved(
+    edge: Edge, signin: SignInRig
+) -> None:
+    first = await signin.public.post(PROJECTS, json=_body("Claims triage model"), headers=signin.admin)
+    second = await signin.public.post(PROJECTS, json=_body("Payroll vendor"), headers=signin.admin)
+    assert (first.status_code, second.status_code) == (201, 201), (first.text, second.text)
+    other = await _own_team(signin, f"risk-other@{signin.zone}", "admin")
+    named = await signin.public.post(
+        PROJECTS, json=_body("Sneaky"), headers={**other, "X-Team-Id": signin.security_team}
+    )
+    assert (named.status_code, named.json()["error"]["code"]) == (403, "team_forbidden"), named.text
+    hub = await signin.public.get(f"{PROJECTS}/{first.json()['data']['id']}/hub", headers=other)
+    assert hub.status_code == 404, hub.text
+    portfolio = (await signin.public.get("/v1/risk/portfolio", headers=other)).json()["data"]
+    assert (portfolio["source"], portfolio["projects"]) == ("stored", [])
+
+
+@pytest.mark.parametrize(
+    ("change", "field_name"),
+    [
+        ({"name": ""}, "name"),
+        ({"name": "x" * 121}, "name"),
+        ({"kind": "spreadsheet"}, "kind"),
+        ({"colour": "red"}, "colour"),
+        ({"residual": "extreme"}, "residual"),
+        ({"subject": {"kind": "agent", "id": "agt_1"}}, "subject"),
+        ({"kind": "agent"}, "subject"),
+        ({"kind": "workflow", "subject": {"kind": "agent", "id": "agt_1"}}, "subject"),
+        ({"kind": "agent", "subject": {"kind": "agent", "id": "agt_missing"}}, "subject"),
+        ({"businessLine": "Retail lending"}, "businessLine"),
+    ],
+)
+async def test_a_bad_body_is_refused_with_400_naming_the_field(
+    edge: Edge, signin: SignInRig, change: dict[str, Any], field_name: str
+) -> None:
+    r = await signin.public.post(PROJECTS, json={**_body("Model card review"), **change}, headers=signin.admin)
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "validation_failed"), r.text
+    assert field_name in r.text, r.text
+    assert edge.kb.calls == []
+
+
+async def test_a_write_on_a_sample_install_is_refused_and_makes_no_base(sample_on: None, signin: SignInRig) -> None:
+    edge = _wire(signin, FakeKnowledge(), FakeAgents())
+    r = await signin.public.post(PROJECTS, json=_body("Sample write"), headers=signin.admin)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "sample_source"), r.text
+    assert edge.kb.calls == []
+
+
+async def test_a_taken_name_in_any_case_or_a_taken_subject_never_reaches_knowledge(
+    edge: Edge, signin: SignInRig
+) -> None:
+    edge.agents.agents["agt_intake"] = ("Intake assistant", signin.security_team)
+    built = {"kind": "agent", "subject": {"kind": "agent", "id": "agt_intake"}}
+    assert (await signin.public.post(PROJECTS, json=_body("Vendor review", **built), headers=signin.admin)).is_success
+    made = len(edge.kb.made())
+    same_name = await signin.public.post(PROJECTS, json=_body("vendor REVIEW"), headers=signin.admin)
+    same_subject = await signin.public.post(PROJECTS, json=_body("Second look", **built), headers=signin.admin)
+    assert (same_name.status_code, same_subject.status_code) == (409, 409), (same_name.text, same_subject.text)
+    assert "Intake assistant" in same_subject.json()["error"]["message"]
+    assert len(edge.kb.made()) == made
+
+
+async def test_knowledge_down_or_silent_leaves_no_row_and_no_base(edge: Edge, signin: SignInRig) -> None:
+    edge.kb.mode = "down"
+    down = await signin.public.post(PROJECTS, json=_body("Down"), headers=signin.admin)
+    assert (down.status_code, down.json()["error"]["code"]) == (503, "knowledge_unavailable"), down.text
+    edge.kb.mode = "silent"
+    silent = await signin.public.post(PROJECTS, json=_body("Silent", id="rp_silent1"), headers=signin.admin)
+    assert (silent.status_code, silent.json()["error"]["code"]) == (503, "knowledge_unavailable"), silent.text
+    assert ("DELETE", "/v1/knowledge-bases/kb_rp_silent1") in edge.kb.calls
+    assert edge.kb.bases == {}
+    portfolio = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]
+    assert portfolio["projects"] == []
+
+
+async def test_a_lost_row_removes_its_base_and_a_failed_removal_is_logged(edge: Edge, signin: SignInRig) -> None:
+    edge.agents.agents["agt_payroll"] = ("Payroll helper", signin.security_team)
+    built = {"kind": "agent", "subject": {"kind": "agent", "id": "agt_payroll"}}
+    edge.kb.together = asyncio.Barrier(2)
+    pair = await asyncio.gather(
+        signin.public.post(PROJECTS, json=_body("Payroll A", **built), headers=signin.admin),
+        signin.public.post(PROJECTS, json=_body("Payroll B", **built), headers=signin.admin),
+    )
+    assert sorted(r.status_code for r in pair) == [201, 409], [r.text for r in pair]
+    assert len(edge.kb.bases) == 1
+    edge.kb.mode, edge.kb.together = "no_delete", asyncio.Barrier(2)
+    edge.agents.agents["agt_loans"] = ("Loan desk", signin.security_team)
+    loans = {"kind": "agent", "subject": {"kind": "agent", "id": "agt_loans"}}
+    with capture_logs() as logged:
+        again = await asyncio.gather(
+            signin.public.post(PROJECTS, json=_body("Loans A", id="rp_loans_a", **loans), headers=signin.admin),
+            signin.public.post(PROJECTS, json=_body("Loans B", id="rp_loans_b", **loans), headers=signin.admin),
+        )
+    assert sorted(r.status_code for r in again) == [201, 409], [r.text for r in again]
+    loser = next(r for r in again if r.status_code == 409)
+    left = "kb_rp_loans_b" if loser is again[1] else "kb_rp_loans_a"
+    assert left in edge.kb.bases
+    assert any(e.get("kb_id") == left for e in logged), logged
+
+
+async def test_a_repeated_create_returns_the_project_or_repairs_its_base(edge: Edge, signin: SignInRig) -> None:
+    body = _body("Model inventory", id="rp_inventory")
+    first = await signin.public.post(PROJECTS, json=body, headers=signin.admin)
+    repeat = await signin.public.post(PROJECTS, json=body, headers=signin.admin)
+    assert (first.status_code, repeat.status_code) == (201, 200), (first.text, repeat.text)
+    assert repeat.json()["data"] == first.json()["data"]
+    assert len(edge.kb.made()) == 1
+    changed = await signin.public.post(PROJECTS, json={**body, "residual": "high"}, headers=signin.admin)
+    assert changed.status_code == 409, changed.text
+    # A base the process made before it stopped, with no row: the same id saves the row on that base.
+    edge.kb.bases["kb_rp_orphan"] = {"team": signin.security_team, "id": "kb_rp_orphan", "name": "Risk: Orphan"}
+    repaired = await signin.public.post(PROJECTS, json=_body("Orphan", id="rp_orphan"), headers=signin.admin)
+    assert repaired.status_code == 201, repaired.text
+    assert repaired.json()["data"]["kbId"] == "kb_rp_orphan"
+
+
+async def test_the_hub_shows_the_agents_current_name_or_removed(edge: Edge, signin: SignInRig) -> None:
+    edge.agents.agents["agt_claims"] = ("Claims assistant", signin.security_team)
+    made = await signin.public.post(
+        PROJECTS,
+        json=_body("Claims", kind="agent", subject={"kind": "agent", "id": "agt_claims"}),
+        headers=signin.admin,
+    )
+    hub = f"{PROJECTS}/{made.json()['data']['id']}/hub"
+    edge.agents.agents["agt_claims"] = ("Claims assistant v2", signin.security_team)
+    renamed = (await signin.public.get(hub, headers=signin.admin)).json()["data"]
+    assert renamed["subject"] == {"kind": "agent", "id": "agt_claims", "name": "Claims assistant v2", "removed": False}
+    assert (renamed["kbId"], renamed["project"]["kind"]) == (made.json()["data"]["kbId"], "agent")
+    del edge.agents.agents["agt_claims"]
+    gone = (await signin.public.get(hub, headers=signin.admin)).json()["data"]
+    assert gone["subject"] == {"kind": "agent", "id": "agt_claims", "name": None, "removed": True}
+
+
+@pytest.mark.parametrize("mode", ["slow", "down", "refuse"])
+async def test_a_slow_down_or_refusing_agents_service_opens_the_hub_without_a_name(
+    edge: Edge, signin: SignInRig, mode: str
+) -> None:
+    edge.agents.agents["agt_mail"] = ("Mail sorter", signin.security_team)
+    made = await signin.public.post(
+        PROJECTS,
+        json=_body("Mail", kind="agent", subject={"kind": "agent", "id": "agt_mail"}),
+        headers=signin.admin,
+    )
+    edge.agents.mode, edge.agents.calls = mode, 0
+    r = await signin.public.get(f"{PROJECTS}/{made.json()['data']['id']}/hub", headers=signin.admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["subject"] == {"kind": "agent", "id": "agt_mail", "name": None, "removed": False}
+    assert edge.agents.calls == 1

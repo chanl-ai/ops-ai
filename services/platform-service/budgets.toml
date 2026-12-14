@@ -105,6 +105,8 @@ queries = 7   # the session check plus the caller's live roles for the access.ma
 
 ["GET /v1/risk/projects/{project_id}/hub"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
+transactions = 3   # listed: a saved project's agent or workflow is named by agents-service with no transaction open, so the route takes no Tx; the session, workspace-open and access checks each run in their own
+connections = 3
 
 ["GET /v1/roles"]
 queries = 10   # one more: each role's cells are read through named_grids (the one reader), not counted off the table

@@ -76,6 +76,7 @@ from ..store.lifecycle import LifecycleStore
 from ..store.me import MeStore
 from ..store.members import Actor, MemberRow, TeamStore
 from ..store.policies import PolicyStore
+from ..store.risk_projects import RiskProjects
 from ..store.roles import RoleStore
 from ..store.signin import SignInStore
 from ..store.signin_secrets import SignInSecretStore
@@ -617,8 +618,9 @@ def create_public_app(
             return Actor(str(claims["tenant_id"]), "*", str(claims["sub"]), new_id("req"))
         return await acting(claims, x_team_id)
 
-    app.state.risk_source = risk_source_for(settings)
-    install_risk_routes(app, acting, settings, people)
+    risk_projects = RiskProjects(store.db)
+    app.state.risk_source = risk_source_for(settings, risk_projects)
+    install_risk_routes(app, acting, settings, people, projects=risk_projects, policy_store=PolicyStore(store.db))
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes
@@ -1202,7 +1204,12 @@ def create_public_app(
         await store.end_grant(grant, at=iso(), by="person", actor=str(claims["sub"]), request_id=new_id("req"))
         return Response(status_code=204)
 
-    policies = Policies(policy_store, people, guards={REQUIRED: break_glass.guard_policy})
+    policies = Policies(
+        policy_store,
+        people,
+        guards={REQUIRED: break_glass.guard_policy},
+        risk_area=lambda: settings.feature_flags.on("risk_area"),
+    )
 
     @app.get("/v1/policies", name="list", tags=["policies"], response_model=Envelope[list[PolicyOut]], responses=ERRORS)
     async def list_policies(_: Tx, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]

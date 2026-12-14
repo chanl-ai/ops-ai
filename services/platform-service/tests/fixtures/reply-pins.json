@@ -5778,6 +5778,7 @@
       "readingTier": {},
       "requesterMayDecide": true,
       "reviewSlaHours": 8,
+      "riskBusinessLines": {},
       "securityStepsAlways": false,
       "securityTeamAddsSecrets": false,
       "skillPublishStrict": {},
