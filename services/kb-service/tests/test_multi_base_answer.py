@@ -1,7 +1,8 @@
 """The answer over several bases (a risk project's own base and its team's corpus, or the corpus alone), by failure
 mode: a citation that does not say which base it came from; a second base the person cannot read, or one deleted,
 read and cited; a first base the person cannot read, or one deleted, answered from the others; nothing found answered
-with a guess; and an answer citing a passage number the reply does not list."""
+with a guess; an answer citing a passage number the reply does not list; and a service token answered, though only a
+person asks a question here."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from ops_service_kit.model_calls import ModelCalls
 from .conftest import kb_client
 from .test_bases_and_sources import data
 from .test_query_answer import FACT, LEAD, NO_ANSWER, ScriptedChat
+from .test_retrieval import agents
 
 OPS, FRAUD = {"X-Team-Id": "team_ops"}, {"X-Team-Id": "team_fraud"}
 ASK = "international wire fee"
@@ -88,6 +90,19 @@ async def test_a_first_base_the_person_cannot_read_or_one_deleted_is_refused_as_
             assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", r.text
         too_many = await _answer(client, [corpus, corpus, corpus])
         assert too_many.status_code == 400, too_many.text
+    assert chat.asked == []
+
+
+async def test_a_service_token_is_refused_even_with_knowledge_view(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    chat = ScriptedChat()
+    async with _client(engine, tenant, tmp_path, chat) as client:
+        corpus = await _base(client, "Wire policy", f"{LEAD}{FACT}", OPS)
+        r = await client.post(
+            "/v1/knowledge-bases/answers", json={"kbIds": [corpus], "question": ASK}, headers=agents(tenant)
+        )
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "scope_required"), r.text
     assert chat.asked == []
 
 
