@@ -174,6 +174,28 @@ def pages(k: httpx.Client, kb_id: str, docs: list[tuple[str, str]], where: str) 
         say("FOUND", f"{where}: {len(docs)} documents")
 
 
+def create(p: httpx.Client, path: str, body: dict[str, Any], *, key: str, ids: list[str], what: str) -> httpx.Response:
+    """Posts `body` under the first of `ids` that Knowledge still issues. A base that was deleted retires its id for
+    good (409 id_retired), so the next id in the fixed list is tried; a later run walks the same list and finds the
+    project or library saved under whichever id took."""
+    for i in ids:
+        made = p.post(path, json={**body, key: i})
+        if made.status_code != 409 or "id_retired" not in made.text:
+            return made
+        say("SKIP", f"{what}: the id {i} belonged to a deleted base")
+    sys.exit(f"FAIL  {what}: every id in {ids} belonged to a deleted base")
+
+
+def spare(first: str, n: int = 5) -> list[str]:
+    """`first` and the next ids after it, each the same length, for when a deleted base retired the ones before."""
+    stem = first.rstrip("0123456789")
+    width = len(first) - len(stem)
+    if width:
+        start = int(first[len(stem) :])
+        return [f"{stem}{start + i:0{width}d}" for i in range(n)]
+    return [first, *(f"{first}_{i}" for i in range(2, n + 1))]
+
+
 def sign_in() -> str:
     signed = data(
         httpx.post(f"{PLATFORM}/v1/auth/sign-in", json={"email": LEAD, "password": PASSWORD}, timeout=20), "sign in"
@@ -247,16 +269,26 @@ def main() -> None:
             )
             say("MADE", f"business lines {', '.join(LINES)}")
 
-        corpus = data(p.post("/v1/risk/corpus", json={"requestId": CORPUS_REQUEST}), "the Policy library")
+        made = create(p, "/v1/risk/corpus", {}, key="requestId", ids=spare(CORPUS_REQUEST), what="the Policy library")
+        corpus = data(made, "the Policy library")
         say("OK", f"Policy library {corpus['state']}")
         pages(k, corpus["kbId"], POLICIES, "Policy library")
 
+        # A project is found by its name, since an earlier run may have saved it under a spare id.
+        saved = {str(x["name"]): str(x["id"]) for x in source.get("projects", [])}
         for spec in PROJECTS:
-            body = {key: spec[key] for key in ("id", "name", "kind", "businessLine", "usesAi")}
-            made = p.post("/v1/risk/projects", json=body)
-            project = data(made, f"project {spec['name']}")
-            say("MADE" if made.status_code == 201 else "FOUND", f"project {spec['name']}")
-            pages(k, project["kbId"], spec["docs"], spec["name"])
+            if spec["name"] in saved:
+                hub = data(p.get(f"/v1/risk/projects/{saved[spec['name']]}/hub"), f"project {spec['name']}")
+                kb_id = hub["kbId"]
+                say("FOUND", f"project {spec['name']}")
+            else:
+                body = {key: spec[key] for key in ("name", "kind", "businessLine", "usesAi")}
+                made = create(
+                    p, "/v1/risk/projects", body, key="id", ids=spare(spec["id"]), what=f"project {spec['name']}"
+                )
+                kb_id = data(made, f"project {spec['name']}")["kbId"]
+                say("MADE", f"project {spec['name']}")
+            pages(k, kb_id, spec["docs"], spec["name"])
 
         answer = data(p.post("/v1/risk/answers", json={"question": PROBE}), "a test question to the Policy library")
         if answer.get("shape") != "answer_with_citations":
