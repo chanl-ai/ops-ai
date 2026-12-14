@@ -119,6 +119,78 @@ def test_one_miss_in_any_run_fails_the_proof() -> None:
     assert proof._misses([], [ok, missed]) == 1 and proof._misses([], [ok]) == 0
 
 
+def test_a_row_piece_holds_the_row_a_pipe_form_question_quotes() -> None:
+    """The question set quotes a table row as cells joined by " | "; a row piece writes each cell on its own line, so a
+    literal match drops a first piece that is right, and a cell must not match inside a longer figure."""
+    quoted = "reads received on time | 99.5 percent | Tomas Varga"
+    resp = {"answer": "Tomas Varga, 99.5 percent [1]", "citations": [{"n": 1, "documentId": "d1"}]}
+
+    def top(text: str) -> bool:
+        asked = {"id": "q", "facts": [{"docs": ["levels.xlsx"], "piece_has": quoted, "answer_has": [["Tomas"]]}]}
+        return proof._graded(asked, {**resp, "chunks": [{"text": text}]}, {"d1": "levels.xlsx"}, 1.0).top_ok
+
+    row = "Measure: reads received on time\nTarget: 99.5 percent\nOwner: Tomas Varga"
+    table = "Measure | Target\nrecover | fifteen minutes | Grace\nreads received on time | 99.5 percent | Tomas Varga"
+    sibling = "Measure: Time to recover the Head-end system\nTarget: fifteen minutes\nOwner: Grace Lindqvist"
+    assert top(row) is True and top(table) is True and top(sibling) is False
+    assert top("Measure: reads received on time\nTarget: 199.5 percent\nOwner: Tomas Varga") is False
+
+
+def test_a_table_question_quoting_cells_from_two_rows_cannot_enter_the_set(built: Path) -> None:
+    """A row quoted with one row's name and another row's owner is in no row of the file, even though each cell is."""
+    asked = proof.question_set("tables")
+    assert proof.check(built, asked) == []
+    by_doc: dict[str, list[dict[str, Any]]] = {}
+    for q in asked:
+        by_doc.setdefault(q["facts"][0]["docs"][0], []).append(q)
+    first, second = next(qs for qs in by_doc.values() if len(qs) > 1)[:2]
+    cells = [*first["facts"][0]["piece_has"].split(" | ")[:1], second["facts"][0]["piece_has"].split(" | ")[-1]]
+    mixed = {**first, "facts": [{**first["facts"][0], "piece_has": " | ".join(cells)}]}
+    problems = proof.check(built, [mixed])
+    assert problems and first["id"] in problems[0]
+
+
+def test_a_run_that_would_exceed_the_call_cap_is_refused_before_it_starts(capsys: pytest.CaptureFixture[str]) -> None:
+    """24 table questions asked once cost 24 answer calls; a cap below that refuses before any sign-in or upload."""
+    code = proof.main(["proof.py", "--tables", "--answers", "--max-calls", "10"])
+    assert code == 2 and "--max-calls" in capsys.readouterr().out
+    cap = load("table_eval").over_budget
+    assert cap(24, 1, 60) is None and cap(24, 3, 60) and cap(24, 3, 72) is None
+
+
+def _result(mode: str, label: str, hits: int) -> dict[str, Any]:
+    return {
+        "mode": mode, "label": label, "table_total": 24, "calls": {}, "passes": [{"points": None, "table_hits": hits}],
+    }  # fmt: skip
+
+
+def test_compare_exits_non_zero_when_the_after_run_finds_fewer_table_rows(tmp_path: Path) -> None:
+    """The before and after runs are two files; one that is lower in table hits, or not the same kind of run, fails."""
+    files: dict[str, str] = {}
+    for name, result in {
+        "before": _result("retrieval", "before", 22),
+        "lower": _result("retrieval", "after", 21),
+        "same": _result("retrieval", "after", 22),
+        "answers": _result("answers", "after", 24),
+    }.items():
+        files[name] = str(tmp_path / f"{name}.json")
+        Path(files[name]).write_text(json.dumps(result))
+    assert proof.main(["proof.py", "--compare", files["before"], files["lower"]]) == 1
+    assert proof.main(["proof.py", "--compare", files["before"], files["same"]]) == 0
+    assert proof.main(["proof.py", "--compare", files["before"], files["answers"]]) == 2
+
+
+def test_the_table_subset_is_the_24_and_the_full_set_stays_the_54() -> None:
+    """New table questions sit in questions.json beside the 54 but are asked only by --tables."""
+    full, tables, everything = (proof.question_set(which) for which in ("full", "tables", "all"))
+    old = {"q11", "q12", "q13", "q14", "q15", "q41", "q42", "q43"}
+    ids, asked_in_full = {q["id"] for q in tables}, {q["id"] for q in full}
+    assert (len(full), len(tables), len(everything)) == (54, 24, 70)
+    assert old <= ids and old <= asked_in_full
+    assert len(ids - old) == 16 and (ids - old).isdisjoint(asked_in_full)
+    assert sum(1 for q in full if q.get("false_decline")) == 8
+
+
 @pytest.mark.parametrize(
     ("running", "expected"),
     [
