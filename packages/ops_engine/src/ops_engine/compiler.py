@@ -38,6 +38,7 @@ from ops_checkpointer import LeaseSupersededError
 from ops_contracts import readings as readings_contract
 from ops_contracts.errors import CODES, code_of
 from ops_service_kit.http import Json, JsonList, JsonValue
+from ops_service_kit.model_calls import ENDINGS
 
 from . import ai_steps
 from .definition import FALLBACK, MAPPING_PREFIX, TEXT_PATH, NodeInstance, WorkflowDefinition
@@ -940,6 +941,18 @@ async def ai_prompt(call: NodeCall) -> Outcome:
 # How long Extract from file waits for a background read by default: 20 minutes.
 EXTRACT_WAIT_SECONDS = 1200.0
 
+# The failures of a read that the document, the model's reply, the alias or the model decided, so running the step again
+# fails the same way (or asks the model again, which documents-service has already done for a reply that ended early).
+# The reply endings come from the one list documents-service ends a read on.
+EXTRACT_STANDS_DOWN = (
+    "schema_error",
+    "check_rejected",
+    *sorted(ENDINGS),
+    "alias_not_found",
+    "unknown_model_alias",
+    "model_not_found",
+)
+
 
 async def ai_extract(call: NodeCall) -> Outcome:
     """Extract from file: documents-service's extraction API reads the file and scores every
@@ -1001,20 +1014,8 @@ async def ai_extract(call: NodeCall) -> Outcome:
         )
     if status == "failed":
         error = cast(Json, answer.get("error") or {})
-        # The document, the model's reply, the alias or the model decided these, so running the step again fails the
-        # same way (or asks the model again, which documents-service has already done for a reply that ended early):
-        # the workflow's error port handles them.
-        if error.get("code") in (
-            "schema_error",
-            "check_rejected",
-            "reply_cut_off",
-            "reply_empty",
-            "reply_declined",
-            "reply_filtered",
-            "alias_not_found",
-            "unknown_model_alias",
-            "model_not_found",
-        ):
+        # The workflow's error port handles what a retry cannot change.
+        if error.get("code") in EXTRACT_STANDS_DOWN:
             return Outcome(
                 "error", {"error": error.get("message"), "code": error.get("code"), "details": error.get("details")}
             )
