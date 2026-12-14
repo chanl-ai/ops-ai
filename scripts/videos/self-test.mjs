@@ -75,9 +75,15 @@ export async function selfTest() {
 
     await page.setContent('<div class="animate-spin" style="width:20px;height:20px;border:2px solid #888"></div>');
     const spinning = await feedbackVisible(page);
-    await page.setContent('<p>Your brief is ready.</p>');
+    await page.setContent('<p>Calendar and Mail</p><button aria-label="Stop">Stop</button>');
+    const stoppable = await feedbackVisible(page);
+    await page.setContent('<p>Your brief is ready.</p><button aria-label="Send">Send</button>');
     const idle = await feedbackVisible(page);
-    check('a spinner counts as progress and a plain page does not', spinning === true && idle === false, `spinner ${spinning}, plain page ${idle}`);
+    check(
+      'a spinner counts as progress and a plain page does not',
+      spinning === true && stoppable === true && idle === false,
+      `spinner ${spinning}, stop button ${stoppable}, plain page ${idle}`,
+    );
   } finally {
     await browser.close();
   }
