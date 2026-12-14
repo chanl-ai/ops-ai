@@ -6,7 +6,7 @@ import { ArrowUpRight, BookOpen, LayoutTemplate, Plus } from 'lucide-react';
 
 import { EvalSummaryLine } from '@/components/evals/eval-meta';
 import { AccountSelect } from '@/components/connections/account-select';
-import { AgentToolsByApp } from '@/components/agents/agent-tools-by-app';
+import { AgentToolsByApp, Editable } from '@/components/agents/agent-tools-by-app';
 import { EntityPicker } from '@/components/shared/entity-picker';
 import { OptionAddDialog } from '@/components/shared/option-add-dialog';
 import { FormField } from '@/components/shared/form-field';
@@ -26,6 +26,7 @@ import { guardrailOptions, knowledgeBaseOptions, useOptionLabels, widgetOptionsF
 import { useGuardrailsByIds, type Guardrail } from '@/hooks/guardrail-queries';
 import type { Lookups } from '@/lib/api';
 import { relativeTime } from '@/lib/format';
+import { DISCOVERY_CAP_MAX, knowledgeSearchOn, parseDiscoveryCap, pinsGranted, type ToolUseDraft, type ToolUseProblems, toolUseDraftOf } from '@/lib/tool-use';
 import type { WidgetPin, WidgetSettings } from '@/lib/types/widgets';
 import type { Agent, AgentControls, AgentGuardrails, AgentLimits, AgentPatterns, AgentPublicKeyOverride, AgentRun, Channel, GrantableTool, MemorySettings, ModelAlias, ModelSettings, SkillMenu } from '@/lib/types/domain';
 
@@ -54,6 +55,8 @@ export interface AgentDraft {
   skillMenu: SkillMenu;
   /** How the model works through a turn; saved with the version. */
   patterns: AgentPatterns;
+  /** The pinned tools, the search cap and the knowledge switch; saved whole as the spec's `tools`. */
+  toolUse: ToolUseDraft;
 }
 
 export const draftOf = (a: Agent): AgentDraft => ({
@@ -72,6 +75,7 @@ export const draftOf = (a: Agent): AgentDraft => ({
   memory: a.memory ?? { enabled: true, kinds: ['fact', 'preference', 'episode'] },
   skillMenu: a.skillMenu ?? 'team',
   patterns: a.patterns ?? { thinking: 'default', parallelReads: true },
+  toolUse: toolUseDraftOf(a.tools),
 });
 
 /**
@@ -107,7 +111,14 @@ const SECTION: Record<keyof AgentDraft, string> = {
   memory: 'Memory',
   skillMenu: 'Skills',
   patterns: 'Model and limits',
+  toolUse: 'Tools',
 };
+
+/** Keeps the pinned tools among the granted ones, as the service does when it removes a grant. */
+export function followPins(d: AgentDraft, toolIds: string[]): AgentDraft {
+  const toolUse = pinsGranted(d.toolUse, toolIds);
+  return toolUse === d.toolUse ? d : { ...d, toolUse };
+}
 
 /** Section names whose values differ between the saved agent and the draft. */
 /** Key order aside: the API answers an object's keys in its own order, so a key-order difference is no edit. */
@@ -157,14 +168,80 @@ export function InstructionsSection({ draft, set, toolbar, footer, textareaRef }
  * The tools the agent may call, grouped by app, added through the two-step picker. Grants the registry no longer
  * offers (unpublished, hidden or removed from their module) are listed apart with Remove.
  */
-export function ToolsSection({ agentId, agentName, draft, set, toolIds, onChange, stale = [] }: { agentId: string; agentName: string; draft: AgentDraft; set: Set; toolIds: string[]; onChange: (change: { add?: string[]; remove?: string[] }) => void; stale?: string[] }) {
+export function ToolsSection({
+  agentId,
+  agentName,
+  draft,
+  set,
+  toolIds,
+  onChange,
+  stale = [],
+  canEdit,
+  hasKnowledge,
+  defaultCap,
+  problems,
+}: {
+  agentId: string;
+  agentName: string;
+  draft: AgentDraft;
+  set: Set;
+  toolIds: string[];
+  onChange: (change: { add?: string[]; remove?: string[] }) => void;
+  stale?: string[];
+  /** Whether the person may change the agent; the section stays readable (rows open) when not. */
+  canEdit: boolean;
+  /** The agent holds at least one knowledge base, which is what "on by default" means for the knowledge switch. */
+  hasKnowledge: boolean;
+  /** The install's cap on tool searches per reply, shown while the agent sets none of its own. */
+  defaultCap: number | null;
+  /** What the service refused in the last save, by field. */
+  problems: ToolUseProblems;
+}) {
+  const use = draft.toolUse;
+  const setUse = (change: Partial<ToolUseDraft>) => set('toolUse', { ...use, ...change });
+  const searching = knowledgeSearchOn(use, hasKnowledge);
   return (
-    <AgentToolsByApp agentId={agentId} agentName={agentName} count={toolIds.length} stale={stale.filter((id) => toolIds.includes(id))} onChange={onChange}>
-      <div className="border-t p-4">
-        <FormField id="agent-accounts" label="Account" hint="Which account of an app this agent’s calls use. A workflow step that names its own account wins.">
-          <AccountSelect id="agent-accounts" value={draft.accounts} onChange={(v) => set('accounts', v)} />
-        </FormField>
-      </div>
+    <AgentToolsByApp
+      agentId={agentId}
+      agentName={agentName}
+      count={toolIds.length}
+      stale={stale.filter((id) => toolIds.includes(id))}
+      onChange={onChange}
+      canEdit={canEdit}
+      pins={{ ids: use.pinned, problems: problems.pins, onChange: (id, on) => setUse({ pinned: on ? [...new Set([...use.pinned, id])] : use.pinned.filter((p) => p !== id) }) }}
+    >
+      <Editable canEdit={canEdit}>
+        <div className="border-t p-4">
+          <FormField id="agent-accounts" label="Account" hint="Which account of an app this agent’s calls use. A workflow step that names its own account wins.">
+            <AccountSelect id="agent-accounts" value={draft.accounts} onChange={(v) => set('accounts', v)} />
+          </FormField>
+        </div>
+        <div className="flex flex-col gap-4 border-t p-4" data-testid="agent-tool-use">
+          <p className="text-sm font-medium">How it uses its tools</p>
+          <CapField
+            id="agent-tool-cap"
+            testId="agent-tool-cap"
+            label="Tool searches per reply"
+            value={use.discoveryCap}
+            onChange={(v) => setUse({ discoveryCap: v })}
+            hint={`How many times it may search for a tool or load a skill in one reply, 0 to ${DISCOVERY_CAP_MAX}.${defaultCap === null ? '' : ` Default: ${defaultCap}.`}`}
+            placeholder={defaultCap === null ? 'e.g. 6' : `e.g. ${defaultCap}`}
+            read={parseDiscoveryCap}
+            min={0}
+            max={DISCOVERY_CAP_MAX}
+            error={problems.cap}
+          />
+          <div className="flex items-center justify-between gap-4 rounded-md border bg-card px-3 py-2.5">
+            <div className="min-w-0">
+              <Label htmlFor="agent-knowledge-search">Search its knowledge</Label>
+              <p className="text-xs text-muted-foreground">
+                {searching ? 'It searches its knowledge bases and cites them in answers. Turn off to have it answer without them.' : hasKnowledge ? 'Off: it answers without its knowledge bases and cites nothing from them.' : 'It has no knowledge bases to search. Add one under Knowledge.'}
+              </p>
+            </div>
+            <Switch id="agent-knowledge-search" data-testid="agent-knowledge-search" checked={searching} onCheckedChange={(v) => setUse({ knowledgeSearch: v === hasKnowledge ? null : v })} />
+          </div>
+        </div>
+      </Editable>
     </AgentToolsByApp>
   );
 }
@@ -241,28 +318,64 @@ const UNSURE: Record<AgentGuardrails['whenUnsure'], string> = {
 };
 
 /** A cap as a number field: empty is no cap, so a real agent is not held to a small menu of choices. */
-function CapField({ id, label, value, onChange, hint, placeholder, decimal }: { id: string; label: string; value: number | null; onChange: (v: number | null) => void; hint: string; placeholder: string; decimal?: boolean }) {
+function CapField({
+  id,
+  label,
+  value,
+  onChange,
+  hint,
+  placeholder,
+  decimal,
+  read,
+  min,
+  max,
+  error,
+  testId,
+}: {
+  id: string;
+  label: string;
+  value: number | null;
+  onChange: (v: number | null) => void;
+  hint: string;
+  placeholder: string;
+  decimal?: boolean;
+  /** Reads the typed text for a cap with its own range (zero allowed, an upper limit); the default reads a count or a cost of at least the smallest unit. */
+  read?: (raw: string) => { cap: number | null } | { problem: string };
+  min?: number;
+  max?: number;
+  /** What the service refused, shown while nothing typed is refused here. */
+  error?: string;
+  testId?: string;
+}) {
   // A cost cap takes cents; a count cap is a whole number of at least one.
   const least = decimal ? 0.01 : 1;
   const parse = (raw: string) => (decimal ? Math.round(Number(raw) * 100) / 100 : Math.floor(Number(raw)));
+  const reading = (raw: string): { cap: number | null } | { problem: string } => {
+    if (read) return read(raw);
+    if (raw === '') return { cap: null };
+    return parse(raw) >= least ? { cap: parse(raw) } : { problem: `Enter ${least} or more, or leave it empty for no cap.` };
+  };
   // What is typed while it is not a cap the agent can hold (zero, a negative): shown with its error, and not saved.
   const [refused, setRefused] = React.useState<string | null>(null);
+  const typed = refused === null ? null : reading(refused.trim());
   return (
-    <FormField id={id} label={label} hint={hint} error={refused === null ? undefined : `Enter ${least} or more, or leave it empty for no cap.`}>
+    <FormField id={id} label={label} hint={hint} error={typed && 'problem' in typed ? typed.problem : error}>
       <Input
         id={id}
+        data-testid={testId}
         type="number"
-        min={least}
+        min={min ?? least}
+        max={max}
         step={least}
         inputMode={decimal ? 'decimal' : 'numeric'}
         placeholder={placeholder}
         value={refused ?? value ?? ''}
-        aria-invalid={refused !== null}
+        aria-invalid={refused !== null || !!error}
         onChange={(e) => {
-          const raw = e.target.value.trim();
-          if (raw !== '' && !(parse(raw) >= least)) return setRefused(e.target.value);
+          const next = reading(e.target.value.trim());
+          if ('problem' in next) return setRefused(e.target.value);
           setRefused(null);
-          onChange(raw === '' ? null : parse(raw));
+          onChange(next.cap);
         }}
         className="bg-card"
       />

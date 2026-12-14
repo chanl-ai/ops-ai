@@ -11,15 +11,66 @@ import { Row, Rows, Section } from '@/components/shared/surface';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { useAgentToolAppTools, useAgentToolApps } from '@/hooks/agent-tool-apps-queries';
 import { appCardLines } from '@/lib/tool-picker';
 import type { AgentToolApp } from '@/lib/types/agent-tool-apps';
 
 type Change = { add?: string[]; remove?: string[] };
 
-/** The tools the agent holds of one app, read when the row opens, each with Remove. */
-function HeldTools({ agentId, app, onChange }: { agentId: string; app: AgentToolApp; onChange: (c: Change) => void }) {
+/** The tools the agent always offers (`ids`), and what the last save refused about them, by tool id. */
+export interface PinSettings {
+  ids: string[];
+  problems: Record<string, string>;
+  onChange: (toolId: string, on: boolean) => void;
+}
+
+/**
+ * Disables the controls it wraps for a person who may not change the agent. The rows of this section are not inside the
+ * page's read-only fieldset, so a viewer can still open an app to read which tools it holds and which are always offered.
+ */
+export function Editable({ canEdit, children }: { canEdit: boolean; children: React.ReactNode }) {
+  return (
+    <fieldset disabled={!canEdit} className="contents">
+      {children}
+    </fieldset>
+  );
+}
+
+/** Always offer: the tool is in the agent's list on every turn instead of being found by search. */
+function PinControl({ toolId, label, pins, canEdit }: { toolId: string; label: string; pins: PinSettings; canEdit: boolean }) {
+  const id = `agent-pin-${toolId}`;
+  const problem = pins.problems[toolId];
+  return (
+    <div className="mt-1.5">
+      <div className="flex items-center gap-2">
+        <Switch
+          id={id}
+          data-testid={`agent-pin-${toolId}`}
+          aria-label={`Always offer ${label}`}
+          aria-invalid={!!problem}
+          aria-describedby={problem ? `${id}-problem` : undefined}
+          disabled={!canEdit}
+          checked={pins.ids.includes(toolId)}
+          onCheckedChange={(on) => pins.onChange(toolId, on)}
+        />
+        <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
+          Always offer
+        </Label>
+      </div>
+      {problem && (
+        <p id={`${id}-problem`} role="alert" className="mt-1 text-xs text-destructive-text">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The tools the agent holds of one app, read when the row opens, each with Always offer and Remove. */
+function HeldTools({ agentId, app, onChange, canEdit, pins }: { agentId: string; app: AgentToolApp; onChange: (c: Change) => void; canEdit: boolean; pins?: PinSettings }) {
   const tools = useAgentToolAppTools(agentId, app.id, { granted: true });
   const rows = (tools.data?.pages ?? []).flatMap((p) => p.data);
   if (tools.isPending) return <Skeleton className="m-3 h-10" />;
@@ -31,10 +82,11 @@ function HeldTools({ agentId, app, onChange }: { agentId: string; app: AgentTool
           <div className="min-w-0 flex-1">
             <p className="break-words text-sm">{t.label}</p>
             {t.description && <p className="line-clamp-2 text-xs text-muted-foreground">{t.description}</p>}
+            {pins && <PinControl toolId={t.id} label={t.label} pins={pins} canEdit={canEdit} />}
           </div>
           {app.kind === 'other' && <Badge variant="outline" className="border-warning/40 text-warning-text">Not offered now</Badge>}
           {t.requiresApproval && <Badge variant="outline">Review: {t.approval ?? 'every call'}</Badge>}
-          <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${t.label}`} onClick={() => onChange({ remove: [t.id] })}>
+          <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${t.label}`} disabled={!canEdit} onClick={() => onChange({ remove: [t.id] })}>
             <X className="size-4" />
           </Button>
         </li>
@@ -50,7 +102,7 @@ function HeldTools({ agentId, app, onChange }: { agentId: string; app: AgentTool
   );
 }
 
-function AppRow({ agentId, app, onChange }: { agentId: string; app: AgentToolApp; onChange: (c: Change) => void }) {
+function AppRow({ agentId, app, onChange, canEdit, pins }: { agentId: string; app: AgentToolApp; onChange: (c: Change) => void; canEdit: boolean; pins?: PinSettings }) {
   const [open, setOpen] = React.useState(false);
   const lines = appCardLines(app);
   return (
@@ -64,14 +116,18 @@ function AppRow({ agentId, app, onChange }: { agentId: string; app: AgentToolApp
             <NotAddedLine app={app} testId={`agent-tools-not-added-${app.id}`} />
           </div>
           <AppStateChip app={app} />
-          {!app.connected && <ConnectAppButton agentId={agentId} app={app} testId={`connect-app-${app.id}`} />}
+          {!app.connected && (
+            <Editable canEdit={canEdit}>
+              <ConnectAppButton agentId={agentId} app={app} testId={`connect-app-${app.id}`} />
+            </Editable>
+          )}
           <CollapsibleTrigger asChild>
             <Button type="button" variant="ghost" size="sm" aria-label={`${open ? 'Hide' : 'Show'} ${app.name} tools`}>
               {open ? 'Hide tools' : 'Show tools'} <ChevronDown className={`size-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
             </Button>
           </CollapsibleTrigger>
         </div>
-        <CollapsibleContent>{open && <HeldTools agentId={agentId} app={app} onChange={onChange} />}</CollapsibleContent>
+        <CollapsibleContent>{open && <HeldTools agentId={agentId} app={app} onChange={onChange} canEdit={canEdit} pins={pins} />}</CollapsibleContent>
       </li>
     </Collapsible>
   );
@@ -79,8 +135,9 @@ function AppRow({ agentId, app, onChange }: { agentId: string; app: AgentToolApp
 
 /**
  * The agent's tools grouped by app, as the server groups them (GET /v1/agents/{id}/tool-apps?granted=true): one row per
- * app with its sign-in and how many of its tools the agent holds, opening to those tools with Remove. Grants the registry
- * no longer offers (`stale`) are listed apart, since no app can name them.
+ * app with its sign-in and how many of its tools the agent holds, opening to those tools with Always offer and Remove.
+ * Grants the registry no longer offers (`stale`) are listed apart, since no app can name them. A person who may not
+ * change the agent (`canEdit` false) can still open the rows; only the controls that change it are disabled.
  */
 export function AgentToolsByApp({
   agentId,
@@ -88,6 +145,8 @@ export function AgentToolsByApp({
   count,
   stale,
   onChange,
+  canEdit,
+  pins,
   children,
 }: {
   agentId: string;
@@ -95,6 +154,8 @@ export function AgentToolsByApp({
   count: number;
   stale: string[];
   onChange: (c: Change) => void;
+  canEdit: boolean;
+  pins?: PinSettings;
   children?: React.ReactNode;
 }) {
   const apps = useAgentToolApps(agentId, { granted: true, limit: 50 });
@@ -115,7 +176,7 @@ export function AgentToolsByApp({
         </span>
       }
       description="The only systems this agent may call. Tools marked review pause every call for a person."
-      actions={<AgentToolsPicker hidden={apps.isPending} agentId={agentId} agentName={agentName} open={pickerOpen} onOpenChange={setPickerOpen} onGrant={(ids) => onChange({ add: ids })} />}
+      actions={<AgentToolsPicker hidden={apps.isPending} disabled={!canEdit} agentId={agentId} agentName={agentName} open={pickerOpen} onOpenChange={setPickerOpen} onGrant={(ids) => onChange({ add: ids })} />}
     >
       {apps.isPending ? (
         <Skeleton className="m-4 h-16" data-testid="agent-tools-loading" />
@@ -126,7 +187,7 @@ export function AgentToolsByApp({
       ) : rows.length || stale.length ? (
         <Rows testId="agent-tools-rows">
           {rows.map((a) => (
-            <AppRow key={a.id} agentId={agentId} app={a} onChange={onChange} />
+            <AppRow key={a.id} agentId={agentId} app={a} onChange={onChange} canEdit={canEdit} pins={pins} />
           ))}
           {stale.map((id) => (
             <Row
@@ -139,7 +200,7 @@ export function AgentToolsByApp({
                   <Badge variant="outline" className="border-warning/40 text-warning-text">
                     Gone
                   </Badge>
-                  <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${id}`} onClick={() => onChange({ remove: [id] })}>
+                  <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${id}`} disabled={!canEdit} onClick={() => onChange({ remove: [id] })}>
                     <X className="size-4" />
                   </Button>
                 </>
@@ -152,7 +213,7 @@ export function AgentToolsByApp({
           icon={Wrench}
           title="No tools yet"
           description="The agent can only answer from knowledge. Add an app to let it look things up or act."
-          action={{ label: 'Browse apps', onClick: () => setPickerOpen(true) }}
+          action={canEdit ? { label: 'Browse apps', onClick: () => setPickerOpen(true) } : undefined}
           testId="agent-tools-empty"
         />
       )}
