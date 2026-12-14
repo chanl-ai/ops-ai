@@ -4,7 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { MessageCircleQuestion, Send } from 'lucide-react';
 
-import { keepOpen, useKeptTurns, useReopenOnBack } from '@/components/knowledge/ask-memory';
+import { follow, isLive, keepOpen, useKeptTurns, useReopenOnBack } from '@/components/knowledge/ask-memory';
 import { documentHref } from '@/components/knowledge/document-sheet';
 import { stepReason } from '@/components/knowledge/search-trace';
 import { Working } from '@/components/knowledge/test-sheet';
@@ -40,8 +40,14 @@ type Ask = { mutateAsync: (question: string) => Promise<RiskAnswer>; isPending: 
 /**
  * Ask questions of a project's documents and the Policy library, or of the library alone. Each answer comes from
  * platform-service's Ask route, which reads the bases as the person; citations say which base they came from. Nothing is
- * saved on the server; the questions stay in this browser tab under `memoryKey`, as the Knowledge Test sheet's do, so
- * following a citation and coming Back finds them.
+ * saved on the server; the turns live in the ask store (`ask-memory`) under `memoryKey`, which the Knowledge Test sheet
+ * also uses, so an answer that arrives after the sheet closed or the person followed a citation is on its turn when the
+ * sheet opens again.
+ *
+ * This is a sheet of its own rather than the Test sheet with parts hidden: the Test sheet asks one base through
+ * kb-service's query route and an agent's test turn, with a collection picker and the search trace, while this asks
+ * the risk answer route over two bases and labels each citation with its base. What the two must share (kept turns,
+ * an answer landing after close, Try again, settling a reload) is in the one store both use.
  */
 export function RiskAskSheet({
   open,
@@ -83,12 +89,13 @@ function askFailure(e: unknown): string {
 
 function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
   const [input, setInput] = React.useState('');
-  const [turns, setTurns] = useKeptTurns<Turn>(memoryKey);
+  const [turns, setTurns, key] = useKeptTurns<Turn>(memoryKey);
   const endRef = React.useRef<HTMLDivElement>(null);
   const tooLong = input.trim().length > QUESTION_MAX;
   React.useEffect(() => {
     if (turns.length > 1) endRef.current?.scrollIntoView({ block: 'end' });
   }, [turns]);
+  // Writes go to the store, not this panel's state, so they land after the sheet has closed.
   const patch = (id: string, p: Partial<Turn>) => setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
   async function send(text: string, retry?: string) {
@@ -102,7 +109,7 @@ function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
       setInput('');
     }
     try {
-      patch(id, { answer: await ask.mutateAsync(question) });
+      patch(id, { answer: await follow(key, id, ask.mutateAsync(question)) });
     } catch (e) {
       patch(id, { error: askFailure(e) });
     }
@@ -148,13 +155,16 @@ function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
 
       {/* Answers and failures arrive after the button is pressed, so they are announced as they land. */}
       <div className="flex flex-col gap-4" aria-live="polite" data-testid="risk-ask-turns">
-        {turns.map((t) => (
+        {turns.map((t) => {
+          // Sent before a reload: no request is running for it any more, so its answer will not come.
+          const error = t.error ?? (!t.answer && !isLive(key, t.id) ? 'The answer did not arrive before the page was reloaded.' : undefined);
+          return (
           <div key={t.id} className="flex flex-col gap-3" data-testid="risk-ask-turn">
             <p className="text-sm font-medium">{t.question}</p>
-            {t.error ? (
+            {error ? (
               <Alert variant="destructive" data-testid="risk-ask-failed">
                 <AlertDescription className="flex flex-col items-start gap-2">
-                  {t.error}
+                  {error}
                   <Button size="sm" variant="outline" disabled={ask.isPending} data-testid="risk-ask-try-again" onClick={() => void send(t.question, t.id)}>
                     Try again
                   </Button>
@@ -166,7 +176,8 @@ function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
               <AnswerView answer={t.answer} />
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
       <div ref={endRef} />
     </div>

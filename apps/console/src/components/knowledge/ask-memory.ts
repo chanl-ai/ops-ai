@@ -2,30 +2,28 @@
 
 import * as React from 'react';
 
-// Questions and answers in an ask sheet stay while the person follows a citation and comes back: module scope outlives
-// the sheet within one page load, and session storage covers a full reload of the page they return to.
-const KEPT = new Map<string, unknown[]>();
+import { useSession } from '@/hooks/auth-queries';
+import { useTeam } from '@/hooks/use-team';
+import { keptKey, keptTurns, NO_TURNS, setKept, watchKept } from '@/lib/ask-turns';
 
-function read<T>(key: string): T[] {
-  const held = KEPT.get(key);
-  if (held) return held as T[];
-  try {
-    return JSON.parse(sessionStorage.getItem(key) ?? '[]') as T[];
-  } catch {
-    return [];
-  }
-}
+export { clearKeptTurns, follow, isLive } from '@/lib/ask-turns';
 
-/** One sheet's turns, kept under `key` across closing the sheet and following a citation. */
-export function useKeptTurns<T>(key: string): [T[], React.Dispatch<React.SetStateAction<T[]>>] {
-  const [turns, setTurns] = React.useState<T[]>(() => read<T>(key));
-  React.useEffect(() => {
-    KEPT.set(key, turns);
-    try {
-      sessionStorage.setItem(key, JSON.stringify(turns));
-    } catch {}
-  }, [key, turns]);
-  return [turns, setTurns];
+/**
+ * One sheet's turns, named `name` within the signed-in person's current team (`lib/ask-turns`): the turns, a setter that
+ * works after the sheet has closed, and the full key for `follow` and `isLive`.
+ */
+export function useKeptTurns<T>(name: string): [T[], (next: (turns: T[]) => T[]) => void, string] {
+  const { session } = useSession();
+  const { teamId } = useTeam();
+  const key = keptKey(session?.user.id ?? 'anonymous', teamId ?? 'none', name);
+  const subscribe = React.useCallback((l: () => void) => watchKept(key, l), [key]);
+  const turns = React.useSyncExternalStore(
+    subscribe,
+    () => keptTurns(key),
+    () => NO_TURNS,
+  ) as T[];
+  const set = React.useCallback((next: (turns: T[]) => T[]) => setKept(key, next), [key]);
+  return [turns, set, key];
 }
 
 /** Marks the current history entry, which a citation's navigation leaves behind, so Back reopens the sheet there. */
