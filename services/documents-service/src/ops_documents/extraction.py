@@ -1579,7 +1579,7 @@ class Extractor:
             # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
             system = prompt.SYSTEM + markdown.READER_NOTE
-            answer = await self._asks(row, system, user, schema, many=many, usage=usage, shown=shown)
+            answer = await self._asks(row, system, user, schema, many=many, usage=usage, shown=shown, as_job=as_job)
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.
             reads: dict[str, Json] = {}
@@ -1641,7 +1641,7 @@ class Extractor:
 
     async def _asks(
         self, row: ExtractionRow, system: str, user: str, schema: Json, *, many: bool, usage: Usage,
-        shown: list[page_images.PageImage],
+        shown: list[page_images.PageImage], as_job: bool = False,
     ) -> JsonValue:  # fmt: skip
         """The first reader's answer, in the shape asked for. One owner of every ask after the first: a reply that did
         not fit gets one re-ask in all, and a reply that ended early (cut off, empty) is asked again as often as the
@@ -1668,6 +1668,10 @@ class Extractor:
                     # again about in it, so it counts as a reply that held no answer.
                     raise ModelCallError("the model's reply held no answer", code=EMPTY)
             except ModelCallError as e:
+                if as_job and busy(e) is not None:
+                    # A busy model fails nothing, even after a reply ended early: raised as it is, _refused makes the
+                    # job wait the time asked and read again, where NoAnswer would end the read for a person to type.
+                    raise
                 if first is None:
                     if e.code not in ENDINGS:
                         raise
