@@ -160,6 +160,20 @@ release_box() {
   [ "$BOX_LOCK_KIND" = hold ] || box_lock "$1" release >/dev/null || true
 }
 
+# A verb that restarts or replaces the box's stack (up, reset, branch, base, stop, sleep) is refused, exit 2, naming the
+# holder and the run, while another owner's lock is fresh or a run is going on the box. The decision is box-lock.sh's
+# `guard`; the run is the one qa-batch-box.sh `running` prints. It is asked before the lock is taken, because a take of
+# a stale lock would hide a run that is still going. A nested call runs under its caller's lock, which passed.
+guard_restart() { # <sprite>
+  [ "${BOX_LOCK_HELD:-}" = "$1" ] && return 0
+  default_owner "$1"
+  local going rc=0
+  going=$(sprite_exec "$1" bash -s -- running <"$(dirname "$0")/qa-batch-box.sh") || die "could not ask $1 whether a run is going"
+  sprite_exec "$1" env VERB=guard "OWNER=$OWNER" "NAME=$1" "RUN=$going" bash -s \
+    <"$(dirname "$0")/box-lock.sh" || rc=$?
+  [ "$rc" -eq 0 ] || exit "$rc"
+}
+
 # --- detached runs ----------------------------------------------------------------------------------------------------
 # A run that outlives one `sprite exec`: a single exec held open for hours ended with "connection closed" and the run
 # half done. The run starts detached on the box (scripts/qa-batch-box.sh run: log, status and start time in
@@ -302,6 +316,7 @@ case "${1:-}" in
     sprite=$(sprite_name "$name")
     branch=${3:-main} gated=${4:-}
     exists "$sprite" || "$(sprite_bin)" create --skip-console -o "$org" "$sprite"
+    guard_restart "$sprite"
     hold_box "$sprite"
     origin=$(box_url "$sprite")
     # The address is public; the box's own gate (scripts/box-setup.sh) admits only browsers that opened the link from
@@ -320,6 +335,7 @@ case "${1:-}" in
     ;;
   base)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
+    guard_restart "$sprite"
     hash=$(base_hash)
     existing=$(base_id "$sprite" "$hash" || true)
     [ -n "$existing" ] && [ -z "${FORCE:-}" ] || hold_box "$sprite"
@@ -342,6 +358,7 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh branch <name> <branch>}")
     branch=${3:?usage: sprite-lane.sh branch <name> <branch>}
     exists "$sprite" || die "no box named $sprite"
+    guard_restart "$sprite"
     gate_box "$sprite" "$branch"
     hold_box "$sprite"
     hash=$(base_hash)
@@ -549,6 +566,7 @@ case "${1:-}" in
     verb=$1
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh $verb <name>}")
     exists "$sprite" || die "no box named $sprite"
+    guard_restart "$sprite"
     hold_box "$sprite"
     # stop also stops the app and the box's services. sleep leaves them running: a box with nothing connected is
     # suspended by Fly with its processes intact (same pids, connections still open), so the next wake is instant.

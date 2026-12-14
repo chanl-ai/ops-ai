@@ -31,8 +31,33 @@ case "${VERB:-}" in
     else echo "box free"; fi
     exit 0
     ;;
+  guard)
+    # Read-only; asked by every verb of sprite-lane.sh that restarts or replaces the box's stack (up, reset, branch,
+    # base, stop, sleep) before it takes the lock. Refused (exit 2, nothing written) while a box run is going (RUN=<id>,
+    # the id qa-batch-box.sh `running` prints; its folder is under RUNS_DIR), whoever holds the lock and even when the
+    # lock is stale, since a run outlives the session that renewed it; or while another OWNER holds a lock that is not
+    # stale. The lock's own OWNER passes the lock test. NAME= is the box, for the message.
+    if held_by; then holder=$who held_since=$since; else holder=unknown held_since=; fi
+    [[ -z "${RUN:-}" || "${RUN:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "box-lock: RUN must be a run id" >&2; exit 2; }
+    refuse=
+    [[ -n "${RUN:-}" ]] && refuse=1
+    [[ -n "$held_since" && "$holder" != "$owner" ]] && ((now - held_since <= stale)) && refuse=1
+    [[ -n "$refuse" ]] || exit 0
+    started=$held_since
+    what="its ${was:-run} lock"
+    if [[ -n "${RUN:-}" ]]; then
+      what="run $RUN"
+      started=$(cat "${RUNS_DIR:-$HOME/box/runs}/$RUN/started" 2>/dev/null) || started=$held_since
+    fi
+    when=unknown
+    if [[ "$started" =~ ^[0-9]+$ ]]; then
+      when=$(date -u -d "@$started" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -r "$started" '+%Y-%m-%d %H:%M UTC')
+    fi
+    echo "box ${NAME:-this box} is held by $holder for $what since $when; wait or ask the holder" >&2
+    exit 2
+    ;;
   take | renew | put | release | runs) ;;
-  *) echo "box-lock: VERB=take|renew|put|release|show|runs" >&2; exit 2 ;;
+  *) echo "box-lock: VERB=take|renew|put|release|show|runs|guard" >&2; exit 2 ;;
 esac
 [[ "$owner" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "box-lock: name the owner, e.g. OWNER=builder-roles" >&2; exit 2; }
 mkdir -p "$(dirname "$file")" || { echo "box-lock: could not create $(dirname "$file"); the box is not locked" >&2; exit 1; }
