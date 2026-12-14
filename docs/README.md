@@ -623,6 +623,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `security/recovery-and-redrive.md` | Security: what a crash repeats and never repeats, Retry, Redrive, bulk actions and dead letters |
 | `guide/ops-assistant.md` | The Ops Assistant: checklist, Connect card, Think harder, Save read-back, reused reads, suggestion chips, memories, the knowledge a chat searches and who may choose it |
 | `guide/demo-videos.md` | Record demo videos: a story file, the seeded team, a rehearsal on the real model, a take on a lane stack, the leak check and publishing to `docs/media` |
+| `guide/make-your-own-videos.md` | Make your own videos: from a fresh clone with one model key to a recorded, checked mp4 of your own story, with the story drafted from a storylines page |
 | `guide/whats-new.md` | What's new: every change a person would notice, newest first, built from the changelog |
 | `guide/use-cases/build-an-agent.md` | Use case: write an agent, try the draft, give it knowledge and a tool, publish it and chat, with SDK, CLI and HTTP samples in tabs |
 | `guide/use-cases/card-disputes.md` | Use case: card disputes, from the request to the approved credit, with SDK code |
