@@ -20,8 +20,10 @@ from ops_service_kit.ids import new_id
 from .conftest import alembic_config
 
 BEFORE = "20261122_2022_list_sort_indexes"
-# The tables the chain from BEFORE to head writes: this migration, the next (members) and the watches and install cells.
+# The tables the chain from BEFORE to head writes: this migration, the next (members) and the watches and install cells;
+# and teams, which risk_projects' foreign key references (REFERENCES is the owner's).
 OWNED = (
+    "teams",
     "signin_identities",
     "sessions",
     "audit_entries",
@@ -156,6 +158,8 @@ def test_a_person_with_two_subjects_keeps_the_one_they_use(database_url: str, mo
                 database_url,
                 [
                     *back,
+                    # Tables the chain created (risk_projects) are the migrator's too.
+                    (f"REASSIGN OWNED BY {role} TO {url.username}", {}),
                     (f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {role}", {}),
                     (f"REVOKE ALL ON SCHEMA public FROM {role}", {}),
                     (f"DROP ROLE {role}", {}),
