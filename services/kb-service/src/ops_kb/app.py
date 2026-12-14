@@ -56,6 +56,7 @@ from .agents import AgentDirectory, AgentsUsage
 from .ai import AiClients, models_clients
 from .embedding import Backlog, Embedder, ModelsEmbedder, keep_embedding
 from .files import FileIntake, file_intake
+from .people import PeopleDirectory, PlatformPeople
 from .query_steps import ModelsQuery, QueryModel
 from .readings import DocumentsReadings, Readings
 from .schedule import keep_syncing
@@ -190,6 +191,16 @@ def agents_usage(settings: Settings) -> AgentsUsage:
     return AgentsUsage(ServiceClient.for_settings(once, service="kb", audience="agents", scopes=["agents:view"]))
 
 
+def platform_people(settings: Settings) -> PlatformPeople | None:
+    """platform-service's directory of names, for the owner a base, a source or a document shows; None on a stack with
+    no platform-service, where the stored owner is shown as it is."""
+    if settings.platform is None:
+        return None
+    return PlatformPeople(
+        ServiceClient.for_settings(settings, service="kb", audience="platform", scopes=["settings:view"])
+    )
+
+
 def _tools_service(settings: Settings) -> ToolReader | None:
     """tools-service's gateway, for "tool" sources: the declared sources and one call per list page or item."""
     # An install with no plugin (Settings.plugins) has no tool sources: kb-service then calls no tools route at all.
@@ -285,6 +296,7 @@ def create_kb_app(
     auth: Auth | None = None,
     files: FileIntake | None = None,
     agents: AgentDirectory | None = None,
+    people: PeopleDirectory | None = None,
     tools: ToolReader | None = None,
     readings: Readings | None = None,
     schedule: bool = True,
@@ -355,6 +367,7 @@ def create_kb_app(
         HybridRetriever(engine, embedder),
         agents or agents_usage(Settings()),
         reader,
+        people=people or platform_people(Settings()),
         readings=readings,
         ocr=Settings().kb_ocr,
         embedder=embedder,

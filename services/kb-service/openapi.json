@@ -3308,6 +3308,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "precedence": {
             "items": {
               "$ref": "#/components/schemas/PrecedenceRule"
@@ -3372,6 +3376,7 @@
           "description",
           "color",
           "owner",
+          "ownerName",
           "sources",
           "collections",
           "precedence",
@@ -3566,6 +3571,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "precedence": {
             "items": {
               "$ref": "#/components/schemas/PrecedenceRule"
@@ -3644,6 +3653,7 @@
           "description",
           "color",
           "owner",
+          "ownerName",
           "sources",
           "collections",
           "precedence",
@@ -4152,6 +4162,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "precedence": {
             "items": {
               "$ref": "#/components/schemas/PrecedenceRule"
@@ -4223,6 +4237,7 @@
           "description",
           "color",
           "owner",
+          "ownerName",
           "sources",
           "collections",
           "precedence",

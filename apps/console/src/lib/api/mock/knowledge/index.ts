@@ -383,6 +383,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             id: id('kb'),
             name: input.name,
             owner: input.owner,
+            ownerName: input.owner,
             answer: defaultAnswer,
             sync: defaultSync,
             sourceDefaults: defaultSourceDefaults,
@@ -422,6 +423,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           if (rest.name && kbs.some((x) => x.id !== kid && x.name.toLowerCase() === rest.name!.toLowerCase())) throw new ApiError('A knowledge base with this name already exists.', 409);
           if (rest.metadataProfile) rest.metadataProfile = { required: Array.from(new Set(rest.metadataProfile.required.map(snakeKey).filter(Boolean))) };
           Object.assign(k, rest);
+          if (rest.owner) k.ownerName = rest.owner;
           if (retrieval) k.retrieval = { ...k.retrieval, ...retrieval };
           if (rest.metadataProfile) regovern();
           return k;

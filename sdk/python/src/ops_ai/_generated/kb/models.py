@@ -1000,6 +1000,7 @@ class KnowledgeBase(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
@@ -1032,6 +1033,7 @@ class KnowledgeBaseRow(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
@@ -1467,6 +1469,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings

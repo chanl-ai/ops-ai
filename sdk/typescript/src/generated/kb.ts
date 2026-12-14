@@ -2031,6 +2031,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
@@ -2103,6 +2105,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
@@ -2270,6 +2274,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */

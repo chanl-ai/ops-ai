@@ -193,6 +193,7 @@ class TeamName(Out):
 
 
 class PersonName(Out):
+    id: str
     email: str
     name: str
 
