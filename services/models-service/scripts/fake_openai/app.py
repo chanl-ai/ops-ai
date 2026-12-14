@@ -8,6 +8,13 @@ A rule with `after` applies once a tool result is back: when the assistant's las
 matches `result`, the rule's `tool` call or `text` follows, so a turn can chain reads. A rule with `refuse`
 ({"status": 429, "times": 1}) answers its first `times` matches per question with that status and an OpenAI error, then
 as written: a provider that is busy once, so a reply fails part-way and the same request answers when made again.
+A rule with `ends` ("cut_off", "empty", "declined" or "filtered") answers with a reply that holds no answer, the four
+ways a real model's reply can end early: cut off at its output limit (`finish_reason` length, with the rule's tool call
+or text stopped part-way), nothing at all, the model's refusal (`message.refusal`, the rule's `text` or a default), or
+the provider's content filter. `ends_times` limits it to the first n matches per question and the rule then answers as
+written, so a caller's second ask can succeed; without it every match ends early. A refusal is written on a
+non-streamed reply only: models-service's stream has no field for it. `ends` is for a single call or a text, not
+`tools`.
 Named groups in `when` (which
 sees the knowledge block ahead of the question) and `result` fill `{name}` in the text and the arguments: a rule
 fires only on its evidence and quotes it. With no rule matching, the scripted provider's `call <tool> {json}`
@@ -42,6 +49,10 @@ _AGENT = re.compile(r"\bYou are ([^,.\n]+)")
 # and its built-in plan tool. The fake does what a model does on reading it: writes a plan, then makes the call again.
 PLAN_FIRST = "Write the plan first with the plan tool"
 PLAN_TOOL = "plan"
+# The ways a reply can end holding no answer, as a rule's `ends` names them.
+ENDS = ("cut_off", "empty", "declined", "filtered")
+# What a declining model says when the rule gives no words.
+DECLINED_WORDS = "I can't help with that request."
 
 
 @dataclass(frozen=True)
@@ -68,6 +79,10 @@ class Rule:
     # The status the rule's first `refuse_times` matches per question are refused with, in place of its answer.
     refuse_status: int | None = None
     refuse_times: int = 1
+    # How the rule's reply ends early (ENDS), in place of its answer. `ends_times` bounds it to that many matches per
+    # question; None ends every match.
+    ends: str | None = None
+    ends_times: int | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +97,8 @@ def load_script(folder: Path) -> Script:
     path = folder / "script.json"
     raw: dict[str, Any] = json.loads(path.read_text()) if path.exists() else {}
     listed: list[dict[str, Any]] = list(raw.get("rules") or [])
+    if unknown := [str(r["ends"]) for r in listed if r.get("ends") and str(r["ends"]) not in ENDS]:
+        raise ValueError(f"a rule's ends is one of {', '.join(ENDS)}, not {unknown[0]!r}")
     rules = [
         Rule(
             str(r.get("when") or ""),
@@ -95,6 +112,8 @@ def load_script(folder: Path) -> Script:
             [dict(c) for c in cast(list[dict[str, Any]], r.get("tools") or [])],
             int(_refuse(r)["status"]) if _refuse(r) else None,
             int(_refuse(r).get("times") or 1),
+            ends=str(r["ends"]) if r.get("ends") else None,
+            ends_times=int(r["ends_times"]) if r.get("ends_times") is not None else None,
         )
         for r in listed
     ]
@@ -278,7 +297,59 @@ def refusal(script: Script, body: dict[str, Any], refused: dict[tuple[int, str],
     return rule.refuse_status
 
 
-async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion:
+def _ends_now(
+    script: Script, rule: Rule, messages: list[dict[str, Any]], ended: dict[tuple[int, str], int] | None
+) -> bool:
+    """Whether this match ends early: always for a rule with no `ends_times` or when no `ended` count is kept (a caller
+    asking one question at a time); else until it has ended that many times for this question, as `refusal` counts."""
+    if rule.ends is None:
+        return False
+    if rule.ends_times is None or ended is None:
+        return True
+    asked = next((_text(m) for m in reversed(messages) if m.get("role") == "user"), "")
+    key = (script.rules.index(rule), asked)
+    if ended.get(key, 0) >= rule.ends_times:
+        return False
+    ended[key] = ended.get(key, 0) + 1
+    return True
+
+
+def _early(
+    rule: Rule, captured: dict[str, str], prompt_tokens: int, offered: set[str], body: dict[str, Any]
+) -> Completion:
+    """The reply `rule.ends` names. A cut-off reply is the rule's own answer stopped at half its length with the finish
+    `length`, so a call's arguments end part-way as a real model's do at its output limit; the others carry nothing
+    to use: the model's words alone, the provider's filter, or no content and no call."""
+    if rule.ends == "declined":
+        words = str(_fill(rule.text, captured)) if rule.text else DECLINED_WORDS
+        return Completion(None, prompt_tokens, len(words.split()), refusal=words)
+    if rule.ends == "filtered":
+        return Completion(None, prompt_tokens, 0, ended="content_filter")
+    if rule.ends == "empty":
+        return Completion(None, prompt_tokens, 0)
+    functions: list[dict[str, Any]] = [t.get("function") or {} for t in list(body.get("tools") or [])]
+    schema: dict[str, Any] = dict(dict(body.get("response_format") or {}).get("json_schema") or {})
+    wanted = next((f.get("parameters") for f in functions if f.get("name") == rule.tool), schema.get("schema"))
+    if rule.tool:
+        whole = json.dumps(_fit(_fill(rule.arguments, captured), _declared(wanted)))
+    else:
+        whole = str(_fill(rule.text, captured))
+    cut = whole[: max(1, len(whole) // 2)]
+    if rule.tool and rule.tool in offered:
+        call: Json = {
+            "id": f"call_fake_{len(list(body.get('messages') or []))}",
+            "type": "function",
+            "function": {"name": rule.tool, "arguments": cut},
+        }
+        return Completion(None, prompt_tokens, len(cut.split()), [call], ended="length")
+    return Completion(cut, prompt_tokens, len(cut.split()), ended="length")
+
+
+async def answer(
+    script: Script, model: str, body: dict[str, Any], ended: dict[tuple[int, str], int] | None = None
+) -> Completion:
+    """The reply to a chat request. `ended` counts how often each `ends_times` rule has ended a question early (kept by
+    the app across requests); without it every match of an `ends` rule ends early."""
     messages: list[dict[str, Any]] = list(body.get("messages") or [])
     prompt_tokens = sum(len(_text(m).split()) for m in messages)
     tools: list[dict[str, Any]] = list(body.get("tools") or [])
@@ -295,6 +366,8 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
         return planned
     if (hit := _rule_for(script, messages, offered | ({native} if native else set()))) is not None:
         matched, captured = hit
+        if _ends_now(script, matched, messages, ended):
+            return _early(matched, captured, prompt_tokens, offered, body)
         if matched.calls:
             several: list[dict[str, Any]] = []
             for i, c in enumerate(matched.calls):
@@ -406,6 +479,8 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
     received: list[dict[str, Any]] = []
     # How often each refusing rule has refused each question (`refusal`).
     refused: dict[tuple[int, str], int] = {}
+    # How often each `ends_times` rule has ended each question early (`_ends_now`).
+    early: dict[tuple[int, str], int] = {}
 
     def wrong_key(request: Request) -> JSONResponse | None:
         sent = request.headers.get("authorization")
@@ -428,7 +503,7 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
         if (status := refusal(script, body, refused)) is not None:
             busy = {"message": "The model is busy. Try again shortly.", "type": "rate_limit_error", "code": "busy"}
             return JSONResponse({"error": busy}, status_code=status)
-        done = await answer(script, model, body)
+        done = await answer(script, model, body, early)
         messages: list[Any] = list(body.get("messages") or [])
         base = {"id": f"chatcmpl-fake-{len(messages)}", "created": 0, "model": model}
         headers = {"x-ms-region": azure_region} if azure else {}
@@ -459,6 +534,8 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
         message: dict[str, Any] = {"role": "assistant", "content": done.text}
         if done.tool_calls:
             message["tool_calls"] = done.tool_calls
+        if done.refusal:
+            message["refusal"] = done.refusal
         usage = {
             "prompt_tokens": done.input_tokens,
             "completion_tokens": done.output_tokens,

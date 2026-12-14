@@ -39,6 +39,7 @@ from ops_contracts import readings as readings_contract
 from ops_contracts.errors import CODES, code_of
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
+from ops_service_kit.model_calls import ENDINGS
 
 from . import ai_steps
 from .definition import FALLBACK, MAPPING_PREFIX, TEXT_PATH, NodeInstance, WorkflowDefinition
@@ -943,9 +944,20 @@ async def ai_prompt(call: NodeCall) -> Outcome:
 
 # How long Extract from file waits for a background read by default: 20 minutes.
 EXTRACT_WAIT_SECONDS = 1200.0
-# Failures of a read that documents-service keeps as its answer (its FINAL_ERRORS): the document or the request
-# decided them, so asking again fails the same way and the step leaves by its error port with the code.
-FINAL_READ_ERRORS = ("schema_error", "check_rejected", "page_out_of_range")
+
+# The failures of a read that the document, the request, the model's reply, the alias or the model decided, so running
+# the step again fails the same way (or asks the model again, which documents-service has already done for a reply that
+# ended early) and the step leaves by its error port with the code. The reply endings come from the one list
+# documents-service ends a read on.
+EXTRACT_STANDS_DOWN = (
+    "schema_error",
+    "check_rejected",
+    "page_out_of_range",
+    *sorted(ENDINGS),
+    "alias_not_found",
+    "unknown_model_alias",
+    "model_not_found",
+)
 
 
 async def ai_extract(call: NodeCall) -> Outcome:
@@ -1019,8 +1031,8 @@ async def ai_extract(call: NodeCall) -> Outcome:
         )
     if status == "failed":
         error = cast(Json, answer.get("error") or {})
-        # The document itself decided these, so a retry fails the same way: the workflow's error port handles them.
-        if error.get("code") in FINAL_READ_ERRORS:
+        # The workflow's error port handles what a retry cannot change.
+        if error.get("code") in EXTRACT_STANDS_DOWN:
             return Outcome(
                 "error", {"error": error.get("message"), "code": error.get("code"), "details": error.get("details")}
             )

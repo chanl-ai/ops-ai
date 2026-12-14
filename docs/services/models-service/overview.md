@@ -83,7 +83,8 @@ its tokens are counted, each by its own code: `reply_cut_off` (`finish_reason` `
 its own `provider_timeout`. `structured` takes `max_tokens`, sent as `max_completion_tokens`, and this service
 forwards it in the field each provider honours (`catalog/knobs.json`: `max_completion_tokens` for OpenAI and Azure,
 `max_tokens` for Anthropic, Gemini, Bedrock and an uncatalogued server); documents-service sends
-`OPS_EXTRACT_OUTPUT_TOKENS` (default 8,000). The chat route passes the provider's `length` and `content_filter` endings
+`OPS_EXTRACT_OUTPUT_TOKENS` (default 8,000), and `OPS_EXTRACT_RETRY_OUTPUT_TOKENS` (default 16,000, never less than one
+more than the first ask) on the ask it repeats after a reply ended early. The chat route passes the provider's `length` and `content_filter` endings
 and its `refusal` through. No other module names this service's model routes:
 `ops_service_kit.standards` fails on one (rule SC1, `make test PKG=packages/ops_service_kit T=tests/test_standards.py`).
 Agent turns, and the judge, guardrail and memory steps inside them, go through the agent kernel instead. The environment's one embedding model is `OPS_EMBEDDING_ALIAS` (default `bank-embed`) at
@@ -102,6 +103,19 @@ where the call goes. `services/models-service/scripts/fake_openai` is a stand-in
 /v1/chat/completions` streamed or not, `GET /v1/models`, no key): with tools offered it answers a tool call from rules
 in `<dir>/script.json` (`{"rules": [{"when": "<regex on the user's message>", "tool": "...", "arguments": {}}]}`),
 otherwise text naming the agent from the system prompt and the gist of the last message.
+
+A rule can end its reply early, the four ways a real model's reply ends holding no answer, with `"ends"`:
+
+| `ends` | The reply | Ending the kit reports |
+|---|---|---|
+| `cut_off` | The rule's tool call (or text) stopped at half its length, `finish_reason` `length` | `reply_cut_off` |
+| `empty` | No content and no tool call | `reply_empty` |
+| `declined` | `message.refusal` holds the rule's `text` (a default sentence when it has none), no content | `reply_declined` |
+| `filtered` | No content, `finish_reason` `content_filter` | `reply_filtered` |
+
+`"ends_times": n` ends only the first n matches of a question and answers as written after, so a second ask can
+succeed; without it every match ends early. An `ends` the fake does not know stops it at start. It applies to a reply
+that is not streamed: a stream carries no refusal field.
 
 | Step | Command or call |
 |---|---|

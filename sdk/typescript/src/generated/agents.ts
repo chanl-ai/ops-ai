@@ -184,7 +184,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide */
+        /**
+         * Decide
+         * @description Decides one review. Approving a document read answers 400 `required_fields_empty` (`details.fields` names the
+         *     keys) while a required field has no value, for a read no model reply answered, or for any read when the team chose
+         *     `every` in confirmNeedsRequired.
+         */
         post: operations["tasks_decide"];
         delete?: never;
         options?: never;
@@ -7719,6 +7724,7 @@ export interface components {
             fileName: string | null;
             /** Floor */
             floor: number | null;
+            reason?: components["schemas"]["ReadReason"] | null;
             /** Records */
             records: components["schemas"]["ReadRecord"][];
             /** Schema */
@@ -12654,6 +12660,21 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * ReadReason
+         * @description Why no model reply answered a read, so a person types its required fields: documents-service's `reason`.
+         */
+        ReadReason: {
+            /** Cause */
+            cause?: string | null;
+            /** Code */
+            code: string;
+            details?: components["schemas"]["JsonValue"];
+            /** Message */
+            message: string;
+            /** Tries */
+            tries?: number | null;
+        };
         /** ReadRecord */
         ReadRecord: {
             /** Fields */
@@ -16263,6 +16284,7 @@ export interface components {
             /** Question */
             question?: string | null;
             read?: components["schemas"]["DocumentRead"] | null;
+            reason?: components["schemas"]["ReadReason"] | null;
             /** Reasoning */
             reasoning: string[];
             reply?: components["schemas"]["ReplyPreview"] | null;
