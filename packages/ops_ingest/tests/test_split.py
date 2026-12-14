@@ -12,8 +12,9 @@ import pytest
 
 import ops_ingest
 from ops_ingest.model_client import ModelBudgetSpent, ModelReplyUnusable, ModelUnavailable
-from ops_ingest.models import IngestSettings, ParsedDocument, TableColumn
+from ops_ingest.models import IngestSettings, ParsedDocument, SourceMetadata, SplitResult, TableColumn
 from ops_ingest.parsers import parse
+from ops_ingest.parsers.builder import DocumentBuilder
 from ops_ingest.split import PRESETS, InvalidIngestError, document_digest, split
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.testing import FakeModelClient
@@ -142,6 +143,102 @@ def test_table_rows_without_tables_falls_back() -> None:
     result = split(md(f"# Fees\n\n{sentences(3)}"), settings(strategies=["table_rows"]))
     assert len(result.chunks) == 1 and result.chunks[0].kind == "chunk"
     assert any("no tables" in n for n in result.notes)
+
+
+def table_doc(*tables: tuple[list[str], list[list[str]]], caption: str | None = None) -> ParsedDocument:
+    """One section under "Wire fees" holding each (headers, rows) as a table, built directly so a header can be blank,
+    repeated or missing, which a pipe table written in Markdown cannot always say."""
+    builder = DocumentBuilder()
+    builder.heading("Wire fees", 1)
+    for headers, rows in tables:
+        builder.table(headers, rows, caption=caption)
+    source = SourceMetadata(filename="fees.md", mime_type="text/markdown", size_bytes=0)
+    return builder.build(title=None, source=source)
+
+
+def prose_of(result: SplitResult) -> list[tuple[str, str, list[str]]]:
+    return [(c.text, c.indexed_text, c.section_path) for c in result.chunks if c.kind != "row"]
+
+
+def test_a_default_document_splits_its_table_into_row_pieces_and_leaves_its_text_alone() -> None:
+    """A table left in its section's text puts many rows in one piece, so a question for one row can cite the next
+    row's value; text outside tables, and a document with no table, must read as before and print no table note."""
+    prose = f"# Handbook\n\n## Wires\n\n{sentences(2)}"
+    cut_offs = (
+        "## Cut-offs\n\n| Currency | Fee |\n|---|---|\n| Euro 1 | 21 dollars |\n| Euro 2 | 31 dollars |\n"
+        "| Swiss franc 1 | 24 dollars |"
+    )
+    default = settings(strategies=PRESETS["documents"])
+    legacy = settings(strategies=["structure", "context_headers"])
+
+    result = split(md(f"{prose}\n\n{cut_offs}"), default)
+    rows = [c for c in result.chunks if c.kind == "row"]
+    assert [r.text for r in rows] == [
+        "Currency: Euro 1\nFee: 21 dollars",
+        "Currency: Euro 2\nFee: 31 dollars",
+        "Currency: Swiss franc 1\nFee: 24 dollars",
+    ]
+    assert all(r.indexed_text.startswith("Handbook > Cut-offs\n\n") for r in rows)
+    assert prose_of(result) == prose_of(split(md(prose), legacy))
+
+    plain = split(md(prose), default)
+    assert plain.notes == [] and prose_of(plain) == prose_of(split(md(prose), legacy))
+
+
+def test_a_table_keeps_every_cell_when_its_headers_are_blank_repeated_or_missing_or_a_row_is_longer() -> None:
+    """Rows were keyed by header name, so a repeated header merged two columns into one, a table with no header row
+    lost every row, and a row longer than the headers lost its tail."""
+    cases: dict[str, tuple[list[str], list[list[str]], list[str]]] = {
+        "repeated": (
+            ["Currency", "Fee", "Fee"],
+            [["Euro", "21", "22"], ["Yen", "31", "32"]],
+            ["Currency: Euro\nFee: 21\nFee (2): 22", "Currency: Yen\nFee: 31\nFee (2): 32"],
+        ),
+        "blank": (
+            ["Currency", "", "Fee"],
+            [["Euro", "EU", "21"], ["Yen", "JP", "31"]],
+            ["Currency: Euro\nColumn 2: EU\nFee: 21", "Currency: Yen\nColumn 2: JP\nFee: 31"],
+        ),
+        "missing": (
+            [],
+            [["Euro", "21"], ["Yen", "31"]],
+            ["Column 1: Euro\nColumn 2: 21", "Column 1: Yen\nColumn 2: 31"],
+        ),
+        "longer row": (
+            ["Currency", "Fee"],
+            [["Euro", "21", "paid at close"], ["Yen", "31"]],
+            ["Currency: Euro\nFee: 21\nColumn 3: paid at close", "Currency: Yen\nFee: 31"],
+        ),
+    }
+    for name, (headers, body, expected) in cases.items():
+        result = split(table_doc((headers, body)), settings(strategies=PRESETS["documents"]))
+        assert [c.text for c in result.chunks if c.kind == "row"] == expected, name
+
+
+def test_a_tables_caption_is_searchable_on_each_of_its_rows() -> None:
+    """The caption names what the table is ("Annual fees by card") and was kept only in metadata, so a question naming
+    it found nothing; the row's text, which is what an answer cites, stays the row alone."""
+    doc = table_doc((["Card", "Fee"], [["Gold", "$95"], ["Platinum", "$450"]]), caption="Table 1 Annual fees by card")
+    rows = [c for c in split(doc, settings(strategies=PRESETS["documents"])).chunks if c.kind == "row"]
+    assert len(rows) == 2
+    assert all("Annual fees by card" in r.indexed_text and "Annual fees" not in r.text for r in rows)
+
+
+def test_a_table_too_small_to_look_up_stays_in_the_text_beside_one_that_becomes_rows() -> None:
+    """A one-column or one-row table that went to neither the rows nor the text would drop its cells from the base."""
+    doc = table_doc(
+        (["Topic"], [["wire holds"], ["recall rules"]]),
+        (["Currency", "Fee"], [["Euro", "21 dollars"]]),
+        (["Currency", "Fee"], [["Yen", "31 dollars"], ["Won", "41 dollars"]]),
+    )
+    result = split(doc, settings(strategies=PRESETS["documents"]))
+    assert [c.text for c in result.chunks if c.kind == "row"] == [
+        "Currency: Yen\nFee: 31 dollars",
+        "Currency: Won\nFee: 41 dollars",
+    ]
+    text = " ".join(c.text for c in result.chunks if c.kind != "row")
+    for cell in ("Topic", "wire holds", "recall rules", "Euro", "21 dollars"):
+        assert cell in text, cell
 
 
 def faq_reply(prompt: str) -> str:

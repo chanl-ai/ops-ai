@@ -14,16 +14,36 @@ NO_ANSWER = "I could not find that in the payments handbook."
 # The fee sits past the first 280 characters of its page, where the top passage's snippet ends.
 LEAD = "Outgoing wires are sent through the bank's correspondent network and settle the same business day. " * 4
 FACT = "An outgoing international wire costs 45 dollars."
-# A long fee table: the row asked about sits in the middle, where a chunk boundary would cut it.
+# A long fee table: the row asked about sits in the middle, where a chunk boundary would cut it. The currencies repeat
+# four times and each row's fee differs from every other row's, so the fee a passage holds names its row.
 CURRENCIES = ["Canadian dollar", "Euro", "Pound sterling", "Yen", "Swiss franc", "Rand", "Peso", "Krona", "Dirham", "Won"]
 NOTE = "paid from the correspondent account once the desk has released the payment and the bank has confirmed the rate"
-ROWS = [f"| {c} {n} | cut-off {9 + i}:00 | settles in {1 + i % 3} days | fee {20 + i} dollars | {NOTE} |" for n in range(1, 5) for i, c in enumerate(CURRENCIES)]
-ASKED, WHOLE = "Swiss franc 1", "fee 24 dollars"
+
+
+def fee(i: int, n: int) -> str:
+    return f"fee {20 + i + 10 * (n - 1)} dollars"
+
+
+ROWS = [f"| {c} {n} | cut-off {9 + i}:00 | settles in {1 + i % 3} days | {fee(i, n)} | {NOTE} |" for n in range(1, 5) for i, c in enumerate(CURRENCIES)]
+# The two rows asked about, which differ only by a number, and each one's own fee.
+ASKED = {f"Swiss franc {n}": fee(CURRENCIES.index("Swiss franc"), n) for n in (1, 4)}
 TABLE = "## Wire cut-offs\n\n| Currency | Cut-off | Settles | Fee | Note |\n|---|---|---|---|---|\n" + "\n".join(ROWS)
+
+
+def holds_row(text: str, name: str) -> bool:
+    """The passage is the row `name` whole, from its first cell to its last, with that row's fee and not the other asked row's."""
+    other = next(n for n in ASKED if n != name)
+    after_fee = text.split(ASKED[name], 1)[1] if ASKED[name] in text else ""
+    return name in text and NOTE in after_fee and other not in text and ASKED[other] not in text
 
 
 def ask(k: Any, kb_id: str, question: str) -> dict[str, Any]:
     return data(k.post(f"/v1/knowledge-bases/{kb_id}/query", json={"question": question})) or {}
+
+
+def first_passage(k: Any, kb_id: str, question: str) -> str:
+    chunks = ask(k, kb_id, question).get("chunks", [])
+    return chunks[0].get("text", "") if chunks else ""
 
 
 def left_behind(prefix: str) -> list[str]:
@@ -75,27 +95,15 @@ def main() -> None:
             pieces.get("shape") == "chunks" and pieces.get("synthesisMs") == 0 and pieces.get("chunks"),
             {key: pieces.get(key) for key in ("shape", "synthesisMs")},
         )
-        # A table's rows differ only by a digit (Swiss franc 1 and Swiss franc 4), so on the default split every piece of the
-        # table matches a question alike and the base returns two of them. A source that splits one piece per row keeps
-        # each row whole and findable by its first cell.
-        rows = data(
-            k.post(
-                "/v1/sources",
-                json={
-                    "type": "text",
-                    "name": run.name("fee-tables"),
-                    "kbIds": [base["id"]],
-                    "ingest": {"strategies": ["table_rows"]},
-                },
-            )
-        )
-        data(k.post(f"/v1/sources/{rows['id']}/items", json={"name": "wire-cut-offs", "title": "Wire cut-offs", "text": TABLE}))
-        row = ask(k, base["id"], "what is the fee for a Swiss franc 1 wire")
-        texts = [c.get("text", "") for c in row.get("chunks", [])]
+        # The table goes into the source as it is, with no ingest settings of its own. Its rows differ only by a number
+        # (Swiss franc 1 and Swiss franc 4), so unless each row is its own piece every piece of the table matches a
+        # question alike; each row's fee differs, so the fee in the first passage says which row it is.
+        data(k.post(f"/v1/sources/{src['id']}/items", json={"name": "wire-cut-offs", "title": "Wire cut-offs", "text": TABLE}))
+        first = {name: first_passage(k, base["id"], f"what is the fee for a {name} wire") for name in ASKED}
         check(
             "4 a question answered by one table row gets the whole row, not a value cut off partway through it",
-            any(ASKED in t and WHOLE in t.split(ASKED, 1)[1].split(NOTE, 1)[0] for t in texts),
-            [t[-160:] for t in texts[:3]],
+            all(holds_row(first[name], name) for name in ASKED),
+            {name: text[-160:] for name, text in first.items()},
         )
     # The sweep runs when the scratch block ends, so what is left is read after it, from a fresh client.
     check("everything the run made is gone from the roles team", not left_behind(run.prefix), left_behind(run.prefix))
