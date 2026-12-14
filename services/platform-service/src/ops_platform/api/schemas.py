@@ -970,9 +970,12 @@ class PolicyOut(Out):
     effect: str
     kind: Literal[
         "bool", "floor", "days", "hours", "publish_modes", "names", "choice", "app_changes", "app_changes_by_app",
-        "by_area", "floor_rules",
+        "by_area", "floor_rules", "record_id",
     ]  # fmt: skip
     title: str
+    # The console page that draws it: "policies", "approvals" (the team's approval rules) or "risk" (Settings, AI
+    # Risk; listed only while the area is on).
+    shown_on: Literal["policies", "approvals", "risk"]
     # A "choice" policy's options, in order.
     choices: list[PolicyChoice] | None = None
     # A fact no value of the policy changes.

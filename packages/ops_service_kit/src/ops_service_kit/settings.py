@@ -529,8 +529,16 @@ class Settings(BaseSettings):
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
     # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
-    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
-    risk_source: Literal["sample"] = "sample"
+    # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
+    # (ops_platform.risk.source_for) and needs the kb and agents endpoints.
+    risk_source: Literal["sample", "stored"] = "sample"
+    # How long a risk project's hub waits, once, for agents-service to name the project's agent or workflow; past it
+    # the hub opens with the name unknown.
+    risk_subject_read_timeout_s: float = Field(default=1.0, gt=0)
+    # How long an Ask in AI Risk waits for kb-service's one answer over a project's base and the team corpus: a search
+    # and a rerank of each base, then the model's answer, which kb-service bounds at kb_search_wait_s + kb_rerank_wait_s
+    # + kb_answer_wait_s (4 + 6 + 15 s) with some room for the second base. Past it the Ask fails with 503.
+    risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.

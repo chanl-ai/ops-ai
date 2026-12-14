@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- documents-service, stamped at documents_0025
+-- documents-service, stamped at documents_0026
 CREATE TABLE document_types (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -88,6 +88,28 @@ CREATE TABLE document_type_examples (
 );
 GO
 CREATE INDEX ix_document_type_examples_type ON document_type_examples (tenant_id, team, type_id, created_at);
+GO
+CREATE TABLE documents_jobs (
+	id BIGINT NOT NULL IDENTITY, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	kind VARCHAR(32) NOT NULL, 
+	[key] VARCHAR(255) NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	claimed_by VARCHAR(200) NULL, 
+	lease_expires_at FLOAT NULL, 
+	available_at FLOAT NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	lapses INTEGER NOT NULL, 
+	generation INTEGER NOT NULL, 
+	error VARCHAR(2000) NULL, 
+	created_at FLOAT NOT NULL, 
+	finished_at FLOAT NULL, 
+	CONSTRAINT documents_jobs_pkey PRIMARY KEY (id), 
+	CONSTRAINT uq_documents_jobs_key UNIQUE (tenant_id, kind, [key])
+);
+GO
+CREATE INDEX ix_documents_jobs_due ON documents_jobs (status, available_at);
 GO
 CREATE TABLE extractions (
 	id VARCHAR(64) NOT NULL, 
@@ -298,6 +320,20 @@ CREATE TABLE documents_template_copies (
 GO
 CREATE UNIQUE INDEX uq_documents_template_copies_live ON documents_template_copies (tenant_id, team, source, template_id) WHERE removed_at IS NULL AND detached_at IS NULL;
 GO
+CREATE TABLE documents_heartbeats (
+	process VARCHAR(64) NOT NULL, 
+	instance VARCHAR(200) NOT NULL, 
+	started_at FLOAT NOT NULL, 
+	last_run_at FLOAT NULL, 
+	last_ok_at FLOAT NULL, 
+	next_run_at FLOAT NULL, 
+	done_hour INTEGER NOT NULL DEFAULT '0', 
+	waiting INTEGER NULL, 
+	last_error VARCHAR(2000) NULL, 
+	last_error_at FLOAT NULL, 
+	CONSTRAINT documents_heartbeats_pkey PRIMARY KEY (process, instance)
+);
+GO
 IF SCHEMA_ID(N'ops_security') IS NULL EXEC (N'CREATE SCHEMA ops_security AUTHORIZATION dbo');
 GO
 CREATE FUNCTION ops_security.documents_tenant_read (@tenant_id VARCHAR(64))
@@ -344,6 +380,12 @@ CREATE SECURITY POLICY ops_security.document_type_examples_isolation
     ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.document_type_examples,
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.document_type_examples AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.document_type_examples AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.documents_jobs_isolation
+    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.documents_jobs,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_jobs AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_jobs AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.extractions_isolation
@@ -411,5 +453,5 @@ CREATE TABLE alembic_version_documents (
     CONSTRAINT alembic_version_documents_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_documents (version_num) VALUES ('documents_0025');
+INSERT INTO alembic_version_documents (version_num) VALUES ('documents_0026');
 GO

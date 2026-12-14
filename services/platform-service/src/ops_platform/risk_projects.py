@@ -1,0 +1,319 @@
+"""Creating a saved AI Risk project: every platform check, then its knowledge base in kb-service as the person, then
+its row.
+
+The base and the row live in two services' databases with no transaction across them, so the order decides what a
+failure leaves. Nothing is asked of kb-service until every platform check has passed (sign-in, area, cell, body,
+source, name and subject free, subject in the team). The base id is derived from the project id (`kb_<project id>`),
+and the client may send the project id, so a repeat of the same create finds what the first one made:
+
+| Case | Left | Answer |
+|---|---|---|
+| kb-service refuses | nothing | its status, worded for the project |
+| kb-service does not answer (it may have acted) | nothing, once the one delete lands | 503 knowledge_unavailable |
+| the row is refused after the base was made | nothing, once the one delete lands | 409 |
+| the process stops between base and row, or a delete fails | the base, logged with its id | a repeat repairs it |
+| the same create after it succeeded | the first project | 200 with it |
+| two creates of one id overlap | the saved project and its base | 200 with it, or 409 for another body |
+
+Before any delete the row at the project id is read again: a row there owns the base, so nothing is deleted.
+
+No other service is called while a platform transaction is open: each store call is its own short transaction.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import Field, ValidationError
+
+from ops_identity.client import ServiceCallError, ServiceUnreachable
+from ops_service_kit.errors import Conflict, ServiceUnavailable, ValidationFailed
+from ops_service_kit.http import In, Json, Out
+from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.logging import get_logger
+from ops_service_kit.names import Name120
+
+from .as_person import NewBase, Person, PersonCalls
+from .risk import Level, ProjectKind, ProjectStatus
+from .store.members import Actor
+from .store.policies import PolicyStore
+from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProjects
+
+log = get_logger(__name__)
+
+SubjectKind = Literal["agent", "workflow"]
+BUSINESS_LINES = "riskBusinessLines"
+
+
+class SubjectIn(In):
+    kind: SubjectKind
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class RiskProjectIn(In):
+    # The console makes one per dialog so a repeated create finds its first result; kb-service takes the base id
+    # `kb_<id>`, so it is lower case.
+    id: str | None = Field(default=None, pattern=r"^rp_[a-z0-9_]{1,40}$")
+    name: Name120
+    # None: Other.
+    kind: ProjectKind | None = None
+    # Only for kind agent or workflow, and of that kind: the team's agent or workflow the project stands for.
+    subject: SubjectIn | None = None
+    business_line: str | None = Field(default=None, min_length=1, max_length=80)
+    uses_ai: bool
+    # None: not rated until the project is assessed.
+    residual: Level | None = None
+
+
+class RiskSubjectRef(Out):
+    kind: SubjectKind
+    id: str
+
+
+class RiskProject(Out):
+    id: str
+    name: str
+    kind: ProjectKind | None
+    subject: RiskSubjectRef | None
+    business_line: str | None
+    owner_user_id: str
+    uses_ai: bool
+    status: ProjectStatus
+    residual: Level | None
+    kb_id: str
+    revision: int
+    created_at: str
+
+
+def project_out(p: RiskProjectRecord) -> RiskProject:
+    return RiskProject(
+        id=p.id,
+        name=p.name,
+        kind=p.kind,  # pyright: ignore[reportArgumentType]
+        subject=RiskSubjectRef(kind=p.subject_kind, id=p.subject_id)  # pyright: ignore[reportArgumentType]
+        if p.subject_kind and p.subject_id
+        else None,
+        business_line=p.business_line,
+        owner_user_id=p.owner_user_id,
+        uses_ai=p.uses_ai,
+        status=p.status,  # pyright: ignore[reportArgumentType]
+        residual=p.residual,  # pyright: ignore[reportArgumentType]
+        kb_id=p.kb_id,
+        revision=p.revision,
+        created_at=p.created_at,
+    )
+
+
+def _same(p: RiskProjectRecord, body: RiskProjectIn) -> bool:
+    subject = (body.subject.kind, body.subject.id) if body.subject else (None, None)
+    return (p.name, p.kind, (p.subject_kind, p.subject_id), p.business_line, p.uses_ai, p.residual) == (
+        body.name,
+        body.kind,
+        subject,
+        body.business_line,
+        body.uses_ai,
+        body.residual,
+    )
+
+
+UNREACHABLE = "The project was not created because Knowledge could not be reached. Try again in a minute."
+
+
+@dataclass
+class ProjectCreate:
+    store: RiskProjects
+    policies: PolicyStore
+    stored: bool
+
+    async def create(
+        self, actor: Actor, person: Person, calls_of: Callable[[], PersonCalls], body: RiskProjectIn
+    ) -> tuple[int, RiskProject]:
+        """The project and 201, or 200 with the project a repeat of the same create already saved."""
+        if not self.stored:
+            raise Conflict(
+                "Projects are not saved while AI Risk shows sample data. Ask whoever runs your install to switch it "
+                "to saved data.",
+                code="sample_source",
+            )
+        # Built here, not by the route: an install on sample data has no kb or agents endpoint to build it from.
+        calls = calls_of()
+        await self._check_body(actor, body)
+        project_id = body.id or new_id("rp")
+        if (held := await self._held(actor, body, project_id)) is not None:
+            return held
+        subject = (body.subject.kind, body.subject.id) if body.subject else None
+        await self._names_free(actor, person, calls, body.name, body.subject)
+        kb_id = f"kb_{project_id}"
+        try:
+            await self._make_base(person, calls, kb_id, body.name, project_id=project_id, owner=actor.user_id)
+        except ServiceUnavailable:
+            # It may have made the base before the connection broke: one delete, unless a create of this id saved
+            # its row meanwhile and so owns the base.
+            if (held := await self._held(actor, body, project_id)) is not None:
+                return held
+            await self._drop(actor, person, calls, kb_id, project_id)
+            raise
+        now = now_iso()
+        record = RiskProjectRecord(
+            id=project_id,
+            team_id=actor.team_id,
+            name=body.name,
+            kind=body.kind,
+            subject_kind=subject[0] if subject else None,
+            subject_id=subject[1] if subject else None,
+            business_line=body.business_line,
+            owner_user_id=actor.user_id,
+            uses_ai=body.uses_ai,
+            status="scoping",
+            residual=body.residual,
+            kb_id=kb_id,
+            revision=0,
+            created_by=actor.user_id,
+            created_at=now,
+            updated_at=now,
+        )
+        try:
+            await self.store.insert(actor.tenant_id, record, actor=actor.user_id, request_id=actor.request_id)
+        except ProjectConflict:
+            # A create of this id that saved first adopted the same base, so it answers for this one too.
+            if (held := await self._held(actor, body, project_id)) is not None:
+                return held
+            await self._drop(actor, person, calls, kb_id, project_id)
+            # The project that won the race now holds the name or subject, so the check names which one.
+            await self._names_free(actor, person, calls, body.name, body.subject)
+            raise Conflict(
+                "Another risk project with this name was just saved in this team.",
+                code="name_taken",
+                details={"field": "name"},
+            ) from None
+        except Exception:
+            await self._drop(actor, person, calls, kb_id, project_id)
+            raise
+        return 201, project_out(record)
+
+    async def _held(self, actor: Actor, body: RiskProjectIn, project_id: str) -> tuple[int, RiskProject] | None:
+        """200 with the project saved at the id for the same body, 409 for a different one, None when none is saved."""
+        held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
+        if held is None:
+            return None
+        if _same(held, body):
+            return 200, project_out(held)
+        raise Conflict(f"A different risk project already has the id {project_id}.", code="conflict")
+
+    async def _check_body(self, actor: Actor, body: RiskProjectIn) -> None:
+        wants = body.kind if body.kind in ("agent", "workflow") else None
+        if wants != (body.subject.kind if body.subject else None):
+            raise ValidationFailed(
+                "subject: name the agent or workflow for a project of that kind, and only for one.",
+                details={"field": "subject"},
+            )
+        values = await self.policies.values(actor.tenant_id)
+        held = values.get(BUSINESS_LINES)
+        lines = held.get(actor.team_id) if isinstance(held, dict) else None
+        lines = [str(x) for x in lines] if isinstance(lines, list) else []
+        if body.business_line is not None and body.business_line not in lines:
+            raise ValidationFailed(
+                "businessLine: choose one of this team's business lines."
+                if lines
+                else "businessLine: this team has no business lines yet. Ask a team admin (team.manage) to add them in "
+                "Settings, AI Risk.",
+                details={"field": "businessLine"},
+            )
+
+    async def _names_free(
+        self, actor: Actor, person: Person, calls: PersonCalls, name: str, subject: SubjectIn | None
+    ) -> None:
+        """The name and subject are free in the team, and the subject is the team's; nothing is asked of kb-service."""
+        held = (subject.kind, subject.id) if subject else None
+        taken = await self.store.taken(actor.tenant_id, actor.team_id, name, held)
+        if taken.name is not None:
+            raise Conflict(
+                f"This team already has a risk project named {taken.name}.",
+                code="name_taken",
+                details={"field": "name"},
+            )
+        if subject is None:
+            return
+        found = await self._subject_in_team(person, calls, subject)
+        if taken.subject is not None:
+            raise Conflict(
+                f"{found.get('name') or subject.id} already has a risk project, {taken.subject}. Open that project "
+                "instead.",
+                code="subject_taken",
+                details={"field": "subject", "projectId": taken.subject_project},
+            )
+
+    async def _subject_in_team(self, person: Person, calls: PersonCalls, subject: SubjectIn) -> Json:
+        try:
+            found = await calls.subject(person, subject.kind, subject.id)
+        except ServiceUnreachable as e:
+            raise ServiceUnavailable(
+                "The project was not created because Agents could not be reached. Try again in a minute.",
+                code="agents_unavailable",
+            ) from e
+        if found is None:
+            raise ValidationFailed(
+                "subject: that agent or workflow is not in this team. Pick one from this team's list.",
+                details={"field": "subject"},
+            )
+        return found
+
+    async def _make_base(
+        self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, project_id: str, owner: str
+    ) -> None:
+        body: NewBase = {
+            "id": kb_id,
+            "name": f"Risk: {name}",
+            "owner": owner,
+            "description": f"Documents of AI Risk project {project_id}.",
+        }
+        try:
+            await calls.make_base(person, body)
+        except ServiceUnreachable as e:
+            raise ServiceUnavailable(UNREACHABLE, code="knowledge_unavailable") from e
+        except ServiceCallError as e:
+            if e.status == 409 and await self._own_base(person, calls, body):
+                return  # a base an earlier attempt made before it stopped: the row is saved on it
+            if e.status == 409:
+                e.message = (
+                    f"A knowledge base named Risk: {name} already exists in this team. Rename it or choose another "
+                    "project name."
+                )
+            elif e.status == 403:
+                e.message = (
+                    "The project was not created because your role cannot add knowledge bases (knowledge.create). "
+                    "Ask a team admin."
+                )
+            raise
+
+    @staticmethod
+    async def _own_base(person: Person, calls: PersonCalls, made: NewBase) -> bool:
+        """Whether the base at the id is one this create made: kb-service shows the person only bases of the acting
+        team (and workspace ones), and the name, description and owner this create writes must all match, so a base
+        someone else made at a chosen id is never adopted."""
+        try:
+            found = await calls.read_base(person, made["id"])
+        except (ServiceCallError, ServiceUnreachable, ValidationError):
+            return False
+        if found is None or found.protection is not None:
+            return False
+        return (found.name, found.description, found.owner) == (made["name"], made["description"], made["owner"])
+
+    async def _drop(self, actor: Actor, person: Person, calls: PersonCalls, kb_id: str, project_id: str) -> None:
+        """Deletes the base, unless a row at the project id now points at it."""
+        try:
+            held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
+        except Exception as e:
+            # The database that refused the row may refuse this read too: keep the base, say so, and let the caller
+            # raise its own error.
+            log.warning("risk_project_base_left", kb_id=kb_id, project_id=project_id, error=str(e))
+            return
+        if held is not None:
+            return
+        try:
+            await calls.drop_base(person, kb_id)
+        except (ServiceCallError, ServiceUnreachable) as e:
+            # Left in the team's Knowledge list; the same create with this project id saves the row on it.
+            log.warning("risk_project_base_left", kb_id=kb_id, project_id=project_id, error=str(e))

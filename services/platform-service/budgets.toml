@@ -100,11 +100,18 @@ queries = 8   # the access.view decision a Chat user fails reads the caller's ro
 ["GET /v1/risk/assessments/{assessment_id}/draft"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 
+["GET /v1/risk/corpus"]
+queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
+transactions = 3   # listed: a saved corpus is read from knowledge-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
+connections = 3
+
 ["GET /v1/risk/portfolio"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 
 ["GET /v1/risk/projects/{project_id}/hub"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
+transactions = 3   # listed: a saved project's agent or workflow is named by agents-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate and the read share one
+connections = 3
 
 ["GET /v1/roles"]
 queries = 10   # one more: each role's cells are read through named_grids (the one reader), not counted off the table
@@ -163,3 +170,13 @@ queries = 9
 ["GET /v1/workspace/people-count"]
 queries = 0
 status = 401   # listed: service tokens only, and this seed signs in a person; the person's token is refused
+
+# The Risk reads on the stored source (OPS_RISK_SOURCE=stored), at 5 and 50 saved projects, one standing for an agent;
+# held by test_the_risk_reads_on_saved_projects_stay_in_their_budget. The rows above are the sample source's.
+[stored."GET /v1/risk/portfolio"]
+queries = 8   # the sample source's 7 plus the one read of the team's saved projects
+
+[stored."GET /v1/risk/projects/{project_id}/hub"]
+queries = 8
+transactions = 3   # listed: the gate and the project read share one that ends before agents-service names the subject; the session and workspace-open checks run in their own
+connections = 3

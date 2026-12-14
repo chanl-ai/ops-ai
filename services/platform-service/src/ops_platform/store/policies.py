@@ -4,6 +4,7 @@ it is refreshed by every service that caches on the version."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
@@ -37,6 +38,22 @@ class BelowFloorError(Exception):
     """A team's approval rule looser than the Security team's floor (`approvalsFloor`); the message says why."""
 
 
+class PolicyChanged(Exception):
+    """A write that expected a team's part to hold a value found another; `held` is what it holds now."""
+
+    def __init__(self, held: Any) -> None:
+        super().__init__("the setting changed while this write was being made")
+        self.held = held
+
+
+@dataclass(frozen=True)
+class Expect:
+    """The value a team's part must hold for a write to apply (None: the team has set nothing). Read in the writing
+    transaction, so two writes that each saw the same value cannot both apply."""
+
+    value: Any
+
+
 class PolicyRow(Out):
     key: str
     value: JsonValue
@@ -57,11 +74,20 @@ class PolicyStore(TenantDb):
         return {k: v for k, v in values.items() if not BY_KEY[k].live}
 
     async def set(
-        self, tenant_id: str, key: str, value: Any, *, by: str, request_id: str, team_id: str | None = None
+        self,
+        tenant_id: str,
+        key: str,
+        value: Any,
+        *,
+        by: str,
+        request_id: str,
+        team_id: str | None = None,
+        only_if: Expect | None = None,
     ) -> tuple[Any, Any]:
         """Stores the value; returns (before, after). A per-team key (`publishReview`) takes `team_id` and replaces that
         team's part only, read and written in one transaction, so a save never touches another team's. ValueError for
-        an unknown key or a value the policy does not take, before anything is written."""
+        an unknown key or a value the policy does not take, before anything is written. `only_if` makes it a
+        compare-and-set on the team's part: PolicyChanged, with nothing written, when the part holds anything else."""
         value = check_value(key, value)
         if BY_KEY[key].per_team and not team_id:
             raise ValueError(f"{key} is set per team; choose a team")
@@ -83,6 +109,8 @@ class PolicyStore(TenantDb):
                 whole = _by_team(whole, stored=row is not None)
             if spec.per_team:
                 before = dict(whole).get(team_id)
+                if only_if is not None and before != only_if.value:
+                    raise PolicyChanged(before)
                 value = {**dict(whole), str(team_id): value}
                 after_of_team = value[str(team_id)]
             else:

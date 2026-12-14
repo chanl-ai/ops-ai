@@ -6,6 +6,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 RUFF = str(ROOT / ".venv/bin/ruff")
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
@@ -41,6 +43,7 @@ def make_repo(tmp_path: Path) -> tuple[Path, str]:
     (repo / "scripts").mkdir(exist_ok=True)
     (repo / "scripts/push_gate.py").write_text((ROOT / "scripts/push_gate.py").read_text())
     (repo / "scripts/walk_log.py").write_text((ROOT / "scripts/walk_log.py").read_text())
+    (repo / "scripts/hook-uv-shim.sh").write_text((ROOT / "scripts/hook-uv-shim.sh").read_text())
     git(tmp_path, "init", "-q", str(repo))
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
@@ -124,6 +127,104 @@ def test_a_real_push_runs_the_trees_hook_and_skips_an_unfinished_change_to_a_pus
     git(repo, "commit", "-qm", "bad")
     done = real_push()
     assert done.returncode != 0 and "pushed files" in done.stdout + done.stderr, done.stdout + done.stderr
+
+
+# What a real `uv run` does to a workspace checkout, minus the shared environment: it syncs the project's .venv (a lane
+# worktree's is a link to the main checkout's), pointing the editable install at the project, then runs the command with
+# that .venv's bin first on PATH. Any other uv command does nothing here.
+FAKE_UV = """#!/bin/sh
+[ "$1" = run ] || exit 0
+shift
+project=$PWD
+while [ $# -gt 0 ]; do
+  case $1 in
+    --quiet) shift ;;
+    --project) project=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
+mkdir -p "$project/.venv"
+printf '%s\\n' "$project" > "$project/.venv/editable.pth"
+PATH="$project/.venv/bin:$PATH" exec "$@"
+"""
+
+
+def lane_worktree(tmp_path: Path) -> tuple[Path, str, Path, Path]:
+    """A repo whose .venv links to another checkout's, as a lane worktree's does. Returns the repo, its base, that
+    checkout's editable-install file (naming the checkout) and the checkout."""
+    repo, base = make_repo(tmp_path)
+    other = tmp_path / "other-checkout"
+    (other / ".venv/bin").mkdir(parents=True)
+    (other / ".venv/bin/ruff").symlink_to(RUFF)
+    pth = other / ".venv/editable.pth"
+    pth.write_text(f"{other}\n")
+    (repo / ".venv").symlink_to(other / ".venv")
+    return repo, base, pth, other
+
+
+def push_with_default_lint(repo: Path, tmp_path: Path, since: str) -> subprocess.CompletedProcess[str]:
+    """Pushes HEAD through the hook with no OPS_RUFF, so it picks its own lint command, and a fake uv first on PATH."""
+    fake = tmp_path / "fake-bin"
+    fake.mkdir(exist_ok=True)
+    (fake / "uv").write_text(FAKE_UV)
+    (fake / "uv").chmod(0o755)
+    refs = f"refs/heads/main {git(repo, 'rev-parse', 'HEAD')} refs/heads/main {since}\n"
+    env = {"PATH": f"{fake}:/usr/bin:/bin", "HOME": str(repo)}
+    return subprocess.run(
+        ["sh", str(repo / ".githooks/pre-push")],
+        cwd=repo,
+        input=refs,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+def test_a_push_from_a_lane_worktree_never_repoints_the_checkout_it_shares_a_venv_with(tmp_path: Path) -> None:
+    # The hook ran `uv run --project <worktree> ruff`: uv synced the shared .venv and pointed every editable install at
+    # the worktree, so the main checkout and every other lane imported this lane's sources until someone synced again.
+    repo, base, pth, other = lane_worktree(tmp_path)
+    (repo / "ok.py").write_text("x = 2\n")
+    git(repo, "commit", "-qam", "clean")
+    done = push_with_default_lint(repo, tmp_path, base)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert pth.read_text() == f"{other}\n", f"the push pointed the shared editable install at {pth.read_text().strip()}"
+
+
+def test_a_lint_error_is_refused_from_a_branch_cut_before_the_uv_stand_in_script_existed(tmp_path: Path) -> None:
+    # The hook is origin/develop's copy and reads the stand-in script from there too, as it does the gate scripts, so a
+    # branch whose tree lacks the script still lints, through the same stand-in, and still reaches ruff.
+    repo, base, pth, other = lane_worktree(tmp_path)
+    (repo / "bad.py").write_text("import os,sys\n")
+    git(repo, "add", "bad.py")
+    git(repo, "rm", "-q", "scripts/hook-uv-shim.sh")
+    git(repo, "commit", "-qm", "bad")
+    done = push_with_default_lint(repo, tmp_path, base)
+    assert done.returncode != 0 and "pushed files" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert pth.read_text() == f"{other}\n", f"the push pointed the shared editable install at {pth.read_text().strip()}"
+
+
+@pytest.mark.parametrize(
+    "script",
+    ["#!/bin/sh\nexit 1\n", "#!/bin/sh\nexit 0\n"],
+    ids=["the script fails", "the script writes no uv"],
+)
+def test_a_stand_in_that_cannot_be_written_refuses_the_push_and_never_falls_back_to_real_uv(
+    tmp_path: Path, script: str
+) -> None:
+    # With no stand-in first on PATH, `uv run ruff` is the real uv, which syncs the shared .venv to the lane: the very
+    # thing the stand-in exists to stop. A push that cannot get one is refused instead.
+    repo, _base, pth, other = lane_worktree(tmp_path)
+    (repo / "scripts/hook-uv-shim.sh").write_text(script)
+    git(repo, "commit", "-qam", "a stand-in script that does not work")
+    git(repo, "update-ref", "refs/remotes/origin/develop", git(repo, "rev-parse", "HEAD"))
+    since = git(repo, "rev-parse", "HEAD")
+    (repo / "ok.py").write_text("x = 2\n")
+    git(repo, "commit", "-qam", "clean")
+    done = push_with_default_lint(repo, tmp_path, since)
+    assert done.returncode != 0 and "uv stand-in" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert pth.read_text() == f"{other}\n", f"the push pointed the shared editable install at {pth.read_text().strip()}"
 
 
 ZERO = "0" * 40

@@ -30,7 +30,9 @@ own LibreOffice profile. Decks are exported with their hidden slides, so slide N
 A `503` is asked again after the number of whole seconds in `Retry-After` (at most 30; 2 seconds per try when the
 header is missing or not a whole number), up to 3 tries in all. The worker names 30 seconds, so a reading waits two
 times 30 seconds, about a minute from the first ask to the last, before it fails with code `converter_busy`, with no
-drawing and no pages; the next ask for the file reads it again. A minute does not cover a conversion that runs to its
+drawing and no pages; the next ask for the file reads it again. The wait is the reading's job queued again, due after
+those seconds: no reading slot or lease is held while it waits, any server may take it up, and a restart does not lose
+it. A minute does not cover a conversion that runs to its
 90-second limit, so a worker kept busy by slow files can still end a reading as busy. A timeout, an unreachable worker
 and the other answers above keep today's behaviour: the file is read as text only.
 

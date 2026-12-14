@@ -60,8 +60,9 @@ class Judge(ModelCalls):
         usage: Usage | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        replay_key: str | None = None,
     ) -> Any:
-        del sensitivity, run, parts, usage, max_tokens, temperature
+        del sensitivity, run, parts, usage, max_tokens, temperature, replay_key
         self.calls += 1
         if self.down:
             raise ModelCallError("models-service could not be reached")

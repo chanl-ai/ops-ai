@@ -36,7 +36,8 @@ def risk_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_every_risk_route_is_not_found_while_the_flag_is_off(risk_off: None, signin: SignInRig) -> None:
-    for path in ROUTES:
+    # A malformed id too: the flag answers before the path is validated, so the area is never shown to exist.
+    for path in (*ROUTES, "/v1/risk/projects/a.b/hub"):
         r = await signin.public.get(path, headers=signin.admin)
         assert r.status_code == 404, (path, r.text)
 

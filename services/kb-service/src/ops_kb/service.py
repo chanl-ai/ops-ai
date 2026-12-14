@@ -191,6 +191,18 @@ class Answer(TypedDict):
     noAnswerMessage: str
 
 
+@dataclass(frozen=True)
+class Written:
+    """An answer under a base's answer settings: its text, the shape it took, how long writing it took, why none was
+    written when the model could not, and whether it was declined (then it cites nothing)."""
+
+    answer: str
+    shape: str
+    synthesis_ms: int
+    skipped: str | None
+    declined: bool
+
+
 class Sync(TypedDict):
     changes: str
     removedAtSource: str
@@ -2691,34 +2703,8 @@ class KnowledgeService:
 
         retrieval_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
         read_by = await self._read_by(who, passages, items, sources)
-        rule = settings_of(b)["answer"]
-        answer = passages[0].snippet if passages else rule["noAnswerMessage"]
-        shape, synthesis_ms, skipped, declined = "chunks", 0, None, False
-        if passages and rule["shape"] == "answer_with_citations":
-            alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
-            synthesis = time.monotonic()
-            try:
-                written = await self._written(who.tenant_id, question, passages, alias)
-                cited = [
-                    f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)
-                ]
-                absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
-                # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
-                held = (
-                    (rule["noAnswerMessage"] or NO_ANSWER)
-                    if absent or isinstance(written, NotFoundAnswer) or states_no_answer(written)
-                    else withheld(
-                        written,
-                        shape=rule["shape"],
-                        withhold_uncited=bool(rule["withholdUncited"]),
-                        no_answer_message=rule["noAnswerMessage"],
-                    )
-                )
-                answer, declined = held or written, held is not None
-                shape, synthesis_ms = "answer_with_citations", ms_since(synthesis)
-            except QueryStepFailed as e:
-                # The passages are listed below; they are not the answer, so the answer says none was written.
-                skipped, answer = e.reason, ANSWER_SLOW if e.reason == "timeout" else ANSWER_NOT_WRITTEN
+        w = await self._answer_from(who.tenant_id, question, passages, b)
+        answer, shape, synthesis_ms, skipped, declined = w.answer, w.shape, w.synthesis_ms, w.skipped, w.declined
         return {
             "id": new_id("qry"),
             "question": question,
@@ -2763,6 +2749,81 @@ class KnowledgeService:
             "synthesisMs": synthesis_ms,
             "shape": shape,
             **cast(FoundParts, {"answerSkipped": skipped} if skipped else {}),
+        }
+
+    async def _answer_from(self, tenant: str, question: str, passages: list[Passage], b: BaseRow) -> Written:
+        """The answer to `question` from `passages` under base `b`'s answer settings and query model: the first
+        passage's snippet for a chunks base, a written answer otherwise, declined with the base's message when it
+        cites nothing the base allows, says the passages do not hold it, or names a subject no cited passage does."""
+        rule = settings_of(b)["answer"]
+        if not passages or rule["shape"] != "answer_with_citations":
+            return Written(passages[0].snippet if passages else rule["noAnswerMessage"], "chunks", 0, None, False)
+        alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
+        synthesis = time.monotonic()
+        try:
+            written = await self._written(tenant, question, passages, alias)
+        except QueryStepFailed as e:
+            # The passages are listed below; they are not the answer, so the answer says none was written.
+            said = ANSWER_SLOW if e.reason == "timeout" else ANSWER_NOT_WRITTEN
+            return Written(said, "chunks", 0, e.reason, False)
+        cited = [f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
+        absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
+        # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
+        held = (
+            (rule["noAnswerMessage"] or NO_ANSWER)
+            if absent or isinstance(written, NotFoundAnswer) or states_no_answer(written)
+            else withheld(
+                written,
+                shape=rule["shape"],
+                withhold_uncited=bool(rule["withholdUncited"]),
+                no_answer_message=rule["noAnswerMessage"],
+            )
+        )
+        return Written(held or written, "answer_with_citations", ms_since(synthesis), None, held is not None)
+
+    async def answer_over(self, who: Who, kb_ids: list[str], question: str) -> Json:
+        """One answer from several bases, for a risk project's Ask (its own base, then the team's corpus) and the Risk
+        home's Ask (the corpus alone). The first base must be one the caller may read and not deleted, or the answer is
+        refused as search refuses an unknown id, so a deleted project base never answers from the corpus alone. Each
+        further base is read only when the caller may read it, and `read` lists the bases read, so a caller learns that
+        one was left out without a second request. The first base's answer settings and query model write the answer,
+        as the single-base query does; an answer citing a passage number the reply does not list is declined."""
+        readable = {b.id: b for b in await self.readable_bases(who)}
+        ids = list(dict.fromkeys(kb_ids))
+        if ids[0] not in readable:
+            raise NotFound(f"No knowledge base with id {ids[0]}.")
+        bases = [readable[k] for k in ids if k in readable]
+        started = time.monotonic()
+        found = await self._retrieve(who.tenant_id, bases, question, rerank=True)
+        passages = found.passages
+        retrieval_ms = ms_since(started)
+        w = await self._answer_from(who.tenant_id, question, passages, bases[0])
+        answer, no_answer = w.answer, w.declined
+        # A number past the listed passages points at nothing the person can check, so the answer is not shown.
+        written = w.shape == "answer_with_citations"
+        unlisted = written and any(n < 1 or n > len(passages) for n in cited_numbers(answer))
+        if not passages or (unlisted and not no_answer):
+            answer, no_answer = settings_of(bases[0])["answer"]["noAnswerMessage"] or NO_ANSWER, True
+        # A declined answer cites nothing: the pieces that matched did not support it.
+        citations: list[JsonValue] = []
+        for n, p in enumerate([] if no_answer else passages, 1):
+            cited: Json = {"n": n, "kbId": p.kb_id, "documentId": p.item_id, "title": p.title, "section": p.section}
+            if p.page:
+                cited["page"] = p.page
+            if (piece := piece_parts(p.position).get("pieceNumber")) is not None:
+                cited["pieceNumber"] = piece
+            citations.append({**cited, "version": f"v{p.version}", "snippet": p.snippet})
+        return {
+            "id": new_id("qry"),
+            "question": question,
+            "answer": answer,
+            "read": [b.id for b in bases],
+            "citations": citations,
+            **({"noAnswer": True} if no_answer else {}),
+            "shape": w.shape,
+            **({"answerSkipped": w.skipped} if w.skipped else {}),
+            "retrievalMs": retrieval_ms,
+            "synthesisMs": w.synthesis_ms,
         }
 
     async def _read_by(
