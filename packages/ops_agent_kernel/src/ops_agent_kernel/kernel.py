@@ -486,17 +486,33 @@ def _chat(messages: list[Json]) -> list[Json]:
     return strands_loop.chat_messages(messages)
 
 
+def _closed(schema: object) -> bool:
+    """Every object in the schema refuses extra keys and requires all its properties: the shape OpenAI's strict mode
+    accepts. Arrays and nested properties are checked too."""
+    if isinstance(schema, list):
+        return all(_closed(s) for s in cast(list[object], schema))
+    if not isinstance(schema, dict):
+        return True
+    node = cast(dict[str, object], schema)
+    props = node.get("properties")
+    if isinstance(props, dict):
+        required = node.get("required")
+        if node.get("additionalProperties") is not False or not isinstance(required, list):
+            return False
+        if set(cast(dict[str, object], props)) != set(cast(list[object], required)):
+            return False
+    return all(_closed(v) for k, v in node.items() if k not in {"required", "enum", "const", "default", "examples"})
+
+
 def _response_format(schema: Json | None) -> Json | None:
     if schema is None:
         return None
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "final_result",
-            "description": "The step's answer, matching its schema",
-            "schema": schema,
-        },
-    }
+    spec: Json = {"name": "final_result", "description": "The step's answer, matching its schema", "schema": schema}
+    # Anthropic's OpenAI-compatible endpoint refuses a json_schema format without `strict`; OpenAI refuses `strict`
+    # on a schema with optional properties or open objects. A closed schema (every AI step's) is sent strict.
+    if _closed(schema):
+        spec["strict"] = True
+    return {"type": "json_schema", "json_schema": spec}
 
 
 # How much of a reply that is not the asked-for JSON a schema failure keeps.

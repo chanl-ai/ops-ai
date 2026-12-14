@@ -77,6 +77,24 @@ async def test_output_matching_the_schema_is_returned_validated() -> None:
     assert "final_result" not in offered, offered
 
 
+async def test_a_closed_schema_is_sent_strict_and_an_open_one_is_not() -> None:
+    """Anthropic's OpenAI-compatible endpoint refuses a json_schema response format without `strict` (400 "strict:
+    Field required"), which failed every workflow AI step on Claude. OpenAI refuses `strict` on a schema that leaves
+    properties optional or extra keys open, so only a closed schema is sent strict."""
+    closed = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["subject", "body"],
+        "properties": {"subject": {"type": ["string", "null"]}, "body": {"type": "string"}},
+    }
+    model, wire = answering(json.dumps({"subject": None, "body": "Approved."}))
+    await turn(model, schema=closed)
+    assert cast(Json, response_format(wire)["json_schema"]).get("strict") is True, response_format(wire)
+    model, wire = answering(json.dumps({"category": "dispute", "amount": 42.5}))
+    await turn(model)
+    assert "strict" not in cast(Json, response_format(wire)["json_schema"]), response_format(wire)
+
+
 async def test_output_not_matching_the_schema_is_a_schema_error() -> None:
     bad = json.dumps({"category": "spam", "amount": "lots"})
     result = await turn(answering(bad)[0])
