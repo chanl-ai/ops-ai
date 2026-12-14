@@ -186,7 +186,31 @@ await run(
         check('7 the Portfolio Ask before a Policy library exists says to add policies first, with no permission code', ok, { says, words, boxOff, toSettings });
       }, page);
 
-      check('8 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('8 a team with no project sees three ordered first steps, not zeros', async () => {
+        // The Portfolio answers as it does for a new team, in this browser only.
+        const PORTFOLIO = '**/v1/risk/portfolio';
+        await page.route(PORTFOLIO, async (route) => {
+          const real = await route.fetch();
+          const body = await real.json();
+          body.data = { ...body.data, projects: [], businessLines: [] };
+          await route.fulfill({ response: real, body: JSON.stringify(body) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const steps = page.getByTestId('risk-first-steps');
+        const shown = await steps.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const order = shown ? await steps.locator('[data-testid^="risk-first-step-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))) : [];
+        const tiles = await page.getByText('Rated high residual', { exact: true }).count();
+        await page.screenshot({ path: join(SHOTS, 'first-steps-1440.png'), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        await page.screenshot({ path: join(SHOTS, 'first-steps-390.png'), fullPage: true });
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.unroute(PORTFOLIO);
+        const ok = shown && order.join() === 'risk-first-step-library,risk-first-step-lines,risk-first-step-project' && tiles === 0 && !sideways;
+        check('8 a team with no project sees three ordered first steps, not zeros', ok, { shown, order, tiles, sideways });
+      }, page);
+
+      check('9 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
