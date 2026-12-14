@@ -372,7 +372,7 @@ jobs:
           case "$PART" in
             pool-*) make python-pool VERIFY_POOL="$PART" ;;
             checks) make -k python-lint python-checks ;;
-            scripts) make python-scripts ;;
+            scripts) make python-scripts video-self-test ;;
             sdk) make sdk-verify changelog-verify ;;
             *) echo "unknown part $PART"; exit 1 ;;
           esac

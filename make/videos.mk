@@ -1,7 +1,7 @@
 # Demo videos (scripts/videos): a story file says what each video shows; these targets seed the team it films on, rehearse
 # the agent against the real model, record the console, check the files and clean up. None of them starts, stops, resets
 # or migrates the stack; they only call it. How it works: docs/guide/demo-videos.md.
-.PHONY: video-seed video-rehearse video video-check video-clean video-scrub video-publish
+.PHONY: video-seed video-rehearse video video-check video-clean video-scrub video-publish video-self-test
 
 ##@ Demo videos
 
@@ -37,6 +37,9 @@ video-clean: ## List what the story made on its team (and [test] rows there), an
 video-scrub: ## Fail if the team's lists hold anything but the seed and what the story makes, so no stray row is filmed: make video-scrub STORY=client-meeting-prep
 	$(call need,STORY,STORY=client-meeting-prep)
 	@$(VIDEO_PY) scripts/videos/demo_team.py --run-dir "$(VIDEO_RUN_DIR)" $(if $(ORIGIN),--origin "$(ORIGIN)") scrub "$(STORY)"
+
+video-self-test: ## Plant two outlines the recorder's overlay must refuse and its probes must report, and a control they must leave quiet (needs Chromium, no stack): make video-self-test
+	@node scripts/videos/record.mjs --self-test
 
 video-publish: ## Copy a story's checked mp4s to docs/media/<series>-<n>-<name>.mp4: make video-publish STORY=client-meeting-prep
 	$(call need,STORY,STORY=client-meeting-prep)

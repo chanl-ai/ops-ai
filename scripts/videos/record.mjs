@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 if (process.argv.includes('--self-test')) {
-  const { selfTest } = await import('./self-test.mjs');
+  const { selfTest } = await import('./tests/self_test.mjs');
   process.exit(await selfTest());
 }
 
