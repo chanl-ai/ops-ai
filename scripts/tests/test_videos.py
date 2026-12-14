@@ -135,12 +135,14 @@ def test_video_check_fails_on_leaks_and_clean_removes_only_what_the_story_made(t
         {"kind": "agent", "id": "ag_assistant", "name": "Desk Assistant", "teamId": "team_desk"},
         {"kind": "kb", "id": "kb_seed", "name": "Wealth Advisory Guide", "teamId": "team_desk"},
         {"kind": "agent", "id": "ag_other", "name": "Client Meeting Prep", "teamId": "team_other"},
+        {"kind": "thread", "id": "th_made", "name": "Client Meeting Prep", "teamId": "team_desk"},
+        {"kind": "thread", "id": "th_assistant", "name": "Desk Assistant", "teamId": "team_desk"},
     ]
     rows_file = tmp_path / "rows.json"
     rows_file.write_text(json.dumps(rows))
     plan = python("demo_team.py", "plan-clean", str(rows_file), "--story", str(fine), "--team-id", "team_desk")
     assert plan.returncode == 0, plan.stdout + plan.stderr
-    assert {r["id"] for r in json.loads(plan.stdout)} == {"ag_made", "ag_probe"}
+    assert {r["id"] for r in json.loads(plan.stdout)} == {"ag_made", "ag_probe", "th_made"}
 
     clash = tmp_path / "clash.yaml"
     clash.write_text(STORY.replace("name: Client Meeting Prep", "name: Wealth Advisory Guide").replace("agent", "kb"))
