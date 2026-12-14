@@ -486,38 +486,60 @@ def _chat(messages: list[Json]) -> list[Json]:
     return strands_loop.chat_messages(messages)
 
 
-# Keywords whose value is one subschema, a list of them, or a map of name to subschema.
-_ONE_SCHEMA = ("items", "contains", "not", "if", "then", "else", "additionalItems")
-_SCHEMA_LISTS = ("prefixItems", "anyOf", "oneOf", "allOf")
-_SCHEMA_MAPS = ("$defs", "definitions")
+# What a node of a strict schema may carry. A node must say what it holds through one of _SHAPE; any keyword outside
+# _STRICT_KEYS (patternProperties, oneOf, allOf, default, unevaluatedProperties, ...) makes the schema loose.
+_SHAPE = frozenset({"type", "$ref", "anyOf", "enum", "const"})
+_STRICT_KEYS = _SHAPE | {
+    "properties", "required", "additionalProperties", "items", "$defs", "definitions", "description", "title",
+    "format", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minItems",
+    "maxItems",
+}  # fmt: skip
 
 
 def _closed(schema: object) -> bool:
-    """Every object in the schema, at any depth, refuses extra keys and requires all its properties: the shape
-    OpenAI's strict mode accepts. Walks only the subschema keywords, so a field's name is never read as a keyword."""
+    """The schema is an object and every node in it, at any depth, has the shape OpenAI's strict mode accepts: each
+    object refuses extra keys and requires all its properties, each node says what it holds, and no node uses a keyword
+    strict mode lacks. Walks only the subschema keywords, so a field's name is never read as a keyword."""
     if not isinstance(schema, dict):
-        return schema is not True
+        return False
+    root = cast(dict[str, object], schema)
+    return root.get("type") == "object" and _strict_node(root)
+
+
+def _strict_node(schema: object) -> bool:
+    if not isinstance(schema, dict):
+        return False
     node = cast(dict[str, object], schema)
+    if not set(node) <= _STRICT_KEYS or not set(node) & _SHAPE:
+        return False
     kind = node.get("type")
     kinds = cast(list[object], kind) if isinstance(kind, list) else [kind]
+    subs: list[object] = []
     if "object" in kinds or "properties" in node or "additionalProperties" in node:
-        if node.get("additionalProperties") is not False:
-            return False
         props = node.get("properties", {})
         required = node.get("required", [])
-        if not isinstance(props, dict) or not isinstance(required, list):
+        if (
+            node.get("additionalProperties") is not False
+            or not isinstance(props, dict)
+            or not isinstance(required, list)
+        ):
             return False
         fields = cast(dict[str, object], props)
-        if set(fields) != set(cast(list[object], required)) or not all(_closed(s) for s in fields.values()):
+        if set(fields) != set(cast(list[object], required)):
             return False
-    subs: list[object] = [node[k] for k in _ONE_SCHEMA if k in node]
-    for k in _SCHEMA_LISTS:
-        if isinstance(listed := node.get(k), list):
-            subs.extend(cast(list[object], listed))
-    for k in _SCHEMA_MAPS:
-        if isinstance(named := node.get(k), dict):
+        subs.extend(fields.values())
+    if "items" in node:
+        subs.append(node["items"])
+    if "anyOf" in node:
+        if not isinstance(listed := node["anyOf"], list):
+            return False
+        subs.extend(cast(list[object], listed))
+    for k in ("$defs", "definitions"):
+        if k in node:
+            if not isinstance(named := node[k], dict):
+                return False
             subs.extend(cast(dict[str, object], named).values())
-    return all(_closed(s) for s in subs)
+    return all(_strict_node(s) for s in subs)
 
 
 def _response_format(schema: Json | None) -> Json | None:
