@@ -56,8 +56,12 @@ def test_no_default_make_target_script_or_guide_names_a_model_openai_refuses() -
 def test_the_models_a_default_names_are_priced_as_the_catalogue_prices_them() -> None:
     env = tomllib.loads((ROOT / "deploy/fly/fly.toml").read_text())["env"]
     prices = json.loads(env["OPS_PRICES"])
-    for alias in ("default", "assistant"):
-        got = (Decimal(prices[alias]["input"]), Decimal(prices[alias]["output"]))
+    # `judge` is the alias an eval's judge check calls (ops_agent_kernel/judge.py); agents-service prices the run's
+    # tokens from this table, and an alias missing here shows the run as unpriced.
+    for alias in ("default", "assistant", "judge"):
+        entry = prices.get(alias, {})
+        assert entry.get("input") and entry.get("output"), f"fly.toml OPS_PRICES has no input and output for {alias}"
+        got = (Decimal(entry["input"]), Decimal(entry["output"]))
         assert got == catalogued(env["OPS_PROVIDER_MODEL_ID"]), (
             f"fly.toml OPS_PRICES {alias} for {env['OPS_PROVIDER_MODEL_ID']}"
         )
