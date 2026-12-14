@@ -576,7 +576,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     onChange={setTools}
                     stale={agent.staleToolIds}
                     canEdit={editable}
-                    hasKnowledge={agent.collections.length > 0}
+                    knowledge={agent}
                     defaultCap={agent.tools?.discoveryCapDefault ?? null}
                     problems={toolProblems}
                   />

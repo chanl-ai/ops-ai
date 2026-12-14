@@ -340,7 +340,7 @@ export function createMockApi(): OpsApi {
     // Changes with every save, as the service's digest of the stored agent does.
     // As the service reads it: the agent's own settings, with the install's cap beside them.
     const toolUse = { pinned: [], discoveryCap: null, knowledgeSearch: null, ...a.tools, discoveryCapDefault: 6 };
-    return { ...a, tools: toolUse, digest: digestOf(JSON.stringify(a)), brief: a.brief ? { ...a.brief, sections: a.brief.sections ?? [] } : null, promptMode: a.promptMode ?? null, patterns: a.patterns ?? { thinking: 'default' as const, parallelReads: true }, uses, limits: { ...limits, publicKeyMay: [...limits.publicKeyMay] }, controls, staleToolIds, publishedVersion, availability: a.paused ? ('paused' as const) : publishedVersion !== null ? ('published' as const) : ('not_published' as const), usedIn, workflowIds: usedIn.map((u) => u.workflowId), wrapperWorkflowId: wrappers?.wrapperOf(a.id) };
+    return { ...a, tools: toolUse, allTeamKnowledgeBases: a.allTeamKnowledgeBases ?? false, digest: digestOf(JSON.stringify(a)), brief: a.brief ? { ...a.brief, sections: a.brief.sections ?? [] } : null, promptMode: a.promptMode ?? null, patterns: a.patterns ?? { thinking: 'default' as const, parallelReads: true }, uses, limits: { ...limits, publicKeyMay: [...limits.publicKeyMay] }, controls, staleToolIds, publishedVersion, availability: a.paused ? ('paused' as const) : publishedVersion !== null ? ('published' as const) : ('not_published' as const), usedIn, workflowIds: usedIn.map((u) => u.workflowId), wrapperWorkflowId: wrappers?.wrapperOf(a.id) };
   };
 
   const policyRow = (p: GatePolicy): GatePolicy => ({ ...p, workflowName: wfName(p.workflowId) });
@@ -823,7 +823,7 @@ export function createMockApi(): OpsApi {
         respond(() => {
           const slug = input.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
           if (agents.some((a) => a.slug === slug)) throw new ApiError(`An agent with the handle ${slug} already exists.`, 409);
-          const a = { id: id('ag'), slug, instructions: '', ...input, ...ownedByCurrent(), toolIds: [], collections: [], paused: false, version: 1, updatedAt: new Date().toISOString(), tasks24h: 0, autoResolvedRate: 0, workflowIds: [], guardrails: { redactPii: true, maxToolCallsPerTurn: 6, whenUnsure: 'handoff' as const, blockedTopics: [] } };
+          const a = { id: id('ag'), slug, instructions: '', ...input, ...ownedByCurrent(), toolIds: [], collections: [], allTeamKnowledgeBases: false, paused: false, version: 1, updatedAt: new Date().toISOString(), tasks24h: 0, autoResolvedRate: 0, workflowIds: [], guardrails: { redactPii: true, maxToolCallsPerTurn: 6, whenUnsure: 'handoff' as const, blockedTopics: [] } };
           agents.unshift(a);
           versions[a.id] = [{ version: 1, publishedAt: new Date().toISOString(), publishedBy: me, note: 'Created', changes: ['Created'], current: true }];
           snapAgent(a);
