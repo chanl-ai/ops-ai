@@ -157,7 +157,11 @@ async def test_a_project_asked_without_a_readable_corpus_answers_from_its_own_ba
     assert gone["read"] == [project["kbId"]] and "could not be read" in gone["notice"]
     rig.kb.no_view = True
     refused = await _ask(signin, project)
-    assert refused.status_code == 403 and "knowledge.view" in refused.text, refused.text
+    assert (
+        refused.status_code == 403
+        and "cannot read knowledge bases" in refused.text
+        and "knowledge.view" not in refused.text
+    ), refused.text
     assert "answer" not in refused.json().get("data", {})
 
 
@@ -314,7 +318,11 @@ async def test_the_portfolio_asks_the_corpus_alone_and_refuses_when_there_is_non
     await _corpus(signin, 2)
     rig.kb.no_view = True
     refused = await _ask(signin)
-    assert refused.status_code == 403 and "knowledge.view" in refused.text, refused.text
+    assert (
+        refused.status_code == 403
+        and "cannot read knowledge bases" in refused.text
+        and "knowledge.view" not in refused.text
+    ), refused.text
 
 
 async def test_asks_and_the_corpus_create_on_a_sample_install_are_refused_before_knowledge(

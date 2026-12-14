@@ -52,7 +52,7 @@ CORPUS_MARKER = "Policies and references AI Risk answers from"
 
 CorpusState = Literal["none", "ready", "missing"]
 
-NO_VIEW = "Your role cannot read knowledge bases (knowledge.view). Ask a team admin."
+NO_VIEW = "Your role cannot read knowledge bases. Ask a team admin."
 KNOWLEDGE_UNREACHABLE = "Knowledge could not be reached. Try again in a minute."
 SAMPLE_CORPUS = (
     "The Policy library works on saved data only. Ask whoever runs your install to switch AI Risk to saved data."
@@ -152,10 +152,7 @@ class TeamCorpus:
             ) from e
         except ServiceCallError as e:
             if e.status == 403:
-                e.message = (
-                    "The corpus was not created because your role cannot add knowledge bases (knowledge.create). "
-                    "Ask a team admin."
-                )
+                e.message = "The corpus was not created because your role cannot add knowledge bases. Ask a team admin."
                 raise
             if e.code == "id_retired":
                 # The card answers this code with a new request id; nothing was made.

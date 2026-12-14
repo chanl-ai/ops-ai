@@ -18,7 +18,7 @@ import { useTabParam } from '@/hooks/use-tab-param';
 import { count } from '@/lib/format';
 
 import { ProjectBase } from './project-hub-page';
-import { RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
+import { LIBRARY_CLOSES, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 
 const TITLE = 'Policy library';
 const DESCRIPTION = 'The team’s own policies and standards. Every Ask reads them.';
@@ -59,12 +59,12 @@ export function PolicyLibraryPage() {
       <PageLayout icon={Library} title={TITLE} description={DESCRIPTION}>
         <EmptyState
           icon={Library}
-          title={c.source === 'sample' ? 'Shows sample data' : c.state === 'missing' ? 'The Policy library was deleted' : 'No Policy library yet'}
+          title={c.source === 'sample' ? 'Shows sample data' : c.state === 'missing' ? 'The Policy library could not be read' : 'No Policy library yet'}
           description={
             c.source === 'sample'
               ? 'The Policy library is made on an install that saves projects.'
               : c.state === 'missing'
-                ? 'Its knowledge base was deleted in Knowledge. A team admin can set it up again in Settings, AI Risk.'
+                ? 'It was deleted in Knowledge, or your role cannot see it. If it was deleted, a team admin can set it up again in Settings, AI Risk.'
                 : 'Add your policies first: a team admin sets up the Policy library in Settings, AI Risk, then adds documents here.'
           }
           action={c.source === 'sample' ? undefined : { label: 'Open Settings', href: SETTINGS }}
@@ -85,6 +85,7 @@ export function PolicyLibraryPage() {
         ask={ask}
         memoryKey="library"
         testId="risk-ask-library-sheet"
+        closes={LIBRARY_CLOSES}
       />
       <PageLayout
         icon={Library}

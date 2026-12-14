@@ -236,7 +236,7 @@ class ProjectCreate:
             raise ValidationFailed(
                 "businessLine: choose one of this team's business lines."
                 if lines
-                else "businessLine: this team has no business lines yet. Ask a team admin (team.manage) to add them in "
+                else "businessLine: this team has no business lines yet. Ask a team admin to add them in "
                 "Settings, AI Risk.",
                 details={"field": "businessLine"},
             )
@@ -309,8 +309,7 @@ class ProjectCreate:
                 )
             elif e.status == 403:
                 e.message = (
-                    "The project was not created because your role cannot add knowledge bases (knowledge.create). "
-                    "Ask a team admin."
+                    "The project was not created because your role cannot add knowledge bases. Ask a team admin."
                 )
             raise
 

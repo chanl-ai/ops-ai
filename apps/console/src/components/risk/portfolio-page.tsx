@@ -19,12 +19,12 @@ import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
 import { ResidualBadge, RiskReviewStatusBadge } from '@/components/status-badges';
 import { useCan } from '@/hooks/me-queries';
 import { useBrand } from '@/hooks/queries';
-import { type RiskPortfolio, type RiskProjectRow, useAskRiskCorpus, useRiskPortfolio } from '@/hooks/risk-queries';
+import { type RiskPortfolio, type RiskProjectRow, useAskRiskCorpus, useRiskCorpus, useRiskPortfolio } from '@/hooks/risk-queries';
 import { plural } from '@/lib/format';
 import { KIND_WORDS, kindWord, projectLine } from '@/lib/risk-project-words';
 
 import { NewProjectDialog } from './new-project-dialog';
-import { RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
+import { LIBRARY_CLOSES, LIBRARY_NONE, LIBRARY_UNREADABLE, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { change, outOf, SampleSourceBadge } from './risk-parts';
 
 const TREND: ChartConfig = { opened: { label: 'Opened', color: 'var(--chart-4)' }, closed: { label: 'Closed', color: 'var(--chart-2)' } };
@@ -101,6 +101,9 @@ export function RiskPortfolioPage() {
   // Asking reads the team corpus as the person; the route answers why when there is none, so the button stays offered.
   const [asking, setAsking] = React.useState(false);
   const ask = useAskRiskCorpus();
+  // Read once the sheet opens, so the box is off before a question is typed when there is no library to read.
+  const library = useRiskCorpus(asking);
+  const shutBy = library.data?.state === 'none' ? LIBRARY_NONE : library.data?.state === 'missing' ? LIBRARY_UNREADABLE : undefined;
   useReopenAsk(() => setAsking(true));
   const shell = (body: React.ReactNode, badge?: React.ReactNode, actions?: React.ReactNode) => (
     <PageLayout icon={Gauge} title="Portfolio" description={description} badge={badge} actions={actions}>
@@ -123,6 +126,8 @@ export function RiskPortfolioPage() {
           ask={ask}
           memoryKey="portfolio"
           testId="risk-ask-corpus-sheet"
+          closed={shutBy}
+          closes={LIBRARY_CLOSES}
         />
       )}
     </>,

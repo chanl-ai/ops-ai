@@ -98,13 +98,16 @@ export function useCreateRiskProject() {
   });
 }
 
-/** The team's corpus: none yet, ready (with its base and document count), or missing (its base was deleted). */
-export const useRiskCorpus = () => {
+/**
+ * The team's corpus: none yet, ready (with its base and document count), or missing (deleted, or not readable by this
+ * person). `wanted` false holds the read until a page needs it (the Portfolio reads it once its Ask opens).
+ */
+export const useRiskCorpus = (wanted = true) => {
   const on = useFlag('risk_area');
   return useTeamQuery({
     queryKey: [...RISK, 'corpus'],
     queryFn: () => sdk((ops) => ops.raw.platform.risk_corpus()),
-    enabled: on,
+    enabled: on && wanted,
   });
 };
 

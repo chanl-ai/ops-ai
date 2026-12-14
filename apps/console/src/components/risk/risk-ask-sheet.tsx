@@ -44,6 +44,23 @@ export interface AskClosed {
   testId: string;
 }
 
+/** The Policy library's Ask before the team has one: nothing to read yet, so the box points at where it is set up. */
+export const LIBRARY_NONE: AskClosed = {
+  message: 'Add your policies first. Ask reads the team’s Policy library, and there is none yet.',
+  action: { label: 'Set up the Policy library', href: '/settings/team/risk' },
+  testId: 'risk-ask-no-library',
+};
+
+/** The Policy library's Ask when its base answers 404 to this person. */
+export const LIBRARY_UNREADABLE: AskClosed = {
+  message: 'The Policy library could not be read: it was deleted in Knowledge, or your role cannot see it.',
+  action: { label: 'Open AI Risk settings', href: '/settings/team/risk' },
+  testId: 'risk-ask-library-unreadable',
+};
+
+/** The refusals of the Policy library's Ask that no retry can fix. */
+export const LIBRARY_CLOSES: Record<string, AskClosed> = { corpus_not_set: LIBRARY_NONE, corpus_missing: LIBRARY_UNREADABLE };
+
 /**
  * Ask questions of a project's documents and the Policy library, or of the library alone. Each answer comes from
  * platform-service's Ask route, which reads the bases as the person; citations say which base they came from. Nothing is
