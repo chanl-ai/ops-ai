@@ -33,6 +33,20 @@ export const toolUseDraftOf = (view?: ToolUseView | null): ToolUseDraft => ({
 /** Whether the switch reads on: an agent with no say searches its knowledge when it has any. */
 export const knowledgeSearchOn = (d: ToolUseDraft, hasKnowledge: boolean): boolean => d.knowledgeSearch ?? hasKnowledge;
 
+/** What an agent's knowledge search reaches: all of the team's knowledge, its own bases, or nothing. */
+export type KnowledgeReach = 'team' | 'bases' | 'none';
+
+/** The agent's knowledge as the read gives it. */
+export interface AgentKnowledge {
+  allTeamKnowledgeBases?: boolean;
+  collections: readonly string[];
+}
+
+export const knowledgeReach = (a: AgentKnowledge): KnowledgeReach => (a.collections.length ? 'bases' : 'none');
+
+/** What the switch shows: on when there is knowledge to search and the agent was not told off, off otherwise. */
+export const searchesKnowledge = (d: ToolUseDraft, a: AgentKnowledge): boolean => d.knowledgeSearch ?? a.collections.length > 0;
+
 /**
  * A pin follows its grant. The service drops a pin when it removes the grant, and refuses a save that pins a tool the
  * agent does not hold, which would stop every save of the page; so a draft never keeps one.
