@@ -24,6 +24,7 @@ SHOW_ONLY = {"caption", "clearCaption", "highlight", "pause", "screenshot"}
 SLOT = re.compile(r"\{\{(\w+)\}\}")
 REF = re.compile(r"^@agent\.(name|role|instructions)$")
 STORIES = Path(__file__).resolve().parent / "stories"
+REQUIRED = ("series", "team", "as")  # what `plan` hands the recorder besides the steps
 
 
 def path_of(story: str | Path) -> Path:
@@ -56,8 +57,16 @@ def load(story: str | Path) -> dict[str, Any]:
     loaded = yaml.safe_load(path.read_text())
     if not isinstance(loaded, dict) or not loaded.get("series"):
         raise SystemExit(f"{path}: not a story (no series)")
+    for key in REQUIRED:
+        if not loaded.get(key):
+            raise SystemExit(f"{path}: not a story (no {key})")
+    for number, one in enumerate(loaded.get("videos") or [], 1):
+        for key in ("n", "name"):
+            if key not in one:
+                raise SystemExit(f"{path}: video {number} has no {key}")
     loaded["_dir"] = str(path.parent)
     loaded["_stem"] = path.name.removesuffix(".yaml").removesuffix(".yml")
+    loaded["_path"] = str(path)
     return loaded
 
 
@@ -164,6 +173,16 @@ def with_files(story: dict[str, Any], steps: list[dict[str, Any]]) -> list[dict[
 
 def plan(story: dict[str, Any], n: int) -> dict[str, Any]:
     """Everything the recorder needs for video `n`, with every block expanded and every reference filled in."""
+    try:
+        return _plan(story, n)
+    except KeyError as missing:
+        # A block slot no call fills, or an @agent field the story's agent section lacks.
+        raise SystemExit(
+            f"{story.get('_path', story.get('series'))}: the story uses {missing.args[0]!r} and does not define it"
+        ) from None
+
+
+def _plan(story: dict[str, Any], n: int) -> dict[str, Any]:
     own = video(story, n)
     prepared = refs(story, {"setup": quiet(setup_of(story, n)), "film": expand(story, own.get("film"))})
     return {
