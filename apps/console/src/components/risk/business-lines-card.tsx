@@ -15,7 +15,8 @@ const DESCRIPTION = `A project’s business line is picked from this list once i
 
 /**
  * The team's business lines, which a new project picks from. They are a per-team policy, so a person who may change the
- * team's settings may edit them, on a sample install too: nothing here depends on the saved source.
+ * team's settings may edit them, on a sample install too: nothing here depends on the saved source. The page that
+ * shows the card has already checked team.manage in this team, so the card holds no cell of its own.
  */
 export function BusinessLinesCard() {
   const { lines: saved, known, query } = useRiskBusinessLines();
@@ -49,7 +50,6 @@ export function BusinessLinesCard() {
       id="business-lines"
       title={TITLE}
       description={DESCRIPTION}
-      cell={{ area: 'team', action: 'manage' }}
       onSave={save}
       saving={write.isPending}
       dirty={draft !== null && linesChanged(draft, saved)}
