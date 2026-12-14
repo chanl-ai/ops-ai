@@ -458,4 +458,3 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-997 | documents-service | Split a loan packet and move a page | api | draft |
 | uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | draft |
 | uc-999 | documents-service | A read the model could not finish goes to a person who must fill the required fields | api, sdk, ui | draft |
-| uc-agents-6 | agents-service | A case record keeps its case number and account id readable and masks a person's own numbers | api | draft |
