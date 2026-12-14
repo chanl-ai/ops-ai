@@ -56,14 +56,21 @@ documentCore.refusal = (status: number, what = 'document'): string => {
  * converter has drawn them as a PDF. */
 documentCore.drawn = (mime: string): boolean => mime === 'application/pdf' || mime.startsWith('image/');
 
-/** How many pages the page stepper turns: the pages of a document whose text is read page by page, 0 for one that is not.
- * It does not depend on the file being drawn: a deck with no converter still has its text slide by slide, and the stepper
- * turns that text. */
-documentCore.stepPages = (text: Pick<ItemText, 'paged' | 'pages'> | undefined): number => (text?.paged ? text.pages.length : 0);
-
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** How many pages the page stepper turns: the pages of a document whose text is read page by page and whose pages come
+ * from its source, 0 for any other. A PDF, a picture and a deck have source pages, and so does a Word file once the
+ * converter has drawn it (it has a rendition); a long plain text file does not, and stays one scrolled view even though
+ * the reader marks it paged unless told otherwise. It does not depend on the file being drawn: a deck with no converter
+ * still has its text slide by slide, and the stepper turns that text. */
+documentCore.stepPages = (text: (Pick<ItemText, 'paged' | 'pages'> & Partial<Pick<ItemText, 'mimeType' | 'renditionId'>>) | undefined): number => {
+  if (!text?.paged) return 0;
+  const mime = text.mimeType ?? '';
+  const sourcePages = mime === 'application/pdf' || mime === DECK || mime.startsWith('image/') || Boolean(text.renditionId);
+  return sourcePages ? text.pages.length : 0;
+};
 
 /** What the original's pane says when a file has no page preview: that none is available, and where the text is. Word
  * files and decks are drawn by the converter; a system without one, or a file it could not draw, shows the text. */
