@@ -3,17 +3,21 @@ mode: a call that skips the console approves a read no model reply answered whil
 value that filled them not counted, or a blank one counted; a review step that takes no values approving an unfinished
 read; Reject held by a rule that is not its own; a read the model answered held without the team choosing so; a
 one-record read (its `fields`, no `records`) whose typed values are refused, counted as empty or lost on the way to the
-next step. The step names no task type, so the rule holds whatever workflow picks the step."""
+next step. The step names no task type, so the rule holds whatever workflow picks the step; a type whose Approve names
+`requires: required_fields_filled` holds a read the model answered too."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ops_agents import task_types as tt
 from ops_agents.api import engine_reviews
+from ops_agents.api.task_type_seeds import seeded_store
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import RunStore
@@ -208,4 +212,40 @@ async def test_the_next_step_receives_the_values_typed_into_a_one_record_reads_f
     assert (edited["invoice"]["value"], edited["total"]["value"]) == ("NWF-88213", "1,940.00")
     # The optional field nothing was typed in reaches the next step as the read had it.
     assert edited["po"] == NOT_READ
+    assert await outcome(engine, tenant, run_id) == "approved"
+
+
+async def test_a_typed_approve_that_requires_required_fields_filled_holds_a_read_the_model_answered(
+    engine: AsyncEngine,
+) -> None:
+    """A type's `requires: required_fields_filled` holds every read whatever the team chose. The read here was answered
+    and the team chose nothing, so only the type's own requirement can refuse the empty Approve."""
+    seed: Any = next(s for s in tt.seeds() if s["id"] == "document_check")
+    actions = [{**a, "requires": "required_fields_filled"} if a["name"] == "approve" else a for a in seed["actions"]]
+    court = {**seed, "name": "Court check", "actions": actions}
+    tenant = f"t-{uuid4().hex[:8]}"
+    with tenant_scope(tenant):
+        types = await seeded_store(engine, "team_a")
+        await types.create("court_check", court, team_id="team_a", by="b@x", copied_from=None)
+        await types.publish("court_check", 1, by="b@x")
+    result = read(unfinished=False)
+    step = flow(
+        {
+            "title": "Check the read",
+            "taskType": {"id": "court_check"},
+            "params": {"title": "Check the read", "document": "fil_88213", "fields": []},
+            "summary": {"document": "NWF-88213.pdf", "read": result},
+            "editable": result["records"],
+        }
+    )
+    tenant, run_id, rt, w = await paused(engine, step, tenant=tenant)
+    rt.policies = Policies(None)
+    typed: Any = [{"values": {"invoice": "NWF-88213", "total": "1,940.00"}}]
+    with tenant_scope(tenant):
+        with pytest.raises(ValidationFailed) as empty:
+            await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None)
+        await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None, inputs={"edited": typed})
+    assert (empty.value.status, empty.value.code) == (400, "required_fields_empty"), empty.value
+    assert (empty.value.details or {}).get("fields") == ["invoice", "total"], empty.value.details
+    await drain(w)
     assert await outcome(engine, tenant, run_id) == "approved"
