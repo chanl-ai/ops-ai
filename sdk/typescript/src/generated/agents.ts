@@ -5304,6 +5304,8 @@ export interface components {
          *     added and the agent holds. A tool with no app card groups under its module, or under Workflows or Agents.
          */
         AgentToolApp: {
+            /** Accountname */
+            accountName?: string | null;
             /** Appgroup */
             appGroup?: string | null;
             /** Appstate */

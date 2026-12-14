@@ -3811,6 +3811,7 @@ class AgentTestTurn(TypedDict, closed=True):
 
 
 class AgentToolApp(TypedDict, closed=True):
+    accountName: NotRequired[str | None]
     appGroup: NotRequired[str | None]
     appState: NotRequired[str | None]
     connected: bool

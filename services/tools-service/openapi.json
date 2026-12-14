@@ -12526,6 +12526,17 @@
       "SystemCard": {
         "additionalProperties": false,
         "properties": {
+          "accountName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accountname"
+          },
           "accountsCount": {
             "default": 0,
             "title": "Accountscount",

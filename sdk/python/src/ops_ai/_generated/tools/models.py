@@ -2521,6 +2521,7 @@ class SignInFinished(TypedDict, closed=True):
 
 
 class SystemCard(TypedDict, closed=True):
+    accountName: NotRequired[str | None]
     accountsCount: NotRequired[int]
     appGroup: Literal["on", "needs_you", "needs_admin", "gone"]
     appState: Literal[
