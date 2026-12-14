@@ -10,6 +10,8 @@ export interface WorkspacePolicy {
   /** The server's: the page draws each policy from it, so a new one needs no console change. */
   kind?: PolicyKind;
   title?: string;
+  /** The page that draws it: Policies, Approvals (the team's approval rules) or Settings, AI Risk. */
+  shownOn: 'policies' | 'approvals' | 'risk';
   value: PolicyValue;
   default: PolicyValue;
   /** The grid cell a change needs, such as settings.manage. */

@@ -978,6 +978,41 @@ class PlaygroundAnswer(Out):
     answer_skipped: str | None = None
 
 
+class AnswersIn(In):
+    # The bases to answer from, first first: a risk project's own base then its team's corpus, or the corpus alone.
+    kb_ids: list[str] = Field(min_length=1, max_length=2)
+    question: str = Field(min_length=1, max_length=500)
+
+
+class BasesCitation(Out):
+    """A passage the answer cites, numbered as the answer cites it, with the base it came from."""
+
+    n: int
+    kb_id: str
+    document_id: str
+    title: str
+    section: str
+    page: int | None = None
+    piece_number: int | None = None
+    version: str
+    snippet: str
+
+
+class BasesAnswer(Out):
+    id: str
+    question: str
+    answer: str
+    citations: list[BasesCitation]
+    # The bases read, in the order asked: a further base the caller may not read, or one deleted, is left out.
+    read: list[str]
+    no_answer: bool | None = None
+    shape: str
+    # Why no answer was written though the first base asks for one; the citations are then the passages that matched.
+    answer_skipped: str | None = None
+    retrieval_ms: int
+    synthesis_ms: int
+
+
 class FaqDraft(Out):
     question: str
     answer: str

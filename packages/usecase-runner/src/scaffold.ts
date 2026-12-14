@@ -9,7 +9,7 @@ import { USECASE_DIR } from './resolve.ts';
 /** The id after the registry's highest, past any id a script already holds: a branch can add a script before its
  * registry row lands, and reusing that id overwrites the script. */
 export function nextId(registry: UseCase[], taken: ReadonlySet<string> = new Set()): string {
-  let n = registry.reduce((m, u) => (/^uc-\d{3}$/.test(u.id) ? Math.max(m, Number(u.id.slice(3))) : m), 0) + 1;
+  let n = registry.reduce((m, u) => (/^uc-\d{3,}$/.test(u.id) ? Math.max(m, Number(u.id.slice(3))) : m), 0) + 1;
   while (taken.has(`uc-${String(n).padStart(3, '0')}`)) n += 1;
   return `uc-${String(n).padStart(3, '0')}`;
 }
@@ -23,14 +23,14 @@ export function scriptIds(root: string): Set<string> {
     const dir = join(base, service.name, 'scripts');
     if (!service.isDirectory() || !existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
-      const m = /^test-(uc-\d{3})-/.exec(f);
+      const m = /^test-(uc-\d{3,})-/.exec(f);
       if (m) ids.add(m[1]!);
     }
   }
   return ids;
 }
 
-const ID = /uc-\d{3}\b/g;
+const ID = /uc-\d{3,}\b/g;
 
 /**
  * Ids already in use but not in this tree's registry: job-folder pages the README never lists, and use cases on other
@@ -60,7 +60,7 @@ export function takenIds(root: string): Set<string> {
   try {
     const refs = execFileSync('git', ['-C', root, 'for-each-ref', '--format=%(refname)', 'refs/remotes'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter((r) => r && !r.endsWith('/HEAD'));
     if (refs.length) {
-      const out = execFileSync('git', ['-C', root, 'grep', '-ohE', 'uc-[0-9]{3}\\b', ...refs, '--', `${USECASE_DIR}/*.md`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 });
+      const out = execFileSync('git', ['-C', root, 'grep', '-ohE', 'uc-[0-9]{3,}\\b', ...refs, '--', `${USECASE_DIR}/*.md`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 });
       for (const m of out.matchAll(ID)) taken.add(m[0]);
     }
   } catch {

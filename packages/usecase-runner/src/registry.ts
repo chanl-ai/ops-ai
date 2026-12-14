@@ -19,7 +19,7 @@ export class RegistryError extends Error {}
 const HEADER = ['id', 'service', 'title', 'layers', 'status'];
 const WITH_DEPLOYED = [...HEADER, 'deployed'];
 // uc-NNN for the original numbering, uc-<area>-<n> for the use cases the coverage plan adds (uc-platform-1).
-const ID = /^uc-(\d{3}|[a-z]+-\d+)$/;
+const ID = /^uc-(\d{3,}|[a-z]+-\d+)$/;
 
 function cells(line: string): string[] {
   return line

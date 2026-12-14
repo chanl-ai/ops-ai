@@ -1,21 +1,36 @@
 'use client';
 
+import * as React from 'react';
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, BookOpen, FileText, FolderKanban, MessageCircleQuestion } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChartBar, FileText, FolderKanban, MessageCircleQuestion } from 'lucide-react';
 
+import { documentCore } from '@/components/knowledge/document-core';
+import { KbDocumentsTab } from '@/components/knowledge/kb-documents-tab';
+import { KbSourcesTab } from '@/components/knowledge/kb-sources-tab';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { PageLayout } from '@/components/page-layout';
+import { BuilderFieldset } from '@/components/shared/builder-only';
 import { EmptyState } from '@/components/shared/empty-state';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
+import { PageTabPanel, PageTabs } from '@/components/shared/page-tabs';
 import { QueryError } from '@/components/shared/query-states';
 import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
 import { RiskBadge, RiskReviewStatusBadge } from '@/components/status-badges';
-import { type RiskProjectHub, useRiskProjectHub } from '@/hooks/risk-queries';
+import { useKnowledgeBase } from '@/hooks/knowledge-queries';
+import { useCanBuild } from '@/hooks/me-queries';
+import { type RiskProjectHub, useAskRiskProject, useRiskProjectHub } from '@/hooks/risk-queries';
+import { useTabParam } from '@/hooks/use-tab-param';
+import { ApiError } from '@/lib/api/contract';
+import { count } from '@/lib/format';
+import { projectLine, subjectWords } from '@/lib/risk-project-words';
 
+import { RiskAskSheet } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
@@ -44,30 +59,109 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: '
  * knowledge its drafts answer from. Everything comes from GET /v1/risk/projects/{id}/hub. */
 export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const q = useRiskProjectHub(projectId);
+  // The tabs exist only for a saved project, which has a base of its own; a sample project keeps today's single page.
+  const kbId = q.data?.source === 'stored' ? (q.data.kbId ?? null) : null;
+  const kb = useKnowledgeBase(kbId ?? '', kbId !== null);
+  const teamCanBuild = useCanBuild();
+  const [tab, setTab] = useTabParam(TABS, kbId ? 'documents' : 'overview');
+  const [asking, setAsking] = React.useState(false);
+  const ask = useAskRiskProject(projectId);
   const back = { backHref: '/risk' };
   if (q.isPending) return <PageLayout icon={FolderKanban} title="Project" {...back}><PageSkeleton statCards={4} tableRows={4} showToolbar={false} /></PageLayout>;
   if (q.isError)
     return (
       <PageLayout icon={FolderKanban} title="Project" {...back}>
-        <QueryError what="this project" error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} back={{ label: 'Risk portfolio', href: '/risk' }} testId="risk-hub-error" />
+        <QueryError what="this project" error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} back={{ label: 'Portfolio', href: '/risk' }} testId="risk-hub-error" />
       </PageLayout>
     );
   const h = q.data;
+  const badge = (
+    <>
+      <RiskReviewStatusBadge status={h.project.status} />
+      <SampleSourceBadge source={h.source} />
+    </>
+  );
+  if (kbId === null)
+    return (
+      <PageLayout icon={FolderKanban} title={h.project.name} description={`${h.project.businessLine}${h.project.usesAi ? ' · uses AI' : ''}`} badge={badge} {...back}>
+        <HubBody h={h} />
+      </PageLayout>
+    );
+
+  const subject = subjectWords(h.subject);
+  // The base's own edit flag decides who can add documents; the team's permission stands in until the base loads.
+  const canBuild = kb.data?.canEdit ?? teamCanBuild;
   return (
-    <PageLayout
-      icon={FolderKanban}
-      title={h.project.name}
-      description={`${h.project.businessLine}${h.project.usesAi ? ' · uses AI' : ''}`}
-      badge={
-        <>
-          <RiskReviewStatusBadge status={h.project.status} />
-          <SampleSourceBadge source={h.source} />
-        </>
-      }
-      {...back}
-    >
-      <HubBody h={h} />
-    </PageLayout>
+    <PageTabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
+      <RiskAskSheet
+        open={asking}
+        onOpenChange={setAsking}
+        title={`Ask about ${h.project.name}`}
+        description="Answers from this project’s documents and the Team corpus. Nothing is saved."
+        ask={ask}
+        testId="risk-ask-project-sheet"
+      />
+      <PageLayout
+        icon={FolderKanban}
+        title={h.project.name}
+        actions={
+          <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
+            <MessageCircleQuestion className="size-4" aria-hidden /> Ask
+          </Button>
+        }
+        description={
+          <span data-testid="risk-hub-line">
+            {projectLine(h.project, true)}
+            {subject && ` · ${subject}`}
+            {h.project.owner && <span data-testid="risk-hub-owner">{` · Owner ${h.project.owner}`}</span>}
+          </span>
+        }
+        badge={badge}
+        tabs={
+          <TabsList>
+            {TABS.map((t) => (
+              <TabsTrigger key={t} value={t}>
+                {TAB_WORDS[t]}
+                {t === 'documents' && kb.data && <span className="ml-1 text-muted-foreground tabular-nums">{count(kb.data.stats.documents)}</span>}
+                {t === 'sources' && kb.data && <span className="ml-1 text-muted-foreground tabular-nums">{count(kb.data.sources.length)}</span>}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        }
+        {...back}
+      >
+        <PageTabPanel value={tab}>
+          {tab === 'overview' && <HubBody h={h} />}
+          {tab !== 'overview' && <ProjectBase tab={tab} kb={kb} canBuild={canBuild} />}
+        </PageTabPanel>
+      </PageLayout>
+    </PageTabs>
+  );
+}
+
+const TABS = ['overview', 'documents', 'sources'] as const;
+type Tab = (typeof TABS)[number];
+const TAB_WORDS: Record<Tab, string> = { overview: 'Overview', documents: 'Documents', sources: 'Sources' };
+
+/**
+ * The project's own knowledge base, as the Knowledge page shows it: the same Documents and Sources tabs, reading the base
+ * as the person, so someone who cannot read knowledge bases gets that page's refusal here too.
+ */
+function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview'>; kb: ReturnType<typeof useKnowledgeBase>; canBuild: boolean }) {
+  if (kb.isPending) return <PageSkeleton statCards={0} tableRows={4} showToolbar={false} />;
+  if (kb.isError && kb.error instanceof ApiError && (kb.error.status === 403 || kb.error.status === 404))
+    return (
+      <p className="rounded-lg border p-6 text-sm" role="alert" data-testid="risk-kb-refused">
+        {documentCore.refusal(kb.error.status, 'knowledge base')}
+      </p>
+    );
+  if (kb.isError) return <QueryError what="this project's documents" error={kb.error} onRetry={() => void kb.refetch()} retrying={kb.isFetching} testId="risk-kb-error" />;
+  return tab === 'documents' ? (
+    <KbDocumentsTab kb={kb.data} canBuild={canBuild} />
+  ) : (
+    <BuilderFieldset canEdit={kb.data.canEdit}>
+      <KbSourcesTab kb={kb.data} canBuild={canBuild} />
+    </BuilderFieldset>
   );
 }
 
@@ -76,7 +170,7 @@ function HubBody({ h }: { h: RiskProjectHub }) {
   return (
     <div className="space-y-6" data-testid="risk-hub">
       <StatCardGrid>
-        <StatCard label="Residual risk" value={s.residual[0].toUpperCase() + s.residual.slice(1)} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
+        <StatCard label="Residual risk" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
         <StatCard label="Risks" value={s.risks} icon={AlertTriangle} footer={{ text: `${s.internalRisks} internal, ${s.thirdPartyRisks} third-party` }} />
         <StatCard label="Documents approved" value={outOf(s.documentsApproved, s.documentsRequired)} icon={FileText} footer={{ text: `${s.documentsInReview} in review, ${s.documentsDrafting} drafting` }} />
         <StatCard label="Open questions" value={s.openQuestions} icon={MessageCircleQuestion} footer={{ text: `${s.questionsWaitingOnProject} waiting on the project` }} />
@@ -113,15 +207,19 @@ function HubBody({ h }: { h: RiskProjectHub }) {
             <CardTitle className="text-base font-medium">Risk by category</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="divide-y" data-testid="risk-hub-categories">
-              {h.categories.map((c) => (
-                <li key={c.name} className="flex items-center gap-3 py-2 text-sm">
-                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                  <span className="tabular-nums text-muted-foreground">{c.risks}</span>
-                  <RiskBadge risk={c.residual} />
-                </li>
-              ))}
-            </ul>
+            {h.categories.length === 0 ? (
+              <EmptyState icon={ChartBar} title="No risks yet" description="Risks by category show here once an assessment finds them." testId="risk-hub-categories-empty" />
+            ) : (
+              <ul className="divide-y" data-testid="risk-hub-categories">
+                {h.categories.map((c) => (
+                  <li key={c.name} className="flex items-center gap-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                    <span className="tabular-nums text-muted-foreground">{c.risks}</span>
+                    <RiskBadge risk={c.residual} />
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
 
@@ -131,6 +229,7 @@ function HubBody({ h }: { h: RiskProjectHub }) {
             <CardDescription>Approved, by what made them required</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {h.documentGroups.length === 0 && <EmptyState icon={FileText} title="No documents required yet" description="Required documents show here once the project is scoped." testId="risk-hub-documents-empty" />}
             {h.documentGroups.map((g) => (
               <div key={g.trigger} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3 text-sm">
@@ -168,17 +267,20 @@ function HubBody({ h }: { h: RiskProjectHub }) {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base font-medium">Knowledge the drafts answer from</CardTitle>
-          <CardDescription>Policies and the taxonomy outrank past assessments</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div data-testid="risk-sources">
-            <DataTableWithViews columns={sourceColumns} data={h.sources} getRowId={(x) => x.name} hideToolbar hideViewSwitcher hidePaginationOnOnePage rowNoun="source" />
-          </div>
-        </CardContent>
-      </Card>
+      {/* A saved project's own documents and sources are its tabs, so the sample list of sources shows on sample data only. */}
+      {h.source === 'sample' && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base font-medium">Knowledge the drafts answer from</CardTitle>
+            <CardDescription>Policies and the taxonomy outrank past assessments</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div data-testid="risk-sources">
+              <DataTableWithViews columns={sourceColumns} data={h.sources} getRowId={(x) => x.name} hideToolbar hideViewSwitcher hidePaginationOnOnePage rowNoun="source" />
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

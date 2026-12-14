@@ -145,6 +145,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "knowledge_bases_answer": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/knowledge-bases/answers",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "knowledge_bases_attach_sources": {
         "body": "json",
         "headers": [],
@@ -589,6 +598,10 @@ class Operations:
         "Create"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def knowledge_bases_answer(self, body: AnswersIn) -> BasesAnswer:
+        "Answer"
+        return self._t.call(SERVICE, OPERATIONS["knowledge_bases_answer"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     def knowledge_bases_options(
         self,
         *,
@@ -985,6 +998,10 @@ class AsyncOperations:
     async def knowledge_bases_create(self, body: KnowledgeBaseIn) -> KnowledgeBase:
         "Create"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def knowledge_bases_answer(self, body: AnswersIn) -> BasesAnswer:
+        "Answer"
+        return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_answer"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def knowledge_bases_options(
         self,

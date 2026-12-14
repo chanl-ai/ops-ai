@@ -31,7 +31,7 @@ export function RiskDraftPage({ assessmentId }: { assessmentId: string }) {
   if (q.isError)
     return (
       <PageLayout icon={FileText} title="Draft" backHref="/risk">
-        <QueryError what="this draft" error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} back={{ label: 'Risk portfolio', href: '/risk' }} testId="risk-draft-error" />
+        <QueryError what="this draft" error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} back={{ label: 'Portfolio', href: '/risk' }} testId="risk-draft-error" />
       </PageLayout>
     );
   const d = q.data;

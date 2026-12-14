@@ -76,7 +76,9 @@
       "tests/test_signin_secrets.py",
       "tests/test_api_keys.py",
       "tests/test_step_up.py",
-      "tests/test_role_assignments.py"
+      "tests/test_role_assignments.py",
+      "tests/test_risk_projects.py",
+      "tests/test_risk_corpus.py"
     ],
     "tools-service": [
       "tests/test_policed_tables.py",
