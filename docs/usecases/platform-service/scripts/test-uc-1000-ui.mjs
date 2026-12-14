@@ -159,7 +159,34 @@ await run(
         check('6 a project whose documents were deleted says so and turns its Ask off', tabSays && askSays && boxOff && toPortfolio === '/risk', { tabSays, askSays, boxOff, toPortfolio });
       }, page);
 
-      check('7 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('7 the Portfolio Ask before a Policy library exists says to add policies first, with no permission code', async () => {
+        // The team's library read and the Ask answer as they do before a library is made, in this browser only.
+        const CORPUS = '**/v1/risk/corpus';
+        await page.route(CORPUS, (route) =>
+          route.request().method() === 'GET'
+            ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { source: 'stored', kbId: null, state: 'none', documents: null } }) })
+            : route.continue(),
+        );
+        await page.route(ANSWERS, (route) =>
+          route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'corpus_not_set', message: 'No Policy library yet.' } }) }),
+        );
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
+        await open();
+        const notice = sheet.getByTestId('risk-ask-no-library');
+        const says = await notice.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const words = says ? await notice.innerText() : '';
+        const boxOff = await sheet.getByTestId('risk-ask-question').isDisabled();
+        const link = sheet.getByRole('link', { name: 'Set up the Policy library' });
+        const toSettings = (await link.count()) ? await link.getAttribute('href') : null;
+        await page.screenshot({ path: join(SHOTS, 'no-library-1440.png') });
+        await page.unroute(CORPUS);
+        await page.unroute(ANSWERS);
+        const ok = says && words.includes('Add your policies first') && !/\(\w+\.\w+\)/.test(words) && boxOff && toSettings === '/settings/team/risk';
+        check('7 the Portfolio Ask before a Policy library exists says to add policies first, with no permission code', ok, { says, words, boxOff, toSettings });
+      }, page);
+
+      check('8 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
