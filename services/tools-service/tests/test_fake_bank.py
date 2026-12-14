@@ -100,6 +100,22 @@ def test_a_wealth_portfolio_is_found_by_name_and_read_with_its_drift() -> None:
     assert not any(p.startswith("/wealth") for p in bank.get("/openapi.json").json()["paths"])
 
 
+def test_tomorrows_meeting_and_the_clients_email_are_found_whatever_day_it_runs() -> None:
+    bank = client()
+    tomorrow = (datetime.now().date() + timedelta(days=1)).isoformat()
+    found = bank.get("/workplace/meetings", params={"start": tomorrow}, headers=KEY)
+    assert found.status_code == 200, found.text
+    assert [m["client"] for m in found.json()] == ["Okafor Family Trust", "Rajendran, Arun"]
+    assert bank.get("/workplace/meetings/MTG-501", headers=KEY).json()["start"].startswith(tomorrow)
+    assert [m["id"] for m in bank.get("/workplace/messages", params={"query": "okafor"}, headers=KEY).json()] == [
+        "MSG-7731"
+    ]
+    assert bank.get("/workplace/meetings", params={"start": tomorrow}).status_code == 401
+    ops = {o["operationId"] for p in bank.get("/workplace/openapi.json").json()["paths"].values() for o in p.values()}
+    assert ops == {"list_meetings", "get_meeting", "search_mail"}
+    assert not any(p.startswith("/workplace") for p in bank.get("/openapi.json").json()["paths"])
+
+
 def test_the_document_declares_the_shapes_chat_draws() -> None:
     paths = client().get("/openapi.json").json()["paths"]
     shapes = {
