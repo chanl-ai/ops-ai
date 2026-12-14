@@ -23,6 +23,7 @@ from ops_identity.resolve import is_api_key
 from ops_service_kit.errors import NotFound, Unauthorized
 from ops_service_kit.http import Envelope, error_responses, ok
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 
 from ..as_person import Person, PersonCalls
 from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSource, RiskSubject, risk_source
@@ -64,16 +65,18 @@ def install_risk_routes(
     # FastAPI caches both, so the route gets the same transaction and actor. The flag is checked before the cell, so
     # an install with the area off answers 404 to everyone and a refusal never says the area exists. The cell is read
     # from the roles the database holds now (`require_admin`), so a demoted admin loses the area at once.
-    async def area_on(_tx: Tx, actor: Annotated[Actor, Depends(acting)]) -> None:
+    async def gate(actor: Actor) -> None:
         if not settings.feature_flags.on("risk_area"):
             raise NotFound("Not found.")
         await people.require_admin(actor, "access", "manage")
 
-    # The same check in the same order, with no request transaction: for the routes that call another service.
+    async def area_on(_tx: Tx, actor: Annotated[Actor, Depends(acting)]) -> None:
+        await gate(actor)
+
+    # The routes that call another service take no request transaction: the create runs the gate in its own, and the
+    # hub runs it in the one short transaction its project read shares, ended before agents-service is asked.
     async def area_on_no_tx(actor: Annotated[Actor, Depends(acting)]) -> None:
-        if not settings.feature_flags.on("risk_area"):
-            raise NotFound("Not found.")
-        await people.require_admin(actor, "access", "manage")
+        await gate(actor)
 
     def calls() -> PersonCalls:
         """Built on first use, so an install on sample data needs no kb or agents endpoint."""
@@ -131,7 +134,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskProjectHub],
         responses=ERRORS,
-        dependencies=[key, on_no_tx],
+        dependencies=[key],
     )
     async def project_hub(  # pyright: ignore[reportUnusedFunction]
         request: Request, actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId
@@ -140,7 +143,9 @@ def install_risk_routes(
         assessments and the knowledge its drafts answer from. A saved project also names its knowledge base and the
         agent or workflow it stands for, by that one's current name (null when it could not be read in time;
         `removed` when it no longer exists). 404 when the team has no such project."""
-        hub = await source.project_hub(actor.tenant_id, actor.team_id, project_id)
+        async with isolation.request_transaction():
+            await gate(actor)
+            hub = await source.project_hub(actor.tenant_id, actor.team_id, project_id)
         if hub is None:
             raise NotFound("No risk project with that id in this team.")
         if hub.subject is not None:
