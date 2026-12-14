@@ -10,6 +10,13 @@ export const KIND_WORDS = {
 export const kindWord = (kind: keyof typeof KIND_WORDS | null | undefined) => KIND_WORDS[kind ?? 'other'];
 
 /**
+ * The agent or workflow a project stands for, by its current name. "Removed" is said only when the agents service no
+ * longer has it; a name that could not be read (slow or refused) is said as that, so a delay never reads as a deletion.
+ */
+export const subjectWords = (s: { name: string | null; removed: boolean } | null | undefined) =>
+  !s ? null : s.removed ? 'Subject removed' : (s.name ?? 'Name could not be loaded');
+
+/**
  * The words under a project's name: its business line and whether it uses AI, led by its kind where the page has no
  * Kind column. Only the parts a project has are joined, so a project with no business line has no stray separator.
  */

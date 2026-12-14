@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { newProjectBody, placeRefusal, type NewProjectValues } from './risk-new-project.ts';
-import { projectLine } from './risk-project-words.ts';
+import { projectLine, subjectWords } from './risk-project-words.ts';
 
 const base: NewProjectValues = { name: '  Returns review ', kind: 'model', subject: null, businessLine: '', residual: 'unrated', usesAi: true };
 
@@ -33,4 +33,12 @@ test('the line under a project name has no stray separator when it has no busine
   assert.equal(projectLine({ businessLine: '', usesAi: true }), 'uses AI');
   assert.equal(projectLine({ businessLine: 'Cards', usesAi: true }), 'Cards · uses AI');
   assert.equal(projectLine({ kind: null, businessLine: null, usesAi: false }, true), 'Other');
+});
+
+// A slow agents service must not read as a deleted agent: only `removed` says removed.
+test('a subject whose name could not be read is not called removed', () => {
+  assert.equal(subjectWords({ name: null, removed: false }), 'Name could not be loaded');
+  assert.equal(subjectWords({ name: null, removed: true }), 'Subject removed');
+  assert.equal(subjectWords({ name: 'Discharge packet', removed: false }), 'Discharge packet');
+  assert.equal(subjectWords(null), null);
 });
