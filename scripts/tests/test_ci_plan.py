@@ -332,6 +332,45 @@ def test_the_lint_imports_job_is_the_check_list_entry_alone_run_on_a_pull_reques
         assert not _runs("lint-imports", plan(tmp_path, changed, event="pull_request")), changed
 
 
+# The jobs that run the gateway-route entry of `make checks` (the model gateway's route under the image's Caddy): the
+# checks job and the repo job's checks part run the whole list; the gateway-route job runs that one entry alone.
+GATEWAY_ROUTE_JOBS = ("checks", "repo", "gateway-route")
+
+
+def _gateway_route_jobs(p: dict[str, str]) -> list[str]:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    return [j for j in GATEWAY_ROUTE_JOBS if j in jobs and _runs(j, p)]
+
+
+def test_every_run_that_changes_the_gateway_route_files_runs_the_route_check_once(tmp_path: Path) -> None:
+    """A change of make/checks.mk or any make file plans the full suite, which a pull request runs without `checks`
+    (it needs full != true) and without `repo` (heavy waits for the queue), so the Caddyfile's route check, the only
+    one that runs it under a real Caddy, first ran in the merge queue."""
+    caddy = "deploy/fly/model-gateway.caddy"
+    for changed in ((caddy,), ("make/checks.mk", caddy), ("make/staging.mk", "deploy/fly/Caddyfile")):
+        for event in ("pull_request", "merge_group", "push"):
+            p = plan(tmp_path, *changed, event=event)
+            jobs = _gateway_route_jobs(p)
+            # Exactly one: a narrow plan's `checks` job runs the entry, and the queue's `repo` job on a full one.
+            assert len(jobs) == 1, (
+                f"{event} {changed} full={p['full']} heavy={p['heavy']}: jobs running the check {jobs}"
+            )
+    # Files the route check does not read leave the job out, whatever else the plan is.
+    for changed in ("make/env.mk", "deploy/fly/stg_prototype.sh"):
+        assert "gateway-route" not in _gateway_route_jobs(plan(tmp_path, changed, event="pull_request")), changed
+
+
+def test_the_gateway_route_job_installs_the_images_caddy_and_runs_the_check_list_entry_alone() -> None:
+    steps = [s for s in _ci_job("gateway-route")["steps"] if "run" in s]
+    # One command: the entry of make/checks.mk picked by name, as the lint-imports job does.
+    assert steps[-1]["run"] == "make -s checks CHECKS=gateway-route", steps
+    # The same Caddy step as the checks job's, so the pin the test runs under is the one the image ships.
+    install = "Install the image's Caddy for the gateway route check"
+    mine = [s["run"] for s in steps if s.get("name") == install]
+    theirs = [s["run"] for s in _ci_job("checks")["steps"] if s.get("name") == install]
+    assert mine == theirs and len(mine) == 1, (mine, theirs)
+
+
 def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     script_step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
