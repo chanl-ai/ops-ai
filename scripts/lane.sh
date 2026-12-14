@@ -576,7 +576,13 @@ EOF
 #!/bin/sh
 [ "${GH_MODE:-}" != none ] || { echo "no pull requests found" >&2; exit 1; }
 h=$(git rev-parse HEAD); r=$h; [ "${GH_MODE:-}" != stale ] || r=0000000000000000
-printf '{"number":42,"state":"OPEN","headRefOid":"%s","statusCheckRollup":[{"name":"unit","conclusion":"SUCCESS"},{"name":"lint-ruff","conclusion":"FAILURE"},{"context":"legacy-status","state":"ERROR"}],"comments":[{"body":"thanks"},{"body":"Code review at %s, level standard: pass"}]}\n' "$h" "$(echo "$r" | cut -c1-9)"
+s=$(echo "$r" | cut -c1-9)
+case "${GH_MODE:-}" in
+  notfirst) c="Thanks for the change.\\nCode review at $s, level standard: pass" ;;
+  changes) c="Code review at $s, level strong: changes" ;;
+  *) c="Code review at $s, level standard: pass" ;;
+esac
+printf '{"number":42,"state":"OPEN","headRefOid":"%s","statusCheckRollup":[{"name":"unit","conclusion":"SUCCESS"},{"name":"lint-ruff","conclusion":"FAILURE"},{"context":"legacy-status","state":"ERROR"}],"comments":[{"body":"thanks"},{"body":"%s"}]}\n' "$h" "$c"
 EOF
   cat > "$tmp/bin/cl" <<'EOF'
 #!/bin/sh
@@ -606,8 +612,10 @@ EOF
   check "brief given a branch name from the main checkout finds the same tree" 'o=$(cd "$m" && bash "$self" brief fix/brief-x 2>&1) && echo "$o" | grep -qxF "tree: $bp"'
   check "brief lists the last 5 commits, one line each, and not the sixth" '[ "$(part commits | wc -l | tr -d " ")" = 5 ] && part commits | grep -q "step 6" && ! part commits | grep -q "add widget"'
   check "brief gives the diff stat, the uncommitted files and only the test files the diff touches" 'part diff | grep -q "src/widget.py" && part uncommitted | grep -q "src/dirty.txt" && [ "$(part tests)" = "tests/test_widget.py" ]'
-  check "brief gives the PR number, state and head, the failing checks by name only and a review line for the head" 'part pr | grep -qx "#42 OPEN head $(git -C "$bt" rev-parse HEAD | cut -c1-12)" && part pr | grep -qx "failing: lint-ruff, legacy-status" && part pr | grep -qx "code review at head: yes"'
-  check "a review line for another sha does not count as one for the head" 'GH_MODE=stale run_brief; part pr | grep -qx "code review at head: no"'
+  check "brief gives the PR number, state and head, the failing checks by name only and a review line for the head" 'part pr | grep -qx "#42 OPEN head $(git -C "$bt" rev-parse HEAD | cut -c1-12)" && part pr | grep -qx "failing: lint-ruff, legacy-status" && part pr | grep -qx "code review at head: pass, level standard"'
+  check "a review line for another sha does not count as one for the head" 'GH_MODE=stale run_brief; part pr | grep -qx "code review at head: none"'
+  check "a review line that is not the first line of its comment is not a verdict" 'GH_MODE=notfirst run_brief; part pr | grep -qx "code review at head: none"'
+  check "a changes verdict for the head is shown as changes, with its level" 'GH_MODE=changes run_brief; part pr | grep -qx "code review at head: changes, level strong"'
   check "brief gives the card id and its acceptance lines and no other part of the card" 'run_brief; part card | grep -qx "c-9" && part card | grep -qx -- "- criterion 2" && ! echo "$out" | grep -q PLAN-TEXT'
   check "no section runs past 10 lines with its header, and a longer one says how many it left out" 'CL_MODE=many run_brief; [ "$(printf "%s\n" "$out" | awk "/^== /{ if (n > m) m = n; n = 0 } { n++ } END { if (n > m) m = n; print m }")" -le 10 ] && part card | grep -q "more)"'
   check "a branch with no PR and no card prints none for each and still exits 0" 'git -C "$bt" config --unset branch.fix/brief-x.card; GH_MODE=none run_brief; [ "$rc" -eq 0 ] && [ "$(part pr)" = none ] && [ "$(part card)" = none ]'
