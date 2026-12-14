@@ -59,9 +59,12 @@ required. The scripted model's replies end early on every ask. It assumes the te
 
 | Layer | Script | State |
 |---|---|---|
-| api | `documents-service/scripts/test-uc-999-api.py` | steps 1 to 5 pass; step 6 is red (see Known red) |
+| api | `documents-service/scripts/test-uc-999-api.py` | passing, steps 1 to 6 (7 checks), `make usecase-test UC=uc-999 LAYER=api` |
 | sdk | `documents-service/scripts/test-uc-999-sdk.py` | passing, `make usecase-test UC=uc-999 LAYER=sdk` |
-| ui | `documents-service/scripts/test-uc-999-ui.mjs` | written, not yet run: it has never been seen red or green and needs a box run (`make usecase-test UC=uc-999 LAYER=ui`); its two step 9 checks are the console path of Known red and wait on the same run as api step 6 |
+| ui | `documents-service/scripts/test-uc-999-ui.mjs` | passing, steps 7 to 9 (7 checks), `make usecase-test UC=uc-999 LAYER=ui` |
+
+All three layers passed together in one box run of the commit that makes a typed one-record read count as a correction
+(`engine_reviews.py:correction` puts the console's one-record list back on the fields and `_corrected` reads it).
 
 The events documents-service sends for an unfinished read (`extraction.finished` sent, `extraction.read` not, so Save
 data on file saves nothing) have no public route that lists them, so no layer here proves them; the service suite
@@ -70,12 +73,6 @@ data on file saves nothing) have no public route that lists them, so no layer he
 The ui script drives the console as Maya, the reviewer: the notice reading why nothing was read, the Required badge on
 the case number and the debtor, Approve held back until both are typed, and the decision going through. The "Not read"
 placeholder in a value shows only on a decided task, so the script does not look for it on the open one.
-
-## Known red
-
-| Step | Since | Why | Fix |
-|---|---|---|---|
-| 6 (api), 9 (ui) | the unfinished read hand-off | A workflow whose Check the read step is editable on `$.nodes.read.out.fields`, the shape of the seeded levy_read_one, never accepted the typed values of a one-record read. The console's list of records was refused with 400 "A correction has the same fields as what was read."; a dict of the fields was accepted and then Approve still named case_no and debtor_name, because only a list of records counted as a correction (`engine_reviews.py:_refuse_empty_required` read `corrected` only for a list). `$.nodes.read.out.records` is empty for a one-record type, so a step cannot be made editable on it either | The fix is in the tree (`engine_reviews.py:correction` puts the console's one-record list back on the fields and `_corrected` reads it), proved by the service tests only; this row stays until a box run of `test-uc-999-api.py` passes step 6 and `test-uc-999-ui.mjs` passes both step 9 checks. Card: bugs-workflows |
 
 ## Non-vacuous check
 
