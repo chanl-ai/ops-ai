@@ -415,7 +415,71 @@ await run(
         check('13 the Policy library page has its own address and draws each state as mock-v2 does', ok, seen);
       }, page);
 
-      check('14 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('14 New project adds a business line typed in the dialog, and only a team admin is offered that', async () => {
+        // mock-v2 5b and 5g. The lines come from the risk route; the create is caught in this browser, so nothing is
+        // saved on the lane, and its body shows the new line went with the project.
+        const LINES = '**/v1/risk/business-lines';
+        const CREATE = '**/v1/risk/projects';
+        const ME = '**/v1/me';
+        const seen = { linesRead: false };
+        let sent = null;
+        await page.route(LINES, (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          seen.linesRead = true;
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { data: ['Retail lending'] } }) });
+        });
+        await page.route(CREATE, (route) => {
+          if (route.request().method() !== 'POST') return route.continue();
+          sent = JSON.parse(route.request().postData() ?? '{}');
+          return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'knowledge_unavailable', status: 503, message: 'Knowledge could not be reached.' } }) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        await page.locator('#risk-project-name').fill('Suitability checker');
+        await page.getByRole('radio', { name: /Something else/ }).click();
+        await page.locator('#risk-project-line').click();
+        const NEW = `Wealth advisory ${Math.random().toString(36).slice(2, 6)}`;
+        await page.getByTestId('risk-project-line-search').fill(NEW);
+        const add = page.getByRole('option', { name: `Add “${NEW}” as a business line` });
+        seen.offered = await add.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        await page.screenshot({ path: join(SHOTS, 'new-project-add-line-1440.png') });
+        if (seen.offered) await add.click();
+        seen.chosen = (await page.locator('#risk-project-line').innerText()).trim();
+        seen.hint = await page.getByTestId('risk-new-project').innerText();
+        await page.getByTestId('risk-project-create').click();
+        await page.getByTestId('risk-new-project-error').waitFor({ timeout: 30_000 }).catch(() => {});
+        seen.sentLine = sent?.businessLine ?? null;
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard' }).click({ timeout: 5000 }).catch(() => {});
+        await page.unroute(CREATE);
+
+        // 5g: no lines, and the person cannot add one: the field is off and says who can.
+        await page.unroute(LINES);
+        await page.route(LINES, (route) =>
+          route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { data: [] } }) }) : route.continue(),
+        );
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'team' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await page.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        seen.off = await page.locator('#risk-project-line').isDisabled();
+        seen.offHint = (await page.getByTestId('risk-new-project').innerText()).includes('Only a team admin adds business lines.');
+        await page.screenshot({ path: join(SHOTS, 'new-project-no-lines-1440.png') });
+        await page.keyboard.press('Escape');
+        await page.unroute(ME);
+        await page.unroute(LINES);
+
+        const ok =
+          seen.linesRead && seen.offered && seen.chosen === NEW && seen.hint.includes('Added to this team’s business lines when you create the project.') &&
+          seen.sentLine === NEW && seen.off === true && seen.offHint;
+        check('14 New project adds a business line typed in the dialog, and only a team admin is offered that', ok, { ...seen, hint: undefined });
+      }, page);
+
+      check('15 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
