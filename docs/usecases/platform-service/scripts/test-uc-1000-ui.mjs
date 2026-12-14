@@ -344,21 +344,23 @@ await run(
         await page.screenshot({ path: join(SHOTS, 'library-list-390.png'), fullPage: true });
         await page.setViewportSize({ width: 1440, height: 1000 });
 
-        // 4e: while the library is read the page draws its shape, not an empty or error state.
-        await page.route(READ, async (route) => {
+        // 4e: while the library is read the page draws its shape, not an empty or error state. A fresh sign-in, because
+        // this browser already holds the library from the visit above and shows it at once.
+        const fresh = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
+        await fresh.route(READ, async (route) => {
           if (route.request().method() !== 'GET') return route.continue();
           await new Promise((r) => setTimeout(r, 4000));
           await route.continue().catch(() => {});
         });
-        await page.goto(`${consoleUrl}/risk/library`, { waitUntil: 'domcontentloaded' });
-        await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+        await fresh.goto(`${consoleUrl}/risk/library`, { waitUntil: 'domcontentloaded' });
+        await fresh.locator('main h1').first().waitFor({ timeout: 60_000 });
         // The header paints before the body; the read is held four seconds, so the shape has time to appear.
-        await page.locator('main [data-slot="skeleton"]').first().waitFor({ timeout: 3000 }).catch(() => {});
+        await fresh.locator('main [data-slot="skeleton"]').first().waitFor({ timeout: 3000 }).catch(() => {});
         seen.loading = {
-          skeleton: await page.locator('main [data-testid$="skeleton"], main [data-slot="skeleton"]').count(),
-          empty: await page.getByTestId('risk-library-empty').count(),
+          skeleton: await fresh.locator('main [data-testid$="skeleton"], main [data-slot="skeleton"]').count(),
+          empty: await fresh.getByTestId('risk-library-empty').count(),
         };
-        await page.unroute(READ);
+        await fresh.close();
 
         // A member without AI Risk is refused the page by its address.
         const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
