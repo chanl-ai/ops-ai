@@ -133,7 +133,7 @@ export const NAV: NavGroup[] = [
       // Any member reads the policies; the row is for who sets up the workspace, as Settings is.
       { title: 'Policies', url: '/govern/policies', icon: IconGavel, needs: SETTINGS_VIEW, or: [cell('access', 'manage')] },
       // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
-      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('agents', 'decide'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu }] },
+      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu }] },
       // A team admin who lacks settings: view still reaches the team's settings through access: manage.
       { title: 'Settings', url: '/settings', icon: IconSettings, needs: SETTINGS_VIEW, or: [cell('access', 'manage')], also: ['/account'] },
     ],
