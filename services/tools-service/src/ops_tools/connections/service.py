@@ -90,8 +90,9 @@ OWN = "own"
 # team's sign-in set -> account settings to add, or None. A ValueError with a `code` names why for the event.
 OnToken = Callable[[str, str, Json, bool], Awaitable[Json | None]]
 OwnPlace = Callable[[Caller, Account, Json], Awaitable[tuple[Json, Json]]]
-# tenant, account, who signed in -> after a finished sign-in: the account's app is turned on for its team.
-OnSignedIn = Callable[[str, str, str], Awaitable[None]]
+# tenant, account, who signed in, whether it was the team's shared sign-in -> after a finished sign-in: the account's
+# app is turned on for its team, and only a shared sign-in does that.
+OnSignedIn = Callable[[str, str, str, bool], Awaitable[None]]
 # tenant, account -> the plugin's settings on it as a person may read them.
 PluginSettings = Callable[[str, str], Awaitable[PluginAccountView]]
 # tenant, account, the system's error code and description -> what the plugin behind the account says of that refusal,
@@ -1227,7 +1228,7 @@ class ConnectionService:
         if token_for == SHARED:
             await self.store.set_status(who.tenant_id, connection_id, "healthy", None)
         if self.on_signed_in is not None:
-            await self.on_signed_in(who.tenant_id, connection_id, who.name)
+            await self.on_signed_in(who.tenant_id, connection_id, who.name, token_for == SHARED)
         if extra:
             # Where Test connection reads, from what the token said (the instance), never typed by a person.
             fresh = await self._get(who, connection_id)
