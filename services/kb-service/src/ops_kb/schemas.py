@@ -610,6 +610,9 @@ class Item(Out):
     metadata: dict[str, str]
     acl: list[str]
     owner: str
+    # The owner's display name, read from platform-service: "Former member" when the workspace no longer knows them,
+    # text typed as an owner (a team's name) as written, and the stored value while the directory cannot answer.
+    owner_name: str
     version: str
     effective_date: str
     review_by: str

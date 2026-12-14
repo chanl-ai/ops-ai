@@ -3128,14 +3128,16 @@ class KnowledgeService:
             "verified_at": datetime.now(UTC) if verified else None,
         }
         await self.store.update_item(who.tenant_id, item_id, values)
-        return self._item(i.model_copy(update=values), s, await self._copies(who, [i]))
+        named = await self._owner_names(who, [i.owner])
+        return self._item(i.model_copy(update=values), s, await self._copies(who, [i]), named)
 
     async def set_item_owner(self, who: Who, item_id: str, owner: str) -> ItemView:
         if not owner.strip():
             raise ValidationFailed("A document always has an owner.")
         i, s = await self._changeable_item(who, item_id)
         await self.store.update_item(who.tenant_id, item_id, {"owner": owner.strip()})
-        return self._item(i.model_copy(update={"owner": owner.strip()}), s, await self._copies(who, [i]))
+        named = await self._owner_names(who, [owner.strip()])
+        return self._item(i.model_copy(update={"owner": owner.strip()}), s, await self._copies(who, [i]), named)
 
     async def lookups(self, who: Who) -> dict[str, list[str]]:
         bases = await self.store.bases(who.tenant_id)
@@ -3269,7 +3271,14 @@ class KnowledgeService:
         ids = sorted({i.duplicate_of for i in items if i.duplicate_of})
         return {c.id: c for c in await self.store.copy_names(who.tenant_id, ids)} if ids else {}
 
-    def _item(self, i: ItemRow, s: SourceRow, copies: dict[str, CopyName] | None = None) -> ItemView:
+    def _item(
+        self,
+        i: ItemRow,
+        s: SourceRow,
+        copies: dict[str, CopyName] | None = None,
+        named: Mapping[str, str] | None = None,
+    ) -> ItemView:
+        """`named` is `_owner_names` of the page's owners; an owner it does not hold is shown as stored."""
         copy = (copies or {}).get(i.duplicate_of) if i.duplicate_of else None
         return {
             "id": i.id,
@@ -3294,6 +3303,7 @@ class KnowledgeService:
             "metadata": {},
             "acl": [],
             "owner": i.owner,
+            "ownerName": (named or {}).get(i.owner, i.owner),
             "version": f"v{i.version}",
             "effectiveDate": (i.processed_at or i.created_at).date().isoformat(),
             **self.review_state(s),
@@ -3309,10 +3319,14 @@ class KnowledgeService:
         }
 
     async def source_items(self, who: Who, source_id: str, q: ListParams) -> ListPage:
-        s = await self._source_row(who, source_id)
-        page, items = await self.store.item_page(who.tenant_id, source_id, q)
-        copies = await self._copies(who, items)
-        page["data"] = [{**self._item(i, s, copies)} for i in items]
+        """A source's documents read in one transaction; then, with none open, the owners' names, asked once for the
+        page."""
+        async with isolation.request_transaction():
+            s = await self._source_row(who, source_id)
+            page, items = await self.store.item_page(who.tenant_id, source_id, q)
+            copies = await self._copies(who, items)
+        named = await self._owner_names(who, (i.owner for i in items))
+        page["data"] = [{**self._item(i, s, copies, named)} for i in items]
         # Counted as stored; shown under the console's names, so an item being read counts as processing.
         shown: dict[str, int] = {}
         for status, n in page["facets"].get("status", {}).items():
@@ -3417,7 +3431,8 @@ class KnowledgeService:
             await self.store.update_item(who.tenant_id, item.id, {"url": url})
             item = item.model_copy(update={"url": url})
         outcome = "unchanged" if same else "created" if before is None else "updated"
-        return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]))}
+        named = await self._owner_names(who, [item.owner])
+        return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]), named)}
 
     async def add_documents(self, who: Who, kb_id: str, file_ids: list[str]) -> AddedDocumentsView:
         """Files from Files added to the base: into its own documents source, made and attached the first
@@ -3458,18 +3473,21 @@ class KnowledgeService:
 
     async def documents(self, who: Who, kb_id: str, q: ListParams) -> ListPage:
         """The base's documents, chosen, counted and paged in SQL; a source's freshness and tags, which the filters and
-        facets read, are worked out here from the base's sources."""
-        if await self.store.base(who.tenant_id, kb_id) is None:
-            raise NotFound("No knowledge base with that id.")
-        by_kb, _ = await self._joined(who.tenant_id)
-        sources = {s.id: s for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))}
-        freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
-        tags = {sid: s.tags for sid, s in sources.items()}
-        page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
-        copies = await self._copies(who, items)
+        facets read, are worked out here from the base's sources. Read in one transaction; then, with none open, the
+        owners' names, asked once for the page."""
+        async with isolation.request_transaction():
+            if await self.store.base(who.tenant_id, kb_id) is None:
+                raise NotFound("No knowledge base with that id.")
+            by_kb, _ = await self._joined(who.tenant_id)
+            sources = {s.id: s for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))}
+            freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
+            tags = {sid: s.tags for sid, s in sources.items()}
+            page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
+            copies = await self._copies(who, items)
+        named = await self._owner_names(who, (i.owner for i in items))
         page["data"] = [
             {
-                **self._item(i, sources[i.source_id], copies),
+                **self._item(i, sources[i.source_id], copies, named),
                 "sourceName": sources[i.source_id].name,
                 "docType": doc_type(i.mime, sources[i.source_id].type, bool(i.url)),
             }
@@ -3639,9 +3657,10 @@ class KnowledgeService:
         for u in units:
             searched.setdefault(u.chunk_id, []).append({"kind": u.kind, "text": u.text})
         reading = await self._reading_summary(who, s, i)
+        named = await self._owner_names(who, [i.owner])
         settings = self.settings_of(s)
         return {
-            **self._item(i, s, copies),
+            **self._item(i, s, copies, named),
             "reading": reading.model_dump(by_alias=True, exclude_unset=True) if reading else None,
             "settingsUsed": {
                 "preset": settings.ingest.preset,
@@ -4244,6 +4263,7 @@ class ItemView(ItemParts):
     metadata: Json
     acl: list[str]
     owner: str
+    ownerName: str
     version: str
     effectiveDate: str
     freshness: str

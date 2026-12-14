@@ -642,6 +642,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "pageCount": {
             "anyOf": [
               {
@@ -757,6 +761,7 @@
           "metadata",
           "acl",
           "owner",
+          "ownerName",
           "version",
           "effectiveDate",
           "reviewBy",
@@ -2180,6 +2185,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "pageCount": {
             "anyOf": [
               {
@@ -2291,6 +2300,7 @@
           "metadata",
           "acl",
           "owner",
+          "ownerName",
           "version",
           "effectiveDate",
           "reviewBy",
@@ -2909,6 +2919,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "pageCount": {
             "anyOf": [
               {
@@ -3048,6 +3062,7 @@
           "metadata",
           "acl",
           "owner",
+          "ownerName",
           "version",
           "effectiveDate",
           "reviewBy",

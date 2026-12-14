@@ -217,6 +217,7 @@ class Item(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -838,6 +839,7 @@ class DocumentRow(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -1411,6 +1413,7 @@ class ItemWithDetail(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]

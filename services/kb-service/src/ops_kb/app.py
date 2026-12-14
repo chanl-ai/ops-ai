@@ -482,7 +482,6 @@ def create_kb_app(
     async def list_documents(  # pyright: ignore[reportUnusedFunction]
         kb_id: str,
         who: Person,
-        _: Tx,
         *,
         page: Page = 1,
         page_size: PageSize = 25,
@@ -497,6 +496,7 @@ def create_kb_app(
     ) -> JSONResponse:
         """A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
         the rows the other filters keep, so a chip's counts say what choosing it would show."""
+        # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         filters = {
             "sourceId": source_id,
             "status": status,
@@ -638,8 +638,9 @@ def create_kb_app(
         return ok(await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True))))
 
     @sources.get("/{source_id}/items", response_model=Envelope[ListResult[Item]], dependencies=SEARCHERS)
-    async def list_items(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def list_items(source_id: str, who: Person, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A source's documents, oldest first; `search` in the title or path; a facet by status."""
+        # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         return ok(await service.source_items(who, source_id, q))
 
     @sources.delete("/{source_id}", name="remove", status_code=204, response_class=Response)
