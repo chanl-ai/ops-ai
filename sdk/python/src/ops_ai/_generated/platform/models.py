@@ -550,6 +550,7 @@ class PolicyOut(TypedDict, closed=True):
         "app_changes_by_app",
         "by_area",
         "floor_rules",
+        "record_id",
     ]
     note: NotRequired[str | None]
     shownOn: Literal["policies", "approvals", "risk"]
@@ -614,6 +615,10 @@ class ResetIn(TypedDict, closed=True):
     token: str
 
 
+class RiskAskIn(TypedDict, closed=True):
+    question: str
+
+
 class RiskAssessmentDraft(TypedDict, closed=True):
     answered: int
     currentQuestionId: str
@@ -629,6 +634,31 @@ class RiskAssessmentDraft(TypedDict, closed=True):
     status: Literal["not_started", "drafting", "in_review", "approved"]
     title: str
     total: int
+
+
+class RiskCitation(TypedDict, closed=True):
+    documentId: str
+    kbId: str
+    label: str
+    n: int
+    page: int | None
+    pieceNumber: int | None
+    role: Literal["project", "corpus"]
+    section: str
+    snippet: str
+    title: str
+    version: str
+
+
+class RiskCorpus(TypedDict, closed=True):
+    documents: int | None
+    kbId: str | None
+    source: Literal["sample", "stored"]
+    state: Literal["none", "ready", "missing"]
+
+
+class RiskCorpusIn(TypedDict, closed=True):
+    requestId: str
 
 
 class RiskSubject(TypedDict, closed=True):
@@ -1140,6 +1170,11 @@ class EnvelopeRiskAssessmentDraft(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeRiskCorpus(TypedDict, closed=True):
+    data: RiskCorpus
+    success: Literal[True]
+
+
 class EnvelopeRoleCreatedOut(TypedDict, closed=True):
     data: RoleCreatedOut
     success: Literal[True]
@@ -1369,6 +1404,18 @@ class ReinviteBulkOut(TypedDict, closed=True):
     updated: list[str]
 
 
+class RiskAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: str | None
+    citations: list[RiskCitation]
+    id: str
+    noAnswer: bool | None
+    notice: str | None
+    question: str
+    read: list[str]
+    shape: str
+
+
 class RiskPortfolio(TypedDict, closed=True):
     attention: list[Attention]
     businessLines: list[BusinessLine]
@@ -1513,6 +1560,11 @@ class EnvelopeProviderOut(TypedDict, closed=True):
 
 class EnvelopeReinviteBulkOut(TypedDict, closed=True):
     data: ReinviteBulkOut
+    success: Literal[True]
+
+
+class EnvelopeRiskAnswer(TypedDict, closed=True):
+    data: RiskAnswer
     success: Literal[True]
 
 
