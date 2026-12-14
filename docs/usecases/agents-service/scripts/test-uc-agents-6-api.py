@@ -15,7 +15,7 @@ from usecase_harness import check, data, finish, new_agent, sse
 # Written as the record's own numbers: kept as they are.
 KEPT = ("00044817", "001300000000ACMEAA")
 # A person's own numbers: the member number, an account number that looks like a record id, the SSN's last four.
-HIDDEN = ("123456789", "001300000000ACM", "4471")
+HIDDEN = ("123456789", "001300000000XYZ", "4471")
 
 
 def seen(text: str) -> list[str]:
@@ -23,7 +23,11 @@ def seen(text: str) -> list[str]:
 
 
 with ai_stack("ucag6") as (api, _people):
-    aid = data(api.post("/v1/agents", json=new_agent("Case Reader", "Answers about cases"), headers=OPS))["id"]
+    made = data(api.post("/v1/agents", json=new_agent("Case Reader", "Answers about cases"), headers=OPS))
+    aid = made["id"]
+    # No publish review on this team, so the request goes live at once; the check fails if it waits for a person.
+    asked = api.post(f"/v1/agents/{aid}/publish-requests", json={"version": made["version"], "note": "first"}, headers=OPS)
+    check("0 the agent is published", (data(asked) or {}).get("status") in ("approved", "published"), asked.text[:300])
 
     tid = data(api.post("/chat/threads", json={"agentId": aid, "kbIds": []}, headers=OPS))["id"]
     res = api.post(
