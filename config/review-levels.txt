@@ -32,7 +32,7 @@ strong (?i)^(apps|services|packages|sdk)/.*(retention|purge|erase|erasure|deleti
 # The checks and the way to production: workflows, hooks, make, the gate scripts and their ratchets
 strong ^\.(github|githooks)/
 strong ^(Makefile|make/|deploy/)
-strong ^scripts/(ci[-_]|pr_|check[-_]|leak_scan|git-rules|install-hooks|commit-|changelog-|verify|staging_order|release|access-baselines/)
+strong ^scripts/(ci[-_]|pr_|check[-_]|leak_scan|git-rules|install-hooks|hook-uv-shim|commit-|changelog-|verify|staging_order|release|access-baselines/)
 strong ^scripts/tests/test_(ci|pr|check|leak|git_rules|release|staging|commit|changelog|verify)
 strong ^config/(review-levels|leak-|quarantine|test-ownership)
 # What .github/CODEOWNERS gives to the gate owners (a test fails when the two lists differ): the push, box and
