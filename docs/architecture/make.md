@@ -55,7 +55,7 @@ into it before reviewing it.
 | `make/git.mk` | `commit`, `commit-hunks`, `review`, `builder-watch`, `lane` | Committing named files through the hooks, the review worktree and a lane's worktree |
 | `make/plugins.mk` | `plugins-sync`, `plugins-bump` | Putting the plugins `deploy/plugins.json` pins into `OPS_PLUGINS_DIR`, and moving the pins |
 | `make/agents.mk` | `agent-review-context`, `agent-test-audit`, `agent-ui-walk`, `agent-canary`, `agent-canary-score`, `agent-scripts-test` | The agent scripts in `scripts/agents/` (`CONTRIBUTING.md` "Agents and their scripts"); every path they use comes from `.claude/project-profile.md` |
-| `make/videos.mk` | `video-seed`, `video-rehearse`, `video`, `video-check`, `video-clean`, `video-scrub`, `video-publish` | The demo-video scripts in `scripts/videos/` (`docs/guide/demo-videos.md`); they call the running stack and never start, stop or reset it |
+| `make/videos.mk` | `video-seed`, `video-rehearse`, `video`, `video-check`, `video-clean`, `video-scrub`, `video-publish` | The demo-video scripts in `scripts/videos/` (`docs/guide/demo-videos.md`), including each take's findings file and the check that fails on a bug or privacy finding; they call the running stack and never start, stop or reset it |
 | `make/experiments.mk` | `experiment` | Runs `services/agents-service/experiments/e<n>_*.py` on the scripted model |
 | `make/service-common.mk` | `help`, `stop`, `logs`, `health` | Included by running services' Makefiles: the verbs that act on the `make up` process |
 | `make/service-stub.mk` | the whole verb set | Included by planned services' Makefiles: every verb answers "not started" unless the Makefile defines it (`OWN_VERBS`) |
