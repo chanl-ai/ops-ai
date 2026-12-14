@@ -243,7 +243,12 @@ case "$cmd" in
   stop-uc)
     # What a use case cut at its limit left behind: the cut ends only its `make`, so its node runner, uv and service
     # processes go on with a working folder under ~/uc and slow the next run. The box's own stack works in ~/ops-ai and is
-    # never under ~/uc.
+    # never under ~/uc. A live run's own use cases work there too, so only a box with no run going may be cleared. The qa
+    # batch lock is not tested: a batch's own `usecases` calls stop-uc while it holds that lock.
+    if id=$(live_run); then
+      echo "refused: run $id is running and stop-uc would end it; stop the run first (stop $id)" >&2
+      exit 3
+    fi
     [ -d "$HOME/uc" ] || { echo "leftovers under ~/uc stopped: 0"; exit 0; }
     dir=$(cd "$HOME/uc" && pwd -P)
     case "$dir" in "" | /) echo "refused: ~/uc resolves to '$dir'" >&2; exit 2 ;; esac
