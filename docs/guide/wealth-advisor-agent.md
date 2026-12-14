@@ -52,6 +52,8 @@ add the client lookups as tools and publish it so the team can chat with it. Eac
 
 ## Watch each step
 
+The videos are recorded by script from a story file; to record them again, see [Record demo videos](demo-videos.md).
+
 ![Create the agent from a description of the job](https://opsai.chanl.ai/docs/media/wealth-agent-create.mp4)
 
 ![Attach the advisory guide as the agent's knowledge](https://opsai.chanl.ai/docs/media/wealth-agent-knowledge.mp4)
