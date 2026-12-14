@@ -26,7 +26,7 @@ from ops_kb.files import KnowledgeFiles
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore
-from ops_kb.store.knowledge import CardWrite, kb_items, kb_sources, outbox_relay
+from ops_kb.store.knowledge import CardWrite, kb_bases, kb_items, kb_sources, outbox_relay
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
 from ops_store import isolation
@@ -67,6 +67,31 @@ async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> N
                 sa.update(kb_items)
                 .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
                 .values(indexed_with=None)
+            )
+
+
+async def _as_saved_before_table_rows(engine: AsyncEngine, tenant: str, kb_id: str) -> None:
+    """The base as every one was stored before table rows: its source defaults hold the old default steps and nothing
+    says a person chose them. A create that names the steps is a choice, so this cannot be made over the API."""
+    with isolation.tenant_wide("test: a base saved before table rows", tenant_id=tenant):
+        async with engine.begin() as c:
+            await c.execute(
+                sa.update(kb_bases)
+                .where(kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id)
+                .values(
+                    settings={"sourceDefaults": {"strategies": LEGACY, "size": 400, "overlap": 40, "childSize": 120}}
+                )
+            )
+
+
+async def _read_under_other_ocr(engine: AsyncEngine, tenant: str, source_id: str) -> None:
+    """The source's items as they were read when the environment's OCR mode was another one."""
+    with isolation.tenant_wide("test: an item read under another OCR mode", tenant_id=tenant):
+        async with engine.begin() as c:
+            await c.execute(
+                sa.update(kb_items)
+                .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
+                .values(read_with="reading-1:off:eng")
             )
 
 
@@ -164,10 +189,14 @@ async def test_items_with_no_recorded_settings_are_rebuilt_once_the_default_gain
         assert data(await after.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
 
 
-async def test_a_base_that_saved_the_old_default_does_not_pin_new_sources_to_it(client: httpx.AsyncClient) -> None:
+async def test_a_base_that_saved_the_old_default_does_not_pin_new_sources_to_it(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
+) -> None:
     """Every base saved the default steps with its settings, so each one held the old list; read as a choice, it would
-    keep every new source of an existing base off table rows."""
-    kb_id = await base(client, "Fee schedules", sourceDefaults={"strategies": LEGACY})
+    keep every new source of an existing base off table rows. The base is planted in the database: the same steps sent
+    over the API are a person's choice (the test below), and this one pinned them as the old default."""
+    kb_id = await base(client, "Fee schedules")
+    await _as_saved_before_table_rows(engine, tenant, kb_id)
     shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
     src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}), 201)
     assert shown["sourceDefaults"]["strategies"] == WITH_ROWS
@@ -465,3 +494,99 @@ async def test_table_rows_a_person_chose_after_the_schedule_reverted_a_source_st
     async with kb_client(engine, tenant, files=intake) as client:
         steps = await steps_of(client, src["id"])
     assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*WITH_ROWS, "card"], 2)
+
+
+async def test_table_rows_turned_off_in_a_base_stay_off_after_a_reload_and_a_new_source_gets_the_old_steps(
+    client: httpx.AsyncClient,
+) -> None:
+    """The console saves the old steps for the switch off, which is also what every base held before table rows, so the
+    read took them for the old default and the base read back on: it could not be turned off, and its new sources still
+    got rows. Turned on again, it reads on."""
+    kb_id = await base(client, "Fee schedules")
+    data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": LEGACY}}))
+    shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
+    src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}), 201)
+    assert shown["sourceDefaults"]["strategies"] == LEGACY, shown["sourceDefaults"]
+    assert "table_rows" not in src["ingest"]["strategies"], src["ingest"]
+    data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+    assert data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"] == WITH_ROWS
+
+
+async def test_a_source_the_schedule_left_alone_is_not_moved_when_a_person_later_saves_the_old_steps(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a move wrote the mark, so a source on other steps (or on rows) carried none, and the old steps a person
+    saved on it afterwards were taken for the old default and moved to rows within a minute."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        made = {"type": "text", "name": "Fee pages", "kbIds": [kb_id], "ingest": {"strategies": ["fixed"]}}
+        src = data(await old.post("/v1/sources", json=made), 201)
+    monkeypatch.delenv(SWITCH)
+    service = beat_service(engine, tenant, intake)
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        await chosen(client, src["id"], [*LEGACY, "card"])
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        steps = await steps_of(client, src["id"])
+    assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*LEGACY, "card"], 0)
+
+
+async def test_the_schedule_leaves_a_source_a_run_holds_and_moves_it_once_the_run_ends(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pass saved a source's config with no lease, so a tool source's running sync, which saves the config it read
+    before whole, erased the mark and the person's rollback was undone. A source a run holds waits for the next pass."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    monkeypatch.delenv(SWITCH)
+    service = beat_service(engine, tenant, intake)
+    held = await service.take_lease(tenant, src["id"])
+    assert held is not None
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        while_held = await steps_of(client, src["id"])
+    await held.release()
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        after = await steps_of(client, src["id"])
+    assert (while_held, after) == ([*LEGACY, "card"], [*WITH_ROWS, "card"])
+
+
+async def test_a_change_of_the_ocr_mode_starts_no_rebuild_from_the_schedule(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An item read under another OCR mode is stale by the rule that shows Re-index needed, so the pass started a run
+    for it: one OPS_KB_OCR change re-read every file of every tenant. It stays for a save or a sync, as it was."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        await _read_under_other_ocr(engine, tenant, src["id"])
+        service = beat_service(engine, tenant, intake)
+        for _ in range(2):
+            await one_pass(service, monkeypatch)
+            await settled(service)
+        runs = await settings_runs(client, src["id"])
+        shown = data(await client.get(f"/v1/sources/{src['id']}"))
+    assert runs == [] and shown["reindexNeeded"] is True, (runs, shown["reindexNeeded"])
+
+
+async def test_a_base_made_while_the_switch_is_off_shows_the_old_steps_as_its_source_defaults(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The base's source defaults were fixed text with table rows in it, so the base page and Add source showed rows
+    while the kill switch gave every new source the old steps."""
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Wire fees")
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
+    assert shown["sourceDefaults"]["strategies"] == LEGACY, shown["sourceDefaults"]

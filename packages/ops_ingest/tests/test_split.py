@@ -185,6 +185,19 @@ def test_a_default_document_splits_its_table_into_row_pieces_and_leaves_its_text
     assert plain.notes == [] and prose_of(plain) == prose_of(split(md(prose), legacy))
 
 
+def test_a_documents_text_pieces_come_before_its_row_pieces() -> None:
+    """The document card reads a document's first pieces, so rows numbered first (a long table has more than the card
+    reads) made the card from the table and not from the title and opening."""
+    rows = "\n".join(f"| Currency {n} | {n} dollars |" for n in range(1, 16))
+    result = split(
+        md(f"# Handbook\n\n{sentences(2)}\n\n## Cut-offs\n\n| Currency | Fee |\n|---|---|\n{rows}"),
+        settings(strategies=PRESETS["documents"]),
+    )
+    kinds = [c.kind for c in result.chunks]
+    assert kinds[0] != "row" and kinds[-1] == "row", kinds
+    assert [c.index for c in result.chunks] == list(range(len(result.chunks)))
+
+
 def test_a_table_keeps_every_cell_when_its_headers_are_blank_repeated_or_missing_or_a_row_is_longer() -> None:
     """Rows were keyed by header name, so a repeated header merged two columns into one, a table with no header row
     lost every row, and a row longer than the headers lost its tail."""
