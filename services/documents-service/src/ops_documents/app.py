@@ -32,6 +32,7 @@ from ops_documents.errors import (
     FileNotReadyError,
     IdempotencyConflictError,
     InvalidRequestError,
+    PageOutOfRangeError,
     PolicyUnreadError,
     RequiredFieldsEmptyError,
     StateError,
@@ -142,6 +143,8 @@ def _status(e: DocumentsError) -> ApiError:
         return Conflict(message, code="required_fields_empty", details={"fields": e.fields})
     if isinstance(e, FileNotReadyError | StateError | IdempotencyConflictError):
         return Conflict(message)
+    if isinstance(e, PageOutOfRangeError):
+        return ValidationFailed(message, code="page_out_of_range")
     if isinstance(e, InvalidRequestError):
         return ValidationFailed(message)
     if isinstance(e, PolicyUnreadError):

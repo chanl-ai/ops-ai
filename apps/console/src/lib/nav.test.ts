@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AREAS, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
+import { type Allows, AREAS, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
 
 const everything = () => true;
 
@@ -54,4 +54,43 @@ test('the Risk area is offered only while its flag is on', () => {
   assert.ok(!offeredAreas(flagOff).includes('Risk'));
   assert.deepEqual(rowsOfArea('Risk', flagOff), []);
   assert.deepEqual(rowsOfArea('Risk', everything).map((i) => i.url), ['/risk']);
+});
+
+// A person holding exactly these cells, each written `area.action`; a flag gate or a cell not listed is no.
+const withCells =
+  (...cells: string[]): Allows =>
+  (needs) =>
+    !!needs && 'area' in needs && cells.includes(`${needs.area}.${needs.action}`);
+const evalsOffered = (allows: Allows) => rowsOfArea('Govern', allows).some((i) => i.url === '/govern/evals');
+
+// Every /govern/evals read asks evals.view (assurance.py reader_of(evals)), so that is the cell the row asks too. Cells
+// per seeded role are from packages/ops_access/src/ops_access/catalogue.py: _READS gives evals.view to Admin, Builder,
+// Reviewer and Viewer; _DECIDES gives agents.decide to Admin, Builder and Reviewer. Chat user holds neither, and Security
+// admin's grid holds neither (a holder also sees the row as Admin of the Security team).
+test('Evals is offered to each seeded role that holds evals.view and to no other', () => {
+  const offered = {
+    Viewer: evalsOffered(withCells('agents.view', 'evals.view')),
+    Builder: evalsOffered(withCells('agents.view', 'agents.decide', 'evals.view', 'evals.run')),
+    Reviewer: evalsOffered(withCells('agents.view', 'agents.decide', 'evals.view')),
+    'Chat user': evalsOffered(withCells('chat.view', 'chat.run')),
+    'Security admin': evalsOffered(withCells('secrets_egress.manage', 'settings.view', 'activity.view')),
+  };
+  assert.deepEqual(offered, { Viewer: true, Builder: true, Reviewer: true, 'Chat user': false, 'Security admin': false });
+});
+
+// A custom role with agents.decide and no evals.view gets 403 on every list the Evals page calls, so the row is not offered.
+test('Evals is not offered to a person who holds agents.decide without evals.view', () => {
+  assert.equal(evalsOffered(withCells('agents.view', 'agents.decide')), false);
+});
+
+// platform-service answers /v1/risk/* to who holds access.manage, so a row offered to everyone leads a member to a refusal.
+test('the Risk area is offered only to a person who holds access.manage', () => {
+  // The rule useNavAllows applies: a row naming no cell is offered, a flag is as the install has it, a cell as the person holds it.
+  const holding = (accessManage: boolean) => (needs?: NavGate) =>
+    !needs || 'flag' in needs || (needs.area === 'access' && needs.action === 'manage' ? accessManage : true);
+  const member = holding(false);
+  assert.deepEqual(rowsOfArea('Risk', member), []);
+  assert.ok(!offeredAreas(member).includes('Risk'));
+  assert.ok(!sidebarSections(member).some((s) => s.label === 'AI Risk'));
+  assert.deepEqual(rowsOfArea('Risk', holding(true)).map((i) => i.url), ['/risk']);
 });

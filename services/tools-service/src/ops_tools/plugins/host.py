@@ -835,10 +835,12 @@ class PluginHost:
         b = await self.bindings.get(tenant_id, team_id, plugin.manifest.id)
         return b.connection_id if b and b.connection_id else None
 
-    async def on_signed_in(self, tenant_id: str, connection_id: str, by: str) -> None:
+    async def on_signed_in(self, tenant_id: str, connection_id: str, by: str, shared: bool) -> None:
         """After a finished sign-in on a plugin's account: the app is on for the account's team, with this account its
-        default while it has no other, so a connected account is never left behind an app that is off."""
-        if self.connections is None:
+        default while it has no other, so a connected account is never left behind an app that is off. Only the team's
+        shared sign-in does this: a member's own sign-in (`shared` false) needs no team right, so it must not flip a
+        switch a team admin owns or make a private account the team's default."""
+        if self.connections is None or not shared:
             return
         conn = await self.connections.get(tenant_id, connection_id)
         pid = plugin_of(conn.app_id) if conn else None

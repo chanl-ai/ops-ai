@@ -2,17 +2,20 @@
 # `make lane LANE=l BRANCH=x`: the one tree of lane l, at ops-ai-worktrees/<lane> beside the main checkout, on branch x. A
 # lane has one tree for all its slices: a later slice switches branch in that tree, after the previous slice is pushed and
 # the tree is clean. This script is the only way a lane tree is made (the machine guard refuses a raw `git worktree add`).
-# A new branch starts from origin/develop. The main checkout's .venv is linked in (a second Python install costs minutes
-# and gigabytes), and the lane is written to <git common dir>/lanes.tsv (time, branch, path), which `git worktree list`
-# cannot tell apart from a review or throwaway tree.
+# A new branch starts from origin/develop. Each tree gets its own Python environment: `uv sync --frozen` run in the tree with
+# UV_PROJECT_ENVIRONMENT set to <tree>/.venv (uv links from its cache, so it takes seconds and little disk). The lane is
+# written to <git common dir>/lanes.tsv (time, branch, path), which `git worktree list` cannot tell apart from a review or
+# throwaway tree.
 #   lane.sh <lane> <branch>  create the lane's tree on a new branch, or switch the existing tree to the branch
 #   lane.sh --card <id> <lane> <branch>  the same, and link the branch to its card; --set-card <branch> <id> links an existing branch
-#   lane.sh --link <dir>    link the main checkout's .venv into an existing worktree (verify-staged.sh calls this when a
-#                           worktree has no .venv); it installs nothing, because a pnpm install in a commit hook rewrites
-#                           the shared git hooks while the hook runs
-#   lane.sh --self-test     both, in a throwaway repository
-# The linked .venv's editable installs import the main checkout's sources: a test of a changed package reads the lane's
-# code only with PYTHONPATH set to it (the commit hook does this), or after `uv sync` in the lane.
+#   lane.sh venv <lane>     give an existing lane its own .venv: a lane made before this has a link to the main checkout's,
+#                           and a `uv sync` or `uv run` in it re-points every editable install of that shared .venv at the lane
+#   lane.sh --link <dir>    link the main checkout's .venv into a worktree that has none and is not a lane (verify-staged.sh
+#                           calls this); it installs nothing, because a pnpm install in a commit hook rewrites the shared git
+#                           hooks while the hook runs
+#   lane.sh --self-test     all of it, in a throwaway repository
+# uv and make find a lane's environment as <tree>/.venv. A shell that exports UV_PROJECT_ENVIRONMENT must point it at the tree's
+# own .venv (export UV_PROJECT_ENVIRONMENT=<tree>/.venv), or uv uses that environment instead.
 # node_modules are the tree's own pnpm install, never links into another checkout: a next that resolves outside the tree
 # fails Turbopack's root check, so the embed dev server cannot compile, and an install through such a link would write into
 # the other checkout. A new tree and each later slice run `pnpm install --frozen-lockfile --prefer-offline` unless the tree
@@ -29,14 +32,87 @@ self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
 main_checkout() { git -C "$1" worktree list --porcelain | sed -n '1s/^worktree //p'; }
 
+# True when tree $1 is a lane's: `make lane` marked its git folder (lane-created), it sits under the lanes folder, or lanes.tsv lists it.
+is_lane() {
+  local phys main root common
+  phys=$(cd -P "$1" && pwd -P)
+  main=$(main_checkout "$1")
+  [ ! -e "$(git -C "$1" rev-parse --absolute-git-dir)/lane-created" ] || return 0
+  root=$(cd -P "${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}" 2>/dev/null && pwd -P) || root=
+  if [ -n "$root" ]; then case "$phys/" in "$root"/*) return 0 ;; esac; fi
+  common=$(git -C "$main" rev-parse --path-format=absolute --git-common-dir)
+  awk -F'\t' -v a="$1" -v b="$phys" '$3 == a || $3 == b { f = 1 } END { exit !f }' "$common/lanes.tsv" 2>/dev/null
+}
+
+# Writes the lane's row (time, branch, path) to lanes.tsv unless the branch and path are there already.
+note_lane() { # main checkout, branch, tree
+  local f
+  f="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/lanes.tsv"
+  awk -F'\t' -v b="$2" -v d="$3" '$2 == b && $3 == d { f = 1 } END { exit !f }' "$f" 2>/dev/null \
+    || printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "$3" >> "$f"
+}
+
+# Puts tree $1's .venv back as it was before a sync: a folder the sync made ($3 set) is removed, and the link it replaced ($2) is restored.
+undo_venv() {
+  [ -z "$3" ] || rm -rf "$1/.venv"
+  [ -z "$2" ] || ln -s "$2" "$1/.venv"
+}
+
 link_envs() {
   local dir=$1 main
   main=$(main_checkout "$dir")
   [ "$main" != "$(cd "$dir" && pwd -P)" ] || return 0
+  # A lane that shared the main checkout's .venv would have its editable installs moved by every uv run in any tree.
+  if is_lane "$dir"; then echo "lane: $dir is a lane's tree and has its own .venv, never a link to the main checkout's: use scripts/lane.sh venv <lane>" >&2; return 2; fi
   if [ -e "$main/.venv" ] && [ ! -e "$dir/.venv" ]; then
     ln -s "$main/.venv" "$dir/.venv"
     echo "lane: linked .venv from $main"
   fi
+}
+
+# The tree's own Python environment: `uv sync --frozen` run inside the tree with UV_PROJECT_ENVIRONMENT set to <tree>/.venv (uv
+# links from its cache, so it is quick and small). One .venv linked into several trees is re-pointed at whichever tree last ran
+# `uv sync` or `uv run`, because its editable installs name that tree's sources, so every other tree's tests then import the
+# wrong code. A .venv that is a link (a lane made before this) is replaced by the build; when the sync fails the link is put
+# back, and a half-built folder is removed so the next make lane builds it again.
+sync_venv() {
+  local dir old fresh= busy
+  dir=$(cd -P "$1" && pwd -P)
+  command -v uv >/dev/null || { echo "lane: uv is not installed; install it, then run make lane for this lane again" >&2; return 1; }
+  # A tree that has a .venv keeps it while something runs in it (a stack started from the tree runs <tree>/.venv/bin/python, and
+  # the folder is half built for the seconds a sync takes); running_in is the check install_modules makes before it installs.
+  if [ -e "$dir/.venv" ] || [ -L "$dir/.venv" ]; then
+    busy=$(running_in "$dir") || true
+    if [ -n "$busy" ]; then
+      { echo "lane: not building $dir/.venv, because this runs in it:"; echo "$busy" | sed 's/^/  /'; echo "lane: stop it, then run scripts/lane.sh venv for this lane"; } >&2
+      return 1
+    fi
+  fi
+  old=$(readlink "$dir/.venv" || true)
+  { [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]; } || fresh=1
+  [ ! -L "$dir/.venv" ] || rm "$dir/.venv"
+  # An interrupt leaves no half-built folder and no lane without its link: the old state comes back, then the command ends.
+  trap 'undo_venv "$dir" "$old" "$fresh"; trap - INT TERM; exit 130' INT TERM
+  echo "lane: uv sync --frozen in $dir, into its own .venv"
+  SECONDS=0
+  if (cd "$dir" && UV_PROJECT_ENVIRONMENT="$dir/.venv" uv sync --frozen); then
+    trap - INT TERM
+    echo "lane: $dir/.venv is built (${SECONDS}s); uv and make in the tree use it; a shell that exports UV_PROJECT_ENVIRONMENT must point it there"
+  else
+    trap - INT TERM
+    undo_venv "$dir" "$old" "$fresh"
+    echo "lane: uv sync failed in $dir; run make lane for this lane again once uv works" >&2
+    return 1
+  fi
+}
+
+# `lane.sh venv <lane>`: the lane's tree gets its own .venv in place of the link an older lane has, or a fresh sync of its own.
+venv_cmd() {
+  local lane=${1:?usage: lane.sh venv <lane>} main dir
+  main=$(main_checkout .)
+  dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${lane//\//-}"
+  [ -e "$dir/.git" ] || { echo "lane: no tree for lane '$lane' at $dir; make lane LANE=$lane BRANCH=<branch> makes it" >&2; exit 2; }
+  sync_venv "$dir"
 }
 
 # The links under tree $1's node_modules folders whose targets lie outside the tree, one per line.
@@ -166,6 +242,13 @@ create() {
   if [ -e "$dir/.git" ]; then
     # A later slice of the lane: the tree is reused so the count follows the lanes, not the open pull requests.
     [ -z "$(git -C "$dir" status --porcelain)" ] || { echo "lane: $dir has uncommitted changes; commit or drop them before the next slice"; exit 2; }
+    # The tree is clean here, and the slice check below proves it is pushed, so an older lane's link to the shared .venv is converted
+    # now; a sync that fails keeps the link and only warns. A first sync that failed left no .venv: this run builds it.
+    if [ -L "$dir/.venv" ]; then
+      sync_venv "$dir" || echo "lane: $dir/.venv stays linked to the shared one; run scripts/lane.sh venv <lane> once uv works and nothing runs in the tree" >&2
+    elif [ ! -e "$dir/.venv" ]; then
+      sync_venv "$dir"
+    fi
     cur=$(git -C "$dir" branch --show-current)
     if [ "$cur" = "$branch" ]; then echo "lane: $dir is already on $branch"; install_modules "$dir"; return 0; fi
     # Pushed means the slice's head is on origin under its own name, or already in develop; switching away from anything
@@ -192,9 +275,11 @@ create() {
     # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
     git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base"
     date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-created"
-    link_envs "$dir"
+    # The row is written before the sync, so a lane whose sync fails is still recorded.
+    note_lane "$main" "$branch" "$dir"
+    sync_venv "$dir"
   fi
-  printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$branch" "$dir" >> "$(git -C "$main" rev-parse --path-format=absolute --git-common-dir)/lanes.tsv"
+  note_lane "$main" "$branch" "$dir"
   install_modules "$dir"
   echo "lane: $lane is on $branch at $(git -C "$dir" rev-parse --short HEAD) in $dir"
 }
@@ -214,12 +299,32 @@ ln -sfn ../../../node_modules/.pnpm/next@1/node_modules/next apps/embed/node_mod
 [ "${PNPM_FAIL:-}" != late ] || exit 1
 EOF
   chmod +x "$tmp/bin/pnpm"
+  # A stand-in for uv: it logs where it ran, with what and with which UV_PROJECT_ENVIRONMENT, then does the part of a sync that
+  # matters here: it writes the editable-install file of the environment uv resolves (UV_PROJECT_ENVIRONMENT, else <project>/.venv,
+  # followed through a link as uv follows it), naming the folder it ran in. UV_FAIL=1 makes it fail before it writes anything,
+  # UV_FAIL=partial after it made the environment's folder (a half-built .venv), and UV_FAIL=hang leaves it waiting there.
+  : > "$tmp/uv.log"; export UV_LOG="$tmp/uv.log"
+  cat > "$tmp/bin/uv" <<'EOF'
+#!/bin/sh
+printf '%s %s env=%s\n' "$(pwd -P)" "$*" "${UV_PROJECT_ENVIRONMENT:-}" >> "$UV_LOG"
+[ "${UV_FAIL:-}" != 1 ] || exit 1
+env=${UV_PROJECT_ENVIRONMENT:-$(pwd -P)/.venv}
+mkdir -p "$env/bin" "$env/lib/python3/site-packages"
+[ "${UV_FAIL:-}" != partial ] || exit 1
+[ "${UV_FAIL:-}" != hang ] || exec sleep 30
+: > "$env/bin/python"; pwd -P > "$env/lib/python3/site-packages/_editable_impl_ops_access.pth"
+EOF
+  chmod +x "$tmp/bin/uv"
   git init -q "$tmp/main"
   git -C "$tmp/main" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
   local m="$tmp/main"
   # The main checkout's node_modules holds a link (left-pad) that a lane built from it would carry over.
   mkdir -p "$m/.venv/bin" "$m/node_modules/.pnpm/left-pad@1/node_modules/left-pad" "$m/apps/embed"
   : > "$m/.venv/bin/python"; printf '.venv\nnode_modules\n' > "$m/.git/info/exclude"
+  # The main checkout's .venv is the shared one: its editable-install file names the main checkout, and a lane must never move it.
+  mkdir -p "$m/.venv/lib/python3/site-packages"
+  echo "$m/packages/ops_access/src" > "$m/.venv/lib/python3/site-packages/_editable_impl_ops_access.pth"
+  cp "$m/.venv/lib/python3/site-packages/_editable_impl_ops_access.pth" "$tmp/pth.main"
   printf '{"dependencies": {"next": "1"}}\n' > "$m/apps/embed/package.json"
   ln -s .pnpm/left-pad@1/node_modules/left-pad "$m/node_modules/left-pad"
   git -C "$m" add apps/embed/package.json && git -C "$m" -c user.name=t -c user.email=t@t commit -q -m embed
@@ -230,16 +335,41 @@ EOF
   (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-thing >/dev/null)
   local dir="$tmp/wt/console" dp mp
   dp=$(cd -P "$dir" && pwd -P); mp=$(cd -P "$m" && pwd -P)
-  check() { if ! eval "$2"; then echo "lane self-test FAILED: $1"; fail=1; fi; }
+  local cases=0
+  check() { cases=$((cases + 1)); if ! eval "$2"; then echo "lane self-test FAILED: $1"; fail=1; fi; }
   check "the worktree is on the new branch" '[ "$(git -C "$dir" branch --show-current)" = fix/console-thing ]'
   check "the branch has no upstream, so a push cannot go to develop" '! git -C "$dir" rev-parse -q --verify "@{upstream}" >/dev/null 2>&1'
-  check ".venv is linked to the main checkout's" '[ -L "$dir/.venv" ] && [ -e "$dir/.venv/bin/python" ]'
+  local pth=lib/python3/site-packages/_editable_impl_ops_access.pth shared
+  shared="$m/.venv/$pth"
+  check "a new lane has its own .venv: a folder, built by uv sync --frozen inside the lane with UV_PROJECT_ENVIRONMENT set to it" '[ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && [ "$(cat "$UV_LOG")" = "$dp sync --frozen env=$dp/.venv" ] && [ "$(cat "$dir/.venv/$pth")" = "$dp" ]'
+  (cd "$dir" && uv sync --frozen)
+  check "a sync inside the new lane leaves the shared .venv's editable installs as they were" 'cmp -s "$shared" "$tmp/pth.main"'
   check "a new tree has no link into the main checkout in its node_modules folders" '[ -d "$dir/node_modules" ] && [ ! -L "$dir/node_modules" ] && [ -z "$(find "$dir/node_modules" "$dir"/apps/*/node_modules -maxdepth 2 -lname "$mp/*" 2>/dev/null)" ]'
   check "a new tree with no next gets pnpm install --frozen-lockfile inside it, and its next is its own" '[ "$(cat "$PNPM_LOG" 2>/dev/null)" = "$dp install --frozen-lockfile --prefer-offline" ] && [ "$(cd -P "$dir/apps/embed/node_modules/next" && pwd -P)" = "$dp/node_modules/.pnpm/next@1/node_modules/next" ]'
   check "the links are not seen as changes" '[ -z "$(git -C "$dir" status --porcelain)" ]'
   check "the lane is written down" 'grep -q "fix/console-thing	$dir\$" "$tmp/main/.git/lanes.tsv"'
-  rm "$dir/.venv"; bash "$self" --link "$dir" >/dev/null
-  check "--link restores a missing .venv" '[ -L "$dir/.venv" ]'
+  # --link is for a tree that is not a lane: a lane given the link would have its editable installs moved by every uv run in any tree.
+  check "--link refuses a lane's tree, says to use lane.sh venv, and leaves it without a link" 'rm -rf "$dir/.venv"; out=$(bash "$self" --link "$dir" 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "lane.sh venv" && [ ! -e "$dir/.venv" ] && [ ! -L "$dir/.venv" ]'
+  git -C "$tmp/main" worktree add -q --detach "$tmp/plain" HEAD
+  check "--link links the main checkout's .venv into a tree that is not a lane" 'bash "$self" --link "$tmp/plain" >/dev/null && [ -L "$tmp/plain/.venv" ]'
+  git -C "$tmp/main" worktree remove --force "$tmp/plain"
+  # A lane made before the change has the link. A sync that fails after it made a folder, or an interrupt, puts the link back; one that
+  # works swaps it for the lane's own folder, and the shared .venv keeps its files either way.
+  ln -s "$m/.venv" "$dir/.venv"
+  check "lane.sh venv with a sync that fails after it made a folder fails, says so, and leaves the older lane's link and no folder" 'out=$(cd "$tmp/main" && UV_FAIL=partial LANE_DIR="$tmp/wt" bash "$self" venv console 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "uv sync failed" && [ -L "$dir/.venv" ] && [ "$(readlink "$dir/.venv")" = "$m/.venv" ]'
+  interrupted() {
+    local sp i
+    # The whole process group gets the signal, as an interrupt from a terminal does: the sync dies and the script's trap restores the link.
+    # The subshell's own exit ends the wait before the script has finished that, so the link is waited for.
+    set -m; (cd "$tmp/main" && UV_FAIL=hang LANE_DIR="$tmp/wt" bash "$self" venv console >/dev/null 2>&1) & sp=$!; set +m
+    for i in $(seq 1 50); do [ ! -L "$dir/.venv" ] && [ -d "$dir/.venv/bin" ] && break; sleep 0.2; done
+    kill -TERM -- "-$sp"; { wait "$sp"; } 2>/dev/null || true
+    for i in $(seq 1 50); do [ -L "$dir/.venv" ] && break; sleep 0.1; done
+    [ -L "$dir/.venv" ] && [ "$(readlink "$dir/.venv")" = "$m/.venv" ]
+  }
+  check "an interrupt during the sync leaves the older lane's link and no folder" 'interrupted'
+  check "lane.sh venv swaps the older lane's link for its own .venv and leaves the shared one's files" '(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console >/dev/null) && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && [ "$(cat "$dir/.venv/$pth")" = "$dp" ] && cmp -s "$shared" "$tmp/pth.main" && [ -e "$m/.venv/bin/python" ]'
+  check "lane.sh venv for a lane with no tree is refused and says so" 'out=$(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv nosuch 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "no tree"'
   local cap='' run='(cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" env $cap bash "$self"'
   git -C "$dir" -c user.name=t -c user.email=t@t commit -q --allow-empty -m slice1
   check "a second slice is refused while the first is not pushed" '! eval "$run console fix/console-next >/dev/null 2>&1)"'
@@ -249,6 +379,8 @@ EOF
   rm "$dir/stray.txt"
   check "the next slice switches branch in the same tree" 'eval "$run console fix/console-next >/dev/null)" && [ "$(git -C "$dir" branch --show-current)" = fix/console-next ] && [ ! -e "$tmp/wt/fix-console-next" ]'
   check "the next slice leaves a tree that has its own next alone" '[ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = 1 ]'
+  check "the next make lane converts an older lane's link; a sync that fails keeps the link and only warns" 'rm -rf "$dir/.venv"; ln -s "$m/.venv" "$dir/.venv"; cap=UV_FAIL=partial; out=$(eval "$run console fix/console-next 2>&1)"); rc=$?; cap=; [ "$rc" -eq 0 ] && echo "$out" | grep -q "stays linked" && [ -L "$dir/.venv" ] && eval "$run console fix/console-next >/dev/null 2>&1)" && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && cmp -s "$shared" "$tmp/pth.main"'
+  check "a lane with no .venv at all gets its own at the next make lane" 'rm -rf "$dir/.venv"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]'
   mkdir -p "$dir/apps/embed/node_modules"; rm -f "$dir/apps/embed/node_modules/next"; ln -s "$mp/node_modules/left-pad" "$dir/apps/embed/node_modules/next"
   eval "$run console fix/console-next >/dev/null 2>&1)"
   check "a tree whose next leads out of it is installed again" '[ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = 2 ] && [ "$(cd -P "$dir/apps/embed/node_modules/next" && pwd -P)" = "$dp/node_modules/.pnpm/next@1/node_modules/next" ]'
@@ -284,8 +416,33 @@ EOF
     [ "$rc" -eq 0 ] && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 1)) ]
   }
   check "a process or stack service in a tree refuses its install and is named; the command's own shell and pipeline do not" 'busy_refused'
+  # An older lane's link is not swapped under something running in the tree: lane.sh venv refuses and names it, make lane keeps the
+  # link and warns, and the shared .venv's files stay as they were. Once the process is gone the conversion goes through.
+  busy_link_kept() {
+    local sp out rc
+    rm -rf "$dir/.venv"; ln -s "$m/.venv" "$dir/.venv"
+    set -m; (cd "$dir" && exec sleep 60) & sp=$!; set +m; sleep 1
+    out=$(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console 2>&1); rc=$?
+    if [ "$rc" -ne 0 ] && echo "$out" | grep -q "pid $sp " && [ -L "$dir/.venv" ]; then
+      out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
+      [ "$rc" -eq 0 ] && echo "$out" | grep -q "pid $sp " && echo "$out" | grep -q "stays linked" && [ -L "$dir/.venv" ] || rc=1
+    else rc=1; fi
+    kill "$sp"; { wait "$sp"; } 2>/dev/null
+    [ "$rc" -eq 0 ] && cmp -s "$shared" "$tmp/pth.main" || return 1
+    (cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console >/dev/null 2>&1) && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]
+  }
+  check "an older lane's link is kept, and the process named, while something runs in the tree; the conversion goes through once it is gone" 'busy_link_kept'
   check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
+  # A first sync that fails after it made a folder: the lane is recorded, no half-built .venv stays, and the next make lane builds it.
+  firstfail() {
+    local out rc
+    out=$(cd "$tmp/main" && UV_FAIL=partial LANE_BASE=HEAD LANE_DIR="$tmp/wtfail" bash "$self" models fix/models-uvfail 2>&1); rc=$?
+    [ "$rc" -ne 0 ] && echo "$out" | grep -q "uv sync failed" && [ ! -e "$tmp/wtfail/models/.venv" ] && grep -q "fix/models-uvfail" "$tmp/main/.git/lanes.tsv" || return 1
+    (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wtfail" bash "$self" models fix/models-uvfail >/dev/null 2>&1) && [ -d "$tmp/wtfail/models/.venv" ] && [ ! -L "$tmp/wtfail/models/.venv" ]
+  }
+  check "a first sync that fails leaves the lane recorded and no half-built .venv, and the next make lane builds it" 'firstfail'
+  git -C "$tmp/main" worktree remove --force "$tmp/wtfail/models"
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
   # Copies are counted across the whole repo, 6 at most; a throwaway under .cl/tmp or a scratchpad does not count. Five real
   # copies plus one throwaway of each kind: the new lane is the sixth only if both kinds are left out, so dropping either
@@ -323,7 +480,7 @@ EOF
   : > "$tmp/none-names"
   check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
   check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 29 cases passed"
+  [ "$fail" -eq 0 ] && echo "lane self-test: $cases cases passed"
   return "$fail"
 }
 
@@ -338,6 +495,7 @@ case "${1:-}" in
     create "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
     git config "branch.$4.card" "$card"
     ;;
-  "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
+  venv) venv_cmd "${2:-}" ;;
+  "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <lane> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
   *) create "$1" "${2:?usage: lane.sh <lane> <branch>}" ;;
 esac
