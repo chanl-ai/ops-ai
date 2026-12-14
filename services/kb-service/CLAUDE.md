@@ -78,6 +78,7 @@ To check a cited answer end to end, attach a base to a chat turn: `make chat AS=
 - A new route that reads a base, a source or a run => add `dependencies=SEARCHERS` and a row to `ROUTES` in `tests/test_content_reads.py`, so a person refused search is refused it too
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/kb-service -q <tests>` before the push
+- A question added to `experiments/sample_base/questions.json` => a question with no `sets` joins the 54 every full `make kb-proof` scores; give a table-subset question `sets: ["tables"]` and run `proof.py --check` on a base made by `make_base.py`
 
 ## Reference docs
 

@@ -145,8 +145,9 @@ def test_a_table_question_quoting_cells_from_two_rows_cannot_enter_the_set(built
         by_doc.setdefault(q["facts"][0]["docs"][0], []).append(q)
     first, second = next(qs for qs in by_doc.values() if len(qs) > 1)[:2]
     cells = [*first["facts"][0]["piece_has"].split(" | ")[:1], second["facts"][0]["piece_has"].split(" | ")[-1]]
-    mixed = {**first, "facts": [{**first["facts"][0], "piece_has": " | ".join(cells)}]}
-    problems = proof.check(built, [mixed])
+    # The expected answer is a cell the mixed row holds, so only the one-row rule can refuse it.
+    fact = {**first["facts"][0], "piece_has": " | ".join(cells), "answer_has": [[cells[-1]]]}
+    problems = proof.check(built, [{**first, "facts": [fact]}])
     assert problems and first["id"] in problems[0]
 
 
