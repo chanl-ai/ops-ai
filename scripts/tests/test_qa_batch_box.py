@@ -399,6 +399,28 @@ def test_stop_uc_ends_what_is_left_under_uc_and_nothing_beside_it(tmp_path: Path
             proc.wait()
 
 
+def test_stop_uc_refuses_while_a_run_is_going_and_works_once_it_has_ended(tmp_path: Path) -> None:
+    """stop-uc ends every process working under ~/uc, which includes a live run's own use cases. It is a way out only
+    when no run is going; the qa batch's lock is no reason to refuse, because a batch's own `usecases` calls it."""
+    box = Box(tmp_path)
+    (box.home / "uc").mkdir()
+    (box.home / "qa-batch.lock").write_text("nightly-1\n")
+    worker = subprocess.Popen(["sleep", "60"], cwd=box.home / "uc")
+    try:
+        assert box.box("run", "live-run", "600", "sleep 29.5").returncode == 0
+        refused = box.box("stop-uc", BOX_STOP_UC_WAIT="1")
+        assert refused.returncode == 3 and "live-run" in refused.stderr, refused.stdout + refused.stderr
+        assert worker.poll() is None, "the live run's process was ended"
+        box.box("stop", "live-run")
+        done = box.box("stop-uc", BOX_STOP_UC_WAIT="1")
+        assert done.returncode == 0, done.stdout + done.stderr  # the batch lock does not refuse it
+        assert worker.wait(timeout=5) == -signal.SIGTERM
+    finally:
+        box.box("stop", "live-run")
+        worker.kill()
+        worker.wait()
+
+
 def _batch(env: qa_batch.FakeEnv) -> dict:
     return qa_batch.run_batch(env, None, False, "t")
 
