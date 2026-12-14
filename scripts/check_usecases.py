@@ -597,12 +597,12 @@ Status: current.
 
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
-manager = OpsAI(profile="builder")
+manager = OpsAI.from_login("builder")
 ```
 
 ```ts tab="TypeScript"
 import { OpsAI } from '@chanl-ai/ops-ai';
-const manager = new OpsAI({ profile: 'builder' });
+const manager = OpsAI.fromLogin('builder');
 ```
 
 ```bash tab="CLI"
@@ -682,7 +682,11 @@ def self_test() -> int:
             )
         },
         "style:placeholder": {"page": GOOD_PAGE.replace("Payee checker", "foo", 1)},
-        "style:harness": {"page": GOOD_PAGE.replace("manager = OpsAI(", "import subprocess\nmanager = OpsAI(", 1)},
+        "style:harness": {
+            "page": GOOD_PAGE.replace(
+                "manager = OpsAI.from_login(", "import subprocess\nmanager = OpsAI.from_login(", 1
+            )
+        },
         "style:comment": {
             "page": GOOD_PAGE.replace("# A draft is not live, so nobody can chat with it yet.\n", "").replace(
                 "// A draft is not live, so nobody can chat with it yet.\n", ""

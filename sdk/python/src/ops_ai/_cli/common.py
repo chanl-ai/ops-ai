@@ -14,7 +14,7 @@ from typing import Any, cast
 from urllib.parse import urlparse
 
 from ops_ai import OpsAI
-from ops_ai._config import Session
+from ops_ai._config import Session, profile_values
 from ops_ai._io import load_data
 from ops_ai._tools import ToolRefused
 from ops_ai.errors import EXIT_CODES, NotFound, OpsError, PublishBlocked, RunFailed
@@ -62,9 +62,23 @@ SEED = Path("services/platform-service/seed")
 
 
 def client(ns: argparse.Namespace) -> OpsAI:
+    """The client a command acts as: `--as` (dev only), else the key or token in OPS_API_KEY / OPS_TOKEN, else the
+    login `opsai login` saved. The command reads its documented variables here and hands them to the SDK as arguments;
+    the SDK itself reads none."""
     if getattr(ns, "as_role", None):
         return dev_client(ns)
-    return OpsAI(profile=ns.profile, team=ns.team, base_url=ns.base_url)
+    profile = ns.profile or os.environ.get("OPS_PROFILE")
+    key, token = os.environ.get("OPS_API_KEY"), os.environ.get("OPS_TOKEN")
+    if not (key or token):
+        return OpsAI.from_login(profile, team=ns.team, base_url=ns.base_url)
+    saved = profile_values(profile)
+    return OpsAI(
+        api_key=key,
+        access_token=token,
+        base_url=ns.base_url or os.environ.get("OPS_BASE_URL") or saved.get("baseUrl"),
+        team=ns.team or os.environ.get("OPS_TEAM") or saved.get("team"),
+        services=saved.get("services"),
+    )
 
 
 def dev_client(ns: argparse.Namespace) -> OpsAI:
@@ -114,7 +128,7 @@ def dev_sign_in(
 
 def sign_in(base: str, services: dict[str, str], email: str, password: str) -> dict[str, Any]:
     """The password sign-in: the session platform-service answers (token, refresh token, principal)."""
-    anonymous = OpsAI(base_url=base, services=services, access_token="", api_key="", team="")
+    anonymous = OpsAI.anonymous(base, services=services)
     try:
         return cast(dict[str, Any], anonymous.raw.platform.auth_sign_in({"email": email, "password": password}))
     finally:

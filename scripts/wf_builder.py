@@ -66,7 +66,7 @@ def may_create(profile: dict[str, Any], workflow_id: str, *, ask: Callable[[str]
 def client(profile: str) -> Any:
     from ops_ai import OpsAI  # noqa: PLC0415 - the developer's SDK install, as in profile_of
 
-    return OpsAI(profile=profile)
+    return OpsAI.from_login(profile)
 
 
 def adapted(goal: dict[str, Any]) -> dict[str, Any]:
