@@ -888,7 +888,12 @@ def canonical(stored: Mapping[str, JsonValue], labels: Mapping[str, str] | None 
     if (loop := _loop_of(doc, caps, patterns)) is not None:
         out["loop"] = loop
     # Only what is set: an agent that never set them reads back with no `tools`, as it was saved.
-    use: Json = {k: v for k, v in cast(Json, stored.get("tools") or {}).items() if v not in (None, [])}
+    # A pin whose grant another path dropped (a grant route drops stale ones) is left out, so the next save is not
+    # refused for it.
+    held = cast(Json, stored.get("tools") or {})
+    granted = set(cast(list[str], stored.get("toolIds") or []))
+    pinned: JsonValue = [p for p in cast(list[str], held.get("pinned") or []) if p in granted]
+    use: Json = {k: v for k, v in {**held, "pinned": pinned}.items() if v not in (None, [])}
     if use:
         out["tools"] = use
     for key in DOCUMENT_ONLY:
