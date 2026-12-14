@@ -116,11 +116,12 @@ export function splitDocument(doc: SeedDocument, ingest: IngestSettings, parsing
     sections.push({ path: ['Table'], text });
     notes.push(parsing.tables ? 'The table is split as text, so a lookup cannot match its fields. Use table rows for this document.' : 'Table extraction is off, so the table is flattened to text without column names.');
   }
-  if (has('table_rows') && !doc.table) notes.push('This document has no table, so table rows does not apply to it.');
+  const splitter = SPLITTERS.find((s) => has(s));
+  // Table rows is a default step beside the text splitter, so only a source that splits nothing else says it found no table.
+  if (has('table_rows') && !doc.table && !splitter) notes.push('This document has no table, so table rows does not apply to it.');
 
   // Split the text.
   let pieces: Piece[] = [];
-  const splitter = SPLITTERS.find((s) => has(s));
   if (!splitter && !rowsAsChunks) notes.push('No splitting step chosen, so the text is split by structure.');
   if (splitter === 'fixed') {
     const words = sections.flatMap((s) => s.text.split(/\s+/).map((w) => ({ w, s })));

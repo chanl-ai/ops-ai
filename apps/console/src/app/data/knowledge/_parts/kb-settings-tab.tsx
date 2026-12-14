@@ -24,7 +24,7 @@ import { useUpdateKb } from '@/hooks/knowledge-queries';
 import { peopleOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
-import { GIVES_BACK } from '@/lib/knowledge-words';
+import { GIVES_BACK, TABLE_ROWS } from '@/lib/knowledge-words';
 import { DEFAULT_SOURCE_STEPS, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
@@ -36,7 +36,6 @@ const MODES = [
 const SPLITS = [
   { value: 'structure', label: 'At headings', hint: 'Sections split at headings; a long one splits at sentences.' },
   { value: 'fixed', label: 'Fixed size', hint: 'Equal windows of tokens with overlap, ignoring headings.' },
-  { value: 'table_rows', label: 'Table rows', hint: 'One passage per table row, for rate and fee tables.' },
 ] as const;
 const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
@@ -48,7 +47,7 @@ const whole = (min: number, max: number, message: string) => z.number({ error: m
 const schema = z
   .object({
     chunking: z.object({
-      split: z.enum(['structure', 'fixed', 'table_rows']),
+      split: z.enum(['structure', 'fixed']),
       size: whole(MIN_SIZE, MAX_SIZE, `${MIN_SIZE} to ${count(MAX_SIZE)} tokens.`),
       overlap: z.number().int('A whole number.').min(0, 'Zero or more.'),
       contextHeaders: z.boolean(),
@@ -217,6 +216,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               <NumberInput control={control} name="chunking.overlap" id="set-overlap" label="Overlap (tokens)" hint="Smaller than the passage size." error={err('chunking.overlap')?.message} />
             </div>
             <SwitchField control={control} name="chunking.contextHeaders" id="set-headers" label="Context headers" description="Each passage starts with the document title and heading path." />
+            <SwitchField control={control} name="chunking.tableRows" id="set-table-rows" label={TABLE_ROWS.label} description={TABLE_ROWS.hint} />
             {v.chunking.split !== 'fixed' && (
               <SwitchField control={control} name="chunking.parentChild" id="set-parent" label="Parent and child" description="Small child passages are searched; a match returns and cites the whole parent passage." />
             )}
