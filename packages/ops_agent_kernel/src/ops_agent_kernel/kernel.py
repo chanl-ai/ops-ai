@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers, refusal_only, states_no_answer
+from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
@@ -1067,8 +1067,7 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
 
 async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> list[Passage]:
     """The knowledge block: the bases' own retrieval settings decide how many passages return (kb-service), and
-    their answer settings are kept for the end of the turn. A chat turn also searches with the person's previous
-    message: a reply to the agent's own question ("Okafor, their annual review") rarely names what the bases cover."""
+    their answer settings are kept for the end of the turn."""
     query = (req.search_text or _with_previous_ask(req)).strip()
     if not req.kb_ids or not query:
         return []
@@ -1078,9 +1077,15 @@ async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> 
 
 
 def _with_previous_ask(req: TurnRequest) -> str:
+    """The person's message, and their previous one when the agent's last reply only asked them a question: the
+    answer to it ("Okafor, their annual review") rarely names what the bases cover. Any other turn searches alone, so
+    a new topic does not bring back passages of the old one."""
     now = req.user_turn or ""
+    last = req.transcript[-1] if req.transcript else None
+    if not now or last is None or last.role != "assistant" or not only_asks(last.content):
+        return now
     before = next((m.content for m in reversed(req.transcript) if m.role == "user"), "")
-    return f"{before}\n{now}" if before and now else now
+    return f"{before}\n{now}" if before else now
 
 
 def _own_knowledge(req: TurnRequest, arguments: Json) -> Json | None:

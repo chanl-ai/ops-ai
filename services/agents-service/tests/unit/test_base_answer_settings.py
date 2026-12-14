@@ -103,9 +103,7 @@ async def test_an_answer_from_a_file_attached_in_the_turn_is_kept_when_the_bases
     assert not result.no_answer
 
 
-async def test_a_follow_up_turn_searches_with_the_ask_it_answers() -> None:
-    """A reply to the agent's own question ("Okafor, their annual review") names no topic the bases know, so the
-    search also carries the person's earlier ask."""
+async def searched_for(agent_said: str, person_says: str) -> str:
     asked: list[str] = []
 
     class Recording(Knowledge):
@@ -118,15 +116,19 @@ async def test_a_follow_up_turn_searches_with_the_ask_it_answers() -> None:
         "th1",
         SETTINGS,
         [],
-        transcript=[
-            TranscriptMessage("user", "What does a wire cost?"),
-            TranscriptMessage("assistant", "Which account is it from?"),
-        ],
-        user_turn="The savings one.",
+        transcript=[TranscriptMessage("user", "What does a wire cost?"), TranscriptMessage("assistant", agent_said)],
+        user_turn=person_says,
         kb_ids=["kb_fees"],
     )
     ports = KernelPorts(model=writer("About 25.00 [1]."), tools=Tools(), knowledge=Recording([FEES], WITHHOLDS))
     _ = [e async for e in run_turn(req, ports)]
-    assert asked
-    assert "wire cost" in asked[0]
-    assert "savings" in asked[0]
+    return asked[0]
+
+
+async def test_an_answer_to_the_agents_question_searches_with_the_ask_it_answers_and_a_new_topic_alone() -> None:
+    """A reply to the agent's own question ("Okafor, their annual review") names no topic the bases know, so the
+    search also carries the person's earlier ask; after a full answer, a new question searches by itself."""
+    answered = await searched_for("Which account is it from?", "The savings one.")
+    assert "wire cost" in answered
+    assert "savings" in answered
+    assert await searched_for("A wire costs 25.00 [1].", "How do I close a card?") == "How do I close a card?"
