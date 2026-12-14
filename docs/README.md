@@ -763,3 +763,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/documents-service/split-a-loan-packet-and-move.md` | uc-997: Split a loan packet and move a page |
 | `usecases/documents-service/one-notice-of-a-packet-is.md` | uc-998: One notice of a packet is read apart from its neighbours |
 | `usecases/documents-service/a-read-the-model-could-not.md` | uc-999: A read the model could not finish goes to a person who must fill the required fields |
+| `usecases/agents-service/a-case-record-keeps-its-ids-readable.md` | uc-agents-6: A case record keeps its case number and account id readable and masks a person's own numbers |
