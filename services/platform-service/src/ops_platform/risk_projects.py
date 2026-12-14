@@ -240,7 +240,7 @@ class ProjectCreate:
             await self._drop(person, calls, kb_id, project_id)
             raise ServiceUnavailable(UNREACHABLE, code="knowledge_unavailable") from e
         except ServiceCallError as e:
-            if e.status == 409 and await self._own_base(person, calls, kb_id):
+            if e.status == 409 and await self._own_base(person, calls, body):
                 return  # a base an earlier attempt made before it stopped: the row is saved on it
             if e.status == 409:
                 e.message = (
@@ -255,11 +255,18 @@ class ProjectCreate:
             raise
 
     @staticmethod
-    async def _own_base(person: Person, calls: PersonCalls, kb_id: str) -> bool:
+    async def _own_base(person: Person, calls: PersonCalls, made: dict[str, str]) -> bool:
+        """Whether the base at the id is one this create made: kb-service shows the person only bases of the acting
+        team (and workspace ones), and the name, description and owner this create writes must all match, so a base
+        someone else made at a chosen id is never adopted."""
         try:
-            return await calls.read_base(person, kb_id) is not None
+            found = await calls.read_base(person, made["id"])
         except (ServiceCallError, ServiceUnreachable):
             return False
+        if not isinstance(found, dict) or cast(dict[str, Any], found).get("protection") is not None:
+            return False
+        seen = cast(dict[str, Any], found)
+        return all(seen.get(k) == made[k] for k in ("name", "description", "owner"))
 
     @staticmethod
     async def _drop(person: Person, calls: PersonCalls, kb_id: str, project_id: str) -> None:
