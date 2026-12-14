@@ -64,6 +64,8 @@ export function DocumentViewer({
   const [set, setSet] = React.useState<PageSet | null>(null);
   const [drawn, setDrawn] = React.useState<Record<number, DrawnPage>>({});
   const [failed, setFailed] = React.useState<Record<number, true>>({});
+  // Pages being drawn now. A page nobody has asked for yet is waiting, not busy, so it is not announced as loading.
+  const [drawing, setDrawing] = React.useState<Record<number, true>>({});
   const [error, setError] = React.useState<string | null>(null);
   const holder = React.useRef<HTMLDivElement>(null);
   // The set that is on screen: a draw that settles after the document changed or closed belongs to a set that is gone.
@@ -80,6 +82,7 @@ export function DocumentViewer({
     setSet(null);
     setDrawn({});
     setFailed({});
+    setDrawing({});
     setError(null);
     if (mime.startsWith('image/')) {
       const img = new Image();
@@ -118,9 +121,25 @@ export function DocumentViewer({
         delete next[n];
         return next;
       });
+      setDrawing((d) => (d[n] ? d : { ...d, [n]: true }));
+      const settled = () =>
+        setDrawing((d) => {
+          if (!d[n]) return d;
+          const next = { ...d };
+          delete next[n];
+          return next;
+        });
       set.draw(n).then(
-        (p) => current.current === set && p && setDrawn((d) => (d[n] ? d : { ...d, [n]: p })),
-        () => current.current === set && setFailed((f) => ({ ...f, [n]: true })),
+        (p) => {
+          if (current.current !== set) return;
+          if (p) setDrawn((d) => (d[n] ? d : { ...d, [n]: p }));
+          settled();
+        },
+        () => {
+          if (current.current !== set) return;
+          setFailed((f) => ({ ...f, [n]: true }));
+          settled();
+        },
       );
     },
     [set],
@@ -171,7 +190,8 @@ export function DocumentViewer({
     <div ref={holder} className={cn('flex flex-col gap-3 overflow-auto rounded-lg border bg-muted/30 p-3', className)} data-testid="document-viewer">
       {numbers.map((n) => (
         // A drawn page is the PDF's own white; a place waiting for its page is a muted block, so it does not read as a blank sheet in dark mode.
-        <div key={n} className={cn('relative w-full overflow-hidden rounded-sm shadow-xs', drawn[n] ? 'bg-white' : 'bg-muted')} style={{ aspectRatio: `${sizeOf(n).width} / ${sizeOf(n).height}` }} data-testid={`viewer-page-${n}`} data-page={n} aria-busy={drawn[n] || failed[n] ? undefined : true}>
+        // shrink-0: an overflow-hidden flex item has no minimum height, so in the bounded column every place would squeeze to fit the frame.
+        <div key={n} className={cn('relative w-full shrink-0 overflow-hidden rounded-sm shadow-xs', drawn[n] ? 'bg-white' : 'bg-muted')} style={{ aspectRatio: `${sizeOf(n).width} / ${sizeOf(n).height}` }} data-testid={`viewer-page-${n}`} data-page={n} aria-busy={drawing[n] && !drawn[n] ? true : undefined}>
           {drawn[n] ? (
             // eslint-disable-next-line @next/next/no-img-element -- a rendered page held in memory
             <img src={drawn[n].src} alt={`Page ${n}`} className="absolute inset-0 size-full" />
