@@ -502,14 +502,14 @@ def _closed(schema: object) -> bool:
     strict mode lacks. Walks only the subschema keywords, so a field's name is never read as a keyword."""
     if not isinstance(schema, dict):
         return False
-    root = cast(dict[str, object], schema)
+    root = cast(Json, schema)
     return root.get("type") == "object" and _strict_node(root)
 
 
 def _strict_node(schema: object) -> bool:
     if not isinstance(schema, dict):
         return False
-    node = cast(dict[str, object], schema)
+    node = cast(Json, schema)
     if not set(node) <= _STRICT_KEYS or not set(node) & _SHAPE:
         return False
     kind = node.get("type")
@@ -524,7 +524,7 @@ def _strict_node(schema: object) -> bool:
             or not isinstance(required, list)
         ):
             return False
-        fields = cast(dict[str, object], props)
+        fields = cast(Json, props)
         if set(fields) != set(cast(list[object], required)):
             return False
         subs.extend(fields.values())
@@ -538,7 +538,7 @@ def _strict_node(schema: object) -> bool:
         if k in node:
             if not isinstance(named := node[k], dict):
                 return False
-            subs.extend(cast(dict[str, object], named).values())
+            subs.extend(cast(Json, named).values())
     return all(_strict_node(s) for s in subs)
 
 
