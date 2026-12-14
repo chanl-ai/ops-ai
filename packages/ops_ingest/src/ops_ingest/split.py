@@ -168,6 +168,7 @@ class Pipeline:
             ctx.removed_chars += removed
 
         chunks: list[Chunk] = []
+        row_chunks: list[Chunk] = []
         rows = "table_rows" in strategies
         if rows:
             # What is left in `document.tables` is exactly what becomes rows, and the splitters below leave tables out
@@ -179,7 +180,7 @@ class Pipeline:
             if document.tables:
                 for section in document.sections:
                     for table in section.tables:
-                        chunks.extend(split_table(table, section, ctx))
+                        row_chunks.extend(split_table(table, section, ctx))
             elif not any(s in SPLITTERS for s in strategies):
                 # Only a source that splits by rows alone expects them; a document source splits its text either way.
                 ctx.notes.append("This document has no tables, so it was split as text.")
@@ -194,7 +195,9 @@ class Pipeline:
                 ctx.notes.append("No splitter was chosen, so the document was split at its headings.")
             chunks.extend(split_structure(document, ctx, include_tables=include_tables))
 
-        # Row chunks first, then text, in document order within each; numbered once all are known.
+        # Text first, then rows, in document order within each; numbered once all are known. A document card reads a
+        # document's first pieces, so a long table numbered ahead of the text would make the card from the table.
+        chunks.extend(row_chunks)
         for i, chunk in enumerate(chunks):
             chunk.index = i
             chunk.tokens = ctx.count(chunk.text)

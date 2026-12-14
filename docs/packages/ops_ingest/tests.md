@@ -79,6 +79,7 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | S16 | A table's caption is not searchable on its rows, or leaks into the text an answer cites | `test_split.py::test_a_tables_caption_is_searchable_on_each_of_its_rows` |
 | S17 | A one-column or one-row table reaches neither the rows nor the text | `test_split.py::test_a_table_too_small_to_look_up_stays_in_the_text_beside_one_that_becomes_rows` |
 | S18 | A rows-only source turns a small table into pipe text, indexing its ignored columns and printing the no-tables note | `test_split.py::test_a_rows_only_source_splits_every_table_into_rows_however_small` |
+| S19 | Row pieces are numbered before text, so a long table fills the pieces a document card reads | `test_split.py::test_a_documents_text_pieces_come_before_its_row_pieces` |
 
 ## Metadata, dedupe, versions, rules
 

@@ -58,7 +58,8 @@ its own, so the label is read from the steps and never stored on its own.
 
 Under `table_rows` a header that is blank becomes `Column N`, a repeated one takes its count (`Fee`, `Fee (2)`), and a
 cell past the last header is named `Column N`, so no cell is merged or dropped. A table's caption is searched on each
-of its rows and is not part of the row's text.
+of its rows and is not part of the row's text. A document's text pieces are numbered before its row pieces, so the
+document card, which reads a document's first pieces, is written from its title and opening, not from a long table.
 
 ## Not built yet
 
