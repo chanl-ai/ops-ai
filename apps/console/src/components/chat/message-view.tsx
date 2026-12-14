@@ -20,6 +20,7 @@ import { failureKindWords } from '@/lib/failure-words';
 import { codeOf } from '@chanl-ai/ops-ai';
 import { foldedLine, orderReply } from '@/lib/reply-order';
 import { teamLoginLines } from '@/lib/login-words';
+import { shownMasked } from '@/lib/masked-values';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
@@ -111,7 +112,7 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
 }
 
 export function AssistantMessage({
-  message,
+  message: given,
   phaseLabel,
   streaming,
   readOnly,
@@ -164,6 +165,8 @@ export function AssistantMessage({
   /** Opens What I remember from the line saying what this reply saved; absent in someone else's chat. */
   onOpenMemory?: () => void;
 }) {
+  // One place for the whole reply: its text, cards, widgets and tool inputs read a masked value as hidden in words.
+  const message = React.useMemo(() => shownMasked(given), [given]);
   const [feedbackOpen, setFeedbackOpen] = React.useState(false);
   const [reason, setReason] = React.useState(FEEDBACK_REASONS[0]);
   const [comment, setComment] = React.useState('');
