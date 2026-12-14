@@ -1,15 +1,20 @@
 // uc-991 the second line reads the risk portfolio, a project hub and a draft, ui layer:
-// docs/usecases/platform-service/the-second-line-reads-the-risk.md. The stack with risk_area on. Rhea, a viewer, finds
-// AI Risk in the sidebar, reads the portfolio marked Sample data, opens the highest-risk project's hub from the projects
-// table, then one assessment's draft, and follows a citation to its passage. Each page is shot at 1440 and 390 wide,
-// light and dark, and must not scroll sideways at 390. Priya, an admin, then reads the same three pages at 1440 and 390. Screenshots go to evidenceDir('991', 'uc').
+// docs/usecases/platform-service/the-second-line-reads-the-risk.md. The stack with risk_area on. Priya, an admin who holds
+// access.manage, finds AI Risk in the sidebar, reads the portfolio marked Sample data, opens the highest-risk project's hub
+// from the projects table, then one assessment's draft, and follows a citation to its passage. Each page is shot at 1440
+// and 390 wide, light and dark, and must not scroll sideways at 390. Ravi, a viewer, and James, a builder, neither of whom
+// holds access.manage, are then offered no AI Risk row and open the same three addresses: each says the page could not be
+// found, as with the flag off, and shows none of the Risk content. Screenshots go to evidenceDir('991', 'uc').
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
-const VIEWER = 'r.menon@harborpine.example';
 const ADMIN = 'p.shah@harborpine.example';
+const WITHOUT_ACCESS = [
+  ['Ravi', 'r.menon@harborpine.example'],
+  ['James', 'j.richardson@harborpine.example'],
+];
 const PASSWORD = 'northfield-demo';
 const SHOTS = evidenceDir('991', 'uc');
 process.env.OPS_FLAGS = JSON.stringify(['risk_area']);
@@ -29,7 +34,7 @@ await withUiStack(
     const errors = [];
     const browser = await chromium.launch();
     try {
-      const page = await consoleSignIn(browser, consoleUrl, VIEWER, PASSWORD, errors);
+      const page = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
       const sideways = [];
       const visited = [];
       const shot = async (name) => {
@@ -82,21 +87,33 @@ await withUiStack(
         await shot('draft');
       }, page);
 
-      await step('5 an admin reads the same pages', async () => {
-        const admin = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
-        const seen = [];
-        for (const [name, url] of visited) {
-          await admin.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-          await admin.getByTestId(`risk-${name}`).waitFor({ timeout: 60_000 });
-          for (const w of [1440, 390]) {
-            await admin.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
-            await admin.waitForTimeout(600);
-            await admin.screenshot({ path: join(SHOTS, `admin-${name}-${w}-light.png`), fullPage: true });
-            if (w === 390 && (await admin.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))) sideways.push(`admin ${name} at 390`);
+      await step('5 a viewer and a member are offered no Risk row, and each page is not found', async () => {
+        const told = [];
+        for (const [who, email] of WITHOUT_ACCESS) {
+          const other = await consoleSignIn(browser, consoleUrl, email, PASSWORD, errors);
+          // The sidebar fills in once the person's cells load, so an absent row only means something after that.
+          await other.locator('[data-sidebar="content"] a[href]').first().waitFor({ timeout: 60_000 });
+          await other.getByTestId('sidebar-cells-loading').waitFor({ state: 'hidden', timeout: 60_000 });
+          const offered = await other.locator('a[href="/risk"]').count();
+          const pages = [];
+          for (const [name, url] of visited) {
+            await other.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+            const notFound = await other.getByText(/could not be found/i).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+            const content = await other.getByTestId(`risk-${name}`).count();
+            if (who === 'Ravi') {
+              for (const w of [1440, 390]) {
+                await other.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
+                await other.waitForTimeout(600);
+                await other.screenshot({ path: join(SHOTS, `ravi-${name}-${w}-light.png`), fullPage: true });
+                if (w === 390 && (await other.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))) sideways.push(`Ravi ${name} at 390`);
+              }
+            }
+            pages.push({ name, notFound, content });
           }
-          seen.push(name);
+          told.push({ who, offered, pages });
         }
-        check('5 an admin reads the same pages', seen.length === 3, seen);
+        const refused = visited.length === 3 && told.every((t) => t.offered === 0 && t.pages.every((p) => p.notFound && p.content === 0));
+        check('5 a viewer and a member are offered no Risk row, and each page is not found', refused, told);
       }, page);
 
       check('6 no page scrolls sideways at 390', sideways.length === 0, sideways);
