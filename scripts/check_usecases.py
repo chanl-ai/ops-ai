@@ -67,8 +67,8 @@ HARNESS = re.compile(
 )
 FENCE = re.compile(r"^```\w*.*\btab=\"([^\"]+)\"")
 COMMENT = {"Python": "#", "CLI": "#", "MCP": "#", "TypeScript": "//"}
-ID_ROW = re.compile(r"^\| Id \| `(uc-(?:\d{3}|[a-z]+-\d+))` \|", re.M)
-SCRIPT = re.compile(r"^test-(uc-(?:\d{3}|[a-z]+-\d+))-([a-z]+)\.(py|mjs)$")
+ID_ROW = re.compile(r"^\| Id \| `(uc-(?:\d{3,}|[a-z]+-\d+))` \|", re.M)
+SCRIPT = re.compile(r"^test-(uc-(?:\d{3,}|[a-z]+-\d+))-([a-z]+)\.(py|mjs)$")
 
 
 @dataclass(frozen=True)

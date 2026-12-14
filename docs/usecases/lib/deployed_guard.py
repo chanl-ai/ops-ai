@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 # A host whose name says production is refused even when it is the allowed one.
 PRODUCTION = re.compile(r"(^|[-.])(prod|production|prd|live)([-.]|$)", re.IGNORECASE)
-SCRIPT_NAME = re.compile(r"^test-(uc-(?:\d{3}|[a-z]+-\d+))-([a-z]+)\.")
+SCRIPT_NAME = re.compile(r"^test-(uc-(?:\d{3,}|[a-z]+-\d+))-([a-z]+)\.")
 
 
 STAGING_HOST_VAR = "OPS_USECASE_STAGING_HOST"
