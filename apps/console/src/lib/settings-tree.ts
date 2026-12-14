@@ -1,6 +1,6 @@
 import type { FlagName } from './types/flags';
 import type { NavNeed } from './nav';
-import { IconAdjustmentsHorizontal, IconBell, IconBrain, IconChartBar, IconCpu, IconGavel, IconGitPullRequest, IconKey, IconLock, IconLogin, IconServer, IconShieldCheck, IconTag, IconUserCircle, IconUserShield, IconWebhook, IconWorld, type Icon } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconBell, IconBrain, IconChartBar, IconCpu, IconGauge, IconGavel, IconGitPullRequest, IconKey, IconLock, IconLogin, IconServer, IconShieldCheck, IconTag, IconUserCircle, IconUserShield, IconWebhook, IconWorld, type Icon } from '@tabler/icons-react';
 
 
 /**
@@ -20,6 +20,8 @@ export const USAGE: NavNeed = { area: 'usage', action: 'view' };
 export const API_KEYS: NavNeed = { area: 'access', action: 'manage' };
 /** platform-service reads the workspace's policies (GET /v1/policies) to whoever holds access.view where they act. */
 export const POLICIES_VIEW: NavNeed = { area: 'access', action: 'view' };
+/** The team's own settings, as AI Risk's business lines: platform-service writes them under team.manage. */
+export const TEAM_MANAGE: NavNeed = { area: 'team', action: 'manage' };
 /** The gates belong to the team's reviews: who reads Human Tasks reads them. */
 export const GATES_VIEW: NavNeed = { area: 'reviews', action: 'view' };
 
@@ -55,6 +57,7 @@ export const SETTINGS_NAV: SettingsEntry[] = [
   { id: 'notifications', title: 'Notifications', href: '/settings/team/notifications', icon: IconBell, description: 'Where approvals, SLA warnings and alerts go', group: 'Team', flag: SAMPLE_SETTINGS },
   { id: 'webhooks', title: 'Webhooks', href: '/settings/team/webhooks', icon: IconWebhook, description: 'Send events to the bank’s other systems', group: 'Team', needs: WEBHOOKS, flag: SAMPLE_SETTINGS },
   { id: 'api-keys', title: 'API keys', href: '/settings/team/api-keys', icon: IconKey, description: 'Keys for systems that start runs or read logs', group: 'Team', needs: API_KEYS },
+  { id: 'ai-risk', title: 'AI Risk', href: '/settings/team/risk', icon: IconGauge, description: 'The business lines projects are filed under and the knowledge AI Risk reads', group: 'Team', needs: TEAM_MANAGE, flag: 'risk_area' },
   { id: 'policies', title: 'Workspace policies', href: '/govern/policies', icon: IconShieldCheck, description: 'Who may decide what, and how long things may wait', group: 'Govern', section: 'Policies', needs: POLICIES_VIEW },
   { id: 'approvals', title: 'Approvals', href: '/settings/approvals', icon: IconShieldCheck, description: 'Whether agents ask before they change an app, and who answers', group: 'Govern', section: 'Policies', needs: POLICIES_VIEW },
   { id: 'publish-reviews', title: 'Publish reviews', href: '/settings/policies/publish-reviews', icon: IconGitPullRequest, description: 'Which publishes need a second person’s review', group: 'Govern', section: 'Policies', needs: POLICIES_VIEW },

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { newProjectBody, placeRefusal, type NewProjectValues } from './risk-new-project.ts';
+import { refuseBusinessLine } from './risk-business-lines.ts';
 import { projectLine, subjectWords } from './risk-project-words.ts';
 
 const base: NewProjectValues = { name: '  Returns review ', kind: 'model', subject: null, businessLine: '', residual: 'unrated', usesAi: true };
@@ -33,6 +34,12 @@ test('the line under a project name has no stray separator when it has no busine
   assert.equal(projectLine({ businessLine: '', usesAi: true }), 'uses AI');
   assert.equal(projectLine({ businessLine: 'Cards', usesAi: true }), 'Cards · uses AI');
   assert.equal(projectLine({ kind: null, businessLine: null, usesAi: false }, true), 'Other');
+});
+
+test('a business line that repeats one in the list in any case, or runs past 80 characters, is refused with the reason', () => {
+  assert.equal(refuseBusinessLine('consumer lending', ['Small business lending', 'Consumer lending']), 'Consumer lending is already in the list.');
+  assert.equal(refuseBusinessLine('x'.repeat(81), []), 'Use 80 characters or fewer.');
+  assert.equal(refuseBusinessLine('Agricultural lending', ['Consumer lending']), undefined);
 });
 
 // A slow agents service must not read as a deleted agent: only `removed` says removed.

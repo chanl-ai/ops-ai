@@ -12,7 +12,7 @@ import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 
 import { useFlag } from './flag-queries';
-import { useWorkspacePolicies } from './policy-queries';
+import { useSetWorkspacePolicy, useWorkspacePolicies } from './policy-queries';
 import { useTeamQuery } from './team-query';
 import { useTeam } from './use-team';
 
@@ -64,12 +64,19 @@ export const useRiskDraft = (assessmentId: string) => {
  * line must be one of. `known` is false while the policies load or when the person may not read them, so a form does not
  * say "no business lines yet" before it knows.
  */
-export function useRiskBusinessLines(): { lines: string[]; known: boolean } {
+export function useRiskBusinessLines() {
   const { teamId } = useTeam();
   const policies = useWorkspacePolicies();
   const held = policies.data?.find((p) => p.key === 'riskBusinessLines')?.value;
   const mine = held && typeof held === 'object' && !Array.isArray(held) ? (held as Record<string, unknown>)[teamId] : undefined;
-  return { lines: Array.isArray(mine) ? mine.map(String) : [], known: policies.isSuccess };
+  return { lines: Array.isArray(mine) ? mine.map(String) : [], known: policies.isSuccess, query: policies };
+}
+
+/** Saves the team's business lines; the policy write is audited and replaces the team's whole list. */
+export function useSaveRiskBusinessLines() {
+  const { teamId } = useTeam();
+  const set = useSetWorkspacePolicy();
+  return { ...set, save: (lines: string[]) => set.mutateAsync({ key: 'riskBusinessLines', teamId, value: lines }) };
 }
 
 /**

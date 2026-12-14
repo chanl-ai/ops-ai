@@ -171,7 +171,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
                   canSettings ? (
                     <>
                       No business lines yet. Add them in{' '}
-                      <Link href="/settings/ai-risk" className="underline underline-offset-2">
+                      <Link href="/settings/team/risk" className="underline underline-offset-2">
                         Settings, AI Risk
                       </Link>
                       .
