@@ -121,7 +121,9 @@ case "$cmd" in
   busy)
     if [ -e "$LOCK" ]; then echo "busy: qa batch $(cat "$LOCK") holds the box"; exit 0; fi
     if id=$(live_run); then echo "busy: run $id is running"; exit 0; fi
-    if pgrep -f 'usecase\.mjs|ci_usecases\.py|usecase_batch\.py' >/dev/null 2>&1; then echo "busy: use cases are running"; exit 0; fi
+    # An interpreter and then the script, so a `tail` or an editor open on usecase.mjs is not a use case.
+    uc_proc='(^|[/ ])(node|python[0-9.]*)( +[^ ]+)* +[^ ]*(usecase\.mjs|ci_usecases\.py|usecase_batch\.py)( |$)'
+    if pgrep -f "$uc_proc" >/dev/null 2>&1; then echo "busy: use cases are running"; exit 0; fi
     echo free
     ;;
   up)
@@ -241,7 +243,12 @@ case "$cmd" in
   stop-uc)
     # What a use case cut at its limit left behind: the cut ends only its `make`, so its node runner, uv and service
     # processes go on with a working folder under ~/uc and slow the next run. The box's own stack works in ~/ops-ai and is
-    # never under ~/uc.
+    # never under ~/uc. A live run's own use cases work there too, so only a box with no run going may be cleared. The qa
+    # batch lock is not tested: a batch's own `usecases` calls stop-uc while it holds that lock.
+    if id=$(live_run); then
+      echo "refused: run $id is running and stop-uc would end it; stop the run first (stop $id)" >&2
+      exit 3
+    fi
     [ -d "$HOME/uc" ] || { echo "leftovers under ~/uc stopped: 0"; exit 0; }
     dir=$(cd "$HOME/uc" && pwd -P)
     case "$dir" in "" | /) echo "refused: ~/uc resolves to '$dir'" >&2; exit 2 ;; esac

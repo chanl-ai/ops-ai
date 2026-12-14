@@ -136,7 +136,8 @@ class Box:
             "SPRITE_BIN": str(stub),
             "STUB_HOME": str(self.home),
             "STUB_STATE": str(self.state),
-            "BOX_LOCK_HELD": "ops-ai-box-1",  # the box lock has its own rules; these runs take none
+            "OWNER": "qa-batch-test",  # these runs take the stand-in box's lock and give it back
+            "BOX_LOCK_RENEW": "97",  # the lock renewer's wait; shim_sleep lets it through unrecorded
             "BOX_RUN_POLL": "0.3",
             "BOX_RUN_BACKOFF": "0",
             "BOX_STOP_GRACE": "0",
@@ -180,7 +181,7 @@ class Box:
         shim = self.tmp / "shim"
         shim.mkdir()
         (shim / "sleep").write_text(
-            '#!/bin/sh\ncase "$1" in 0.2) exec /bin/sleep 0.2 ;; esac\necho "$1" >>"$STUB_STATE/sleeps"\n'
+            '#!/bin/sh\ncase "$1" in 0.2|97) exec /bin/sleep "$1" ;; esac\necho "$1" >>"$STUB_STATE/sleeps"\n'
         )
         (shim / "sleep").chmod(0o755)
         return {"PATH": f"{shim}:{os.environ['PATH']}", "STUB_BOX_PATH": os.environ["PATH"]}
@@ -398,6 +399,28 @@ def test_stop_uc_ends_what_is_left_under_uc_and_nothing_beside_it(tmp_path: Path
             proc.wait()
 
 
+def test_stop_uc_refuses_while_a_run_is_going_and_works_once_it_has_ended(tmp_path: Path) -> None:
+    """stop-uc ends every process working under ~/uc, which includes a live run's own use cases. It is a way out only
+    when no run is going; the qa batch's lock is no reason to refuse, because a batch's own `usecases` calls it."""
+    box = Box(tmp_path)
+    (box.home / "uc").mkdir()
+    (box.home / "qa-batch.lock").write_text("nightly-1\n")
+    worker = subprocess.Popen(["sleep", "60"], cwd=box.home / "uc")
+    try:
+        assert box.box("run", "live-run", "600", "sleep 29.5").returncode == 0
+        refused = box.box("stop-uc", BOX_STOP_UC_WAIT="1")
+        assert refused.returncode == 3 and "live-run" in refused.stderr, refused.stdout + refused.stderr
+        assert worker.poll() is None, "the live run's process was ended"
+        box.box("stop", "live-run")
+        done = box.box("stop-uc", BOX_STOP_UC_WAIT="1")
+        assert done.returncode == 0, done.stdout + done.stderr  # the batch lock does not refuse it
+        assert worker.wait(timeout=5) == -signal.SIGTERM
+    finally:
+        box.box("stop", "live-run")
+        worker.kill()
+        worker.wait()
+
+
 def _batch(env: qa_batch.FakeEnv) -> dict:
     return qa_batch.run_batch(env, None, False, "t")
 
@@ -588,3 +611,31 @@ def test_a_failing_command_keeps_its_last_output_lines_and_a_log_of_all_of_it(
     assert str(log.relative_to(tmp_path)) in said  # the message names the file
     assert "out1\n" in log.read_text() and "out60" in log.read_text()  # and the file holds all of it
     assert stat.S_IMODE(log.stat().st_mode) == 0o600  # raw output: its owner only
+
+
+def test_busy_counts_an_interpreter_running_a_use_case_script_and_not_a_viewer_of_it(tmp_path: Path) -> None:
+    """A `tail -f` or an editor open on usecase.mjs matched the process search and kept a restart refused with no run
+    to stop. pgrep is a stand-in that applies the pattern it is given to these two processes only."""
+    box = Box(tmp_path)
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    search = 'for p in $(cat "$UC_PIDS"); do ps -ww -o args= -p "$p" | grep -Eq -- "$2" && exit 0; done\nexit 1\n'
+    (fake / "pgrep").write_text(f"#!/bin/sh\n{search}")
+    (fake / "node").write_text("#!/bin/sh\nsleep 60\n")
+    for exe in fake.iterdir():
+        exe.chmod(0o755)
+    pids = tmp_path / "pids"
+    env = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "UC_PIDS": str(pids)}
+    viewer = subprocess.Popen(["bash", "-c", "sleep 60; true", "tail", "-f", "scripts/usecase.mjs"])
+    runner = None
+    try:
+        pids.write_text(f"{viewer.pid}\n")
+        assert box.box("busy", **env).stdout.strip() == "free"
+        runner = subprocess.Popen([str(fake / "node"), "scripts/usecase.mjs"])
+        pids.write_text(f"{viewer.pid}\n{runner.pid}\n")
+        assert box.box("busy", **env).stdout.strip() == "busy: use cases are running"
+    finally:
+        for proc in (viewer, runner):
+            if proc:
+                proc.kill()
+                proc.wait()
