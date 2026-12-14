@@ -13,15 +13,14 @@ export const MASK_WORDS: Record<string, string> = {
   // The digits after "card ending" or "last 4": inside a sentence they already read as a hidden number and stay.
   '••••': 'digits',
 };
-// A token followed by "(" is the text of a markdown link ([account](url)), which the reply wrote itself; wording it
-// would turn the link into "(account number hidden)(url)".
-const INLINE = new RegExp(
-  `(?:${Object.keys(MASK_WORDS)
-    .filter((t) => t.startsWith('['))
-    .map((t) => t.replace(/[[\]]/g, '\\$&'))
-    .join('|')})(?!\\()`,
-  'g',
-);
+/**
+ * A pattern for any of `tokens` written as they are. A token followed by "(" is the text of a markdown link
+ * ([account](url)), which the reply wrote itself; wording it would turn the link into "(account number hidden)(url)".
+ */
+export function inlinePattern(tokens: readonly string[]): RegExp {
+  return new RegExp(`(?:${tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?!\\()`, 'g');
+}
+const INLINE = inlinePattern(Object.keys(MASK_WORDS).filter((t) => t.startsWith('[')));
 
 export const HIDDEN = 'Hidden';
 

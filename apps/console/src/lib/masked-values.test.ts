@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { inputShown, shownMasked } from './masked-values.ts';
+import { inlinePattern, inputShown, shownMasked } from './masked-values.ts';
 
 // The one list of what the services write in place of personal data is ops_pii's, read here from its source, so a token
 // added there without a word fails here instead of showing as a bracket in a card.
@@ -48,6 +48,12 @@ test('the text of a markdown link is left alone, and a token beside it is still 
   const link = '[account](https://app.example/accounts/42)';
   assert.equal(shownMasked(link), link);
   assert.equal(shownMasked(`Open the ${link}, then call [phone]`), `Open the ${link}, then call (phone hidden)`);
+});
+
+test('a token is matched as it is written, whatever regex characters it holds', () => {
+  // A backslash would read as an escape ("\b" a word boundary), and a dot, plus or bracket as pattern syntax.
+  const found = 'see [a\\b], [x.y], [p+q] and [xzy], [pq]'.match(inlinePattern(['[a\\b]', '[x.y]', '[p+q]']));
+  assert.deepEqual(found, ['[a\\b]', '[x.y]', '[p+q]']);
 });
 
 test('a text that is the name of an object method is not read as a masking token', () => {
