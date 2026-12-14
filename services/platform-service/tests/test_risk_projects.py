@@ -173,8 +173,18 @@ async def test_another_team_cannot_reach_a_project_and_two_without_subject_are_s
     edge: Edge, signin: SignInRig
 ) -> None:
     first = await signin.public.post(PROJECTS, json=_body("Claims triage model"), headers=signin.admin)
-    second = await signin.public.post(PROJECTS, json=_body("Payroll vendor"), headers=signin.admin)
+    # No residual: the project is Not rated until it is assessed, and lists after every rated one.
+    unrated = {k: v for k, v in _body("Payroll vendor").items() if k != "residual"}
+    second = await signin.public.post(PROJECTS, json=unrated, headers=signin.admin)
     assert (first.status_code, second.status_code) == (201, 201), (first.text, second.text)
+    assert second.json()["data"]["residual"] is None
+    mine = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]
+    assert [(p["name"], p["residual"]) for p in mine["projects"]] == [
+        ("Claims triage model", "medium"),
+        ("Payroll vendor", None),
+    ], mine["projects"]
+    hub = (await signin.public.get(f"{PROJECTS}/{second.json()['data']['id']}/hub", headers=signin.admin)).json()
+    assert hub["data"]["stats"]["residual"] is None, hub
     other = await _own_team(signin, f"risk-other@{signin.zone}", "admin")
     named = await signin.public.post(
         PROJECTS, json=_body("Sneaky"), headers={**other, "X-Team-Id": signin.security_team}
