@@ -182,7 +182,7 @@ await run(
         await page.screenshot({ path: join(SHOTS, 'no-library-1440.png') });
         await page.unroute(CORPUS);
         await page.unroute(ANSWERS);
-        const ok = says && words.includes('Add your policies first') && !/\(\w+\.\w+\)/.test(words) && boxOff && toSettings === '/settings/team/risk';
+        const ok = says && words.includes('Add your policies first') && !/\(\w+\.\w+\)/.test(words) && boxOff && toSettings === '/risk/corpus';
         check('7 the Portfolio Ask before a Policy library exists says to add policies first, with no permission code', ok, { says, words, boxOff, toSettings });
       }, page);
 

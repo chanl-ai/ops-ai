@@ -19,6 +19,7 @@ import { count } from '@/lib/format';
 
 import { ProjectBase } from './project-hub-page';
 import { LIBRARY_CLOSES, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
+import { useMakePolicyLibrary } from './team-corpus-card';
 
 const TITLE = 'Policy library';
 const DESCRIPTION = 'The team’s own policies and standards. Every Ask reads them.';
@@ -29,7 +30,7 @@ const TAB_WORDS: Record<Tab, string> = { documents: 'Documents', sources: 'Sourc
 
 /**
  * The team's Policy library (the risk corpus base): its documents and sources, as the Knowledge page shows them, and the
- * Ask that reads it alone. A team admin sets it up once in Settings, AI Risk, so before then the page says where.
+ * Ask that reads it alone. Before it exists the page makes it.
  */
 export function PolicyLibraryPage() {
   const corpus = useRiskCorpus();
@@ -57,19 +58,11 @@ export function PolicyLibraryPage() {
   if (c.source === 'sample' || kbId === null)
     return (
       <PageLayout icon={Library} title={TITLE} description={DESCRIPTION}>
-        <EmptyState
-          icon={Library}
-          title={c.source === 'sample' ? 'Shows sample data' : c.state === 'missing' ? 'The Policy library could not be read' : 'No Policy library yet'}
-          description={
-            c.source === 'sample'
-              ? 'The Policy library is made on an install that saves projects.'
-              : c.state === 'missing'
-                ? 'It was deleted in Knowledge, or your role cannot see it. If it was deleted, a team admin can set it up again in Settings, AI Risk.'
-                : 'Add your policies first: a team admin sets up the Policy library in Settings, AI Risk, then adds documents here.'
-          }
-          action={c.source === 'sample' ? undefined : { label: 'Open Settings', href: SETTINGS }}
-          testId="risk-library-empty"
-        />
+        {c.source === 'sample' ? (
+          <EmptyState icon={Library} title="Shows sample data" description="The Policy library is made on an install that saves projects." testId="risk-library-empty" />
+        ) : (
+          <MakeLibrary missing={c.state === 'missing'} />
+        )}
       </PageLayout>
     );
 
@@ -117,5 +110,29 @@ export function PolicyLibraryPage() {
         </PageTabPanel>
       </PageLayout>
     </PageTabs>
+  );
+}
+
+/**
+ * Before the team has a library, or once it cannot be read: it is made here, on its own page, where the Portfolio's
+ * first step sends the person; Settings, AI Risk keeps the same action. Making it needs permission to create knowledge
+ * bases.
+ */
+function MakeLibrary({ missing }: { missing: boolean }) {
+  const { make, isPending, canCreateBase } = useMakePolicyLibrary();
+  return (
+    <EmptyState
+      icon={Library}
+      title={missing ? 'The Policy library could not be read' : 'Add your policies first'}
+      description={
+        missing
+          ? 'It was deleted in Knowledge, or your role cannot see it. If it was deleted, make it again and add the team’s documents.'
+          : 'Make the Policy library, then add the team’s policies and standards. Ask reads them on every project and from the Portfolio.'
+      }
+      action={canCreateBase === true ? { label: isPending ? 'Making…' : missing ? 'Make it again' : 'Make the Policy library', onClick: () => void make(), disabled: isPending } : undefined}
+      testId="risk-library-empty"
+    >
+      {canCreateBase === false && <p className="text-xs text-muted-foreground">Making it needs permission to create knowledge bases in this team. Ask a team admin.</p>}
+    </EmptyState>
   );
 }

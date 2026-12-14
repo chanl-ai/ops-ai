@@ -21,24 +21,13 @@ const DESCRIPTION = 'The team’s own policies and standards. Ask reads it on ev
 const newRequestId = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => (b % 36).toString(36)).join('');
 
 /**
- * Makes the team's corpus, a knowledge base of its own, and links to it once it exists. The request id is kept until a
- * create succeeds, so a second press after a failure finishes the first one's base instead of making another.
+ * The one way to make the team's Policy library, used by its own page and by Settings, AI Risk. The request id is kept
+ * until a create succeeds, so a second press after a failure finishes the first one's base instead of making another.
  */
-export function TeamCorpusCard() {
-  const corpus = useRiskCorpus();
+export function useMakePolicyLibrary() {
   const create = useCreateRiskCorpus();
   const canCreateBase = useCan('knowledge', 'create');
   const requestId = React.useRef<string | null>(null);
-
-  if (corpus.isError) return <QueryError what="the Policy library" error={corpus.error} onRetry={() => void corpus.refetch()} retrying={corpus.isFetching} />;
-  if (corpus.isPending)
-    return (
-      <SettingCard id="team-corpus" title={TITLE} description={DESCRIPTION}>
-        <Skeleton className="h-9 w-full" />
-      </SettingCard>
-    );
-
-  const c = corpus.data;
   const make = async () => {
     requestId.current ??= newRequestId();
     try {
@@ -50,8 +39,25 @@ export function TeamCorpusCard() {
       toast.error('Couldn’t make the Policy library', { description: (e as Error).message });
     }
   };
+  return { make, isPending: create.isPending, canCreateBase };
+}
+
+/** The team's Policy library in Settings, AI Risk: makes it, and links to it once it exists. */
+export function TeamCorpusCard() {
+  const corpus = useRiskCorpus();
+  const { make, isPending, canCreateBase } = useMakePolicyLibrary();
+
+  if (corpus.isError) return <QueryError what="the Policy library" error={corpus.error} onRetry={() => void corpus.refetch()} retrying={corpus.isFetching} />;
+  if (corpus.isPending)
+    return (
+      <SettingCard id="team-corpus" title={TITLE} description={DESCRIPTION}>
+        <Skeleton className="h-9 w-full" />
+      </SettingCard>
+    );
+
+  const c = corpus.data;
   const button = (label: string) => (
-    <LoadingButton type="button" size="sm" isLoading={create.isPending} loadingText="Making…" disabled={canCreateBase !== true} onClick={() => void make()} data-testid="team-corpus-create">
+    <LoadingButton type="button" size="sm" isLoading={isPending} loadingText="Making…" disabled={canCreateBase !== true} onClick={() => void make()} data-testid="team-corpus-create">
       {label}
     </LoadingButton>
   );
