@@ -355,6 +355,8 @@ No other models-service route is open: keys, call log, admission, budgets and th
 | Rate | `RATE=<per minute>`, default 60; over it, 429 `rate_limited` | Whoever makes the key |
 | Expiry | `EXPIRES_DAYS`, default 7, at most 90; an expired key answers 403 `key_expired`. Every key has one | Whoever makes the key |
 
+"Whoever makes the key" is the install operator: someone with Fly access to staging. `make model-key-create` and `make model-key-revoke` run `connect_model.py` on the machine over Fly, so a person without that access cannot make, change or revoke a key, and a key holder cannot make another.
+
 To give a client a key, or point this computer's stack at staging's model:
 
 | To | Do |
