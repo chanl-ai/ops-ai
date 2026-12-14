@@ -3121,8 +3121,10 @@ class KnowledgeService:
                 s = s.model_copy(update=values)
         finally:
             await lease.release()
+        if not rebuild:
+            return None
         items = await self.store.items(tenant, source_ids=[source_id])
-        if not rebuild or not any(i.file_id for i in self.stale_items(s, items, reread=False)):
+        if not any(i.file_id for i in self.stale_items(s, items, reread=False)):
             return None
         return await self.start_rebuild(who, s, reread=False)
 

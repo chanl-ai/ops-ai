@@ -108,8 +108,10 @@ async def rebuild_stale(service: KnowledgeService) -> list[str]:
         with isolation.tenant_wide(FIND_REBUILD, tenant_id=tenant):
             sources = await service.store.sources(tenant)
             items: dict[str, list[ItemRow]] = {}
-            for item in await service.store.items(tenant):
-                items.setdefault(str(item.source_id), []).append(item)
+            # A process at its cap starts no rebuild, so it needs no items: marking a source reads only the source.
+            if len(service.rebuilds) < REBUILDS_AT_ONCE:
+                for item in await service.store.items(tenant):
+                    items.setdefault(str(item.source_id), []).append(item)
         for s in sources:
             busy = len(service.rebuilds) >= REBUILDS_AT_ONCE
             # One source whose stored settings no rule reads must not stop the others being rebuilt.
