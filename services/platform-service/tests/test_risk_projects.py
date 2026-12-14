@@ -67,7 +67,8 @@ class FakeKnowledge:
             found = self.bases.get(kb_id)
             if found is None or found["team"] != team:
                 return _json(404, {"code": "not_found", "message": "No knowledge base."})
-            return _json(200, {"id": kb_id, "name": found["name"]})
+            shown = {k: found.get(k) for k in ("name", "description", "owner")}
+            return _json(200, {"id": kb_id, "protection": found.get("protection"), **shown})
         if request.method == "DELETE":
             if self.mode == "no_delete":
                 return _json(403, {"code": "forbidden", "message": "Your role cannot delete knowledge bases."})
@@ -278,10 +279,29 @@ async def test_a_repeated_create_returns_the_project_or_repairs_its_base(edge: E
     changed = await signin.public.post(PROJECTS, json={**body, "residual": "high"}, headers=signin.admin)
     assert changed.status_code == 409, changed.text
     # A base the process made before it stopped, with no row: the same id saves the row on that base.
-    edge.kb.bases["kb_rp_orphan"] = {"team": signin.security_team, "id": "kb_rp_orphan", "name": "Risk: Orphan"}
+    me = edge.kb.bases["kb_rp_inventory"]["owner"]
+
+    def made_by_create(project: str, name: str, *, team: str, owner: str = me) -> dict[str, Any]:
+        mark = f"Documents of AI Risk project {project}."
+        return {"id": f"kb_{project}", "team": team, "name": f"Risk: {name}", "description": mark, "owner": owner}
+
+    edge.kb.bases["kb_rp_orphan"] = made_by_create("rp_orphan", "Orphan", team=signin.security_team)
     repaired = await signin.public.post(PROJECTS, json=_body("Orphan", id="rp_orphan"), headers=signin.admin)
     assert repaired.status_code == 201, repaired.text
     assert repaired.json()["data"]["kbId"] == "kb_rp_orphan"
+    # A base at the id that this create did not make is never adopted: another team's, one without the marker, or
+    # one another person made.
+    for project, name, base in (
+        ("rp_theirs", "Theirs", made_by_create("rp_theirs", "Theirs", team=signin.ops_team)),
+        ("rp_plain", "Plain", {**made_by_create("rp_plain", "Plain", team=signin.security_team), "description": ""}),
+        ("rp_lent", "Lent", made_by_create("rp_lent", "Lent", team=signin.security_team, owner="usr_someone_else")),
+    ):
+        edge.kb.bases[f"kb_{project}"] = base
+        refused = await signin.public.post(PROJECTS, json=_body(name, id=project), headers=signin.admin)
+        assert refused.status_code == 409, (project, refused.text)
+        assert edge.kb.bases[f"kb_{project}"] == base, "a base the create did not make is left as it was"
+    portfolio = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]
+    assert {"rp_theirs", "rp_plain", "rp_lent"}.isdisjoint(p["id"] for p in portfolio["projects"]), portfolio
 
 
 async def test_the_hub_shows_the_agents_current_name_or_removed(edge: Edge, signin: SignInRig) -> None:
