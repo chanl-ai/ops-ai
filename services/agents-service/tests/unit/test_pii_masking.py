@@ -218,6 +218,24 @@ def test_a_value_shaped_as_an_account_id_is_masked_under_any_other_name(record: 
     assert masked(record) == shown
 
 
+@pytest.mark.parametrize(
+    ("row", "shown"),
+    [
+        ({"label": "SSN", "key": "CaseNumber", "value": "123456789"}, "[SSN]"),
+        ({"label": "SSN", "name": "CaseNumber", "value": 123456789}, "[SSN]"),
+        # The personal data name may come after the record name.
+        ({"label": "Case Number", "key": "SSN", "value": "123456789"}, "[SSN]"),
+        ({"label": "Case Number", "field": "Account number", "value": "00044817"}, "[account]"),
+        ({"label": "Case Number", "key": "AccountId", "value": "00044817"}, "[account]"),
+    ],
+    ids=["label-then-key", "label-then-name", "record-then-key", "record-then-field", "record-then-account-id"],
+)
+def test_a_personal_data_name_anywhere_in_a_row_wins_over_a_record_number_name(row: dict[str, Any], shown: str) -> None:
+    """A row is named by more than one of its label, name, key and field. A record's number is shown as it is only when
+    no name in the row says the value is personal data."""
+    assert masked([row]) == [{**row, "value": shown}]
+
+
 def test_a_number_under_an_id_field_is_masked_as_the_same_digits_are_in_text() -> None:
     """A JSON number is not text, so the walk returned it as it was while the text reader masked the same digits: a
     memberId of 123456789 showed on a card and in a log line."""
