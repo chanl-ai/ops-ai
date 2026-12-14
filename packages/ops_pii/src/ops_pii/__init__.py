@@ -12,6 +12,11 @@ accountCount, cards, card_limit, tax) is not, so chat's cards and a tax amount s
 {label, value} row, or a key written in text: JSON, a repr, key=value, an arrow, a table cell, a tab, XML, or a call
 worded "account_id CHQ-2219". A value with no digit is masked only after a separator, so prose about a field is kept.
 
+A record's own number is not personal data and is never masked: a value under a field named as a record's number
+(CaseNumber, ticket_id) when it is one id-shaped run, a record number after its words in text ("case_number 00045120"),
+and a Salesforce Account's id under AccountId. Any other value under an id is masked as it is in text: a digit run under
+id, customer_id or ContactId reads as an account number, and a lettered id passes because no pattern finds it.
+
 A pattern is masked whole, never a part of it: streamed text is held back by HOLD characters and cut only at
 whitespace, so a number arriving across two chunks is masked as one, and an email (no whitespace in it) is never cut.
 """
@@ -42,9 +47,12 @@ _ACCOUNT = re.compile(r"(?<![\w,.])\d{8,17}(?![\w,.])")
 _WORDS = r"(?i)\b(ssn|social security(?: number)?|account|acct|card)\b"
 _BETWEEN = r"((?:\s+(?:number|no\.?|#|ending|ends|in|with))*\s*[:#]?\s*\**)"
 _TAIL = re.compile(_WORDS + _BETWEEN + r"(\d{4,17})\b")
-# A record's number named as one ("Case 00045120", "order no. 1234567890"): eight digits is a Salesforce case number,
-# not an account, so the digits after these words are left as they are.
-_RECORD_WORDS = r"(?i)\b(?:case|ticket|order|invoice)(?:\s+(?:number|no\.?))?\s*#?\s*"
+# A record's number named as one ("Case 00045120", "order no. 1234567890"), also as a tool writes the name
+# ("case_number 00045120", "CaseNumber": "00045120"): eight digits is a Salesforce case number, not an account, so the
+# digits after these words are left as they are.
+_RECORD_WORDS = (
+    r"(?i)\b(?:case|ticket|order|invoice)(?:[\s_-]{0,3}(?:number|num|no\.?|id))?[\"']?\s*(?:[:=#]|->|=>)?\s*[\"']?"
+)
 _RECORD = re.compile(_RECORD_WORDS + r"(?=\d)")
 _OPEN_RECORD = re.compile(_RECORD_WORDS + r"$")
 # The same words still waiting for their digits at the end of released text: a cut must come before them.
@@ -180,10 +188,56 @@ def says_which_account(name: str, value: object) -> bool:
     return isinstance(value, str) and value.lower() in _ACCOUNT_SORTS and _words(name) in (["account"], ["acct"])
 
 
+# A Salesforce Account's id: the key prefix 001 every Account has, 15 characters with a 0 reserved in the sixth place,
+# or 18 with a checksum in A-Z0-5. An `AccountId` names the CRM record, not a bank account, and the next call needs it
+# as it is. A number with no letter is an account number, and an IBAN or a lettered account number does not start 001.
+_ACCOUNT_RECORD_ID = re.compile(r"001[A-Za-z0-9]{2}0[A-Za-z0-9]{9}(?:[A-Z0-5]{3})?")
+# A value shaped as an id: one run of letters, digits, dots, dashes and underscores.
+_ID_SHAPED = re.compile(r"[A-Za-z0-9][\w.-]{0,127}")
+# The record words a field's name may start with when it holds that record's number or id (CaseNumber, ticket_id).
+_RECORD_NAMES = frozenset({"case", "ticket", "order", "invoice"})
+
+
+def _is_account_record_id(name: str, value: object) -> bool:
+    """Whether `value` is a CRM Account's own id: held under a field named as an account's id (AccountId, account_id)
+    and shaped as one. The same shape under accountNumber or acct_no is a number a bank account may hold."""
+    return (
+        isinstance(value, str)
+        and _words(name) in (["account", "id"], ["acct", "id"])
+        and _ACCOUNT_RECORD_ID.fullmatch(value) is not None
+        and not value.isdecimal()
+    )
+
+
+def _names_a_record_number(name: str) -> bool:
+    """Whether the field `name` holds a record's own number: a record word with identifier words after it (CaseNumber,
+    ticket_id, orderNo). A plain id (id, customer_id, ContactId) does not say so: a digit run under it is as likely an
+    account number as a record's, and is masked as it is in text."""
+    words = _words(name)
+    if not words or field_kind(name) is not None:
+        return False
+    return any(
+        w in _RECORD_NAMES and words[i + 1 :] and all(x in _ID_WORDS for x in words[i + 1 :])
+        for i, w in enumerate(words)
+    )
+
+
+def _kept_id(value: object) -> bool:
+    """Whether `value`, under a field that names a record's number, is shown as it is: one id-shaped run that no
+    pattern reads as an SSN, card, phone or email."""
+    return (
+        isinstance(value, str)
+        and _ID_SHAPED.fullmatch(value) is not None
+        and not any(p.fullmatch(value) for p in (_SSN, _CARD, _PHONE, _EMAIL))
+    )
+
+
 def _keyed(m: re.Match[str]) -> str:
     key = m.group(2) if m.group(2) is not None else m.group(4)
     shown = field_kind(key)
     if shown is None:
+        return m.group(0)
+    if shown == "[account]" and _is_account_record_id(key, m.group(7) or m.group(8)):
         return m.group(0)
     quote_key = m.group(1) or ""
     name = f"{quote_key}{key}{quote_key}{m.group(5)}"
@@ -286,9 +340,13 @@ def _walk(
     hidden: Callable[[str, Any], Any] | None,
 ) -> Any:
     shown = field_kind(key) if key else None
+    if shown == "[account]" and _is_account_record_id(key or "", value):
+        return value
     if shown is not None and not says_which_account(key or "", value):
         return _whole(value, shown, key or "", text, hidden)
     if shown is not None:
+        return value
+    if key and _kept_id(value) and _names_a_record_number(key):
         return value
     if isinstance(value, str):
         return text(value)

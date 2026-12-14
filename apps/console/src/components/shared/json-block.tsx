@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 
 import { CopyButton } from '@/components/shared/copy-button';
+import { shownMasked } from '@/lib/masked-values';
 import { cn } from '@/lib/utils';
 
 /** Value the gateway stores in place of a masked field. */
@@ -41,7 +42,11 @@ function tokenize(text: string): Token[] {
  * warning-text). Content scrolls inside the block so it never widens the sheet it sits in.
  */
 export function JsonBlock({ value, tone = 'default', maxHeight = '16rem', wrap }: { value: unknown; tone?: 'default' | 'error'; maxHeight?: string; /** Wrap long lines instead of scrolling sideways. */ wrap?: boolean }) {
-  const text = useMemo(() => (typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? ''), [value]);
+  // A payload a tool was called with or returned reads masked values as hidden, never as a bracket token.
+  const text = useMemo(() => {
+    const shown = shownMasked(value);
+    return typeof shown === 'string' ? shown : (JSON.stringify(shown, null, 2) ?? '');
+  }, [value]);
   const tokens = useMemo(() => tokenize(text), [text]);
   return (
     <div className="group relative min-w-0" data-testid="json-block">

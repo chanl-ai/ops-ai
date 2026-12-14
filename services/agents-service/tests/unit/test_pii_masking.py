@@ -81,6 +81,9 @@ def test_long_text_with_nothing_to_mask_is_read_in_linear_time(text: str) -> Non
         "Case 00045120: Update the beneficiary",
         "case number 00045120",
         "Ticket #00045120 and order no. 1234567890",
+        # The same number as a tool writes it: snake case in a worded call, camel case in JSON text.
+        "get_case: case_number 00045120",
+        '{"CaseNumber": "00045120", "Subject": "Update the beneficiary"}',
         "wire W-88213",
         "page 1 of 3, in 2026",
         # Ids carry digit runs glued to letters (uc-233: a run's file id came back as fil_13cf059e[account]...).
@@ -136,6 +139,44 @@ def test_a_value_is_masked_by_its_field_name_whatever_its_type(key: str, value: 
     # A field drawn as a labelled row ({label, value}) is named by its label.
     label = " ".join(key.replace("_", " ").split())
     assert masked([{"label": label, "value": value}]) == [{"label": label, "value": shown}]
+
+
+def test_a_salesforce_case_keeps_its_record_ids_and_case_number_and_masks_its_contact() -> None:
+    """A case card and the next call's input read its ids as they are: an eight digit case number and a Salesforce
+    record id under AccountId came back as [account], and the model passed that on as the id. Contact details on the
+    same record stay masked."""
+    case = {
+        "Id": "5003000000D8cuIAAR",
+        "CaseNumber": "00044817",
+        "AccountId": "001300000000ACMEAA",
+        "ContactId": "0033000000AbCdEAAV",
+        "SuppliedPhone": "(415) 555-0134",
+        "SuppliedEmail": "dana@acme.example",
+    }
+    assert masked(case) == {**case, "SuppliedPhone": "[phone]", "SuppliedEmail": "[email]"}
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        # A digit run under a plain id field is an account number to every reader of the text: nine digits are an SSN
+        # without its dashes, ten to twelve a bank account.
+        ("customer_id", "4410882271"),
+        ("member_id", "441088227100"),
+        ("id", "123456789"),
+        ("ContactId", "30045120"),
+        # A lettered account number of a Salesforce id's length, under a field that names a number, not an id.
+        ("accountNumber", "ACCT00123456789"),
+        ("acct_no", "ACCT00123456789"),
+    ],
+)
+def test_an_id_shaped_number_is_masked_as_it_is_in_text(key: str, value: str) -> None:
+    """Keeping a case's ids as they are must not show a number any id field may hold: a value is shown whole only
+    when its field names a record's own number (CaseNumber) or its Account's id (AccountId), never because it is
+    id-shaped. Both readers agree: a field's value and the same field written in text."""
+    field = {key: value}
+    assert masked(field) == {key: "[account]"}
+    assert json.loads(mask(json.dumps(field))) == {key: "[account]"}
 
 
 @pytest.mark.parametrize(
