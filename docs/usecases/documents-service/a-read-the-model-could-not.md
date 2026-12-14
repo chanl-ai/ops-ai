@@ -31,7 +31,7 @@ required. The scripted model's replies end early on every ask. It assumes the te
 | S3 | A team that chose to fail an unfinished read gets a failed read that says how the reply ended | api | 4 | 4 |
 | S4 | A task for an unfinished read refuses Approve until the required fields are typed, and the next step gets what was typed | api | 5, 6 | 5 |
 | S5 | A developer sees the refusal and the fields it names through the Python SDK | sdk | 2 | 2 |
-| S6 | A reviewer opens the task in Human Tasks, sees why nothing was read and which fields are required, cannot approve until both are typed, and the next step gets what she typed | ui | 7, 8, 9 | 2, 3, 4, 5 |
+| S6 | A reviewer opens the task in Human Tasks, sees why nothing was read and which fields are required, cannot approve until both are typed, and the next step gets what she typed | ui | 7, 8, 9 | 9 |
 
 ## Preconditions
 
@@ -61,7 +61,7 @@ required. The scripted model's replies end early on every ask. It assumes the te
 |---|---|---|
 | api | `documents-service/scripts/test-uc-999-api.py` | steps 1 to 5 pass; step 6 is red (see Known red) |
 | sdk | `documents-service/scripts/test-uc-999-sdk.py` | passing, `make usecase-test UC=uc-999 LAYER=sdk` |
-| ui | `documents-service/scripts/test-uc-999-ui.mjs` | written, not yet run: it has never been seen red or green and needs a box run (`make usecase-test UC=uc-999 LAYER=ui`); its checks 4 and 5 are the console path of Known red and wait on the same run as api step 6 |
+| ui | `documents-service/scripts/test-uc-999-ui.mjs` | written, not yet run: it has never been seen red or green and needs a box run (`make usecase-test UC=uc-999 LAYER=ui`); its two step 9 checks are the console path of Known red and wait on the same run as api step 6 |
 
 The events documents-service sends for an unfinished read (`extraction.finished` sent, `extraction.read` not, so Save
 data on file saves nothing) have no public route that lists them, so no layer here proves them; the service suite
@@ -75,7 +75,7 @@ placeholder in a value shows only on a decided task, so the script does not look
 
 | Step | Since | Why | Fix |
 |---|---|---|---|
-| 6 (api), 9 (ui) | the unfinished read hand-off | A workflow whose Check the read step is editable on `$.nodes.read.out.fields`, the shape of the seeded levy_read_one, never accepted the typed values of a one-record read. The console's list of records was refused with 400 "A correction has the same fields as what was read."; a dict of the fields was accepted and then Approve still named case_no and debtor_name, because only a list of records counted as a correction (`engine_reviews.py:_refuse_empty_required` read `corrected` only for a list). `$.nodes.read.out.records` is empty for a one-record type, so a step cannot be made editable on it either | The fix is in the tree (`engine_reviews.py:correction` puts the console's one-record list back on the fields and `_corrected` reads it), proved by the service tests only; this row stays until a box run of `test-uc-999-api.py` passes step 6 and `test-uc-999-ui.mjs` passes checks 4 and 5. Card: bugs-workflows |
+| 6 (api), 9 (ui) | the unfinished read hand-off | A workflow whose Check the read step is editable on `$.nodes.read.out.fields`, the shape of the seeded levy_read_one, never accepted the typed values of a one-record read. The console's list of records was refused with 400 "A correction has the same fields as what was read."; a dict of the fields was accepted and then Approve still named case_no and debtor_name, because only a list of records counted as a correction (`engine_reviews.py:_refuse_empty_required` read `corrected` only for a list). `$.nodes.read.out.records` is empty for a one-record type, so a step cannot be made editable on it either | The fix is in the tree (`engine_reviews.py:correction` puts the console's one-record list back on the fields and `_corrected` reads it), proved by the service tests only; this row stays until a box run of `test-uc-999-api.py` passes step 6 and `test-uc-999-ui.mjs` passes both step 9 checks. Card: bugs-workflows |
 
 ## Non-vacuous check
 

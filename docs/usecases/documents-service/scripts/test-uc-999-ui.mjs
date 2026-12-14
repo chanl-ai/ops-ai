@@ -117,7 +117,7 @@ await withUiStack(
       const runId = await startOnFile(james, wid, notice.id);
       const waiting = await settled(james, runId, { orWaiting: true, seconds: 180 });
       const ready = published.live && waiting?.status === 'waiting' && waiting.waiting?.node === 'check';
-      check('1 setup: the workflow is live and the cut-off notice stops at Check the read', ready, { live: published.live, saved: published.saved?.status, status: waiting?.status, at: waiting?.waiting?.node, outcome: waiting?.outcome, error: waiting?.error });
+      check('setup: the workflow is live and the cut-off notice stops at Check the read', ready, { live: published.live, saved: published.saved?.status, status: waiting?.status, at: waiting?.waiting?.node, outcome: waiting?.outcome, error: waiting?.error });
       if (!ready) throw new Error('setup: the read never waited for a person, so the console has nothing to open');
       const task = `${runId}:${waiting.waiting.node}:${waiting.waiting.iteration ?? 1}`;
 
@@ -134,18 +134,18 @@ await withUiStack(
         return (await why().innerText()).replace(/\s+/g, ' ');
       };
 
-      await step('2 the task says the model did not finish reading even after trying again, marks the case number and debtor Required, and offers an empty box for each', async () => {
+      await step('7 the task says the model did not finish reading even after trying again, marks the case number and debtor Required, and offers an empty box for each', async () => {
         const reason = (await page.getByTestId('read-reason').innerText()).replace(/\s+/g, ' ');
         const marked = await page.locator('[data-testid^="read-required-0-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').replace('read-required-0-', '')).sort());
         const boxes = await Promise.all(Object.keys(REQUIRED).map((key) => page.getByTestId(`read-input-0-${key}`).inputValue()));
         check(
-          '2 the task says the model did not finish reading even after trying again, marks the case number and debtor Required, and offers an empty box for each',
+          '7 the task says the model did not finish reading even after trying again, marks the case number and debtor Required, and offers an empty box for each',
           /did not finish reading this file, even after trying again/.test(reason) && marked.join() === Object.keys(REQUIRED).sort().join() && boxes.every((v) => v === ''),
           { reason, marked, boxes },
         );
       });
 
-      await step('3 Approve is held back naming both required fields, and one typed leaves it held naming the other', async () => {
+      await step('8 Approve is held back naming both required fields, and one typed leaves it held naming the other', async () => {
         await approve().click();
         const both = await heldText(/Fill 2 required fields first/);
         const stoppedBoth = await held().isDisabled();
@@ -154,7 +154,7 @@ await withUiStack(
         const rest = await heldText(/Fill 1 required field first/);
         const stoppedRest = await held().isDisabled();
         check(
-          '3 Approve is held back naming both required fields, and one typed leaves it held naming the other',
+          '8 Approve is held back naming both required fields, and one typed leaves it held naming the other',
           Object.values(REQUIRED).every((label) => both.includes(label)) && stoppedBoth && rest.includes(REQUIRED.debtor_name) && !rest.includes(REQUIRED.case_no) && stoppedRest,
           { both, stoppedBoth, rest, stoppedRest },
         );
@@ -162,7 +162,7 @@ await withUiStack(
 
       let status = 0;
       let sent;
-      await step('4 with both typed Approve is accepted, and the decision sends what was typed', async () => {
+      await step('9 with both typed Approve is accepted, and the decision sends what was typed', async () => {
         await page.getByTestId('read-input-0-debtor_name').fill(DEBTOR);
         await page.waitForFunction(() => document.querySelector('[data-testid="decide"]')?.disabled === false, undefined, { timeout: 15_000 });
         const request = page.waitForRequest((r) => r.method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
@@ -170,22 +170,22 @@ await withUiStack(
         status = await decideOpenTask(page);
         sent = (await request)?.postDataJSON();
         check(
-          '4 with both typed Approve is accepted, and the decision sends what was typed',
+          '9 with both typed Approve is accepted, and the decision sends what was typed',
           status === 200 && sent?.inputs?.edited?.[0]?.values?.case_no === CASE && sent.inputs.edited[0].values.debtor_name === DEBTOR,
           { status, sent: sent?.inputs },
         );
       });
 
-      await step('5 the workflow ends typed, and its next step received the case number and debtor she typed', async () => {
+      await step('9 the workflow ends typed, and its next step received the case number and debtor she typed', async () => {
         const done = await settled(james, runId, { seconds: 120 });
         const received = JSON.stringify(done?.output ?? null);
         check(
-          '5 the workflow ends typed, and its next step received the case number and debtor she typed',
+          '9 the workflow ends typed, and its next step received the case number and debtor she typed',
           done?.status === 'succeeded' && done.outcome === 'typed' && received.includes(CASE) && received.includes(DEBTOR),
           { decision: status, status: done?.status, outcome: done?.outcome, error: done?.error, output: received.slice(0, 300) },
         );
       });
-      check('6 no page errors', errors.length === 0, errors.slice(0, 3));
+      check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
