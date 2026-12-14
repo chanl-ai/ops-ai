@@ -69,6 +69,8 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 ## Known traps
 
 - A migration that adds a tenant-scoped table => create its row policy after the table and drop it before the table on downgrade; the policy names the table, so neither order works the other way round, and `make db-ddl-golden` (reviewed) records it
+- A create that makes something in another service, then its row, and deletes that thing when the row fails => read the row at the id again before the delete; an overlapping create of the same id may have saved it and owns the thing
+- A route gate moved from a dependency into the route body => path validation now answers first (400 where 404 was); keep the flag check as a dependency after sign-in
 - A new team policy flag => add its entry to `tests/fixtures/reply-pins.json`, or this service's verify fails
 - A migration that updates `tenants` or other policed tables after policies are forced => it sees no rows; read the cells back in the migration test
 - A new `GET` route such as a lookup list => add its `budgets.toml` row and share the request transaction in its session check
