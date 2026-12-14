@@ -101,11 +101,11 @@ def install_risk_routes(
         return Person(request.headers.get("authorization", ""), actor.tenant_id, actor.team_id)
 
     stored = settings.risk_source == "stored"
-    creating = ProjectCreate(projects, policy_store, stored=stored)
+    lines = BusinessLines(policy_store, people)
+    creating = ProjectCreate(projects, policy_store, lines, stored=stored)
     corpus = TeamCorpus(policy_store, people, stored=stored)
     asking = Asking(projects, corpus)
     picker = SubjectPicker(projects, stored=stored)
-    lines = BusinessLines(policy_store, people)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)

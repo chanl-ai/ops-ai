@@ -31,7 +31,7 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from ops_identity.client import ServiceCallError, ServiceUnreachable
-from ops_service_kit.errors import Conflict, ServiceUnavailable, ValidationFailed
+from ops_service_kit.errors import Conflict, Forbidden, ServiceUnavailable, ValidationFailed
 from ops_service_kit.http import In, Json, Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
@@ -39,6 +39,7 @@ from ops_service_kit.names import Name120
 
 from .as_person import NewBase, Person, PersonCalls
 from .risk import Level, ProjectKind, ProjectStatus
+from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
 from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProjects
@@ -46,7 +47,6 @@ from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProject
 log = get_logger(__name__)
 
 SubjectKind = Literal["agent", "workflow"]
-BUSINESS_LINES = "riskBusinessLines"
 
 
 class SubjectIn(In):
@@ -128,6 +128,7 @@ ID_TAKEN = "The project was not created because its id is in use. Press Create a
 class ProjectCreate:
     store: RiskProjects
     policies: PolicyStore
+    lines: BusinessLines
     stored: bool
 
     async def create(
@@ -147,7 +148,7 @@ class ProjectCreate:
         # removed since the first reply was lost must not turn it into a refusal.
         if (held := await self._held(actor, body, project_id)) is not None:
             return held
-        await self._check_body(actor, body)
+        line, new_line = await self._check_body(actor, body)
         subject = (body.subject.kind, body.subject.id) if body.subject else None
         await self._names_free(actor, person, calls, body.name, body.subject)
         kb_id = f"kb_{project_id}"
@@ -172,7 +173,7 @@ class ProjectCreate:
             kind=body.kind,
             subject_kind=subject[0] if subject else None,
             subject_id=subject[1] if subject else None,
-            business_line=body.business_line,
+            business_line=line,
             owner_user_id=actor.user_id,
             uses_ai=body.uses_ai,
             status="scoping",
@@ -205,6 +206,9 @@ class ProjectCreate:
             # Shielded, so the delete finishes even though the request itself was cancelled.
             await asyncio.shield(self._drop(actor, person, calls, kb_id, project_id))
             raise
+        if new_line:
+            # Added once the project is saved, so a create that fails leaves the team's lines as they were.
+            await self.lines.add(actor, new_line)
         return 201, project_out(record)
 
     async def _held(self, actor: Actor, body: RiskProjectIn, project_id: str) -> tuple[int, RiskProject] | None:
@@ -221,25 +225,31 @@ class ProjectCreate:
             details={"projectId": project_id},
         )
 
-    async def _check_body(self, actor: Actor, body: RiskProjectIn) -> None:
+    async def _check_body(self, actor: Actor, body: RiskProjectIn) -> tuple[str | None, str | None]:
+        """The line to save (the team's own spelling when it has the line in any case) and, when the team does not
+        have it, the line to add once the project is saved. A new line needs `team.manage`, as adding it elsewhere
+        does; it is checked here, before Knowledge makes the base."""
         wants = body.kind if body.kind in ("agent", "workflow") else None
         if wants != (body.subject.kind if body.subject else None):
             raise ValidationFailed(
                 "subject: name the agent or workflow for a project of that kind, and only for one.",
                 details={"field": "subject"},
             )
-        values = await self.policies.values(actor.tenant_id)
-        held = values.get(BUSINESS_LINES)
-        lines = held.get(actor.team_id) if isinstance(held, dict) else None
-        lines = [str(x) for x in lines] if isinstance(lines, list) else []
-        if body.business_line is not None and body.business_line not in lines:
+        if body.business_line is None:
+            return None, None
+        asked = " ".join(body.business_line.split())
+        lines = team_lines(await self.policies.values(actor.tenant_id), actor.team_id)
+        known = next((line for line in lines if line.casefold() == asked.casefold()), None)
+        if known is not None:
+            return known, None
+        try:
+            await self.lines.people.require_admin(actor, "team", "manage", in_team=True)
+        except Forbidden:
             raise ValidationFailed(
-                "businessLine: choose one of this team's business lines."
-                if lines
-                else "businessLine: this team has no business lines yet. Ask a team admin to add them in "
-                "Settings, AI Risk.",
+                "businessLine: choose one of this team's business lines. Only a team admin adds a new one.",
                 details={"field": "businessLine"},
-            )
+            ) from None
+        return asked, asked
 
     async def _names_free(
         self, actor: Actor, person: Person, calls: PersonCalls, name: str, subject: SubjectIn | None
