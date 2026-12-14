@@ -147,6 +147,51 @@ def test_findings_fail_a_take_on_a_bug_or_privacy_finding_unless_it_is_known(tmp
     assert "known: the agent is gone on purpose" in (where / "1-create.findings.md").read_text()
 
 
+def test_a_team_write_inside_a_take_is_named_as_the_cause_of_the_401s_after_it(tmp_path: Path) -> None:
+    # fails-when: a role, member or policy write inside the take's window passes the check
+    # fails-when: a 401 after such a write does not name it, or one before it does, or a write outside the take fails it
+    story = tmp_path / "demo.yaml"
+    story.write_text(STORY)
+    run = tmp_path / "run"
+    where = run / "demo"
+    where.mkdir(parents=True)
+    rows = [
+        {"t": 4, "kind": "bug", "severity": "medium", "what": "request failed: HTTP 401 GET /v1/agents"},
+        {
+            "t": 18,
+            "kind": "bug",
+            "severity": "medium",
+            "what": "request failed: HTTP 401 GET /v1/knowledge-bases/options",
+        },
+    ]
+    (where / "1-create.findings.json").write_text(json.dumps(rows))
+    (where / "1-create.take.json").write_text(json.dumps({"from": 1_000_000, "mark": 1_010_000, "to": 1_060_000}))
+    writes = run / "team-writes.jsonl"
+
+    def write(what: str, start: int, end: int) -> str:
+        return json.dumps({"what": what, "from": start, "to": end}) + "\n"
+
+    def check() -> str:
+        done = python("findings.py", "check", str(story), "--n", "1", "--run-dir", str(run))
+        assert done.returncode == 1, "the 401s are bug findings, so the check fails either way"
+        return done.stdout + done.stderr
+
+    writes.write_text(write("publish review policy", 900_000, 901_000))
+    outside = check()
+    assert "team write" not in outside, outside
+
+    writes.write_text(
+        write("publish review policy", 900_000, 901_000) + write("publish review policy", 1_025_000, 1_025_400)
+    )
+    inside = check()
+    assert (
+        "FAIL finding 1-create 0:15 [bug, high] a team write changed the publish review policy during the take"
+        in inside
+    )
+    assert "HTTP 401 GET /v1/knowledge-bases/options (after the team write at 0:15)" in inside, inside
+    assert "HTTP 401 GET /v1/agents (after" not in inside, inside
+
+
 def test_take_is_refused_without_two_clean_rehearsals_of_the_current_story(tmp_path: Path) -> None:
     # fails-when: a rehearsal log with an HTTP error line still lets a take start
     # fails-when: a story edited after its rehearsals still counts as rehearsed
