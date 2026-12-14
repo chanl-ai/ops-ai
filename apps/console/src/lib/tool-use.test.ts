@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { AgentSpec } from '@chanl-ai/ops-ai';
 import { specWithFields } from './agent-spec-fields.ts';
-import { capReached, parseDiscoveryCap, pinsGranted, toolUseDraftOf, toolUseProblems } from './tool-use.ts';
+import { capReached, knowledgeReach, parseDiscoveryCap, pinsGranted, searchesKnowledge, toolUseDraftOf, toolUseProblems } from './tool-use.ts';
 
 const read = {
   apiVersion: 'ops.ai/v2',
@@ -62,4 +62,16 @@ test('a step shows the search limit note when its run hit the cap, a cap of 0 in
   assert.equal(capReached({ discoveryCapReached: 6 }), true);
   assert.equal(capReached({}), false);
   assert.equal(capReached(null), false);
+});
+
+test('knowledge search reads on for an agent with bases or team-wide access unless turned off, and off when there is nothing to search', () => {
+  const unset = toolUseDraftOf(null);
+  const teamWide = { allTeamKnowledgeBases: true, collections: [] };
+  assert.equal(knowledgeReach(teamWide), 'team');
+  // Team-wide access with no bases of its own is still knowledge to search.
+  assert.equal(searchesKnowledge(unset, teamWide), true);
+  assert.equal(searchesKnowledge({ ...unset, knowledgeSearch: false }, teamWide), false);
+  assert.equal(searchesKnowledge(unset, { allTeamKnowledgeBases: false, collections: ['kb_cards'] }), true);
+  // Nothing to search reads off, even when a saved setting says on.
+  assert.equal(searchesKnowledge({ ...unset, knowledgeSearch: true }, { allTeamKnowledgeBases: false, collections: [] }), false);
 });
