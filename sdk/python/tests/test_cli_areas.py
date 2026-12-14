@@ -342,6 +342,18 @@ def test_risk_lines_lists_and_adds_the_acting_teams_business_lines(
     assert json.loads(seen[-1].content) == {"name": "Wealth advisory"}
 
 
+def test_risk_owners_lists_the_teams_people_who_can_own_a_project(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    rows = {"data": [{"id": "usr_1", "label": "Rosa Okafor", "hint": "r.okafor@bank.example"}], "nextCursor": None}
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok(rows)))
+    assert main(["risk", "owners", "--search", "rosa"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/owner-options")
+    assert seen[-1].url.params["search"] == "rosa"
+    assert "Rosa Okafor" in capsys.readouterr().out
+
+
 def test_models_test_spends_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

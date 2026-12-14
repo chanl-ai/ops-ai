@@ -407,6 +407,25 @@ async def test_a_repeated_create_returns_the_project_or_repairs_its_base(edge: E
     assert {"rp_theirs", "rp_plain", "rp_lent"}.isdisjoint(p["id"] for p in portfolio["projects"]), portfolio
 
 
+async def test_the_owner_is_picked_from_the_teams_people_by_name_and_saved_by_id(edge: Edge, signin: SignInRig) -> None:
+    await signin.security_admin_only(f"risk-owner@{signin.zone}")
+    found = await signin.public.get("/v1/risk/owner-options", params={"search": "risk-owner"}, headers=signin.admin)
+    assert found.status_code == 200, found.text
+    options = found.json()["data"]["data"]
+    assert [o["hint"] for o in options] == [f"risk-owner@{signin.zone}"], options
+    owner = options[0]["id"]
+    assert owner.startswith("usr_") and options[0]["label"] == "S", options
+
+    made = await signin.public.post(PROJECTS, json=_body("Owned review", owner=owner), headers=signin.admin)
+    assert (made.status_code, made.json()["data"]["ownerUserId"]) == (201, owner), made.text
+    rows = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"]
+    assert next(p["owner"] for p in rows if p["id"] == made.json()["data"]["id"]) == "S"
+    # Someone who is not in the team cannot own its project.
+    refused = await signin.public.post(PROJECTS, json=_body("Stranger", owner="usr_nobody"), headers=signin.admin)
+    err = refused.json()["error"]
+    assert (refused.status_code, err["details"]["field"]) == (400, "owner"), refused.text
+
+
 async def test_a_new_business_line_typed_by_a_team_admin_is_added_with_the_project_once(
     edge: Edge, signin: SignInRig
 ) -> None:
