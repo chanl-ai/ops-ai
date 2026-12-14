@@ -11,6 +11,7 @@ and the client may send the project id, so a repeat of the same create finds wha
 | kb-service refuses | nothing | its status, worded for the project |
 | kb-service does not answer (it may have acted) | nothing, once the one delete lands | 503 knowledge_unavailable |
 | the row is refused after the base was made | nothing, once the one delete lands | 409 |
+| the request is cancelled (client gone, server stopping) | nothing, once the shielded delete lands | none |
 | the process stops between base and row, or a delete fails | the base, logged with its id | a repeat repairs it |
 | the same create after it succeeded | the first project | 200 with it |
 | two creates of one id overlap | the saved project and its base | 200 with it, or 409 for another body |
@@ -22,6 +23,7 @@ No other service is called while a platform transaction is open: each store call
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -158,6 +160,10 @@ class ProjectCreate:
                 return held
             await self._drop(actor, person, calls, kb_id, project_id)
             raise
+        except asyncio.CancelledError:
+            # Cancelled while Knowledge was making the base, which it may have finished.
+            await asyncio.shield(self._drop(actor, person, calls, kb_id, project_id))
+            raise
         now = now_iso()
         record = RiskProjectRecord(
             id=project_id,
@@ -194,8 +200,10 @@ class ProjectCreate:
                 code="name_taken",
                 details={"field": "name"},
             ) from None
-        except Exception:
-            await self._drop(actor, person, calls, kb_id, project_id)
+        except BaseException:
+            # Cancellation too: a client that goes away, or a server that stops the request, must not leave the base.
+            # Shielded, so the delete finishes even though the request itself was cancelled.
+            await asyncio.shield(self._drop(actor, person, calls, kb_id, project_id))
             raise
         return 201, project_out(record)
 

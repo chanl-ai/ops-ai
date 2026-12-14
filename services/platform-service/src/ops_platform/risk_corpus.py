@@ -25,6 +25,7 @@ a new one. No other service is called while a platform transaction is open.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -163,6 +164,10 @@ class TeamCorpus:
             if e.status != 409:
                 raise
             return await self._refused(actor, person, calls, derived, expected=held, code=e.code)
+        except asyncio.CancelledError:
+            # Cancelled while Knowledge was making the base, which it may have finished.
+            await asyncio.shield(self._drop(actor, person, calls, derived))
+            raise
         return await self._point(actor, person, calls, derived, expected=held)
 
     async def _refused(
@@ -209,8 +214,9 @@ class TeamCorpus:
             if winner != kb_id:
                 await self._drop(actor, person, calls, kb_id)
             return 200, (_unset() if winner is None else await self._shown(person, calls, winner))
-        except Exception:
-            await self._drop(actor, person, calls, kb_id)
+        except BaseException:
+            # Cancellation too, shielded so the delete finishes: a stopped request must not leave the base.
+            await asyncio.shield(self._drop(actor, person, calls, kb_id))
             raise
         # A base made a moment ago holds no document.
         return 201, _ready(kb_id, 0)
