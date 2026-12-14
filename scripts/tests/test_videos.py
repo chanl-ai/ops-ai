@@ -182,13 +182,28 @@ def handler_for(stack: Stack) -> type[http.server.BaseHTTPRequestHandler]:
     return Handler
 
 
+def serving(fake: Stack) -> http.server.ThreadingHTTPServer:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_for(fake))
+    fake.origin = f"http://127.0.0.1:{server.server_address[1]}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.fixture
+def decoy() -> Iterator[Stack]:
+    """A second stand-in on its own port: the origin a stale seed.json names. It must never be called."""
+    fake = Stack()
+    server = serving(fake)
+    yield fake
+    server.shutdown()
+    server.server_close()
+
+
 @pytest.fixture
 def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stack]:
     fake = Stack()
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_for(fake))
+    server = serving(fake)
     port = server.server_address[1]
-    fake.origin = f"http://127.0.0.1:{port}"
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     # If the health probe ever failed, the tooling would fall back to the real stack's ports: aim those at the fake too.
     for service in sample_team.SERVICES:
         monkeypatch.setenv(f"OPS_{service.upper()}_PORT", str(port))
@@ -236,9 +251,11 @@ def test_a_story_missing_a_field_gives_the_recorder_no_plan_and_names_the_field(
     ]
     for parts, n, field in cases:
         path = write_story(tmp_path, **parts)
-        with pytest.raises((SystemExit, KeyError)) as refused:
+        with pytest.raises(SystemExit) as refused:
             stories.plan(stories.load(path), n)
         assert re.search(rf"\b{field}\b", str(refused.value)), f"{parts}: {refused.value!r} does not name {field!r}"
+        if field in {"team", "as", "name", "question"}:
+            assert path.name in str(refused.value), f"{parts}: {refused.value!r} does not name the file {path.name}"
     path = tmp_path / "list.yaml"
     path.write_text("- not\n- a story\n")
     with pytest.raises(SystemExit, match="series"):
@@ -417,6 +434,45 @@ def test_clean_deletes_only_what_the_story_made_on_its_own_team(tmp_path: Path, 
     code, out = cli(demo_team, *args, greedy, "--confirm")
     assert code != 0 and "which the seed makes" in out, out
     assert len(stack.deleted()) == 3 and [r["id"] for r in stack.rows["knowledge-bases"]] == ["kb_1"]
+
+
+def test_clean_and_scrub_use_the_origin_given_on_the_command_line_not_the_one_the_seed_recorded(
+    tmp_path: Path, stack: Stack, decoy: Stack, cli: Cli
+) -> None:
+    """The seed file may name a stale origin; an explicit --origin wins and the recorded one is never called."""
+    story_file = write_story(tmp_path)
+    run, env = seeded(tmp_path, decoy)
+    stack.rows["agents"] = [
+        {"id": "ag_1", "name": "Client Meeting Prep", "teamId": TEAM},
+        {"id": "ag_9", "name": "Weekend Draft", "teamId": TEAM},
+    ]
+    args = ("--run-dir", run, "--admin-env", env, "--origin", stack.origin)
+    code, out = cli(demo_team, *args, "scrub", story_file)
+    assert code == 1 and "FAIL scrub: agent 'Weekend Draft'" in out, (
+        f"scrub read the wrong origin: exit {code}, {out!r}"
+    )
+    code, out = cli(demo_team, *args, "clean", story_file, "--confirm")
+    assert code == 0 and stack.deleted() == ["/api/agents/v1/agents/ag_1"], f"clean: {out!r}, {stack.deleted()}"
+    assert decoy.calls == [], f"the seed file's origin was called: {decoy.calls[:3]}"
+
+
+def test_the_seed_reuses_only_its_own_teams_tool_module_of_a_name(stack: Stack) -> None:
+    """The module list answers for every team: another team's published module of the same name is not this team's."""
+    spec = {"name": "wealth-portfolios", "displayName": "Wealth Portfolios", "operations": [], "source": {"url": "x"}}
+    urls = sample_team.service_urls(stack.origin)
+    builder = sample_team.sign_in(urls, ADVISOR, "not-a-real-password", TEAM)
+    admin = sample_team.sign_in(urls, "admin@desk.example", "not-a-real-password", TEAM)
+    row = {"id": "mod_1", "name": "wealth-portfolios", "teamId": OTHER_TEAM, "status": "published"}
+    stack.rows["tool-modules"] = [row]
+    demo_team.ensure_module(builder, admin, spec)
+    assert ("POST", "/api/tools/v1/tool-modules/discover") in [(m, p) for m, p, _ in stack.written()], (
+        f"the seed took another team's module as its own: {stack.calls}"
+    )
+    stack.calls.clear()
+    row.pop("teamId")
+    row["ownerTeam"] = TEAM
+    demo_team.ensure_module(builder, admin, spec)
+    assert stack.written() == [], f"the seed rewrote its own team's published module: {stack.written()}"
 
 
 def test_the_seed_writes_the_salesforce_secret_only_to_its_own_teams_credential(stack: Stack) -> None:
