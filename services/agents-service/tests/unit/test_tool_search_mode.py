@@ -102,6 +102,15 @@ async def test_only_builtins_offered_until_a_search() -> None:
     assert model.offered[0] == ["plan", "present", "search_tools"], model.offered[0]
 
 
+async def test_knowledge_search_stays_offered_when_the_tools_are_searched() -> None:
+    """search_tools never returns search_knowledge, so a deferred one left the agent's bases unreachable and its answer
+    uncited once it had more tools than the threshold."""
+    knowledge = ToolGrant("search_knowledge", "knowledge", "Search the knowledge bases.", "read", SCHEMA)
+    model = Model([say("I need to look first.")])
+    await turn(model, Tools(), [*FILLER, BALANCE, knowledge], user_turn="What should I check before a meeting?")
+    assert model.offered[0] == ["plan", "present", "search_knowledge", "search_tools"], model.offered[0]
+
+
 async def test_a_search_reveals_its_matches_for_the_next_step() -> None:
     tools = Tools()
     model = Model(
