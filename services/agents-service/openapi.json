@@ -569,9 +569,6 @@
             "title": "Toolids",
             "type": "array"
           },
-          "tools": {
-            "$ref": "#/components/schemas/ToolUseView"
-          },
           "updatedAt": {
             "title": "Updatedat",
             "type": "string"
@@ -1146,9 +1143,6 @@
             "title": "Templateid"
           },
           "toolIds": {
-            "$ref": "#/components/schemas/JsonValue"
-          },
-          "tools": {
             "$ref": "#/components/schemas/JsonValue"
           },
           "widgetPins": {
@@ -2000,16 +1994,6 @@
               }
             ],
             "title": "Toolids"
-          },
-          "tools": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ToolUse"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "whenUnsure": {
             "default": "handoff",
@@ -34942,100 +34926,6 @@
           "call"
         ],
         "title": "ToolStartEvent",
-        "type": "object"
-      },
-      "ToolUse": {
-        "additionalProperties": false,
-        "description": "How the agent uses its tools. The cap's range and that each pin is granted are checked by\n`document_problems`, so each refusal has its own code rather than `schema`.",
-        "properties": {
-          "discoveryCap": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Discoverycap"
-          },
-          "knowledgeSearch": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Knowledgesearch"
-          },
-          "pinned": {
-            "anyOf": [
-              {
-                "items": {
-                  "pattern": "^[a-z0-9_]+([.:][a-z0-9_]+)*$",
-                  "type": "string"
-                },
-                "maxItems": 200,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pinned"
-          }
-        },
-        "title": "ToolUse",
-        "type": "object"
-      },
-      "ToolUseView": {
-        "additionalProperties": false,
-        "description": "How the agent uses its tools, as replied; saved as the spec's `tools`. Unset values are null.",
-        "properties": {
-          "discoveryCap": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Discoverycap"
-          },
-          "discoveryCapDefault": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Discoverycapdefault"
-          },
-          "knowledgeSearch": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Knowledgesearch"
-          },
-          "pinned": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Pinned",
-            "type": "array"
-          }
-        },
-        "title": "ToolUseView",
         "type": "object"
       },
       "ToolUsedBy": {
