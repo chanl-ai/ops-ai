@@ -330,9 +330,14 @@ def _row_name(row: dict[Any, Any]) -> str | None:
 
 
 def _row_keeps_value(row: dict[Any, Any]) -> bool:
-    """Whether a {label, value} row is a record's own id or number (AccountId, Case Number), as a card's fields are."""
-    return "value" in row and any(
-        isinstance(row.get(k), str) and _shown_as_is(row[k], row["value"]) for k in _ROW_NAMES
+    """Whether a {label, value} row is a record's own id or number (AccountId, Case Number), as a card's fields are.
+    A row carries up to four names, and a name that says the value is personal data (an SSN label over a CaseNumber
+    key) wins: the value is kept only when no name in the row says so."""
+    if "value" not in row:
+        return False
+    names = [n for k in _ROW_NAMES if isinstance(n := row.get(k), str)]
+    return any(_shown_as_is(n, row["value"]) for n in names) and not any(
+        field_kind(n) is not None and not _shown_as_is(n, row["value"]) for n in names
     )
 
 
