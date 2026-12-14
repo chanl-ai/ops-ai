@@ -13,7 +13,7 @@ import { useCan } from '@/hooks/me-queries';
 import { useCreateRiskCorpus, useRiskCorpus } from '@/hooks/risk-queries';
 import { plural } from '@/lib/format';
 
-const TITLE = 'Team corpus';
+const TITLE = 'Policy library';
 const DESCRIPTION = 'The team’s own policies and standards. Ask reads it on every project and from the Portfolio.';
 
 /** 20 lowercase letters and digits, the shape the create route takes. */
@@ -29,7 +29,7 @@ export function TeamCorpusCard() {
   const canCreateBase = useCan('knowledge', 'create');
   const requestId = React.useRef<string | null>(null);
 
-  if (corpus.isError) return <QueryError what="the team corpus" error={corpus.error} onRetry={() => void corpus.refetch()} retrying={corpus.isFetching} />;
+  if (corpus.isError) return <QueryError what="the Policy library" error={corpus.error} onRetry={() => void corpus.refetch()} retrying={corpus.isFetching} />;
   if (corpus.isPending)
     return (
       <SettingCard id="team-corpus" title={TITLE} description={DESCRIPTION}>
@@ -43,9 +43,9 @@ export function TeamCorpusCard() {
     try {
       await create.mutateAsync(requestId.current);
       requestId.current = null;
-      toast.success('Made the Team corpus', { description: 'Add the team’s policies to it, then Ask reads them.' });
+      toast.success('Made the Policy library', { description: 'Add the team’s policies to it, then Ask reads them.' });
     } catch (e) {
-      toast.error('Couldn’t make the Team corpus', { description: (e as Error).message });
+      toast.error('Couldn’t make the Policy library', { description: (e as Error).message });
     }
   };
   const button = (label: string) => (
@@ -59,20 +59,20 @@ export function TeamCorpusCard() {
       id="team-corpus"
       title={TITLE}
       description={DESCRIPTION}
-      footerEnd={c.source === 'sample' || c.state === 'ready' ? undefined : button(c.state === 'missing' ? 'Make it again' : 'Make the Team corpus')}
+      footerEnd={c.source === 'sample' || c.state === 'ready' ? undefined : button(c.state === 'missing' ? 'Make it again' : 'Make the Policy library')}
     >
       <div className="space-y-3 text-sm" data-testid={`team-corpus-${c.state}`}>
-        {c.source === 'sample' && <p className="text-muted-foreground">The Team corpus is made on an install that saves projects. This one shows sample data.</p>}
-        {c.source === 'stored' && c.state === 'none' && <p className="text-muted-foreground">No Team corpus yet. Until there is one, Ask reads only the project’s own documents.</p>}
+        {c.source === 'sample' && <p className="text-muted-foreground">The Policy library is made on an install that saves projects. This one shows sample data.</p>}
+        {c.source === 'stored' && c.state === 'none' && <p className="text-muted-foreground">No Policy library yet. Until there is one, Ask reads only the project’s own documents.</p>}
         {c.source === 'stored' && c.state === 'missing' && (
           <Alert variant="destructive">
-            <AlertDescription>The Team corpus was deleted in Knowledge. Make it again, then add the team’s documents to it.</AlertDescription>
+            <AlertDescription>The Policy library was deleted in Knowledge. Make it again, then add the team’s documents to it.</AlertDescription>
           </Alert>
         )}
         {c.state === 'ready' && c.kbId && (
           <p>
             <Link href={`/data/knowledge/${c.kbId}`} className="font-medium underline underline-offset-4" data-testid="team-corpus-link">
-              Team corpus
+              Policy library
             </Link>{' '}
             <span className="text-muted-foreground tabular-nums">· {plural(c.documents ?? 0, 'document')}</span>
           </p>

@@ -1,8 +1,8 @@
-# A risk admin creates a project, makes the Team corpus and asks both
+# A risk admin creates a project, makes the Policy library and asks both
 
 Status: draft. Id: `uc-1000`. Service: `platform-service`. Layers: api.
 
-Short title: A risk admin creates a project, makes the Team corpus and asks both
+Short title: A risk admin creates a project, makes the Policy library and asks both
 
 ## Story
 
@@ -13,12 +13,12 @@ policies and ask questions of both, so that an answer about one project also dra
 
 | Person | Role | Does what |
 |---|---|---|
-| Priya Shah | admin in Operations | Creates the project and the Team corpus, adds a policy page, asks |
+| Priya Shah | admin in Operations | Creates the project and the Policy library, adds a policy page, asks |
 | James Richardson | builder in Operations (a member) | Asks about the project and is refused |
 
 ## In this example
 
-In this example Priya saves a credit limit model as a risk project, makes the Team corpus, adds a page on vendor
+In this example Priya saves a credit limit model as a risk project, makes the Policy library, adds a page on vendor
 model changes, and asks who must be told when a vendor changes its model. It assumes the stack `make up` started with
 `risk_area` on and saved projects (`OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored`), and the scripted model, which
 returns the matching passages without writing an answer.
@@ -29,7 +29,7 @@ returns the matching passages without writing an answer.
 |---|---|---|---|---|
 | S1 | Priya saves a project with its own knowledge base, and a retried create makes no second one | api | 1-2 | 2 |
 | S2 | A second project with the same name is refused on the name field | api | 3 | 3 |
-| S3 | Priya makes the Team corpus and asks the project, and the answer cites the corpus page labelled Team corpus | api | 4-6 | 6 |
+| S3 | Priya makes the Policy library and asks the project, and the answer cites the corpus page labelled Policy library | api | 4-6 | 6 |
 | S4 | Asking from the Risk home reads the corpus alone | api | 7 | 7 |
 | S5 | A member of the team is refused the project's Ask | api | 8 | 8 |
 | S6 | An admin reaches every risk read, and a member none of them | api | 9-10 | 10 |
@@ -48,9 +48,9 @@ returns the matching passages without writing an answer.
 | 1 | Priya creates a model project with an id of her own | 201; its knowledge base is `kb_<id>`; residual is not rated |
 | 2 | Priya sends the same create again | 200 with the same project |
 | 3 | Priya creates another project with the same name in capitals | 409 `name_taken`, field `name` |
-| 4 | Priya makes the Team corpus | 201, or 200 when the team has one; state ready |
-| 5 | Priya adds a page on vendor model changes to the Team corpus | 201 |
-| 6 | Priya asks the project who must be told when a vendor changes its model | 200; it read the project's base then the corpus; a citation has role corpus and label Team corpus |
+| 4 | Priya makes the Policy library | 201, or 200 when the team has one; state ready |
+| 5 | Priya adds a page on vendor model changes to the Policy library | 201 |
+| 6 | Priya asks the project who must be told when a vendor changes its model | 200; it read the project's base then the corpus; a citation has role corpus and label Policy library |
 | 7 | Priya asks the same from the Risk home | 200; it read the corpus alone, with citations |
 | 8 | James asks the project | 403 |
 | 9 | Priya opens the portfolio, the project page and the Policy library | 200 each: the admin role holds every cell the risk routes check |

@@ -231,9 +231,9 @@ def main() -> None:
             p.headers.update(fresh)
             k.headers.update(fresh)
 
-        corpus = data(p.post("/v1/risk/corpus", json={"requestId": CORPUS_REQUEST}), "the Team corpus")
-        say("OK", f"Team corpus {corpus['state']}")
-        pages(k, corpus["kbId"], POLICIES, "Team corpus")
+        corpus = data(p.post("/v1/risk/corpus", json={"requestId": CORPUS_REQUEST}), "the Policy library")
+        say("OK", f"Policy library {corpus['state']}")
+        pages(k, corpus["kbId"], POLICIES, "Policy library")
 
         for spec in PROJECTS:
             body = {key: spec[key] for key in ("id", "name", "kind", "businessLine", "usesAi")}
@@ -242,7 +242,7 @@ def main() -> None:
             say("MADE" if made.status_code == 201 else "FOUND", f"project {spec['name']}")
             pages(k, project["kbId"], spec["docs"], spec["name"])
 
-        answer = data(p.post("/v1/risk/answers", json={"question": PROBE}), "a test question to the Team corpus")
+        answer = data(p.post("/v1/risk/answers", json={"question": PROBE}), "a test question to the Policy library")
         if answer.get("shape") != "answer_with_citations":
             fix = (
                 "ask whoever owns staging's models to check the bank-standard alias"
@@ -250,7 +250,7 @@ def main() -> None:
                 else ("point bank-standard at a real model: make demo-model ALIAS=bank-standard MODEL=gpt-5.4-mini")
             )
             sys.exit(f"FAIL  the model wrote no answer (shape {answer.get('shape')}); {fix}")
-        say("OK", "the Team corpus answers with citations")
+        say("OK", "the Policy library answers with citations")
 
     if STAGING:
         print(f"\nReady. Open {CONSOLE} and sign in as {LEAD} (staging-roles.env).")

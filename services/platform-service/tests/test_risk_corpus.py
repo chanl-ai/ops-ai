@@ -31,7 +31,7 @@ from .test_risk_projects import (  # pyright: ignore[reportPrivateUsage]
 
 CORPUS = "/v1/risk/corpus"
 PORTFOLIO_ASK = "/v1/risk/answers"
-NAME = "Team corpus"
+NAME = "Policy library"
 MARK = "Policies and references AI Risk answers from"
 QUESTION = {"question": "How long do we keep customer complaints?"}
 
@@ -139,7 +139,7 @@ async def test_each_citation_names_its_base_and_the_role_it_stands_for(rig: Rig,
     data = answered.json()["data"]
     assert [(c["kbId"], c["role"], c["label"]) for c in data["citations"]] == [
         (project["kbId"], "project", "Project documents"),
-        (corpus, "corpus", "Team corpus"),
+        (corpus, "corpus", "Policy library"),
     ]
     assert (data["read"], data["notice"], rig.kb.asked) == (
         [project["kbId"], corpus],
@@ -154,7 +154,8 @@ async def test_a_project_asked_without_a_readable_corpus_answers_from_its_own_ba
     project = await _project(signin)
     unset = (await _ask(signin, project)).json()["data"]
     assert [c["role"] for c in unset["citations"]] == ["project"]
-    assert "No team corpus yet" in unset["notice"] and "team.manage" in unset["notice"]
+    # A person reads the notice, so it names the role in words and no permission code.
+    assert "No Policy library yet" in unset["notice"] and "team.manage" not in unset["notice"]
     corpus = (await _corpus(signin, 1)).json()["data"]["kbId"]
     del rig.kb.bases[corpus]
     gone = (await _ask(signin, project)).json()["data"]
@@ -305,7 +306,7 @@ async def test_the_portfolio_asks_the_corpus_alone_and_refuses_when_there_is_non
     assert (none.status_code, none.json()["error"]["code"]) == (409, "corpus_not_set"), none.text
     corpus = (await _corpus(signin, 1)).json()["data"]["kbId"]
     answered = (await _ask(signin)).json()["data"]
-    assert {(c["kbId"], c["role"], c["label"]) for c in answered["citations"]} == {(corpus, "corpus", "Team corpus")}
+    assert {(c["kbId"], c["role"], c["label"]) for c in answered["citations"]} == {(corpus, "corpus", "Policy library")}
     assert rig.kb.asked == [[corpus]] and project["kbId"] not in json.dumps(answered)
     del rig.kb.bases[corpus]
     gone = await _ask(signin)

@@ -97,7 +97,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         open={asking}
         onOpenChange={setAsking}
         title={`Ask about ${h.project.name}`}
-        description="Answers from this project’s documents and the Team corpus. Nothing is saved."
+        description="Answers from this project’s documents and the Policy library. Nothing is saved."
         ask={ask}
         testId="risk-ask-project-sheet"
       />
@@ -147,7 +147,7 @@ const TAB_WORDS: Record<Tab, string> = { overview: 'Overview', documents: 'Docum
  * The project's own knowledge base, as the Knowledge page shows it: the same Documents and Sources tabs, reading the base
  * as the person, so someone who cannot read knowledge bases gets that page's refusal here too.
  */
-function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview'>; kb: ReturnType<typeof useKnowledgeBase>; canBuild: boolean }) {
+export function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview'>; kb: ReturnType<typeof useKnowledgeBase>; canBuild: boolean }) {
   if (kb.isPending) return <PageSkeleton statCards={0} tableRows={4} showToolbar={false} />;
   if (kb.isError && kb.error instanceof ApiError && (kb.error.status === 403 || kb.error.status === 404))
     return (

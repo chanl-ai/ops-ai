@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1000 a risk admin creates a project, makes the Team corpus and asks both, api layer:
+"""uc-1000 a risk admin creates a project, makes the Policy library and asks both, api layer:
 docs/usecases/platform-service/a-risk-admin-creates-a-project.md. Needs the stack `make up` started with risk_area on
 and saved projects (OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored). Risk projects have no delete yet, so the project and
 the policy page stay; their names carry the run's prefix."""
@@ -54,21 +54,21 @@ with scratch() as run, client("platform", "admin") as admin, client("kb", "admin
     corpus_res = admin.post("/v1/risk/corpus", json={"requestId": new_id("", 20)})
     corpus = data(corpus_res) if corpus_res.status_code in (200, 201) else {}
     check(
-        "4 the admin makes the Team corpus, or gets the one the team has (201 or 200, ready)",
+        "4 the admin makes the Policy library, or gets the one the team has (201 or 200, ready)",
         corpus.get("state") == "ready" and bool(corpus.get("kbId")),
         corpus_res.text[:300],
     )
 
     page = kb.post(f"/v1/knowledge-bases/{corpus.get('kbId')}/pages", json={"title": run.name("model-change-policy"), "text": POLICY})
-    check("5 a policy page is added to the Team corpus (201)", page.status_code == 201, page.text[:300])
+    check("5 a policy page is added to the Policy library (201)", page.status_code == 201, page.text[:300])
 
     asked = admin.post(f"/v1/risk/projects/{body['id']}/answers", json={"question": QUESTION})
     answer = data(asked) if asked.status_code == 200 else {}
     roles = {c.get("role") for c in answer.get("citations", [])}
     check(
-        "6 asking the project reads its own base and the corpus, and cites the corpus page labelled Team corpus",
+        "6 asking the project reads its own base and the corpus, and cites the corpus page labelled Policy library",
         answer.get("read") == [project.get("kbId"), corpus.get("kbId")]
-        and any(c.get("role") == "corpus" and c.get("label") == "Team corpus" for c in answer.get("citations", [])),
+        and any(c.get("role") == "corpus" and c.get("label") == "Policy library" for c in answer.get("citations", [])),
         {"status": asked.status_code, "read": answer.get("read"), "roles": sorted(r for r in roles if r)},
     )
 
@@ -96,6 +96,6 @@ with scratch() as run, client("platform", "admin") as admin, client("kb", "admin
     # The corpus is the team's own and outlives the run, so the page this run added is removed from it.
     page_id = data(page).get("id") if page.status_code == 201 else None
     gone = kb.delete(f"/v1/items/{page_id}") if page_id else None
-    check("the policy page this run added is deleted from the Team corpus", gone is not None and gone.status_code == 204, gone.text[:200] if gone is not None else "no page")
+    check("the policy page this run added is deleted from the Policy library", gone is not None and gone.status_code == 204, gone.text[:200] if gone is not None else "no page")
 
 finish()

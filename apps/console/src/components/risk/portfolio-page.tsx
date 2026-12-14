@@ -112,7 +112,7 @@ export function RiskPortfolioPage() {
         <RiskAskSheet
           open={asking}
           onOpenChange={setAsking}
-          title="Ask the Team corpus"
+          title="Ask the Policy library"
           description="Answers from the team’s own policies and standards, across every project. Nothing is saved."
           ask={ask}
           testId="risk-ask-corpus-sheet"
@@ -122,7 +122,7 @@ export function RiskPortfolioPage() {
     <SampleSourceBadge source={p.source} />,
     p.source === 'stored' && (
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setAsking(true)} title="Ask the Team corpus" data-testid="risk-ask-corpus">
+        <Button variant="outline" onClick={() => setAsking(true)} title="Ask the Policy library" data-testid="risk-ask-corpus">
           <MessageCircleQuestion className="h-4 w-4" aria-hidden /> Ask
         </Button>
         {canCreate && (

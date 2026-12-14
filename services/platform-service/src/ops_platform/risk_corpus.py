@@ -45,7 +45,7 @@ from .teams import Members
 log = get_logger(__name__)
 
 CORPUS_KEY = "riskCorpusKbId"
-CORPUS_NAME = "Team corpus"
+CORPUS_NAME = "Policy library"
 # What the create writes as the base's description; a base is the team's corpus only when it carries both.
 CORPUS_MARKER = "Policies and references AI Risk answers from"
 
@@ -54,7 +54,7 @@ CorpusState = Literal["none", "ready", "missing"]
 NO_VIEW = "Your role cannot read knowledge bases (knowledge.view). Ask a team admin."
 KNOWLEDGE_UNREACHABLE = "Knowledge could not be reached. Try again in a minute."
 SAMPLE_CORPUS = (
-    "The team corpus works on saved data only. Ask whoever runs your install to switch AI Risk to saved data."
+    "The Policy library works on saved data only. Ask whoever runs your install to switch AI Risk to saved data."
 )
 
 
@@ -174,7 +174,8 @@ class TeamCorpus:
             if shown.state == "ready":
                 return 200, shown
         raise Conflict(
-            "The corpus was not created because a knowledge base named Team corpus already exists in this team. "
+            "The Policy library was not created because a knowledge base named Policy library already exists in this "
+            "team. "
             "Delete or rename that base in Knowledge, then try again.",
             code="corpus_name_taken",
         )

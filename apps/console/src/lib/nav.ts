@@ -1,7 +1,7 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
 import { PERSONAL_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
-import { IconChecklist, IconCpu, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
+import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
 export interface NavChild {
@@ -63,10 +63,10 @@ export const CONNECTED_APPS = 'Connected apps';
 export const MY_CONNECTIONS = 'My connections';
 
 /** The four areas the sidebar shows one at a time, in the order the header offers them and ⌘1 to ⌘4 reach them. */
-export const AREAS = ['Work', 'Build', 'Data', 'Govern', 'Risk'] as const;
+export const AREAS = ['Work', 'Build', 'Data', 'Govern'] as const;
 export type AreaName = (typeof AREAS)[number];
 /** What each area is called on screen: the sidebar, the header trail, search and the area tabs. */
-export const AREA_LABEL: Record<AreaName, string> = { Work: 'Work', Build: 'Agent Builder', Data: 'Data Gateway', Govern: 'Governance', Risk: 'AI Risk' };
+export const AREA_LABEL: Record<AreaName, string> = { Work: 'Work', Build: 'Agent Builder', Data: 'Data Gateway', Govern: 'Governance' };
 
 export interface NavGroup {
   label: AreaName;
@@ -125,24 +125,23 @@ export const NAV: NavGroup[] = [
   {
     label: 'Govern',
     items: [
-      // The one Activity list; tool calls keep their own page until they are an Activity kind.
-      { foldedAtStart: true, title: 'Activity', tabTitle: 'Everything', url: '/govern/activity', needs: ACTIVITY, icon: IconListDetails, tabIcon: IconList, children: [{ title: 'Tool calls', url: '/govern/activity/tool-calls', needs: TOOL_CALL_LOG, icon: IconTool }, { title: 'Audit log', url: '/govern/activity/audit', needs: AUDIT_LOG, icon: IconFileSearch }, { title: 'Background', url: '/govern/activity/background', needs: BACKGROUND, icon: IconHeartbeat }] },
+      // The second line's view of risk across projects, and the team's own policies it answers from (flag
+      // risk_area). Risk has no cell of its own yet, so platform-service answers /v1/risk/* to who holds access.manage
+      // in the team, and both rows are offered to the same people.
+      { title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('access', 'manage') },
+      { title: 'Policy library', url: '/risk/corpus', icon: IconBooks, flag: 'risk_area', needs: cell('access', 'manage') },
+      // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
+      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu }] },
       // Every review of every team, past and present; Human Tasks under Work is the queue waiting for the person.
       { title: 'Reviews', url: '/govern/reviews', icon: IconChecklist, needs: cell('reviews', 'view'), also: ['/work/tasks/policies'] },
+      // The one Activity list; tool calls keep their own page until they are an Activity kind.
+      { foldedAtStart: true, title: 'Activity', tabTitle: 'Everything', url: '/govern/activity', needs: ACTIVITY, icon: IconListDetails, tabIcon: IconList, children: [{ title: 'Tool calls', url: '/govern/activity/tool-calls', needs: TOOL_CALL_LOG, icon: IconTool }, { title: 'Audit log', url: '/govern/activity/audit', needs: AUDIT_LOG, icon: IconFileSearch }, { title: 'Background', url: '/govern/activity/background', needs: BACKGROUND, icon: IconHeartbeat }] },
       { foldedAtStart: true, title: 'Access', tabTitle: 'Members', url: '/govern/access', needs: cell('access', 'view'), icon: IconShieldLock, tabIcon: IconUsers, children: [{ title: 'Roles', url: '/govern/access/roles', icon: IconUserShield }, { title: 'Tool access', url: '/govern/access/tool-access', icon: IconKey }] },
       // Any member reads the policies; the row is for who sets up the workspace, as Settings is.
       { title: 'Policies', url: '/govern/policies', icon: IconGavel, needs: SETTINGS_VIEW, or: [cell('access', 'manage')] },
-      // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
-      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu }] },
       // A team admin who lacks settings: view still reaches the team's settings through access: manage.
       { title: 'Settings', url: '/settings', icon: IconSettings, needs: SETTINGS_VIEW, or: [cell('access', 'manage')], also: ['/account'] },
     ],
-  },
-  // The second line's view of risk across projects (flag risk_area). The area has no cell of its own yet, so
-  // platform-service answers /v1/risk/* to who holds access.manage in the team, and the row is offered to the same people.
-  {
-    label: 'Risk',
-    items: [{ title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('access', 'manage') }],
   },
 ];
 
@@ -189,7 +188,6 @@ export function sidebarSections(allows: Allows): SidebarSection[] {
     { label: AREA_LABEL.Build, items: links('Build') },
     { label: AREA_LABEL.Data, items: links('Data') },
     { label: AREA_LABEL.Govern, items: links('Govern') },
-    { label: AREA_LABEL.Risk, items: links('Risk') },
   ];
   return sections.filter((s) => s.items.length > 0);
 }
