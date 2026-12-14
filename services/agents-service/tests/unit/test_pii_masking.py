@@ -156,6 +156,69 @@ def test_a_salesforce_case_keeps_its_record_ids_and_case_number_and_masks_its_co
     assert masked(case) == {**case, "SuppliedPhone": "[phone]", "SuppliedEmail": "[email]"}
 
 
+ACCOUNT_ID = "001300000000ACMEAA"
+
+
+@pytest.mark.parametrize(
+    ("record", "written_as_text"),
+    [
+        ({"AccountId": ACCOUNT_ID, "CaseNumber": "00044817"}, True),
+        # An Account under its own name: the key is "Account", its id is "Id".
+        ({"Account": {"Id": ACCOUNT_ID, "Name": "Acme Lending"}}, True),
+        # A card's field is a {label, value} row, not a key.
+        (
+            [
+                {"label": "AccountId", "value": ACCOUNT_ID},
+                {"label": "Account Id", "value": ACCOUNT_ID},
+                {"label": "Case Number", "value": "00044817"},
+            ],
+            False,
+        ),
+    ],
+    ids=["fields", "nested-account", "label-value-rows"],
+)
+def test_a_record_number_and_an_account_id_are_kept_in_every_shape_a_record_is_written(
+    record: Any, written_as_text: bool
+) -> None:
+    """The next tool call needs the case number and the Account id as they are, whether the record reaches the screen as
+    keys, as an object under `Account`, or as the rows of a card."""
+    assert masked(record) == record
+    if written_as_text:
+        assert json.loads(mask(json.dumps(record))) == record
+
+
+@pytest.mark.parametrize(
+    ("record", "shown"),
+    [
+        # The Account id's shape under a name that holds a bank account's number is a number someone may have typed.
+        ({"accountNumber": "001300000000ACM"}, {"accountNumber": "[account]"}),
+        ({"bankAccount": ACCOUNT_ID}, {"bankAccount": "[account]"}),
+        (
+            {"Account": {"Number": "001300000000ACM", "Id": "CHQ-2219"}},
+            {"Account": {"Number": "[account]", "Id": "[account]"}},
+        ),
+        ({"AccountId": "123456789"}, {"AccountId": "[account]"}),
+        (
+            [{"label": "Account number", "value": "001300000000ACM"}],
+            [{"label": "Account number", "value": "[account]"}],
+        ),
+    ],
+    ids=["account-number", "bank-account", "nested-number-and-lettered-id", "digits-only", "label-value-row"],
+)
+def test_a_value_shaped_as_an_account_id_is_masked_under_any_other_name(record: Any, shown: Any) -> None:
+    assert masked(record) == shown
+
+
+def test_a_number_under_an_id_field_is_masked_as_the_same_digits_are_in_text() -> None:
+    """A JSON number is not text, so the walk returned it as it was while the text reader masked the same digits: a
+    memberId of 123456789 showed on a card and in a log line."""
+    ids = {"memberId": 123456789, "Id": 987654321, "customer_id": 4410882271, "callerId": 4155550134}
+    assert masked(ids) == dict.fromkeys(ids, "[account]")
+    # A record's own number and a short id are not account numbers.
+    readable = {"order_no": 1234567890, "id": 4417}
+    assert masked(readable) == readable
+
+
 @pytest.mark.parametrize(
     ("key", "value"),
     [
@@ -163,11 +226,17 @@ def test_a_salesforce_case_keeps_its_record_ids_and_case_number_and_masks_its_co
         # without its dashes, ten to twelve a bank account.
         ("customer_id", "4410882271"),
         ("member_id", "441088227100"),
+        ("memberId", "123456789"),
+        ("callerId", "4155550134"),
         ("id", "123456789"),
+        ("Id", "987654321"),
         ("ContactId", "30045120"),
         # A lettered account number of a Salesforce id's length, under a field that names a number, not an id.
         ("accountNumber", "ACCT00123456789"),
+        ("accountNumber", "001300000000ACM"),
+        ("account_number", ACCOUNT_ID),
         ("acct_no", "ACCT00123456789"),
+        ("bankAccount", "CHQAB0123456789XYZ"),
     ],
 )
 def test_an_id_shaped_number_is_masked_as_it_is_in_text(key: str, value: str) -> None:
@@ -200,9 +269,17 @@ def test_an_id_shaped_number_is_masked_as_it_is_in_text(key: str, value: str) ->
         ("accountId -> BUS-7781", "accountId -> [account]"),
         ("<accountId>BUS-7781</accountId>", "<accountId>[account]</accountId>"),
         ('{"Account ID": "SAVINGS-2219"}', '{"Account ID": "[account]"}'),
+        # A record's own number and its Account's id are shown whole in XML and under a worded label; the same shape
+        # under a name that holds an account number, or a digit run under a plain id, is masked.
+        ("<AccountId>001300000000ACMEAA</AccountId>", "<AccountId>001300000000ACMEAA</AccountId>"),
+        ("<CaseNumber>00044817</CaseNumber>", "<CaseNumber>00044817</CaseNumber>"),
+        ("Account Id: 001300000000ACMEAA", "Account Id: 001300000000ACMEAA"),
+        ("<accountNumber>001300000000ACM</accountNumber>", "<accountNumber>[account]</accountNumber>"),
+        ("Account number: 001300000000ACM", "Account number: [account]"),
+        ("<memberId>123456789</memberId>", "<memberId>[account]</memberId>"),
     ],
 )
-def test_a_field_named_in_text_is_masked_by_its_name(text: str, shown: str) -> None:
+def test_a_field_named_in_text_is_shown_or_masked_by_its_name(text: str, shown: str) -> None:
     assert mask(text) == shown
     # Streamed after more than HOLD characters, the name and its value are released together wherever it is cut.
     said = f"The bank returned this for the customer: {text} and nothing else was on file today."
