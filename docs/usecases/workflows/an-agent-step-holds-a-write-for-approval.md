@@ -15,10 +15,22 @@ In this example we will build a workflow with one agent step, whose agent freeze
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | api, sdk, cli, ui | 2 | 2 |
-| S2 | The person who started the run cannot approve its write | api, sdk, cli, ui | 3 | 3 |
-| S3 | The reviewer approves and the run finishes with the write applied once | api, sdk, cli, ui | 4 | 4 |
-| S4 | A rejected write stops the run with the reviewer's reason | api, sdk, cli, ui | 5 | 5 |
+| S1 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | api | 2 | 2 |
+| S2 | The person who started the run cannot approve its write | api | 3 | 3 |
+| S3 | The reviewer approves and the run finishes with the write applied once | api | 4 | 4 |
+| S4 | A rejected write stops the run with the reviewer's reason | api | 5 | 5 |
+| S5 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | sdk | 2 | 2 |
+| S6 | The person who started the run cannot approve its write | sdk | 3 | 3 |
+| S7 | The reviewer approves and the run finishes with the write applied once | sdk | 4 | 4 |
+| S8 | A rejected write stops the run with the reviewer's reason | sdk | 5 | 5 |
+| S9 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | cli | 2 | 2 |
+| S10 | The person who started the run cannot approve its write | cli | 3 | 3 |
+| S11 | The reviewer approves and the run finishes with the write applied once | cli | 4 | 4 |
+| S12 | A rejected write stops the run with the reviewer's reason | cli | 5 | 5 |
+| S13 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | ui | 2 | 2 |
+| S14 | The person who started the run cannot approve its write | ui | 3 | 3 |
+| S15 | The reviewer approves and the run finishes with the write applied once | ui | 4 | 4 |
+| S16 | A rejected write stops the run with the reviewer's reason | ui | 5 | 5 |
 
 ## Who is in it
 
