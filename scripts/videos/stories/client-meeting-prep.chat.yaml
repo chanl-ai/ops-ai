@@ -1,0 +1,18 @@
+# What the rehearsal says to the published agent, on the real model, as the advisor: the same two turns the videos film.
+# `agent` is replaced with the rehearsal agent's name; the advisor's Salesforce sign-in comes from make video-seed.
+agent: Client Meeting Prep
+turns:
+  - say: "Prep me for my meeting tomorrow."
+    expect:
+      noTool: true
+      says: ["client"]
+      noInternalIds: true
+      endsClean: true
+  - say: "Okafor Family Trust, their annual review."
+    expect:
+      tool: [salesforce_query, get_portfolio]
+      cites: true
+      card: false
+      noInternalIds: true
+      noErrorCode: true
+      endsClean: true
