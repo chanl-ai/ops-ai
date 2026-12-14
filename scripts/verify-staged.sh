@@ -134,7 +134,7 @@ if touches '^scripts/check-public-paths\.mjs$'; then node scripts/check-public-p
 if [ "${#present[@]}" -gt 0 ]; then node scripts/check-public-paths.mjs "${present[@]}"; fi
 if [ "${#present[@]}" -gt 0 ]; then
   "$root/.venv/bin/python" "$root/scripts/scrub_board_paths.py" --root "$PWD" --check "${present[@]}" \
-    || { echo "verify-staged: a staged file names a home path or the machine login; run uv run python scripts/scrub_board_paths.py --apply"; exit 1; }
+    || { echo "verify-staged: a staged file names a home path or the machine login; run .venv/bin/python scripts/scrub_board_paths.py --apply"; exit 1; }
 fi
 # Every check a commit can break is a name on the one list (make/checks.mk): the migration downgrades, test token
 # lifetimes, imports between services and the code rules of every service among them. They run on this export with the
