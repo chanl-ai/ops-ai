@@ -74,6 +74,7 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 - A new `GET` route such as a lookup list => add its `budgets.toml` row and share the request transaction in its session check
 - A route that decides the members list's admins => do it in one read; per-member reads break the statement budget
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/platform-service -q <tests>` before the push
+- A test that flips `OPS_FLAGS` or `OPS_RISK_SOURCE` after the `signin` rig is built => the app read its settings at build, so set them in a fixture listed before `signin`
 
 ## Reference docs
 
