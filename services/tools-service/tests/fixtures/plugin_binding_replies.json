@@ -8,6 +8,7 @@
    "status": 200
   },
   "card": {
+   "accountName": null,
    "accountsCount": 0,
    "appGroup": "needs_admin",
    "appState": "off",
@@ -100,6 +101,7 @@
      "accounts": [],
      "authConfigs": [],
      "card": {
+      "accountName": null,
       "accountsCount": 0,
       "appGroup": "needs_admin",
       "appState": "off",
@@ -283,6 +285,7 @@
    "status": 200
   },
   "card": {
+   "accountName": null,
    "accountsCount": 1,
    "appGroup": "needs_admin",
    "appState": "needs_sign_in",
@@ -426,6 +429,7 @@
       }
      ],
      "card": {
+      "accountName": null,
       "accountsCount": 1,
       "appGroup": "needs_admin",
       "appState": "needs_sign_in",
@@ -672,6 +676,7 @@
    "status": 200
   },
   "card": {
+   "accountName": null,
    "accountsCount": 0,
    "appGroup": "needs_admin",
    "appState": "off",
@@ -764,6 +769,7 @@
      "accounts": [],
      "authConfigs": [],
      "card": {
+      "accountName": null,
       "accountsCount": 0,
       "appGroup": "needs_admin",
       "appState": "off",

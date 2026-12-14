@@ -274,6 +274,9 @@ class SystemCard(Out):
     app_group: AppGroup
     # Whose OAuth app the card's account signs in with; none for an app that signs in without one.
     credential: CardCredential | None = None
+    # The name the team gave the default account ("Harbor Pine Salesforce"), which the agent tools picker leads a card
+    # with; none when the account carries the app's own title or the app has no account.
+    account_name: str | None = None
     # Who signs in on the card's account: the team's login or each person.
     sign_in: Literal["team", "person"] | None = None
     # The caller's own sign-in on an app each person signs in to; None where the team's account always signs in.
@@ -1147,6 +1150,7 @@ class Apps:
                     "appGroup": app_group(state, own_sign_in=theirs),
                     # Which auth config the account signs in through is for whoever manages the team's apps.
                     "credential": card_credential(conn, with_id=may),
+                    "accountName": _own_account_name(c, conn),
                     "signIn": (conn.sign_in or "team") if conn else None,
                     # The caller's (or `person`'s) own sign-in on an app each person signs in to: connected, expired
                     # or none.
@@ -1224,6 +1228,7 @@ class Apps:
             "appStateReason": REMOVED,
             "appGroup": "gone",
             "credential": None,
+            "accountName": None,
             "signIn": None,
             "ownSignIn": None,
         }
@@ -1426,6 +1431,15 @@ def app_state(
     if test is not None and test.get("status") == "failed":
         return "test_failed", str(test.get("message") or "The test after the sign-in failed.")
     return "connected", None
+
+
+def _own_account_name(card: CardDraft, conn: Account | None) -> str | None:
+    """The name the team gave the card's default account, or None when it is the app's own title (an account takes the
+    app's title until it is named), where a card would show the same words twice."""
+    if conn is None:
+        return None
+    named = str(conn.account_name or conn.name).strip()
+    return None if not named or named.casefold() == str(card["name"]).strip().casefold() else named
 
 
 def card_credential(conn: Account | None, *, with_id: bool = True) -> CardCredentialRow | None:
