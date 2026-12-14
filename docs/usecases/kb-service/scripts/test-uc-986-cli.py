@@ -1,9 +1,10 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-986 a builder deletes one document from a knowledge base, cli layer: docs/usecases/kb-service/delete-one-document-
-from-a-knowledge.md, story S5 (steps 6-10). A builder holds two payment pages in a push source, deletes one with
-`opsai kb delete-document`, and the base no longer finds it. Own kb-service with its files-service and
-documents-service, reading the address from a saved profile; no model is called."""
+from-a-knowledge.md, stories S5 and S6 (steps 6-11). A builder holds two payment pages in a push source, deletes one with
+`opsai kb delete-document`, and the base no longer finds it; the plain `opsai kb search` view prints each passage's piece
+number and place. Own kb-service with its files-service and documents-service, reading the address from a saved
+profile; no model is called."""
 
 from __future__ import annotations
 
@@ -114,6 +115,20 @@ def main() -> None:
             "10 deleting the same id again exits non-zero with the service's answer, not a usage error",
             code == 0 and code2 != 0 and "usage:" not in err2,
             {"first": code, "again": code2, "stdout": out2[-200:], "stderr": stderr_tail(err2)},
+        )
+
+        # The same search as --json and as the plain view: the plain lines must carry each passage's piece number and
+        # place, as "#<number> <place>", so a reader of the terminal can open the piece the pieces tab shows.
+        found_json = passages(kb_id, "debit card withdraws")
+        code3, plain, err3 = opsai("search", kb_id, "debit card withdraws", as_json=False)
+        wants = [f"#{p.get('pieceNumber')} {p.get('location')}" for p in found_json]
+        check(
+            "11 the plain search view prints #<piece number> <place> for each passage --json lists",
+            code3 == 0
+            and bool(found_json)
+            and all((p.get("pieceNumber") or 0) >= 1 and p.get("location") for p in found_json)
+            and all(want in plain for want in wants),
+            {"wants": wants, "plain": plain[-400:], "stderr": stderr_tail(err3)},
         )
     finish()
 

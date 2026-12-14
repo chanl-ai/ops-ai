@@ -251,9 +251,10 @@ extracts these tabs and runs them (`make usecase-extract`), so the registry keep
 > run count moves. It was seen failing that way with the unchanged check removed from the route.
 >
 > Step 6 fails if the command's plain search view drops a passage's piece number or place: the plain output then has no
-> `#<piece number> <place>` for a passage the JSON lists. Until the runner extracts these tabs, the SDK test
-> `test_kb_search_plain_view_prints_each_passages_piece_number_and_place` in `test_cli_areas.py` runs the same check
-> through `opsai kb search`. It fails with the command's search view put back to the one that ignores passages.
+> `#<piece number> <place>` for a passage the JSON lists. Until the runner extracts these tabs, step 11 of the cli script
+> of uc-986 (`kb-service/scripts/test-uc-986-cli.py`) runs the same check against a real kb-service reply, and the SDK
+> test `test_kb_search_plain_view_prints_each_passages_piece_number_and_place` in `test_cli_areas.py` runs it on a
+> reply made by hand. Both fail with the command's search view put back to the one that ignores passages.
 
 ## In the console
 

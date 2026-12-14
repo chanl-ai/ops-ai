@@ -30,6 +30,7 @@ source. It runs on the target stack's kb-service and calls no model.
 | S3 | A builder deletes the document and it leaves search in every base | api | 3 | 3 |
 | S4 | The next sync does not read it back | api | 4, 5 | 4 |
 | S5 | A builder deletes one document with `opsai kb` and it leaves search | cli | 6-10 | 9 |
+| S6 | The plain `opsai kb search` view names each passage's piece number and place | cli | 11 | 11 |
 
 ## Preconditions
 
@@ -53,6 +54,7 @@ source. It runs on the target stack's kb-service and calls no model.
 | 8 | `opsai kb delete-document <id>` with Wire fees' id | Exits 0 |
 | 9 | `opsai kb search` for the wire fee and `opsai kb documents` | No passage is Wire fees or holds its text; Card limits is still found and is the only document listed |
 | 10 | `opsai kb delete-document <id>` again with the same id | Exits non-zero with the service's answer for a missing document, not the command's usage text |
+| 11 | `opsai kb search` for the card limit, once with `--json` and once as the plain view | Each passage the JSON lists has a piece number from 1 and a place; the plain view prints `#<piece number> <place>` for each |
 
 Step 2 runs on a local stack only: the staging role accounts all sit in one team, so it prints SKIP there. A website page staying gone until its tombstone is lifted are proved in
 `services/kb-service/tests/test_delete_document.py`; a use case acts in one team and the target has no test website.
@@ -73,3 +75,8 @@ Step 8 fails while `opsai kb` has no `delete-document` verb. Seen red on the com
 `opsai kb: error: argument verb: invalid choice: 'delete-document'`; steps 6 and 7 pass in that run, so the red is the
 missing verb and not the setup. Step 10 also requires step 8's exit 0 and no usage text on stderr, because the command's
 own unknown-verb error is non-zero too.
+
+Step 11 fails when the command's plain search view drops a passage's piece number or place: the `--json` search lists
+`pieceNumber` and `location` for the Card limits passage and the plain output has no `#<piece number> <place>` for it.
+It was run on a box with `kb.py` put back to develop's version, where `_answer` reads `chunks` first and prints neither;
+the same step passes with the file as it is.
