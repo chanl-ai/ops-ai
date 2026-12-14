@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useCan } from '@/hooks/me-queries';
 import { useCreateRiskCorpus, useRiskCorpus } from '@/hooks/risk-queries';
 import { plural } from '@/lib/format';
+import { idSpent } from '@/lib/risk-new-project';
 
 const TITLE = 'Policy library';
 const DESCRIPTION = 'The team’s own policies and standards. Ask reads it on every project and from the Portfolio.';
@@ -45,6 +46,7 @@ export function TeamCorpusCard() {
       requestId.current = null;
       toast.success('Made the Policy library', { description: 'Add the team’s policies to it, then Ask reads them.' });
     } catch (e) {
+      if (idSpent(e)) requestId.current = null;
       toast.error('Couldn’t make the Policy library', { description: (e as Error).message });
     }
   };

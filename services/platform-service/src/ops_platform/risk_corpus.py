@@ -156,6 +156,10 @@ class TeamCorpus:
                     "Ask a team admin."
                 )
                 raise
+            if e.code == "id_retired":
+                # The card answers this code with a new request id; nothing was made.
+                e.message = "The Policy library was not created because a deleted one used this id. Press Create again."
+                raise
             if e.status != 409:
                 raise
             return await self._refused(actor, person, calls, derived, expected=held)

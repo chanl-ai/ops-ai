@@ -274,6 +274,10 @@ class ProjectCreate:
         except ServiceUnreachable as e:
             raise ServiceUnavailable(UNREACHABLE, code="knowledge_unavailable") from e
         except ServiceCallError as e:
+            if e.code == "id_retired":
+                # The dialog answers this code with a new project id; nothing was made.
+                e.message = "The project was not created because a deleted project used this id. Press Create again."
+                raise
             if e.status == 409 and await self._own_base(person, calls, body):
                 return  # a base an earlier attempt made before it stopped: the row is saved on it
             if e.status == 409:

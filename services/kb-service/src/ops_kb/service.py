@@ -925,6 +925,12 @@ class KnowledgeService:
             raise Conflict("A knowledge base with this name already exists.")
         if (kb_id := i.get("id")) and any(b.id == kb_id for b in existing):
             raise Conflict(f"A knowledge base with id {kb_id} already exists.")
+        if kb_id and await self.store.was_retired(who.tenant_id, kb_id):
+            raise Conflict(
+                f"The id {kb_id} belonged to a deleted knowledge base and is not used again. "
+                "Make the base under a new id.",
+                code="id_retired",
+            )
         who.require_provisioner_for(i)
         source_ids = list(dict.fromkeys(i.get("sourceIds") or []))
         await self._known_sources(who, source_ids)

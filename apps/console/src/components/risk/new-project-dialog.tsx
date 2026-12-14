@@ -23,7 +23,7 @@ import { Switch } from '@/components/ui/switch';
 import { useWorkspaceIdentity, useCan } from '@/hooks/me-queries';
 import { fixedOptions, riskSubjectOptions } from '@/hooks/options-queries';
 import { useCreateRiskProject, useRiskBusinessLines } from '@/hooks/risk-queries';
-import { type CreateRefusal, newProjectBody, placeRefusal } from '@/lib/risk-new-project';
+import { type CreateRefusal, idSpent, newProjectBody, placeRefusal } from '@/lib/risk-new-project';
 
 const KINDS = ['outside_system', 'vendor_feature', 'model', 'built_here', 'other'] as const;
 const KIND_CHOICES = [
@@ -100,6 +100,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
       onOpenChange(false);
       router.push(`/risk/hub/${project.id}`);
     } catch (err) {
+      if (idSpent(err)) projectId.current = newProjectId();
       const shown = placeRefusal(err as CreateRefusal);
       setError(shown.field, { message: shown.message });
     }

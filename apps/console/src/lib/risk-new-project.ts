@@ -47,3 +47,11 @@ export function placeRefusal(e: CreateRefusal): { field: (typeof FIELDS)[number]
   if (field) return { field, message: e.message.replace(/^\w+: /, '') };
   return { field: 'root', message: e.message };
 }
+
+/**
+ * Whether a refused create spent its id: kb-service never makes a base again under the id of a deleted one, so the next
+ * press needs a new id. Any other refusal keeps the id, so pressing again repairs or returns what the first press made.
+ */
+export function idSpent(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as CreateRefusal).code === 'id_retired';
+}
