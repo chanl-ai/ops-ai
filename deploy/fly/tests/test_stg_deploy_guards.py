@@ -1,8 +1,9 @@
 """stg_deploy.sh's refusals that must come before its first call to Fly, run from a copy of its scripts against a fake
 `fly` that logs each call to a file. Failure modes: a pin file that cannot be read taken for no pin, so the deploy
 replaces the build an open release PR is being tested on; a PG variable that is refused only at the grants step, after
-the build and the machine replacement, which leaves staging on the new image without its grants; and a rollback refused
-over the same variables although it runs no psql, so a bad deploy cannot be undone from a shell that has one set.
+the build and the machine replacement, which leaves staging on the new image without its grants; a rollback refused
+over the same variables although it runs no psql, so a bad deploy cannot be undone from a shell that has one set; and a
+prototype app (stg_prototype.sh) deployed without the expiry its sweep reads, or a staging deploy that gets one.
 Nothing here reaches Fly or a database."""
 
 from __future__ import annotations
@@ -20,15 +21,21 @@ echo "fly $*" >> "$FAKE_FLY_LOG"
 [ "$1 $2" != "secrets list" ] || { echo '[{"name":"OPENAI_API_KEY"}]'; exit 0; }
 exit 99
 """
+# The same, and the fly.toml a `fly deploy` is given is kept where the test reads it.
+FAKE_FLY_KEEPING_TOML = FAKE_FLY.replace("exit 99", '[ "$1" != deploy ] || cp "$4" "$FAKE_TOML_COPY"\nexit 99')
 
 
-def deploy(tmp_path: Path, pin_is_directory: bool = False, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
+def deploy(
+    tmp_path: Path, pin_is_directory: bool = False, fly: str = FAKE_FLY, toml_extra: str = "", **env: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
     """stg_deploy.sh from a copy of the repo's scripts; its environment holds PATH, HOME and `env`, and no PG variable
     unless `env` sets one. Returns the process and the log of the fly commands it ran."""
     repo, bin_dir, conf = tmp_path / "repo", tmp_path / "bin", tmp_path / "conf"
     (repo / "deploy/fly").mkdir(parents=True)
     for name in ("stg_deploy.sh", "stg_env.sh", "stg_db.sh", "fly.toml"):
         shutil.copy(ROOT / "deploy/fly" / name, repo / "deploy/fly" / name)
+    with (repo / "deploy/fly/fly.toml").open("a") as toml:
+        toml.write(toml_extra)
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git[:3], "init", "-q"], check=True)
     subprocess.run([*git, "add", "."], check=True)
@@ -37,7 +44,7 @@ def deploy(tmp_path: Path, pin_is_directory: bool = False, **env: str) -> tuple[
     subprocess.run([*git, "update-ref", "refs/remotes/origin/develop", "HEAD"], check=True)
     bin_dir.mkdir()
     conf.mkdir()
-    (bin_dir / "fly").write_text(FAKE_FLY)
+    (bin_dir / "fly").write_text(fly)
     (bin_dir / "fly").chmod(0o755)
     (conf / "staging.env").write_text(f"STG_APP_PREFIX=stgtest\nSTG_APP={APP}\nSTG_DB_APP=stgtest-db\n")
     if pin_is_directory:
@@ -83,3 +90,24 @@ def test_a_rollback_goes_on_with_a_pg_variable_set_and_reaches_fly(tmp_path: Pat
     done, calls = deploy(tmp_path, STG_ROLLBACK="1", PGHOST="db.example")
     assert "is set in the environment" not in done.stderr, done.stderr
     assert f"fly machine list -a {APP}" in calls, calls
+
+
+def test_a_prototype_deploy_adds_its_expiry_as_machine_metadata_and_staging_does_not(tmp_path: Path) -> None:
+    """Fails when STG_PROTO_EXPIRES does not reach the fly.toml that `fly deploy` is given (the sweep then never ends
+    the app), or when a deploy without it gets a metadata table."""
+    kept = tmp_path / "kept.toml"
+    for name, extra in (("proto", {"STG_PROTO_EXPIRES": "1797000000"}), ("staging", {})):
+        deploy(tmp_path / name, fly=FAKE_FLY_KEEPING_TOML, SKIP_BUILD="1", FAKE_TOML_COPY=str(kept), **extra)
+        text = kept.read_text()
+        assert ('proto_expires = "1797000000"' in text) == (name == "proto"), (name, text[-200:])
+        assert ("[metadata]" in text) == (name == "proto"), (name, text[-200:])
+        kept.unlink()
+
+
+def test_a_prototype_deploy_refuses_a_fly_toml_that_has_its_own_metadata(tmp_path: Path) -> None:
+    """Fails when the expiry is appended to a second [metadata] table, which Fly would reject after the build."""
+    own = '\n[metadata]\n  x = "1"\n'
+    done, calls = deploy(tmp_path, toml_extra=own, SKIP_BUILD="1", STG_PROTO_EXPIRES="1797000000")
+    assert done.returncode == 2, done.stderr
+    assert "[metadata]" in done.stderr, done.stderr
+    assert "fly deploy" not in calls, calls

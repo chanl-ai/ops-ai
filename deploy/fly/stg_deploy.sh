@@ -58,13 +58,8 @@ step() { now=$(date +%s); echo "stg-deploy: $1 took $((now - started))s"; starte
 # feature branch) would stamp it with a revision no later develop image can find, and every develop deploy would then
 # fail its migrate step with "Can't locate revision". Refused before the build; a rollback runs no migration.
 # STG_ALLOW_NEW_MIGRATIONS=1 is for the owner, for a migration that is about to merge.
-migrations() { git -C "$root" ls-tree -r --name-only "$1" | { grep '/migrations/versions/.*\.py$' || true; }; }
 if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" != 1 ]; then
-  : > "$work/known"
-  trunks=$(git -C "$root" for-each-ref --format='%(refname)' refs/remotes/origin/develop refs/remotes/origin/main 'refs/remotes/origin/release/*')
-  case "$trunks" in *origin/develop*) ;; *) echo "stg-deploy: origin/develop not found to compare migrations with; run git fetch origin" >&2; exit 2 ;; esac
-  for t in $trunks; do migrations "$t" >> "$work/known"; done
-  extra=$(migrations "$sha" | { grep -vxFf "$work/known" || true; })
+  extra=$(stg_new_migrations "$sha") || { echo "stg-deploy: origin/develop not found to compare migrations with; run git fetch origin" >&2; exit 2; }
   if [ -n "$extra" ]; then
     echo "stg-deploy: $sha has migrations that develop, main and release/* do not, and staging's database is shared:" >&2
     echo "$extra" >&2
@@ -100,6 +95,12 @@ git -C "$root" archive "$sha" | tar -x -C "$work/src"
 [ ! -d "$root/experiments/plans" ] || [ ! -d "$work/src/experiments" ] || cp -R "$root/experiments/plans" "$work/src/experiments/plans"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.
 sed -i.bak "s/<your-app>/$app/g" "$work/src/deploy/fly/fly.toml" && rm -f "$work/src/deploy/fly/fly.toml.bak"
+# A prototype app (stg_prototype.sh) is deployed with the time it expires, which fly writes onto its machine as metadata
+# for `make stg-prototype-down EXPIRED=1` to read. fly.toml holds no [metadata] table of its own, so one is added.
+if [ -n "${STG_PROTO_EXPIRES:-}" ]; then
+  ! grep -q '^\[metadata\]' "$work/src/deploy/fly/fly.toml" || { echo "stg-deploy: fly.toml already has a [metadata] table" >&2; exit 2; }
+  printf '\n[metadata]\n  proto_expires = "%s"\n' "$STG_PROTO_EXPIRES" >> "$work/src/deploy/fly/fly.toml"
+fi
 echo "stg-deploy: $app at $sha"
 started=$(date +%s)
 begin=$started
