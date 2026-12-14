@@ -6,16 +6,23 @@
  * show as a badge; the console holds no risk data of its own. The routes answer only while the install turns
  * risk_area on, so each read waits for the flag.
  */
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+
 import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 
 import { useFlag } from './flag-queries';
+import { useWorkspacePolicies } from './policy-queries';
 import { useTeamQuery } from './team-query';
+import { useTeam } from './use-team';
 
 type Platform = OpsAI['raw']['platform'];
 type Data<K extends keyof Platform> = Awaited<ReturnType<Platform[K]>>;
 
 export type RiskPortfolio = Data<'risk_portfolio'>;
+export type RiskProject = Data<'risk_create_project'>;
+export type NewRiskProject = NonNullable<NonNullable<Parameters<Platform['risk_create_project']>[0]>['body']>;
+export type RiskProjectKind = NonNullable<NewRiskProject['kind']>;
 export type RiskProjectRow = RiskPortfolio['projects'][number];
 export type RiskProjectHub = Data<'risk_project_hub'>;
 export type RiskAssessmentDraft = Data<'risk_assessment_draft'>;
@@ -51,3 +58,28 @@ export const useRiskDraft = (assessmentId: string) => {
     enabled: on && Boolean(assessmentId),
   });
 };
+
+/**
+ * The business lines the team has named (the `riskBusinessLines` policy, held per team), which a new project's business
+ * line must be one of. `known` is false while the policies load or when the person may not read them, so a form does not
+ * say "no business lines yet" before it knows.
+ */
+export function useRiskBusinessLines(): { lines: string[]; known: boolean } {
+  const { teamId } = useTeam();
+  const policies = useWorkspacePolicies();
+  const held = policies.data?.find((p) => p.key === 'riskBusinessLines')?.value;
+  const mine = held && typeof held === 'object' && !Array.isArray(held) ? (held as Record<string, unknown>)[teamId] : undefined;
+  return { lines: Array.isArray(mine) ? mine.map(String) : [], known: policies.isSuccess };
+}
+
+/**
+ * Saves a project, with its knowledge base made as the person. The body's `id` is kept by the caller across retries:
+ * a repeat of the same body answers with the project the first one made, so a failed create can be pressed again.
+ */
+export function useCreateRiskProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: NewRiskProject) => sdk((ops) => ops.raw.platform.risk_create_project({ body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
