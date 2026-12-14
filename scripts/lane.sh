@@ -76,9 +76,18 @@ link_envs() {
 # wrong code. A .venv that is a link (a lane made before this) is replaced by the build; when the sync fails the link is put
 # back, and a half-built folder is removed so the next make lane builds it again.
 sync_venv() {
-  local dir old fresh=
+  local dir old fresh= busy
   dir=$(cd -P "$1" && pwd -P)
   command -v uv >/dev/null || { echo "lane: uv is not installed; install it, then run make lane for this lane again" >&2; return 1; }
+  # A tree that has a .venv keeps it while something runs in it (a stack started from the tree runs <tree>/.venv/bin/python, and
+  # the folder is half built for the seconds a sync takes); running_in is the check install_modules makes before it installs.
+  if [ -e "$dir/.venv" ] || [ -L "$dir/.venv" ]; then
+    busy=$(running_in "$dir") || true
+    if [ -n "$busy" ]; then
+      { echo "lane: not building $dir/.venv, because this runs in it:"; echo "$busy" | sed 's/^/  /'; echo "lane: stop it, then run scripts/lane.sh venv for this lane"; } >&2
+      return 1
+    fi
+  fi
   old=$(readlink "$dir/.venv" || true)
   { [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]; } || fresh=1
   [ ! -L "$dir/.venv" ] || rm "$dir/.venv"
@@ -236,7 +245,7 @@ create() {
     # The tree is clean here, and the slice check below proves it is pushed, so an older lane's link to the shared .venv is converted
     # now; a sync that fails keeps the link and only warns. A first sync that failed left no .venv: this run builds it.
     if [ -L "$dir/.venv" ]; then
-      sync_venv "$dir" || echo "lane: $dir/.venv stays linked to the shared one; run scripts/lane.sh venv <lane> once uv works" >&2
+      sync_venv "$dir" || echo "lane: $dir/.venv stays linked to the shared one; run scripts/lane.sh venv <lane> once uv works and nothing runs in the tree" >&2
     elif [ ! -e "$dir/.venv" ]; then
       sync_venv "$dir"
     fi
