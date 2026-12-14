@@ -92,7 +92,7 @@ async def needs_step_up(deps: GraphDeps, tool: str) -> bool:
 
 async def agent_grants(deps: GraphDeps, agent: AgentDefinition) -> list[ToolGrant]:
     """The registry's grants for the tools `agent` holds, with each one's description and input schema."""
-    return await grants_for(deps.tools or CatalogTools(deps.catalog), list(agent.tools))
+    return await grants_for(deps.tools or CatalogTools(deps.catalog), agent.granted_tools())
 
 
 class WorkflowRunner(Protocol):

@@ -86,6 +86,12 @@ SEARCH_KNOWLEDGE = "search_knowledge"
 # The search_knowledge argument that asks for every base of the team; set by the kernel only (_own_knowledge).
 ALL_TEAM = "allTeamKnowledgeBases"
 NO_OWN_KNOWLEDGE = "This agent has no knowledge bases to search; answer from the other tools, or say it is not known."
+# Added to search_knowledge's description: the knowledge block was already searched with the person's message, which on
+# a follow-up ("The second one.") names no topic, so the tool is only worth calling with the topic's own words.
+OWN_WORDS = (
+    "Passages found with the person's message, if any, are already given. Search with the words the topic is written "
+    "in (a policy's name, the situation, the step), never the message as written."
+)
 
 
 # The server a call to a name outside the agent's grants is recorded under: it reached none.
@@ -1061,7 +1067,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
 
     return contract.LoopTool(
         grant.name,
-        grant.description,
+        f"{grant.description} {OWN_WORDS}" if grant.name == SEARCH_KNOWLEDGE else grant.description,
         grant.input_schema,
         call,
         offered,
