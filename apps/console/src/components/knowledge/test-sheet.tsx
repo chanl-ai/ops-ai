@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { keepOpen as markOpen, useKeptTurns } from '@/components/knowledge/ask-memory';
 import { documentHref } from '@/components/knowledge/document-sheet';
 import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
@@ -35,24 +36,9 @@ interface Turn {
   answerError?: string;
 }
 
-// A base's questions and answers stay while the person follows a citation and comes back (module scope outlives the sheet).
-const KEPT = new Map<string, Turn[]>();
-const keptKey = (kb: string) => `kb-test-turns:${kb}`;
 /** The history-entry key the base's page reads to reopen the sheet when the person comes Back from a cited page. */
 export const REOPEN_TEST = 'kbTestOpen';
-/** Marks the base page's history entry, which the citation's navigation leaves behind and a later visit does not share. */
-function keepOpen(): void {
-  window.history.replaceState({ ...window.history.state, [REOPEN_TEST]: true }, '');
-}
-function kept(kb: string): Turn[] {
-  const held = KEPT.get(kb);
-  if (held) return held;
-  try {
-    return JSON.parse(sessionStorage.getItem(keptKey(kb)) ?? '[]') as Turn[];
-  } catch {
-    return [];
-  }
-}
+const keepOpen = () => markOpen(REOPEN_TEST);
 const NO_AGENT = 'none';
 /** How a cited page was read, for the line under an answer: the model's pictures are marked so they are checked. */
 const readByWords = (r: string) => (r === 'model' ? 'Read by a model' : r === 'ocr' ? 'Text read from the page' : 'Text');
@@ -90,13 +76,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
   const [collection, setCollection] = React.useState<string>(ALL);
   // The base's scope, or with none, the collections its sources write, both on its detail.
   const collections = kb.collections.length ? kb.collections : [...new Set(kb.attached.map((a) => a.source.collection).filter(Boolean))].sort();
-  const [turns, setTurns] = React.useState<Turn[]>(() => kept(kb.id));
-  React.useEffect(() => {
-    KEPT.set(kb.id, turns);
-    try {
-      sessionStorage.setItem(keptKey(kb.id), JSON.stringify(turns));
-    } catch {}
-  }, [kb.id, turns]);
+  const [turns, setTurns] = useKeptTurns<Turn>(`kb-test-turns:${kb.id}`);
   const [input, setInput] = React.useState('');
   const endRef = React.useRef<HTMLDivElement>(null);
   const citing = canTest ? (agents.data ?? []) : [];
@@ -268,7 +248,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
 }
 
 /** A step still running, said to a screen reader as it starts. */
-function Working({ children }: { children: React.ReactNode }) {
+export function Working({ children }: { children: React.ReactNode }) {
   return (
     <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
       <Loader2 className="size-4 animate-spin" aria-hidden />

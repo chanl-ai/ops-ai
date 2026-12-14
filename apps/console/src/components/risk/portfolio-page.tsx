@@ -24,7 +24,7 @@ import { plural } from '@/lib/format';
 import { KIND_WORDS, kindWord, projectLine } from '@/lib/risk-project-words';
 
 import { NewProjectDialog } from './new-project-dialog';
-import { RiskAskSheet } from './risk-ask-sheet';
+import { RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { change, outOf, SampleSourceBadge } from './risk-parts';
 
 const TREND: ChartConfig = { opened: { label: 'Opened', color: 'var(--chart-4)' }, closed: { label: 'Closed', color: 'var(--chart-2)' } };
@@ -101,6 +101,7 @@ export function RiskPortfolioPage() {
   // Asking reads the team corpus as the person; the route answers why when there is none, so the button stays offered.
   const [asking, setAsking] = React.useState(false);
   const ask = useAskRiskCorpus();
+  useReopenAsk(() => setAsking(true));
   const shell = (body: React.ReactNode, badge?: React.ReactNode, actions?: React.ReactNode) => (
     <PageLayout icon={Gauge} title="Portfolio" description={description} badge={badge} actions={actions}>
       {body}
@@ -120,6 +121,7 @@ export function RiskPortfolioPage() {
           title="Ask the Policy library"
           description="Answers from the team’s own policies and standards, across every project. Nothing is saved."
           ask={ask}
+          memoryKey="portfolio"
           testId="risk-ask-corpus-sheet"
         />
       )}

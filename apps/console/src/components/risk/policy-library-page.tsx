@@ -18,7 +18,7 @@ import { useTabParam } from '@/hooks/use-tab-param';
 import { count } from '@/lib/format';
 
 import { ProjectBase } from './project-hub-page';
-import { RiskAskSheet } from './risk-ask-sheet';
+import { RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 
 const TITLE = 'Policy library';
 const DESCRIPTION = 'The team’s own policies and standards. Every Ask reads them.';
@@ -39,6 +39,7 @@ export function PolicyLibraryPage() {
   const [tab, setTab] = useTabParam(TABS, 'documents');
   const [asking, setAsking] = React.useState(false);
   const ask = useAskRiskCorpus();
+  useReopenAsk(() => setAsking(true));
 
   if (corpus.isPending)
     return (
@@ -82,6 +83,7 @@ export function PolicyLibraryPage() {
         title="Ask the Policy library"
         description="Answers from the team’s own policies and standards, across every project. Nothing is saved."
         ask={ask}
+        memoryKey="library"
         testId="risk-ask-library-sheet"
       />
       <PageLayout

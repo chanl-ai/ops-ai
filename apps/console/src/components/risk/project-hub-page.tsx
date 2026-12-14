@@ -30,7 +30,7 @@ import { ApiError } from '@/lib/api/contract';
 import { count } from '@/lib/format';
 import { projectLine, subjectWords } from '@/lib/risk-project-words';
 
-import { RiskAskSheet } from './risk-ask-sheet';
+import { RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
@@ -66,6 +66,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const [tab, setTab] = useTabParam(TABS, kbId ? 'documents' : 'overview');
   const [asking, setAsking] = React.useState(false);
   const ask = useAskRiskProject(projectId);
+  useReopenAsk(() => setAsking(true), projectId);
   const back = { backHref: '/risk' };
   if (q.isPending) return <PageLayout icon={FolderKanban} title="Project" {...back}><PageSkeleton statCards={4} tableRows={4} showToolbar={false} /></PageLayout>;
   if (q.isError)
@@ -99,6 +100,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         title={`Ask about ${h.project.name}`}
         description="Answers from this project’s documents and the Policy library. Nothing is saved."
         ask={ask}
+        memoryKey={`project:${projectId}`}
         testId="risk-ask-project-sheet"
       />
       <PageLayout

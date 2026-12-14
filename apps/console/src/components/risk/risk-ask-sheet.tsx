@@ -2,20 +2,31 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Loader2, MessageCircleQuestion, Send } from 'lucide-react';
+import { MessageCircleQuestion, Send } from 'lucide-react';
 
+import { keepOpen, useKeptTurns, useReopenOnBack } from '@/components/knowledge/ask-memory';
 import { documentHref } from '@/components/knowledge/document-sheet';
+import { stepReason } from '@/components/knowledge/search-trace';
+import { Working } from '@/components/knowledge/test-sheet';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Section } from '@/components/shared/surface';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Textarea } from '@/components/ui/textarea';
 import type { RiskAnswer } from '@/hooks/risk-queries';
 import { ApiError } from '@/lib/api/contract';
 
 /** The longest question the Ask routes take. */
 export const QUESTION_MAX = 500;
+/** The history-entry key a risk page reads to reopen its Ask when the person comes Back from a cited document. */
+const REOPEN_ASK = 'riskAskOpen';
+
+/** Reopens a page's Ask sheet when the person comes Back from a document it cited. */
+export function useReopenAsk(open: () => void, dep?: unknown): void {
+  useReopenOnBack(REOPEN_ASK, open, dep);
+}
 
 interface Turn {
   id: string;
@@ -24,10 +35,13 @@ interface Turn {
   error?: string;
 }
 
+type Ask = { mutateAsync: (question: string) => Promise<RiskAnswer>; isPending: boolean };
+
 /**
- * Ask questions of a project's documents and the team corpus, or of the corpus alone from the Risk home. Each answer
- * comes from platform-service's Ask route, which reads both bases as the person; citations say which base they came
- * from. Nothing is saved, and the questions go when the sheet closes.
+ * Ask questions of a project's documents and the Policy library, or of the library alone. Each answer comes from
+ * platform-service's Ask route, which reads the bases as the person; citations say which base they came from. Nothing is
+ * saved on the server; the questions stay in this browser tab under `memoryKey`, as the Knowledge Test sheet's do, so
+ * following a citation and coming Back finds them.
  */
 export function RiskAskSheet({
   open,
@@ -35,13 +49,15 @@ export function RiskAskSheet({
   title,
   description,
   ask,
+  memoryKey,
   testId,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   title: string;
   description: string;
-  ask: { mutateAsync: (question: string) => Promise<RiskAnswer>; isPending: boolean };
+  ask: Ask;
+  memoryKey: string;
   testId: string;
 }) {
   return (
@@ -53,7 +69,7 @@ export function RiskAskSheet({
           </SheetTitle>
           <SheetDescription>{description}</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <AskPanel ask={ask} />}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <AskPanel ask={ask} memoryKey={`risk-ask-turns:${memoryKey}`} />}</div>
       </SheetContent>
     </Sheet>
   );
@@ -65,28 +81,30 @@ function askFailure(e: unknown): string {
   return 'The answer could not be fetched. Try again in a moment.';
 }
 
-function AskPanel({ ask }: { ask: { mutateAsync: (question: string) => Promise<RiskAnswer>; isPending: boolean } }) {
+function AskPanel({ ask, memoryKey }: { ask: Ask; memoryKey: string }) {
   const [input, setInput] = React.useState('');
-  const [turns, setTurns] = React.useState<Turn[]>([]);
+  const [turns, setTurns] = useKeptTurns<Turn>(memoryKey);
   const endRef = React.useRef<HTMLDivElement>(null);
   const tooLong = input.trim().length > QUESTION_MAX;
   React.useEffect(() => {
     if (turns.length > 1) endRef.current?.scrollIntoView({ block: 'end' });
   }, [turns]);
+  const patch = (id: string, p: Partial<Turn>) => setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
-  async function send(text: string) {
+  async function send(text: string, retry?: string) {
     const question = text.trim();
     if (!question || question.length > QUESTION_MAX || ask.isPending) return;
-    const id = `q_${Date.now()}`;
-    setTurns((ts) => [...ts, { id, question }]);
-    setInput('');
+    // Try again answers on the failed turn itself, so the person does not hunt for the question in the box.
+    const id = retry ?? `q_${Date.now()}`;
+    if (retry) patch(id, { error: undefined, answer: undefined });
+    else {
+      setTurns((ts) => [...ts, { id, question }]);
+      setInput('');
+    }
     try {
-      const answer = await ask.mutateAsync(question);
-      setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, answer } : t)));
+      patch(id, { answer: await ask.mutateAsync(question) });
     } catch (e) {
-      setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, error: askFailure(e) } : t)));
-      // The question goes back in the box so it can be sent again without retyping.
-      setInput((cur) => cur || question);
+      patch(id, { error: askFailure(e) });
     }
   }
 
@@ -102,10 +120,17 @@ function AskPanel({ ask }: { ask: { mutateAsync: (question: string) => Promise<R
         <label htmlFor="risk-ask-question" className="text-xs text-muted-foreground">
           Question
         </label>
-        <Input
+        <Textarea
           id="risk-ask-question"
+          rows={2}
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void send(input);
+            }
+          }}
           placeholder="e.g. which policy covers vendor model changes?"
           aria-invalid={tooLong}
           aria-describedby={tooLong ? 'risk-ask-too-long' : undefined}
@@ -121,22 +146,28 @@ function AskPanel({ ask }: { ask: { mutateAsync: (question: string) => Promise<R
         </LoadingButton>
       </form>
 
-      {turns.map((t) => (
-        <div key={t.id} className="flex flex-col gap-3" data-testid="risk-ask-turn">
-          <p className="text-sm font-medium">{t.question}</p>
-          {t.error ? (
-            <Alert variant="destructive" data-testid="risk-ask-failed">
-              <AlertDescription>{t.error}</AlertDescription>
-            </Alert>
-          ) : !t.answer ? (
-            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" aria-hidden /> Reading the documents…
-            </p>
-          ) : (
-            <AnswerView answer={t.answer} />
-          )}
-        </div>
-      ))}
+      {/* Answers and failures arrive after the button is pressed, so they are announced as they land. */}
+      <div className="flex flex-col gap-4" aria-live="polite" data-testid="risk-ask-turns">
+        {turns.map((t) => (
+          <div key={t.id} className="flex flex-col gap-3" data-testid="risk-ask-turn">
+            <p className="text-sm font-medium">{t.question}</p>
+            {t.error ? (
+              <Alert variant="destructive" data-testid="risk-ask-failed">
+                <AlertDescription className="flex flex-col items-start gap-2">
+                  {t.error}
+                  <Button size="sm" variant="outline" disabled={ask.isPending} data-testid="risk-ask-try-again" onClick={() => void send(t.question, t.id)}>
+                    Try again
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : !t.answer ? (
+              <Working>Reading the documents…</Working>
+            ) : (
+              <AnswerView answer={t.answer} />
+            )}
+          </div>
+        ))}
+      </div>
       <div ref={endRef} />
     </div>
   );
@@ -156,12 +187,17 @@ function AnswerView({ answer: a }: { answer: RiskAnswer }) {
             <AlertDescription>{a.notice}</AlertDescription>
           </Alert>
         )}
-        <p className="text-sm leading-relaxed whitespace-pre-wrap">{a.answer}</p>
+        {!a.noAnswer && a.answerSkipped && (
+          <Alert data-testid="risk-ask-answer-skipped">
+            <AlertDescription>No answer was written, so the passages are shown: {stepReason(a.answerSkipped)}.</AlertDescription>
+          </Alert>
+        )}
+        {(written || a.noAnswer) && <p className="text-sm leading-relaxed whitespace-pre-wrap">{a.answer}</p>}
         {shown.length > 0 && (
           <ol className="flex flex-col gap-1.5 text-xs" data-testid="risk-ask-citations">
             {shown.map((c) => (
               <li key={c.n} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <Link href={documentHref(c.documentId, c.page ?? undefined)} className="underline underline-offset-4" data-testid="risk-ask-citation">
+                <Link href={documentHref(c.documentId, c.page ?? undefined)} onClick={() => keepOpen(REOPEN_ASK)} className="underline underline-offset-4" data-testid="risk-ask-citation">
                   <span className="font-mono">[{c.n}]</span> {c.title} › {c.section}
                   {c.page ? ` · page ${c.page}` : ''}
                 </Link>
