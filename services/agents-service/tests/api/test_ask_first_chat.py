@@ -47,6 +47,8 @@ async def chat(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
         platform_url="http://platform.invalid",
         review_key=SecretStr("r" * 40),
         secrets_key=SecretStr("ab" * 32),
+        # A dev stack's .env names its fake model; production refuses it, so the fixture must not inherit it.
+        models_fake_openai_url=None,
     )
     async for c in _client(settings, platform=True):
         yield c
