@@ -311,8 +311,9 @@ POLICIES: tuple[Policy, ...] = (
         # No team default until a team sets one: documents-service asks the model once more (default 1). It is the
         # only owner of asks after a reply ends early; the workflow engine adds none.
         {},
-        "How many more times a document read asks the model again when its reply ended early (cut off, empty, declined "
-        "or stopped by a filter) before it goes to a person. The default is once.",
+        "How many more times a document read asks the model again when its reply was cut off or empty before it goes "
+        "to a person. A reply the model declined or a filter stopped goes to a person without another ask. The default "
+        "is once.",
         kind="choice",
         # The documents cell that already turns on page images and the reading tier; no new check.
         changed_by=("documents", "manage"),
@@ -321,7 +322,7 @@ POLICIES: tuple[Policy, ...] = (
         live=True,
         title="Asks again after a reply ends early",
         choices=(
-            ("0", "Never", "A read whose reply ends early goes to a person at once."),
+            ("0", "Never", "A read whose reply is cut off or empty goes to a person at once."),
             ("1", "Once", "The model is asked once more with room for a longer reply."),
             ("2", "Twice", "The model is asked twice more; each ask costs the tokens of a read."),
         ),

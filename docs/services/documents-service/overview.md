@@ -244,7 +244,9 @@ documents-service owns every ask after a model reply ends early (`reply_cut_off`
 `extract:retry`, then `extract:retry:2`). Only a cut-off or empty reply is asked again; a declined or filtered one gets
 the same refusal, so it goes straight to the team's `extractAfterRetry` choice. A workflow step that ends on its error
 port stands down for these codes, so a cut-off reply followed by an outage makes two asks in all, not four
-(`packages/ops_engine/src/ops_engine/compiler.py`, the error-port codes). `alias_not_found` has its own words and no retry.
+(`packages/ops_engine/src/ops_engine/compiler.py`, `EXTRACT_STANDS_DOWN`, which takes the four endings from
+`ops_service_kit.model_calls.ENDINGS`). `alias_not_found` has its own words and no retry; `model_not_found` (the model is
+not available from its provider) also takes the error port, so the step does not ask a model that is not there again.
 
 When no ask answered, a read of one record ends `done` with `outcome` `review`, every value null, `needsReview` the
 required field keys and `reason` `{code: "incomplete_reply", message, cause, tries, details}` (`cause` is the code that
