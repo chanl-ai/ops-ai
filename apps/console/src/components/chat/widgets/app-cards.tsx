@@ -238,7 +238,9 @@ export function EntityKind({ node, onReply }: { node: Extract<KindNode, { type: 
             {node.fields.map((f, i) => (
               <React.Fragment key={i}>
                 <dt className="text-muted-foreground">{f.label}</dt>
-                <dd className="min-w-0 font-medium break-words tabular-nums">{text(f.value)}</dd>
+                <dd className="min-w-0 font-medium break-words tabular-nums">
+                  <FieldValue field={f} />
+                </dd>
               </React.Fragment>
             ))}
           </dl>
