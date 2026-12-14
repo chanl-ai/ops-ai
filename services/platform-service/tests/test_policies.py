@@ -39,6 +39,7 @@ DEFAULTS: dict[str, Any] = {
     "egressNewHosts": "ask_security",
     "securityTeamAddsSecrets": False,
     "riskBusinessLines": {},
+    "riskCorpusKbId": {},
     "memoryRetentionDays": None,
     "reviewSlaHours": 8,
     "mcpConnectionHours": 8,
