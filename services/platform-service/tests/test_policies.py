@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_access import POLICIES
 from ops_access.policies import BY_KEY, KINDS
 from ops_identity import dev_service_signer, mint_service_token
-from ops_platform.store.policies import PolicyStore
+from ops_platform.store.policies import Expect, PolicyChanged, PolicyStore
 from ops_platform.store.roles import RoleStore
 from ops_platform.store.tables import audit_entries, members, tenants
 from ops_platform.store.tenancy import TenantDb
@@ -135,6 +135,23 @@ async def test_a_value_the_policy_does_not_take_is_refused_and_nothing_written(
         await PolicyStore(db).set(t, key, value, by=ADA, request_id="r1")
     assert await PolicyStore(db).values(t) == DEFAULTS
     assert await audit(engine, t) == []
+
+
+async def test_a_team_write_that_expects_a_value_is_refused_when_another_write_changed_it(signin: SignInRig) -> None:
+    # Two real teams: the audit entry of a write names its team.
+    team_a, _ = await _team_admin(signin, "ana")
+    team_b, _ = await _team_admin(signin, "ben")
+    t, store = signin.tenant, PolicyStore(TenantDb(signin.engine))
+    await store.set(t, "riskBusinessLines", ["A"], by=ADA, request_id="r1", team_id=team_a)
+    with pytest.raises(PolicyChanged):
+        await store.set(t, "riskBusinessLines", ["B"], by=ADA, request_id="r2", team_id=team_a, only_if=Expect(None))
+    assert (await store.values(t))["riskBusinessLines"] == {team_a: ["A"]}
+    await store.set(t, "riskBusinessLines", ["B"], by=ADA, request_id="r3", team_id=team_a, only_if=Expect(["A"]))
+    # Another team's part is its own: it is unset there, whatever team A holds.
+    await store.set(t, "riskBusinessLines", ["C"], by=ADA, request_id="r4", team_id=team_b, only_if=Expect(None))
+    assert (await store.values(t))["riskBusinessLines"] == {team_a: ["B"], team_b: ["C"]}
+    written = [e for e in await audit(signin.engine, t) if e[0] == "policy.set"]
+    assert [e[1] for e in written] == ["riskBusinessLines"] * 3, "the refused write left no entry"
 
 
 async def test_one_tenants_setting_does_not_reach_another(engine: AsyncEngine) -> None:

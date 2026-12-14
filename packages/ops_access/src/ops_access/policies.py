@@ -7,6 +7,7 @@ the values per tenant and puts them on every token; services read them there wit
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
@@ -28,7 +29,8 @@ class Policy:
     # "app_changes": one team's {ask, answer, reviewerRole, testAccountsNeverAsk} (appChanges); "app_changes_by_app":
     # one team's {app id: {answer, reviewerRole}} (appChangesByApp). "by_area": one team's switch, true or false for
     # every area, or {area: true or false} (requesterMayDecide). "floor_rules": the Security team's floor under the
-    # teams' approval rules (approvalsFloor, see FLOOR_RULES).
+    # teams' approval rules (approvalsFloor, see FLOOR_RULES). "record_id": one team's id of a record another service
+    # holds, 1 to 80 letters, digits, `_` or `-`.
     kind: str = "bool"
     # The grid cell a change needs; the security team holds it.
     changed_by: tuple[str, str] = ("settings", "manage")
@@ -56,7 +58,7 @@ class Policy:
 
 KINDS = (
     "bool", "floor", "days", "hours", "publish_modes", "names", "choice", "app_changes", "app_changes_by_app",
-    "by_area", "floor_rules",
+    "by_area", "floor_rules", "record_id",
 )  # fmt: skip
 
 # The team's approval rules: changed by `approvals.manage` in the team, under the Security team's floor.
@@ -384,9 +386,25 @@ POLICIES: tuple[Policy, ...] = (
         maximum=80,
         shown_on="risk",
     ),
+    Policy(
+        "riskCorpusKbId",
+        # {} until a team admin creates the corpus in Settings, AI Risk: the one writer is that create, which makes the
+        # knowledge base itself, so the value is never an id someone typed (the generic write refuses the key).
+        {},
+        "The knowledge base AI Risk answers from beside each project's own documents. Created in Settings, AI Risk.",
+        kind="record_id",
+        changed_by=("team", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Team corpus",
+        shown_on="risk",
+    ),
 )
 
 BY_KEY: dict[str, Policy] = {p.key: p for p in POLICIES}
+
+RECORD_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
 def check_value(key: str, value: Any) -> Any:
@@ -416,6 +434,8 @@ def check_value(key: str, value: Any) -> Any:
     ):
         return list(dict.fromkeys(cast(list[str], value)))
     if policy.kind == "choice" and isinstance(value, str) and value in {c[0] for c in policy.choices}:
+        return value
+    if policy.kind == "record_id" and isinstance(value, str) and RECORD_ID.fullmatch(value):
         return value
     if policy.kind == "app_changes" and isinstance(value, dict):
         answer = held.get("answer", "person")
@@ -480,6 +500,7 @@ def check_value(key: str, value: Any) -> Any:
         "app_changes_by_app": "an object of app id to {answer (none, person or reviewer), reviewerRole}",
         "by_area": f"true or false, or {{{', '.join(BY_AREA_TAKES)}: true or false}}",
         "floor_rules": "an object with requesterMayDecide (false) and appChanges (person or reviewer)",
+        "record_id": "an id of 1 to 80 letters, digits, underscores or hyphens",
     }
     raise ValueError(f"{key} takes {takes[policy.kind]}")
 
