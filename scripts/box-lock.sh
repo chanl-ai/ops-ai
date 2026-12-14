@@ -35,17 +35,21 @@ case "${VERB:-}" in
     ;;
   guard)
     # Read-only; asked by every verb of sprite-lane.sh that restarts or replaces the box's stack (up, reset, branch,
-    # base, stop, sleep, walk) before it takes the lock. Refused (exit 2, nothing written) while the box is busy
-    # (BUSY=<the line qa-batch-box.sh `busy` printed>: a run is going, the qa batch holds the box, or use cases are
-    # running), whoever holds the lock and even when the lock is stale, since a run outlives the session that renewed
-    # it; or while another OWNER holds a lock that is not stale. The lock's own OWNER passes the lock test. NAME= is
-    # the box, for the message; a run's start comes from its folder under RUNS_DIR, the batch's from QA_LOCK's mtime.
+    # base, stop, sleep, walk) before it takes the lock. BUSY= is the whole answer of qa-batch-box.sh `busy`, and the
+    # box is idle only when that is exactly `free`: a line this does not know (a login banner, a line before the busy
+    # line, nothing at all) is refused as unreadable, so a changed or broken answer never lets a restart through.
+    # Refused (exit 2, nothing written) while a run is going, the qa batch holds the box or use cases are running,
+    # whoever holds the lock and even when the lock is stale, since a run outlives the session that renewed it; or
+    # while another OWNER holds a lock that is not stale. The lock's own OWNER passes the lock test. NAME= is the
+    # box, for the message; a run's start comes from its folder under RUNS_DIR, the batch's from QA_LOCK's mtime.
     if held_by; then holder=$who held_since=$since; else holder=unknown held_since=; fi
-    refuse= started=$held_since what="its ${was:-run} lock"
-    busy=${BUSY:-}
+    refuse= started=$held_since what="its ${was:-run} lock" hint=
+    busy=${BUSY-}
     re_run='^busy: run ([A-Za-z0-9._-]+) is running$'
     re_batch='^busy: qa batch ([A-Za-z0-9._-]+) holds the box$'
-    if [[ "$busy" =~ $re_run ]]; then
+    if [[ "$busy" == free ]]; then
+      :
+    elif [[ "$busy" =~ $re_run ]]; then
       refuse=1 what="run ${BASH_REMATCH[1]}"
       started=$(cat "${RUNS_DIR:-$HOME/box/runs}/${BASH_REMATCH[1]}/started" 2>/dev/null) || started=$held_since
     elif [[ "$busy" =~ $re_batch ]]; then
@@ -54,8 +58,12 @@ case "${VERB:-}" in
       started=$(stat -c %Y "$qa" 2>/dev/null || stat -f %m "$qa" 2>/dev/null) || started=
     elif [[ "$busy" == "busy: use cases are running" ]]; then
       refuse=1 what="use cases running" started=
-    elif [[ "$busy" == busy:* ]]; then
-      refuse=1 what=${busy#busy: } started=
+      # A run cut at its limit leaves its use-case processes behind and nobody holds them: this is how they are ended.
+      hint="; with no run going, scripts/sprite-lane.sh qa-batch-stop-uc ${NAME:-<box>} ends what a cut run left"
+    else
+      nl=$'\n'
+      echo "box ${NAME:-this box} not restarted: box answered '${busy//"$nl"/ | }' when asked whether it is busy" >&2
+      exit 2
     fi
     [[ -n "$held_since" && "$holder" != "$owner" ]] && ((now - held_since <= stale)) && refuse=1
     [[ -n "$refuse" ]] || exit 0
@@ -63,7 +71,7 @@ case "${VERB:-}" in
     if [[ "$started" =~ ^[0-9]+$ ]]; then
       when=$(date -u -d "@$started" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -r "$started" '+%Y-%m-%d %H:%M UTC')
     fi
-    echo "box ${NAME:-this box} is held by $holder for $what since $when; wait or ask the holder" >&2
+    echo "box ${NAME:-this box} is held by $holder for $what since $when; wait or ask the holder$hint" >&2
     exit 2
     ;;
   take | renew | put | release | runs) ;;

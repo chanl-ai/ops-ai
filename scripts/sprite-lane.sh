@@ -25,7 +25,7 @@
 #   scripts/sprite-lane.sh usecases <name> --attach <id>  follow a run that is already going (the session that started it is
 #       gone), or fetch the folder and the results of one that ended: each run keeps its own results on the box
 #   scripts/sprite-lane.sh run <name> [--attach <id>] -- <command>  any command as such a run, its folder in .logs/box-runs/
-#   scripts/sprite-lane.sh qa-batch-up|qa-batch-down|qa-batch-busy <name> [args]  the box half of `make qa-batch` (qa-batch-box.sh)
+#   scripts/sprite-lane.sh qa-batch-up|qa-batch-down|qa-batch-busy|qa-batch-stop-uc <name> [args]  the box half of `make qa-batch` (qa-batch-box.sh)
 #   scripts/sprite-lane.sh walk <name> <routes> [as] [widths]  walk console routes in the box, evidence to .logs/agents/
 #   scripts/sprite-lane.sh lock|unlock <name>   take or give back the box for OWNER (up, reset, base, branch and
 #                                               usecases take it for their own run; a lock over 45 minutes old is stale)
@@ -485,7 +485,7 @@ case "${1:-}" in
     echo "logs: $out"
     exit "$rc"
     ;;
-  qa-batch-up | qa-batch-down | qa-batch-busy)
+  qa-batch-up | qa-batch-down | qa-batch-busy | qa-batch-stop-uc)
     verb=${1#qa-batch-}
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh $1 <name> [args]}")
     exists "$sprite" || die "no box named $sprite"

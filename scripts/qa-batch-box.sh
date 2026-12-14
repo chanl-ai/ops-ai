@@ -121,7 +121,9 @@ case "$cmd" in
   busy)
     if [ -e "$LOCK" ]; then echo "busy: qa batch $(cat "$LOCK") holds the box"; exit 0; fi
     if id=$(live_run); then echo "busy: run $id is running"; exit 0; fi
-    if pgrep -f 'usecase\.mjs|ci_usecases\.py|usecase_batch\.py' >/dev/null 2>&1; then echo "busy: use cases are running"; exit 0; fi
+    # An interpreter and then the script, so a `tail` or an editor open on usecase.mjs is not a use case.
+    uc_proc='(^|[/ ])(node|python[0-9.]*)( +[^ ]+)* +[^ ]*(usecase\.mjs|ci_usecases\.py|usecase_batch\.py)( |$)'
+    if pgrep -f "$uc_proc" >/dev/null 2>&1; then echo "busy: use cases are running"; exit 0; fi
     echo free
     ;;
   up)
