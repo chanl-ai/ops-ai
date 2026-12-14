@@ -22,12 +22,13 @@ test('no business line and no rating are sent as null, not as an empty string or
   assert.equal(newProjectBody('rp_a1', { ...base, businessLine: 'Cards', residual: 'high' }).residual, 'high');
 });
 
-// Three different 409s share one code: only the taken name belongs under the Name field.
+// The server names the field a refusal is about; one that names none is about the whole create.
 test('a refusal is shown at its field, or in the dialog when it is about the whole create', () => {
-  assert.equal(placeRefusal({ status: 400, message: 'businessLine: choose one of this team’s business lines.', details: { field: 'businessLine' } }, 'X').field, 'businessLine');
-  assert.equal(placeRefusal({ status: 409, message: 'This team already has a risk project named Card disputes.' }, 'card disputes').field, 'name');
-  assert.equal(placeRefusal({ status: 409, message: 'A knowledge base named Risk: X already exists in this team.' }, 'X').field, 'root');
-  assert.equal(placeRefusal({ status: 503, message: 'Knowledge could not be reached.' }, 'X').field, 'root');
+  assert.deepEqual(placeRefusal({ status: 400, message: 'businessLine: choose one of this team’s business lines.', details: { field: 'businessLine' } }), { field: 'businessLine', message: 'choose one of this team’s business lines.' });
+  assert.equal(placeRefusal({ status: 409, code: 'name_taken', message: 'This team already has a risk project named Card disputes.', details: { field: 'name' } }).field, 'name');
+  assert.equal(placeRefusal({ status: 409, code: 'subject_taken', message: 'Intake assistant already has a risk project, Vendor review. Open that project instead.', details: { field: 'subject' } }).field, 'subject');
+  assert.equal(placeRefusal({ status: 409, message: 'A knowledge base named Risk: X already exists in this team.' }).field, 'root');
+  assert.equal(placeRefusal({ status: 503, message: 'Knowledge could not be reached.' }).field, 'root');
 });
 
 test('the line under a project name has no stray separator when it has no business line', () => {

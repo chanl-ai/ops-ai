@@ -136,8 +136,9 @@ def install_risk_routes(
         """Saves a risk project in the acting team and makes its knowledge base, "Risk: {name}", in Knowledge as the
         caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
         answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
-        an install that shows sample data; 409 for a name (any case) or an agent or workflow already a project here;
-        503 `knowledge_unavailable` when Knowledge did not answer, with nothing left behind."""
+        an install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the
+        holding `projectId`) for an agent or workflow already a project here; 503 `knowledge_unavailable` when
+        Knowledge did not answer, with nothing left behind."""
         status, made = await creating.create(actor, person_of(request, actor), calls, body)
         return ok(made.model_dump(by_alias=True, mode="json"), status)
 
@@ -193,7 +194,7 @@ def install_risk_routes(
     ) -> Any:
         """One written answer from a project's documents and the team corpus, with citations that say which of the two
         each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no corpus, or one that
-        cannot be read, it answers from the project's documents and says so in `notice`. 409 `project_base_missing`
+        cannot be read, it answers from the project's documents and says so in `notice`. 409 `project_base_deleted`
         when the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the
         team has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time."""
         answered = await asking.project(actor, person_of(request, actor), calls, project_id, body.question)

@@ -113,6 +113,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
           <span data-testid="risk-hub-line">
             {projectLine(h.project, true)}
             {subject && ` · ${subject}`}
+            {h.project.owner && <span data-testid="risk-hub-owner">{` · Owner ${h.project.owner}`}</span>}
           </span>
         }
         badge={badge}

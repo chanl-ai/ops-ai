@@ -30,6 +30,7 @@ export function newProjectBody(id: string, v: NewProjectValues): NewRiskProject 
 
 export interface CreateRefusal {
   status?: number;
+  code?: string;
   message: string;
   details?: { field?: string };
 }
@@ -37,15 +38,12 @@ export interface CreateRefusal {
 const FIELDS = ['name', 'subject', 'businessLine'] as const;
 
 /**
- * Where a refused create is shown. A 400 names its field; a 409 for the project name sits under Name. The other 409s
- * (the agent or workflow already has a project, a knowledge base has the name) and every other refusal belong to the
- * dialog, in the server's words, because they are not about one field. The server gives the three 409s one code, so
- * the name case is told apart by its wording.
+ * Where a refused create is shown. The server names the field a refusal is about (a 400, and the 409s `name_taken` and
+ * `subject_taken`), so the message sits under that field; any other refusal belongs to the dialog, in the server's words.
  */
-export function placeRefusal(e: CreateRefusal, name: string): { field: (typeof FIELDS)[number] | 'root'; message: string } {
+export function placeRefusal(e: CreateRefusal): { field: (typeof FIELDS)[number] | 'root'; message: string } {
   const field = FIELDS.find((f) => f === e.details?.field);
   // The server words a 400 as "field: what to fix"; the field already says which.
-  if (e.status === 400 && field) return { field, message: e.message.replace(/^\w+: /, '') };
-  if (e.status === 409 && /risk project named/.test(e.message)) return { field: 'name', message: `A project named ${name} already exists in this team. Choose another name.` };
+  if (field) return { field, message: e.message.replace(/^\w+: /, '') };
   return { field: 'root', message: e.message };
 }

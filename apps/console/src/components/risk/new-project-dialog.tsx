@@ -100,7 +100,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
       onOpenChange(false);
       router.push(`/risk/hub/${project.id}`);
     } catch (err) {
-      const shown = placeRefusal(err as CreateRefusal, body.name);
+      const shown = placeRefusal(err as CreateRefusal);
       setError(shown.field, { message: shown.message });
     }
   });

@@ -109,6 +109,8 @@ class ProjectRow(Out):
     documents_required: int
     # None (and every sample row): Other.
     kind: ProjectKind | None = None
+    # A saved project's owner by name, "Former member" once they leave the workspace; None on sample rows.
+    owner: str | None = None
 
 
 class RiskPortfolio(Out):
@@ -382,6 +384,8 @@ class SampleRiskSource:
         return RiskAssessmentDraft(source="sample", project_name=project.name, **found.model_dump())
 
 
+# Who a saved project's owner is shown as once their account is gone from the workspace; never their raw id.
+FORMER_MEMBER = "Former member"
 _NO_LEVELS = LevelMix(high=0, medium=0, low=0, total=0)
 
 
@@ -398,6 +402,7 @@ def _row(p: RiskProjectRecord) -> ProjectRow:
         documents_approved=0,
         documents_required=0,
         kind=cast(ProjectKind | None, p.kind),
+        owner=p.owner_name or FORMER_MEMBER,
     )
 
 

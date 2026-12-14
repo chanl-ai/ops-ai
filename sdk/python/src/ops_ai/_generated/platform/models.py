@@ -572,6 +572,7 @@ class ProjectRow(TypedDict, closed=True):
     internalRisks: int
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
     name: str
+    owner: NotRequired[str | None]
     residual: Literal["high", "medium", "low"] | None
     status: Literal[
         "scoping",

@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from ops_store.team_scope import team_visible
 
 from .audit import record
-from .tables import risk_projects
+from .tables import risk_projects, users
 from .tenancy import TenantDb
 
 
@@ -42,9 +42,15 @@ class RiskProjectRecord:
     created_by: str
     created_at: str
     updated_at: str
+    # Read with the row, never saved: the owner's name, or None once the person is no longer in the workspace.
+    owner_name: str | None = None
 
 
-_COLUMNS = [risk_projects.c[f] for f in RiskProjectRecord.__dataclass_fields__]
+_COLUMNS = [risk_projects.c[f] for f in RiskProjectRecord.__dataclass_fields__ if f != "owner_name"]
+# The owner's name comes from the same statement; a person removed from the workspace has no row and reads None.
+_WITH_OWNER = risk_projects.outerjoin(
+    users, sa.and_(users.c.tenant_id == risk_projects.c.tenant_id, users.c.id == risk_projects.c.owner_user_id)
+)
 
 
 def _record(row: sa.Row[tuple[object, ...]]) -> RiskProjectRecord:
@@ -57,6 +63,8 @@ class Taken:
 
     name: str | None
     subject: str | None
+    # The id of the project holding the subject, so a refusal can link to it.
+    subject_project: str | None = None
 
 
 class RiskProjects(TenantDb):
@@ -64,7 +72,9 @@ class RiskProjects(TenantDb):
         async with self.team_tx(tenant_id, team_id) as c:
             row = (
                 await c.execute(
-                    sa.select(*_COLUMNS).where(
+                    sa.select(*_COLUMNS, users.c.name)
+                    .select_from(_WITH_OWNER)
+                    .where(
                         risk_projects.c.tenant_id == tenant_id,
                         risk_projects.c.team_id == team_id,
                         risk_projects.c.id == project_id,
@@ -78,7 +88,8 @@ class RiskProjects(TenantDb):
         """Every project of the team, in one statement; the portfolio orders them."""
         async with self.team_tx(tenant_id, team_id) as c:
             found = await c.execute(
-                sa.select(*_COLUMNS)
+                sa.select(*_COLUMNS, users.c.name)
+                .select_from(_WITH_OWNER)
                 .where(
                     risk_projects.c.tenant_id == tenant_id,
                     risk_projects.c.team_id == team_id,
@@ -98,7 +109,9 @@ class RiskProjects(TenantDb):
         async with self.team_tx(tenant_id, team_id) as c:
             found = (
                 await c.execute(
-                    sa.select(risk_projects.c.name, risk_projects.c.name_key, risk_projects.c.subject_id).where(
+                    sa.select(
+                        risk_projects.c.id, risk_projects.c.name, risk_projects.c.name_key, risk_projects.c.subject_id
+                    ).where(
                         risk_projects.c.tenant_id == tenant_id,
                         risk_projects.c.team_id == team_id,
                         team_visible(risk_projects),
@@ -107,8 +120,8 @@ class RiskProjects(TenantDb):
                 )
             ).all()
         by_name = next((str(r.name) for r in found if r.name_key == name.lower()), None)
-        by_subject = next((str(r.name) for r in found if subject is not None and r.subject_id == subject[1]), None)
-        return Taken(by_name, by_subject)
+        holder = next((r for r in found if subject is not None and r.subject_id == subject[1]), None)
+        return Taken(by_name, str(holder.name) if holder else None, str(holder.id) if holder else None)
 
     async def insert(self, tenant_id: str, p: RiskProjectRecord, *, actor: str, request_id: str) -> None:
         """Saves `p` and its audit entry together. ProjectConflict when a row already holds its id, name or subject."""
@@ -116,7 +129,11 @@ class RiskProjects(TenantDb):
             try:
                 async with self.attempt(c):
                     await c.execute(
-                        risk_projects.insert().values(tenant_id=tenant_id, name_key=p.name.lower(), **p.__dict__)
+                        risk_projects.insert().values(
+                            tenant_id=tenant_id,
+                            name_key=p.name.lower(),
+                            **{k: v for k, v in p.__dict__.items() if k != "owner_name"},
+                        )
                     )
             except IntegrityError as e:
                 raise ProjectConflict(p.id) from e

@@ -2,7 +2,7 @@
 
 Both routes resolve the base ids and forward to kb-service's one answer route as the person (`as_person`), which reads
 the first base it is given or refuses it as unknown, reads a second only when the person can read it, and lists the
-bases it read. So the project's base always goes first: a deleted project base answers 409 `project_base_missing` and
+bases it read. So the project's base always goes first: a deleted project base answers 409 `project_base_deleted` and
 never an answer from the corpus alone. The corpus alone is the first base of the portfolio's Ask, so an unreadable
 corpus answers 409 `corpus_missing`. When the project's Ask finds the corpus missing from `read`, it answers from the
 project's base with a notice. No second request is made, and no other service is called inside a platform
@@ -127,7 +127,7 @@ class Asking:
             if e.status == 404:
                 raise Conflict(
                     "This project's documents were deleted. Ask a team admin to recreate them.",
-                    code="project_base_missing",
+                    code="project_base_deleted",
                 ) from None
             raise
         notice = NO_CORPUS if corpus is None else (None if corpus in answer.read else CORPUS_UNREADABLE)

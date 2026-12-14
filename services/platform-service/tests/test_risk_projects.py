@@ -16,13 +16,14 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from structlog.testing import capture_logs
 
 from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
 from ops_service_kit.settings import Settings
 
-from .conftest import DEMO_PASSWORD, SignInRig
+from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
 
 PROJECTS = "/v1/risk/projects"
 
@@ -192,6 +193,16 @@ async def test_another_team_cannot_reach_a_project_and_two_without_subject_are_s
     ], mine["projects"]
     hub = (await signin.public.get(f"{PROJECTS}/{second.json()['data']['id']}/hub", headers=signin.admin)).json()
     assert hub["data"]["stats"]["residual"] is None, hub
+    # The owner shows by name, and once their account is gone from the workspace as a former member, never an id.
+    owner = hub["data"]["project"]["owner"]
+    assert owner and not owner.startswith("usr_"), hub
+    async with seed_tx(signin.engine, signin.tenant) as c:
+        await c.execute(
+            sa.text("UPDATE risk_projects SET owner_user_id = 'usr_gone' WHERE id = :id"),
+            {"id": second.json()["data"]["id"]},
+        )
+    gone = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"]
+    assert [p["owner"] for p in gone] == [owner, "Former member"], gone
     other = await _own_team(signin, f"risk-other@{signin.zone}", "admin")
     named = await signin.public.post(
         PROJECTS, json=_body("Sneaky"), headers={**other, "X-Team-Id": signin.security_team}
@@ -245,6 +256,10 @@ async def test_a_taken_name_in_any_case_or_a_taken_subject_never_reaches_knowled
     same_subject = await signin.public.post(PROJECTS, json=_body("Second look", **built), headers=signin.admin)
     assert (same_name.status_code, same_subject.status_code) == (409, 409), (same_name.text, same_subject.text)
     assert "Intake assistant" in same_subject.json()["error"]["message"]
+    name_err, subject_err = same_name.json()["error"], same_subject.json()["error"]
+    assert (name_err["code"], name_err["details"]["field"]) == ("name_taken", "name"), name_err
+    held = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"][0]["id"]
+    assert (subject_err["code"], subject_err["details"]) == ("subject_taken", {"field": "subject", "projectId": held})
     assert len(edge.kb.made()) == made
 
 
@@ -270,6 +285,8 @@ async def test_a_lost_row_removes_its_base_and_a_failed_removal_is_logged(edge: 
         signin.public.post(PROJECTS, json=_body("Payroll B", **built), headers=signin.admin),
     )
     assert sorted(r.status_code for r in pair) == [201, 409], [r.text for r in pair]
+    # The loser of the race is told which of its fields the winner took.
+    assert next(r for r in pair if r.status_code == 409).json()["error"]["code"] == "subject_taken"
     assert len(edge.kb.bases) == 1
     edge.kb.mode, edge.kb.together = "no_delete", asyncio.Barrier(2)
     edge.agents.agents["agt_loans"] = ("Loan desk", signin.security_team)

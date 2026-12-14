@@ -181,7 +181,13 @@ class ProjectCreate:
             if (held := await self._held(actor, body, project_id)) is not None:
                 return held
             await self._drop(actor, person, calls, kb_id, project_id)
-            raise Conflict("Another risk project with this name or subject was just saved in this team.") from None
+            # The project that won the race now holds the name or subject, so the check names which one.
+            await self._names_free(actor, person, calls, body.name, body.subject)
+            raise Conflict(
+                "Another risk project with this name was just saved in this team.",
+                code="name_taken",
+                details={"field": "name"},
+            ) from None
         except Exception:
             await self._drop(actor, person, calls, kb_id, project_id)
             raise
@@ -223,7 +229,11 @@ class ProjectCreate:
         held = (subject.kind, subject.id) if subject else None
         taken = await self.store.taken(actor.tenant_id, actor.team_id, name, held)
         if taken.name is not None:
-            raise Conflict(f"This team already has a risk project named {taken.name}.", code="conflict")
+            raise Conflict(
+                f"This team already has a risk project named {taken.name}.",
+                code="name_taken",
+                details={"field": "name"},
+            )
         if subject is None:
             return
         found = await self._subject_in_team(person, calls, subject)
@@ -231,7 +241,8 @@ class ProjectCreate:
             raise Conflict(
                 f"{found.get('name') or subject.id} already has a risk project, {taken.subject}. Open that project "
                 "instead.",
-                code="conflict",
+                code="subject_taken",
+                details={"field": "subject", "projectId": taken.subject_project},
             )
 
     async def _subject_in_team(self, person: Person, calls: PersonCalls, subject: SubjectIn) -> Json:

@@ -177,7 +177,7 @@ async def test_a_bad_question_is_refused_and_a_deleted_project_base_never_falls_
     assert rig.kb.asked == []
     del rig.kb.bases[project["kbId"]]
     gone = await _ask(signin, project)
-    assert (gone.status_code, gone.json()["error"]["code"]) == (409, "project_base_missing"), gone.text
+    assert (gone.status_code, gone.json()["error"]["code"]) == (409, "project_base_deleted"), gone.text
     assert len(rig.kb.asked) == 1, "one ask, with the project's base first; never a second with the corpus alone"
 
 

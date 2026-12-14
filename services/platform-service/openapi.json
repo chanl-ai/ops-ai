@@ -5025,6 +5025,17 @@
             "title": "Name",
             "type": "string"
           },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
           "residual": {
             "anyOf": [
               {
@@ -16188,7 +16199,7 @@
     },
     "/v1/risk/projects": {
       "post": {
-        "description": "Saves a risk project in the acting team and makes its knowledge base, \"Risk: {name}\", in Knowledge as the\ncaller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again\nanswers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on\nan install that shows sample data; 409 for a name (any case) or an agent or workflow already a project here;\n503 `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.",
+        "description": "Saves a risk project in the acting team and makes its knowledge base, \"Risk: {name}\", in Knowledge as the\ncaller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again\nanswers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on\nan install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the\nholding `projectId`) for an agent or workflow already a project here; 503 `knowledge_unavailable` when\nKnowledge did not answer, with nothing left behind.",
         "operationId": "risk_create_project",
         "parameters": [
           {
@@ -16371,7 +16382,7 @@
     },
     "/v1/risk/projects/{project_id}/answers": {
       "post": {
-        "description": "One written answer from a project's documents and the team corpus, with citations that say which of the two\neach came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no corpus, or one that\ncannot be read, it answers from the project's documents and says so in `notice`. 409 `project_base_missing`\nwhen the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the\nteam has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time.",
+        "description": "One written answer from a project's documents and the team corpus, with citations that say which of the two\neach came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no corpus, or one that\ncannot be read, it answers from the project's documents and says so in `notice`. 409 `project_base_deleted`\nwhen the project's documents were deleted, `sample_source` on an install that shows sample data; 404 when the\nteam has no such project; 503 `knowledge_unavailable` when Knowledge did not answer in time.",
         "operationId": "risk_ask_project",
         "parameters": [
           {
