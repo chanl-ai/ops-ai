@@ -27,9 +27,9 @@ import { useTabParam } from '@/hooks/use-tab-param';
 import { baseHeader } from '@/lib/fact-line';
 import { count, relativeTime } from '@/lib/format';
 
-import { KbDocumentsTab } from '../_parts/kb-documents-tab';
+import { KbDocumentsTab } from '@/components/knowledge/kb-documents-tab';
 import { KbSettingsTab } from '../_parts/kb-settings-tab';
-import { KbSourcesTab } from '../_parts/kb-sources-tab';
+import { KbSourcesTab } from '@/components/knowledge/kb-sources-tab';
 import { KnowledgeChangesQueue } from '@/components/knowledge/knowledge-changes-queue';
 import { REOPEN_TEST, TestSheet } from '@/components/knowledge/test-sheet';
 
