@@ -198,8 +198,8 @@ function ConnectStrip({ agentId, app, onConnected }: { agentId: string; app: Age
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2.5" data-testid="tools-app-connection">
       <AppLogo name={app.name} className="size-8" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{lines.title}</p>
+      <div className="min-w-40 flex-1">
+        <p className="break-words text-sm font-medium">{lines.title}</p>
         <p className="text-xs text-muted-foreground">
           {app.connected ? (lines.subtitle ?? 'Connected') : app.appGroup === 'needs_admin' ? `${app.name} is not set up for this team yet` : 'Needs a connection before the agent can call it'}
         </p>
