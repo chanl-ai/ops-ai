@@ -30,7 +30,7 @@ drafts. Ravi and James then open the same three addresses and each page says the
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | Priya walks from the sidebar to a draft and follows a citation to its passage | ui | 1-4 | 4 |
-| S2 | Ravi, a viewer, and James, a builder, are offered no Risk row and are told on each page that they lack access | ui | 5-6 | 6 |
+| S2 | Ravi, a viewer, and James, a builder, are offered no Risk row and are told on each page that they lack access | ui | 5-6 | 5 |
 
 ## Preconditions
 

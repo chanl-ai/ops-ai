@@ -1285,6 +1285,18 @@ class ReadRecord(Out):
     fields: dict[str, FieldRead]
 
 
+class ReadReason(Out):
+    """Why no model reply answered a read, so a person types its required fields: documents-service's `reason`."""
+
+    code: str
+    message: str
+    # The ending that caused it (reply_cut_off, reply_empty, reply_declined, reply_filtered, or the outage that followed
+    # one), and how many times the model was asked.
+    cause: str | None = None
+    tries: int | None = None
+    details: JsonValue = None
+
+
 class DocumentRead(Out):
     """A document read a review asks a person to check: the file, the floor, and each record's fields. Editable
     when the step takes a correction (`inputs.edited`); `corrected` holds the values a decided review was approved
@@ -1299,6 +1311,8 @@ class DocumentRead(Out):
     corrected: list[dict[str, JsonValue]] | None
     # The sources a Combine facts step weighed against this read, in order; empty for a read of one source.
     sources: list[str] = Field(default_factory=list[str])
+    # Set only when no model reply answered the read: its fields are empty and a person types the required ones.
+    reason: ReadReason | None = None
 
 
 class ReplyCase(Out):
@@ -1455,6 +1469,8 @@ class ThreadReview(Out):
     case_title: str | None = None
     # The document read the step asks a person to check, and the reply it approves; None on other reviews.
     read: DocumentRead | None = None
+    # The read's reason, so a task list says why a person is asked; None when the read was answered or there is none.
+    reason: ReadReason | None = None
     reply: ReplyPreview | None = None
     # The one question the step asks, in a reviewer's words, and the file the decision is about (the first file id in
     # the run's input or the step's summary).

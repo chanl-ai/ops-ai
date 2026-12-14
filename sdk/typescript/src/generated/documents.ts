@@ -389,7 +389,9 @@ export interface paths {
         /**
          * Confirm Fields
          * @description Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
-         *     verdict worked out again. 409 when the extraction changed since `revision`.
+         *     verdict worked out again. 409 when the extraction changed since `revision`, and 409 `required_fields_empty`
+         *     (`details.fields` names the keys) while a required field has no value in a read no model reply answered, or in
+         *     any read when the team chose `every` in confirmNeedsRequired.
          */
         post: operations["documents_confirm_fields"];
         delete?: never;
@@ -1423,6 +1425,8 @@ export interface components {
             pages?: number | {
                 [key: string]: components["schemas"]["JsonValue"];
             }[] | null;
+            /** Pagesread */
+            pagesRead?: number[] | null;
             /** Partial */
             partial?: boolean | null;
             /** Path */
@@ -1500,12 +1504,16 @@ export interface components {
         };
         /** ExtractionError */
         ExtractionError: {
+            /** Cause */
+            cause?: string | null;
             /** Code */
             code: string | null;
             /** Details */
             details?: string[] | null;
             /** Message */
             message: string | null;
+            /** Tries */
+            tries?: number | null;
         };
         /**
          * ExtractionRequest
@@ -1544,6 +1552,8 @@ export interface components {
             ocr: boolean;
             /** Pageimages */
             pageImages?: boolean | null;
+            /** Pages */
+            pages?: number[] | null;
             /** Proposepages */
             proposePages?: number | null;
             /**
@@ -4673,7 +4683,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The extraction changed since `revision`, or is not done */
+            /** @description The extraction changed since `revision`, is not done, or a required field has no value */
             409: {
                 headers: {
                     [name: string]: unknown;

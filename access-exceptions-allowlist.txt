@@ -89,6 +89,9 @@ packages/ops_access/src/ops_access/policies.py policy-default appChangesByApp={}
 packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default riskBusinessLines={} 1 open  # keep platform: an open default (no business lines until a team admin lists them), read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default riskCorpusKbId={} 1 open  # keep platform: an open default (no corpus until a team admin creates it), read through policy()
+packages/ops_access/src/ops_access/policies.py policy-default extractRetries={} 1 open  # keep platform: an open default (one more ask of a cut-off read), a reading setting that refuses no one
+packages/ops_access/src/ops_access/policies.py policy-default extractAfterRetry={} 1 open  # keep platform: an open default (hand the read to a person), a reading setting that refuses no one
+packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequired={} 1 open  # keep platform: an open default; Confirm waits for required fields only on a read no model reply answered, a state of the read and not a person
 # 409 codes, each classified once (`* conflict <code> 0 state`): the record is in the wrong state, so the refusal is not
 # an access decision. A 409 that decides by who made a record gets a path line and a register row instead. A new code
 # fails until it is classified here; a code no 409 carries any more is stale. An access-deciding 409 carries its own code.
@@ -150,6 +153,7 @@ packages/ops_access/src/ops_access/policies.py policy-default riskCorpusKbId={} 
 * conflict locked_in_storage 0 state
 * conflict mailbox_in_use 0 state
 * conflict name_taken 0 state
+* conflict subject_taken 0 state
 * conflict needs_reconnect 0 state
 * conflict never_published 0 state
 * conflict no_default_agent 0 state
@@ -176,10 +180,11 @@ packages/ops_access/src/ops_access/policies.py policy-default riskCorpusKbId={} 
 * conflict nothing_to_publish 0 state
 * conflict owner_changed 0 state
 * conflict plan_stale 0 state
-* conflict project_base_missing 0 state
+* conflict project_base_deleted 0 state
 * conflict provider_exists 0 state
 * conflict provider_not_rebindable 0 state
 * conflict purged 0 state
+* conflict required_fields_empty 0 state
 * conflict resume_via_review 0 state
 * conflict review_open 0 state
 * conflict review_required 0 state

@@ -258,6 +258,9 @@ async def get_review(rt: Rt, me: Reader, thread_id: str) -> JSONResponse:
 
 @console_router.post("/{thread_id}/decision", name="decide", tags=["tasks"], response_model=Envelope[Review])
 async def decide(rt: Rt, me: Me, thread_id: str, body: ReviewDecisionInput) -> JSONResponse:
+    """Decides one review. Approving a document read answers 400 `required_fields_empty` (`details.fields` names the
+    keys) while a required field has no value, for a read no model reply answered, or for any read when the team chose
+    `every` in confirmNeedsRequired."""
     review = await hitl_facade.decide(
         rt,
         me,

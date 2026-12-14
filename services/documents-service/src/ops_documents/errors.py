@@ -25,6 +25,10 @@ class InvalidRequestError(DocumentsError):
     """The request names something wrong: a field type, a record, a value (400)."""
 
 
+class PageOutOfRangeError(InvalidRequestError):
+    """The request names a page the file does not have (400, code page_out_of_range)."""
+
+
 class StateError(DocumentsError):
     """The extraction is not in a state this asks for, such as correcting one not done (409)."""
 
@@ -39,3 +43,12 @@ class CreateNotAllowedError(DocumentsError):
 
 class PolicyUnreadError(DocumentsError):
     """A policy a request depends on could not be read from platform-service, and nothing stored answers it (503)."""
+
+
+class RequiredFieldsEmptyError(StateError):
+    """Confirm of a read that still has an empty required field (409, code required_fields_empty): `fields` are the keys
+    of every empty required field, not only those under the paths the call named."""
+
+    def __init__(self, fields: list[str]) -> None:
+        super().__init__(f"Required fields have no value yet: {', '.join(fields)}. Type them first.")
+        self.fields = fields
