@@ -71,6 +71,7 @@ To check a cited answer end to end, attach a base to a chat turn: `make chat AS=
 - A test asserting on a model alias read from Settings => the autouse fixture in tests/conftest.py pins it; make exports the stack's .env into tests
 - Storing why a reading failed => fixed words per code (`READING_FAILED` in service.py); the reader's message can name the file or a disk path. A settle write passes `only_if="reading"` so a second worker writes nothing
 - A reply that gains a field => run once with `KB_REPIN=1`, read the fixture diff, commit it
+- A change to the default split steps => keep the old steps in `legacy_key` for items with no `indexed_with`, and read a base's saved copy of the old list as unset in `sections_of`; else old items never rebuild and old bases pin new sources to the old steps
 - A list route that accepts `search` => pass the search columns to `list_page`
 - A startup probe of files-service => give it a short per-try timeout so a slow neighbour does not hold the start
 - A new route that reads a base, a source or a run => add `dependencies=SEARCHERS` and a row to `ROUTES` in `tests/test_content_reads.py`, so a person refused search is refused it too

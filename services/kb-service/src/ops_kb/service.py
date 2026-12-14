@@ -32,7 +32,7 @@ from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, v
 from ops_ingest.metadata import Sensitivity, resolve_metadata
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.rules import ItemFacts, evaluate_rules
-from ops_ingest.split import ai_step_allowed, document_digest
+from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.text import approx_tokens
 from ops_kb.item_text import dropped_by, item_text
@@ -93,10 +93,12 @@ from .schemas import (
 from .search import lanes_for
 from .settled import Settled, parse_error, settled_new, settled_row
 from .source_settings import (
+    FILE_SPLIT,
     WEB_SCHEDULE,
     InvalidSettings,
     SourceSettings,
     index_key,
+    legacy_key,
     merged,
     offered,
     rebuild_for,
@@ -275,7 +277,7 @@ DEFAULT_SETTINGS: BaseSettings = {
     },
     "sync": {"changes": "apply", "removedAtSource": "remove", "staleAfterDays": 365, "notifyOnFailure": True},
     "access": {"mcp": {"enabled": False}},
-    "sourceDefaults": {"strategies": ["structure", "context_headers"], "size": 400, "overlap": 40, "childSize": 120},
+    "sourceDefaults": {"strategies": [*FILE_SPLIT], "size": 400, "overlap": 40, "childSize": 120},
 }
 SECTIONS: dict[str, type[BaseModel]] = {
     "retrieval": RetrievalSettings,
@@ -585,16 +587,19 @@ class KnowledgeService:
         rerank_tie: float | None = None,
         scores_kept_days: int | None = None,
         card_limits: CardLimits | None = None,
+        table_rows: bool | None = None,
     ) -> None:
         """`tools` reads "tool" sources through tools-service's gateway; without it none can be made. `readings` gives
         each file's reading from documents-service, read with OCR mode `ocr` (settings.kb_ocr); without it a file
-        source's items fail with the reason."""
+        source's items fail with the reason. `table_rows` is whether a source's default steps split a lookup table
+        into rows (settings.kb_table_rows_default)."""
         self.store = store
         self.files = files
         self.retriever = retriever
         self.agents = agents
         self.readings = readings
         self.ocr = ocr
+        self.table_rows = Settings().kb_table_rows_default if table_rows is None else table_rows
         self.tools = tools
         # The environment's embedding model and the vector store: units a sync settled are embedded at once.
         self.embedder = embedder
@@ -624,7 +629,7 @@ class KnowledgeService:
     def settings_of(self, s: SourceRow) -> SourceSettings:
         """The source's saved settings over its kind's defaults; the environment's OCR mode is the default's. A plugin
         source whose items are a website's pages starts with a website's defaults."""
-        return stored(kind_of(s), s.settings, ocr=self.ocr)
+        return stored(kind_of(s), s.settings, ocr=self.ocr, table_rows=self.table_rows)
 
     def schedule_of(self, s: SourceRow) -> Json:
         """When the source syncs on its own: its saved schedule, else its plugin's for its kind of source, else a
@@ -1259,7 +1264,13 @@ class KnowledgeService:
     async def source_kinds(self, who: Who) -> list[SourceKindView]:
         """Files, then each knowledge source the team's apps offer (none when this service reads no tools)."""
         out: list[SourceKindView] = [
-            {"type": t, "kind": t, "group": "built_in", "title": KIND_LABEL[t], **kind_defaults(t, self.ocr)}
+            {
+                "type": t,
+                "kind": t,
+                "group": "built_in",
+                "title": KIND_LABEL[t],
+                **kind_defaults(t, self.ocr, table_rows=self.table_rows),
+            }
             for t in ("file", *WRITTEN_TYPES)
         ]
         if self.tools is None or not who.team_id:
@@ -1289,7 +1300,7 @@ class KnowledgeService:
                     "inputs": d.inputs,
                     # What a new source of this kind starts with, so Add source's Review shows the defaults it applies.
                     "kind": (kind := "web" if d.site else "tool"),
-                    **kind_defaults(kind, self.ocr, plugin_schedule=d.schedule),
+                    **kind_defaults(kind, self.ocr, table_rows=self.table_rows, plugin_schedule=d.schedule),
                 }
             )
         return out
@@ -2124,11 +2135,12 @@ class KnowledgeService:
 
     def built_under_other_settings(self, s: SourceRow, item: ItemRow) -> bool:
         """Whether an indexed item's pieces were split, or its file read, under settings the source no longer has.
-        An item indexed before items recorded their settings was split with its kind's defaults."""
+        An item indexed before items recorded their settings was split with its kind's defaults of the time, which
+        are not today's once table rows are a default."""
         if item.status != "indexed":
             return False
         settings = self.settings_of(s)
-        built = item.indexed_with or index_key(stored(kind_of(s), None, ocr=self.ocr))
+        built = item.indexed_with or legacy_key(kind_of(s), ocr=self.ocr)
         read_ocr = (item.read_with or "").split(":")
         reread = s.type != "tool" and len(read_ocr) > 1 and read_ocr[1] != settings.parsing.ocr
         return built != self.key_of(s) or reread
@@ -3896,10 +3908,12 @@ class KindDefaults(TypedDict):
     defaults: Json
 
 
-def kind_defaults(kind: str, ocr: str, *, plugin_schedule: dict[str, JsonValue] | None = None) -> KindDefaults:
+def kind_defaults(
+    kind: str, ocr: str, *, table_rows: bool, plugin_schedule: dict[str, JsonValue] | None = None
+) -> KindDefaults:
     """A new source's settings for its kind and its schedule, as create applies them."""
     schedule = WEB_SCHEDULE if kind == "web" else plugin_schedule or {"kind": "manual"}
-    return {"defaults": {**wire(offered(kind, ocr=ocr)), "schedule": schedule}}
+    return {"defaults": {**wire(offered(kind, ocr=ocr, table_rows=table_rows)), "schedule": schedule}}
 
 
 def scope_summary(s: SourceRow) -> str:
@@ -4899,6 +4913,10 @@ def sections_of(slug: str, retrieval: Json, saved: Json | None) -> Sections:
         earlier["noAnswerMessage"] = str(held["noAnswerMessage"])
     for name, default in narrow.an_object(DEFAULT_SETTINGS, "settings").items():
         given = {**(earlier if name == "answer" else {}), **narrow.an_object((saved or {}).get(name) or {}, name)}
+        if name == "sourceDefaults" and given.get("strategies") == LEGACY_DOCUMENTS_SPLIT:
+            # Every base saved its default steps with the rest of its settings, so one holding the steps from before
+            # table rows never chose them: it reads the current default, and its new sources are not kept off rows.
+            del given["strategies"]
         out[name] = {
             k: v for k, v in {**narrow.an_object(default, name), **given}.items() if k in _keys(SECTIONS[name])
         }

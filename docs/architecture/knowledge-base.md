@@ -105,7 +105,7 @@ other four in its `settings` column (kb_0024); null reads as the defaults.
 | `answer` | `shape` (`answer_with_citations` or `chunks`), `withholdUncited`, `declineOtherSubjects`, `noAnswerMessage` | An answer with citations, withheld when uncited; a question naming a subject no cited passage mentions declined (`declineOtherSubjects`, `query_steps.py` `names_absent`; it reads English nouns, so a base in another language turns it off) | The query route: with `answer_with_citations` a chat model (the base's `queryModel`, else the environment's `kb_query_alias`) writes the answer from the passages, held to the kernel's rule (`BaseAnswer.withheld`); when no model can, the passages come back as `chunks` with `answerSkipped` (`no_query_model`, `timeout`, `model_unavailable: <code>`, `unreadable_answer`). The agents kernel, from `answers` in each search answer |
 | `sync` | `changes` (`apply` or `review`), `removedAtSource` (`remove` or `keep`), `staleAfterDays`, `notifyOnFailure` | Apply, remove, 365 days, notify | Syncs of every source the base reads; served as `automation` (`act` or `suggest`). `staleAfterDays` is served, not yet read by freshness, so Settings does not show it |
 | `access` | `mcp.enabled`, `mcp.toolName` | Off, `search_<slug>` | Nothing yet; the MCP search tool is not built, so Settings does not show either field |
-| `sourceDefaults` | How a new source splits: `strategies`, `size`, `overlap`, `childSize`; AI steps are refused here and set per source with their estimate | At headings with context headers, 400 tokens, overlap 40 | A new source created into the base copies the values that differ from the defaults; each source keeps its own copy |
+| `sourceDefaults` | How a new source splits: `strategies`, `size`, `overlap`, `childSize`; AI steps are refused here and set per source with their estimate | At headings with context headers and one piece per row for each lookup table, 400 tokens, overlap 40 | A new source created into the base copies the values that differ from the defaults; each source keeps its own copy. A base that saved the steps from before table rows reads as the current default |
 
 A base is searchable by its whole team; no narrower list of people is kept, and `access.members` is always
 `{"mode": "all"}`. The model, temperature, length and instructions of an answer belong to the agent, so a base does not
@@ -167,7 +167,7 @@ this commit.
 | Clean | Lines repeated across more than half a site's pages | On for web |
 | Clean | Duplicates: flag or skip | Flag: search returns only the newer copy |
 | Clean | Normalise (NFKC, invisible characters, whitespace) | Always |
-| Split | Preset: policy manual, help centre, rate table, email templates, custom | Help centre for web; headings with context headers for files |
+| Split | Preset: policy manual, help centre, rate table, email templates, custom | Help centre for web; documents (headings with context headers, and table rows) for files |
 | Split | Passage size 100 to 2,000 tokens, overlap below the size | 400 and 40 |
 | Split | Parent and child; table rows; context headers; keep as one passage | Per preset |
 | Enrich | Likely questions, 1 to 5 per passage | Off; 3 when on |

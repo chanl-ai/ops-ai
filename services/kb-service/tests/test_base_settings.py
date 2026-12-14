@@ -64,7 +64,7 @@ async def test_a_preset_fills_every_section_and_a_later_patch_wins(client: httpx
         assert "answerShape" not in kb["retrieval"] and "model" not in kb["retrieval"]
     assert (raw["answer"]["shape"], precise["answer"]["shape"]) == ("chunks", "answer_with_citations")
     assert (raw["retrieval"]["chunkLimit"], precise["retrieval"]["chunkLimit"]) == (10, 5)
-    assert precise["sourceDefaults"]["strategies"] == ["structure", "context_headers"]
+    assert precise["sourceDefaults"]["strategies"] == ["structure", "context_headers", "table_rows"]
     patched = data(
         await client.patch(
             f"/v1/knowledge-bases/{raw['id']}",

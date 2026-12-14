@@ -20,7 +20,7 @@ from ops_ingest import IngestSettings, InvalidIngestError, validate_settings
 from ops_ingest.metadata import MappingError, MetadataMapping, validate_mapping
 from ops_ingest.models import AI_STEPS, IngestStrategy
 from ops_ingest.rules import Rule
-from ops_ingest.split import ai_step_allowed, preset_for
+from ops_ingest.split import DOCUMENTS_SPLIT, LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, preset_for
 from ops_service_kit.http import JsonValue
 from ops_store.schedule import InvalidSchedule, checked
 
@@ -66,19 +66,22 @@ class InvalidSettings(ValueError):
     """A settings change the API refuses with `invalid_settings`; the message names the setting."""
 
 
-# Splitting at headings with the title and section path on each piece: what every file source was indexed with
-# before settings could be saved, so an existing source's pieces stay as they were.
-FILE_SPLIT: list[IngestStrategy] = ["structure", "context_headers"]
+# What a file source splits by: sections at their headings with the title and section path on each piece, and one piece
+# per row for each lookup table. `table_rows=False` (the environment's kb_table_rows_default) gives the steps every
+# file source was indexed with before rows became pieces, which an item that recorded no settings was built with.
+FILE_SPLIT: list[IngestStrategy] = list(DOCUMENTS_SPLIT)
 # Kinds whose content is pages of a site or an app, where menus, footers and banners are noise.
 WEB_KINDS = ("web",)
 CONNECTOR_KINDS = ("tool",)
 
 
-def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard") -> SourceSettings:
-    """A new source's settings for its kind; `ocr` is the environment's default (kb_ocr)."""
+def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard", table_rows: bool = True) -> SourceSettings:
+    """A new source's settings for its kind; `ocr` and `table_rows` are the environment's defaults (kb_ocr and
+    kb_table_rows_default)."""
     web = kind in WEB_KINDS
     connector = kind in CONNECTOR_KINDS
-    strategies: list[IngestStrategy] = ["clean", "structure", "context_headers"] if web else FILE_SPLIT
+    file_split = FILE_SPLIT if table_rows else LEGACY_DOCUMENTS_SPLIT
+    strategies: list[IngestStrategy] = ["clean", "structure", "context_headers"] if web else list(file_split)
     ingest = IngestSettings.model_validate(
         {
             "preset": preset_for(strategies),
@@ -94,18 +97,27 @@ def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard") -> S
     return SourceSettings(parsing=Parsing(ocr=cast(OcrMode, ocr)), cleaning=cleaning, ingest=ingest)
 
 
-def offered(kind: str, *, ocr: str = "auto") -> SourceSettings:
+def offered(kind: str, *, ocr: str = "auto", table_rows: bool = True) -> SourceSettings:
     """What Add source starts a new source of `kind` with: its defaults with the document card chosen. A source saved
     without settings reads `defaults`, so its steps do not change under it."""
-    base = defaults(kind, ocr=ocr)
+    base = defaults(kind, ocr=ocr, table_rows=table_rows)
     return base.model_copy(
         update={"ingest": base.ingest.model_copy(update={"strategies": [*base.ingest.strategies, "card"]})}
     )
 
 
-def stored(kind: str, raw: dict[str, JsonValue] | None, *, ocr: str = "auto") -> SourceSettings:
+def legacy_key(kind: str, *, ocr: str = "auto") -> str:
+    """The `index_key` of a source of `kind` with the defaults it had before table rows, which an item that recorded no
+    `indexed_with` was built under. It stays this key whatever the defaults become, so the item reads as built under
+    other settings once they change, and is rebuilt."""
+    return index_key(defaults(kind, ocr=ocr, table_rows=False))
+
+
+def stored(
+    kind: str, raw: dict[str, JsonValue] | None, *, ocr: str = "auto", table_rows: bool = True
+) -> SourceSettings:
     """The source's saved settings over its kind's defaults."""
-    base = defaults(kind, ocr=ocr)
+    base = defaults(kind, ocr=ocr, table_rows=table_rows)
     if not raw:
         return base
     out = SourceSettings.model_validate({**wire(base), **raw})

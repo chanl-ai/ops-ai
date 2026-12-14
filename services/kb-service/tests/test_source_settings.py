@@ -40,7 +40,8 @@ async def chunks_of(client: httpx.AsyncClient, source_id: str) -> list[dict[str,
 async def test_a_new_file_source_answers_the_settings_a_sync_applies(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     assert src["parsing"] == {"ocr": "auto", "tables": True, "vision": False}
-    assert src["ingest"]["strategies"] == ["structure", "context_headers", "card"] and src["ingest"]["size"] == 400
+    steps = ["structure", "context_headers", "table_rows", "card"]
+    assert src["ingest"]["strategies"] == steps and src["ingest"]["size"] == 400
     assert src["cleaning"] == {"furniture": False, "mainContent": False, "siteRepeats": False, "duplicates": "flag"}
     assert src["rules"] == [] and src["metadataMapping"] == []
 
