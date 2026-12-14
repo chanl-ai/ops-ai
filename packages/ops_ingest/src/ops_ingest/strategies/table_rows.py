@@ -12,8 +12,9 @@ Columns the settings do not name are searchable. With no key column, the first s
 the key. The key column is always searchable, so a row can be found by the value that names it. A table's caption
 is searchable on each of its rows, and is not part of the text an answer cites.
 
-Only a lookup table is split into rows (`qualifies`); `keep_lookup_tables` returns every other table to its section's
-text first, so a table is never left out of both.
+Beside a text splitter only a lookup table is split into rows (`qualifies`); `keep_lookup_tables` returns every other
+table to its section's text first, so a table is never left out of both. A source with `table_rows` alone splits every
+table into rows.
 """
 
 from __future__ import annotations

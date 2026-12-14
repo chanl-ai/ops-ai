@@ -78,6 +78,7 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | S15 | A blank, repeated or missing header, or a row longer than its headers, merges or drops cells | `test_split.py::test_a_table_keeps_every_cell_when_its_headers_are_blank_repeated_or_missing_or_a_row_is_longer` |
 | S16 | A table's caption is not searchable on its rows, or leaks into the text an answer cites | `test_split.py::test_a_tables_caption_is_searchable_on_each_of_its_rows` |
 | S17 | A one-column or one-row table reaches neither the rows nor the text | `test_split.py::test_a_table_too_small_to_look_up_stays_in_the_text_beside_one_that_becomes_rows` |
+| S18 | A rows-only source turns a small table into pipe text, indexing its ignored columns and printing the no-tables note | `test_split.py::test_a_rows_only_source_splits_every_table_into_rows_however_small` |
 
 ## Metadata, dedupe, versions, rules
 

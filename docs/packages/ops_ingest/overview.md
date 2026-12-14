@@ -53,7 +53,7 @@ its own, so the label is read from the steps and never stored on its own.
 | `documents` (`DOCUMENTS_SPLIT`) | `structure`, `context_headers`, `table_rows` | A lookup table (two or more columns and two or more rows with content) is one piece per row, each carrying the title and section; a smaller table stays in its section's text |
 | `policy_manual` | `structure`, `context_headers`, `parent_child` | In its section's text |
 | `help_centre` | `clean`, `structure`, `context_headers` | In its section's text |
-| `rate_table` | `table_rows` | As for `documents`; a document with no lookup table is split at its headings, with a note |
+| `rate_table` | `table_rows` | Every table is one piece per row, however small, because there is no text splitter to take a small one; a document with no table is split at its headings, with a note |
 | `email_templates` (`LEGACY_DOCUMENTS_SPLIT`) | `structure`, `context_headers` | In its section's text. These are the steps `documents` had before rows became pieces, so a source saved then reads as Email templates until it is upgraded |
 
 Under `table_rows` a header that is blank becomes `Column N`, a repeated one takes its count (`Fee`, `Fee (2)`), and a

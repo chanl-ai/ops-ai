@@ -8,8 +8,8 @@ re-index produces. It is pure apart from model calls, which go through the `Mode
 Order of steps:
 
 1. `clean` on the parsed text.
-2. Lookup tables to `row` chunks under `table_rows` (a table too small for that stays in its section's text);
-   without `table_rows`, every table stays in its section's text.
+2. Tables to `row` chunks under `table_rows`; beside a splitter, a table too small to look up stays in its section's
+   text. Without `table_rows`, every table stays in its section's text.
 3. One splitter over the remaining text: `structure` (default), `fixed` or `topic`.
 4. `parent_child` children for non-row chunks.
 5. `faq` questions for non-row chunks.
@@ -171,8 +171,11 @@ class Pipeline:
         rows = "table_rows" in strategies
         if rows:
             # What is left in `document.tables` is exactly what becomes rows, and the splitters below leave tables out
-            # of the text, so a table that is not a lookup table must be text before them or it reaches neither.
-            document = keep_lookup_tables(document)
+            # of the text, so a table that is not a lookup table must be text before them or it reaches neither. Only
+            # beside a splitter: a source that splits by rows alone asked for every table as rows, and a small one as
+            # pipe text would index the columns it marks ignored or metadata.
+            if any(s in SPLITTERS for s in strategies):
+                document = keep_lookup_tables(document)
             if document.tables:
                 for section in document.sections:
                     for table in section.tables:
