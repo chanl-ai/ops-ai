@@ -15,9 +15,9 @@ refused.
 
 Every alias version is immutable, so each switch adds one (asking for what the alias already serves changes nothing);
 agents pick up the newest on their next turn. ALIAS names another alias (default `default`); `ALIAS=guardrail-check
-MODEL=gpt-5-mini` gives the guardrail checks their own model, creating the alias when it does not exist yet. The
-agent drafter runs on `builder` and needs gpt-5-mini or stronger (`ALIAS=builder MODEL=gpt-5-mini`); on gpt-5-nano a
-draft stops half done. No key is ever printed: the provider connection stores only the credential's name.
+MODEL=gpt-5.4-mini` gives the guardrail checks their own model, creating the alias when it does not exist yet. The
+agent drafter runs on `builder` and needs gpt-5.4-mini or stronger (`ALIAS=builder MODEL=gpt-5.4-mini`); on a nano model
+a draft stops half done. No key is ever printed: the provider connection stores only the credential's name.
 """
 
 from __future__ import annotations
@@ -46,8 +46,8 @@ KEY_REF = "openai"
 # USD per million tokens (input, output) from OpenAI's price list, so the call log meters what the demo spends. An id
 # not listed keeps the previous version's prices and says so.
 PRICES: dict[str, tuple[str, str]] = {
-    "gpt-5-nano": ("0.05", "0.40"),
-    "gpt-5-mini": ("0.25", "2.00"),
+    "gpt-5.4-nano": ("0.20", "1.25"),
+    "gpt-5.4-mini": ("0.75", "4.50"),
     "gpt-4.1-nano": ("0.10", "0.40"),
     "gpt-4.1-mini": ("0.40", "1.60"),
     "gpt-4o-mini": ("0.15", "0.60"),
