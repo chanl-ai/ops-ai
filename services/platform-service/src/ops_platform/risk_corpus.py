@@ -162,11 +162,11 @@ class TeamCorpus:
                 raise
             if e.status != 409:
                 raise
-            return await self._refused(actor, person, calls, derived, expected=held)
+            return await self._refused(actor, person, calls, derived, expected=held, code=e.code)
         return await self._point(actor, person, calls, derived, expected=held)
 
     async def _refused(
-        self, actor: Actor, person: Person, calls: PersonCalls, derived: str, *, expected: str | None
+        self, actor: Actor, person: Person, calls: PersonCalls, derived: str, *, expected: str | None, code: str | None
     ) -> tuple[int, RiskCorpus]:
         """kb-service refused the name or the id: a base of this create left by an interrupted attempt is repaired, a
         corpus another admin set meanwhile is returned, and anything else holding the name stays as it is."""
@@ -177,6 +177,11 @@ class TeamCorpus:
             shown = await self._shown(person, calls, now)
             if shown.state == "ready":
                 return 200, shown
+        if code == "id_taken":
+            # A base this person cannot see holds the id; the name is free, so the card makes a new request id.
+            raise Conflict(
+                "The Policy library was not created because its id is in use. Press Create again.", code="id_taken"
+            )
         raise Conflict(
             "The Policy library was not created because a knowledge base named Policy library already exists in this "
             "team. "

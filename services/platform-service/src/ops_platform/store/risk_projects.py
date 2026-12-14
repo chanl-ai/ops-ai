@@ -21,7 +21,26 @@ from .tenancy import TenantDb
 
 
 class ProjectConflict(Exception):
-    """Another row already holds this project's id, name or subject in the team."""
+    """Another row already holds this project's id, name or subject. `held` says which: "id" (the key, held in any team,
+    or the base id), "name", "subject", or None when the refusal names no rule of this table."""
+
+    def __init__(self, project_id: str, held: str | None) -> None:
+        super().__init__(project_id)
+        self.held = held
+
+
+# The rule each constraint enforces, found by name in the driver's message; PostgreSQL and SQL Server both name it.
+_HELD_BY = {
+    "risk_projects_pkey": "id",
+    "uq_risk_projects_kb": "id",
+    "uq_risk_projects_name": "name",
+    "ux_risk_projects_subject": "subject",
+}
+
+
+def _held_by(e: IntegrityError) -> str | None:
+    said = str(e.orig)
+    return next((held for name, held in _HELD_BY.items() if name in said), None)
 
 
 @dataclass(frozen=True)
@@ -140,7 +159,11 @@ class RiskProjects(TenantDb):
                         )
                     )
             except IntegrityError as e:
-                raise ProjectConflict(p.id) from e
+                held = _held_by(e)
+                if held is None:
+                    # A rule this table does not own (the team row gone mid-request): not a clash the person can fix.
+                    raise
+                raise ProjectConflict(p.id, held) from e
             await record(
                 c,
                 tenant_id=tenant_id,

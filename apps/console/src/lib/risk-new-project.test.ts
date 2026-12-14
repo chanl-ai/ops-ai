@@ -53,8 +53,9 @@ test('a subject whose name could not be read is not called removed', () => {
 
 // A retry under a deleted base's id is refused forever, so only that refusal makes the next press use a new id; a lost
 // reply or a timeout keeps the id so the repeat returns the project the first press saved.
-test('only a refusal for a deleted base id spends the id', () => {
+test('only a refusal for a deleted or another team’s id spends the id', () => {
   assert.equal(idSpent({ status: 409, code: 'id_retired', message: 'x' }), true);
+  assert.equal(idSpent({ status: 409, code: 'id_taken', message: 'x' }), true);
   assert.equal(idSpent({ status: 409, code: 'name_taken', message: 'x' }), false);
   assert.equal(idSpent({ status: 503, code: 'knowledge_unavailable', message: 'x' }), false);
   assert.equal(idSpent(new Error('network')), false);

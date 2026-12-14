@@ -259,10 +259,11 @@ async def test_the_corpus_setting_has_one_writer_and_a_base_found_by_the_id_is_a
     )
     assert (direct.status_code, direct.json()["error"]["code"]) == (400, "policy_value"), direct.text
     assert "created in Settings, AI Risk" in direct.text
-    # A base of the team that sits at the derived id without the corpus marker.
+    # A base of the team that sits at the derived id without the corpus marker: the id clashes, not the name, so the
+    # card is told to press again (with a new request id), not to rename a base that is not named Policy library.
     rig.kb.bases[f"kb_{rid(7)}"] = {**rig.kb.bases["kb_vendor_notes"], "id": f"kb_{rid(7)}"}
     clash = await _corpus(signin, 7)
-    assert (clash.status_code, clash.json()["error"]["code"]) == (409, "corpus_name_taken"), clash.text
+    assert (clash.status_code, clash.json()["error"]["code"]) == (409, "id_taken"), clash.text
     assert rig.kb.bases[f"kb_{rid(7)}"]["name"] == "Vendor notes"
     for bad in ("short", "A" * 20, "0" * 21, "0" * 19 + "-"):
         refused = await signin.public.post(CORPUS, json={"requestId": bad}, headers=signin.admin)

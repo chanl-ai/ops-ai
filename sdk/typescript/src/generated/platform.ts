@@ -969,7 +969,8 @@ export interface paths {
          *     the base an interrupted create left and sets it, and a team that already has a readable corpus answers 200
          *     with it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an install that shows
          *     sample data; 409 `corpus_name_taken` when another base holds the name; 409 `id_retired` when the
-         *     `requestId` named a base that was deleted (nothing is made; send a new `requestId`); 503
+         *     `requestId` named a base that was deleted, and `id_taken` when another base holds its id (nothing is made;
+         *     send a new `requestId`); 503
          *     `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.
          */
         post: operations["risk_create_corpus"];
@@ -1015,8 +1016,10 @@ export interface paths {
          *     caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
          *     answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
          *     an install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the
-         *     holding `projectId`) for an agent or workflow already a project here; 409 `id_retired` when the `id` belonged
-         *     to a base that was deleted, which Knowledge never issues again (nothing is made; send a new `id`); 503
+         *     holding `projectId`) for an agent or workflow already a project here; 409 `already_created` (with its
+         *     `projectId`) when this `id` was saved with other values; 409 `id_retired` when the `id` belonged to a base
+         *     that was deleted, which Knowledge never issues again, and `id_taken` when another team holds it (nothing is
+         *     made; send a new `id`); 503
          *     `knowledge_unavailable` when Knowledge did not answer, with nothing left behind.
          */
         post: operations["risk_create_project"];

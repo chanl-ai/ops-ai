@@ -91,6 +91,10 @@ export function useCreateRiskProject() {
   return useMutation({
     mutationFn: (body: NewRiskProject) => sdk((ops) => ops.raw.platform.risk_create_project({ body })),
     onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+    // The project was saved by an earlier press whose reply was lost: the Portfolio shows it without a reload.
+    onError: (e) => {
+      if ((e as { code?: string }).code === 'already_created') void qc.invalidateQueries({ queryKey: RISK });
+    },
   });
 }
 

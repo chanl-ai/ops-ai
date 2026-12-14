@@ -119,6 +119,7 @@ def _same(p: RiskProjectRecord, body: RiskProjectIn) -> bool:
 
 
 UNREACHABLE = "The project was not created because Knowledge could not be reached. Try again in a minute."
+ID_TAKEN = "The project was not created because its id is in use. Press Create again."
 
 
 @dataclass
@@ -139,10 +140,12 @@ class ProjectCreate:
             )
         # Built here, not by the route: an install on sample data has no kb or agents endpoint to build it from.
         calls = calls_of()
-        await self._check_body(actor, body)
         project_id = body.id or new_id("rp")
+        # A repeat of a saved create answers with the project before the body is checked again: a business line
+        # removed since the first reply was lost must not turn it into a refusal.
         if (held := await self._held(actor, body, project_id)) is not None:
             return held
+        await self._check_body(actor, body)
         subject = (body.subject.kind, body.subject.id) if body.subject else None
         await self._names_free(actor, person, calls, body.name, body.subject)
         kb_id = f"kb_{project_id}"
@@ -176,11 +179,14 @@ class ProjectCreate:
         )
         try:
             await self.store.insert(actor.tenant_id, record, actor=actor.user_id, request_id=actor.request_id)
-        except ProjectConflict:
+        except ProjectConflict as e:
             # A create of this id that saved first adopted the same base, so it answers for this one too.
             if (held := await self._held(actor, body, project_id)) is not None:
                 return held
             await self._drop(actor, person, calls, kb_id, project_id)
+            if e.held == "id":
+                # Another team's project holds the id (the key is workspace-wide): the dialog makes a new one.
+                raise Conflict(ID_TAKEN, code="id_taken") from None
             # The project that won the race now holds the name or subject, so the check names which one.
             await self._names_free(actor, person, calls, body.name, body.subject)
             raise Conflict(
@@ -200,7 +206,12 @@ class ProjectCreate:
             return None
         if _same(held, body):
             return 200, project_out(held)
-        raise Conflict(f"A different risk project already has the id {project_id}.", code="conflict")
+        # The first create saved and its reply was lost, then the form changed: the project exists as first sent.
+        raise Conflict(
+            f"{held.name} was already created. Open it to see what was saved.",
+            code="already_created",
+            details={"projectId": project_id},
+        )
 
     async def _check_body(self, actor: Actor, body: RiskProjectIn) -> None:
         wants = body.kind if body.kind in ("agent", "workflow") else None
@@ -280,7 +291,10 @@ class ProjectCreate:
                 raise
             if e.status == 409 and await self._own_base(person, calls, body):
                 return  # a base an earlier attempt made before it stopped: the row is saved on it
-            if e.status == 409:
+            if e.code == "id_taken":
+                # Held by a base this person cannot see (another team's): the dialog makes a new id; the name is free.
+                e.message = ID_TAKEN
+            elif e.status == 409:
                 e.message = (
                     f"A knowledge base named Risk: {name} already exists in this team. Rename it or choose another "
                     "project name."

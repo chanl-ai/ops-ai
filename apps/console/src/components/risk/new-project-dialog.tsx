@@ -64,6 +64,8 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
   const canSettings = useCan('team', 'manage') === true;
   const owner = useWorkspaceIdentity()?.user.name;
   const projectId = React.useRef('');
+  // A refusal for a project that already exists links to it.
+  const [saved, setSaved] = React.useState<string | undefined>();
   const rootRef = React.useRef<HTMLDivElement>(null);
   const [asking, setAsking] = React.useState(false);
 
@@ -102,6 +104,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
     } catch (err) {
       if (idSpent(err)) projectId.current = newProjectId();
       const shown = placeRefusal(err as CreateRefusal);
+      setSaved(shown.field === 'root' ? shown.projectId : undefined);
       setError(shown.field, { message: shown.message });
     }
   });
@@ -132,7 +135,14 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
             <div ref={rootRef}>
               <Alert variant="destructive" data-testid="risk-new-project-error">
                 <CircleX className="size-4" aria-hidden />
-                <AlertDescription>{rootError}</AlertDescription>
+                <AlertDescription className="flex flex-col items-start gap-2">
+                  {rootError}
+                  {saved && (
+                    <Link href={`/risk/hub/${saved}`} className="underline underline-offset-4" data-testid="risk-new-project-open-saved">
+                      Open the project
+                    </Link>
+                  )}
+                </AlertDescription>
               </Alert>
             </div>
           )}

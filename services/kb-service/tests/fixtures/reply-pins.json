@@ -704,7 +704,7 @@
   "duplicateName": {
     "body": {
       "error": {
-        "code": "conflict",
+        "code": "name_taken",
         "kind": "input",
         "message": "A knowledge base with this name already exists.",
         "requestId": "<req>",
