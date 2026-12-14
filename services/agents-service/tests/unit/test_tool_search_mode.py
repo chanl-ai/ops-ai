@@ -172,7 +172,7 @@ def test_the_catalog_carries_the_deployment_setting() -> None:
         load_catalog(SEED_DIR, tool_search=True, tool_search_above=3),
     ]
     above = [c.settings_for(agent, "default").tool_search_above for c in catalogs]
-    assert above == [None, 20, 3], "off by default; on, the kernel's 20 or the deployment's number"
+    assert above == [None, TOOL_SEARCH_ABOVE, 3], "off by default; on, the kernel's default or the deployment's number"
 
 
 async def test_with_the_flag_off_every_tool_is_offered() -> None:
