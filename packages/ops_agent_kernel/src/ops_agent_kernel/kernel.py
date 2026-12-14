@@ -486,22 +486,38 @@ def _chat(messages: list[Json]) -> list[Json]:
     return strands_loop.chat_messages(messages)
 
 
+# Keywords whose value is one subschema, a list of them, or a map of name to subschema.
+_ONE_SCHEMA = ("items", "contains", "not", "if", "then", "else", "additionalItems")
+_SCHEMA_LISTS = ("prefixItems", "anyOf", "oneOf", "allOf")
+_SCHEMA_MAPS = ("$defs", "definitions")
+
+
 def _closed(schema: object) -> bool:
-    """Every object in the schema refuses extra keys and requires all its properties: the shape OpenAI's strict mode
-    accepts. Arrays and nested properties are checked too."""
-    if isinstance(schema, list):
-        return all(_closed(s) for s in cast(list[object], schema))
+    """Every object in the schema, at any depth, refuses extra keys and requires all its properties: the shape
+    OpenAI's strict mode accepts. Walks only the subschema keywords, so a field's name is never read as a keyword."""
     if not isinstance(schema, dict):
-        return True
+        return schema is not True
     node = cast(dict[str, object], schema)
-    props = node.get("properties")
-    if isinstance(props, dict):
-        required = node.get("required")
-        if node.get("additionalProperties") is not False or not isinstance(required, list):
+    kind = node.get("type")
+    kinds = cast(list[object], kind) if isinstance(kind, list) else [kind]
+    if "object" in kinds or "properties" in node or "additionalProperties" in node:
+        if node.get("additionalProperties") is not False:
             return False
-        if set(cast(dict[str, object], props)) != set(cast(list[object], required)):
+        props = node.get("properties", {})
+        required = node.get("required", [])
+        if not isinstance(props, dict) or not isinstance(required, list):
             return False
-    return all(_closed(v) for k, v in node.items() if k not in {"required", "enum", "const", "default", "examples"})
+        fields = cast(dict[str, object], props)
+        if set(fields) != set(cast(list[object], required)) or not all(_closed(s) for s in fields.values()):
+            return False
+    subs: list[object] = [node[k] for k in _ONE_SCHEMA if k in node]
+    for k in _SCHEMA_LISTS:
+        if isinstance(listed := node.get(k), list):
+            subs.extend(cast(list[object], listed))
+    for k in _SCHEMA_MAPS:
+        if isinstance(named := node.get(k), dict):
+            subs.extend(cast(dict[str, object], named).values())
+    return all(_closed(s) for s in subs)
 
 
 def _response_format(schema: Json | None) -> Json | None:
