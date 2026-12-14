@@ -274,3 +274,21 @@ def test_video_check_fails_on_leaks_and_clean_removes_only_what_the_story_made(t
     clash.write_text(STORY.replace("name: Client Meeting Prep", "name: Wealth Advisory Guide").replace("agent", "kb"))
     refused = python("demo_team.py", "plan-clean", str(rows_file), "--story", str(clash), "--team-id", "team_desk")
     assert refused.returncode != 0, "a story may not name a row the seed made"
+
+
+def test_a_tool_counts_as_picked_only_when_the_film_adds_it_after_ticking() -> None:
+    # fails-when: a tool ticked in the picker but never added still counts as one the rehearsed agent holds
+    # fails-when: the client-meeting-prep film ticks its tools and never clicks the picker's Add
+    sys.path.insert(0, str(VIDEOS))
+    import rehearse  # noqa: PLC0415
+    import story as stories  # noqa: PLC0415
+
+    def tick(tool: str) -> dict[str, str]:
+        return {"kind": "click", "testid": f"tools-match-{tool}"}
+
+    add = {"kind": "click", "testid": "tools-app-add"}
+    shown = {"videos": [{"n": 1, "film": [tick("a"), tick("b"), add]}, {"n": 2, "film": [tick("c")]}]}
+    assert rehearse.tools_picked(shown) == ["a", "b"], "c is ticked and never added"
+
+    real = stories.load(stories.path_of("client-meeting-prep"))
+    assert sorted(rehearse.tools_picked(real)) == sorted(real["agent"]["tools"])
