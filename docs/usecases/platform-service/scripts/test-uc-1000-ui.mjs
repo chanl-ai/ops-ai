@@ -136,7 +136,30 @@ await run(
         await page.screenshot({ path: join(SHOTS, 'reload-pending-1440.png') });
       }, page);
 
-      check('6 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('6 a project whose documents were deleted says so and turns its Ask off', async () => {
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const href = await page.locator('a[href^="/risk/hub/"]').first().getAttribute('href', { timeout: 60_000 });
+        // The project's base answers 404 in this browser only, as Knowledge does once the base is deleted.
+        const BASE = '**/v1/knowledge-bases/kb_*';
+        await page.route(BASE, (route) =>
+          route.request().method() === 'GET'
+            ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'not_found', message: 'Not found.' } }) })
+            : route.continue(),
+        );
+        await page.goto(`${consoleUrl}${href}?tab=documents`, { waitUntil: 'domcontentloaded' });
+        const tabSays = await page.getByTestId('risk-kb-gone').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        await page.getByTestId('risk-ask-project').click();
+        const projectSheet = page.getByTestId('risk-ask-project-sheet');
+        const askSays = await projectSheet.getByTestId('risk-ask-documents-gone').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const boxOff = await projectSheet.getByTestId('risk-ask-question').isDisabled();
+        const link = projectSheet.getByRole('link', { name: 'Back to the Portfolio' });
+        const toPortfolio = (await link.count()) ? await link.getAttribute('href') : null;
+        await page.screenshot({ path: join(SHOTS, 'documents-gone-1440.png') });
+        await page.unroute(BASE);
+        check('6 a project whose documents were deleted says so and turns its Ask off', tabSays && askSays && boxOff && toPortfolio === '/risk', { tabSays, askSays, boxOff, toPortfolio });
+      }, page);
+
+      check('7 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
