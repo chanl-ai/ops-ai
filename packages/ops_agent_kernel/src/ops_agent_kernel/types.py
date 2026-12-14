@@ -175,7 +175,14 @@ class WidgetTemplate:
 
 # Above this many granted tools an agent finds its tools by searching: no schema is sent until a search
 # reveals it. OPS_TOOL_SEARCH_ABOVE changes it per deployment, with the install flag tool_search on.
-TOOL_SEARCH_ABOVE = 20
+TOOL_SEARCH_ABOVE = 30
+# Fewer tools whose schemas together pass this many tokens (about 4 characters of JSON a token) are searched for
+# too: ten long schemas cost a prompt as much as many short ones. OPS_TOOL_SEARCH_TOKENS changes it per deployment.
+TOOL_SEARCH_TOKENS = 12000
+# Calls to present, search_tools and load_skill in one turn when neither the agent nor the deployment
+# (OPS_MAX_BUILTIN_CALLS) sets one. A turn that searches its tools twice, presents and searches again needs four;
+# 6 leaves room for that within the default 8 model steps.
+MAX_BUILTIN_CALLS = 6
 # The heading the never rules are written under unless the workspace's list renames it.
 NEVER_HEADING = "Never"
 
@@ -195,13 +202,16 @@ class AgentSettings:
     # Calls to the kernel's own tools (present, search_tools, load_skill) in one turn, all kinds together; past it they
     # answer "answer in text now" and are withdrawn. None: no cap. They reach no system, so max_tool_calls never
     # charges them, and without this a model can spend every step on them.
-    max_builtin_calls: int | None = 3
+    max_builtin_calls: int | None = MAX_BUILTIN_CALLS
     # Check the finished answer with no model call (answer_check.py): an error code, a stray last word, a question
     # after reads that all succeeded, uncited knowledge. A defect gets one correction call naming it.
     end_check: bool = False
     # More granted tools than this and they are searched for, not all offered; 0 means always search. None is
     # off, every tool offered: the install flag tool_search is off by default.
     tool_search_above: int | None = None
+    # With tool search on, granted schemas estimated past this many tokens are searched for at any count; None: no
+    # budget, the count alone decides.
+    tool_search_tokens: int | None = None
     # A caller's temperature within the agent's limits; None leaves the model's default.
     temperature: float | None = None
     # Checked before and after the answer by a classification call; none means today's path, no extra call.

@@ -16,8 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from ops_access import tool_waits
 from ops_agent_kernel.kernel import SEARCH_KNOWLEDGE
 from ops_agent_kernel.types import (
+    MAX_BUILTIN_CALLS,
     NEVER_HEADING,
     TOOL_SEARCH_ABOVE,
+    TOOL_SEARCH_TOKENS,
     Access,
     AgentSettings,
     Guardrail,
@@ -228,6 +230,8 @@ class AgentDefinition(_Model):
     # Per turn. Tool calls may be uncapped (the model-call cap still bounds the turn); model calls are always a number.
     max_tool_calls: int | None = 6
     max_model_calls: int = 8
+    # Calls to present, search_tools and load_skill per turn; None takes the deployment's (OPS_MAX_BUILTIN_CALLS).
+    max_builtin_calls: int | None = None
     # Mask personal data in what the agent's turns show and return (guardrails.redactPii); on by default.
     redact_pii: bool = True
     # Per conversation: a chat thread's budget when it starts, and what each Continue adds. Always numbers; the
@@ -366,6 +370,10 @@ class Catalog(_Model):
     # The deployment's tool search: above this many tools an agent searches for them; None, the install flag
     # tool_search is off and every tool is offered.
     tool_search_above: int | None = None
+    # Its schema token budget for the same search, None with the flag off.
+    tool_search_tokens: int | None = None
+    # The deployment's per-turn cap on the kernel's own tools, for an agent that sets none.
+    max_builtin_calls: int = MAX_BUILTIN_CALLS
     # Agents taken out of service (paused, unpublished): kept so a turn already under way, or an approval decided
     # after the pause, finishes on the definition it started with. No new turn starts on them.
     _retired: dict[str, AgentDefinition] = PrivateAttr(default_factory=dict[str, AgentDefinition])
@@ -433,6 +441,8 @@ class Catalog(_Model):
             # Every chat answer is checked for codes, stray endings and uncited knowledge before it is kept.
             end_check=True,
             tool_search_above=self.tool_search_above,
+            tool_search_tokens=self.tool_search_tokens,
+            max_builtin_calls=self.max_builtin_calls if agent.max_builtin_calls is None else agent.max_builtin_calls,
             redact_pii=agent.redact_pii,
             guardrails=[
                 Guardrail(
@@ -477,9 +487,12 @@ def load_catalog(
     *,
     tool_search: bool = False,
     tool_search_above: int | None = None,
+    tool_search_tokens: int | None = None,
+    max_builtin_calls: int | None = None,
 ) -> Catalog:
     """With no seed directory (outside dev, unless one is named) the catalogue is empty. `tool_search` is the install
-    flag and `tool_search_above` its threshold, None for the kernel's default."""
+    flag, `tool_search_above` and `tool_search_tokens` its thresholds; None takes the kernel's default, as does
+    `max_builtin_calls`."""
 
     def read(name: str, empty: Any) -> Any:
         return json.loads((seed_dir / name).read_text()) if seed_dir else empty
@@ -497,4 +510,8 @@ def load_catalog(
         tool_search_above=(TOOL_SEARCH_ABOVE if tool_search_above is None else tool_search_above)
         if tool_search
         else None,
+        tool_search_tokens=(TOOL_SEARCH_TOKENS if tool_search_tokens is None else tool_search_tokens)
+        if tool_search
+        else None,
+        max_builtin_calls=MAX_BUILTIN_CALLS if max_builtin_calls is None else max_builtin_calls,
     )

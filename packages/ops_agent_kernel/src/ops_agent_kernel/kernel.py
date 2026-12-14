@@ -1416,15 +1416,26 @@ async def run_turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[Kernel
             yield event
 
 
+def _schema_tokens(grants: list[ToolGrant]) -> int:
+    """The granted tools' schemas as the model would be sent them, estimated at 4 characters of JSON a token."""
+    sent = [{"name": g.name, "description": g.description, "parameters": g.input_schema} for g in grants]
+    return len(json.dumps(sent)) // 4
+
+
 async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEvent]:
     """One turn's events as the model's loop produces them."""
     # Every turn may present a shaped answer (a comparison table) without a tool behind it. A structured
     # call with no tools (memory extraction, a workflow's AI step) answers with its schema's JSON only, so it is offered
     # nothing to call.
     builtins = bool(req.tools) or req.output_schema is None
-    # Many tools: each is deferred and the kernel's deferred `search_tools` reveals the ones the model finds.
-    above = req.settings.tool_search_above
-    searching = builtins and above is not None and len(req.tools) > above
+    # Many tools, or schemas long enough to fill the prompt: each is deferred and the kernel's deferred `search_tools`
+    # reveals the ones the model finds.
+    above, budget = req.settings.tool_search_above, req.settings.tool_search_tokens
+    searching = (
+        builtins
+        and above is not None
+        and (len(req.tools) > above or (budget is not None and _schema_tokens(req.tools) > budget))
+    )
     plans = builtins and loop_kinds.has_plan(req.loop)
     state = _TurnState(
         req=req,
