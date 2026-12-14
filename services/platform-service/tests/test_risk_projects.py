@@ -70,6 +70,10 @@ class FakeKnowledge:
             if self.mode == "silent":
                 self.bases[body["id"]] = {"team": team, **body}
                 raise httpx.ReadTimeout("no answer", request=request)
+            if self.mode == "making":
+                # Makes the base, then is still answering when the request is cancelled.
+                self.bases[body["id"]] = {"team": team, **body}
+                await asyncio.Event().wait()
             if any(b["name"].lower() == body["name"].lower() and b["team"] == team for b in self.bases.values()):
                 return _json(409, {"code": "name_taken", "message": "A knowledge base with this name already exists."})
             if body["id"] in self.bases:
@@ -458,6 +462,32 @@ async def test_a_create_cancelled_after_its_base_is_made_removes_the_base(
         await asyncio.sleep(0.02)
     assert ("DELETE", "/v1/knowledge-bases/kb_rp_cancelled") in edge.kb.calls
     assert "kb_rp_cancelled" not in edge.kb.bases
+
+
+async def _cancel_once_made(kb: FakeKnowledge, kb_id: str, send: Any) -> None:
+    """Starts `send`, cancels it once Knowledge holds `kb_id` while still answering, then waits for the delete."""
+    request = asyncio.create_task(send)
+    for _ in range(500):
+        if kb_id in kb.bases:
+            break
+        await asyncio.sleep(0.01)
+    assert kb_id in kb.bases, "Knowledge made the base before the cancel"
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    for _ in range(50):
+        if kb_id not in kb.bases:
+            break
+        await asyncio.sleep(0.02)
+
+
+async def test_a_create_cancelled_while_knowledge_makes_the_base_removes_it(edge: Edge, signin: SignInRig) -> None:
+    edge.kb.mode = "making"
+    send = signin.public.post(PROJECTS, json=_body("Half made", id="rp_half_made"), headers=signin.admin)
+    await _cancel_once_made(edge.kb, "kb_rp_half_made", send)
+    edge.kb.mode = "up"
+    assert ("DELETE", "/v1/knowledge-bases/kb_rp_half_made") in edge.kb.calls
+    assert "kb_rp_half_made" not in edge.kb.bases
 
 
 async def test_two_overlapping_creates_of_one_id_never_delete_the_saved_projects_base(

@@ -8,6 +8,7 @@ database are real."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,6 +26,7 @@ from .test_risk_projects import (  # pyright: ignore[reportPrivateUsage]
     FakeAgents,
     FakeKnowledge,
     _body,  # pyright: ignore[reportPrivateUsage]
+    _cancel_once_made,  # pyright: ignore[reportPrivateUsage]
     _json,  # pyright: ignore[reportPrivateUsage]
     _wire,  # pyright: ignore[reportPrivateUsage]
 )
@@ -178,6 +180,28 @@ async def test_a_bad_question_is_refused_and_a_deleted_project_base_never_falls_
     gone = await _ask(signin, project)
     assert (gone.status_code, gone.json()["error"]["code"]) == (409, "project_base_deleted"), gone.text
     assert len(rig.kb.asked) == 1, "one ask, with the project's base first; never a second with the corpus alone"
+
+
+async def test_a_corpus_create_cancelled_while_or_after_knowledge_makes_the_base_removes_it(
+    rig: Rig, signin: SignInRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Cancelled while Knowledge is still answering the create, which made the base.
+    rig.kb.mode = "making"
+    await _cancel_once_made(rig.kb, f"kb_{rid(1)}", _corpus(signin, 1))
+    rig.kb.mode = "up"
+    assert ("DELETE", f"/v1/knowledge-bases/kb_{rid(1)}") in rig.kb.calls
+    assert rig.kb.bases == {}
+
+    # Cancelled after the base was made, while the team's setting is written.
+    async def stuck(self: PolicyStore, *args: Any, **kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PolicyStore, "set", stuck)
+        await _cancel_once_made(rig.kb, f"kb_{rid(2)}", _corpus(signin, 2))
+    assert ("DELETE", f"/v1/knowledge-bases/kb_{rid(2)}") in rig.kb.calls
+    assert rig.kb.bases == {}
+    assert (await signin.public.get(CORPUS, headers=signin.admin)).json()["data"]["state"] == "none"
 
 
 async def test_a_corpus_create_that_fails_leaves_no_base(

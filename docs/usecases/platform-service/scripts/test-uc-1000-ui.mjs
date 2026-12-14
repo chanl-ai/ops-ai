@@ -12,6 +12,8 @@ import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from
 
 const ADMIN = 'p.shah@harborpine.example';
 const PASSWORD = 'northfield-demo';
+// A viewer in the same team: no access.manage, so no AI Risk.
+const MEMBER = 'r.menon@harborpine.example';
 const SHOTS = evidenceDir('1000', 'uc');
 const ANSWERS = '**/v1/risk/answers';
 const QUESTION = 'Who must tell Model Risk when a vendor changes its model?';
@@ -210,7 +212,59 @@ await run(
         check('8 a team with no project sees three ordered first steps, not zeros', ok, { shown, order, tiles, sideways });
       }, page);
 
-      check('9 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('9 a create refused because the agent already has a project links to that project', async () => {
+        // The create answers as it does for a taken agent, in this browser only; the holder is the seeded card project.
+        const CREATE = '**/v1/risk/projects';
+        await page.route(CREATE, (route) =>
+          route.request().method() === 'POST'
+            ? route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'subject_taken', status: 409, message: 'That agent already has a risk project. Open that project instead.', details: { field: 'subject', projectId: 'rp_demo_card_limits' } } }) })
+            : route.continue(),
+        );
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        await page.locator('#risk-project-name').fill('Second look');
+        await page.getByRole('radio', { name: /Agent or workflow built here/ }).click();
+        await page.locator('#risk-project-subject').click();
+        await page.locator('[role="option"]:not([aria-disabled="true"])').first().click({ timeout: 30_000 });
+        await page.getByTestId('risk-project-create').click();
+        const link = page.getByTestId('risk-new-project-open-subject-project');
+        const shown = await link.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const href = shown ? await link.getAttribute('href') : null;
+        await page.screenshot({ path: join(SHOTS, 'subject-taken-1440.png') });
+        await page.unroute(CREATE);
+        await page.keyboard.press('Escape');
+        check('9 a create refused because the agent already has a project links to that project', href === '/risk/hub/rp_demo_card_limits', { shown, href });
+      }, page);
+
+      await step('10 a role that manages the team but not AI Risk sees one no-access message in its settings', async () => {
+        // A custom role with team.manage and without access.manage: Priya's own permissions with that one cell taken out,
+        // in this browser only. The page must refuse once, never show a card whose read the server refuses.
+        const ME = '**/v1/me';
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'access' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await page.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        await page.goto(`${consoleUrl}/settings/team/risk`, { waitUntil: 'domcontentloaded' });
+        const refused = await page.getByTestId('query-forbidden').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const cards = await page.locator('[data-testid^="team-corpus-"]').count();
+        const retries = await page.getByRole('button', { name: 'Retry' }).count();
+        await page.screenshot({ path: join(SHOTS, 'settings-no-risk-cell-1440.png') });
+        await page.unroute(ME);
+        check('10 a role that manages the team but not AI Risk sees one no-access message in its settings', refused && cards === 0 && retries === 0, { refused, cards, retries });
+      }, page);
+
+      await step('11 a member without the AI Risk permission is refused its settings', async () => {
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
+        await member.goto(`${consoleUrl}/settings/team/risk`, { waitUntil: 'domcontentloaded' });
+        const refused = await member.getByTestId('query-forbidden').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const cards = await member.locator('[data-testid^="team-corpus-"]').count();
+        await member.close();
+        check('11 a member without the AI Risk permission is refused its settings', refused && cards === 0, { refused, cards });
+      }, page);
+
+      check('12 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }

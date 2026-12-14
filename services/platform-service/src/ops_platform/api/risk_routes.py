@@ -1,5 +1,6 @@
-"""The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub, /v1/risk/assessments/{id}/draft and
-/v1/risk/corpus, and POST /v1/risk/projects, /v1/risk/projects/{id}/answers, /v1/risk/answers and /v1/risk/corpus.
+"""The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub, /v1/risk/assessments/{id}/draft,
+/v1/risk/subject-options and /v1/risk/corpus, and POST /v1/risk/projects, /v1/risk/projects/{id}/answers,
+/v1/risk/answers and /v1/risk/corpus.
 
 Each acts in one team, chosen as every team route chooses it (`acting`: X-Team-Id among the caller's teams, else 403),
 and reads through the source on `app.state.risk_source` (ops_platform.risk). The routes are always registered, so the
