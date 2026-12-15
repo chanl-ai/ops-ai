@@ -3257,10 +3257,9 @@ class KnowledgeService:
         await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
         return await self.tombstones(who, source_id)
 
-    @staticmethod
-    def _merged(current: SourceSettings, given: dict[str, JsonValue]) -> SourceSettings:
+    def _merged(self, current: SourceSettings, given: dict[str, JsonValue]) -> SourceSettings:
         try:
-            return merged(current, given)
+            return merged(current, given, table_rows=self.table_rows)
         except InvalidSettings as e:
             raise ValidationFailed(str(e), code="invalid_settings") from e
 

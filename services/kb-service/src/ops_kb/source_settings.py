@@ -70,6 +70,17 @@ class InvalidSettings(ValueError):
 # per row for each lookup table. `table_rows=False` (the environment's kb_table_rows_default) gives the steps every
 # file source was indexed with before rows became pieces, which an item that recorded no settings was built with.
 FILE_SPLIT: list[IngestStrategy] = list(DOCUMENTS_SPLIT)
+
+
+def preset_of(strategies: list[IngestStrategy], *, table_rows: bool = True) -> str:
+    """The preset label for a source's steps. `ops_ingest` names the headings-only steps Email templates, because with
+    rows on they are the steps before rows and mark a source not yet upgraded. With rows off they are the default
+    every file source starts on, so they read as Documents."""
+    if not table_rows and set(strategies) - {"card"} == set(LEGACY_DOCUMENTS_SPLIT):
+        return "documents"
+    return preset_for(strategies)
+
+
 # Kinds whose content is pages of a site or an app, where menus, footers and banners are noise.
 WEB_KINDS = ("web",)
 CONNECTOR_KINDS = ("tool",)
@@ -84,7 +95,7 @@ def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard", tabl
     strategies: list[IngestStrategy] = ["clean", "structure", "context_headers"] if web else list(file_split)
     ingest = IngestSettings.model_validate(
         {
-            "preset": preset_for(strategies),
+            "preset": preset_of(strategies, table_rows=table_rows),
             "strategies": strategies,
             "size": 400,
             "overlap": 40,
@@ -123,7 +134,7 @@ def stored(
     out = SourceSettings.model_validate({**wire(base), **raw})
     # The preset is only a label for the steps, so it is read from them: a source saved under an older label shows
     # the one its steps match.
-    ingest = out.ingest.model_copy(update={"preset": preset_for(out.ingest.strategies)})
+    ingest = out.ingest.model_copy(update={"preset": preset_of(out.ingest.strategies, table_rows=table_rows)})
     return out.model_copy(update={"ingest": ingest})
 
 
@@ -135,7 +146,7 @@ def wire(s: SourceSettings) -> dict[str, JsonValue]:
 WEB_SCHEDULE: dict[str, JsonValue] = {"kind": "daily", "time": "02:00", "tz": "UTC"}
 
 
-def merged(current: SourceSettings, patch: dict[str, JsonValue]) -> SourceSettings:
+def merged(current: SourceSettings, patch: dict[str, JsonValue], *, table_rows: bool = True) -> SourceSettings:
     """`current` with the parts `patch` names replaced (a nested part merged key by key), validated as a whole.
     The AI-step approval is the knowledge owner's decision on its own route, so a settings save never changes it;
     an AI step added since the approval waits for it again."""
@@ -154,9 +165,8 @@ def merged(current: SourceSettings, patch: dict[str, JsonValue]) -> SourceSettin
     try:
         out = SourceSettings.model_validate(data)
         # The preset is read from the steps, as `stored` does.
-        out = out.model_copy(
-            update={"ingest": out.ingest.model_copy(update={"preset": preset_for(out.ingest.strategies)})}
-        )
+        label = preset_of(out.ingest.strategies, table_rows=table_rows)
+        out = out.model_copy(update={"ingest": out.ingest.model_copy(update={"preset": label})})
     except ValidationError as e:
         first = e.errors()[0]
         where = ".".join(str(p) for p in first["loc"])

@@ -59,6 +59,13 @@ FEES = (
 ASK = "what is the fee for Swiss franc 4"
 
 
+@pytest.fixture(autouse=True)
+def rows_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most of this file is about the move to rows, which the code no longer makes by itself: the switch is set on
+    here, and a test that needs it off or unset says so."""
+    monkeypatch.setenv(SWITCH, "true")
+
+
 async def _written(engine: AsyncEngine, tenant: str, reason: str, *updates: sa.Update) -> None:
     """Runs updates the API cannot make, in the tenant's scope as the store's own writes run, and checks that each one
     matched a row. SQL Server's row filter hides every row from a connection that carries no session context, so an
@@ -203,7 +210,7 @@ async def test_items_with_no_recorded_settings_are_rebuilt_once_the_default_gain
         data(await before.post(f"/v1/sources/{src['id']}/sync"))
         await _as_first_built(engine, tenant, src["id"])
         assert data(await before.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     async with kb_client(engine, tenant, files=intake) as after:
         assert data(await after.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is True
         data(await after.post(f"/v1/sources/{src['id']}/sync"))
@@ -253,7 +260,7 @@ async def test_the_schedule_moves_a_source_saved_with_the_old_steps_to_table_row
         whole = (await texts(old, kb_id, ASK))[0]
     assert "fee 21 dollars" in whole and "fee 51 dollars" in whole, whole
 
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     service = beat_service(engine, tenant, intake)
     for _ in range(2):
         await one_pass(service, monkeypatch)
@@ -274,7 +281,12 @@ async def test_the_schedule_moves_a_source_saved_with_the_old_steps_to_table_row
     async with kb_client(engine, tenant, files=intake) as back:
         shown = data(await back.get(f"/v1/sources/{src['id']}"))
         again = (await texts(back, kb_id, ASK))[0]
-    assert (shown["ingest"]["strategies"], shown["reindexNeeded"]) == ([*LEGACY, "card"], False), shown
+    # With the switch off the old steps are the default, so they read as Documents and not as Email templates.
+    assert (shown["ingest"]["strategies"], shown["ingest"]["preset"], shown["reindexNeeded"]) == (
+        [*LEGACY, "card"],
+        "documents",
+        False,
+    ), shown
     assert "fee 21 dollars" in again and "fee 51 dollars" in again, again
 
     log = AuditLog()
@@ -313,7 +325,7 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     await _as_first_built(engine, tenant, failing["id"])
     await _without_file(engine, tenant, no_file["id"])
 
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     readings = BrokenReadings(intake)
     readings.broken = frozenset({file_id})
     service = beat_service(engine, tenant, intake, readings)
@@ -401,7 +413,7 @@ async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_
             await store.put_card(
                 tenant, item.team_id, item_id, version=item.version, digest=item.content_digest, card=card
             )
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     async with kb_client(engine, tenant, files=intake) as new:
         saved = data(await new.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": [*WITH_ROWS, "card"]}}))
         run = await finished(new, saved["rebuild"]["id"])
@@ -447,7 +459,7 @@ async def test_a_source_a_person_set_back_to_the_old_steps_is_not_upgraded_again
     async with kb_client(engine, tenant, files=intake) as old:
         kb_id = await base(old, "Wire fees")
         first = await fee_source(old, kb_id, "Fee pages")
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     service = beat_service(engine, tenant, intake)
     await one_pass(service, monkeypatch)
     await settled(service)
@@ -457,7 +469,7 @@ async def test_a_source_a_person_set_back_to_the_old_steps_is_not_upgraded_again
     monkeypatch.setenv(SWITCH, "false")
     async with kb_client(engine, tenant, files=intake) as old:
         second = await fee_source(old, kb_id, "Fee pages 2")
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     service = beat_service(engine, tenant, intake)
     for _ in range(2):
         await one_pass(service, monkeypatch)
@@ -477,7 +489,7 @@ async def test_a_process_with_the_switch_on_and_one_with_it_off_do_not_undo_each
     async with kb_client(engine, tenant, files=intake) as old:
         src = await fee_source(old, await base(old, "Wire fees"))
     off = beat_service(engine, tenant, intake)
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     on = beat_service(engine, tenant, intake)
     for service in (on, off, on, off, on, off):
         await one_pass(service, monkeypatch)
@@ -515,7 +527,7 @@ async def test_table_rows_a_person_chose_after_the_schedule_reverted_a_source_st
     async with kb_client(engine, tenant, files=intake) as old:
         src = await fee_source(old, await base(old, "Wire fees"))
     off = beat_service(engine, tenant, intake)
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     on = beat_service(engine, tenant, intake)
     for service in (on, off):
         await one_pass(service, monkeypatch)
@@ -558,7 +570,7 @@ async def test_a_source_the_schedule_left_alone_is_not_moved_when_a_person_later
         kb_id = await base(old, "Wire fees")
         made = {"type": "text", "name": "Fee pages", "kbIds": [kb_id], "ingest": {"strategies": ["fixed"]}}
         src = data(await old.post("/v1/sources", json=made), 201)
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     service = beat_service(engine, tenant, intake)
     await one_pass(service, monkeypatch)
     await settled(service)
@@ -581,7 +593,7 @@ async def test_the_schedule_leaves_a_source_a_run_holds_and_moves_it_once_the_ru
     monkeypatch.setenv(SWITCH, "false")
     async with kb_client(engine, tenant, files=intake) as old:
         src = await fee_source(old, await base(old, "Wire fees"))
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     service = beat_service(engine, tenant, intake)
     held = await service.take_lease(tenant, src["id"])
     assert held is not None
@@ -607,7 +619,7 @@ async def test_a_mark_is_saved_on_the_source_as_it_is_under_the_lease_not_as_the
     monkeypatch.setenv(SWITCH, "false")
     async with kb_client(engine, tenant, files=intake) as old:
         src = await fee_source(old, await base(old, "Wire fees"))
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     service = beat_service(engine, tenant, intake)
     with acting_as(DEV_TEAM):
         [listed] = await service.store.sources(tenant, [src["id"]])
@@ -628,6 +640,13 @@ def test_a_fresh_deploy_reads_the_switch_off(path: str, monkeypatch: pytest.Monk
     [value] = re.findall(rf'{SWITCH}"?\s*[=:]\s*"([^"]*)"', text)
     monkeypatch.setenv(SWITCH, value)
     assert Settings().kb_table_rows_default is False, (path, value)
+
+
+def test_an_install_with_no_deploy_file_reads_the_switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The code default is off as the deploy files are, so a stack started without them (a local one, a new install)
+    keeps the old split too: a new source made there gets rows only where the variable says true."""
+    monkeypatch.delenv(SWITCH)
+    assert Settings().kb_table_rows_default is False
 
 
 async def test_a_change_of_the_ocr_mode_starts_no_rebuild_from_the_schedule(
@@ -669,7 +688,7 @@ async def test_a_source_the_schedule_moved_carries_its_mark_and_a_second_pass_st
     monkeypatch.setenv(SWITCH, "false")
     async with kb_client(engine, tenant, files=intake) as old:
         src = await fee_source(old, await base(old, "Wire fees"))
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     service = beat_service(engine, tenant, intake)
     for _ in range(2):
         await one_pass(service, monkeypatch)
@@ -698,7 +717,7 @@ async def test_the_pieces_a_rebuild_writes_are_those_a_new_source_writes(
     monkeypatch.setenv(SWITCH, "false")
     async with kb_client(engine, tenant, files=intake) as old:
         moved = await fee_source(old, await base(old, "Wire fees"))
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     service = beat_service(engine, tenant, intake)
     await one_pass(service, monkeypatch)
     await settled(service)
@@ -731,7 +750,7 @@ async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_an
     async with kb_client(engine, tenant, files=intake, embedder=embedder) as old:
         kb_id = await base(old, "Wire fees")
         src = await fee_source(old, kb_id)
-    monkeypatch.delenv(SWITCH)
+    monkeypatch.setenv(SWITCH, "true")
     gate = asyncio.Event()
     embed_now = KnowledgeService.embed_now
 

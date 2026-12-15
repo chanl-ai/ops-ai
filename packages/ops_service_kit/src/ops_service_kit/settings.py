@@ -398,11 +398,12 @@ class Settings(BaseSettings):
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
     kb_ocr: Literal["off", "auto", "always"] = "auto"
     # Whether a file source splits a lookup table into one piece per row by default (the `documents` steps). False is
-    # the way back from the old split if row pieces answer worse: new and settings-less sources split as they did
-    # before rows became pieces. Only kb-service reads it, to choose the defaults it gives a source. The deploy files
-    # set it false for the whole install (there is no per-team switch) and rows are turned on per source after the table
-    # eval; this default is what a local stack and tests read.
-    kb_table_rows_default: bool = True
+    # the old split, which every install starts on until row pieces are shown to answer no worse: new and settings-less
+    # sources split as they did before rows became pieces, and it is the way back if they answer worse. Only
+    # kb-service reads it, to choose the defaults it gives a source. It is false in the code and in the deploy files,
+    # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
+    # `true` here turns them on as the default for every source.
+    kb_table_rows_default: bool = False
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is

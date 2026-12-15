@@ -95,9 +95,13 @@ def main() -> None:
             pieces.get("shape") == "chunks" and pieces.get("synthesisMs") == 0 and pieces.get("chunks"),
             {key: pieces.get(key) for key in ("shape", "synthesisMs")},
         )
-        # The table goes into the source as it is, with no ingest settings of its own. Its rows differ only by a number
-        # (Swiss franc 1 and Swiss franc 4), so unless each row is its own piece every piece of the table matches a
-        # question alike; each row's fee differs, so the fee in the first passage says which row it is.
+        # The source is set to one piece per row first: the install's default is the headings-only split. The table's
+        # rows differ only by a number (Swiss franc 1 and Swiss franc 4), so unless each row is its own piece every
+        # piece of the table matches a question alike; each row's fee differs, so the fee in the first passage says
+        # which row it is.
+        steps = [s for s in src["ingest"]["strategies"] if s != "table_rows"]
+        steps.insert(steps.index("context_headers") + 1, "table_rows")
+        data(k.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": steps}}))
         data(k.post(f"/v1/sources/{src['id']}/items", json={"name": "wire-cut-offs", "title": "Wire cut-offs", "text": TABLE}))
         first = {name: first_passage(k, base["id"], f"what is the fee for a {name} wire") for name in ASKED}
         check(

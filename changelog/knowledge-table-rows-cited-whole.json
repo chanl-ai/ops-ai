@@ -1,6 +1,6 @@
 {
   "date": "2026-12-14",
-  "title": "Table answers cite the whole row",
-  "description": "A question answered by one row of a fee or price table now cites that whole row, so the right value is found.",
+  "title": "Table answers cite the whole right row",
+  "description": "A source can split a fee or price table into one piece per row, so an answer cites the whole row. Off by default.",
   "tag": "improved"
 }

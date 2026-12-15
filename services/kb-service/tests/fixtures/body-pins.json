@@ -142,7 +142,6 @@
           "strategies": [
             "structure",
             "context_headers",
-            "table_rows",
             "card"
           ]
         },
@@ -286,8 +285,7 @@
           "size": 800,
           "strategies": [
             "structure",
-            "context_headers",
-            "table_rows"
+            "context_headers"
           ]
         },
         "sources": [
@@ -406,8 +404,7 @@
           "size": 800,
           "strategies": [
             "structure",
-            "context_headers",
-            "table_rows"
+            "context_headers"
           ]
         },
         "sources": [
@@ -502,7 +499,6 @@
           "strategies": [
             "structure",
             "context_headers",
-            "table_rows",
             "card"
           ]
         },
@@ -587,7 +583,6 @@
           "strategies": [
             "structure",
             "context_headers",
-            "table_rows",
             "card"
           ]
         },
@@ -815,8 +810,7 @@
           "size": 900,
           "strategies": [
             "structure",
-            "context_headers",
-            "table_rows"
+            "context_headers"
           ]
         },
         "sources": [
@@ -930,8 +924,7 @@
           "size": 800,
           "strategies": [
             "structure",
-            "context_headers",
-            "table_rows"
+            "context_headers"
           ]
         },
         "sources": [
@@ -1010,7 +1003,6 @@
           "strategies": [
             "structure",
             "context_headers",
-            "table_rows",
             "card"
           ]
         },
@@ -1101,7 +1093,6 @@
           "strategies": [
             "structure",
             "context_headers",
-            "table_rows",
             "card"
           ]
         },
