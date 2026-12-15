@@ -306,10 +306,15 @@ class IdentityStore(TenantDb):
         request_id: str,
         kind: str = "console",
         team_id: str | None = None,
+        grace_since: str | None = None,
     ) -> bool:
-        """Swap the refresh hash when `presented` is the current one and the session lives. Otherwise the token was
-        rotated already, so someone holds a copy: the session is revoked and the reuse audited. `kind` keeps a
-        console token and an assistant's from renewing each other: a session of the other kind is left alone."""
+        """Swap the refresh hash when `presented` is the current one and the session lives; the hash it replaces is
+        kept as the previous one, with the time of the rotation. A `presented` that is the previous one and was
+        rotated at or after `grace_since` also swaps, the reply that carried the new token having been lost; that
+        takes the current hash alone, so the window stays measured from the rotation and a token two rotations back
+        is never one of the two. Otherwise the token was rotated already and someone holds a copy: the session is
+        revoked and the reuse audited. `kind` keeps a console token and an assistant's from renewing each other: a
+        session of the other kind is left alone."""
         live = (
             sessions.c.id == ref.id,
             sessions.c.kind == kind,
@@ -317,13 +322,28 @@ class IdentityStore(TenantDb):
             sessions.c.expires_at > at,
         )
         async with self.tenant_tx(ref.tenant_id) as c:
+            # Both databases evaluate the right-hand sides against the row as it was, so the old hash moves to
+            # `prev_refresh_hash` in the same statement that replaces it.
             swapped = await c.execute(
                 sessions.update()
                 .where(*live, sessions.c.refresh_hash == presented)
-                .values(refresh_hash=replacement, last_seen_at=at)
+                .values(
+                    prev_refresh_hash=sessions.c.refresh_hash,
+                    refresh_hash=replacement,
+                    rotated_at=at,
+                    last_seen_at=at,
+                )
             )
             if swapped.rowcount == 1:
                 return True
+            if grace_since is not None:
+                late = await c.execute(
+                    sessions.update()
+                    .where(*live, sessions.c.prev_refresh_hash == presented, sessions.c.rotated_at >= grace_since)
+                    .values(refresh_hash=replacement, last_seen_at=at)
+                )
+                if late.rowcount == 1:
+                    return True
         async with self.tenant_tx(ref.tenant_id) as c:
             revoked = await c.execute(sessions.update().where(*live).values(revoked_at=at))
             if revoked.rowcount == 1:

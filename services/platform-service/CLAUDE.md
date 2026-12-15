@@ -60,7 +60,7 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 | Rule | Detail |
 |---|---|
 | One issuer | No other service mints a platform, refresh, step-up or acting-for token; they verify |
-| Short tokens | Platform tokens live 15 minutes, service tokens 60 seconds, step-up tokens 5 minutes; refresh tokens rotate and a reused one ends the session |
+| Short tokens | Platform tokens live 15 minutes, service tokens 60 seconds, step-up tokens 5 minutes; refresh tokens rotate; the previous console one renews once within `OPS_PLATFORM_REFRESH_GRACE_SECONDS`, and a token reused past that ends the session |
 | Secrets at rest | API key secrets are shown once and stored as SHA-256; sign-in secrets are sealed |
 | Internal port | `:8711` stays on localhost or the private network; a new internal route goes on the internal app and depends on `CurrentService` |
 | Audit | Every change to identity, roles, keys and sign-in settings writes an audit row; tests assert it |
@@ -78,6 +78,8 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/platform-service -q <tests>` before the push
 - A test that flips `OPS_FLAGS` or `OPS_RISK_SOURCE` after the `signin` rig is built => the app read its settings at build, so set them in a fixture listed before `signin`
 - A Risk route that passes `calls()` into its use case => a sample install has no `OPS_KB_URL` to build the client from and answers 500; pass `calls` itself and build the client after the sample check
+- A migration revision id longer than 32 characters => `alembic_version_platform.version_num` is `varchar(32)` and the version update fails after the DDL ran; keep the id at `YYYYMMDD_HHMM_<short name>` within 32
+- A test that moves time for a session => advance the `platform.clock` fixture (`SteppedClock`), never sleep; token checks in `auth.py` read the same clock, so a token minted after an advance still verifies
 - A test that expects an unhandled error from a route to raise => the kit's middleware answers 500 instead; assert the status and what was cleaned up
 
 ## Reference docs
