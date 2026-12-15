@@ -208,28 +208,25 @@ def is_record_id(value: object) -> bool:
     )
 
 
-def _names_a_record(name: str) -> bool:
-    """Whether the field `name` holds a record's own number or id: a record word with identifier words after it
-    (CaseNumber, ticket_id, orderNo), or an id of something that is not personal data (Id, ContactId, owner_id)."""
+def _keeps_record_value(name: str, value: object) -> bool:
+    """Whether `value` under the field `name` is a record's own number or id and is shown as it is. Two cases only: a
+    record word with identifier words after it (CaseNumber, ticket_id, orderNo) holding one id-shaped run that no
+    pattern reads as an SSN, card, phone or email, and a name ending in id (Id, ContactId, owner_id) holding a
+    Salesforce record id. Any other number under a name ending in id (beneficiary_id, memberId) is an account number
+    and stays masked."""
     words = _words(name)
     if not words or field_kind(name) is not None:
         return False
-    if words[-1] in ("id", "ids"):
-        return True
-    return any(
+    if any(
         w in _RECORD_NAMES and words[i + 1 :] and all(x in _ID_WORDS for x in words[i + 1 :])
         for i, w in enumerate(words)
-    )
-
-
-def _kept_id(value: object) -> bool:
-    """Whether `value`, under a field that names a record's number or id, is shown as it is: one id-shaped run that no
-    pattern reads as an SSN, card, phone or email."""
-    return (
-        isinstance(value, str)
-        and _ID_SHAPED.fullmatch(value) is not None
-        and not any(p.fullmatch(value) for p in (_SSN, _CARD, _PHONE, _EMAIL))
-    )
+    ):
+        return (
+            isinstance(value, str)
+            and _ID_SHAPED.fullmatch(value) is not None
+            and not any(p.fullmatch(value) for p in (_SSN, _CARD, _PHONE, _EMAIL))
+        )
+    return words[-1] in ("id", "ids") and is_record_id(value)
 
 
 def _keyed(m: re.Match[str]) -> str:
@@ -346,7 +343,7 @@ def _walk(
         return _whole(value, shown, key or "", text, hidden)
     if shown is not None:
         return value
-    if key and _kept_id(value) and _names_a_record(key):
+    if key and _keeps_record_value(key, value):
         return value
     if isinstance(value, str):
         return text(value)

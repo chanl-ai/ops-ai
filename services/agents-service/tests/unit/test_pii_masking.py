@@ -149,11 +149,20 @@ def test_a_salesforce_case_keeps_its_record_ids_and_case_number_and_masks_its_co
         "Id": "5003000000D8cuIAAR",
         "CaseNumber": "00044817",
         "AccountId": "001300000000ACMEAA",
-        "ContactId": "30045120",
+        "ContactId": "0033000000F3aBcAAJ",
         "SuppliedPhone": "(415) 555-0134",
         "SuppliedEmail": "dana@acme.example",
     }
     assert masked(case) == {**case, "SuppliedPhone": "[phone]", "SuppliedEmail": "[email]"}
+
+
+@pytest.mark.parametrize("key", ["beneficiary_id", "memberId", "payee_id", "customerId"])
+@pytest.mark.parametrize("number", ["123456789012", "000123456789", "30045120", "12345678901234567"])
+def test_a_number_under_any_field_ending_in_id_is_still_masked(key: str, number: str) -> None:
+    """Only a Salesforce record id and a record word's own number (CaseNumber, ticket_id) are shown as they are: an
+    8 to 17 digit number under beneficiary_id or memberId is an account number, which the masker must hide."""
+    shown = masked({key: number})[key]
+    assert shown != number, f"{key} {number} was shown as it is"
 
 
 @pytest.mark.parametrize(
