@@ -471,6 +471,25 @@ def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests
     assert ci_local.condition(step["if"], plan(tmp_path, "apps/console/src/x.ts", event="pull_request")) is False
 
 
+def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(tmp_path: Path) -> None:
+    """test_stg_prototype.py copies files out of deploy/fly and deploy/images, so a change of one of them breaks a
+    script test while touching nothing under scripts/. A change of deploy/fly/staging/apps.py alone passed its pull
+    request and its queue run with the script tests skipped, and the push to develop, which plans every suite, failed
+    on them."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
+    for changed in ("deploy/fly/staging/apps.py", "deploy/images/chains"):
+        for event in ("pull_request", "merge_group"):
+            p = plan(tmp_path, changed, event=event)
+            assert (p["full"], _runs("checks", p), ci_local.condition(step["if"], p)) == ("false", True, True), (
+                event,
+                changed,
+                p,
+            )
+    # Other files under deploy/ stay out: the compose and k8s proofs have their own checks.
+    assert ci_local.condition(step["if"], plan(tmp_path, "deploy/k8s/base/x.yaml", event="pull_request")) is False
+
+
 def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) -> None:
     p = plan(tmp_path, "make/env.mk")
     parts = [e["part"] for e in json.loads(p["repo_jobs"])]
