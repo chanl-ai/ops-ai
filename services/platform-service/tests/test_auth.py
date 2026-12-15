@@ -242,6 +242,30 @@ async def test_refused_renewals_under_one_session_are_limited_and_never_block_it
     assert len(await audit_rows(platform, owner, "auth.refresh_refused")) == MAX_FAILURES
 
 
+@pytest.mark.parametrize("ended", ["expired", "signed_out", "reused"])
+async def test_a_session_that_has_ended_answers_its_owners_token_with_a_plain_401_nobody_counts(
+    platform: Platform, ended: str
+) -> None:
+    # A console left open past the session's life keeps presenting its right token: that is no guess, so it is not
+    # counted against the session, audited, or turned into a 429.
+    owner = await platform.person()
+    signed = (await platform.sign_in(owner)).json()["data"]
+    current = signed
+    if ended == "expired":
+        platform.clock.advance(SESSION_TTL_S + MARGIN_S)
+    elif ended == "signed_out":
+        out = await platform.public.post("/v1/auth/sign-out", headers={"Authorization": f"Bearer {signed['token']}"})
+        assert out.status_code == 204
+    else:
+        current = (await renew(platform, signed["refreshToken"])).json()["data"]
+        platform.clock.advance(GRACE_S + 1)
+        assert (await renew(platform, signed["refreshToken"])).status_code == 401
+
+    for _ in range(MAX_FAILURES + 1):
+        assert (await renew(platform, current["refreshToken"])).status_code == 401
+    assert await audit_rows(platform, owner, "auth.refresh_refused") == []
+
+
 async def test_renewing_with_the_previous_token_does_not_move_the_window(platform: Platform) -> None:
     # Measured from the rotation: a copied token cannot keep renewing by being presented again and again.
     p = await platform.person()
