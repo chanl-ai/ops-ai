@@ -20,7 +20,7 @@ import httpx
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import entries
 
-from .html_text import html_text
+from .html_text import cap_body, html_text
 from .inbound import DeltaPage, InboundAttachment, InboundMessage, normalise_message_id, synthetic_key, text_at
 from .outbound import OutboundMessage
 
@@ -90,7 +90,7 @@ def references(item: Json) -> list[str]:
 def body_text(item: Json) -> str:
     """The message body as text: Graph sends HTML unless asked for text, and markup never reaches a run."""
     content = text_at(item, "body", "content")
-    return html_text(content) if text_at(item, "body", "contentType").lower() == "html" else content
+    return cap_body(html_text(content) if text_at(item, "body", "contentType").lower() == "html" else content)
 
 
 def parse_item(item: Json) -> InboundMessage:

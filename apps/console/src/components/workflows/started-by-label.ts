@@ -4,12 +4,11 @@ import { middleShorten } from '../../lib/middle-shorten.ts';
 export type StartedByActor = { kind: string; id: string; name: string };
 
 /**
- * The words that name a run's starter, and the same in full for the hover title. A mailbox trigger's `id` is the
- * mailbox address (`trigger:email:<address>`), which is what a reader knows it by; its `name` is whatever the mailbox was
- * called when it was connected, which can be the test server's. A hosted form's trigger has no address and is named by
- * its title.
+ * The words that name a run's starter, and the same in full for the hover title. The server names every starter
+ * (a mailbox's run by its address), so this only shortens an address that is too long for a table cell, in the middle,
+ * and leaves every other name as it came.
  */
 export function startedByLabel(s: StartedByActor): { text: string; title: string } {
-  if (s.kind === 'trigger' && s.id.includes('@')) return { text: `Email to ${middleShorten(s.id, 16, 14)}`, title: `Email to ${s.id}` };
+  if (s.name.includes('@')) return { text: middleShorten(s.name, 16, 14), title: s.name };
   return { text: s.name, title: s.name };
 }

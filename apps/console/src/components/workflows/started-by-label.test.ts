@@ -3,19 +3,19 @@ import { test } from 'node:test';
 
 import { startedByLabel } from './started-by-label.ts';
 
-test('a run an email started is named by the mailbox address, not the name the mailbox was given', () => {
-  const label = startedByLabel({ kind: 'trigger', id: 'levy@harborpine.example', name: 'GreenMail' });
-  assert.equal(label.text, 'Email to levy@harborpine.example');
-  assert.equal(label.title, 'Email to levy@harborpine.example');
+test('a run an email started shows the name the server gave it, which is the mailbox address', () => {
+  const label = startedByLabel({ kind: 'trigger', id: 'levy@harborpine.example', name: 'levy@harborpine.example' });
+  assert.equal(label.text, 'levy@harborpine.example');
+  assert.equal(label.title, 'levy@harborpine.example');
 });
 
 test('a long mailbox address is shortened in the middle, keeps its domain, and the full address is the title', () => {
   const address = 'accounts-receivable-disputes@finance.northwind-logistics.example';
-  const label = startedByLabel({ kind: 'trigger', id: address, name: 'Disputes' });
+  const label = startedByLabel({ kind: 'trigger', id: address, name: address });
   assert.ok(label.text.includes('…'), label.text);
-  assert.ok(label.text.length < `Email to ${address}`.length, label.text);
+  assert.ok(label.text.length < address.length, label.text);
   assert.ok(label.text.endsWith('.example'), label.text);
-  assert.equal(label.title, `Email to ${address}`);
+  assert.equal(label.title, address);
 });
 
 test('a run started any other way keeps the name the server gave it', () => {

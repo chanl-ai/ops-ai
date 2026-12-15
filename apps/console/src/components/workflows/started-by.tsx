@@ -33,7 +33,7 @@ export function StartedBy({ run, testId }: { run: Pick<EngineRunRow, 'createdBy'
       </Link>
     );
   }
-  if (raw.startsWith('trigger:email:')) return <span data-testid={testId}>Email to {raw.slice('trigger:email:'.length)}</span>;
+  if (raw.startsWith('trigger:email:')) return <span data-testid={testId}>{raw.slice('trigger:email:'.length)}</span>;
   const viaAgent = / via agent:\S+$/.exec(raw);
   return <span data-testid={testId}>{viaAgent ? `${raw.slice(0, viaAgent.index)} via an agent` : raw}</span>;
 }

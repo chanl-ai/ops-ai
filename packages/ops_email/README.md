@@ -5,7 +5,7 @@ mailbox, parsed to `InboundMessage`) and `MailSender` (`send(OutboundMessage) ->
 the provider from settings, so a deployment changes provider by changing settings and secrets, never code.
 
 `InboundMessage.body` is text. An IMAP message with a plain part gives that part; one with no plain part, or a blank one,
-gives the text of its HTML (`html_text`: script, style and the head dropped, one line per block), so a run, a task page
+gives the text of its HTML (`html_text`: script, style and the title dropped, one line per block; a body over 200,000 characters is cut with a note), so a run, a task page
 and a model never receive markup. A message with neither has an empty body, and the console says the email had no text.
 
 | Direction | Setting | Providers |

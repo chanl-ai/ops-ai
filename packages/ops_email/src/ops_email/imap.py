@@ -29,7 +29,7 @@ from typing import Any, cast
 
 from ops_service_kit.http import Json
 
-from .html_text import html_text
+from .html_text import cap_body, html_text
 from .inbound import DeltaPage, InboundAttachment, InboundMessage, normalise_message_id, synthetic_key
 
 Connect = Callable[[], imaplib.IMAP4]
@@ -167,7 +167,7 @@ def parse_message(raw: bytes) -> InboundMessage:
         key=key,
         sender=sender,
         subject=subject,
-        body=body,
+        body=cap_body(body),
         received_at=received,
         references=tuple(refs),
         attachments=attachments,

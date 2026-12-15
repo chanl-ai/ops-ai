@@ -7,6 +7,7 @@ from __future__ import annotations
 from email.message import EmailMessage
 
 from ops_email.graph import parse_item as graph_parse
+from ops_email.html_text import BODY_LIMIT
 from ops_email.imap import parse_message
 from ops_service_kit.http import Json
 
@@ -62,3 +63,16 @@ def test_a_graph_message_sent_as_html_reaches_the_run_as_text_and_one_sent_as_te
 
 def test_an_html_body_with_no_text_in_it_has_no_body() -> None:
     assert parse_message(raw(None, "<html><body><img src='cid:logo'><script>x()</script></body></html>")).body == ""
+
+
+def test_an_html_body_that_never_closes_its_head_still_reads_as_its_text() -> None:
+    # `</head>` and `</html>` may be left out of HTML; the body after the head is still the email's text.
+    html = "<html><head><title>Notice</title><body><p>Please freeze it.</p>"
+    assert parse_message(raw(None, html)).body == "Please freeze it."
+
+
+def test_a_body_longer_than_the_limit_is_cut_and_says_so_whichever_part_it_came_from() -> None:
+    long_text = "word " * BODY_LIMIT
+    for plain, html in ((long_text, None), (None, f"<p>{long_text}</p>")):
+        body = parse_message(raw(plain, html)).body
+        assert len(body) < BODY_LIMIT + 200 and body.startswith("word word") and "cut" in body[-200:], len(body)
