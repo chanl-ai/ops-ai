@@ -239,6 +239,23 @@ async def test_the_previous_token_of_a_console_session_does_not_renew_it_as_anot
     assert (await renew(platform, first["refreshToken"])).status_code == 200
 
 
+async def test_a_refresh_secret_under_a_colleagues_session_id_renews_nothing(platform: Platform) -> None:
+    # The session id in the token picks the row, and the row's user is who the new token is minted for; the secret
+    # alone is not enough to pin the row, so a person's own secret under a colleague's id must match nothing. One
+    # colleague session per probe: a refused renewal ends the session it named.
+    viewer = await platform.person(roles=("viewer",))
+    admin = await platform.person(roles=("admin",), tenant_id=viewer.tenant_id)
+    first = (await platform.sign_in(viewer)).json()["data"]
+    current = (await renew(platform, first["refreshToken"])).json()["data"]
+    previous_secret = first["refreshToken"].partition(".")[2]
+    current_secret = current["refreshToken"].partition(".")[2]
+
+    for secret in (previous_secret, current_secret):
+        colleague_session = (await platform.sign_in(admin)).json()["data"]["refreshToken"].partition(".")[0]
+        probe = await renew(platform, f"{colleague_session}.{secret}")
+        assert probe.status_code == 401, "another person's secret renewed the colleague's session"
+
+
 @pytest.mark.parametrize(("grace_s", "later_s", "renews"), [(60, 30, True), (0, 0, False)])
 async def test_the_window_is_the_setting_and_zero_accepts_no_previous_token(
     platform: Platform, monkeypatch: pytest.MonkeyPatch, grace_s: int, later_s: int, renews: bool
