@@ -229,3 +229,18 @@ def test_a_shared_stack_is_not_blocked_by_the_containers_it_reuses() -> None:
     shared = preview.ports_for(400, {**env, "OPS_INFRA": "shared"})
     assert {5477, 8181, 3025, 1025}.isdisjoint(shared), sorted(shared)
     assert 5477 + 400 in preview.ports_for(400, env)
+
+
+def test_stop_refuses_while_another_worktrees_stack_runs_on_the_offset_and_drops_nothing(tmp_path: Path) -> None:
+    seed(tmp_path, "feat/a", 36000, live=False)  # the preview at /x, its own stack stopped
+    run_dir = tmp_path / "offset-36000"
+    (run_dir / "platform.pid").write_text(str(os.getpid()))
+    (run_dir / "platform.rev").write_text("/trees/lane abc123\n")  # started from another checkout, still running
+    r = run(tmp_path, "stop", "--branch", "feat/a", "--dry-run")
+    assert r.returncode == 1, r.stdout
+    assert "/trees/lane" in r.stderr and "would stop" not in r.stdout
+    assert (tmp_path / "previews" / "feat_a.json").exists()
+
+    (run_dir / "platform.rev").write_text("/x abc123\n")  # the preview's own stack: stopping it is the point
+    r = run(tmp_path, "stop", "--branch", "feat/a", "--dry-run")
+    assert r.returncode == 0 and "would stop feat/a" in r.stdout, r.stderr
