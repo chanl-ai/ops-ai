@@ -84,7 +84,7 @@ if [ "$rollback" != 1 ]; then
   # instead of after the build. The three files are REF's, read by the host's own reader (check_staging_env.py).
   mkdir -p "$work/envcheck"
   git -C "$root" archive "$sha" deploy/fly/processes.toml deploy/fly/fly.toml deploy/fly/env.sh | tar -x -C "$work/envcheck"
-  printf '%s' "$names" | python3 "$root/deploy/fly/check_staging_env.py" --root "$work/envcheck" --fly-secrets - \
+  printf '%s' "$names" | python3 "$root/deploy/fly/check_staging_env.py" --root "$work/envcheck" --fly-secrets - --config-dir "$conf" \
     || { echo "stg-deploy: refused, nothing built" >&2; exit 2; }
 fi
 

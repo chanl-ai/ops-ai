@@ -172,7 +172,9 @@ through `ops_host.load`, the host's own reader. It names every `${NAME}` in `pro
 missing `OPS_MODELS_KEY_KB` stops the deploy in seconds instead of after the build, when the machine would not start. It
 reads names only and never prints a value. The optional `OPS_RISK_LAB_*` pair is not required, because `env.sh` exports
 each as empty. A name that sits only in a private `staging-*.env` file does not count: the machine never sees it until
-`deploy/fly/staging/apps.py one-secrets` stages it. The check runs on the deploy path (the GitHub deploy job and
+`deploy/fly/staging/apps.py one-secrets` stages it, and the refusal says which unset names wait in those files (names
+only) and which are in none. An `env.sh` that fails under the entrypoint's `set -eu` is refused with its own error. The
+check runs on the deploy path (the GitHub deploy job and
 `make stg-deploy`), which holds the Fly token; a pull request's `checks` job has none, so it runs the check's tests only.
 
 | Step | What it does | Measured on 4d5a9e56 |
