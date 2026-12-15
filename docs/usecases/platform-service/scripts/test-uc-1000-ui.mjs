@@ -637,7 +637,8 @@ await run(
         seen.scrolls = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
         await page.screenshot({ path: join(SHOTS, 'inventory-390.png') });
         await page.setViewportSize({ width: 1440, height: 1000 });
-        if (seen.listed) await row.getByRole('link', { name: NAME }).click();
+        // A row opens through a link stretched under its cells, so a person clicks the system's name.
+        if (seen.listed) await row.getByText(NAME, { exact: true }).click();
         await page.waitForURL(/\/govern\/models\/rp_/, { timeout: 60_000 }).catch(() => {});
         const entry = page.getByTestId('inventory-entry');
         seen.opened = await entry.waitFor({ timeout: 30_000 }).then(() => true, () => false);
