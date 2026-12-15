@@ -59,56 +59,65 @@ FEES = (
 ASK = "what is the fee for Swiss franc 4"
 
 
+async def _written(engine: AsyncEngine, tenant: str, reason: str, *updates: sa.Update) -> None:
+    """Runs updates the API cannot make, in the tenant's scope as the store's own writes run, and checks that each one
+    matched a row. SQL Server's row filter hides every row from a connection that carries no session context, so an
+    update on `engine.begin()` there matches nothing and raises nothing, so a test starts from the wrong state."""
+    with isolation.tenant_wide(reason, tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as c:
+            for update in updates:
+                done = await c.execute(update)
+                assert done.rowcount > 0, f"{reason}: no row matched"
+
+
 async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The source and its item as they were before settings were saved and items recorded what they were built with."""
-    with isolation.tenant_wide("test: a source and item from before settings were saved", tenant_id=tenant):
-        async with engine.begin() as c:
-            await c.execute(
-                sa.update(kb_sources)
-                .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
-                .values(settings=None)
-            )
-            await c.execute(
-                sa.update(kb_items)
-                .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
-                .values(indexed_with=None)
-            )
+    await _written(
+        engine,
+        tenant,
+        "test: a source and item from before settings were saved",
+        sa.update(kb_sources)
+        .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
+        .values(settings=None),
+        sa.update(kb_items)
+        .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
+        .values(indexed_with=None),
+    )
 
 
 async def _as_saved_before_table_rows(engine: AsyncEngine, tenant: str, kb_id: str) -> None:
     """The base as every one was stored before table rows: its source defaults hold the old default steps and nothing
     says a person chose them. A create that names the steps is a choice, so this cannot be made over the API."""
-    with isolation.tenant_wide("test: a base saved before table rows", tenant_id=tenant):
-        async with engine.begin() as c:
-            await c.execute(
-                sa.update(kb_bases)
-                .where(kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id)
-                .values(
-                    settings={"sourceDefaults": {"strategies": LEGACY, "size": 400, "overlap": 40, "childSize": 120}}
-                )
-            )
+    await _written(
+        engine,
+        tenant,
+        "test: a base saved before table rows",
+        sa.update(kb_bases)
+        .where(kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id)
+        .values(settings={"sourceDefaults": {"strategies": LEGACY, "size": 400, "overlap": 40, "childSize": 120}}),
+    )
 
 
 async def _read_under_other_ocr(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The source's items as they were read when the environment's OCR mode was another one."""
-    with isolation.tenant_wide("test: an item read under another OCR mode", tenant_id=tenant):
-        async with engine.begin() as c:
-            await c.execute(
-                sa.update(kb_items)
-                .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
-                .values(read_with="reading-1:off:eng")
-            )
+    await _written(
+        engine,
+        tenant,
+        "test: an item read under another OCR mode",
+        sa.update(kb_items)
+        .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
+        .values(read_with="reading-1:off:eng"),
+    )
 
 
 async def _without_file(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The item as an app connection's fetch made it before fetched content was kept as a file."""
-    with isolation.tenant_wide("test: an item that kept no file", tenant_id=tenant):
-        async with engine.begin() as c:
-            await c.execute(
-                sa.update(kb_items)
-                .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
-                .values(file_id="")
-            )
+    await _written(
+        engine,
+        tenant,
+        "test: an item that kept no file",
+        sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id).values(file_id=""),
+    )
 
 
 async def fee_source(client: httpx.AsyncClient, kb_id: str, name: str = "Fee pages") -> dict[str, Any]:
