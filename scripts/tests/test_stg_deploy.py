@@ -2,7 +2,8 @@
 rollback that repeats the grants (a failed schema dump then fails the rollback too); a normal deploy that reuses a
 pushed image (SKIP_BUILD=1) and so skips the grants; a deploy to an app without the OPENAI_API_KEY secret that goes on
 to build and replace the machine; and a model key check that a value of STG_SKIP_MODEL_KEY_CHECK other than exactly 1
-leaves out, or that 1 does not. Nothing here reaches Fly or a database."""
+leaves out, or that 1 does not; a deploy that goes on after the live check finds the page converter unlocked. Nothing
+here reaches Fly or a database."""
 
 from __future__ import annotations
 
@@ -30,11 +31,17 @@ SECRETS_WITHOUT_OPENAI = '[{"name":"DATABASE_URL","digest":"b7d20e91c4a85f13","s
 _pin = re.search(r"^FROM \S*caddy:([^@\s]+)", (ROOT / "deploy/fly/Dockerfile").read_text(), re.M)
 assert _pin, "deploy/fly/Dockerfile has no caddy pin"
 CADDY_PIN = _pin[1]
+# What check_converter_lockdown.py prints on the machine: one `ok` line, or one `FAIL` line per problem naming it, and
+# exit 1. The stub answers it as `fail` when the test sets LOCKDOWN=fail.
+LOCKDOWN_OK = "ok converter-lockdown: pid 41 runs as uid 10001, its environment is its own, /data is closed"
+LOCKDOWN_FAIL = "FAIL converter-lockdown: environment has FLY_API_TOKEN, which its entry does not set"
 STUBS = {
     "fly": 'echo "fly $*" >> "$LOG"\n'
     'case "$1 $2" in\n  "machine list") printf "m1\\nm2\\n" ;;\n'
     '  "ssh console") [ "$HEALTH" = up ] || exit 1\n'
     '    case "$*" in *check_ocr*) echo "ok ocr available" ;; *bake_plugins*) echo "ok plugins match" ;;\n'
+    f'      *check_converter_lockdown*) if [ "$LOCKDOWN" = fail ]; then echo "{LOCKDOWN_FAIL}"; exit 1; fi\n'
+    f'        echo "{LOCKDOWN_OK}" ;;\n'
     '      *) echo "ok processes" ;; esac ;;\n'
     '  "secrets list") if [ "$SECRETS" = missing ]; then\n'
     f"    echo '{SECRETS_WITHOUT_OPENAI}'\n  else\n    echo '{SECRETS_WITH_OPENAI}'\n  fi ;;\n"
@@ -192,3 +199,23 @@ def test_only_exactly_1_leaves_the_model_key_check_out_of_a_deploy(
     # Both branches print this step line; without it a run that died earlier would pass the `exactly-1` row for free.
     assert "stg-deploy: model keys known to models-service took" in proc.stdout, proc.stdout + proc.stderr
     assert ("stg_model_keys check" in calls) is checks, calls
+
+
+def test_a_deploy_stops_at_a_page_converter_the_live_check_finds_unlocked(tmp_path: Path) -> None:
+    # The converter opens customers' files. Its lockdown (own account, no machine secrets, no way into /data) is read
+    # from the live process after the machine is up, so a deploy that lost any of it must stop with the check's own FAIL
+    # line. Every run here ends non-zero at the sign-in step, so the exit code proves nothing: the result line and a
+    # later step's line (the login page check follows the converter check) are what is read.
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = str(s.getsockname()[1])
+    (tmp_path / "locked").mkdir()
+    (tmp_path / "unlocked").mkdir()
+    locked, locked_calls = run(tmp_path / "locked", HEALTH="up", STG_PROXY_PORT=port)
+    assert "check_converter_lockdown" in locked_calls, f"the deploy never ran the lockdown check:\n{locked_calls}"
+    assert LOCKDOWN_OK in locked.stdout, locked.stdout + locked.stderr
+    assert "stg-deploy: login page assets took" in locked.stdout, "a locked converter did not let the deploy go on"
+    unlocked, _ = run(tmp_path / "unlocked", HEALTH="up", STG_PROXY_PORT=port, LOCKDOWN="fail")
+    assert LOCKDOWN_FAIL in unlocked.stdout + unlocked.stderr, unlocked.stdout + unlocked.stderr
+    assert "stg-deploy: login page assets took" not in unlocked.stdout, "the deploy went on past a FAIL line"
+    assert unlocked.returncode != 0

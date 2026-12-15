@@ -6,6 +6,12 @@ has its own env with `${VAR}` taken from the host's environment; an unset name s
 A process that exits restarts after a backoff; one that exits more than `max_restarts` times in the window stops the
 host with exit 1. SIGTERM stops every process group. Standard library only.
 
+A process that opens untrusted files takes three more keys: `user` (the account it runs as, with that account's group
+and no supplementary groups; an account the image lacks counts as a failed start), `inherit` (the only names it takes
+from the host's environment, `[]` for none; without it the process takes every name `[host] withhold` does not list)
+and `check_timeout` (seconds `--check` waits for its `check` URL, 5 unless set). The converter is the one user:
+`docs/deploy/converter.md`.
+
 Tests: `uv run pytest deploy/host/tests`. Config in use: `deploy/fly/processes.toml`; runbook `docs/deploy/fly-staging.md`.
 
 ## Working here
