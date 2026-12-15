@@ -1,6 +1,9 @@
 // Credentials are explicit: a client made with none refuses, even in a shell whose OPS_* variables would once have
 // signed it in. A client that brings its own fetch (the console's identity layer) carries its credential there.
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { MissingCredential, OpsAI } from '../dist/index.js';
@@ -20,3 +23,47 @@ test('a client with no credential refuses, whatever OPS_* variables hold', () =>
     delete process.env.OPS_BASE_URL;
   }
 });
+
+// A dev-auth stack names the person by the team header alone and refuses any token it did not sign, so a saved login
+// marked anonymous sends the team and nothing else, and only to this machine.
+function savedLogin(profile) {
+  const dir = mkdtempSync(join(tmpdir(), 'ops-login-'));
+  const file = join(dir, 'config.json');
+  writeFileSync(file, JSON.stringify({ current: 'dev', profiles: { dev: { anonymous: true, team: 'team_ops', ...profile } } }));
+  process.env.OPS_CONFIG = file;
+}
+
+test('an anonymous login on a local stack sends the team header and no credential', async () => {
+  savedLogin({ baseUrl: 'http://127.0.0.1', services: { kb: 'http://127.0.0.1:8740' } });
+  try {
+    const seen = [];
+    const ops = OpsAI.fromLogin(undefined, {
+      fetch: async (input, init) => {
+        seen.push(new Headers(init?.headers));
+        return new Response(JSON.stringify({ success: true, data: [] }), { headers: { 'content-type': 'application/json' } });
+      },
+    });
+    await ops.raw.kb.knowledge_bases_list({});
+    assert.equal(seen[0].get('x-team-id'), 'team_ops');
+    assert.equal(seen[0].get('authorization'), null);
+    assert.equal(seen[0].get('x-api-key'), null);
+  } finally {
+    delete process.env.OPS_CONFIG;
+  }
+});
+
+for (const [name, profile] of [
+  ['base address', { baseUrl: 'https://ops.example.com', services: { kb: 'http://127.0.0.1:8740' } }],
+  ['service address', { baseUrl: 'http://127.0.0.1', services: { kb: 'https://kb.ops.example.com' } }],
+  ['look-alike host', { baseUrl: 'http://127.0.0.1.example.com' }],
+]) {
+  test(`an anonymous login is refused when its ${name} is not local`, () => {
+    savedLogin(profile);
+    try {
+      assert.throws(() => OpsAI.fromLogin(), /only a local dev stack/);
+      assert.throws(() => OpsAI.fromLogin(undefined, { baseUrl: 'https://ops.example.com' }), /only a local dev stack/);
+    } finally {
+      delete process.env.OPS_CONFIG;
+    }
+  });
+}

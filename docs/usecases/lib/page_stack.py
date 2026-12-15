@@ -515,7 +515,8 @@ def main() -> None:
             print("READY", flush=True)
             sys.stdin.read()
             return
-        profile = {"baseUrl": "http://127.0.0.1", "team": "team_ops", "services": services}
+        # These services take the person from the team header alone, so the saved login says it holds no credential.
+        profile = {"baseUrl": "http://127.0.0.1", "team": "team_ops", "anonymous": True, "services": services}
         names = ns.profiles.split(",")
         Path(ns.config).write_text(json.dumps({"profiles": dict.fromkeys(names, profile), "current": names[0]}))
         print("READY", flush=True)

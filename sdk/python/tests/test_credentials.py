@@ -64,3 +64,49 @@ def test_the_cli_with_no_login_says_how_to_sign_in_and_exits_1(
         monkeypatch.delenv(name, raising=False)
     assert main(["agents", "list"]) == 1
     assert "opsai login" in capsys.readouterr().err
+
+
+def _anonymous_login(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, login: dict[str, Any]) -> None:
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps({"current": "dev", "profiles": {"dev": {"anonymous": True, "team": "team_ops", **login}}})
+    )
+    monkeypatch.setenv("OPS_CONFIG", str(config))
+
+
+def test_an_anonymous_login_on_a_local_stack_names_the_team_and_sends_no_credential(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A dev-auth stack names the person by the team header alone and refuses any token it did not sign.
+    _anonymous_login(
+        monkeypatch, tmp_path, {"baseUrl": "http://127.0.0.1", "services": {"kb": "http://127.0.0.1:8740"}}
+    )
+    seen: list[httpx.Request] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return httpx.Response(200, json={"success": True, "data": []})
+
+    ops = OpsAI.from_login(http=httpx.Client(transport=httpx.MockTransport(handler)))
+    ops.raw.kb.knowledge_bases_list()
+    sent = {name.lower(): value for name, value in seen[0].headers.items()}
+    assert sent.get("x-team-id") == "team_ops"
+    assert not set(sent) & {"authorization", "x-api-key"}, sent
+
+
+@pytest.mark.parametrize(
+    "login",
+    [
+        {"baseUrl": "https://ops.example.com", "services": {"kb": "http://127.0.0.1:8740"}},
+        {"baseUrl": "http://127.0.0.1", "services": {"kb": "https://kb.ops.example.com"}},
+        {"baseUrl": "http://127.0.0.1.example.com"},
+    ],
+)
+def test_an_anonymous_login_is_refused_for_any_address_that_is_not_local(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, login: dict[str, Any]
+) -> None:
+    _anonymous_login(monkeypatch, tmp_path, login)
+    with pytest.raises(MissingCredential, match="only a local dev stack"):
+        OpsAI.from_login()
+    with pytest.raises(MissingCredential, match="only a local dev stack"):
+        OpsAI.from_login(base_url="https://ops.example.com")

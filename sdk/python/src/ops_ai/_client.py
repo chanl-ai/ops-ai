@@ -565,7 +565,8 @@ class OpsAI:
     ) -> Self:
         """A client acting as the login `opsai login` saved (`profile`, else the file's current one). A person's login
         renews its token when it lapses and keeps the new pair in the file. Raises MissingCredential when none is
-        saved."""
+        saved. A profile marked `"anonymous": true` holds no credential and sends only its team, for a local dev-auth
+        stack; every address it reaches must be this machine's, or MissingCredential is raised."""
         config = login_config(
             profile, base_url=base_url, team=team, services=services, timeout=timeout, max_retries=max_retries
         )

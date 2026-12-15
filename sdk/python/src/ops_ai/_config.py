@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlparse
 
 from .errors import MissingCredential
 
@@ -174,6 +175,20 @@ class Config:
         )
 
 
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _require_local(name: str, addresses: list[str]) -> None:
+    """A profile marked `anonymous` carries no credential: a dev-auth stack names the person by the team header alone.
+    Any other server would take the header at its word, so every address the profile reaches must be this machine's."""
+    for address in addresses:
+        if address and urlparse(address).hostname not in LOCAL_HOSTS:
+            raise MissingCredential(
+                f"Profile {name} is anonymous, which only a local dev stack accepts, and {address} is not local: "
+                "run `opsai login` for a deployed install."
+            )
+
+
 def login_config(
     profile: str | None = None,
     *,
@@ -189,19 +204,24 @@ def login_config(
     name = _profile_name(profile)
     saved = profile_values(name)
     token, key = saved.get("accessToken"), saved.get("apiKey")
-    if not (token or key):
+    anonymous = saved.get("anonymous") is True and not (token or key)
+    if not (token or key or anonymous):
         raise MissingCredential(
             f"No saved login for profile {name} in {config_path()}: run `opsai login`, or pass api_key= to OpsAI()."
         )
+    services = {**(saved.get("services") or {}), **(services or {})}
+    base_url = base_url or saved.get("baseUrl")
+    if anonymous:
+        _require_local(name, [base_url or "", *services.values()])
     session = None
     if token and saved.get("refreshToken"):
         session = Session(str(token), str(saved["refreshToken"]), on_renew=_keep_tokens(name))
     return Config._build(
-        base_url=base_url or saved.get("baseUrl"),
+        base_url=base_url,
         api_key=key,
         access_token=token,
         team=team if team is not None else saved.get("team"),
-        services={**(saved.get("services") or {}), **(services or {})},
+        services=services,
         timeout=timeout,
         max_retries=max_retries,
         session=session,
