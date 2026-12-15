@@ -159,8 +159,33 @@ up() {
     printf '+ write %s/staging.env: the app names only, STG_APP=%s\n' "$conf" "$app"
   fi
 
-  [ "$dry" = 1 ] || created=1
-  run fly apps create "$app" --org "$org" --yes
+  # The app is this run's to end only once it exists. `fly apps create` can make the app and still fail (the reply is
+  # lost), so a failed create counts as ours when the listing holds the app, which the check above found absent, or
+  # when the listing cannot be read (the destroy looks again before it removes anything). The one failure that is not
+  # ours says the name is taken: another run made it, and ending that app would end its deploy.
+  if [ "$dry" = 1 ]; then
+    run fly apps create "$app" --org "$org" --yes
+  else
+    printf '+ fly apps create %s --org %s --yes\n' "$app" "$org"
+    if made=$(fly apps create "$app" --org "$org" --yes 2>&1); then
+      [ -z "$made" ] || printf '%s\n' "$made"
+      created=1
+    else
+      rc=$?
+      [ -z "$made" ] || printf '%s\n' "$made" >&2
+      case "$made" in
+        *"already been taken"* | *"already exists"*) ;;
+        *)
+          if after=$(app_names); then
+            if printf '%s\n' "$after" | grep -qxF "$app"; then created=1; fi
+          else
+            created=1
+          fi
+          ;;
+      esac
+      exit "$rc"
+    fi
+  fi
   # shellcheck disable=SC2086 # $py is a command and its arguments
   run env OPS_STAGING_CONFIG="$conf" $py "$root/deploy/fly/staging/apps.py" one-secrets \
     --db "$conf/staging-db-url.txt" --admin "$conf/staging-admin.env" --logins "$conf/staging-logins.env" \
