@@ -127,8 +127,10 @@ await run(
         const before = await sheet.getByTestId('risk-ask-turn').count();
         await ask('Is a vendor model change a material change?');
         await sheet.getByTestId('risk-ask-turn').nth(before).waitFor({ timeout: 10_000 });
-        await page.unroute(ANSWERS);
+        // Removed after the reload: removing it first lets the held question through, and a quick answer then lands
+        // before the reload, leaving nothing in flight to test.
         await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.unroute(ANSWERS);
         await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
         await open();
         const turn = sheet.getByTestId('risk-ask-turn').nth(before);
@@ -479,7 +481,29 @@ await run(
         check('14 New project adds a business line typed in the dialog, and only a team admin is offered that', ok, { ...seen, hint: undefined });
       }, page);
 
-      check('15 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('15 at 390 New project names no placeholder base and shows the whole add row', async () => {
+        const seen = {};
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        const dialog = page.getByRole('dialog');
+        seen.placeholder = (await dialog.innerText()).includes('project name');
+        await page.locator('#risk-project-line').scrollIntoViewIfNeeded();
+        await page.locator('#risk-project-line').click();
+        const NEW = 'Wealth advisory and private banking';
+        await page.getByTestId('risk-project-line-search').fill(NEW);
+        const add = page.getByTestId('risk-project-line-add');
+        await add.waitFor({ timeout: 15_000 });
+        // Every child of the row fits: a cut label is wider than the box that shows it.
+        seen.cut = await add.evaluate((el) => [...el.querySelectorAll('span')].some((s) => s.scrollWidth > s.clientWidth + 1));
+        await page.screenshot({ path: join(SHOTS, 'new-project-add-line-390.png') });
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        check('15 at 390 New project names no placeholder base and shows the whole add row', !seen.placeholder && !seen.cut, seen);
+      }, page);
+
+      check('16 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }

@@ -69,6 +69,14 @@ async def test_each_risk_route_answers_its_model_marked_sample(risk_on: None, si
     assert draft["currentQuestionId"] in {q["id"] for q in draft["questions"]}
 
 
+async def test_the_new_project_picker_on_a_sample_install_says_so_without_asking_agents(
+    risk_on: None, signin: SignInRig
+) -> None:
+    # A sample install may name no agents endpoint at all: the refusal comes before one is needed.
+    r = await signin.public.get("/v1/risk/subject-options", headers=signin.admin)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "sample_source"), r.text
+
+
 async def test_an_unknown_project_or_assessment_is_not_found(risk_on: None, signin: SignInRig) -> None:
     for path in ("/v1/risk/projects/prj_nope/hub", "/v1/risk/assessments/asm_nope/draft"):
         r = await signin.public.get(path, headers=signin.admin)

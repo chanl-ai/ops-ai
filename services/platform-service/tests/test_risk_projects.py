@@ -22,6 +22,7 @@ from structlog.testing import capture_logs
 from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
 from ops_platform.store.risk_projects import RiskProjects
+from ops_platform.store.tables import members, role_assignments
 from ops_service_kit.settings import Settings
 
 from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
@@ -427,6 +428,68 @@ async def test_a_new_business_line_typed_by_a_team_admin_is_added_with_the_proje
     assert (await signin.public.get("/v1/risk/business-lines", headers=signin.admin)).json()["data"]["data"] == [
         "Wealth advisory"
     ]
+
+
+async def test_a_repeated_create_with_a_differently_spaced_or_cased_line_answers_the_saved_project(
+    edge: Edge, signin: SignInRig
+) -> None:
+    # The line is saved tidied (and in the team's spelling), so the repeat compares the tidied line, not the raw one.
+    body = _body("Spacing check", id="rp_spacing", businessLine="wealth  advisory")
+    first = await signin.public.post(PROJECTS, json=body, headers=signin.admin)
+    assert (first.status_code, first.json()["data"]["businessLine"]) == (201, "wealth advisory"), first.text
+    again = await signin.public.post(PROJECTS, json=body, headers=signin.admin)
+    assert again.status_code == 200, again.text
+    cased = _body("Case check", id="rp_casecheck", businessLine="WEALTH ADVISORY")
+    assert (await signin.public.post(PROJECTS, json=cased, headers=signin.admin)).status_code == 201
+    repeat = await signin.public.post(PROJECTS, json=cased, headers=signin.admin)
+    assert repeat.status_code == 200, repeat.text
+
+
+async def risk_reader(signin: SignInRig, email: str) -> dict[str, str]:
+    """Headers of a person whose role in their own team grants access.manage (the risk area) but not team.manage."""
+    role = await signin.public.post(
+        "/v1/roles",
+        json={"name": f"Risk reader {email}", "permissions": [{"area": "access", "action": "manage", "scope": "all"}]},
+        headers=signin.admin,
+    )
+    assert role.status_code == 201, role.text
+    user = await signin.person(email, role="viewer")
+    async with seed_tx(signin.engine, signin.tenant) as c:
+        team = (await c.execute(sa.select(members.c.team_id).where(members.c.user_id == user))).scalar_one()
+        await c.execute(
+            role_assignments.insert().values(
+                id=f"ras_{user[-12:]}", tenant_id=signin.tenant, subject_kind="person", subject_id=user,
+                role_id=role.json()["data"]["id"], team_id=team, granted_by="test", reason="test",
+                source="grant", created_at="2026-12-13T00:00:00Z",
+            )
+        )  # fmt: skip
+    signed = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
+    return {"Authorization": f"Bearer {signed.json()['data']['token']}"}
+
+
+async def test_only_a_team_admin_adds_a_business_line_here_or_with_a_project(edge: Edge, signin: SignInRig) -> None:
+    reader = await risk_reader(signin, f"line-reader@{signin.zone}")
+    assert (await signin.public.get("/v1/risk/business-lines", headers=reader)).status_code == 200
+    added = await signin.public.post("/v1/risk/business-lines", json={"name": "Treasury"}, headers=reader)
+    assert (added.status_code, added.json()["error"]["code"]) == (403, "admin_required"), added.text
+    refused = await signin.public.post(PROJECTS, json=_body("Reader project", businessLine="Treasury"), headers=reader)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (400, "validation_failed"), refused.text
+    assert refused.json()["error"]["details"]["field"] == "businessLine", refused.text
+    assert edge.kb.calls == []
+    assert (await signin.public.get("/v1/risk/business-lines", headers=reader)).json()["data"]["data"] == []
+
+
+async def test_a_new_line_past_the_teams_limit_refuses_the_create_before_anything_is_saved(
+    edge: Edge, signin: SignInRig
+) -> None:
+    full = [f"Line {i}" for i in range(50)]
+    put = await signin.public.put("/v1/policies/riskBusinessLines", json={"value": full}, headers=signin.admin)
+    assert put.is_success, put.text
+    r = await signin.public.post(PROJECTS, json=_body("Over the limit", businessLine="Line 51"), headers=signin.admin)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "too_many_lines"), r.text
+    rows = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"]
+    assert "Over the limit" not in [p["name"] for p in rows]
+    assert edge.kb.calls == []
 
 
 async def test_a_saved_create_repeats_after_its_line_is_removed_and_an_id_clash_is_not_a_name_clash(
