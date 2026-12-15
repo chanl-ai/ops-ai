@@ -9,7 +9,19 @@ import time
 from pathlib import Path
 from typing import Any
 
-from usecase_harness import dev_user, ROOT, agents, approve_tool_review, check, data, finish, service_headers, tools
+from usecase_harness import (
+    ROOT,
+    agents,
+    approve_tool_review,
+    as_role,
+    check,
+    data,
+    dev_user,
+    finish,
+    platform,
+    service_headers,
+    tools,
+)
 
 THREAD = f"uc011_{int(time.time())}"
 SECURITY = dev_user("Nadia Petrov", team="team_security")
@@ -41,10 +53,14 @@ def mock_refuses(amount_max: float, cases: list[dict[str, Any]]) -> list[bool]:
 
 def call(gw: Any, tool: str, args: dict[str, Any], step: str) -> Any:
     body = {"tool": tool, "input": args, "key": step, "runContext": {**CONTEXT, "step": step}}
-    return gw.post("/v1/calls", json=body, headers=service_headers("tools"))
+    return gw.post("/v1/calls", json=body, headers=service_headers("tools", team="team_platform"))
 
 
-with agents(), tools(approval_rules=True) as gw:
+with platform() as (people, _internal), agents(), tools(approval_rules=True) as gw:
+    ask_reviewer = {"ask": True, "answer": "reviewer", "reviewerRole": "reviewer"}
+    platform_admin = as_role(people, "platform", "team_platform")
+    _asked = people.put("/v1/policies/appChanges", json={"value": ask_reviewer}, headers=platform_admin)
+    check("setup: the Platform team asks a reviewer before a write", _asked.status_code == 200, _asked.text[:200])
     read = call(gw, "get_loan_account", {"loanAccountId": "LN-0048213"}, "s1")
     output = data(read).get("output", {}) if read.status_code == 200 else {}
     check(

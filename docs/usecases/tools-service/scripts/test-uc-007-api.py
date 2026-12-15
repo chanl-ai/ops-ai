@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from usecase_harness import check, finish, service_headers, tools
+from usecase_harness import as_role, check, finish, platform, service_headers, tools
 
 from ops_service_kit.ids import input_hash
 from ops_tools.tokens import Binding, mint
@@ -26,7 +26,7 @@ REVIEW_KEY = "dev-review-key-not-secret"
 def call(c, step: str, token: str | None):  # type: ignore[no-untyped-def]
     return c.post(
         "/v1/calls",
-        headers=service_headers("tools"),
+        headers=service_headers("tools", team="team_platform"),
         json={
             "tool": TOOL,
             "input": DOC,
@@ -37,7 +37,11 @@ def call(c, step: str, token: str | None):  # type: ignore[no-untyped-def]
     )
 
 
-with tools(approval_rules=True) as gw:
+with platform() as (people, _internal), tools(approval_rules=True) as gw:
+    ask_reviewer = {"ask": True, "answer": "reviewer", "reviewerRole": "reviewer"}
+    platform_admin = as_role(people, "platform", "team_platform")
+    _asked = people.put("/v1/policies/appChanges", json={"value": ask_reviewer}, headers=platform_admin)
+    check("setup: the Platform team asks a reviewer before a write", _asked.status_code == 200, _asked.text[:200])
     refused = call(gw, "s1", None)
     reasons = refused.json().get("error", {}).get("details", {}).get("reasons") if refused.status_code != 200 else None
     check("write without a token is refused (403)", refused.status_code == 403, refused.text[:200])

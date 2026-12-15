@@ -126,5 +126,5 @@ def call(
     body = {"tool": tool, "input": args or {}, "key": key or f"{tool}-{environment}", "runContext": context}
     if token is not None:
         body["approvalToken"] = token
-    res = gw.post("/v1/calls", json=body, headers=service_headers("tools"))
+    res = gw.post("/v1/calls", json=body, headers=service_headers("tools", team="team_ops"))
     return data(res) if res.status_code == 200 else {"status": res.status_code, "text": res.text[:300]}
