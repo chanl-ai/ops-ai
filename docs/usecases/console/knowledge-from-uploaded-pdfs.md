@@ -19,7 +19,10 @@ Status: current. Id: `uc-075`. Service: `console`. Layers: ui.
 | 3 | He searches the knowledge bases list for it | one row |
 | 4 | An agent granted only this base is asked the daily ATM limit; he opens the citation | the popover shows the Branch Operations Manual with page, passage, section and version; Open at passage shows the PDF's passages with the cited one marked and in view |
 | 5 | A second version of the file is uploaded under the same name and synced | the Changes page lists it, and the v1 citation then opens the v2 document with no passage marked |
-| 6 | Throughout | no knowledge call answers 404 and no page error |
+| 6 | A markdown file is pushed into the base and he asks about its fact; he opens the citation | the sheet opens on Passages and asks for no file link; opening Content asks for exactly one and shows the text |
+| 7 | A four-page PDF is pushed and he asks about its page 3; he opens the citation | the sheet opens on Content with page 3 inside the viewer's frame |
+| 8 | In a chat he attaches a text file with Attach files and opens its chip | the file opens in a side sheet, and the message he was typing is still there after it closes |
+| 9 | Throughout | no knowledge call answers 404 and no page error |
 
 Step 5 uploads through kb-service directly: the source page has no "add files" control.
 
@@ -32,3 +35,6 @@ Step 5 uploads through kb-service directly: the source page has no "add files" c
 ## Non-vacuous check
 
 Step 2 fails if the file dialog creates the source with no files: no request reaches the source's files route.
+
+Step 7 fails when the sheet does not pass the cited page to the viewer: page 3 is then below the frame. Step 6 fails when the
+sheet asks for its file link while Passages is showing. Step 8 fails when the chip is not a button that opens the file.
