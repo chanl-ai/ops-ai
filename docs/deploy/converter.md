@@ -54,6 +54,23 @@ keys or database login. documents-service waits for files-service to scan each d
 NetworkPolicy holds only where the cluster's network plugin enforces it. Kubernetes has no per-pod process limit; the
 node's `podPidsLimit` applies.
 
+## On the one staging machine
+
+Staging runs the converter as one more process of its single Fly machine (`[process.converter]` in
+`deploy/fly/processes.toml`, started before documents-service), on `127.0.0.1:8780`, because the code runner holds 8770
+there. It is not isolated: none of the limits in the table above apply to it.
+
+| Limit | Compose and Kubernetes | Staging |
+|---|---|---|
+| Network | None in or out beyond documents-service | The machine's own: loopback shared with every service, and outbound access |
+| Environment | No settings, keys or database login | The machine's environment minus the names `withhold` lists in `processes.toml`; the other secrets and settings reach it |
+| Filesystem | Read-only root, `/tmp` of 512 MB | The machine's root, including the `/data` volume |
+| User | uid 10001, every capability dropped | The user every other process runs as: the `runtime` image sets none, so root |
+| Memory and processes | 1 GB, 256 processes | None of its own: LibreOffice shares the machine's 4 GB with every service |
+
+A file that breaks LibreOffice on staging can reach what the machine holds. Compose and Kubernetes installs run the
+isolated container above, never this process.
+
 ## Memory and the waiting limit
 
 Every request that gets past the door holds its whole upload in memory, up to 50 MB, until its conversion ends. The
