@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from email.message import EmailMessage
 
+from ops_email.graph import parse_item as graph_parse
 from ops_email.imap import parse_message
+from ops_service_kit.http import Json
 
 HTML = (
     "<html><head><style>p{color:red}</style></head><body>"
@@ -50,6 +52,12 @@ def test_a_blank_plain_part_beside_an_html_part_reads_as_the_html_text() -> None
 
 def test_a_real_plain_part_stays_as_it_was_written() -> None:
     assert parse_message(raw("Please freeze it.", HTML)).body == "Please freeze it."
+
+
+def test_a_graph_message_sent_as_html_reaches_the_run_as_text_and_one_sent_as_text_is_untouched() -> None:
+    item: Json = {"id": "AAMk1", "subject": "Account freeze", "body": {"contentType": "html", "content": HTML}}
+    assert lines(graph_parse(item).body) == TEXT_LINES
+    assert graph_parse({**item, "body": {"contentType": "text", "content": "a < b"}}).body == "a < b"
 
 
 def test_an_html_body_with_no_text_in_it_has_no_body() -> None:
