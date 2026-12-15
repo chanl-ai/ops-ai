@@ -155,6 +155,19 @@ async def test_the_previous_refresh_token_renews_inside_the_window_and_the_sessi
     assert (await audit_actions(platform, p)).count("auth.refresh_grace") == 1
 
 
+async def test_the_token_from_a_lost_reply_ends_the_session_once_the_retry_has_renewed(platform: Platform) -> None:
+    # Two tabs renewing at once end the same way: the one whose reply won is current, the other holds a copy.
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    lost = (await renew(platform, first["refreshToken"])).json()["data"]
+    retried = (await renew(platform, first["refreshToken"])).json()["data"]
+    assert await is_live(platform, retried["token"])
+
+    assert (await renew(platform, lost["refreshToken"])).status_code == 401
+    assert not await is_live(platform, retried["token"])
+    assert await reuse_audited(platform, p)
+
+
 async def test_a_token_two_rotations_back_is_never_accepted_even_inside_the_window(platform: Platform) -> None:
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
