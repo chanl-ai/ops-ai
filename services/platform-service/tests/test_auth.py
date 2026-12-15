@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+from datetime import datetime, timedelta
+
 import httpx
 import pytest
 import sqlalchemy as sa
 
 from ops_platform.api.app import create_public_app
+from ops_platform.auth import Auth
 from ops_platform.store.tables import audit_entries
 from ops_policy import Ed25519Signer, Ed25519Verifier, TokenError, mint, verify
 from ops_service_kit.settings import Settings
@@ -85,6 +89,11 @@ async def test_session_refuses_no_token_and_a_token_from_another_key(platform: P
 
 # Where the window comes from: the same setting the service reads, so the tests move with it.
 GRACE_S = Settings().platform_refresh_grace_seconds
+SESSION_TTL_S = Auth.session_ttl_s
+
+
+def iso(t: datetime) -> str:
+    return t.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 async def renew(platform: Platform, refresh_token: str) -> httpx.Response:
@@ -96,12 +105,14 @@ async def is_live(platform: Platform, token: str) -> bool:
     return r.status_code == 200
 
 
-async def reuse_audited(platform: Platform, p: Person) -> bool:
+async def audit_actions(platform: Platform, p: Person) -> list[str]:
     async with seed_tx(platform.engine, p.tenant_id) as c:
-        actions = (
-            await c.execute(sa.select(audit_entries.c.action).where(audit_entries.c.tenant_id == p.tenant_id))
-        ).scalars()
-        return "auth.refresh_reuse" in list(actions)
+        rows = await c.execute(sa.select(audit_entries.c.action).where(audit_entries.c.tenant_id == p.tenant_id))
+        return list(rows.scalars())
+
+
+async def reuse_audited(platform: Platform, p: Person) -> bool:
+    return "auth.refresh_reuse" in await audit_actions(platform, p)
 
 
 async def test_refresh_rotates_and_reuse_of_a_rotated_token_after_the_window_ends_the_session(
@@ -137,6 +148,8 @@ async def test_the_previous_refresh_token_renews_inside_the_window_and_the_sessi
     assert await is_live(platform, third["token"])
     assert (await renew(platform, third["refreshToken"])).status_code == 200
     assert not await reuse_audited(platform, p)
+    # The retry is recorded, so a spent token that was used shows in the log; the ordinary renewals write nothing.
+    assert (await audit_actions(platform, p)).count("auth.refresh_grace") == 1
 
 
 async def test_a_token_two_rotations_back_is_never_accepted_even_inside_the_window(platform: Platform) -> None:
@@ -164,7 +177,53 @@ async def test_renewing_with_the_previous_token_does_not_move_the_window(platfor
     assert not await is_live(platform, third.json()["data"]["token"])
 
 
-@pytest.mark.parametrize(("grace_s", "later_s", "renews"), [(120, 60, True), (0, 0, False)])
+async def test_the_previous_refresh_token_does_not_revive_a_signed_out_session(platform: Platform) -> None:
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    second = (await renew(platform, first["refreshToken"])).json()["data"]
+    auth = {"Authorization": f"Bearer {second['token']}"}
+    assert (await platform.public.post("/v1/auth/sign-out", headers=auth)).status_code == 204
+
+    assert (await renew(platform, first["refreshToken"])).status_code == 401
+
+
+async def test_the_previous_refresh_token_does_not_renew_a_session_that_expired_inside_the_window(
+    platform: Platform,
+) -> None:
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    platform.clock.advance(SESSION_TTL_S - 5)
+    assert (await renew(platform, first["refreshToken"])).status_code == 200
+
+    platform.clock.advance(10)
+    assert (await renew(platform, first["refreshToken"])).status_code == 401
+
+
+async def test_the_previous_token_of_a_console_session_does_not_renew_it_as_another_kind(platform: Platform) -> None:
+    # Only a console renewal is given a window, so nothing reaches this through a route; the store holds the line.
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    assert (await renew(platform, first["refreshToken"])).status_code == 200
+    session_id, _, secret = first["refreshToken"].partition(".")
+    ref = await platform.store.session(session_id)
+    assert ref is not None
+
+    now = platform.clock()
+    renewed = await platform.store.rotate(
+        ref,
+        presented=hashlib.sha256(secret.encode()).hexdigest(),
+        replacement=hashlib.sha256(b"replacement").hexdigest(),
+        at=iso(now),
+        request_id="req_kind",
+        kind="mcp",
+        grace_since=iso(now - timedelta(seconds=GRACE_S)),
+    )
+
+    assert not renewed
+    assert (await renew(platform, first["refreshToken"])).status_code == 200
+
+
+@pytest.mark.parametrize(("grace_s", "later_s", "renews"), [(60, 30, True), (0, 0, False)])
 async def test_the_window_is_the_setting_and_zero_accepts_no_previous_token(
     platform: Platform, monkeypatch: pytest.MonkeyPatch, grace_s: int, later_s: int, renews: bool
 ) -> None:
