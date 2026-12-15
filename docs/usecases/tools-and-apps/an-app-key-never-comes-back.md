@@ -27,7 +27,7 @@ import json
 import os
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="admin")
+ops = OpsAI.from_login("admin")
 CARRIER_URL = os.environ["CARRIER_URL"]
 ```
 
@@ -35,7 +35,7 @@ CARRIER_URL = os.environ["CARRIER_URL"]
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'admin' });
+const ops = OpsAI.fromLogin('admin');
 const CARRIER_URL = process.env.CARRIER_URL!;
 ```
 
