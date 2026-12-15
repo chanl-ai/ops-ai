@@ -21,7 +21,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useUpdateKb } from '@/hooks/knowledge-queries';
-import { peopleOptions } from '@/hooks/options-queries';
+import { heldPersonOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
 import { GIVES_BACK } from '@/lib/knowledge-words';
@@ -194,6 +194,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   }, [kb.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = watch();
   const err = (path: string) => path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], formState.errors) as { message?: string } | undefined;
+  const ownerSource = React.useMemo(() => heldPersonOptions({ value: kb.owner, name: kb.ownerName }), [kb.owner, kb.ownerName]);
   const sources = kb.attached.map((a) => ({ id: a.sourceId, name: a.source.name }));
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
   const collections = Array.from(new Set([...kb.collections, ...kb.attached.map((a) => a.source.collection).filter((c): c is string => !!c)]));
@@ -402,7 +403,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           <div className="flex flex-col gap-5">
             <FormField id="set-owner" label="Owner" hint="Answers for what this base serves; named on every citation’s source." error={err('access.owner')?.message}>
               <Controller control={control} name="access.owner" render={({ field }) => (
-                <EntityPicker source={peopleOptions} multiple={false} value={field.value ? [field.value] : []} onChange={(next) => field.onChange(next[0] ?? '')} addLabel="Choose the owner" searchPlaceholder="Search people…" testId="kb-settings-owner" />
+                <EntityPicker source={ownerSource} multiple={false} value={field.value ? [field.value] : []} onChange={(next) => field.onChange(next[0] ?? '')} addLabel="Choose the owner" searchPlaceholder="Search people…" testId="kb-settings-owner" />
               )} />
             </FormField>
             {/* Offer as an MCP tool and its tool name (access.mcp) are kept but not shown: no MCP search tool reads them yet. */}

@@ -519,7 +519,8 @@ export const platformOperations = {
     "path": "/v1/people-names",
     "pathParams": [],
     "query": [
-      "emails"
+      "emails",
+      "ids"
     ],
     "stream": false
   },

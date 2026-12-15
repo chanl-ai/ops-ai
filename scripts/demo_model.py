@@ -9,6 +9,13 @@ signed in as the first admin, the way an operator would, and changes nothing in 
                making it when missing, and adds a version of ALIAS on the model id the alias is named after, which the
                fake's rules answer
 
+  VIA=staging  reaches the model through staging's model gateway, for a machine that cannot call api.openai.com:
+               rebinds `openai-local` to https://<staging app>.fly.dev/api/models/v1/models with the model key that
+               `make model-key-create ENV=staging NAME=<name> CAP=<usd> RATE=<per minute>` saved in
+               ~/.config/ops-ai/model-key-staging (the account's provider key `staging-gateway` is set from it on every
+               run), and points ALIAS at staging's alias named MODEL (default `default`). The key is never printed and
+               OpenAI is not asked about it; calls are billed to that key's cap on staging. `MODEL=fake` undoes it.
+
 When OPENAI_API_TYPE or OPENAI_API_BASE (OPENAI_BASE_URL) set `openai-local`, MODEL=<id> names the model, or the
 deployment on Azure, and only adds the alias version; the connection is left as the settings set it, and MODEL=fake is
 refused.
@@ -43,6 +50,11 @@ OPENAI = "https://api.openai.com/v1"
 # fake (PROVIDER=assistant-model ALIAS=thinking); with CREATE=1 a missing one is made, pointing at the fake.
 PROVIDER = os.environ.get("PROVIDER") or "openai-local"
 KEY_REF = "openai"
+# VIA=staging: the account's provider key that holds the model key, kept apart from `openai` so neither overwrites the
+# other, and the per-million prices the local call log meters a gateway call at (gpt-5.4-mini's, a stand-in: staging's
+# own price and the key's cap limit spend; this only keeps the local cost figure above zero).
+STAGING_KEY_REF = "staging-gateway"
+STAGING_PRICE = ("0.75", "4.50")
 # USD per million tokens (input, output) from OpenAI's price list, so the call log meters what the demo spends. An id
 # not listed keeps the previous version's prices and says so.
 PRICES: dict[str, tuple[str, str]] = {
@@ -92,6 +104,39 @@ def save_account_key(m: httpx.Client, name: str | None) -> None:
     print(f"provider key {name}: saved for the account from OPENAI_API_KEY")
 
 
+def save_staging_key(m: httpx.Client, value: str) -> None:
+    """Sets the account's provider key `staging-gateway` to the model key on every run, so a replaced key file is
+    picked up; the value goes to models-service only and is never printed."""
+    data(m.put(f"/v1/provider-keys/{STAGING_KEY_REF}", json={"value": value}))
+    print(f"provider key {STAGING_KEY_REF}: set from the staging model key file")
+
+
+def staging_gateway() -> tuple[str, str]:
+    """The gateway's base URL and the model key for VIA=staging, both from this computer's staging config folder
+    (make model-key-create writes the key there). Refuses in one line, before anything is asked of the stack, when the
+    key file is missing. `GET /models` is not exposed on the gateway, so the key is not checked by listing models; the
+    first call tells."""
+    conf = Path(os.environ.get("OPS_STAGING_CONFIG") or Path.home() / ".config" / "ops-ai")
+    key_file = conf / "model-key-staging"
+    key = key_file.read_text().strip() if key_file.is_file() else ""
+    if not key.startswith("mk_"):
+        raise SystemExit(
+            f"demo-model: {key_file} holds no model key; make one with "
+            "make model-key-create ENV=staging NAME=<name> CAP=<usd> RATE=<per minute>"
+        )
+    found: dict[str, str] = {}
+    staging_env = conf / "staging.env"
+    for line in staging_env.read_text().splitlines() if staging_env.is_file() else []:
+        name, sep, value = line.partition("=")
+        if sep:
+            found[name.strip()] = value.strip().strip('"').strip("'")
+    app = os.environ.get("STG_APP") or found.get("STG_APP")
+    host = (os.environ.get("STG_URL") or (f"https://{app}.fly.dev" if app else "")).rstrip("/")
+    if not host:
+        raise SystemExit(f"demo-model: {staging_env} names no staging app (STG_APP); set STG_URL or STG_APP")
+    return f"{host}/api/models/v1/models", key
+
+
 def admin_headers() -> dict[str, str]:
     """The dev stack's first admin (.run/dev-admin.env), signed in; the password stays in memory."""
     found: dict[str, str] = {}
@@ -115,10 +160,17 @@ def admin_headers() -> dict[str, str]:
 def main() -> int:
     model = os.environ.get("MODEL") or (sys.argv[1] if len(sys.argv) > 1 else "")
     alias = os.environ.get("ALIAS") or "default"
+    via = os.environ.get("VIA") or ""
+    if via not in ("", "staging"):
+        raise SystemExit(f"demo-model: VIA={via} is not one this knows; VIA=staging reaches staging's model gateway")
+    if via and not model:
+        model = "default"
     if not model:
         print(__doc__)
         return 2
     to_fake = model == "fake"
+    # Before any sign-in or request: a missing key file is one line to act on, not a connection error.
+    gateway, gateway_key = staging_gateway() if via and not to_fake else (None, "")
     # As the install's first admin, who owns the account's connection and the aliases this moves.
     with httpx.Client(base_url=MODELS, headers=admin_headers(), timeout=20) as m:
         found = m.get(f"/v1/models/aliases/{alias}/versions")
@@ -174,20 +226,35 @@ def main() -> int:
                 f"demo-model: {PROVIDER} follows OPENAI_API_TYPE / OPENAI_API_BASE; unset them and restart "
                 "models-service to use the fake"
             )
-        if settled:
+        if gateway and settled:
+            raise SystemExit(
+                f"demo-model: {PROVIDER} follows OPENAI_API_TYPE / OPENAI_API_BASE; unset them and restart "
+                "models-service to use VIA=staging"
+            )
+        if gateway:
+            # The model is staging's alias name, not an OpenAI id, so OpenAI is not asked about it.
+            base_url, key_ref, model_id = gateway, STAGING_KEY_REF, model
+        elif settled:
             base_url, key_ref, model_id = before["baseUrl"], before["keyRef"], model
         else:
             base_url, key_ref, model_id = (FAKE, None, alias) if to_fake else (OPENAI, KEY_REF, model)
             if not to_fake:
                 usable(model)
-        save_account_key(m, key_ref)
+        if gateway:
+            save_staging_key(m, gateway_key)
+        else:
+            save_account_key(m, key_ref)
         if created:
             # A new alias (guardrail-check, for the guardrail checks) starts on the runtime alias's clearance; `default`
             # is the one every dev seed has.
             chat = data(m.get("/v1/models/aliases", params={"ids": "default"}))["data"][0]
             # A fake model takes the default alias's prices; a real model this table does not price is left unpriced and
             # models-service refuses it (price_required).
-            price = PRICES.get(model_id) or ((chat["inputPerMillion"], chat["outputPerMillion"]) if to_fake else None)
+            price = (
+                STAGING_PRICE
+                if gateway
+                else PRICES.get(model_id) or ((chat["inputPerMillion"], chat["outputPerMillion"]) if to_fake else None)
+            )
             body = {"name": alias, "kind": "chat", "providerId": provider, "modelId": model_id}
             body |= {"clearedSensitivity": chat["clearedSensitivity"]}
             if price:
@@ -220,7 +287,11 @@ def main() -> int:
         if created:
             print(f"agents use {model_id} for {alias} on their next turn")
             return 0
-        price_in, price_out = PRICES.get(model_id, (current["inputPerMillion"], current["outputPerMillion"]))
+        price_in, price_out = (
+            STAGING_PRICE
+            if gateway
+            else PRICES.get(model_id, (current["inputPerMillion"], current["outputPerMillion"]))
+        )
         made = data(
             m.post(
                 f"/v1/models/aliases/{alias}/versions",
@@ -243,7 +314,7 @@ def main() -> int:
     was = f"{before['baseUrl']} (key {before['keyRef'] or 'none'})"
     print(f"provider {PROVIDER}: {was} -> {base_url} (key {key_ref or 'none'})")
     print(f"alias {alias}: v{current['version']} {current['modelId']} -> v{made['version']} {model_id}")
-    if model_id not in PRICES:
+    if model_id not in PRICES and not gateway:
         print(f"prices for {model_id} are not listed here; v{made['version']} keeps v{current['version']}'s")
     print(f"agents use {model_id} on their next turn; undo with `make demo-model MODEL=fake`")
     return 0

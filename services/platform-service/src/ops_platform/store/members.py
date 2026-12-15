@@ -111,6 +111,7 @@ class Invite:
 
 
 class PersonName(Out):
+    id: str
     email: str
     name: str
 
@@ -164,11 +165,13 @@ class _MemberState(Out):
 class TeamStore(TenantDb):
     requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.TRANSACTION, Guarantee.RLS, Guarantee.LOCK})
 
-    async def people_names(self, tenant_id: str, emails: list[str]) -> list[PersonName]:
-        """The people of the workspace with these emails (any case), suspended ones too: a record keeps naming who
-        acted."""
+    async def people_names(self, tenant_id: str, emails: list[str], ids: list[str] | None = None) -> list[PersonName]:
+        """The people of the workspace with these emails (any case) or user ids, suspended ones too: a record keeps
+        naming who acted, and a service that knew a caller only by id stores the id."""
         wanted = sorted({e.lower() for e in emails})
-        q = sa.select(users.c.email, users.c.name).where(sa.func.lower(users.c.email).in_(wanted))
+        q = sa.select(users.c.id, users.c.email, users.c.name).where(
+            sa.or_(sa.func.lower(users.c.email).in_(wanted), users.c.id.in_(sorted(set(ids or []))))
+        )
         async with self.tenant_tx(tenant_id) as c:
             return await rows(c, q.order_by(users.c.email), PersonName)
 

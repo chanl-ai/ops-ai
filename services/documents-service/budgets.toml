@@ -7,8 +7,9 @@
 ["GET /health"]
 queries = 0
 
+# One read of documents_heartbeats: every server's job claim loop beats there.
 ["GET /health/background"]
-queries = 0
+queries = 1
 
 ["GET /v1/documents/extractions"]
 queries = 2

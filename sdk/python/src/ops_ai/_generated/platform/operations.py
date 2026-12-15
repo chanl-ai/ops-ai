@@ -471,7 +471,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/people-names",
         "pathParams": [],
-        "query": ["emails"],
+        "query": ["emails", "ids"],
         "stream": False,
     },
     "people_person_permissions": {
@@ -1269,9 +1269,9 @@ class Operations:
         "Disconnect"
         return self._t.call(SERVICE, OPERATIONS["oauth_disconnect"], {"grant_id": grant_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def people_names(self, *, emails: list[str] | None = None) -> list[PersonName]:
+    def people_names(self, *, emails: list[str] | None = None, ids: list[str] | None = None) -> list[PersonName]:
         "Names"
-        return self._t.call(SERVICE, OPERATIONS["people_names"], {}, {"emails": emails}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["people_names"], {}, {"emails": emails, "ids": ids}, {}, None)  # type: ignore[no-any-return]
 
     def people_person_permissions(self, person_id: str) -> PermissionsOut:
         "Person Permissions"
@@ -2011,9 +2011,9 @@ class AsyncOperations:
         "Disconnect"
         return await self._t.call(SERVICE, OPERATIONS["oauth_disconnect"], {"grant_id": grant_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def people_names(self, *, emails: list[str] | None = None) -> list[PersonName]:
+    async def people_names(self, *, emails: list[str] | None = None, ids: list[str] | None = None) -> list[PersonName]:
         "Names"
-        return await self._t.call(SERVICE, OPERATIONS["people_names"], {}, {"emails": emails}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["people_names"], {}, {"emails": emails, "ids": ids}, {}, None)  # type: ignore[no-any-return]
 
     async def people_person_permissions(self, person_id: str) -> PermissionsOut:
         "Person Permissions"

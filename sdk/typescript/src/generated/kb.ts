@@ -1139,6 +1139,8 @@ export interface components {
             modifiedAt: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Pagecount */
             pageCount?: number | null;
             /** Path */
@@ -1758,6 +1760,8 @@ export interface components {
             modifiedAt: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Pagecount */
             pageCount?: number | null;
             /** Path */
@@ -1993,6 +1997,8 @@ export interface components {
             modifiedAt: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Pagecount */
             pageCount?: number | null;
             /** Path */
@@ -2121,6 +2127,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
@@ -2193,6 +2201,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
@@ -2360,6 +2370,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */

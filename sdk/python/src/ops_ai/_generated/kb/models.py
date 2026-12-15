@@ -234,6 +234,7 @@ class Item(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -868,6 +869,7 @@ class DocumentRow(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -1035,6 +1037,7 @@ class KnowledgeBase(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
@@ -1067,6 +1070,7 @@ class KnowledgeBaseRow(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
@@ -1444,6 +1448,7 @@ class ItemWithDetail(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -1502,6 +1507,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
