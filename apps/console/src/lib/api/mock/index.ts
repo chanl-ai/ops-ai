@@ -1324,7 +1324,6 @@ export function createMockApi(): OpsApi {
     cases: cases.api,
     chat,
     evals: evals.api,
-    modelRisk: modelRisk.api,
     assurance: assurance.api,
     mcpLinks: createMcpLinksMock(),
     references: createReferencesMock(),

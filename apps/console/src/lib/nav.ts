@@ -130,8 +130,9 @@ export const NAV: NavGroup[] = [
       // in the team, and both rows are offered to the same people.
       { title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('access', 'manage') },
       { title: 'Policy library', url: '/risk/library', icon: IconBooks, flag: 'risk_area', needs: cell('access', 'manage') },
+      { title: 'AI inventory', url: '/govern/models', icon: IconCpu, flag: 'risk_area', needs: cell('access', 'manage') },
       // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
-      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu }] },
+      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view') },
       // Every review of every team, past and present; Human Tasks under Work is the queue waiting for the person.
       { title: 'Reviews', url: '/govern/reviews', icon: IconChecklist, needs: cell('reviews', 'view'), also: ['/work/tasks/policies'] },
       // The one Activity list; tool calls keep their own page until they are an Activity kind.

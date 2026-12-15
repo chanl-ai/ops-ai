@@ -12,6 +12,7 @@ import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 
 import { useFlag } from './flag-queries';
+import { usePagedQuery } from './paged-query';
 import { useSetWorkspacePolicy } from './policy-queries';
 import { useTeamQuery } from './team-query';
 import { useTeam } from './use-team';
@@ -148,6 +149,34 @@ export function useAskRiskProject(projectId: string) {
     mutationFn: (question: string) => sdk((ops) => ops.raw.platform.risk_ask_project({ path: { project_id: projectId }, body: { question } })),
   });
 }
+
+export type RiskInventory = Data<'risk_inventory'>;
+export type RiskInventoryEntry = Data<'risk_inventory_entry'>;
+type InventoryQuery = NonNullable<NonNullable<Parameters<Platform['risk_inventory']>[0]>['query']>;
+export type RiskInventoryParams = Pick<InventoryQuery, 'kind' | 'provider' | 'riskLevel' | 'source' | 'page' | 'pageSize' | 'search' | 'sortBy' | 'sortOrder'>;
+
+/** One page of the AI inventory: the team's saved risk projects. The server filters, searches, orders and counts. */
+export const useRiskInventory = (params: RiskInventoryParams) => {
+  const on = useFlag('risk_area');
+  return usePagedQuery({
+    queryKey: [...RISK, 'inventory', params],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_inventory({ query: params })),
+    enabled: on,
+  });
+};
+
+/** One inventory entry; another team's project, or a deleted one, answers 404. */
+export const useRiskInventoryEntry = (projectId: string) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'inventory', 'entry', projectId],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_inventory_entry({ path: { project_id: projectId } })),
+    enabled: on && Boolean(projectId),
+  });
+};
+
+/** Reads one inventory entry once, for showing a system the person just added at the top of the list. */
+export const readRiskInventoryEntry = (projectId: string) => sdk((ops) => ops.raw.platform.risk_inventory_entry({ path: { project_id: projectId } }));
 
 /** Asks the team corpus from the Risk home, with no project. Nothing is saved. */
 export function useAskRiskCorpus() {

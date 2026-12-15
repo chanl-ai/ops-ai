@@ -176,7 +176,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/deployments', served: false },
   // The govern evals page reads agents-service's /v1/assurance.
   { prefix: '/govern/evals', served: Boolean(registryUrl) },
-  { prefix: '/govern/models', served: false },
+  // The AI inventory is platform-service's risk projects.
+  { prefix: '/govern/models', served: Boolean(platformUrl) },
   { prefix: '/data/connectors', served: false },
   { prefix: '/sources', served: false },
   { prefix: '/connect', served: false },
