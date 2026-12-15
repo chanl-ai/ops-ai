@@ -90,8 +90,9 @@ class FakeKnowledge:
         if request.method == "DELETE":
             if self.mode == "no_delete":
                 return _json(403, {"code": "forbidden", "message": "Your role cannot delete knowledge bases."})
-            if self.bases.pop(kb_id, None) is not None:
-                self.retired.add(kb_id)
+            if self.bases.pop(kb_id, None) is None:
+                return _json(404, {"code": "not_found", "message": "No knowledge base."})
+            self.retired.add(kb_id)
             return httpx.Response(204)
         raise AssertionError(request.method)
 
@@ -509,6 +510,51 @@ async def test_a_new_line_past_the_teams_limit_refuses_the_create_before_anythin
     rows = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"]
     assert "Over the limit" not in [p["name"] for p in rows]
     assert edge.kb.calls == []
+
+
+async def _names(signin: SignInRig) -> list[str]:
+    rows = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"]
+    return [p["name"] for p in rows]
+
+
+async def test_a_team_admin_deletes_a_project_with_its_base_and_an_audit_entry(edge: Edge, signin: SignInRig) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Delete me"), headers=signin.admin)).json()["data"]
+    gone = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)
+    assert gone.status_code == 204, gone.text
+    assert made["kbId"] not in edge.kb.bases and "Delete me" not in await _names(signin)
+    audit = (await signin.public.get("/v1/audit?action=risk_project.deleted", headers=signin.admin)).json()["data"]
+    assert audit["pagination"]["total"] == 1, audit
+    again = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)
+    assert again.status_code == 404, again.text
+
+
+async def test_a_person_who_is_not_a_team_admin_cannot_delete_a_project(edge: Edge, signin: SignInRig) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Kept project"), headers=signin.admin)).json()["data"]
+    reader = await risk_reader(signin, f"delete-reader@{signin.zone}")
+    # The reader's own team holds no project; the admin's is in another team, so it is refused, not found.
+    refused = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=reader)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "admin_required"), refused.text
+    assert made["kbId"] in edge.kb.bases and "Kept project" in await _names(signin)
+
+
+async def test_a_delete_when_knowledge_is_down_keeps_the_project_and_a_retry_finishes_it(
+    edge: Edge, signin: SignInRig
+) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Retry delete"), headers=signin.admin)).json()["data"]
+    edge.kb.mode = "down"
+    down = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)
+    assert (down.status_code, down.json()["error"]["code"]) == (503, "knowledge_unavailable"), down.text
+    assert "Retry delete" in await _names(signin)
+    edge.kb.mode = "up"
+    assert (await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)).status_code == 204
+    assert "Retry delete" not in await _names(signin)
+
+
+async def test_a_project_whose_base_was_already_deleted_is_still_deleted(edge: Edge, signin: SignInRig) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Base gone"), headers=signin.admin)).json()["data"]
+    edge.kb.bases.pop(made["kbId"])
+    assert (await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)).status_code == 204
+    assert "Base gone" not in await _names(signin)
 
 
 async def test_a_saved_create_repeats_after_its_line_is_removed_and_an_id_clash_is_not_a_name_clash(

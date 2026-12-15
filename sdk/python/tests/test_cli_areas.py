@@ -354,6 +354,18 @@ def test_risk_owners_lists_the_teams_people_who_can_own_a_project(
     assert "Rosa Okafor" in capsys.readouterr().out
 
 
+def test_risk_delete_sends_nothing_without_confirm_and_deletes_with_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "risk", _client(seen, lambda _r: httpx.Response(204)))
+    assert main(["risk", "projects", "delete", "rp_card"]) != 0
+    assert seen == []
+    assert main(["risk", "projects", "delete", "rp_card", "--confirm"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("DELETE", "/api/platform/v1/risk/projects/rp_card")
+    assert "rp_card" in capsys.readouterr().out
+
+
 def test_models_test_spends_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
