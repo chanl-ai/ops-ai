@@ -26,6 +26,7 @@ import { useTeam } from '@/hooks/use-team';
 import { ApiError } from '@/lib/api/contract';
 import { listedOnPolicies } from '@/lib/approval-rules';
 import { relativeTime } from '@/lib/format';
+import { settingDefaultLabel } from '@/lib/setting-default-label';
 import type { PolicyKind, PolicyValue, WorkspacePolicy } from '@/lib/types/workspace-policies';
 import { toast } from 'sonner';
 
@@ -56,7 +57,7 @@ const defaultLabel = (p: WorkspacePolicy) => {
   const unit = UNITS[kindOf(p)];
   if (isTeamSwitch(p)) return 'Off for every team';
   if (kindOf(p) === 'names') return 'No app listed';
-  if (isChoice(p)) return p.choices?.find((c) => c.value === p.default)?.title ?? String(p.default);
+  if (isChoice(p)) return settingDefaultLabel(p.default, p.choices);
   if (isMap(p.default)) return 'Review major changes';
   if (typeof p.default === 'boolean') return p.default ? 'On' : 'Off';
   if (p.default === null || Array.isArray(p.default)) return unit ? 'No limit' : 'None';
