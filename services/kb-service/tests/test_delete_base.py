@@ -98,6 +98,17 @@ async def test_a_deleted_bases_id_is_refused_when_a_base_is_made_under_it_again(
     assert "kb_travel_a1" not in {b["id"] for b in listed}, listed
 
 
+async def test_an_id_another_team_holds_is_refused_as_id_taken(engine: AsyncEngine, tenant: str) -> None:
+    """The id is unique in the tenant but the caller sees only its own team's bases, so the insert finds the clash;
+    it must still say `id_taken` (make a new id), never a bare conflict a caller reads as a name to change."""
+    body = {"id": "kb_held_a1", "name": "Travel", "owner": JAMES}
+    async with _signed_in(engine, tenant, JAMES, TEAM, {TEAM: "builder"}) as james:
+        data(await james.post("/v1/knowledge-bases", json=body), 201)
+    async with _signed_in(engine, tenant, "ana@harborpine.example", "team_risk", {"team_risk": "builder"}) as ana:
+        again = await ana.post("/v1/knowledge-bases", json={**body, "name": "Risk"})
+        assert again.status_code == 409 and again.json()["error"]["code"] == "id_taken", again.text
+
+
 async def test_an_id_another_team_deleted_is_refused_too(engine: AsyncEngine, tenant: str) -> None:
     """The retired row is one per id in the tenant, not per team: a check that reads only the caller's team lets the id
     through, and the delete of that second base then fails on the first one's row."""
