@@ -580,10 +580,10 @@ await run(
 
         await page.goto(hub, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('risk-project-delete').click({ timeout: 60_000 });
-        const confirm = page.getByRole('alertdialog');
+        const confirm = page.getByTestId('delete-risk-project-dialog');
         seen.asks = (await confirm.innerText()).includes(NAME);
         await page.screenshot({ path: join(SHOTS, 'project-delete-confirm-1440.png') });
-        await confirm.getByTestId('risk-project-delete-confirm').click();
+        await confirm.getByTestId('delete-risk-project-confirm-btn').click();
         await page.waitForURL((u) => u.pathname === '/risk', { timeout: 60_000 }).catch(() => {});
         seen.back = new URL(page.url()).pathname;
         await page.goto(hub, { waitUntil: 'domcontentloaded' });
