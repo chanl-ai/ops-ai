@@ -169,6 +169,11 @@ fi
 fly ssh console -a "$app" -C "python3 /app/deploy/fly/check_ocr.py" >"$work/ocr.txt" 2>&1 || { cat "$work/ocr.txt"; exit 1; }
 grep -E '^(ok|FAIL) ocr' "$work/ocr.txt"
 step "OCR available"
+# The page converter runs as its own account with no machine secrets and no way into /data (processes.toml, entrypoint.sh);
+# read from the live process, so a deploy that lost any of it fails here and not only in a test of the files.
+fly ssh console -a "$app" -C "python3 /app/deploy/fly/check_converter_lockdown.py" >"$work/lockdown.txt" 2>&1 || { cat "$work/lockdown.txt"; exit 1; }
+cat "$work/lockdown.txt"
+step "converter locked down"
 # A 200 for /login proves nothing if the page is a cached copy from the previous build: check that a script it names exists.
 python3 - "$origin" <<'PY' || { echo "stg-deploy: /login references scripts this build does not serve"; exit 1; }
 import re, sys, urllib.request

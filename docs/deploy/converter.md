@@ -75,6 +75,10 @@ kept out by root owning it with `0700`, and every other process runs as root and
 converter's entry names `/data`. `scripts/tests/test_deploy_required_keys.py` fails if its working folder, command or
 settings do, or if `entrypoint.sh` stops locking the folder before the host starts.
 
+The risk lab's job folder, `/tmp/risk-lab` (`OPS_RISK_LAB_WORK`), is in the shared `/tmp`. The lab makes it `0700` only
+when it does not exist, so `entrypoint.sh` creates it, gives it to root and sets `0700` before the host starts, the same
+way as `/data`.
+
 What would close the network is a firewall rule on the converter's uid that the host sets before it starts the process
 (an iptables `owner` match, which needs root in the machine and netfilter in Fly's kernel). It has not been tried on
 staging, so nothing here relies on it. A file that breaks LibreOffice on staging can still open connections out, but as
@@ -89,6 +93,13 @@ never this process.
 `make stg-health` and the deploy's health step fail when the account cannot run LibreOffice, its profile folder is
 unwritable or a library is missing. It waits up to 60 s (`check_timeout`) for a cold start, answers `busy` at once when
 a real file is being converted, and is not the Compose or Kubernetes probe, which stay on `/health`.
+
+The files do not prove the running process. `deploy/fly/check_converter_lockdown.py` reads it on the machine, read only,
+as the last step of `make stg-health` and after OCR in the deploy: its real, effective and saved uid must be the
+account's uid with no supplementary groups, its environment must hold no name its entry does not set, and a listing of
+`/data` and `/tmp/risk-lab` as its own uid and gid must be refused. It prints names and numbers, never an environment
+value, and it can run only against a deployed machine (`scripts/tests/test_check_converter_lockdown.py` judges it
+against a faked answer).
 
 If the `converter` account is missing from the image, or the host cannot become it, the process does not start. The
 host counts that as an exit, and after more than `max_restarts` in `restart_window_seconds` it stops, which stops every

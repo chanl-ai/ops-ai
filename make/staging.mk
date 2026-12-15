@@ -49,8 +49,9 @@ model-gateway-probe: ## No-spend check that staging's model gateway is on and re
 	@[ "$(or $(ENV),staging)" = staging ] || { echo "model-gateway-probe: ENV must be staging"; exit 2; }
 	@. $(ROOT)/deploy/fly/stg_env.sh; python3 $(ROOT)/deploy/fly/probe_model_gateway.py "https://$$STG_APP.fly.dev"
 
-stg-health: ## Every process on the staging machine, up or down
+stg-health: ## Every process on the staging machine, up or down, and that the live converter runs as its own user with no machine secrets and no way into /data (read only)
 	@. $(ROOT)/deploy/fly/stg_env.sh; fly ssh console -a "$$STG_APP" -C "python3 /app/deploy/host/ops_host.py --check /app/deploy/fly/processes.toml"
+	@. $(ROOT)/deploy/fly/stg_env.sh; fly ssh console -a "$$STG_APP" -C "python3 /app/deploy/fly/check_converter_lockdown.py"
 
 env-pull: ## Optional: write the config files your secrets manager holds under FILE_<NAME> (CONFIG=stg or dev; set OPS_SECRETS_CMD to the command that prints them as JSON) into $OPS_STAGING_CONFIG (default ~/.config/ops-ai), mode 600; make env-pull SECRETS_PROJECT=<project> [CONFIG=stg|dev]; never prints a value
 	@python3 $(ROOT)/scripts/env_pull.py --project "$(SECRETS_PROJECT)" --config "$(or $(CONFIG),stg)"
