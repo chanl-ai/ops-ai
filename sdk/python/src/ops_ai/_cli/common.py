@@ -59,6 +59,27 @@ SERVICE_PORTS = {
     "models": "OPS_MODELS_PORT",
 }
 SEED = Path("services/platform-service/seed")
+# The default port of each service when `make` names none (make/env.mk), before OPS_PORT_OFFSET is added.
+DEFAULT_PORTS = {
+    "platform": 8710,
+    "agents": 8700,
+    "tools": 8720,
+    "kb": 8740,
+    "files": 8750,
+    "documents": 8760,
+    "models": 8730,
+}
+
+
+def local_services(base: str | None) -> dict[str, str]:
+    """The services' addresses on this machine: each port a variable names, and, with no base URL given, the make
+    defaults plus OPS_PORT_OFFSET for the rest, so a stack that `make up` started answers outside make too. A base
+    URL (the console's address) already reaches every service, so no ports are guessed beside it."""
+    named = {s: f"http://127.0.0.1:{os.environ[v]}" for s, v in SERVICE_PORTS.items() if os.environ.get(v)}
+    if base:
+        return named
+    offset = int(os.environ.get("OPS_PORT_OFFSET") or 0)
+    return {s: f"http://127.0.0.1:{port + offset}" for s, port in DEFAULT_PORTS.items()} | named
 
 
 def client(ns: argparse.Namespace) -> OpsAI:
@@ -97,8 +118,9 @@ def dev_sign_in(
 ) -> tuple[str, dict[str, str], dict[str, Any], str | None]:
     """The address, per-service addresses, session and team of a `--as` sign-in; `fresh` signs in again rather than
     use a kept session, which may hold no refresh token (`make api` keeps none)."""
-    services = {s: f"http://127.0.0.1:{os.environ[v]}" for s, v in SERVICE_PORTS.items() if os.environ.get(v)}
-    base = ns.base_url or os.environ.get("OPS_BASE_URL") or services.get("platform") or "http://127.0.0.1:8710"
+    given = ns.base_url or os.environ.get("OPS_BASE_URL")
+    services = local_services(given)
+    base = given or services["platform"]
     # Both addresses: under `make` the stack's ports are exported, so the platform address is local even when the
     # caller pointed --base-url at another host.
     platform = services.get("platform") or base
@@ -117,8 +139,8 @@ def dev_sign_in(
             session = sign_in(base, services, email, password)
         except NotFound as e:
             raise ValueError(
-                f"no Ops AI stack answers sign-in at {base}; run the command through make, which names the stack's "
-                "ports, or set OPS_BASE_URL to the console's address"
+                f"no Ops AI stack answers sign-in at {base}; start one with make up, name its ports (OPS_PLATFORM_PORT "
+                "and the others, or OPS_PORT_OFFSET), or set OPS_BASE_URL to the console's address"
             ) from e
         _keep(ns.as_role, platform, session)
     who, kept = ns.as_role, session
