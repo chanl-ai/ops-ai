@@ -67,6 +67,12 @@ documentCore.stepPages = (text: (Pick<ItemText, 'paged' | 'pages'> & Partial<Pic
   return sourcePages ? text.pages.length : 0;
 };
 
+/** The tab the document sheet opens on. A citation to a page of an original drawn as pages opens that page on Content;
+ * a citation to a passage or a page of any other document opens Passages; with no citation it opens Content. It is
+ * worked out while the sheet renders, because a Content tab that mounts for one render asks for the file's signed link. */
+documentCore.startTab = ({ atPage, citedPiece, page }: { atPage?: number; citedPiece?: number; page?: number }): 'content' | 'pieces' =>
+  atPage ? 'content' : citedPiece || page ? 'pieces' : 'content';
+
 const squash = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The paragraph a card's claim opens: the one holding the claim's quoted words. While the page the claim sits on is

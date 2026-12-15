@@ -8,6 +8,11 @@ export type PreviewKind = 'pages' | 'image' | 'text' | 'markdown' | 'csv' | 'non
 export const TEXT_CAP = 1_000_000;
 /** A table view draws this many rows under its header. */
 export const CSV_ROW_CAP = 200;
+/** Markdown longer than this is drawn as plain text: turning a megabyte of it into elements freezes the page. */
+export const MARKDOWN_CAP = 200_000;
+
+/** Whether a text or markdown file is drawn through the markdown renderer; a large markdown file reads as plain text. */
+export const drawsAsMarkdown = (kind: 'text' | 'markdown', text: string): boolean => kind === 'markdown' && text.length <= MARKDOWN_CAP;
 
 /** What a preview says when the file's record is there but its bytes are not (the bytes read answered 404). */
 export const MISSING_BYTES = "This file's content is missing from storage. Upload it again to open it.";
@@ -22,10 +27,12 @@ const OFFICE_EXTENSIONS: Record<string, string> = {
   'application/vnd.ms-powerpoint': 'ppt',
 };
 
-/** The lower-case extension of a file name, without the dot; empty when it has none. */
+/** The lower-case extension of a file name, without the dot; empty when it has none. What follows the last dot is an
+ * extension only when it is letters and digits, so a title such as "Q3 v1.2 final" has none. */
 export function extensionOf(name?: string): string {
   const dot = name ? name.lastIndexOf('.') : -1;
-  return name && dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : '';
+  const ext = name && dot > 0 ? name.slice(dot + 1) : '';
+  return /^[A-Za-z0-9]+$/.test(ext) ? ext.toLowerCase() : '';
 }
 
 /**

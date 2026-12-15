@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { documentCore } from './document-core.ts';
 
@@ -80,4 +82,22 @@ test('a superseded version says which version replaced it and that only dated qu
 test('the knowledge model keeps no list of drawn types of its own', () => {
   assert.equal('drawn' in documentCore, false);
   assert.equal('undrawn' in documentCore, false);
+});
+
+// The sheet used to start on Content and let an effect move it to Passages. With the file's details already cached the
+// original mounted shown on that first render and asked for its signed link before the switch, so a passage citation to a
+// text file logged a download it never showed. The tab is decided while rendering instead.
+test('a citation to a document that is not drawn as pages starts on Passages, a page of a drawn one on Content', () => {
+  assert.equal(documentCore.startTab({ citedPiece: 4 }), 'pieces');
+  assert.equal(documentCore.startTab({ page: 2 }), 'pieces');
+  assert.equal(documentCore.startTab({ page: 3, atPage: 3 }), 'content');
+  assert.equal(documentCore.startTab({ citedPiece: 4, atPage: 6 }), 'content');
+  assert.equal(documentCore.startTab({}), 'content');
+});
+
+test('the document sheet works out its starting tab while rendering, never in an effect after the first render', () => {
+  const sheet = readFileSync(fileURLToPath(new URL('./document-sheet.tsx', import.meta.url)), 'utf8');
+  assert.match(sheet, /documentCore\.startTab\(/);
+  assert.doesNotMatch(sheet, /const \[tab, setTab\] = React\.useState/);
+  assert.doesNotMatch(sheet, /setTab\(atPage/);
 });

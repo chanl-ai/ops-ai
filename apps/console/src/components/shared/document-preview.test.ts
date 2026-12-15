@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { CSV_ROW_CAP, TEXT_CAP, canPreview, capRows, capText, noPreviewReason, parseCsv, previewKind, wantsPreviewBytes } from './document-preview.ts';
+import { CSV_ROW_CAP, MARKDOWN_CAP, TEXT_CAP, canPreview, capRows, capText, drawsAsMarkdown, extensionOf, noPreviewReason, parseCsv, previewKind, wantsPreviewBytes } from './document-preview.ts';
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -28,6 +28,32 @@ test('every type a person uploads is drawn as what it is, and only an unknown on
   assert.equal(previewKind('application/octet-stream', 'archive.xyz'), 'none');
   assert.equal(canPreview('text/plain', 'notes.txt'), true);
   assert.equal(canPreview(SHEET, 'book.xlsx'), false);
+});
+
+// A title such as "Q3 v1.2 final" has a dot but no extension; reading "2 final" as one named the file ".2 final" and
+// sent it down the extension fallbacks.
+test('a name takes an extension only when what follows the last dot is letters and digits', () => {
+  assert.equal(extensionOf('Q3 v1.2 final'), '');
+  assert.equal(extensionOf('notes.md'), 'md');
+  assert.equal(extensionOf('Report.PDF'), 'pdf');
+  assert.equal(extensionOf('archive.tar.gz'), 'gz');
+  assert.equal(extensionOf('.env'), '');
+  assert.equal(extensionOf('trailing.'), '');
+  assert.equal(extensionOf('v1.2 draft.txt'), 'txt');
+  assert.equal(previewKind('application/octet-stream', 'Q3 v1.2 final'), 'none');
+  assert.equal(noPreviewReason('application/octet-stream', 'Q3 v1.2 final'), 'No preview for this kind of file. Download it to open it.');
+});
+
+// Parsing markdown into elements on the page is the costly step, and the whole-file read cap is a million characters, so
+// a file past this size is drawn as plain text, which stays one text node.
+test('a 1 MB markdown file is drawn as plain text and a short one as markdown', () => {
+  assert.equal(drawsAsMarkdown('markdown', 'a'.repeat(1_000_000)), false);
+  assert.equal(drawsAsMarkdown('markdown', 'a'.repeat(MARKDOWN_CAP + 1)), false);
+  assert.equal(drawsAsMarkdown('markdown', 'a'.repeat(MARKDOWN_CAP)), true);
+  assert.equal(drawsAsMarkdown('markdown', '# Title'), true);
+  assert.equal(drawsAsMarkdown('text', '# Title'), false);
+  const view = readFileSync(fileURLToPath(new URL('./document-text-view.tsx', import.meta.url)), 'utf8');
+  assert.match(view, /drawsAsMarkdown\(kind, doc\.text\)/);
 });
 
 test('a file with no preview says so in one sentence naming its type and offers the download', () => {

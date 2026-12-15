@@ -10,7 +10,7 @@ import { usePreviewText } from '@/hooks/preview-text';
 import { count, plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-import { CSV_ROW_CAP, MISSING_BYTES, TEXT_CAP, capRows, capText, noPreviewReason, parseCsv } from './document-preview';
+import { CSV_ROW_CAP, MISSING_BYTES, TEXT_CAP, capRows, capText, drawsAsMarkdown, noPreviewReason, parseCsv } from './document-preview';
 
 const FRAME = 'overflow-auto rounded-lg border bg-muted/30';
 
@@ -65,12 +65,14 @@ export function TextDocument({ url, text, kind, action, className }: { url?: str
   const doc = useDocumentText(url, text);
   if (doc.error) return <Failed message={doc.missing ? MISSING_BYTES : plainFailure('The preview')} className={className} />;
   if (doc.loading) return <Waiting className={className} />;
+  const markdown = drawsAsMarkdown(kind, doc.text);
+  const note = [kind === 'markdown' && !markdown && 'This file is large, so it is shown as plain text.', doc.truncated && 'Showing the start of this file. Download it to read the rest.'].filter(Boolean).join(' ');
   return (
     <div className={cn('flex min-h-0 flex-col overflow-hidden rounded-lg border bg-muted/30', className)} data-testid="document-text-view">
       <div className="min-h-0 flex-1 overflow-auto p-4">
-        {kind === 'markdown' ? <SafeMarkdown text={doc.text} /> : <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{doc.text}</pre>}
+        {markdown ? <SafeMarkdown text={doc.text} /> : <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{doc.text}</pre>}
       </div>
-      {doc.truncated && <Cut what="Showing the start of this file. Download it to read the rest." action={action} />}
+      {note && <Cut what={note} action={doc.truncated ? action : undefined} />}
     </div>
   );
 }

@@ -29,6 +29,7 @@ import { PRESET_LABEL, STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 
 import { drawnAsPages, previewKind } from '@/components/shared/document-preview';
 
+import { documentCore } from './document-core';
 import { DocumentNotices } from './document-notices';
 import { FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
 import { SheetOriginal } from './sheet-original';
@@ -97,16 +98,23 @@ export function DocumentSheet({
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [owner, setOwner] = React.useState('');
-  const [tab, setTab] = React.useState('content');
   // A piece number names a piece of one version; once the document has a newer version it may point elsewhere, so the cited page is shown instead.
   const citedPiece = piece && item && piece.version === item.version ? piece.number : undefined;
   // A citation opens the original at its page when the original is drawn as pages (a PDF or a picture); the Passages tab
   // holds the list, with the cited passage marked. Any other document opens its Passages at the citation, as before.
   const asPages = !!item?.fileId && drawnAsPages(previewKind(item.mimeType, item.path));
   const atPage = asPages ? (page ?? (citedPiece ? item?.detail?.chunks.find((c) => c.pieceNumber === citedPiece)?.page ?? undefined : undefined)) : undefined;
+  // The starting tab is worked out here, not set by an effect: with the file's details cached the Content tab would mount
+  // shown for one render and ask for the signed link of a file the citation never opens.
+  const startKey = `${item?.id}|${page}|${citedPiece}|${atPage}`;
+  const [picked, setPicked] = React.useState<{ key: string; tab: string } | null>(null);
+  // A pick belongs to one citation of one item. Closing the sheet clears the item, so the key changes and the pick is
+  // dropped; opening the same citation again starts from its own tab, not from the tab last chosen.
+  if (picked && picked.key !== startKey) setPicked(null);
+  const tab = picked && picked.key === startKey ? picked.tab : documentCore.startTab({ atPage, citedPiece, page });
+  const setTab = (next: string) => setPicked({ key: startKey, tab: next });
   React.useEffect(() => {
     setChunkQuery('');
-    setTab(atPage ? 'content' : citedPiece || page ? 'pieces' : 'content');
   }, [item?.id, page, citedPiece, atPage]);
   const citedRef = React.useRef<HTMLLIElement>(null);
   const cited = citedPiece ?? (page ? item?.detail?.chunks.find((c) => c.page === page)?.pieceNumber : undefined);

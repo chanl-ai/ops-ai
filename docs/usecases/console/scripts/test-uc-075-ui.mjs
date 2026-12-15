@@ -201,6 +201,18 @@ await withUiStack(
       check('a markdown citation opens the sheet on Passages with no file link asked for, and Content then asks for exactly one', onPassages && askedOnPassages === 0 && textShown && linkAsked.length - asked0 === 1, { onPassages, askedOnPassages, textShown, total: linkAsked.length - asked0 });
       await page.keyboard.press('Escape');
 
+      // Opened again, the file's details are cached. The sheet must still start on Passages in its first render: a Content tab
+      // that mounts for one render with cached details asks for the link of a file the citation never shows.
+      const askedBeforeReopen = linkAsked.length;
+      await mdSheet.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 30_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Open (document|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      const reopenedOnPassages = await mdSheet.getByRole('tab', { name: /^Passages/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
+      await page.waitForTimeout(1_500);
+      const askedOnReopen = linkAsked.length - askedBeforeReopen;
+      check('a markdown citation opened again with the file already cached opens on Passages and asks for no file link', reopenedOnPassages && askedOnReopen === 0, { reopenedOnPassages, askedOnReopen });
+      await page.keyboard.press('Escape');
+
       // The composer's chip for a file not yet sent opens it in a side sheet, and the typed draft is still there after.
       await box2.fill('keep this draft');
       // Attach files opens a dialog that uploads the file; its submit puts the chip in the composer.
