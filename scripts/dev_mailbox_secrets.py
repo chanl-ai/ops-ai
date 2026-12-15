@@ -69,15 +69,18 @@ def main() -> int:
             print(f"dev mailbox secrets: {e}")
             return 1
     wanted = missing_secrets(mailboxes, existing)
+    # Lines name the team and a count, never the secret's name: CodeQL takes a value read from a field named
+    # `passwordSecret` for a secret and fails the pull request on any print of it.
     for team, name in wanted:
         made = httpx.post(
             f"{TOOLS}/v1/secrets", json={"name": name, "value": DEV_PASSWORD, "teamId": team}, headers=h, timeout=10
         )
         if made.status_code not in (200, 201):
-            print(f"dev mailbox secrets: could not add {name} for {team}: {made.status_code} {made.text[:200]}")
+            print(f"dev mailbox secrets: could not add a mailbox secret for {team}: HTTP {made.status_code}")
             return 1
-        print(f"dev mailbox secrets: added {name} for {team}")
-    if not wanted:
+    if wanted:
+        print(f"dev mailbox secrets: added {len(wanted)} mailbox secrets")
+    else:
         print("dev mailbox secrets: every seeded mailbox's secret is there")
     return 0
 
