@@ -622,7 +622,7 @@ await run(
         await page.locator('#inventory-version').fill('v5');
         await page.getByTestId('inventory-add-submit').click();
         await page.getByTestId('inventory-add-dialog').waitFor({ state: 'detached', timeout: 60_000 });
-        await page.getByTestId('inventory-search').fill(NAME);
+        await page.getByPlaceholder('Search systems…').fill(NAME);
         const row = page.locator('[data-testid^="inventory-row-"]').filter({ hasText: NAME }).first();
         seen.listed = await row.waitFor({ timeout: 30_000 }).then(() => true, () => false);
         const text = seen.listed ? (await row.innerText()).replace(/\s+/g, ' ') : '';
