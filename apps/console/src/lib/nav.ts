@@ -1,6 +1,6 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
-import { PERSONAL_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
+import { PERSONAL_SETTINGS, SAMPLE_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
 import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
@@ -10,8 +10,9 @@ export interface NavChild {
   /**
    * The roles-grid cell the page's own service checks, so the sidebar, the title switcher and search offer the page
    * only to who may open it. `everyTeam`: held in every team at once (a `*` role), as an account admin holds it.
+   * A flag instead: the page exists only while the install turns it on, for anyone the parent row is offered to.
    */
-  needs?: NavNeed;
+  needs?: NavGate;
   /** The sub-row's icon, from the same @tabler set as the items. */
   icon?: Icon;
 }
@@ -131,7 +132,7 @@ export const NAV: NavGroup[] = [
       { title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('access', 'manage') },
       { title: 'Policy library', url: '/risk/library', icon: IconBooks, flag: 'risk_area', needs: cell('access', 'manage') },
       // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
-      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu }] },
+      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu, needs: { flag: SAMPLE_SETTINGS } }] },
       // Every review of every team, past and present; Human Tasks under Work is the queue waiting for the person.
       { title: 'Reviews', url: '/govern/reviews', icon: IconChecklist, needs: cell('reviews', 'view'), also: ['/work/tasks/policies'] },
       // The one Activity list; tool calls keep their own page until they are an Activity kind.
@@ -272,7 +273,7 @@ export function crumbsFor(pathname: string): Crumb[] {
 }
 
 /** The pages grouped under one sidebar item, for the title switcher: the item's name, then the parent page and its children. Null when the item has no children. */
-export function sectionFor(pathname: string): { label: string; pages: { href: string; label: string; icon?: Icon; needs?: NavNeed }[] } | null {
+export function sectionFor(pathname: string): { label: string; pages: { href: string; label: string; icon?: Icon; needs?: NavGate }[] } | null {
   const best = navMatch(pathname);
   if (!best?.item.children?.length) return null;
   return { label: best.item.title, pages: [{ href: best.item.url, label: best.item.tabTitle ?? best.item.title, icon: best.item.tabIcon, needs: best.item.needs }, ...best.item.children.map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs }))] };
