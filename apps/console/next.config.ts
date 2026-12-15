@@ -81,6 +81,7 @@ const nextConfig: NextConfig = {
       { source: '/settings/policies', destination: '/policies', permanent: false },
       { source: '/account', destination: '/settings/account', permanent: false },
       { source: '/account/security', destination: '/settings/account/security', permanent: false },
+      { source: '/risk/corpus', destination: '/risk/library', permanent: false },
     ];
   },
   // The consent page is where a person lets an assistant use their team's tools; if another site could frame it, a

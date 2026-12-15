@@ -783,7 +783,9 @@ logs() {
 
 case "${1:-}" in
   up)
+    # --no-worker leaves the worker to the caller: make up seeds the mailboxes' secrets and egress hosts first.
     for svc in "${UP_SERVICES[@]}"; do
+      [[ "${2:-}" == --no-worker && "$svc" == worker ]] && continue
       start "$svc"
       # tools-service loads the fake bank's certificate when it starts, and the bank writes it on its first start.
       if [[ "$svc" == fakebank ]]; then
@@ -808,5 +810,5 @@ case "${1:-}" in
   check-fresh) check_fresh ;;
   head-fresh) head_fresh ;;
   stop-for-reset) stop_for_reset ;;
-  *) echo "usage: scripts/stack.sh up|down|restart [svc]|health [svc]|start <svc>|stop <svc>|logs <svc>" >&2; exit 2 ;;
+  *) echo "usage: scripts/stack.sh up [--no-worker]|down|restart [svc]|health [svc]|start <svc>|stop <svc>|logs <svc>" >&2; exit 2 ;;
 esac

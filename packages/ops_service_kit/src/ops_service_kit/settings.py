@@ -454,6 +454,9 @@ class Settings(BaseSettings):
     # How long kb-service waits for agents-service's "used by" on a knowledge base list or page, asked once: the page
     # answers without it (usage unknown) rather than hold the console for the agents endpoint's tries and timeout.
     kb_used_by_timeout_s: float = Field(default=5.0, gt=0)
+    # How long kb-service waits, once and with no retry, for platform-service to name the owners a knowledge page shows:
+    # past it the page shows the stored owners rather than wait on the directory.
+    kb_people_timeout_s: float = Field(default=2.0, gt=0)
     # The time one knowledge search's model steps share (rewrite, the question's embedding, rerank, in sequence); a
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
@@ -630,6 +633,7 @@ class Settings(BaseSettings):
             # documents:view, documents:run: kb-service indexes each file of a source from its reading in
             # documents-service. audit:create: its relay writes its settings changes to the account's audit log.
             # knowledge:run: a source's sync reaches the addresses the source names (a crawled site) through tools.
+            # settings:view: a base shows its owner by name, which platform-service gives for an email or user id.
             "kb": [
                 "files:view",
                 "files:create",
@@ -639,6 +643,7 @@ class Settings(BaseSettings):
                 "documents:run",
                 "audit:create",
                 "knowledge:run",
+                "settings:view",
                 # events:emit: it reports a source that keeps failing as a service event.
                 "events:emit",
             ],

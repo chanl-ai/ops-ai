@@ -463,6 +463,7 @@ function mk(
 ): Item {
   const modifiedDays = Math.floor(rnd() * 400)
   const own = owners[src.id]
+  const owner = own[i % own.length]
   const version = `v${1 + Math.floor(rnd() * 6)}.${Math.floor(rnd() * 4)}`
   const stale = modifiedDays > src.staleAfterDays
   return {
@@ -482,7 +483,9 @@ function mk(
     tags: [...src.tags],
     metadata: {},
     acl: src.permissions.mode === "workspace" ? ["workspace:*"] : src.permissions.mode === "selected" ? src.permissions.principals : [`group:${src.collection}`, "group:All staff"],
-    owner: own[i % own.length],
+    owner,
+    // These owners are team names, which the service shows as written.
+    ownerName: owner,
     version,
     effectiveDate: daysAgo(modifiedDays).slice(0, 10),
     supersedes: rnd() > 0.7 ? `${title.replace(/\s*\(20\d\d\)/, "")} (${2024 + Math.floor(rnd() * 2)})` : undefined,
@@ -695,7 +698,8 @@ export function buildItems(): Item[] {
   // Branch FAQ: 1
   {
     const src = bySrc.src_branch_faq
-    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58 })
+    // Typed by a person: the stored owner is the user id kb-service keeps, the name is what the service reads for it.
+    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair" })
     it.modifiedAt = daysAgo(6)
     out.push(it)
   }

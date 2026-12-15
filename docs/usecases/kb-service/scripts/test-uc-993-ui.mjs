@@ -78,7 +78,8 @@ await withUiStack(
 
       // 2 the same text
       await sheetOf(okRow.id);
-      await page.getByRole('tab', { name: /^Pieces/ }).click({ timeout: 30_000 }).catch(() => undefined);
+      // The sheet opens on the original; the text read from it is on the Passages tab.
+      await page.getByRole('tab', { name: /^Passages/ }).click({ timeout: 30_000 }).catch(() => undefined);
       await page.getByTestId('item-pieces').waitFor({ timeout: 30_000 }).catch(() => undefined);
       const firstPiece = (await page.getByTestId('item-pieces').locator('li').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
       const sheetWords = firstPiece.split(' ').filter((w) => /^[A-Za-z]{4,}$/.test(w)).slice(0, 3).join(' ');

@@ -42,6 +42,7 @@ platform-service GET /v1/auth/sso/links  # bounded: the providers of the person'
 platform-service GET /v1/oauth/grants  # owed: every OAuth grant of the person
 platform-service GET /v1/people-names  # owed: names of the people a page shows, by id
 platform-service GET /v1/policies  # bounded: the install's policies
+platform-service GET /v1/risk/business-lines  # bounded: one team's business lines, at most 50 (risk_lines.MOST)
 platform-service GET /v1/settings/sign-in/break-glass  # bounded: the install's break-glass accounts
 platform-service GET /v1/settings/sign-in/providers  # bounded: the install's sign-in providers
 platform-service GET /v1/settings/sign-in/secret-names  # bounded: the install's sign-in secret names

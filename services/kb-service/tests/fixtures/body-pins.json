@@ -76,6 +76,7 @@
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,
@@ -247,6 +248,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -366,6 +368,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -696,6 +699,7 @@
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,
@@ -773,6 +777,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -887,6 +892,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -1173,6 +1179,7 @@
           "mimeType": "text/markdown",
           "modifiedAt": "<time+00:00>",
           "owner": "james@harborpine.example",
+          "ownerName": "james@harborpine.example",
           "path": "fees.md",
           "processedAt": "<time+00:00>",
           "queries30d": 0,
@@ -1297,6 +1304,7 @@
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
         "owner": "james@harborpine.example",
+        "ownerName": "james@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,

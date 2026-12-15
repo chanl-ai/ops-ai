@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-14",
+  "title": "AI steps work on Claude models",
+  "description": "Workflow AI steps such as draft, summarise and classify no longer fail when the team's model is a Claude model.",
+  "tag": "fix"
+}

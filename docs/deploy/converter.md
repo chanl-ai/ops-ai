@@ -30,7 +30,9 @@ own LibreOffice profile. Decks are exported with their hidden slides, so slide N
 A `503` is asked again after the number of whole seconds in `Retry-After` (at most 30; 2 seconds per try when the
 header is missing or not a whole number), up to 3 tries in all. The worker names 30 seconds, so a reading waits two
 times 30 seconds, about a minute from the first ask to the last, before it fails with code `converter_busy`, with no
-drawing and no pages; the next ask for the file reads it again. A minute does not cover a conversion that runs to its
+drawing and no pages; the next ask for the file reads it again. The wait is the reading's job queued again, due after
+those seconds: no reading slot or lease is held while it waits, any server may take it up, and a restart does not lose
+it. A minute does not cover a conversion that runs to its
 90-second limit, so a worker kept busy by slow files can still end a reading as busy. A timeout, an unreachable worker
 and the other answers above keep today's behaviour: the file is read as text only.
 
@@ -51,6 +53,68 @@ keys or database login. documents-service waits for files-service to scan each d
 
 NetworkPolicy holds only where the cluster's network plugin enforces it. Kubernetes has no per-pod process limit; the
 node's `podPidsLimit` applies.
+
+## On the one staging machine
+
+Staging runs the converter as one more process of its single Fly machine (`[process.converter]` in
+`deploy/fly/processes.toml`, started before documents-service), on `127.0.0.1:8780`, because the code runner holds 8770
+there. Fly gives a machine one network and one volume for every process in it, so the converter is locked down as far as
+a process can be inside that machine, and its network is not closed.
+
+| Limit | Compose and Kubernetes | Staging |
+|---|---|---|
+| Network in | `documents` only | Loopback only (`OPS_CONVERTER_HOST`), shared with every service on the machine |
+| Network out | None | **Not closed.** Fly has no per-process egress rule, so the converter can open the connections the machine can |
+| Environment | No settings, keys or database login | Its own entry in `processes.toml` and nothing else: `inherit = []` takes no name from the machine, so a secret added later cannot reach it |
+| Filesystem | Read-only root, `/tmp` of 512 MB | The machine's root, read as an unprivileged user; `/tmp` is shared with every process. `/data` is mode `0700` and owned by root, set by `entrypoint.sh` on every start |
+| User | uid 10001, every capability dropped | `converter`, uid 10001, its own group and none of root's supplementary groups (`user = "converter"`, created in the `runtime` image). `no-new-privileges` is not set, so a setuid binary in the image can still be run |
+| Memory and processes | 1 GB, 256 processes | None of its own: LibreOffice shares the machine's 4 GB with every service |
+
+The volume is a file mode, not an unmount: the machine mounts `/data` once for everyone, so the converter's account is
+kept out by root owning it with `0700`, and every other process runs as root and still reads it. Nothing in the
+converter's entry names `/data`. `scripts/tests/test_deploy_required_keys.py` fails if its working folder, command or
+settings do, or if `entrypoint.sh` stops locking the folder before the host starts.
+
+The risk lab's job folder, `/tmp/risk-lab` (`OPS_RISK_LAB_WORK`), is in the shared `/tmp`. The lab makes it `0700` only
+when it does not exist, so `entrypoint.sh` creates it, gives it to root and sets `0700` before the host starts, the same
+way as `/data`.
+
+What would close the network is a firewall rule on the converter's uid that the host sets before it starts the process
+(an iptables `owner` match, which needs root in the machine and netfilter in Fly's kernel). It has not been tried on
+staging, so nothing here relies on it. A file that breaks LibreOffice on staging can still open connections out, but as
+an unprivileged user it cannot read the machine's secrets (environment variables of root's processes) or `/data`, and it
+shares only `/tmp` and loopback with the services. Compose and Kubernetes installs run the isolated container above,
+never this process.
+
+### Health on staging
+
+`ready` (`/health`) only waits for the port: the host polls it every half second while it starts the processes. `check`
+(`/health/convert`) converts a one-paragraph Word file through LibreOffice and answers 200 only when a PDF came out, so
+`make stg-health` and the deploy's health step fail when the account cannot run LibreOffice, its profile folder is
+unwritable or a library is missing. It waits up to 60 s (`check_timeout`) for a cold start, answers `busy` at once when
+a real file is being converted, and is not the Compose or Kubernetes probe, which stay on `/health`.
+
+The files do not prove the running process. `deploy/fly/check_converter_lockdown.py` reads it on the machine, read only,
+as the last step of `make stg-health` and after OCR in the deploy: its real, effective and saved uid must be the
+account's uid with no supplementary groups, its environment must hold no name its entry does not set, and a listing of
+`/data` and `/tmp/risk-lab` as its own uid and gid must be refused. It prints names and numbers, never an environment
+value, and it can run only against a deployed machine (`scripts/tests/test_check_converter_lockdown.py` judges it
+against a faked answer).
+
+If the `converter` account is missing from the image, or the host cannot become it, the process does not start. The
+host counts that as an exit, and after more than `max_restarts` in `restart_window_seconds` it stops, which stops every
+service on the machine until the next deploy. A missing account breaks the whole deploy, not only the converter.
+Create the account in the `runtime` stage of `fly/Dockerfile` (`scripts/tests/test_converter_lockdown.py` reads the
+`useradd` there). Because `inherit = []` starts the process with only its own `env`, it has no `PATH` or `HOME` unless
+its entry sets them.
+
+### PID 1
+
+In the converter image the server is PID 1, and `reap_orphans` collects the helper processes LibreOffice leaves behind
+when its group is killed. On staging the server is not PID 1: the machine's init is, and the process host is its entrypoint.
+Orphans go to that init, `reap_orphans` finds none, and whether the init collects them has not been measured. A leak
+would show as zombie `soffice` helpers in `ps` on the machine and conversions that fail to start (422) once the
+process limit is reached.
 
 ## Memory and the waiting limit
 

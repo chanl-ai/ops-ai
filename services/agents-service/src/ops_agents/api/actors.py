@@ -39,7 +39,7 @@ class ActorView(Out):
     # an API key; sender: who sent an email; event: a service event (`<service>/<event>`).
     kind: Literal["person", "trigger", "run", "agent", "key", "sender", "event"]
     id: str
-    # A mailbox's, workflow's or agent's name; a person's email until display names are served.
+    # A mailbox's address, a workflow's or an agent's name; a person's email until display names are served.
     name: str
     run_id: str | None = None
     # What a person asked through: an agent, or the service event that carried the request.

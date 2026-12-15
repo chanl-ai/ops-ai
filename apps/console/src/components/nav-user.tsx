@@ -43,6 +43,7 @@ import { useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import { useSession, useSignOut } from "@/hooks/auth-queries"
 import { clearChatDrafts } from "@/components/chat/composer"
+import { clearKeptTurns } from "@/components/knowledge/ask-memory"
 import { noteChosenSignOut } from "@/components/shell/session-end"
 import { initials } from "@/lib/format"
 import { MY_CONNECTIONS } from '@/lib/nav';
@@ -163,6 +164,7 @@ export function NavUser({
               onSelect={async () => {
                 noteChosenSignOut()
                 clearChatDrafts()
+                clearKeptTurns()
                 await signOut.mutateAsync()
                 router.replace("/login")
               }}
