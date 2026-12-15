@@ -120,6 +120,10 @@ queries = 13
 status = 404   # listed: inventory entries are saved risk projects, and this seed's prj_atlas is a sample record
 queries = 8
 
+["GET /v1/risk/projects/{project_id}/assessment"]
+status = 404   # listed: this seed's projects are sample records, so none has a saved assessment
+queries = 8
+
 ["GET /v1/risk/provider-options"]
 queries = 8
 

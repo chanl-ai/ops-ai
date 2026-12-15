@@ -732,6 +732,17 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_latest_assessment": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/projects/{project_id}/assessment",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_owner_options": {
     "body": null,
     "headers": [],
@@ -780,6 +791,17 @@ export const platformOperations = {
     ],
     "stream": false
   },
+  "risk_set_level": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/risk/projects/{project_id}/risk-level",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_subject_options": {
     "body": null,
     "headers": [],
@@ -792,6 +814,17 @@ export const platformOperations = {
       "limit",
       "ids"
     ],
+    "stream": false
+  },
+  "risk_submit_assessment": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/projects/{project_id}/assessments",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
     "stream": false
   },
   "roles_create": {

@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261215_0200_risk_inventory
+-- platform-service, stamped at 20261215_0300_risk_assessments
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -400,6 +400,8 @@ CREATE TABLE risk_projects (
 	provider VARCHAR(80) NULL, 
 	model VARCHAR(120) NULL, 
 	version VARCHAR(40) NULL, 
+	level_source VARCHAR(16) NULL, 
+	level_reason VARCHAR(500) NULL, 
 	kb_id VARCHAR(64) NOT NULL, 
 	revision INTEGER NOT NULL, 
 	created_by VARCHAR(64) NOT NULL, 
@@ -519,6 +521,24 @@ GO
 CREATE INDEX ix_signin_flows_tenant_id ON signin_flows (tenant_id);
 GO
 CREATE UNIQUE INDEX signin_flows_handoff_hash_key ON signin_flows (handoff_hash) WHERE handoff_hash IS NOT NULL;
+GO
+CREATE TABLE risk_assessments (
+	tenant_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	project_id VARCHAR(64) NOT NULL, 
+	answers NVARCHAR(max) NOT NULL, 
+	points INTEGER NOT NULL, 
+	level VARCHAR(8) NOT NULL, 
+	reviews NVARCHAR(max) NOT NULL, 
+	created_by VARCHAR(64) NOT NULL, 
+	created_at VARCHAR(40) NOT NULL, 
+	CONSTRAINT risk_assessments_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT fk_risk_assessments_project FOREIGN KEY(tenant_id, project_id) REFERENCES risk_projects (tenant_id, id) ON DELETE CASCADE, 
+	CONSTRAINT risk_assessments_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
+);
+GO
+CREATE INDEX ix_risk_assessments_project ON risk_assessments (tenant_id, project_id, created_at);
 GO
 CREATE TABLE signin_grants (
 	id VARCHAR(64) NOT NULL, 
@@ -708,6 +728,12 @@ CREATE SECURITY POLICY ops_security.signin_flows_tenant
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(tenant_id) ON dbo.signin_flows AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.risk_assessments_isolation
+    ADD FILTER PREDICATE ops_security.platform_team_read(tenant_id, team_id) ON dbo.risk_assessments,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_assessments AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_assessments AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.signin_grants_tenant
     ADD FILTER PREDICATE ops_security.platform_tenant_read(tenant_id) ON dbo.signin_grants,
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(tenant_id) ON dbo.signin_grants AFTER INSERT,
@@ -815,5 +841,5 @@ CREATE TABLE alembic_version_platform (
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261215_0200_risk_inventory');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261215_0300_risk_assessments');
 GO

@@ -40,6 +40,7 @@ from ..risk import (
 )
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
+from ..risk_intake import AssessmentIn, Intake, RiskAssessment, RiskLevelIn, RiskLevelOut
 from ..risk_lines import BusinessLineIn, BusinessLines, BusinessLinesOut
 from ..risk_projects import (
     InventoryEntry,
@@ -53,6 +54,7 @@ from ..risk_projects import (
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
+from ..store.risk_assessments import RiskAssessments
 from ..store.risk_projects import RiskProjects
 from ..teams import Members
 
@@ -124,6 +126,7 @@ def install_risk_routes(
     corpus = TeamCorpus(policy_store, people, stored=stored)
     asking = Asking(projects, corpus, settings.risk_asks_per_hour)
     picker = SubjectPicker(projects, stored=stored)
+    intake = Intake(RiskAssessments(projects), people, stored=stored)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)
@@ -255,7 +258,7 @@ def install_risk_routes(
         kind: Annotated[list[ProjectKind] | None, Query()] = None,
         provider: Annotated[list[str] | None, Query()] = None,
         risk_level: Annotated[
-            list[Literal["high", "medium", "low", "not_rated"]] | None, Query(alias="riskLevel")
+            list[Literal["critical", "high", "medium", "low", "not_rated"]] | None, Query(alias="riskLevel")
         ] = None,
         source: Annotated[list[InventorySource] | None, Query()] = None,
     ) -> Any:
@@ -471,3 +474,54 @@ def install_risk_routes(
         if draft is None:
             raise NotFound("No risk assessment with that id in this team.")
         return ok(draft.model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/projects/{project_id}/assessments",
+        name="submit_assessment",
+        tags=["risk"],
+        status_code=201,
+        response_model=Envelope[RiskAssessment],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def submit_assessment(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, body: AssessmentIn
+    ) -> JSONResponse:
+        """Saves the five answers of a project's assessment intake and sets the project's risk level from their points
+        (low 0-3, medium 4-6, high 7-10, critical 11 and over), so the Portfolio and the AI inventory read it. Personal
+        data answered yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. 400
+        `validation_failed` naming a missing or unknown answer; 404 for a project the team does not hold; 409
+        `sample_source` on an install that shows sample data."""
+        made = await intake.submit(actor, project_id, body)
+        return ok(made.model_dump(by_alias=True, mode="json"), 201)
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/assessment",
+        name="latest_assessment",
+        tags=["risk"],
+        response_model=Envelope[RiskAssessment],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def latest_assessment(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """The project's newest assessment, with the level the project holds now and whether a team admin set it by
+        hand. 404 when the team holds no such project or it has no assessment yet."""
+        return ok((await intake.latest(actor, project_id)).model_dump(by_alias=True, mode="json"))
+
+    @app.put(
+        "/v1/risk/projects/{project_id}/risk-level",
+        name="set_level",
+        tags=["risk"],
+        response_model=Envelope[RiskLevelOut],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def set_level(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, body: RiskLevelIn
+    ) -> Any:
+        """Sets the project's risk level by hand, with the reason the audit entry keeps beside the level before and
+        after. A team admin (`team.manage`) only, 403 `admin_required` otherwise; 400 `validation_failed` with no
+        reason; 404 for a project the team does not hold; 409 `sample_source` on an install that shows sample data."""
+        return ok((await intake.set_level(actor, project_id, body)).model_dump(by_alias=True, mode="json"))

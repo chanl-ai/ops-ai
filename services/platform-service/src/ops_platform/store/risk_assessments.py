@@ -1,0 +1,159 @@
+"""A risk project's assessment intakes (`risk_assessments`) and its level, owned by the project's team.
+
+A submit saves the intake, writes its level to the project's `residual` and records its audit entry in one
+transaction, so the Portfolio and the AI inventory never read a level whose intake was not saved. A level set by hand
+writes the project and an audit entry naming the old level, the new one and the reason, also together.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import sqlalchemy as sa
+
+from ops_store.team_scope import team_visible
+
+from .audit import record
+from .tables import risk_assessments, risk_projects
+from .tenancy import TenantDb
+
+_P = risk_projects.c
+_A = risk_assessments.c
+
+
+@dataclass(frozen=True)
+class AssessmentRecord:
+    id: str
+    project_id: str
+    answers: dict[str, str]
+    points: int
+    level: str
+    reviews: list[dict[str, str]]
+    created_by: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class LatestAssessment:
+    """The project's newest intake, with the level the project holds now and where that level came from."""
+
+    assessment: AssessmentRecord
+    project_level: str | None
+    level_source: str | None
+    level_reason: str | None
+
+
+@dataclass(frozen=True)
+class LevelSet:
+    before: str | None
+
+
+def _key(tenant_id: str, team_id: str, project_id: str) -> tuple[Any, ...]:
+    return (_P.tenant_id == tenant_id, _P.team_id == team_id, _P.id == project_id, team_visible(risk_projects))
+
+
+class RiskAssessments(TenantDb):
+    async def submit(self, tenant_id: str, team_id: str, a: AssessmentRecord, *, actor: str, request_id: str) -> bool:
+        """Saves the intake and sets the project's level from it, with the audit entry; False when the team holds no
+        such project, with nothing saved."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            moved = await c.execute(
+                risk_projects.update()
+                .where(*_key(tenant_id, team_id, a.project_id))
+                .values(
+                    residual=a.level,
+                    level_source="assessment",
+                    level_reason=None,
+                    revision=_P.revision + 1,
+                    updated_at=a.created_at,
+                )
+            )
+            if moved.rowcount != 1:
+                return False
+            await c.execute(risk_assessments.insert().values(tenant_id=tenant_id, team_id=team_id, **a.__dict__))
+            await record(
+                c,
+                tenant_id=tenant_id,
+                team_id=team_id,
+                actor=actor,
+                action="risk_project.assessed",
+                target_kind="risk_project",
+                target_id=a.project_id,
+                request_id=request_id,
+                detail={"assessmentId": a.id, "points": a.points, "level": a.level},
+            )
+        return True
+
+    async def latest(self, tenant_id: str, team_id: str, project_id: str) -> LatestAssessment | None:
+        """The project's newest intake, or None when the team holds no such project or it has none."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            row = (
+                await c.execute(
+                    sa.select(
+                        _A.id,
+                        _A.project_id,
+                        _A.answers,
+                        _A.points,
+                        _A.level,
+                        _A.reviews,
+                        _A.created_by,
+                        _A.created_at,
+                        _P.residual,
+                        _P.level_source,
+                        _P.level_reason,
+                    )
+                    .select_from(
+                        risk_assessments.join(
+                            risk_projects,
+                            sa.and_(_P.tenant_id == _A.tenant_id, _P.id == _A.project_id),
+                        )
+                    )
+                    .where(*_key(tenant_id, team_id, project_id), team_visible(risk_assessments))
+                    .order_by(_A.created_at.desc(), _A.id.desc())
+                    .limit(1)
+                )
+            ).first()
+        if row is None:
+            return None
+        return LatestAssessment(
+            assessment=AssessmentRecord(*row[:8]),  # pyright: ignore[reportArgumentType] - columns in field order
+            project_level=row[8],
+            level_source=row[9],
+            level_reason=row[10],
+        )
+
+    async def set_level(
+        self, tenant_id: str, team_id: str, project_id: str, level: str, reason: str, *, at: str, actor: str,
+        request_id: str,
+    ) -> LevelSet | None:  # fmt: skip
+        """Sets the project's level by hand with the reason, and the audit entry naming the level before, the new one
+        and the reason; None when the team holds no such project."""
+        key = _key(tenant_id, team_id, project_id)
+        async with self.team_tx(tenant_id, team_id) as c:
+            before = (await c.execute(sa.select(_P.residual).where(*key))).first()
+            if before is None:
+                return None
+            await c.execute(
+                risk_projects.update()
+                .where(*key)
+                .values(
+                    residual=level,
+                    level_source="manual",
+                    level_reason=reason,
+                    revision=_P.revision + 1,
+                    updated_at=at,
+                )
+            )
+            await record(
+                c,
+                tenant_id=tenant_id,
+                team_id=team_id,
+                actor=actor,
+                action="risk_project.risk_level_set",
+                target_kind="risk_project",
+                target_id=project_id,
+                request_id=request_id,
+                detail={"from": before[0], "to": level, "reason": reason},
+            )
+        return LevelSet(before=before[0])
