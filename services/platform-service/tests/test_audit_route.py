@@ -124,8 +124,9 @@ async def test_the_audit_page_never_hands_a_colleague_a_session_id(platform: Pla
     r = await platform.public.get("/v1/audit", headers=as_reader, params={"pageSize": 100})
     assert r.status_code == 200, r.text
     assert "ses_" not in r.text, "an audit entry carried a session id"
-    kinds = {e["targetKind"] for e in r.json()["data"]["data"]}
-    assert "session" in kinds, "the entries are still listed, only their id is withheld"
+    sessions = [e for e in r.json()["data"]["data"] if e["targetKind"] == "session"]
+    assert len(sessions) == 2, "the entries are still listed, only their id is withheld"
+    assert all(e["targetName"] == e["actorName"] for e in sessions), "the console reads the target's name"
 
 
 async def test_only_a_role_holding_audit_view_reads_the_audit(platform: Platform) -> None:

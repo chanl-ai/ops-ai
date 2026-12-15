@@ -93,7 +93,7 @@ class AuditPage(TypedDict):
 
 def shown(row: AuditEntryRow) -> Json:
     # A session id is what a refresh token names its session by, and the audit page is read by people other than the
-    # session's owner, so a session entry says who and what happened but not which session.
+    # session's owner, so a session entry names its person instead: the console shows `targetName ?? targetId`.
     withheld = row.target_kind == "session"
     return {
         "id": row.id,
@@ -107,7 +107,7 @@ def shown(row: AuditEntryRow) -> Json:
         "summary": summary(row),
         "targetKind": row.target_kind,
         "targetId": "" if withheld else row.target_id,
-        "targetName": None if withheld else row.target_name,
+        "targetName": (row.actor_name or row.actor_email or row.actor) if withheld else row.target_name,
         "requestId": row.request_id,
         "at": row.at,
         "detail": row.detail,
