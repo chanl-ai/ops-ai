@@ -29,7 +29,9 @@ def main() -> int:
     urls = api_as.addresses("local")
     session = api_as.token("local", "admin", urls)
     line = f"Use case line {secrets.token_hex(2)}"
-    with OpsAI(base_url=urls["platform"], services=urls, access_token=session["token"], team=session.get("team")) as ops:
+    # Signed in through the SDK, so a token a policy write makes stale is renewed as a real client renews it.
+    email, password = api_as.credentials("local", "admin")
+    with OpsAI.sign_in(email, password, base_url=urls["platform"], services=urls, team=session.get("team")) as ops:
         risk = ops.raw.platform
         before = risk.risk_business_lines()["data"]
         try:

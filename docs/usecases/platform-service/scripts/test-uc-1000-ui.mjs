@@ -609,7 +609,54 @@ await run(
         check('19 an Ask past the hourly limit says so plainly, with no permission code', text.includes(MESSAGE) && !text.includes('ask_limit') && !text.includes('429'), { text: text.slice(0, 300) });
       }, page);
 
-      check('20 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('20 the AI inventory adds an outside system, lists it Not assessed with its provider and version, and opens it', async () => {
+        const seen = {};
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        const NAME = `Inventory check ${Math.random().toString(36).slice(2, 6)}`;
+        await page.goto(`${consoleUrl}/govern/models`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('inventory-add-button').click({ timeout: 60_000 });
+        await page.locator('#inventory-name').fill(NAME);
+        await page.getByRole('radio', { name: /Outside system/ }).click();
+        await page.locator('#inventory-provider').fill('Orbit Telematics');
+        await page.locator('#inventory-model').fill('scoring-api');
+        await page.locator('#inventory-version').fill('v5');
+        await page.getByTestId('inventory-add-submit').click();
+        await page.getByTestId('inventory-add-dialog').waitFor({ state: 'detached', timeout: 60_000 });
+        await page.getByTestId('inventory-search').fill(NAME);
+        const row = page.locator('[data-testid^="inventory-row-"]').filter({ hasText: NAME }).first();
+        seen.listed = await row.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const text = seen.listed ? (await row.innerText()).replace(/\s+/g, ' ') : '';
+        seen.row = text;
+        seen.fields = ['Orbit Telematics', 'v5', 'Outside system', 'Not assessed'].every((w) => text.includes(w));
+        // The columns no server counts are gone, not shown empty.
+        const table = page.getByTestId('inventory-table');
+        seen.dropped = 0;
+        for (const label of ['Validation', 'Next review', 'Open findings', 'Last eval']) seen.dropped += await table.getByText(label, { exact: true }).count();
+        await page.screenshot({ path: join(SHOTS, 'inventory-1440.png') });
+        await page.setViewportSize({ width: 390, height: 900 });
+        seen.scrolls = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        await page.screenshot({ path: join(SHOTS, 'inventory-390.png') });
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        if (seen.listed) await row.getByRole('link', { name: NAME }).click();
+        await page.waitForURL(/\/govern\/models\/rp_/, { timeout: 60_000 }).catch(() => {});
+        const entry = page.getByTestId('inventory-entry');
+        seen.opened = await entry.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const entryText = seen.opened ? (await entry.innerText()).replace(/\s+/g, ' ') : '';
+        seen.entryFields = ['Orbit Telematics', 'scoring-api', 'v5'].every((w) => entryText.includes(w));
+        seen.projectLink = seen.opened ? await page.getByTestId('inventory-entry-project').getAttribute('href') : null;
+        await page.screenshot({ path: join(SHOTS, 'inventory-entry-1440.png') });
+        // Each run removes the system it added, through its project page.
+        if (seen.projectLink) {
+          await page.goto(`${consoleUrl}${seen.projectLink}`, { waitUntil: 'domcontentloaded' });
+          await page.getByTestId('risk-project-delete').click({ timeout: 60_000 });
+          await page.getByTestId('delete-risk-project-confirm-btn').click();
+          await page.waitForURL((u) => u.pathname === '/risk', { timeout: 60_000 }).catch(() => {});
+        }
+        const ok = seen.listed && seen.fields && seen.dropped === 0 && !seen.scrolls && seen.opened && seen.entryFields && /^\/risk\/hub\/rp_/.test(seen.projectLink ?? '');
+        check('20 the AI inventory adds an outside system, lists it Not assessed with its provider and version, and opens it', ok, seen);
+      }, page);
+
+      check('21 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
