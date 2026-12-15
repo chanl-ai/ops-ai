@@ -54,6 +54,9 @@ def main() -> int:
             check("2 opsai risk lines list shows it, one line each", code == 0 and line in out.splitlines(), out)
         finally:
             ops.raw.platform.policies_set_policy("riskBusinessLines", {"value": before})
+        me = ops.raw.platform.me_get()["user"]
+        code, out = run("risk", "owners", "--search", me["email"])
+        check("3 opsai risk owners lists the admin with the user id a create takes", code == 0 and me["id"] in out, out)
     print(f"uc-1000 cli: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
     return 0 if not failures else 1
 

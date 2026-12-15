@@ -600,6 +600,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_owner_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/owner-options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
     "risk_portfolio": {
         "body": None,
         "headers": [],
@@ -1335,6 +1344,24 @@ class Operations:
         "Create Corpus"
         return self._t.call(SERVICE, OPERATIONS["risk_create_corpus"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_owner_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Owner Options"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_owner_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def risk_portfolio(self) -> RiskPortfolio:
         "Portfolio"
         return self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
@@ -2056,6 +2083,24 @@ class AsyncOperations:
     async def risk_create_corpus(self, body: RiskCorpusIn) -> RiskCorpus:
         "Create Corpus"
         return await self._t.call(SERVICE, OPERATIONS["risk_create_corpus"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_owner_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Owner Options"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_owner_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     async def risk_portfolio(self) -> RiskPortfolio:
         "Portfolio"

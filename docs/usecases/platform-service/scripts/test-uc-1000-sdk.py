@@ -40,6 +40,10 @@ def main() -> int:
             check("3 the list read back is the list the add answered", risk.risk_business_lines()["data"] == added)
         finally:
             risk.policies_set_policy("riskBusinessLines", {"value": before})
+        me = ops.raw.platform.me_get()["user"]
+        owners = risk.risk_owner_options(search=me["email"])["data"]
+        found = [o["id"] for o in owners]
+        check("4 the owner picker finds the signed-in admin by email, keyed by user id", found == [me["id"]], owners)
     print(f"uc-1000 sdk: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
     return 0 if not failures else 1
 

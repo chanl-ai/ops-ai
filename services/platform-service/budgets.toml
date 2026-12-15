@@ -113,6 +113,9 @@ connections = 3
 ["GET /v1/risk/portfolio"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 
+["GET /v1/risk/owner-options"]
+queries = 8   # the session check plus the caller's live roles for the access.manage decision, then the one people read
+
 ["GET /v1/risk/subject-options"]
 status = 409   # listed: this seed runs on sample data, where the picker refuses before agents-service is asked
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source refuses before any read

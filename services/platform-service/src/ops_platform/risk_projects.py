@@ -64,6 +64,9 @@ class RiskProjectIn(In):
     # Only for kind agent or workflow, and of that kind: the team's agent or workflow the project stands for.
     subject: SubjectIn | None = None
     business_line: str | None = Field(default=None, min_length=1, max_length=80)
+    # The user id of the person who answers for the project, one of the team's active people (GET
+    # /v1/risk/owner-options); None: whoever creates it.
+    owner: str | None = Field(default=None, min_length=1, max_length=64)
     uses_ai: bool
     # None: not rated until the project is assessed.
     residual: Level | None = None
@@ -115,14 +118,9 @@ def _line_key(line: str | None) -> str | None:
 
 def _same(p: RiskProjectRecord, body: RiskProjectIn) -> bool:
     subject = (body.subject.kind, body.subject.id) if body.subject else (None, None)
-    return (p.name, p.kind, (p.subject_kind, p.subject_id), _line_key(p.business_line), p.uses_ai, p.residual) == (
-        body.name,
-        body.kind,
-        subject,
-        _line_key(body.business_line),
-        body.uses_ai,
-        body.residual,
-    )
+    held = (p.name, p.kind, (p.subject_kind, p.subject_id), _line_key(p.business_line), p.owner_user_id)
+    asked = (body.name, body.kind, subject, _line_key(body.business_line), body.owner or p.created_by)
+    return held == asked and (p.uses_ai, p.residual) == (body.uses_ai, body.residual)
 
 
 UNREACHABLE = "The project was not created because Knowledge could not be reached. Try again in a minute."
@@ -183,7 +181,7 @@ class ProjectCreate:
             subject_kind=subject[0] if subject else None,
             subject_id=subject[1] if subject else None,
             business_line=line,
-            owner_user_id=actor.user_id,
+            owner_user_id=body.owner or actor.user_id,
             uses_ai=body.uses_ai,
             status="scoping",
             residual=body.residual,
@@ -241,6 +239,14 @@ class ProjectCreate:
                 "subject: name the agent or workflow for a project of that kind, and only for one.",
                 details={"field": "subject"},
             )
+        if body.owner is not None and body.owner != actor.user_id:
+            found = await self.lines.people.store.user_options(
+                actor.tenant_id, actor.team_id, search=None, ids=[body.owner], offset=0, limit=1
+            )
+            if not found:
+                raise ValidationFailed(
+                    "owner: choose one of this team's people as the project's owner.", details={"field": "owner"}
+                )
         if body.business_line is None:
             return None, None
         asked = " ".join(body.business_line.split())

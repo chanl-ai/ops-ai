@@ -362,6 +362,27 @@ class TeamStore(TenantDb):
             found = (await c.execute(q.offset(offset).limit(limit))).all()
         return [PersonOption(id=r[0], label=r[1], hint=r[0] if r[1] != r[0] else None) for r in found]
 
+    async def user_options(
+        self, tenant_id: str, team_id: str, *, search: str | None, ids: list[str], offset: int, limit: int
+    ) -> list[PersonOption]:
+        """The team's active people who have signed up, as picker choices keyed by user id (what a record that names
+        its owner stores), labelled by name with the email as the hint. `ids` resolves stored user ids to names."""
+        name = sa.func.coalesce(users.c.name, members.c.email)
+        q = (
+            sa.select(members.c.user_id, name, members.c.email)
+            .join(users, users.c.id == members.c.user_id)
+            .where(members.c.team_id == team_id, members.c.status == "active")
+            .order_by(name, members.c.email)
+        )
+        if ids:
+            q = q.where(members.c.user_id.in_(ids))
+        elif search:
+            like = f"%{search.strip().lower()}%"
+            q = q.where(sa.or_(sa.func.lower(name).like(like), sa.func.lower(members.c.email).like(like)))
+        async with self.tenant_tx(tenant_id) as c:
+            found = (await c.execute(q.offset(offset).limit(limit))).all()
+        return [PersonOption(id=r[0], label=r[1], hint=r[2]) for r in found]
+
     async def invite(
         self, actor: Actor, *, invites: dict[str, str], role: str, expires_at: str, at: str
     ) -> tuple[Bulk, list[dict[str, str]]]:

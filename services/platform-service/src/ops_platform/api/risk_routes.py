@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from ops_identity.fastapi import Tx
 from ops_identity.resolve import is_api_key
 from ops_service_kit.errors import NotFound, Unauthorized
-from ops_service_kit.http import Envelope, error_responses, ok
+from ops_service_kit.http import Envelope, OptionsPage, error_responses, ok, options_page, options_window
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
@@ -175,6 +175,31 @@ def install_risk_routes(
             actor, person_of(request, actor), calls, search=search, cursor=cursor, limit=limit, ids=ids or []
         )
         return ok(found.model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/owner-options",
+        name="owner_options",
+        tags=["risk"],
+        response_model=Envelope[OptionsPage],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def owner_options(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        actor: Annotated[Actor, Depends(acting)],
+        *,
+        search: Annotated[str | None, Query(max_length=120)] = None,
+        cursor: Annotated[str | None, Query(max_length=10)] = None,
+        limit: Annotated[int, Query(ge=1, le=50)] = 25,
+        ids: Annotated[list[str] | None, Query(max_length=50)] = None,
+    ) -> Any:
+        """The acting team's people who can own a project, searched by name or email: each id is the user id a
+        project's `owner` takes, the label their name and the hint their email. `ids` labels stored owners."""
+        offset, window = options_window(cursor, limit)
+        rows = await people.store.user_options(
+            actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window
+        )
+        return ok(options_page([r.model_dump(by_alias=True) for r in rows], offset, limit))
 
     @app.get(
         "/v1/risk/business-lines",
