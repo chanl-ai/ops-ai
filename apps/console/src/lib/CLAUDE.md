@@ -2,7 +2,7 @@
 
 Status: current.
 
-Rules for the helpers every page shares. The folder-wide rules are in [the console guide](../../CLAUDE.md); the rules for the whole repo are in [Working in one folder](../../../../CLAUDE.md#working-in-one-folder).
+Rules for the helpers every page shares. The folder-wide rules are in [the console guide](../../CLAUDE.md); the rules for the whole repo are in [Working in one folder](../../../../CLAUDE.md#working-in-one-folder). The standards for this code are in [console, SDKs and CLI](../../../../docs/architecture/standards/console-and-sdk.md) and the [engineering standards](../../../../docs/architecture/engineering-standards.md); a review cites the rule id.
 
 ## Known traps
 
