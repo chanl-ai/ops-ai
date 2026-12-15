@@ -68,13 +68,11 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 
 ## Known traps
 
-- A migration that adds a tenant-scoped table => create its row policy after the table and drop it before the table on downgrade; the policy names the table, so neither order works the other way round, and `make db-ddl-golden` (reviewed) records it
+- A migration that adds a tenant-scoped table => create its row policy after the table and drop it before the table on downgrade; the policy names the table, so neither order works the other way round, and `make db-ddl-golden` (reviewed) records it; a migration that updates `tenants` or other policed tables after policies are forced sees no rows, so read the cells back in the migration test
 - A create that makes something in another service, then its row, and deletes that thing when the row fails => read the row at the id again before the delete; an overlapping create of the same id may have saved it and owns the thing
 - A route gate moved from a dependency into the route body => path validation now answers first (400 where 404 was); keep the flag check as a dependency after sign-in
 - A new team policy flag => add its entry to `tests/fixtures/reply-pins.json`, or this service's verify fails
-- A migration that updates `tenants` or other policed tables after policies are forced => it sees no rows; read the cells back in the migration test
-- A new `GET` route such as a lookup list => add its `budgets.toml` row and share the request transaction in its session check
-- A route that decides the members list's admins => do it in one read; per-member reads break the statement budget
+- A new `GET` route such as a lookup list, or a route that decides the members list's admins => add its `budgets.toml` row, share the request transaction in its session check, and read in one query; per-member reads break the statement budget
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/platform-service -q <tests>` before the push
 - A test that flips `OPS_FLAGS` or `OPS_RISK_SOURCE` after the `signin` rig is built => the app read its settings at build, so set them in a fixture listed before `signin`
 - A Risk route that passes `calls()` into its use case => a sample install has no `OPS_KB_URL` to build the client from and answers 500; pass `calls` itself and build the client after the sample check
