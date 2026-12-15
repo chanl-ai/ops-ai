@@ -62,7 +62,7 @@ def main() -> int:
             "risk", "inventory", "add", name, "--kind", "model", "--provider", "Orbit Telematics", "--version", "v5",
             "--json",
         )  # fmt: skip
-        added = json.loads(out)["data"] if code == 0 else {}
+        added = json.loads(out) if code == 0 else {}
         try:
             saved = added.get("provider") == "Orbit Telematics"
             check("4 opsai risk inventory add saves an AI system built elsewhere", saved, out)
