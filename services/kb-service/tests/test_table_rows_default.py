@@ -630,7 +630,7 @@ async def test_a_source_the_schedule_moved_carries_its_mark_and_a_second_pass_st
     for _ in range(2):
         await one_pass(service, monkeypatch)
         await settled(service)
-    with isolation.tenant_wide("test: the source as stored", tenant_id=tenant):
+    with acting_as(DEV_TEAM):
         [row] = await KnowledgeStore(engine).sources(tenant, [src["id"]])
     async with kb_client(engine, tenant, files=intake) as client:
         runs = await settings_runs(client, src["id"])
@@ -699,21 +699,25 @@ async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_an
     monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
     service = beat_service(engine, tenant, intake, embedder=embedder)
     await one_pass(service, monkeypatch)
-    async with kb_client(engine, tenant, files=intake, embedder=embedder) as client:
-        for _ in range(200):
-            runs = await settings_runs(client, src["id"])
-            if runs and runs[0]["status"] != "running":
-                break
-            await asyncio.sleep(0.02)
-        else:
-            raise AssertionError("the rebuild never reached its embedding")
-        assert service.rebuilds, "the rebuild is held before the rows are embedded"
-        body = {"kbIds": [kb_id], "question": ASK}
-        found = data(await client.post("/v1/knowledge-bases/search", json=body))
-        waiting = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
+    try:
+        async with kb_client(engine, tenant, files=intake, embedder=embedder) as client:
+            for _ in range(200):
+                runs = await settings_runs(client, src["id"])
+                if runs and runs[0]["status"] != "running":
+                    break
+                await asyncio.sleep(0.02)
+            else:
+                raise AssertionError("the rebuild never reached its embedding")
+            assert service.rebuilds, "the rebuild is held before the rows are embedded"
+            body = {"kbIds": [kb_id], "question": ASK}
+            found = data(await client.post("/v1/knowledge-bases/search", json=body))
+            waiting = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
+            gate.set()
+            await settled(service)
+            done = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
+    finally:
+        # A failed check above must not leave the held rebuild holding the source's lease.
         gate.set()
-        await settled(service)
-        done = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
     assert "keyword" in found["lanes"]["ran"], found["lanes"]
     shown = [p["text"] for p in found["passages"]]
     assert any("fee 51 dollars" in t for t in shown), shown
