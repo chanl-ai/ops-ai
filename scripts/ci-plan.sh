@@ -10,6 +10,7 @@
 # change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
 # that changes nothing against its base (CI_TRIVIAL) plans nothing.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, store-mssql, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
+# The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side.
 # A full plan runs what `make verify` runs, spread over jobs: every service of its suite list (make/python.mk,
@@ -143,10 +144,10 @@ if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_test
 echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/|^deploy/images/chains$|^packages/ops_engine/src/ops_engine/store/|^packages/ops_checkpointer/src/ops_checkpointer/tables\.py$')"
 # lint_imports: the import contracts (.importlinter) read alone, as ci.yml's lint-imports job, on a pull request whose plan
 # is full. They are the lint-imports entry of `make checks`, which the checks job runs for a narrow plan and the repo job
-# for a heavy one; a pull request's full plan (a change of make/python.mk or uv.lock) has neither, so a new `import httpx`
-# in a service first met http-clients-in-their-owners in the merge queue. A narrow plan is false here: its checks job
-# already runs the entry. The paths are the entry's own (check-paths.lint-imports in make/checks.mk), read from there so
-# the plan holds no second copy.
+# for a heavy one; a pull request's full plan (a change of make/python.mk or uv.lock) had neither, so a new `import httpx`
+# in a service first met http-clients-in-their-owners in the merge queue. The checks job now runs there too, so this key
+# repeats the entry on such a pull request. A narrow plan is false here: its checks job already runs the entry. The paths
+# are the entry's own (check-paths.lint-imports in make/checks.mk), read from there so the plan holds no second copy.
 lint_paths=$(make -s --no-print-directory -f make/checks.mk -f /dev/stdin print-paths <<<'print-paths: ; @:
 $(info $(check-paths.lint-imports))')
 : "${lint_paths:?make/checks.mk has no check-paths.lint-imports}"
