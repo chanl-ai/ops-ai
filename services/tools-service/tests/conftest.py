@@ -263,6 +263,11 @@ class Api:
         assert self.engine, "this Api was built without its engine"
         return await team_of(self.engine, self.tenant, module_id)
 
+    async def run_headers(self, tool: str) -> dict[str, str]:
+        """The service token of a run of the team that owns `tool`'s module."""
+        assert self.engine, "this Api was built without its engine"
+        return await owner_headers(self.engine, self.tenant, tool)
+
     async def call(
         self, method: str, path: str, *, user: str | None = None, team: str | None = None, **kw: Any
     ) -> httpx.Response:
@@ -358,6 +363,13 @@ def service_headers(
         dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed, team_id=team
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+async def owner_headers(engine: AsyncEngine, tenant: str, tool: str) -> dict[str, str]:
+    """The calling service's token for a run of the team that owns `tool`'s module: a call or a decision with no team
+    reaches workspace-level modules only."""
+    found = await ModuleStore(engine).operation_named(tenant, tool, None)
+    return service_headers(tenant, team=found[0]["team_id"] if found else None)
 
 
 async def team_credential(
@@ -593,7 +605,9 @@ def gateway_call(bank: Bank, engine: AsyncEngine) -> Any:
         if m["status"] != "published":
             await store.put({**m, "status": "published"}, expected_revision=m["revision"])
         body = {"tool": tool, "input": args, "key": "s1", "runContext": {"act": "workflow:dispute_email"}}
-        return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant))
+        return await bank.api.client.post(
+            "/v1/calls", json=body, headers=service_headers(bank.api.tenant, team=m["team_id"])
+        )
 
     return call
 
