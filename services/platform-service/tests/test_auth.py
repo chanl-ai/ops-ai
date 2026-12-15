@@ -90,6 +90,9 @@ async def test_session_refuses_no_token_and_a_token_from_another_key(platform: P
 # Where the window comes from: the same setting the service reads, so the tests move with it.
 GRACE_S = Settings().platform_refresh_grace_seconds
 SESSION_TTL_S = Auth.session_ttl_s
+# Real time passes between two calls (more on SQL Server); a check meant to be inside the window stays this far from
+# its edge.
+MARGIN_S = 10
 
 
 def iso(t: datetime) -> str:
@@ -140,7 +143,7 @@ async def test_the_previous_refresh_token_renews_inside_the_window_and_the_sessi
     first = (await platform.sign_in(p)).json()["data"]
     assert (await renew(platform, first["refreshToken"])).status_code == 200
 
-    platform.clock.advance(GRACE_S - 1)
+    platform.clock.advance(GRACE_S - MARGIN_S)
     again = await renew(platform, first["refreshToken"])
     assert again.status_code == 200, again.text
     third = again.json()["data"]
@@ -168,11 +171,11 @@ async def test_renewing_with_the_previous_token_does_not_move_the_window(platfor
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
     assert (await renew(platform, first["refreshToken"])).status_code == 200
-    platform.clock.advance(GRACE_S - 1)
+    platform.clock.advance(GRACE_S - MARGIN_S)
     third = await renew(platform, first["refreshToken"])
     assert third.status_code == 200, third.text
 
-    platform.clock.advance(2)
+    platform.clock.advance(MARGIN_S + 2)
     assert (await renew(platform, first["refreshToken"])).status_code == 401
     assert not await is_live(platform, third.json()["data"]["token"])
 
@@ -192,10 +195,10 @@ async def test_the_previous_refresh_token_does_not_renew_a_session_that_expired_
 ) -> None:
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
-    platform.clock.advance(SESSION_TTL_S - 5)
+    platform.clock.advance(SESSION_TTL_S - MARGIN_S)
     assert (await renew(platform, first["refreshToken"])).status_code == 200
 
-    platform.clock.advance(10)
+    platform.clock.advance(MARGIN_S + 5)
     assert (await renew(platform, first["refreshToken"])).status_code == 401
 
 
