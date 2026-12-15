@@ -252,15 +252,18 @@ def install_risk_routes(
         q: ListQuery,
         actor: Annotated[Actor, Depends(acting)],
         *,
-        kind: Annotated[ProjectKind | None, Query()] = None,
-        provider: Annotated[str | None, Query(max_length=80)] = None,
-        risk_level: Annotated[Literal["high", "medium", "low", "not_rated"] | None, Query(alias="riskLevel")] = None,
-        source: Annotated[InventorySource | None, Query()] = None,
+        kind: Annotated[list[ProjectKind] | None, Query()] = None,
+        provider: Annotated[list[str] | None, Query()] = None,
+        risk_level: Annotated[
+            list[Literal["high", "medium", "low", "not_rated"]] | None, Query(alias="riskLevel")
+        ] = None,
+        source: Annotated[list[InventorySource] | None, Query()] = None,
     ) -> Any:
         """The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk
         level, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`
         (`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,
-        else `added`). The filters are declared here so a bad value is refused; ListQuery reads the same keys."""
+        else `added`), each given once per value with any value matching. The filters are declared here so a bad value
+        is refused; ListQuery reads the same keys."""
         del kind, provider, risk_level, source
         page = await projects.inventory(actor.tenant_id, actor.team_id, q)
         return ok({**page, "data": [entry_out(r).model_dump(by_alias=True, mode="json") for r in page["data"]]})

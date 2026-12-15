@@ -16836,7 +16836,7 @@
     },
     "/v1/risk/inventory": {
       "get": {
-        "description": "The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk\nlevel, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`\n(`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,\nelse `added`). The filters are declared here so a bad value is refused; ListQuery reads the same keys.",
+        "description": "The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk\nlevel, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`\n(`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,\nelse `added`), each given once per value with any value matching. The filters are declared here so a bad value\nis refused; ListQuery reads the same keys.",
         "operationId": "risk_inventory",
         "parameters": [
           {
@@ -16846,14 +16846,17 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "agent",
-                    "workflow",
-                    "outside_system",
-                    "vendor_feature",
-                    "model"
-                  ],
-                  "type": "string"
+                  "items": {
+                    "enum": [
+                      "agent",
+                      "workflow",
+                      "outside_system",
+                      "vendor_feature",
+                      "model"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -16869,8 +16872,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 80,
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -16886,13 +16891,16 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low",
-                    "not_rated"
-                  ],
-                  "type": "string"
+                  "items": {
+                    "enum": [
+                      "high",
+                      "medium",
+                      "low",
+                      "not_rated"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -16908,11 +16916,14 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "built_here",
-                    "added"
-                  ],
-                  "type": "string"
+                  "items": {
+                    "enum": [
+                      "built_here",
+                      "added"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"

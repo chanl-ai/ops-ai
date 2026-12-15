@@ -1017,7 +1017,8 @@ export interface paths {
          * @description The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk
          *     level, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`
          *     (`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,
-         *     else `added`). The filters are declared here so a bad value is refused; ListQuery reads the same keys.
+         *     else `added`), each given once per value with any value matching. The filters are declared here so a bad value
+         *     is refused; ListQuery reads the same keys.
          */
         get: operations["risk_inventory"];
         put?: never;
@@ -10497,10 +10498,10 @@ export interface operations {
     risk_inventory: {
         parameters: {
             query?: {
-                kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
-                provider?: string | null;
-                riskLevel?: ("high" | "medium" | "low" | "not_rated") | null;
-                source?: ("built_here" | "added") | null;
+                kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model")[] | null;
+                provider?: string[] | null;
+                riskLevel?: ("high" | "medium" | "low" | "not_rated")[] | null;
+                source?: ("built_here" | "added")[] | null;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;

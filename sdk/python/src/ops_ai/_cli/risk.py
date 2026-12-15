@@ -35,8 +35,10 @@ def _inventory(ns: argparse.Namespace, platform: Any) -> int:
         asked |= {"owner": ns.owner, "residual": ns.risk_level}
         made = platform.risk_create_project({**{k: v for k, v in asked.items() if v is not None}, "usesAi": True})
         return emit(ns, made, text=f"Added {made['id']}  {made['name']}")
-    level = "not_rated" if ns.not_assessed else None
-    found = platform.risk_inventory(search=ns.search, kind=ns.kind, provider=ns.provider, risk_level=level)
+    level = ["not_rated"] if ns.not_assessed else None
+    kind = [ns.kind] if ns.kind else None
+    provider = [ns.provider] if ns.provider else None
+    found = platform.risk_inventory(search=ns.search, kind=kind, provider=provider, risk_level=level)
     return emit(ns, found, text="\n".join(_system_line(e) for e in found["data"]) or "No AI systems match.")
 
 

@@ -118,6 +118,13 @@ async def test_the_inventory_filters_searches_and_counts_the_not_assessed_view(e
     ]
     assert [(e["name"], e["riskLevel"]) for e in not_assessed["data"]] == [("Renewal reminder", None)], not_assessed
     assert not_assessed["facets"]["riskLevel"] == {"high": 1, "low": 1, "not_rated": 1}, not_assessed["facets"]
+    # The page's filters pick several values; each is sent once and any of them matches.
+    either = await signin.public.get(
+        INVENTORY, params=[("riskLevel", "high"), ("riskLevel", "not_rated")], headers=signin.admin
+    )
+    assert sorted(e["name"] for e in either.json()["data"]["data"]) == ["Fraud score model", "Renewal reminder"], (
+        either.text
+    )
     searched = (await signin.public.get(INVENTORY, params={"search": "fraud"}, headers=signin.admin)).json()["data"]
     assert [e["name"] for e in searched["data"]] == ["Fraud score model"], searched
     assert searched["pagination"]["total"] == 1, searched["pagination"]
