@@ -12,9 +12,9 @@ Columns the settings do not name are searchable. With no key column, the first s
 the key. The key column is always searchable, so a row can be found by the value that names it. A table's caption
 is searchable on each of its rows, and is not part of the text an answer cites.
 
-Beside a text splitter only a lookup table is split into rows (`qualifies`); `keep_lookup_tables` returns every other
-table to its section's text first, so a table is never left out of both. A source with `table_rows` alone splits every
-table into rows.
+Beside a text splitter only a lookup table of at most `MAX_ROWS` rows is split into rows (`qualifies`);
+`keep_lookup_tables` returns every other table to its section's text first, so a table is never left out of both. A
+source with `table_rows` alone splits every table into rows, of any length.
 """
 
 from __future__ import annotations
@@ -30,6 +30,12 @@ _NUMBER = r"\$?\s*(\d[\d,]*(?:\.\d+)?)\s*([kKmM])?"
 # The least a table needs to be looked up by row: a header and a value to find by it need two columns, and one row
 # alone is a statement rather than a list to choose from.
 MIN_COLUMNS, MIN_ROWS = 2, 2
+# The most rows of a table that a document source turns into pieces beside a text splitter. A row piece is embedded and
+# indexed on its own and a spreadsheet sheet holds up to 50,000 rows, where the text split writes about one piece per
+# seven rows, so an export or a ledger would multiply a source's pieces by the table's length. A table over it stays
+# text; a source that splits by rows alone asked for every row and is not held to it. 500 is above any fee or rate
+# schedule a policy document prints and below the size where one table outweighs the rest of its source.
+MAX_ROWS = 500
 
 
 def column_count(table: Table) -> int:
@@ -38,9 +44,10 @@ def column_count(table: Table) -> int:
 
 
 def qualifies(table: Table) -> bool:
-    """Whether the table is a lookup table: at least `MIN_COLUMNS` columns and `MIN_ROWS` rows with a cell filled."""
+    """Whether the table is a lookup table: at least `MIN_COLUMNS` columns, `MIN_ROWS` rows with a cell filled, and no
+    more than `MAX_ROWS` rows."""
     filled = sum(1 for row in table.rows if any(cell.strip() for cell in row))
-    return column_count(table) >= MIN_COLUMNS and filled >= MIN_ROWS
+    return column_count(table) >= MIN_COLUMNS and filled >= MIN_ROWS and len(table.rows) <= MAX_ROWS
 
 
 def column_names(table: Table) -> list[str]:

@@ -17,6 +17,7 @@ from ops_ingest.parsers import parse
 from ops_ingest.parsers.builder import DocumentBuilder
 from ops_ingest.split import PRESETS, InvalidIngestError, document_digest, split
 from ops_ingest.strategies.faq import piece_digest
+from ops_ingest.strategies.table_rows import MAX_ROWS
 from ops_ingest.testing import FakeModelClient
 from ops_ingest.text import approx_tokens
 from tests.conftest import fixture_bytes
@@ -252,6 +253,26 @@ def test_a_table_too_small_to_look_up_stays_in_the_text_beside_one_that_becomes_
     text = " ".join(c.text for c in result.chunks if c.kind != "row")
     for cell in ("Topic", "wire holds", "recall rules", "Euro", "21 dollars"):
         assert cell in text, cell
+
+
+def test_a_table_over_the_row_limit_stays_text_beside_a_splitter_but_is_rows_for_a_rows_only_source() -> None:
+    """A sheet holds up to 50,000 rows and each row piece is embedded and indexed on its own, so a long export wrote a
+    piece per row where the text split wrote about one per seven. Beside a splitter such a table stays text, every cell
+    still in a chunk; a source that splits by rows alone asked for every row."""
+
+    def table(count: int) -> ParsedDocument:
+        return table_doc((["Currency", "Fee"], [[f"Currency {n}", f"{n} dollars"] for n in range(1, count + 1)]))
+
+    at_limit = split(table(MAX_ROWS), settings(strategies=PRESETS["documents"]))
+    assert len([c for c in at_limit.chunks if c.kind == "row"]) == MAX_ROWS
+
+    over = split(table(MAX_ROWS + 1), settings(strategies=PRESETS["documents"]))
+    assert [c for c in over.chunks if c.kind == "row"] == []
+    text = " ".join(c.text for c in over.chunks)
+    assert f"Currency {MAX_ROWS + 1}" in text and f"{MAX_ROWS + 1} dollars" in text
+
+    rows_only = split(table(MAX_ROWS + 1), settings(strategies=PRESETS["rate_table"]))
+    assert len([c for c in rows_only.chunks if c.kind == "row"]) == MAX_ROWS + 1
 
 
 def test_a_rows_only_source_splits_every_table_into_rows_however_small() -> None:
