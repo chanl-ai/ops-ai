@@ -130,7 +130,8 @@ export function SearchSelect<P extends OptionsPage = OptionsPage>({
                       data-testid={testId ? `${testId}-add` : undefined}
                     >
                       <Plus className="size-4 shrink-0" />
-                      <span className="truncate">{add.label(search.trim())}</span>
+                      {/* Wraps: the typed name is the point of the row, so it is never cut. */}
+                      <span className="min-w-0 break-words">{add.label(search.trim())}</span>
                     </CommandItem>
                   )}
                 </CommandGroup>

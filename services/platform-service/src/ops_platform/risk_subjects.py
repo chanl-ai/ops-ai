@@ -8,6 +8,7 @@ came back full. A choice's id is `agent:<id>` or `workflow:<id>`, since one list
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from ops_identity.client import ServiceCallError, ServiceUnreachable
@@ -44,7 +45,7 @@ class SubjectPicker:
         self,
         actor: Actor,
         person: Person,
-        calls: PersonCalls,
+        calls_of: Callable[[], PersonCalls],
         *,
         search: str | None,
         cursor: str | None,
@@ -53,6 +54,8 @@ class SubjectPicker:
     ) -> SubjectOptions:
         if not self.stored:
             raise Conflict("Projects are not saved while AI Risk shows sample data.", code="sample_source")
+        # Built after the sample check: a sample install may name no agents or kb endpoint.
+        calls = calls_of()
         page = int(cursor) if cursor and cursor.isdigit() and int(cursor) > 0 else 1
         half = max(1, -(-limit // 2))
         found: list[tuple[str, str, str]] = []

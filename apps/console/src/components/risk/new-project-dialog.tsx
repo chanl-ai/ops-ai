@@ -129,7 +129,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
         onOpenChange={(o) => (o ? onOpenChange(true) : close())}
         size="md"
         title="New project"
-        description={`The project’s documents are kept in Knowledge as “Risk: ${name.trim() || 'project name'}”, in this team.`}
+        description={name.trim() ? `The project’s documents are kept in Knowledge as “Risk: ${name.trim()}”, in this team.` : 'The project’s documents are kept in Knowledge, in this team.'}
         onSubmit={() => void submit()}
         footer={
           <div className="flex w-full items-center justify-end gap-2">

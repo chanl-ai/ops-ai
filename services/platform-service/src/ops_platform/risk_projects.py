@@ -108,13 +108,18 @@ def project_out(p: RiskProjectRecord) -> RiskProject:
     )
 
 
+def _line_key(line: str | None) -> str | None:
+    """A business line as compared: spaces tidied and case folded, as the team's own spelling is saved for it."""
+    return " ".join(line.split()).casefold() if line is not None else None
+
+
 def _same(p: RiskProjectRecord, body: RiskProjectIn) -> bool:
     subject = (body.subject.kind, body.subject.id) if body.subject else (None, None)
-    return (p.name, p.kind, (p.subject_kind, p.subject_id), p.business_line, p.uses_ai, p.residual) == (
+    return (p.name, p.kind, (p.subject_kind, p.subject_id), _line_key(p.business_line), p.uses_ai, p.residual) == (
         body.name,
         body.kind,
         subject,
-        body.business_line,
+        _line_key(body.business_line),
         body.uses_ai,
         body.residual,
     )
@@ -151,6 +156,10 @@ class ProjectCreate:
         line, new_line = await self._check_body(actor, body)
         subject = (body.subject.kind, body.subject.id) if body.subject else None
         await self._names_free(actor, person, calls, body.name, body.subject)
+        if new_line:
+            # Added before anything is made, so a refusal (the team's limit, or the lines changing under it) leaves no
+            # project behind it. A create that fails later keeps the line: it is one the team admin chose.
+            await self.lines.add(actor, new_line)
         kb_id = f"kb_{project_id}"
         try:
             await self._make_base(person, calls, kb_id, body.name, owner=actor.user_id)
@@ -206,9 +215,6 @@ class ProjectCreate:
             # Shielded, so the delete finishes even though the request itself was cancelled.
             await asyncio.shield(self._drop(actor, person, calls, kb_id, project_id))
             raise
-        if new_line:
-            # Added once the project is saved, so a create that fails leaves the team's lines as they were.
-            await self.lines.add(actor, new_line)
         return 201, project_out(record)
 
     async def _held(self, actor: Actor, body: RiskProjectIn, project_id: str) -> tuple[int, RiskProject] | None:
@@ -227,7 +233,7 @@ class ProjectCreate:
 
     async def _check_body(self, actor: Actor, body: RiskProjectIn) -> tuple[str | None, str | None]:
         """The line to save (the team's own spelling when it has the line in any case) and, when the team does not
-        have it, the line to add once the project is saved. A new line needs `team.manage`, as adding it elsewhere
+        have it, the line to add before the base is made. A new line needs `team.manage`, as adding it elsewhere
         does; it is checked here, before Knowledge makes the base."""
         wants = body.kind if body.kind in ("agent", "workflow") else None
         if wants != (body.subject.kind if body.subject else None):

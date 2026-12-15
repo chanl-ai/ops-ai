@@ -172,7 +172,7 @@ def install_risk_routes(
         `disabled` with that project's name. `ids` labels stored choices. 409 `sample_source` on an install that shows
         sample data; 503 `agents_unavailable` when agents-service did not answer."""
         found = await picker.options(
-            actor, person_of(request, actor), calls(), search=search, cursor=cursor, limit=limit, ids=ids or []
+            actor, person_of(request, actor), calls, search=search, cursor=cursor, limit=limit, ids=ids or []
         )
         return ok(found.model_dump(by_alias=True, mode="json"))
 
