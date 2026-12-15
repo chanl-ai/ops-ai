@@ -108,9 +108,11 @@ def check(root: Path, listing: str) -> tuple[str, tuple[str, ...]]:
     return "", ()
 
 
-def explain(unset: tuple[str, ...], staged: set[str] | None) -> list[str]:
-    """Where each unset name stands: waiting in a staging file for apps.py to push it, or in no file at all. With no
-    staging directory to look in (staged is None) nothing can be said, so nothing is."""
+def explain(unset: tuple[str, ...], staged: set[str] | None, config_dir: Path | None = None) -> list[str]:
+    """Where each unset name stands: waiting in a staging file for apps.py to push it, or in no file this run can read.
+    With no staging directory to look in (staged is None) nothing can be said, so nothing is. The GitHub deploy job
+    writes only the database, admin and roles files, and one-secrets derives the OPS_DATABASE_URL_* names and generates
+    the OPS_SVC_KEY_* ones, so the second line names the directory read instead of claiming the value exists nowhere."""
     if staged is None:
         return []
     waiting = [n for n in unset if n in staged]
@@ -123,7 +125,9 @@ def explain(unset: tuple[str, ...], staged: set[str] | None) -> list[str]:
         )
     if absent:
         lines.append(
-            f"check-staging-env: in neither the staging files nor on the Fly app, so add a value: {', '.join(absent)}"
+            f"check-staging-env: in neither the staging files nor on the Fly app (files read from {config_dir}, which "
+            "may lack files held elsewhere; one-secrets derives OPS_DATABASE_URL_* and generates OPS_SVC_KEY_*, so "
+            f"those never sit in a file): {', '.join(absent)}"
         )
     return lines
 
@@ -150,7 +154,7 @@ def main(argv: list[str]) -> int:
         return 2
     if problem:
         print(f"check-staging-env: the host would refuse to start: {problem}", file=sys.stderr)
-        lines = explain(unset, staged_names(args.config_dir) if args.config_dir else None)
+        lines = explain(unset, staged_names(args.config_dir) if args.config_dir else None, args.config_dir)
         if not lines:
             lines = [
                 "check-staging-env: stage the missing secrets (deploy/fly/staging/apps.py one-secrets; "
