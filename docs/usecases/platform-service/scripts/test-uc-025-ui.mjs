@@ -1,6 +1,7 @@
 // uc-025 audit, ui layer: docs/usecases/platform-service/audit-log.md. A console signed in through platform-service
-// (dev seed: Priya Shah admin, James Richardson builder, both on team_ops). Priya invites a new address, the newcomer
-// accepts, and the audit log, read from platform-service, names both people and counts them. Each step is checked alone.
+// (dev seed: Priya Shah admin, James Richardson builder and Maya Okafor approver, all on team_ops). Priya invites a new
+// address, the newcomer accepts, and the audit log, read from platform-service, names both people and counts them. Each
+// step is checked alone.
 import { PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
@@ -69,16 +70,29 @@ await withUiStack(
         check('2 Access changes counts and lists member entries only', n >= 2 && body.data.viewCounts.access === n && [...actions].every((a) => a === 'member' || a === 'key'), { label, actions: [...actions] });
       });
 
-      // 3. James, a builder, is told the log is for admins, and platform-service refuses him.
-      await step('3 a builder is told only an admin reads the log', async () => {
+      // 3. James, a builder, reads the log as Priya does: a builder holds audit.view, so the service answers 200 and
+      // the page lists the entries and offers Export.
+      await step('3 a builder reads the audit log', async () => {
         const james = await signIn(browser, consoleUrl, 'j.richardson@harborpine.example', errors);
+        const read = james.waitForResponse((r) => r.url().startsWith(`${platform}/v1/audit?`), { timeout: 60_000 });
         await james.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const said = await james.getByTestId('audit-admin-only').waitFor({ timeout: 60_000 }).then(() => true, () => false);
-        const t = (await stored(james))?.token;
-        const r = await fetch(`${platform}/v1/audit`, { headers: { Authorization: `Bearer ${t}`, 'X-Team-Id': 'team_ops' } });
-        // An export of the log is offered to the admins who may read it, not to a person told they may not.
+        const res = await read;
+        await james.getByRole('row', { name: new RegExp(`Invited ${NEWCOMER.replace(/\./g, '\\.')} as viewer`) }).waitFor({ timeout: 60_000 });
+        const told = await james.getByTestId('audit-admin-only').count();
         const exportOffered = await james.getByRole('button', { name: /^Export/ }).count();
-        check('3 a builder is told only an admin reads the log', said && r.status === 403 && exportOffered === 0, { said, status: r.status, exportOffered });
+        check('3 a builder reads the audit log', res.status() === 200 && told === 0 && exportOffered === 1, { status: res.status(), told, exportOffered });
+      });
+
+      // 4. Maya, an approver, does not hold audit.view: she is told the log is for admins, and platform-service refuses her.
+      await step('4 an approver is told only an admin reads the log', async () => {
+        const maya = await signIn(browser, consoleUrl, 'm.okafor@harborpine.example', errors);
+        await maya.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const said = await maya.getByTestId('audit-admin-only').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const t = (await stored(maya))?.token;
+        const r = await fetch(`${platform}/v1/audit`, { headers: { Authorization: `Bearer ${t}`, 'X-Team-Id': 'team_ops' } });
+        // An export of the log is offered to the people who may read it, not to a person told they may not.
+        const exportOffered = await maya.getByRole('button', { name: /^Export/ }).count();
+        check('4 an approver is told only an admin reads the log', said && r.status === 403 && exportOffered === 0, { said, status: r.status, exportOffered });
       });
 
       check('no page errors', errors.length === 0, errors);
