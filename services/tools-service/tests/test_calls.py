@@ -30,6 +30,8 @@ from .fake_upstream import ENDPOINT, HOST, SlowAware, fake_bank
 from .test_write_approval_gateway import TeamAsksReviewer
 
 MODULE = "mod_bank_api"
+# The team that owns the bank module: a call names it in its service token, as a run of that team's does.
+BANK_TEAM = "team_platform"
 
 
 def _op(
@@ -64,7 +66,7 @@ def bank_module(tenant: str, suffix: str) -> dict[str, Any]:
     m |= blank(
         module_id=MODULE,
         tenant_id=tenant,
-        team_id="team_platform",
+        team_id=BANK_TEAM,
         owner="Platform",
         me="James Richardson",
         at=datetime.now(UTC),
@@ -132,7 +134,7 @@ class Gateway:
             "runContext": {"thread": self.thread, "step": step, "act": "agent:dispute_triage"},
             "approvalToken": token,
         }
-        return await self.client.post("/v1/calls", json=body, headers=service_headers(self.tenant))
+        return await self.client.post("/v1/calls", json=body, headers=service_headers(self.tenant, team=BANK_TEAM))
 
     def token(self, base: str, args: dict[str, Any], *, step: str) -> str:
         binding = Binding(self.thread, step, self.tool(base), input_hash(args), ["Maya Okafor"])
@@ -184,7 +186,7 @@ async def test_a_read_runs_against_the_upstream_masked_and_logged_with_its_calle
 
 async def test_a_tool_the_registry_does_not_know_is_refused(gateway: Gateway) -> None:
     body: dict[str, Any] = {"tool": "drop_tables", "input": {}, "key": "s1", "runContext": {}}
-    r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
+    r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
     assert r.status_code == 403
     assert not gateway.received
 
@@ -355,7 +357,7 @@ async def test_another_tenants_call_is_not_in_a_modules_traffic_or_activity(
         "key": "s-profile",
         "runContext": {"thread": gateway.thread, "step": "s-profile", "act": "agent:dispute_triage"},
     }
-    r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
+    r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
     assert r.status_code == 200 and r.json()["data"]["ok"], r.text
     mine = (await gateway.client.get("/v1/tool-modules/mod_core_banking")).json()["data"]
     assert mine["calls24h"] == 1, "non-vacuous: the call counts in its own tenant"
@@ -482,8 +484,8 @@ async def test_an_approved_write_with_no_thread_runs_once_by_its_key(gateway: Ga
         "runContext": {"step": "k1", "act": "agent:x"},
         "approvalToken": token,
     }
-    first = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
-    again = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
+    first = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
+    again = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
     assert first.status_code == 200 and again.status_code == 200, (first.text, again.text)
     assert again.json()["data"].get("replayOf") == first.json()["data"]["callId"]
     assert len([r for r in gateway.received if r["path"] == "/v1/holds"]) == 1, "the bank was asked to hold twice"
@@ -551,7 +553,7 @@ async def test_once_by_key_holds_by_a_plain_unique_index(gateway: Gateway, engin
             "runContext": {"thread": thread, "step": "same"},
             "approvalToken": token,
         }
-        r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
+        r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
         assert r.status_code == 200 and "replayOf" not in r.json()["data"], r.text
     assert len([x for x in gateway.received if x["path"] == "/v1/holds"]) == 2
 
