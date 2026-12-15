@@ -366,6 +366,19 @@ def test_risk_delete_sends_nothing_without_confirm_and_deletes_with_it(
     assert "rp_card" in capsys.readouterr().out
 
 
+def test_risk_ask_asks_the_library_or_a_project_and_prints_the_answer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    answer = {"answer": "Six years [1].", "citations": [], "read": [], "shape": "answer_with_citations"}
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok(answer)))
+    assert main(["risk", "ask", "How long do we keep complaints?"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/answers")
+    assert main(["risk", "ask", "Same?", "--project", "rp_card"]) == 0
+    assert seen[-1].url.path == "/api/platform/v1/risk/projects/rp_card/answers"
+    assert "Six years [1]." in capsys.readouterr().out
+
+
 def test_models_test_spends_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
