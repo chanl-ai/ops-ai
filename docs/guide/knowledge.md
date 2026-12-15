@@ -341,12 +341,19 @@ The knowledge schedule moves a source that was saved with the old default (headi
 rows, once. It rebuilds the source's items in the background from their stored readings and fetches nothing from where
 they came from. The new row passages are searched by keyword at once and by meaning once they are embedded. A source
 on any other steps, and a website's pages, are not moved, and a person who turns **Table rows** off on a moved source is
-not moved again. A document card keeps a claim only while one passage holds its quote whole, so a claim that
-quotes across two rows is dropped from its card, and the run's log counts the cards that lost one.
+not moved again. A document card keeps a claim only while one passage holds its quote whole, so a claim whose quote
+spans cells, in one row or in two, is dropped from its card, and the run's log counts the cards that lost one.
 
-To take table rows back for the whole installation, set `OPS_KB_TABLE_ROWS_DEFAULT` to `false` for kb-service (the
-deploy files set it to `true`) and redeploy. New file sources get the old steps, and the next pass of the schedule
-moves the sources it moved back, once.
+Table rows are off in the deploy files: `OPS_KB_TABLE_ROWS_DEFAULT` is `false` for kb-service there, so a fresh deploy
+keeps the old split and moves nothing. It is turned on after the table eval shows row passages score no lower, by
+setting it to `true` and redeploying. A local stack, which has no deploy file, reads it as `true` unless it is set.
+
+| The switch is | What happens |
+|---|---|
+| Turned on | New file sources get the table rows steps, and the next pass of the schedule moves the sources still on the old steps, once each |
+| Turned off again | New file sources get the old steps, and the next pass moves back the sources the schedule moved, once each |
+| Turned on again after that | A source the schedule moved back stays on the old steps: it was decided both ways already. A person turns **Table rows** on for it |
+| Off | A base cannot turn **Table rows** on: its source defaults read as the old steps whatever it saved. A single source can still be set to table rows, and the schedule leaves that choice alone |
 
 ## Not built yet
 

@@ -207,9 +207,10 @@ APPS: list[App] = [
         "/health",
         signs_as="KB",
         models_key="OPS_MODELS_KEY_KB",
-        # Only kb-service reads it. Set to false and redeploy to give new file sources the headings-only split again and
-        # to revert, on the next knowledge schedule pass, the sources the schedule moved to one piece per table row.
-        env={"OPS_KB_TABLE_ROWS_DEFAULT": "true"},
+        # Only kb-service reads it. Off here: file sources keep the headings-only split. Set to true and redeploy, once
+        # the table eval shows row pieces score no lower, to split each lookup table into one piece per row and to move,
+        # on the next knowledge schedule pass, the sources still on the old steps. Back to false reverts the moved ones.
+        env={"OPS_KB_TABLE_ROWS_DEFAULT": "false"},
     ),
     App(
         "files",
