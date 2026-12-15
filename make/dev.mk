@@ -144,6 +144,16 @@ demo-walk: ## Walk the sample team: chat, guardrail, bank reads, a write a perso
 
 demo: sample-team demo-walk ## Install the sample team, then walk it
 
+demo-risk: ## The AI Risk demo on a fresh or running stack: Risk and saved projects on, answers on a real model (needs OPENAI_API_KEY), then as Priya the business lines, the Team corpus and three projects; safe to run again. ENV=staging: the same seed on staging as its roles admin, a dry run until CONFIRM=<that email>
+ifeq ($(ENV),staging)
+	@DEMO_ENV=staging CONFIRM=$(CONFIRM) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk.py
+else
+	@[ -n "$(OPENAI_API_KEY)" ] || { echo "make demo-risk: no OPENAI_API_KEY (environment or the main checkout's .env); the demo's answers need a real model, so nothing was started" >&2; exit 2; }
+	@$(MAKE) -s up OPS_FLAGS=$(if $(filter risk_area,$(subst $(comma), ,$(OPS_FLAGS))),$(OPS_FLAGS),$(if $(OPS_FLAGS),$(OPS_FLAGS)$(comma))risk_area) OPS_RISK_SOURCE=stored
+	@$(MAKE) -s demo-model ALIAS=bank-standard MODEL=gpt-5.4-mini
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk.py
+endif
+
 demo-salesforce: ## The Salesforce plugin demo on the stack: plugin installed, fake Salesforce (SF=real: the owner's org), model alias, account switch; RESET=1 starts the team admin's steps again
 	@SF=$(SF) RESET=$(RESET) PLUGIN_REF=$(PLUGIN_REF) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_salesforce.py
 

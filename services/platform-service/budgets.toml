@@ -100,6 +100,11 @@ queries = 8   # the access.view decision a Chat user fails reads the caller's ro
 ["GET /v1/risk/assessments/{assessment_id}/draft"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 
+["GET /v1/risk/business-lines"]
+queries = 8   # the session check plus the caller's live roles for the access.manage decision, then the one read of the team's lines
+transactions = 4   # listed: the route takes no Tx; the session and workspace-open checks run in their own, then the gate, then the policy read
+connections = 4
+
 ["GET /v1/risk/corpus"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 transactions = 3   # listed: a saved corpus is read from knowledge-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
@@ -107,6 +112,12 @@ connections = 3
 
 ["GET /v1/risk/portfolio"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
+
+["GET /v1/risk/subject-options"]
+status = 409   # listed: this seed runs on sample data, where the picker refuses before agents-service is asked
+queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source refuses before any read
+transactions = 3   # listed: agents-service is asked with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
+connections = 3
 
 ["GET /v1/risk/projects/{project_id}/hub"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
@@ -175,6 +186,11 @@ status = 401   # listed: service tokens only, and this seed signs in a person; t
 # held by test_the_risk_reads_on_saved_projects_stay_in_their_budget. The rows above are the sample source's.
 [stored."GET /v1/risk/portfolio"]
 queries = 8   # the sample source's 7 plus the one read of the team's saved projects
+
+[stored."GET /v1/risk/subject-options"]
+queries = 8   # the sample source's 7 plus the one read of the projects holding the listed agents and workflows
+transactions = 4   # listed: agents-service lists them with no transaction open; the session and workspace-open checks, the gate and the read each run in their own
+connections = 4
 
 [stored."GET /v1/risk/projects/{project_id}/hub"]
 queries = 8

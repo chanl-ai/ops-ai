@@ -8,7 +8,9 @@ const everything = () => true;
 // The one sidebar must list every page the area tabs offer, each once, or a page becomes unreachable from the sidebar.
 test('an admin sees every section, each holding every row of its area exactly once', () => {
   const sections = sidebarSections(everything);
-  assert.deepEqual(sections.map((s) => s.label), ['Work', 'Agent Builder', 'Data Gateway', 'Governance', 'AI Risk']);
+  assert.deepEqual(sections.map((s) => s.label), ['Work', 'Agent Builder', 'Data Gateway', 'Governance']);
+  // Decided 2026-12-14: AI Risk is part of Governance, risk work first and administration last.
+  assert.deepEqual(sections[3].items.map((i) => i.title), ['Portfolio', 'Policy library', 'Evals', 'Reviews', 'Activity', 'Access', 'Policies', 'Settings']);
   // Owner, 12 November: Workflows sits under Agents, then Channels.
   assert.deepEqual(sections[1].items.slice(0, 3).map((i) => i.title), ['Agents', 'Workflows', 'Channels']);
   const listed = sections.flatMap((s) => s.items.map((i) => i.url));
@@ -47,13 +49,15 @@ test('a person who can chat and open the Overview opens Work on the Overview', (
   assert.equal(firstPageOf('Work', everything), '/overview');
 });
 
-// The Risk area exists only while the install turns risk_area on: off, it has no section, no area and no row.
-test('the Risk area is offered only while its flag is on', () => {
+const RISK_ROWS = ['/risk', '/risk/library'];
+const riskRows = (allows: Allows) => rowsOfArea('Govern', allows).map((i) => i.url).filter((u) => RISK_ROWS.includes(u));
+
+// The risk rows exist only while the install turns risk_area on: off, Governance reads as it did before them.
+test('the Portfolio and Policy library rows are offered only while risk_area is on', () => {
   const flagOff = (needs?: NavGate) => !(needs && 'flag' in needs);
-  assert.ok(!sidebarSections(flagOff).some((s) => s.label === 'AI Risk'));
-  assert.ok(!offeredAreas(flagOff).includes('Risk'));
-  assert.deepEqual(rowsOfArea('Risk', flagOff), []);
-  assert.deepEqual(rowsOfArea('Risk', everything).map((i) => i.url), ['/risk']);
+  assert.deepEqual(riskRows(flagOff), []);
+  assert.deepEqual(rowsOfArea('Govern', flagOff).map((i) => i.title), ['Evals', 'Reviews', 'Activity', 'Access', 'Policies', 'Settings']);
+  assert.deepEqual(riskRows(everything), RISK_ROWS);
 });
 
 // A person holding exactly these cells, each written `area.action`; a flag gate or a cell not listed is no.
@@ -84,13 +88,11 @@ test('Evals is not offered to a person who holds agents.decide without evals.vie
 });
 
 // platform-service answers /v1/risk/* to who holds access.manage, so a row offered to everyone leads a member to a refusal.
-test('the Risk area is offered only to a person who holds access.manage', () => {
+test('the risk rows are offered only to a person who holds access.manage', () => {
   // The rule useNavAllows applies: a row naming no cell is offered, a flag is as the install has it, a cell as the person holds it.
   const holding = (accessManage: boolean) => (needs?: NavGate) =>
     !needs || 'flag' in needs || (needs.area === 'access' && needs.action === 'manage' ? accessManage : true);
-  const member = holding(false);
-  assert.deepEqual(rowsOfArea('Risk', member), []);
-  assert.ok(!offeredAreas(member).includes('Risk'));
-  assert.ok(!sidebarSections(member).some((s) => s.label === 'AI Risk'));
-  assert.deepEqual(rowsOfArea('Risk', holding(true)).map((i) => i.url), ['/risk']);
+  assert.deepEqual(riskRows(holding(false)), []);
+  assert.deepEqual(riskRows(holding(true)), RISK_ROWS);
+  assert.ok(!(AREAS as readonly string[]).includes('Risk'));
 });

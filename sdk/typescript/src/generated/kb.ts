@@ -175,7 +175,12 @@ export interface paths {
          */
         get: operations["knowledge_bases_list"];
         put?: never;
-        /** Create */
+        /**
+         * Create
+         * @description Makes a knowledge base in the acting team. 409 when the name or the `id` is already held, and 409
+         *     `id_retired` when the `id` belonged to a base that was deleted: a deleted base's id is never issued again, so
+         *     the caller makes the base under a new id.
+         */
         post: operations["knowledge_bases_create"];
         delete?: never;
         options?: never;

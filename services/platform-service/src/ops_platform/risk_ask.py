@@ -1,4 +1,4 @@
-"""The Ask in AI Risk: one written answer over a project's documents and the team corpus, or over the corpus alone.
+"""The Ask in AI Risk: one written answer over a project's documents and the Policy library, or over the library alone.
 
 Both routes resolve the base ids and forward to kb-service's one answer route as the person (`as_person`), which reads
 the first base it is given or refuses it as unknown, reads a second only when the person can read it, and lists the
@@ -27,15 +27,15 @@ from .store.members import Actor
 from .store.risk_projects import RiskProjects
 
 CitationRole = Literal["project", "corpus"]
-LABELS: dict[CitationRole, str] = {"project": "Project documents", "corpus": "Team corpus"}
+LABELS: dict[CitationRole, str] = {"project": "Project documents", "corpus": "Policy library"}
 
 NO_CORPUS = (
-    "No team corpus yet, so answers come from this project's documents only. A team admin (`team.manage`) creates it "
-    "in Settings, AI Risk."
+    "No Policy library yet, so answers come from this project's documents only. A team admin sets it up in Settings, "
+    "AI Risk."
 )
 CORPUS_UNREADABLE = (
-    "The team corpus could not be read, so answers come from this project's documents only. A team admin "
-    "(`team.manage`) can create it again in Settings, AI Risk."
+    "The Policy library could not be read, so answers come from this project's documents only. A team admin can set "
+    "it up again in Settings, AI Risk."
 )
 
 
@@ -48,7 +48,7 @@ class RiskCitation(Out):
 
     n: int
     kb_id: str
-    # Which of the two bases that is, so no screen has to match ids: Project documents or Team corpus.
+    # Which of the two bases that is, so no screen has to match ids: Project documents or Policy library.
     role: CitationRole
     label: str
     document_id: str
@@ -126,7 +126,7 @@ class Asking:
         except ServiceCallError as e:
             if e.status == 404:
                 raise Conflict(
-                    "This project's documents were deleted. Ask a team admin to recreate them.",
+                    "This project's documents were deleted in Knowledge. They cannot be restored yet.",
                     code="project_base_deleted",
                 ) from None
             raise
@@ -141,7 +141,7 @@ class Asking:
         corpus = await self.corpus.held(actor)
         if corpus is None:
             raise Conflict(
-                "No team corpus yet. A team admin (`team.manage`) creates it in Settings, AI Risk.",
+                "No Policy library yet. Add your policies first: a team admin sets it up in Settings, AI Risk.",
                 code="corpus_not_set",
             )
         try:
@@ -149,8 +149,7 @@ class Asking:
         except ServiceCallError as e:
             if e.status == 404:
                 raise Conflict(
-                    "The team corpus could not be read. A team admin (`team.manage`) can create it again in "
-                    "Settings, AI Risk.",
+                    "The Policy library could not be read. A team admin can set it up again in Settings, AI Risk.",
                     code="corpus_missing",
                 ) from None
             raise

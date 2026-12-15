@@ -943,9 +943,15 @@ class KnowledgeService:
             )
         existing = await self.store.taken(who.tenant_id, name=name, kb_id=i.get("id") or None)
         if any(b.name.lower() == name.lower() for b in existing):
-            raise Conflict("A knowledge base with this name already exists.")
+            raise Conflict("A knowledge base with this name already exists.", code="name_taken")
         if (kb_id := i.get("id")) and any(b.id == kb_id for b in existing):
-            raise Conflict(f"A knowledge base with id {kb_id} already exists.")
+            raise Conflict(f"A knowledge base with id {kb_id} already exists.", code="id_taken")
+        if kb_id and await self.store.was_retired(who.tenant_id, kb_id):
+            raise Conflict(
+                f"The id {kb_id} belonged to a deleted knowledge base and is not used again. "
+                "Make the base under a new id.",
+                code="id_retired",
+            )
         who.require_provisioner_for(i)
         source_ids = list(dict.fromkeys(i.get("sourceIds") or []))
         await self._known_sources(who, source_ids)
@@ -1029,7 +1035,7 @@ class KnowledgeService:
                 raise ValidationFailed("Give the knowledge base a name.")
             taken = any(x.id != kb_id for x in await self.store.taken(who.tenant_id, name=name))
             if taken:
-                raise Conflict("A knowledge base with this name already exists.")
+                raise Conflict("A knowledge base with this name already exists.", code="name_taken")
             values["name"] = name
             values["slug"] = _slug(name)
         if patch.get("owner") is not None:

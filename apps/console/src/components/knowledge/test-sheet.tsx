@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { follow, isLive, keepOpen as markOpen, useKeptTurns } from '@/components/knowledge/ask-memory';
 import { documentHref } from '@/components/knowledge/document-sheet';
 import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
@@ -35,24 +36,9 @@ interface Turn {
   answerError?: string;
 }
 
-// A base's questions and answers stay while the person follows a citation and comes back (module scope outlives the sheet).
-const KEPT = new Map<string, Turn[]>();
-const keptKey = (kb: string) => `kb-test-turns:${kb}`;
 /** The history-entry key the base's page reads to reopen the sheet when the person comes Back from a cited page. */
 export const REOPEN_TEST = 'kbTestOpen';
-/** Marks the base page's history entry, which the citation's navigation leaves behind and a later visit does not share. */
-function keepOpen(): void {
-  window.history.replaceState({ ...window.history.state, [REOPEN_TEST]: true }, '');
-}
-function kept(kb: string): Turn[] {
-  const held = KEPT.get(kb);
-  if (held) return held;
-  try {
-    return JSON.parse(sessionStorage.getItem(keptKey(kb)) ?? '[]') as Turn[];
-  } catch {
-    return [];
-  }
-}
+const keepOpen = () => markOpen(REOPEN_TEST);
 const NO_AGENT = 'none';
 /** How a cited page was read, for the line under an answer: the model's pictures are marked so they are checked. */
 const readByWords = (r: string) => (r === 'model' ? 'Read by a model' : r === 'ocr' ? 'Text read from the page' : 'Text');
@@ -90,13 +76,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
   const [collection, setCollection] = React.useState<string>(ALL);
   // The base's scope, or with none, the collections its sources write, both on its detail.
   const collections = kb.collections.length ? kb.collections : [...new Set(kb.attached.map((a) => a.source.collection).filter(Boolean))].sort();
-  const [turns, setTurns] = React.useState<Turn[]>(() => kept(kb.id));
-  React.useEffect(() => {
-    KEPT.set(kb.id, turns);
-    try {
-      sessionStorage.setItem(keptKey(kb.id), JSON.stringify(turns));
-    } catch {}
-  }, [kb.id, turns]);
+  const [turns, setTurns, key] = useKeptTurns<Turn>(`kb-test-turns:${kb.id}`);
   const [input, setInput] = React.useState('');
   const endRef = React.useRef<HTMLDivElement>(null);
   const citing = canTest ? (agents.data ?? []) : [];
@@ -117,13 +97,24 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
     const agent = citing.find((a) => a.id === agentId);
     setInput('');
     setTurns((ts) => [...ts, { id, question, agent }]);
-    query.mutate({ question, ...(collection !== ALL ? { collection } : {}) }, { onSuccess: (search) => patch(id, { search }), onError: () => {
+    // mutateAsync, not mutate's own callbacks: those stop once the sheet closes, and the result must still reach the turn.
+    follow(key, id, query.mutateAsync({ question, ...(collection !== ALL ? { collection } : {}) })).then(
+      (search) => patch(id, { search }),
+      () => {
         patch(id, { searchError: plainFailure('The search') });
         setInput((cur) => cur || question);
       },
-    });
-    if (agent) turn.mutate({ agentId: agent.id, message: question }, { onSuccess: (answer) => patch(id, { answer }), onError: () => patch(id, { answerError: plainFailure('The agent’s answer') }) });
+    );
+    if (agent)
+      follow(key, `${id}:agent`, turn.mutateAsync({ agentId: agent.id, message: question })).then(
+        (answer) => patch(id, { answer }),
+        () => patch(id, { answerError: plainFailure('The agent’s answer') }),
+      );
   }
+  // A turn sent before a reload has no request running any more, so it is shown as failed with Try again.
+  const LOST = 'The answer did not arrive before the page was reloaded.';
+  const searchError = (t: Turn) => t.searchError ?? (!t.search && !isLive(key, t.id) ? LOST : undefined);
+  const answerError = (t: Turn) => t.answerError ?? (t.agent && !t.answer && !isLive(key, `${t.id}:agent`) ? LOST : undefined);
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="kb-playground">
@@ -216,8 +207,8 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
           <p className="text-sm font-medium">{t.question}</p>
           {t.agent && (
             <Section title={`Answer · from ${t.agent.name}`} description={t.answer ? `${t.answer.citations.length ? `${plural(t.answer.citations.length, 'citation')} · ` : ''}${ms(t.answer.tookMs)}` : undefined}>
-              {t.answerError ? (
-                <p className="text-sm text-destructive-text">{t.answerError}</p>
+              {answerError(t) ? (
+                <p className="text-sm text-destructive-text">{answerError(t)}</p>
               ) : !t.answer ? (
                 <Working>{t.agent.name} is answering…</Working>
               ) : (
@@ -225,10 +216,10 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
               )}
             </Section>
           )}
-          {t.searchError ? (
+          {searchError(t) ? (
             <Alert variant="destructive" data-testid="pg-search-failed">
               <AlertDescription className="flex flex-col items-start gap-2">
-                {t.searchError}
+                {searchError(t)}
                 <Button size="sm" variant="outline" disabled={busy} data-testid="pg-try-again" onClick={() => ask(t.question)}>
                   Try again
                 </Button>
@@ -268,7 +259,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
 }
 
 /** A step still running, said to a screen reader as it starts. */
-function Working({ children }: { children: React.ReactNode }) {
+export function Working({ children }: { children: React.ReactNode }) {
   return (
     <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
       <Loader2 className="size-4 animate-spin" aria-hidden />
