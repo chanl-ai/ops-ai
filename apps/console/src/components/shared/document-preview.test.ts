@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { CSV_ROW_CAP, TEXT_CAP, canPreview, capRows, capText, noPreviewReason, parseCsv, previewKind, wantsPreviewBytes } from './document-preview.ts';
+
+const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+// One list decides what every surface draws, so a type added here shows on Files, in chat, in the read check and in the
+// Knowledge sheet at once. A text, markdown or CSV file used to open as a blank pane with a note that its text was shown.
+test('every type a person uploads is drawn as what it is, and only an unknown one is not drawn', () => {
+  assert.equal(previewKind('application/pdf', 'rates.pdf'), 'pages');
+  assert.equal(previewKind('image/png', 'scan.png'), 'image');
+  assert.equal(previewKind('text/plain', 'notes.txt'), 'text');
+  assert.equal(previewKind('text/markdown', 'readme.md'), 'markdown');
+  assert.equal(previewKind('text/csv', 'rates.csv'), 'csv');
+  assert.equal(previewKind('application/vnd.ms-excel', 'rates.csv'), 'csv');
+  // A browser or a source that does not know the type sends a generic one; the name is then the only hint.
+  assert.equal(previewKind('application/octet-stream', 'notes.md'), 'markdown');
+  assert.equal(previewKind('', 'notes.TXT'), 'text');
+  // HTML is read as text, never framed or parsed.
+  assert.equal(previewKind('text/html', 'page.html'), 'text');
+  assert.equal(previewKind('application/json', 'run.json'), 'text');
+  assert.equal(previewKind(WORD, 'policy.docx'), 'none');
+  assert.equal(previewKind('application/octet-stream', 'archive.xyz'), 'none');
+  assert.equal(canPreview('text/plain', 'notes.txt'), true);
+  assert.equal(canPreview(SHEET, 'book.xlsx'), false);
+});
+
+test('a file with no preview says so in one sentence naming its type and offers the download', () => {
+  assert.equal(noPreviewReason('application/octet-stream', 'archive.xyz'), 'No preview for .xyz files. Download it to open it.');
+  assert.equal(noPreviewReason(WORD, 'policy.docx'), 'No preview for .docx files. Download it to open it.');
+  // Without a name the type still says which kind of file it is.
+  assert.equal(noPreviewReason(DECK), 'No preview for .pptx files. Download it to open it.');
+  assert.equal(noPreviewReason(SHEET), 'No preview for .xlsx files. Download it to open it.');
+  assert.equal(noPreviewReason('application/octet-stream'), 'No preview for this kind of file. Download it to open it.');
+  for (const said of [noPreviewReason(WORD, 'a.docx'), noPreviewReason('application/octet-stream')]) assert.doesNotMatch(said, /Its text is shown|application\//);
+});
+
+// A table reader that splits on commas puts half of "Smith, Jane" in the next column.
+test('a CSV with a quoted comma, a quoted line break, a doubled quote and a byte-order mark reads as the person wrote it', () => {
+  const rows = parseCsv('﻿name,note\r\n"Smith, Jane","line one\nline two"\r\nLee,"said ""hi"""\r\n');
+  assert.deepEqual(rows, [
+    ['name', 'note'],
+    ['Smith, Jane', 'line one\nline two'],
+    ['Lee', 'said "hi"'],
+  ]);
+  assert.deepEqual(parseCsv(''), []);
+  assert.deepEqual(parseCsv('a,b'), [['a', 'b']]);
+});
+
+test('a 3 MB text file draws its first million characters and says the rest is in the download', () => {
+  const big = 'a'.repeat(3_000_000);
+  const cut = capText(big);
+  assert.equal(cut.text.length, TEXT_CAP);
+  assert.equal(cut.truncated, true);
+  assert.deepEqual(capText('short'), { text: 'short', truncated: false });
+});
+
+test('a 5000-row CSV draws its first rows under the header and counts the rest only when the whole file was read', () => {
+  const rows = [['id', 'amount'], ...Array.from({ length: 5000 }, (_, i) => [String(i), '10'])];
+  const whole = capRows(rows, true);
+  assert.deepEqual(whole.header, ['id', 'amount']);
+  assert.equal(whole.rows.length, CSV_ROW_CAP);
+  assert.equal(whole.total, 5000);
+  assert.equal(whole.more, true);
+  // The text was cut at the cap, so the count of rows in the file is not known and is not shown.
+  assert.equal(capRows(rows, false).total, null);
+  assert.equal(capRows(rows.slice(0, 4), true).more, false);
+});
+
+// Each preview asks for a signed link that is logged, so none is asked for before the viewer is on screen, and none for a
+// file the scan has not cleared or a type that is not drawn.
+test('bytes are asked for only by a viewer that is shown, for a scanned file of a type that is drawn', () => {
+  assert.equal(wantsPreviewBytes({ scan: 'clean', kind: 'text', shown: true }), true);
+  assert.equal(wantsPreviewBytes({ scan: 'clean', kind: 'text', shown: false }), false);
+  assert.equal(wantsPreviewBytes({ scan: 'pending', kind: 'pages', shown: true }), false);
+  assert.equal(wantsPreviewBytes({ scan: 'infected', kind: 'image', shown: true }), false);
+  assert.equal(wantsPreviewBytes({ scan: 'clean', kind: 'none', shown: true }), false);
+});

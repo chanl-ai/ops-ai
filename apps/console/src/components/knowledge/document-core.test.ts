@@ -87,3 +87,10 @@ test('a superseded version says which version replaced it and that only dated qu
   assert.deepEqual(core.notices.map((n) => [n.kind, n.title, n.retry]), [['superseded', 'Superseded by v3', false]]);
   assert.match(core.notices[0].body, /as of a date/);
 });
+
+// Two lists of the types that are drawn (this one and the file viewer's) disagreed once text, markdown and CSV drew: the
+// document page said "no preview" beside a preview. The viewer's list is the only one.
+test('the knowledge model keeps no list of drawn types of its own', () => {
+  assert.equal('drawn' in documentCore, false);
+  assert.equal('undrawn' in documentCore, false);
+});
