@@ -6830,7 +6830,6 @@
             "anyOf": [
               {
                 "enum": [
-                  "critical",
                   "high",
                   "medium",
                   "low"

@@ -4642,7 +4642,7 @@ export interface components {
             /** Provider */
             provider?: string | null;
             /** Residual */
-            residual?: ("critical" | "high" | "medium" | "low") | null;
+            residual?: ("high" | "medium" | "low") | null;
             subject?: components["schemas"]["SubjectIn"] | null;
             /** Usesai */
             usesAi: boolean;

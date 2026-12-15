@@ -313,7 +313,7 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
                 searchPlaceholder="Search projects…"
                 filters={[
                   ...(stored ? [{ column: 'kind', title: 'Kind', options: Object.entries(KIND_WORDS).map(([value, label]) => ({ label, value })) }] : []),
-                  { column: 'residual', title: 'Risk level', options: [{ label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] },
+                  { column: 'residual', title: 'Risk level', options: [{ label: 'Critical', value: 'critical' }, { label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] },
                 ]}
                 hideViewSwitcher
                 hidePaginationOnOnePage

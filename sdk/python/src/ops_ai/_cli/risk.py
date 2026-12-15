@@ -94,7 +94,9 @@ def main(argv: list[str]) -> int:
     add.add_argument("--model", help="which of their models or products")
     add.add_argument("--version", help="the version in use")
     add.add_argument("--owner", help="the user id of who answers for it (opsai risk owners); default you")
-    add.add_argument("--risk-level", choices=LEVELS, help="set by hand; an assessment sets it")
+    add.add_argument(
+        "--risk-level", choices=LEVELS[1:], help="high, medium or low; critical comes from an assessment or `level`"
+    )
     assess = areas.add_parser("assess", parents=common, help="answer a project's intake, which sets its level")
     assess.add_argument("project_id")
     assess.add_argument("--show", action="store_true", help="show the latest answers instead of sending new ones")

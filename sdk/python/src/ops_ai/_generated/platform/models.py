@@ -1588,7 +1588,7 @@ class RiskProjectIn(TypedDict, closed=True):
     name: str
     owner: NotRequired[str | None]
     provider: NotRequired[str | None]
-    residual: NotRequired[Literal["critical", "high", "medium", "low"] | None]
+    residual: NotRequired[Literal["high", "medium", "low"] | None]
     subject: NotRequired[SubjectIn | None]
     usesAi: bool
     version: NotRequired[str | None]

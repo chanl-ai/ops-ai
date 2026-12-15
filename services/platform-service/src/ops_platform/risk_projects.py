@@ -69,8 +69,9 @@ class RiskProjectIn(In):
     # /v1/risk/owner-options); None: whoever creates it.
     owner: str | None = Field(default=None, min_length=1, max_length=64)
     uses_ai: bool
-    # None: not rated until the project is assessed.
-    residual: Level | None = None
+    # None: not rated until the project is assessed. Critical only comes from an assessment or from a team admin's
+    # level set with a reason (PUT .../risk-level), so a create cannot start there.
+    residual: Literal["high", "medium", "low"] | None = None
     # The AI inventory's fields for the system the project stands for: who makes it (GET /v1/risk/provider-options
     # offers the team's; any other is added by naming it), which of their models or products, and the version in use.
     provider: str | None = Field(default=None, min_length=1, max_length=80)
