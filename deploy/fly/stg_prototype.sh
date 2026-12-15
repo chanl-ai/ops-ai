@@ -130,12 +130,13 @@ up() {
     work=$(mktemp -d "${TMPDIR:-/tmp}/stg-prototype.XXXXXX")
   fi
   created=0
-  # The private folder goes with the run, and so does the app unless PROTO_KEEP=1; once the app is created every exit path ends it.
+  # The private folder goes with the run, and so does the app unless PROTO_KEEP=1 and the run succeeded: a failed run has no
+  # expiry on its machine, so no sweep would end it. Once the app is created every exit path ends it.
   finish() {
     rc=$?
     trap - EXIT INT TERM
     rm -rf "$work"
-    if [ "$created" = 1 ] && [ "${PROTO_KEEP:-0}" != 1 ]; then
+    if [ "$created" = 1 ] && { [ "${PROTO_KEEP:-0}" != 1 ] || [ "$rc" != 0 ]; }; then
       NAME=$NAME EXPIRED= DRY= sh "$self" down || say "could not destroy $app: make stg-prototype-down NAME=$NAME"
     fi
     exit "$rc"
@@ -200,7 +201,7 @@ up() {
 
   if [ "$dry" = 1 ]; then
     printf '+ fly machine list -a %s --json   (the proto_expires metadata must be on the machine)\n' "$app"
-    printf '+ (on exit, unless PROTO_KEEP=1) fly apps destroy %s --yes\n' "$app"
+    printf '+ (on exit, unless PROTO_KEEP=1 and the run succeeded) fly apps destroy %s --yes\n' "$app"
     return 0
   fi
   have=$(expiry_of "$app") || have=""
