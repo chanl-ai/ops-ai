@@ -8,6 +8,7 @@ const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 7);
 const NEWCOMER = `audited.${TAG}@harborpine.example`;
 const NAME = `Audited ${TAG.toUpperCase()}`;
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const KEY = 'ops-platform-session';
 const stored = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
 
@@ -49,13 +50,13 @@ await withUiStack(
         const read = priya.waitForResponse((r) => r.url().startsWith(`${platform}/v1/audit?`), { timeout: 60_000 });
         await priya.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const res = await read;
-        const invited = priya.getByRole('row', { name: new RegExp(`Invited ${NEWCOMER.replace(/\./g, '\\.')} as viewer`) });
-        const joined = priya.getByRole('row', { name: new RegExp(`${NEWCOMER.replace(/\./g, '\\.')} accepted the invitation`) });
+        const invited = priya.getByRole('row', { name: new RegExp(`Invited ${literal(NEWCOMER)} as viewer`) });
+        const joined = priya.getByRole('row', { name: new RegExp(`${literal(NEWCOMER)} accepted the invitation`) });
         await invited.waitFor({ timeout: 60_000 });
         const inv = await invited.innerText();
         const join = await joined.innerText();
         const exportShown = await priya.getByRole('button', { name: /^Export/ }).count();
-        check('1 the audit log names who invited and who joined', res.status() === 200 && exportShown === 1 && inv.includes('Priya Shah') && inv.includes('Invited') && join.includes(NAME) && join.includes('Joined'), { inv: inv.replace(/\s+/g, ' '), join: join.replace(/\s+/g, ' ') });
+        check('1 the audit log names who invited and who joined', res.status() === 200 && exportShown === 1 && inv.includes('Priya Shah') && inv.includes('Invited') && join.includes(NAME) && join.includes('accepted the invitation and joined'), { inv: inv.replace(/\s+/g, ' '), join: join.replace(/\s+/g, ' ') });
       });
 
       // 2. Access changes is counted by the service and lists only member and key entries.
@@ -77,7 +78,7 @@ await withUiStack(
         const read = james.waitForResponse((r) => r.url().startsWith(`${platform}/v1/audit?`), { timeout: 60_000 });
         await james.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const res = await read;
-        await james.getByRole('row', { name: new RegExp(`Invited ${NEWCOMER.replace(/\./g, '\\.')} as viewer`) }).waitFor({ timeout: 60_000 });
+        await james.getByRole('row', { name: new RegExp(`Invited ${literal(NEWCOMER)} as viewer`) }).waitFor({ timeout: 60_000 });
         const told = await james.getByTestId('audit-admin-only').count();
         const exportOffered = await james.getByRole('button', { name: /^Export/ }).count();
         check('3 a builder reads the audit log', res.status() === 200 && told === 0 && exportOffered === 1, { status: res.status(), told, exportOffered });
