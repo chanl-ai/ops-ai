@@ -87,9 +87,11 @@ await withUiStack(
         await signIn(page, consoleUrl, email);
         const open = async () => {
           await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-          await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });
           const narrow = (page.viewportSize()?.width ?? 1440) < 768;
           const tab = (name) => page.getByTestId('document-switch').getByRole('tab', { name });
+          // At phone width a drawn original opens first and the text is behind the Text tab.
+          if (narrow) await tab('Text').click();
+          await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });
           if (narrow) await tab('Original').click();
           await page.getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 120_000 });
           if (narrow) await tab('Text').click();
@@ -154,6 +156,8 @@ await withUiStack(
         // 13 a scanned page has text a model read from its picture, and the page says a model read it,
         await page.goto(`${consoleUrl}/data/knowledge/documents/${scanned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const scanBlocks = page.getByTestId('document-text').locator('[data-block]');
+        // A drawn original opens first at phone width; the text is behind the Text tab.
+        if ((page.viewportSize()?.width ?? 1440) < 768) await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click({ timeout: 60_000 });
         await scanBlocks.first().waitFor({ timeout: 180_000 });
         const readBy = ((await page.getByTestId('document-read-by').textContent().catch(() => '')) ?? '').trim();
         check(`13 as ${role}, a scanned page is read from its picture and marked as read by a model`, (await scanBlocks.count()) > 0 && /model/i.test(readBy), { readBy, blocks: await scanBlocks.count() });

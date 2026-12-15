@@ -10,8 +10,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import type { Citation, CitedPiece } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
 
-/** A passage from a file attached in the conversation opens that file in Files; a knowledge passage opens its item. */
-const fileHref = (c: Citation) => (c.fileId ? `/data/files/${encodeURIComponent(c.fileId)}` : undefined);
+/** A passage from a file attached in the conversation opens that file in Files, at the cited page; a knowledge passage opens its item. */
+const fileHref = (c: Citation) => (c.fileId ? `/data/files/${encodeURIComponent(c.fileId)}${c.page ? `?page=${c.page}` : ''}` : undefined);
 
 const flagWords = (c: Citation) => [c.stale && 'stale', c.connectionRevoked && 'connection revoked'].filter(Boolean).join(', ');
 

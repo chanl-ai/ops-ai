@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useWide } from '@/hooks/use-wide';
 import { ApiError } from '@/lib/api/contract';
 import { documentCore } from '@/components/knowledge/document-core';
+import { drawnAsPages, noPreviewReason, previewKind } from '@/components/shared/document-preview';
 import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
@@ -83,7 +84,8 @@ export default function KnowledgeDocumentPage() {
     setWanted(null);
   }, [wanted, text.data, text.isPlaceholderData]);
   const wide = useWide();
-  const [view, setView] = React.useState('text');
+  // Set once the person picks a tab; until then a drawn original opens first (see `view` below).
+  const [picked, setView] = React.useState<string | null>(null);
   React.useEffect(() => {
     setPage(asked);
   }, [asked, itemId]);
@@ -129,7 +131,12 @@ export default function KnowledgeDocumentPage() {
   const t = text.data;
   const readBy = [...new Set((t?.pages ?? []).map((p) => p.readBy).filter((r) => r !== 'none'))];
   // The original is drawn from a rendition (a PDF) when a Word file or deck has one.
-  const drawn = documentCore.drawn(t?.renditionId ? 'application/pdf' : it.mimeType);
+  // Pages, a page's boxes and the page turner exist only for a file drawn as pages; text, markdown and tables have none of them.
+  const kind = previewKind(t?.renditionId ? 'application/pdf' : it.mimeType, it.path);
+  const drawn = drawnAsPages(kind);
+  // At phone width the original sits behind a tab, so opening on the text left a phone with no viewer. A drawn original opens
+  // first; an office file opens on its text, because its drawing is a rendition that only arrives with the text.
+  const view = picked ?? (it.fileId && previewKind(it.mimeType, it.path) !== 'none' ? 'original' : 'text');
   const choose = (b: ItemTextBlock) => {
     // Choosing the chosen paragraph again clears it, so Enter then Space leaves nothing selected.
     if (selected === b.id) return setSelected(null);
@@ -209,8 +216,8 @@ export default function KnowledgeDocumentPage() {
     >
       <DocumentNotices item={it} />
       <DocumentCard itemId={itemId} onOpen={openClaim} />
-      {!wide && it.fileId && !drawn && view === 'text' && (
-        <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-undrawn-note">{documentCore.undrawn(it.mimeType)}</p>
+      {!wide && it.fileId && kind === 'none' && view === 'text' && (
+        <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-undrawn-note">{noPreviewReason(it.mimeType, it.path)}</p>
       )}
       {wide ? (
         <SplitView id="knowledge-document" bare defaultLeft={45} leftMin="30" rightMin="35" left={originalPane} right={textPane} />
