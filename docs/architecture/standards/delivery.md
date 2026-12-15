@@ -77,12 +77,14 @@ A push's deploy starts after that push's own full run, and runs finish out of or
 `deploy/fly/stg_deploy.sh` does everything the rule asks; a failed check after the machine changed rolls back to the
 release before. Not yet run on GitHub.
 
-Pattern (`deploy/fly/stg_deploy.sh:1`): build from `git archive`, migrate as the release command, apply grants, check
-processes, OCR, plugins, that models-service knows each model key the services present (`deploy/fly/check_model_keys.py`,
+Pattern (`deploy/fly/stg_deploy.sh:1`): refuse before the build an app that lacks a variable `processes.toml` names
+(`deploy/fly/check_staging_env.py`, planted failure in `scripts/tests/test_check_staging_env.py`), build from
+`git archive`, migrate as the release command, apply grants, check processes, OCR, plugins, that models-service knows each model key the services present (`deploy/fly/check_model_keys.py`,
 planted failure in `scripts/tests/test_check_model_keys.py`), a signed-in request, then the click walk.
 
 Check: `.github/workflows/deploy-staging.yml` running `make stg-deploy`; `make stg-health`; `deploy/fly/check_model_keys.py`
-(`scripts/tests/test_check_model_keys.py`, `scripts/tests/test_stg_model_keys.py`); `scripts/tests/test_staging_order.py`
+(`scripts/tests/test_check_model_keys.py`, `scripts/tests/test_stg_model_keys.py`); `deploy/fly/check_staging_env.py`
+(`scripts/tests/test_check_staging_env.py`, the refusal wired in `scripts/tests/test_stg_deploy.py`); `scripts/tests/test_staging_order.py`
 (an older commit is not deployed over a newer one); the use cases' api scripts
 run against the deployed host with `OPS_USECASE_BASE_URL=https://<host>` (`docs/usecases/README.md`). Needed: the first
 run after merge, which proves the `staging` environment's secrets and the rollback.

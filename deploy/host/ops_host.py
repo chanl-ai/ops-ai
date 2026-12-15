@@ -44,7 +44,12 @@ _VAR = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)\}")
 
 
 class ConfigError(Exception):
-    """The config or the environment cannot start the host; nothing was started."""
+    """The config or the environment cannot start the host; nothing was started. `unset` holds the names of the
+    variables the config names that the environment lacks (check_staging_env.py reads it), empty for any other cause."""
+
+    def __init__(self, message: str, unset: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.unset = unset
 
 
 @dataclass
@@ -125,7 +130,7 @@ def load(path: Path, environ: dict[str, str]) -> HostConfig:
             )
         )
     if missing:
-        raise ConfigError(f"unset in the environment: {', '.join(sorted(missing))}")
+        raise ConfigError(f"unset in the environment: {', '.join(sorted(missing))}", tuple(sorted(missing)))
     return HostConfig(
         processes=specs,
         grace_seconds=float(host.get("grace_seconds", 20)),
