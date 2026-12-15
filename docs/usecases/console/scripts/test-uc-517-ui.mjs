@@ -40,18 +40,22 @@ await withUiStack(
     const browser = await chromium.launch();
     const errors = [];
     try {
-      await step('1 an agent’s Settings tab shows its ID to copy', async () => {
+      await step('1 an agent’s Channels tab shows its ID to copy', async () => {
         const james = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops' };
-        const agent = (await (await fetch(`http://127.0.0.1:${AGENTS_PORT}/v1/agents?pageSize=1`, { headers: james })).json()).data?.data?.[0];
-        if (!agent) throw new Error('setup: no agent in Operations');
+        // The Channels tab is drawn only for a published agent (it has a wrapper workflow); a draft shows an empty state.
+        const listed = (await (await fetch(`http://127.0.0.1:${AGENTS_PORT}/v1/agents?pageSize=50`, { headers: james })).json()).data?.data ?? [];
+        const agent = listed.find((a) => a.publishedVersion != null);
+        if (!agent) throw new Error('setup: no published agent in Operations');
         const page = await consoleSignIn(browser, consoleUrl, JAMES, PASSWORD, errors);
-        await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.goto(`${consoleUrl}/build/agents/${agent.id}/channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        // The ID is drawn inside the API and SDK row, which opens with its Show button.
+        await page.getByTestId('agent-channel-api-toggle').click({ timeout: 60_000 });
         const field = page.locator('#ag-id');
-        await field.waitFor({ timeout: 60_000 });
+        await field.waitFor({ timeout: 30_000 });
         const shown = await field.inputValue();
         const copy = await page.getByRole('button', { name: 'Copy agent ID' }).count();
         await page.screenshot({ path: join(SHOTS, 'agent-id-1280.png') });
-        check('1 an agent’s Settings tab shows its ID to copy', shown === agent.id && copy === 1, { shown, id: agent.id, copy });
+        check('1 an agent’s Channels tab shows its ID to copy', shown === agent.id && copy === 1, { shown, id: agent.id, copy });
         await page.context().close();
       });
 

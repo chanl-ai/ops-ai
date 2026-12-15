@@ -159,9 +159,11 @@ await withUiStack(
       await dialog.getByLabel('Starts when').fill('A customer asks to raise a card limit');
       // One kind of workflow: the dialog asks no shape.
       const noShapes = (await dialog.getByRole('radio').count()) === 0;
-      const published = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/workflows/definitions`, { timeout: 60_000 });
-      await dialog.getByRole('button', { name: 'Create and open' }).click();
-      const pub = await published;
+      // The response is awaited with the click: a click that fails then reports itself, and the wait cannot time out unhandled.
+      const [pub] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/workflows/definitions`, { timeout: 60_000 }),
+        dialog.getByRole('button', { name: 'Create', exact: true }).click(),
+      ]);
       const newId = (await pub.json()).data?.workflowId;
       const openedNew = await page.waitForURL(`**/workflows/definitions/${newId}`, { timeout: 60_000 }).then(() => true, () => false);
       await page.getByTestId('definition-node').first().waitFor({ timeout: 60_000 }).catch(() => {});
@@ -182,7 +184,7 @@ await withUiStack(
 
       await page.goto(`${consoleUrl}/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByPlaceholder('Search workflows…').fill('card limit check 081');
-      await page.waitForFunction(() => document.querySelectorAll('[data-testid="workflow-kind"]').length === 1, null, { timeout: 60_000 }).catch(() => {});
+      await page.getByRole('row').filter({ hasText: NEW }).first().waitFor({ timeout: 60_000 });
       await page.getByRole('checkbox', { name: `Select ${NEW}` }).click({ timeout: 60_000 });
       await page.getByRole('button', { name: 'Delete', exact: true }).first().click({ timeout: 30_000 });
       const confirm = page.getByRole('dialog', { name: /^Delete/ });
