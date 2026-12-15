@@ -37,13 +37,16 @@ await withUiStack(
     const browser = await chromium.launch();
     const errors = [];
     try {
-      const priya = await signIn(browser, consoleUrl, 'p.shah@harborpine.example', errors);
-      const token = (await stored(priya))?.token;
+      // The invite and the join are set up through the API under a session of its own (uc-023 drives them through the
+      // console). Priya's console session opens after them: a token issued before the team changed is stale, and renewing
+      // it while the page loads is not what this use case checks.
+      const setup = await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'p.shah@harborpine.example', password: 'northfield-demo' }) });
+      const token = (await setup.json()).data.token;
       const H = { Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
-      // The invite and the join are set up through the API; uc-023 drives them through the console.
       const sent = await (await fetch(`${platform}/v1/settings/members/invite`, { method: 'POST', headers: H, body: JSON.stringify({ emails: [NEWCOMER], role: 'viewer' }) })).json();
       const link = sent.data.invites[0].token;
       await fetch(`${platform}/v1/invites/${link}/accept`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: NAME }) });
+      const priya = await signIn(browser, consoleUrl, 'p.shah@harborpine.example', errors);
 
       // 1. The audit log names Priya on the invite and the newcomer on the join, each with its summary.
       await step('1 the audit log names who invited and who joined', async () => {
