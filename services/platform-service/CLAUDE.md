@@ -80,6 +80,7 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 - A Risk route that passes `calls()` into its use case => a sample install has no `OPS_KB_URL` to build the client from and answers 500; pass `calls` itself and build the client after the sample check
 - A migration revision id longer than 32 characters => `alembic_version_platform.version_num` is `varchar(32)` and the version update fails after the DDL ran; keep the id at `YYYYMMDD_HHMM_<short name>` within 32
 - A test that moves time for a session => advance the `platform.clock` fixture (`SteppedClock`), never sleep; only `auth.py` reads that clock, so a token minted after an advance verifies in `auth.py` and may be refused where a route verifies it on its own
+- A test run in a second worktree through another tree's `.venv` => the editable install imports that tree's sources, so a pass proves nothing here; put this tree's `packages/*/src` and `services/*/src` first on `PYTHONPATH` and print `ops_platform.__file__` before trusting a result
 - A test that expects an unhandled error from a route to raise => the kit's middleware answers 500 instead; assert the status and what was cleaned up
 
 ## Reference docs

@@ -1,1 +1,1 @@
-{"date":"2026-12-15","title":"Staying signed in after you accept an invite","description":"A page that reloads while your sign-in renews no longer signs you out. A renewal retried within 30 seconds keeps your session.","tag":"fix"}
+{"date":"2026-12-15","title":"Staying signed in after you accept an invite","description":"A page that reloads while your sign-in renews no longer signs you out. A retried renewal keeps your session and is logged.","tag":"fix"}

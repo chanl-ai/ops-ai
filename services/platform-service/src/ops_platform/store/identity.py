@@ -312,9 +312,9 @@ class IdentityStore(TenantDb):
         kept as the previous one, with the time of the rotation. A `presented` that is the previous one and was
         rotated at or after `grace_since` also swaps, the reply that carried the new token having been lost; that
         takes the current hash alone, so the window stays measured from the rotation and a token two rotations back
-        is never one of the two. Otherwise the token was rotated already and someone holds a copy: the session is
-        revoked and the reuse audited. `kind` keeps a console token and an assistant's from renewing each other: a
-        session of the other kind is left alone."""
+        is never one of the two; the retry is audited as `auth.refresh_grace`. Otherwise the token was rotated already
+        and someone holds a copy: the session is revoked and the reuse audited. `kind` keeps a console token and an
+        assistant's from renewing each other: a session of the other kind is left alone."""
         live = (
             sessions.c.id == ref.id,
             sessions.c.kind == kind,
@@ -343,6 +343,18 @@ class IdentityStore(TenantDb):
                     .values(refresh_hash=replacement, last_seen_at=at)
                 )
                 if late.rowcount == 1:
+                    # In the same transaction as the swap: a spent token that was used is a fact the log keeps.
+                    await record(
+                        c,
+                        tenant_id=ref.tenant_id,
+                        team_id=team_id,
+                        actor=ref.user_id,
+                        action="auth.refresh_grace",
+                        target_kind="session",
+                        target_id=ref.id,
+                        request_id=request_id,
+                        detail={},
+                    )
                     return True
         async with self.tenant_tx(ref.tenant_id) as c:
             revoked = await c.execute(sessions.update().where(*live).values(revoked_at=at))

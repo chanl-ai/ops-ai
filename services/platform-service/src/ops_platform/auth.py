@@ -241,7 +241,8 @@ class Auth:
             raise _refused()
         now = self.clock()
         fresh = secrets.token_urlsafe(32)
-        # Only hashes are stored, so a retry inside the window gets a new token and the one from the lost reply dies.
+        # Only hashes are stored, so a retry inside the window gets a new token. The one from the lost reply is then
+        # neither the current nor the previous token: presenting it ends the session like any other copy.
         grace_since = _iso(now - timedelta(seconds=self.refresh_grace_s)) if self.refresh_grace_s > 0 else None
         rotated = await self.store.rotate(
             ref,

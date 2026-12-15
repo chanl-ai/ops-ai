@@ -75,8 +75,9 @@ token has `aud` equal to the address only, `team_ids` equal to that team, and li
 token, re-reads the person's teams and role and ends the grant when the team or `tools.run` is gone; a token used twice
 ends the grant and writes `auth.refresh_reuse`; an assistant's renewal has no grace window. A console session instead
 accepts the previous refresh token for `OPS_PLATFORM_REFRESH_GRACE_SECONDS` (30) after a rotation, because a page can
-unload before it stores the renewal's reply; the retry gets a new token and the first reply's token stops working.
-A token two rotations back, or the previous one after the window, ends the session. A console token is refused at `/mcp`, and an assistant's token is
+unload before it stores the renewal's reply; the retry gets a new token, writes `auth.refresh_grace`, and the token from
+the lost reply is spent: presenting it ends the whole session. The window is at most 60 seconds. A token two rotations
+back, or the previous one after the window, ends the session. A console token is refused at `/mcp`, and an assistant's token is
 refused at every REST route. tools-service verifies assistant tokens only through `ops_identity` `bearer(resource=…)`
 and the expected audience comes from the configured public URL, never the request's Host header. Client records are
 install-wide (registration happens before anyone signs in); codes and grants are tenant-scoped. A person sees and ends
