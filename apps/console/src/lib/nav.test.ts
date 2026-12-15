@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { type Allows, AREAS, childrenOffered, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sectionFor, sidebarSections } from './nav.ts';
+import * as nav from './nav.ts';
 
 const everything = () => true;
 
@@ -126,4 +127,26 @@ test('the title menu pages carry their flag and drop one that is off', () => {
   assert.deepEqual(kept(false), ['Suites']);
   assert.deepEqual(kept(undefined), ['Suites']);
   assert.deepEqual(kept(true), ['Suites', 'Model inventory']);
+});
+
+// A flag on a child page adds to its parent's cell, never replaces it: sample data on must not offer Evals' pages to
+// someone without evals: view.
+const flagOnNoEvals: Allows = (needs) => (!needs ? true : 'flag' in needs ? true : needs.area !== 'evals');
+
+test('with sample_settings on, someone without evals view is offered no Evals row and no Model inventory', () => {
+  assert.deepEqual(childrenOffered(flagOnNoEvals, evalsRow()), []);
+  assert.ok(!rowsOfArea('Govern', flagOnNoEvals).some((i) => i.url === '/govern/evals'));
+  assert.notEqual(firstPageOf('Govern', flagOnNoEvals), '/govern/models');
+});
+
+type PageOffered = (allows: Allows, page: NonNullable<ReturnType<typeof sectionFor>>['pages'][number]) => boolean;
+
+test('the title menu offers a flagged page only to someone offered its parent row', () => {
+  const pageOffered = (nav as Record<string, unknown>).pageOffered as PageOffered | undefined;
+  assert.equal(typeof pageOffered, 'function', 'nav exports pageOffered, the one answer to whether a page is offered');
+  const pages = sectionFor('/govern/models')!.pages;
+  const kept = (allows: Allows) => pages.filter((p) => pageOffered!(allows, p)).map((p) => p.label);
+  assert.deepEqual(kept(flagOnNoEvals), []);
+  assert.deepEqual(kept(evalsReader(true)), ['Suites', 'Model inventory']);
+  assert.deepEqual(kept(evalsReader(false)), ['Suites']);
 });
