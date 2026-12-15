@@ -127,6 +127,15 @@ export function modelSetupOnly(what: string): string {
   return `Only ${MODEL_SETUP_ROLE} sees and changes ${what}. Ask an admin on your account.`;
 }
 
+/**
+ * What a model setup page draws before it has data. `useCan` answers undefined while the person's permissions load,
+ * which is neither a yes nor a refusal, so the page shows its skeleton and only a false answer shows the notice.
+ */
+export function setupAccess(can: boolean | undefined): 'loading' | 'allowed' | 'refused' {
+  if (can === undefined) return 'loading';
+  return can ? 'allowed' : 'refused';
+}
+
 /** The Used by cell: a count of agents, or a dash when the service does not know (never 0, which would claim it is free to remove). */
 export function usedByLabel(usedBy: number | null | undefined): string {
   return typeof usedBy === 'number' ? `${usedBy} ${usedBy === 1 ? 'agent' : 'agents'}` : '–';

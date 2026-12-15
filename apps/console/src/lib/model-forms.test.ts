@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { without } from './schema-values.ts';
-import { aliasSaveErrors, aliasSaveMode, usedByLabel, connectionBody, knobProblems, settingsForAlias } from './model-forms.ts';
+import {
+  aliasSaveErrors,
+  aliasSaveMode,
+  setupAccess,
+  usedByLabel,
+  connectionBody,
+  knobProblems,
+  settingsForAlias,
+} from './model-forms.ts';
 import type { KnobSchema, ProviderTypeInfo } from './types/models.ts';
 
 const secret = { type: 'string', 'x-secret': true } as const;
@@ -84,4 +92,12 @@ test('editing an alias only the install shares makes the account its own copy', 
   assert.equal(aliasSaveMode(null), 'new');
   assert.equal(aliasSaveMode({ shared: false }), 'version');
   assert.equal(aliasSaveMode({ shared: true }), 'team-copy');
+});
+
+// useCan answers undefined while permissions load. That is not a refusal: the admin saw "only an account admin sees
+// model aliases" until the load ended.
+test('a model setup page waits for permissions before it refuses anyone', () => {
+  assert.equal(setupAccess(undefined), 'loading');
+  assert.equal(setupAccess(true), 'allowed');
+  assert.equal(setupAccess(false), 'refused');
 });
