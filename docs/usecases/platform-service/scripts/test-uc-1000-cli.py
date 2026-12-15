@@ -57,6 +57,20 @@ def main() -> int:
         me = ops.raw.platform.me_get()["user"]
         code, out = run("risk", "owners", "--search", me["email"])
         check("3 opsai risk owners lists the admin with the user id a create takes", code == 0 and me["id"] in out, out)
+        name = f"Use case scoring model {secrets.token_hex(2)}"
+        code, out = run(
+            "risk", "inventory", "add", name, "--kind", "model", "--provider", "Orbit Telematics", "--version", "v5",
+            "--json",
+        )  # fmt: skip
+        added = json.loads(out)["data"] if code == 0 else {}
+        try:
+            saved = added.get("provider") == "Orbit Telematics"
+            check("4 opsai risk inventory add saves an AI system built elsewhere", saved, out)
+            code, out = run("risk", "inventory", "list", "--search", name, "--not-assessed")
+            check("5 opsai risk inventory list shows it in the Not assessed view", code == 0 and name in out, out)
+        finally:
+            if added.get("id"):
+                ops.raw.platform.risk_delete_project(added["id"])
     print(f"uc-1000 cli: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
     return 0 if not failures else 1
 

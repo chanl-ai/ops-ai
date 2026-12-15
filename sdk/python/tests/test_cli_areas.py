@@ -379,6 +379,35 @@ def test_risk_ask_asks_the_library_or_a_project_and_prints_the_answer(
     assert "Six years [1]." in capsys.readouterr().out
 
 
+def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    entry = {"id": "rp_fraud", "name": "Fraud score model", "kind": "model", "source": "added", "riskLevel": None}
+    page = {"data": [entry], "pagination": {"page": 1, "total": 1}, "facets": {}}
+    _use(monkeypatch, "risk", _client(seen, lambda r: _ok(page if r.url.path.endswith("inventory") else entry)))
+    assert main(["risk", "inventory", "list", "--provider", "Northwind Scoring", "--not-assessed"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/inventory")
+    assert seen[-1].url.params["provider"] == "Northwind Scoring"
+    assert seen[-1].url.params["riskLevel"] == "not_rated"
+    assert "Fraud score model" in capsys.readouterr().out
+    assert main(["risk", "inventory", "show", "rp_fraud"]) == 0
+    assert seen[-1].url.path == "/api/platform/v1/risk/inventory/rp_fraud"
+    added = ["risk", "inventory", "add", "Fraud score model", "--kind", "model", "--provider", "Northwind Scoring"]
+    assert main([*added, "--model", "fraud-v12", "--version", "v12", "--owner", "usr_1"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/projects")
+    body = json.loads(seen[-1].content)
+    assert body == {
+        "name": "Fraud score model",
+        "kind": "model",
+        "provider": "Northwind Scoring",
+        "model": "fraud-v12",
+        "version": "v12",
+        "owner": "usr_1",
+        "usesAi": True,
+    }, body
+
+
 def test_models_test_spends_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

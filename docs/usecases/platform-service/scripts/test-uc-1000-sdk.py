@@ -44,6 +44,21 @@ def main() -> int:
         owners = risk.risk_owner_options(search=me["email"])["data"]
         found = [o["id"] for o in owners]
         check("4 the owner picker finds the signed-in admin by email, keyed by user id", found == [me["id"]], owners)
+        name = f"Use case pricing model {secrets.token_hex(2)}"
+        system = {"name": name, "kind": "model", "provider": "Orbit Telematics", "model": "scoring-api", "usesAi": True}
+        made = risk.risk_create_project({**system, "version": "v5"})["data"]
+        try:
+            listed = risk.risk_inventory(search=name)["data"]
+            check("5 an AI system added through the SDK is in the inventory as added", [
+                (e["id"], e["source"], e["version"]) for e in listed
+            ] == [(made["id"], "added", "v5")], listed)
+            entry = risk.risk_inventory_entry(made["id"])["data"]
+            check("6 its entry keeps the provider and model", (entry["provider"], entry["model"]) == (
+                "Orbit Telematics", "scoring-api"), entry)
+            providers = [o["id"] for o in risk.risk_provider_options(search="Orbit")["data"]]
+            check("7 the provider picker offers the team's provider", "Orbit Telematics" in providers, providers)
+        finally:
+            risk.risk_delete_project(made["id"])
     print(f"uc-1000 sdk: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
     return 0 if not failures else 1
 
