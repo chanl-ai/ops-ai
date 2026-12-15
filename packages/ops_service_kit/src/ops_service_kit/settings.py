@@ -610,6 +610,10 @@ class Settings(BaseSettings):
     # How long a platform token lives; a session renews it with its refresh token. Use cases shorten it to watch one
     # expire.
     platform_token_ttl_seconds: int = Field(default=900, ge=1, le=3600)
+    # How long after a console refresh token rotates the previous one is still accepted: a renewal's reply can be lost
+    # to a page that unloads before it is stored, and the next page then presents the spent token. Past the window a
+    # rotated token is a copy and ends the session. 0 accepts no previous token.
+    platform_refresh_grace_seconds: int = Field(default=30, ge=0, le=300)
     # Service tokens (I13): each service signs the tokens it sends to another's internal routes with its own Ed25519
     # key (base64url private text, kid e.g. "svc-agents-1"). Unset in dev, a key derived from a public seed is used
     # under kid "svc-dev"; outside dev an unset key refuses to start.

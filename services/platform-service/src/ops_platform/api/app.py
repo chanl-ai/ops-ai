@@ -6,6 +6,8 @@ introspection behind the service token and is bound to a port the public host ne
 
 import json
 import time
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path as FilePath
 from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import parse_qs
@@ -53,7 +55,7 @@ from ..access_check import AccessCheck
 from ..acting_for import ActingFor
 from ..api_keys import ApiKeys
 from ..audit_log import AuditReader
-from ..auth import Auth, Claims, Issued, Keys, PrincipalView, principal_from_claims
+from ..auth import Auth, Claims, Issued, Keys, PrincipalView, principal_from_claims, utc_now
 from ..break_glass import REQUIRED, BreakGlass
 from ..oauth import OAuthError, iso
 from ..oauth.authorize import Authorizer
@@ -304,11 +306,15 @@ def create_public_app(
     services: ServiceAuth | None = None,
     usage: UsageReader | None = None,
     credentials: CredentialStore | None = None,
+    refresh_grace_s: int | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     """`signin` unset takes its values from settings, with no mail sender and no public or console URL. `services`
     verifies the service tokens the few routes open to services accept (a policy read); unset, settings' keys.
     `usage` reads what still runs in a team; unset, agents-service at settings' agents URL. `credentials` seals the
-    workspaces' sign-in secrets; unset, the store the settings choose."""
+    workspaces' sign-in secrets; unset, the store the settings choose. `refresh_grace_s` is how long a rotated console
+    refresh token is still accepted; unset, settings'. `clock` is where sessions read the time; unset, the real one,
+    and a test passes its own to pass the window with no sleep."""
     sign = signin or SignInOptions.from_settings(Settings())
     signin_store = SignInStore(store.db)
     signin_secrets = SignInSecretStore(store.db, credentials or credential_store(Settings()))
@@ -332,6 +338,8 @@ def create_public_app(
         token_ttl_s=token_ttl_s,
         step_up_ttl_s=step_up_ttl_s,
         workspace=WorkspaceStore(store.db),
+        refresh_grace_s=Settings().platform_refresh_grace_seconds if refresh_grace_s is None else refresh_grace_s,
+        clock=utc_now if clock is None else clock,
     )
     sso = Sso(
         auth=auth,
