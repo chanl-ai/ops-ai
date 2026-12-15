@@ -255,6 +255,31 @@ def test_kb_add_file_uploads_for_knowledge_and_adds_it_to_the_base(
     assert json.loads(seen[-1].content) == {"fileIds": ["fil_1"]}
 
 
+def test_kb_search_plain_view_prints_each_passages_piece_number_and_place(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The service replies with `chunks` (a title and text, no number) beside `passages`; the plain view has to take the
+    # number and place from the passages, as the pieces tab shows them, so #1 and #10 are told apart in the terminal.
+    passages = [
+        {"itemId": "itm_1", "title": "Claims process", "pieceNumber": 1, "location": "Reporting", "score": 0.9},
+        {"itemId": "itm_1", "title": "Claims process", "pieceNumber": 10, "location": "Payout", "score": 0.8},
+    ]
+    texts = ["Report a burst pipe within 14 days.", "A payout follows within 30 days of the report."]
+    reply = {
+        "answer": "Report within 14 days.",
+        "passages": [{**p, "text": t} for p, t in zip(passages, texts, strict=True)],
+        "chunks": [{"chunkId": f"chk_{i}", "documentTitle": "Claims process", "text": t} for i, t in enumerate(texts)],
+    }
+    _use(monkeypatch, "kb", _client([], lambda _r: _ok(reply)))
+
+    assert main(["kb", "search", "kb_1", "payout within days"]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    for passage, text in zip(passages, texts, strict=True):
+        line = next(line for line in lines if text in line)
+        assert f" #{passage['pieceNumber']} {passage['location']}: " in line, lines
+
+
 def test_skills_apply_saves_the_named_skill_as_a_draft_and_an_export_applies_again(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -302,6 +327,19 @@ def test_people_invite_sends_nothing_without_send(monkeypatch: pytest.MonkeyPatc
     assert main(["people", "invite", "a@bank.example", "--role", "viewer", "--send", "--json"]) == 0
     assert seen[-1].url.path == "/api/platform/v1/settings/members/invite"
     assert json.loads(seen[-1].content) == {"emails": ["a@bank.example"], "role": "viewer"}
+
+
+def test_risk_lines_lists_and_adds_the_acting_teams_business_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok({"data": ["Retail lending", "Wealth advisory"]})))
+    assert main(["risk", "lines", "list"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/business-lines")
+    assert "Wealth advisory" in capsys.readouterr().out
+    assert main(["risk", "lines", "add", "Wealth advisory", "--json"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/business-lines")
+    assert json.loads(seen[-1].content) == {"name": "Wealth advisory"}
 
 
 def test_models_test_spends_nothing_without_confirm(

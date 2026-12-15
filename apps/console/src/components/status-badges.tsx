@@ -44,6 +44,11 @@ export function RiskBadge({ risk, named }: { risk: Risk; named?: boolean }) {
   return <span className={cn(pill, RISK[risk])}>{`${risk[0]?.toUpperCase() ?? ''}${risk.slice(1)}${named ? ' risk' : ''}`}</span>;
 }
 
+/** A project's residual risk; a saved project shows Not rated until it is assessed. */
+export function ResidualBadge({ level }: { level: Risk | null }) {
+  return level ? <RiskBadge risk={level} /> : <span className={cn(pill, 'border-dashed border-border text-muted-foreground')}>Not rated</span>;
+}
+
 const STATUS: Record<ReviewStatus, { label: string; cls: string; dot: string }> = {
   pending: { label: 'Pending', cls: 'border-border bg-card', dot: 'bg-warning' },
   in_review: { label: 'In review', cls: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300', dot: 'bg-sky-500' },

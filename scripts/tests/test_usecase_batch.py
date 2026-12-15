@@ -80,9 +80,11 @@ def test_a_cut_ends_a_descendant_that_started_its_own_session(tmp_path):
 def test_a_cut_asks_the_tree_to_stop_and_waits_for_it(tmp_path):
     pid, stopped = tmp_path / "pid", tmp_path / "stopped"
     # The command dies on TERM at once; its subshell, like a runner dropping its database, needs a second to stop.
+    # The subshell touches the started file itself, once its trap exists: the 1 s limit counts from that file, and a
+    # cut that lands before the trap (a starved CI runner) ends the subshell with no time to stop and leaves no mark.
     script = (
-        '( trap \'sleep 1; touch "$2"; exit 0\' TERM; sleep 300 & echo $! > "$1"; wait ) & '
-        'touch "$OPS_SLOT_STARTED_FILE"; wait'
+        '( trap \'sleep 1; touch "$2"; exit 0\' TERM; sleep 300 & echo $! > "$1"; '
+        'touch "$OPS_SLOT_STARTED_FILE"; wait ) & wait'
     )
     try:
         _, code, *_ = batch.run("uc-tree", 1, ["sh", "-c", script, "sh", str(pid), str(stopped)])

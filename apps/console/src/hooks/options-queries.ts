@@ -92,6 +92,20 @@ const workflowsWhere = (key: string, filters: WorkflowFilters = {}): OptionSourc
 });
 /** Every workflow of the team. */
 export const workflowOptions = workflowsWhere('workflow-options');
+/**
+ * The agents and workflows a risk project can stand for, searched and paged on the server (GET
+ * /v1/risk/subject-options), one already a project shown disabled with its name. An option's id is `agent:<id>` or
+ * `workflow:<id>` and its hint names the kind, because one list cannot draw group headings.
+ */
+export const riskSubjectOptions: OptionSource = {
+  key: 'risk-subject-options',
+  fetch: ({ search, cursor, ids, limit = 25 }) =>
+    sdk((ops) =>
+      ops.raw.platform.risk_subject_options({
+        query: { search: ids?.length ? undefined : search || undefined, cursor: ids?.length ? undefined : cursor ?? undefined, limit: Math.max(2, Math.min(limit, 50)), ids: ids?.length ? ids : undefined },
+      }),
+    ),
+};
 /** Workflows a person may start by hand: those only other workflows start are left out. */
 export const startableWorkflowOptions = workflowsWhere('workflow-options:startable', { startable: ['true'] });
 /** Workflows a file can start: an email trigger, or a form with a file field; never one only other workflows start. */

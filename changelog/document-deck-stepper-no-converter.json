@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "tag": "fix",
+  "title": "Decks step slide by slide without a page preview",
+  "description": "A deck whose pages are not drawn still has its page stepper, which turns the slide text beside it."
+}

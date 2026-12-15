@@ -114,9 +114,11 @@ class ErrorEnvelope(TypedDict, closed=True):
 
 
 class ExtractionError(TypedDict, closed=True):
+    cause: NotRequired[str | None]
     code: str | None
     details: NotRequired[list[str] | None]
     message: str | None
+    tries: NotRequired[int | None]
 
 
 class ExtractionRequest(TypedDict, closed=True):
@@ -130,6 +132,7 @@ class ExtractionRequest(TypedDict, closed=True):
     maxTokens: NotRequired[int | None]
     ocr: NotRequired[bool]
     pageImages: NotRequired[bool | None]
+    pages: NotRequired[list[int] | None]
     proposePages: NotRequired[int | None]
     read: NotRequired[Literal["fields", "propose"]]
     readingTier: NotRequired[Literal["fast", "accurate"] | None]
@@ -778,6 +781,7 @@ class Extraction(TypedDict, closed=True):
     needsReview: NotRequired[list[str | int] | None]
     outcome: NotRequired[Literal["ok", "review", "unreadable", "unknown"] | None]
     pages: NotRequired[int | list[dict[str, JsonValue]] | None]
+    pagesRead: NotRequired[list[int] | None]
     partial: NotRequired[bool | None]
     path: NotRequired[Literal["template", "model"] | None]
     proposal: NotRequired[dict[str, JsonValue] | None]

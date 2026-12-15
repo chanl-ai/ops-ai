@@ -58,7 +58,7 @@ A revise keeps every part you `--accept` exactly as in the file and leaves every
 may draft 30 times an hour (`OPS_AGENTS_DRAFTS_PER_HOUR`); past that the command says when drafting returns. A draft
 that reaches its step or cost limit still prints what was drafted and says it is partial. On an agent page, **Draft**
 on the brief card uses the same drafter for the brief only. With no model for the builder configured
-(`OPS_AGENTS_BUILDER_ALIAS`, alias `builder`), drafting answers that it is unavailable. The builder's model needs to be gpt-5-mini
+(`OPS_AGENTS_BUILDER_ALIAS`, alias `builder`), drafting answers that it is unavailable. The builder's model needs to be gpt-5.4-mini
 or stronger; set that alias to such a model in your model settings. A draft takes about a minute.
 
 ## Parts of an agent

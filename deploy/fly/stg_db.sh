@@ -24,6 +24,19 @@ stg_require_staging_app() {
   esac
 }
 
+# Prints the migration files at commit $1 that origin/develop, origin/main and origin/release/* lack (the caller sets
+# `root`), and returns 3 with nothing printed when origin/develop is not fetched. Staging has one database, and a
+# prototype app shares it, so stg_deploy.sh and stg_prototype.sh both refuse a commit this prints anything for.
+stg_migration_files() { git -C "$root" ls-tree -r --name-only "$1" | { grep '/migrations/versions/.*\.py$' || true; }; }
+stg_new_migrations() {
+  stg_nm_trunks=$(git -C "$root" for-each-ref --format='%(refname)' refs/remotes/origin/develop refs/remotes/origin/main 'refs/remotes/origin/release/*')
+  case "$stg_nm_trunks" in *origin/develop*) ;; *) return 3 ;; esac
+  stg_nm_known=$(mktemp)
+  for stg_nm_t in $stg_nm_trunks; do stg_migration_files "$stg_nm_t" >> "$stg_nm_known"; done
+  stg_migration_files "$1" | { grep -vxFf "$stg_nm_known" || true; }
+  rm -f "$stg_nm_known"
+}
+
 stg_require_confirm() {
   [ "${CONFIRM:-}" = staging ] || { echo "staging: this changes the staging database; rerun with CONFIRM=staging" >&2; exit 2; }
 }

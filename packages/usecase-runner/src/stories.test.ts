@@ -1,11 +1,12 @@
 // One test per way the stories report could tell a person a story works when it does not, or hide what broke.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { report } from './cli.ts';
 import type { UseCase } from './registry.ts';
+import { USECASE_DIR } from './resolve.ts';
 import { docTemplate } from './scaffold.ts';
 import { formatStories, judge, parseStories, saveRun, StoryError } from './stories.ts';
 
@@ -58,6 +59,29 @@ test('a malformed Stories table is refused rather than read as no stories', () =
   assert.throws(bad('| S3 | A builder | web | 1 | 1 |'), StoryError);
   assert.throws(bad('| S3 | A builder | api | 1-2 | 5 |'), /proved by must be one of its steps/);
   assert.throws(bad('| 3 | A builder | api | 1 | 1 |'), /look like S1/);
+});
+
+// The parser's own refusals are tested above on a made-up page. A real page with a bad row reads as a use case with no
+// working stories, so every page on disk goes through the same parser here. OPS_USECASE_ROOT points it at another tree.
+test('real pages', () => {
+  const root = process.env.OPS_USECASE_ROOT ?? join(import.meta.dirname, '../../..');
+  const pages = readdirSync(join(root, USECASE_DIR), { recursive: true })
+    .map(String)
+    .filter((p) => p.endsWith('.md'))
+    .sort()
+    .map((p) => join(USECASE_DIR, p))
+    .filter((p) => /^##\s+Stories\s*$/m.test(readFileSync(join(root, p), 'utf8')));
+  assert.ok(pages.length > 0, `no page under ${join(root, USECASE_DIR)} has a "## Stories" heading`);
+  const refused: string[] = [];
+  for (const page of pages) {
+    try {
+      parseStories(readFileSync(join(root, page), 'utf8'), page);
+    } catch (e) {
+      if (!(e instanceof StoryError)) throw e;
+      refused.push(e.message);
+    }
+  }
+  assert.equal(refused.length, 0, `parseStories refused ${refused.length} of ${pages.length} pages:\n${refused.join('\n')}`);
 });
 
 test('the new-use-case template is a valid Stories table', () => {

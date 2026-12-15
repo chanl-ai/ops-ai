@@ -352,7 +352,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-983 | tools-service | An app on an address not yet allowed sends Security a request | api | `(no doc)` |
 | uc-967 | platform-service | One caller cannot spend everyone's limits | none | `platform-service/one-caller-cannot-spend-everyone-s.md` |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | `kb-service/a-knowledge-base-writes-a-cited.md` |
-| uc-986 | kb-service | Delete one document from a knowledge base | api | `kb-service/delete-one-document-from-a-knowledge.md` |
+| uc-986 | kb-service | Delete one document from a knowledge base | api, cli | `kb-service/delete-one-document-from-a-knowledge.md` |
 | uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | `platform-service/a-person-of-another-team-cannot.md` |
 | uc-990 | kb-service | Delete a knowledge base and free its documents | api | `kb-service/delete-a-knowledge-base-and-free.md` |
 | uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | none | `workflows/sort-a-support-email-and-draft-the-reply.md` |
@@ -364,4 +364,8 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | `kb-service/open-one-document-in-the-sheet.md` |
 | uc-994 | kb-service | A document says what it is and what it claims | api, cli | `kb-service/a-document-says-what-it-is.md` |
 | uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |
+| uc-996 | tools-service | A tool asks first at once | api, sdk, cli | `tools-service/a-tool-asks-first-at-once.md` |
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
+| uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | `documents-service/one-notice-of-a-packet-is.md` |
+| uc-999 | documents-service | An unfinished read waits for a person to type its required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
+| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | `platform-service/a-risk-admin-creates-a-project.md` |

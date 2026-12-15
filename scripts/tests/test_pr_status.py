@@ -1,9 +1,9 @@
-"""`make queue` refuses a moved head, a hold label and a head with no ci-local pass before it enqueues or labels
-anything (gh faked; the ci-local line is read from a throwaway tree's walks.log by the real scripts/walk_log.py)."""
+"""`make queue` refuses a moved head, a hold label, a red ci-ok and a head with no review verdict before it enqueues or
+labels anything, and asks for no logged `make ci-local` pass (gh faked)."""
 
 import importlib.util
+import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -16,18 +16,6 @@ spec.loader.exec_module(pr_status)
 
 HEAD = "a" * 40
 ENQUEUED = '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":1,"state":"QUEUED"}}}}'
-
-
-@pytest.fixture(autouse=True)
-def tree(tmp_path, monkeypatch):
-    """The tree `make queue` reads walks.log from: a throwaway repo whose log holds a ci-local pass of HEAD."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    for key in set(os.environ) - set(env):
-        monkeypatch.delenv(key)
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, env=env)
-    (tmp_path / ".git/walks.log").write_text(f"ci-local {HEAD[:9]} pass\n")
-    monkeypatch.setattr(pr_status, "ROOT", tmp_path)
-    return tmp_path
 
 
 def fake(monkeypatch, labels=(), verdict=""):
@@ -43,6 +31,7 @@ def fake(monkeypatch, labels=(), verdict=""):
     monkeypatch.setattr(pr_status, "prs", lambda nums: {nums[0]: pr})
     monkeypatch.setattr(pr_status, "ci_ok", lambda sha: "success")
     monkeypatch.setattr(pr_status, "review_verdict", lambda n: verdict)
+    monkeypatch.setattr(pr_status, "stale_label", lambda n, pr: (False, ""))
     monkeypatch.setattr(pr_status, "run", lambda *cmd, **kw: calls.append(cmd) or ENQUEUED)
     return calls
 
@@ -62,13 +51,10 @@ def test_queue_refuses_before_any_write(monkeypatch, sha, labels, verdict, why):
     assert calls == []
 
 
-@pytest.mark.parametrize(
-    "log", ["", f"ci-local {HEAD[:9]} pass\nci-local {HEAD[:9]} fail\n", "ci-local bbbbbbbbb pass\n"]
-)
-def test_queue_refuses_a_head_whose_newest_ci_local_line_is_not_a_pass(monkeypatch, tree, log):
+def test_queue_goes_on_to_the_ci_ok_check_when_no_ci_local_pass_is_logged(monkeypatch):
     calls = fake(monkeypatch)
-    (tree / ".git/walks.log").write_text(log)
-    with pytest.raises(SystemExit, match="no ci-local pass of aaaaaaaaa"):
+    monkeypatch.setattr(pr_status, "ci_ok", lambda sha: "failure")
+    with pytest.raises(SystemExit, match="ci-ok on aaaaaaa is failure"):
         pr_status.cmd_queue(["5", "a" * 7])
     assert calls == []
 
@@ -101,3 +87,26 @@ def test_relabel_fails_on_a_server_error_that_mentions_404_elsewhere(monkeypatch
     reply(monkeypatch, 1, "gh: Server Error (HTTP 502) request 4040-ABCD")
     with pytest.raises(SystemExit, match="could not remove"):
         pr_status.remove_label(5, "reviewed")
+
+
+def gh_on_path(tmp_path, monkeypatch, body, code=0):
+    """A gh that prints `body` whatever it is asked and exits `code`."""
+    (tmp_path / "gh-bin").mkdir()
+    (tmp_path / "gh-bin" / "gh").write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\nexit {code}\n")
+    (tmp_path / "gh-bin" / "gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'gh-bin'}{os.pathsep}{os.environ['PATH']}")
+
+
+def test_ci_ok_is_the_ci_ok_run_whatever_other_runs_gh_lists_with_it(tmp_path, monkeypatch):
+    """pr_flow reads ci-ok for this script and for the box gate; a newer green lint run is not a green ci-ok."""
+    runs = [
+        {"name": "ci-ok", "status": "completed", "conclusion": "failure", "started_at": "2026-12-13T10:00:00Z"},
+        {"name": "lint", "status": "completed", "conclusion": "success", "started_at": "2026-12-13T11:00:00Z"},
+    ]
+    gh_on_path(tmp_path, monkeypatch, json.dumps({"check_runs": runs}))
+    assert pr_status.ci_ok(HEAD) == "failure"
+
+
+def test_ci_ok_is_a_word_not_an_exit_when_gh_fails(tmp_path, monkeypatch):
+    gh_on_path(tmp_path, monkeypatch, "HTTP 502", code=1)
+    assert pr_status.ci_ok(HEAD) == "unreadable"

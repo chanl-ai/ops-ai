@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useWide } from '@/hooks/use-wide';
 import { ApiError } from '@/lib/api/contract';
 import { documentCore } from '@/components/knowledge/document-core';
+import { drawnAsPages, noPreviewReason, previewKind } from '@/components/shared/document-preview';
 import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
@@ -35,8 +36,8 @@ import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
  * was drawn into, when it was; else the viewer says it shows PDFs and images and the text stays on the right. */
 function Original({ fileId, text, page, onPage, selected, onSelect, stepper }: { fileId: string; text: ItemText | undefined; page: number; onPage: (n: number) => void; selected: string | null; onSelect: (key: string) => void; stepper: boolean }) {
   const file = useFile(fileId);
-  // A pager and a highlight hint belong to drawn pages; a file shown as its text has neither.
-  const pages = text?.paged && documentCore.drawn(file.data?.mime ?? '') ? text.pages.length : 0;
+  // The pager turns the text's pages, so a file that is not drawn has it too.
+  const pages = documentCore.stepPages(text);
   if (file.isError) return <p className="rounded-lg border p-6 text-sm text-muted-foreground">The original could not be shown. Download it to open it.</p>;
   if (!file.data) return <Skeleton className="h-[min(78vh,960px)] w-full rounded-lg" data-testid="document-original-loading" />;
   return (
@@ -83,7 +84,8 @@ export default function KnowledgeDocumentPage() {
     setWanted(null);
   }, [wanted, text.data, text.isPlaceholderData]);
   const wide = useWide();
-  const [view, setView] = React.useState('text');
+  // Set once the person picks a tab; until then a drawn original opens first (see `view` below).
+  const [picked, setView] = React.useState<string | null>(null);
   React.useEffect(() => {
     setPage(asked);
   }, [asked, itemId]);
@@ -93,7 +95,7 @@ export default function KnowledgeDocumentPage() {
     if (answered != null && answered !== page && !text.isPlaceholderData) setPage(answered);
   }, [answered, page, text.isPlaceholderData]);
 
-  const stepPages = text.data?.paged && documentCore.drawn(text.data.renditionId ? 'application/pdf' : item.data?.mimeType ?? '') ? text.data.pages.length : 0;
+  const stepPages = documentCore.stepPages(text.data);
   // Arrow keys and Page Up and Down turn the pages from anywhere on the page except a field, a tab or a divider.
   React.useEffect(() => {
     if (stepPages < 2) return;
@@ -129,7 +131,12 @@ export default function KnowledgeDocumentPage() {
   const t = text.data;
   const readBy = [...new Set((t?.pages ?? []).map((p) => p.readBy).filter((r) => r !== 'none'))];
   // The original is drawn from a rendition (a PDF) when a Word file or deck has one.
-  const drawn = documentCore.drawn(t?.renditionId ? 'application/pdf' : it.mimeType);
+  // Pages, a page's boxes and the page turner exist only for a file drawn as pages; text, markdown and tables have none of them.
+  const kind = previewKind(t?.renditionId ? 'application/pdf' : it.mimeType, it.path);
+  const drawn = drawnAsPages(kind);
+  // At phone width the original sits behind a tab, so opening on the text left a phone with no viewer. A drawn original opens
+  // first; an office file opens on its text, because its drawing is a rendition that only arrives with the text.
+  const view = picked ?? (it.fileId && previewKind(it.mimeType, it.path) !== 'none' ? 'original' : 'text');
   const choose = (b: ItemTextBlock) => {
     // Choosing the chosen paragraph again clears it, so Enter then Space leaves nothing selected.
     if (selected === b.id) return setSelected(null);
@@ -209,8 +216,8 @@ export default function KnowledgeDocumentPage() {
     >
       <DocumentNotices item={it} />
       <DocumentCard itemId={itemId} onOpen={openClaim} />
-      {!wide && it.fileId && !drawn && view === 'text' && (
-        <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-undrawn-note">{documentCore.undrawn(it.mimeType)}</p>
+      {!wide && it.fileId && kind === 'none' && view === 'text' && (
+        <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-undrawn-note">{noPreviewReason(it.mimeType, it.path)}</p>
       )}
       {wide ? (
         <SplitView id="knowledge-document" bare defaultLeft={45} leftMin="30" rightMin="35" left={originalPane} right={textPane} />

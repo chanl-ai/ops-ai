@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-12",
+  "title": "Split a file into its documents",
+  "description": "A new workflow step cuts one uploaded file into its documents, each with pages and type. Unclear ones go to review.",
+  "tag": "new"
+}

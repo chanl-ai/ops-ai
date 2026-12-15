@@ -65,7 +65,9 @@ from .schemas import (
     AddedFile,
     AiApprovalIn,
     AiEstimate,
+    AnswersIn,
     AttachIn,
+    BasesAnswer,
     ChangeList,
     DecideIn,
     DocumentRow,
@@ -196,8 +198,14 @@ def platform_people(settings: Settings) -> PlatformPeople | None:
     no platform-service, where the stored owner is shown as it is."""
     if settings.platform is None:
         return None
+    # One short try, as agents_usage does: a slow directory leaves the stored owner shown instead of holding every page
+    # for the endpoint's timeout and retries.
+    platform = settings.endpoint("platform").model_copy(
+        update={"timeout_s": settings.kb_people_timeout_s, "retries": 0}
+    )
+    short = settings.model_copy(update={"platform": platform})
     return PlatformPeople(
-        ServiceClient.for_settings(settings, service="kb", audience="platform", scopes=["settings:view"])
+        ServiceClient.for_settings(short, service="kb", audience="platform", scopes=["settings:view"])
     )
 
 
@@ -462,12 +470,23 @@ def create_kb_app(
             await service.search(caller, body.kb_ids, body.question, limit=body.limit, collection=body.collection)
         )
 
+    # A person's question only (AI Risk asks it as the person): a service token is refused 403 `scope_required`.
+    @kbs.post("/answers", name="answer", response_model=Envelope[BasesAnswer], dependencies=[Depends(person)])
+    async def answer_knowledge_bases(body: AnswersIn, caller: KnowledgeReader) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """One written answer from up to two bases, each citation naming its base: the first must be readable (404 as
+        search answers otherwise); a further base the caller may not read is skipped and left out of `read`. A person
+        asks; a service token is refused."""
+        return ok(await service.answer_over(caller, body.kb_ids, body.question))
+
     @kbs.get("/{kb_id}", name="get", response_model=Envelope[KnowledgeBaseDetail], dependencies=SEARCHERS)
     async def get_knowledge_base(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get_base(who, kb_id))
 
     @kbs.post("", name="create", status_code=201, response_model=Envelope[KnowledgeBase])
     async def create_knowledge_base(body: KnowledgeBaseIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Makes a knowledge base in the acting team. 409 when the name or the `id` is already held, and 409
+        `id_retired` when the `id` belonged to a base that was deleted: a deleted base's id is never issued again, so
+        the caller makes the base under a new id."""
         return ok(await service.create_base(who, cast(BaseInput, body.model_dump(by_alias=True))), 201)
 
     @kbs.patch("/{kb_id}", name="update", response_model=Envelope[KnowledgeBase])
@@ -482,7 +501,6 @@ def create_kb_app(
     async def list_documents(  # pyright: ignore[reportUnusedFunction]
         kb_id: str,
         who: Person,
-        _: Tx,
         *,
         page: Page = 1,
         page_size: PageSize = 25,
@@ -497,6 +515,7 @@ def create_kb_app(
     ) -> JSONResponse:
         """A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
         the rows the other filters keep, so a chip's counts say what choosing it would show."""
+        # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         filters = {
             "sourceId": source_id,
             "status": status,
@@ -638,8 +657,9 @@ def create_kb_app(
         return ok(await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True))))
 
     @sources.get("/{source_id}/items", response_model=Envelope[ListResult[Item]], dependencies=SEARCHERS)
-    async def list_items(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def list_items(source_id: str, who: Person, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A source's documents, oldest first; `search` in the title or path; a facet by status."""
+        # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         return ok(await service.source_items(who, source_id, q))
 
     @sources.delete("/{source_id}", name="remove", status_code=204, response_class=Response)

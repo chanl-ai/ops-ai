@@ -77,7 +77,7 @@ sequenceDiagram
 | `OPS_SIGNIN_FLOW_SECONDS`, `OPS_PASSWORD_RESET_SECONDS` | 600, 3600 | How long an SSO round trip and a reset link live |
 | `OPS_MAIL_PROVIDER` and its settings | `none` | Reset links go out through `packages/ops_email`; `none` makes forgot answer 503 `mail_not_configured` |
 | `OPS_PLATFORM_SEED_FILE` | `services/platform-service/tests/fixtures/people.json` | Dev seed: `team_ops` with an admin, a builder and an approver |
-| `OPS_RISK_SOURCE`, `OPS_RISK_SAMPLE_FILE` | `sample`, `services/platform-service/seed/risk-sample.json` | Where the Risk area's reads come from (flag `risk_area`); `sample` serves the fictional portfolio in the file to every team and marks each answer `source: "sample"` |
+| `OPS_RISK_SOURCE`, `OPS_RISK_SAMPLE_FILE` | `sample`, `services/platform-service/seed/risk-sample.json` | Where the Risk area's reads come from (flag `risk_area`); `sample` serves the fictional portfolio in the file to every team and refuses writes; `stored` serves each team's saved projects and needs `OPS_KB_URL` |
 | `OPS_SERVICE_SIGNING_KEY`, `OPS_SERVICE_SIGNING_KID` | unset, `svc-dev` | A calling service's own key; required outside dev |
 | `OPS_SERVICE_PUBLIC_KEYS` | `{}` | `{kid: {"service", "x"}}`: the services the internal app trusts |
 | `OPS_WORKSPACE_RESTORE_DAYS`, `OPS_TEAM_DELETE_AFTER_DAYS` | 30, 30 | How long a closed workspace can be restored before the purge, and how long a team stays archived before it can be deleted; uc-529 sets the second to 0 |
@@ -109,6 +109,9 @@ table lists them as that file holds them on the date in the status line. A per-t
 | `checkBeforeSend` | Check before sending | per team | off | Every write the team sends is checked against its sending policy first; a failure waits for a person. |
 | `pageImages` | Page images to the model | per team | off | Document types in the team may show the model the page image of a scan or a doubtful field. Off until on. |
 | `readingTier` | Reading tier | per team | none | How the team's documents are read when a read or document type does not say: fast or accurate. With none set, accurate where page images are on, else fast. |
+| `extractRetries` | Asks again after a reply ends early | per team | once | How many more times a document read asks the model again when its reply was cut off or empty: never, once or twice. A declined or filtered reply goes to a person without another ask. |
+| `extractAfterRetry` | A read with no answer | per team | send to a person | What a document read with no answer after its asks becomes: a task for a person to type the fields, or a failed read. |
+| `confirmNeedsRequired` | Required fields before Confirm | per team | unfinished reads | Whether Confirm and Approve wait for every required field: only on a read no model reply answered, or on every read. |
 | `aiStepsMaskPersonalData` | Mask personal data in AI steps | per team | on | People see SSNs, card and account numbers, emails and phones masked in AI steps' output and in document type examples. A team may turn it off. |
 | `egressNewHosts` | New app addresses | workspace | `ask_security` | What happens when an app or tool names an address the account has not allowed yet. |
 | `mcpConnectionHours` | Assistant connection length | workspace | 8 | How long an assistant stays connected to a team's MCP address before the person signs in again. |
@@ -191,9 +194,21 @@ as picker choices by email (a Human Task sent back to a person), searched in the
 `GET /v1/risk/portfolio`, `GET /v1/risk/projects/{project_id}/hub` and `GET /v1/risk/assessments/{assessment_id}/draft`
 (`src/ops_platform/api/risk_routes.py`) answer only while the install turns `risk_area` on; off, each answers 404. Each
 acts in one team as every team route does (another team: 403 `team_forbidden`) and reads through one `RiskSource`
-(`src/ops_platform/risk.py`), chosen by `OPS_RISK_SOURCE`. The only source today serves a fictional sample; every
-answer carries `source`, `sample` or `stored`, which the console shows as a Sample data badge. Any member of the team
-reads them: the area adds no cell to the roles grid yet. Use case: uc-991.
+(`src/ops_platform/risk.py`), chosen by `OPS_RISK_SOURCE`: `sample` serves a fictional portfolio, `stored` the team's
+saved projects (`risk_projects`, team-owned, isolated on both databases). Every answer carries `source`, `sample` or
+`stored`, which the console shows as a Sample data badge. Every route needs `access.manage` in the acting team
+(403 `admin_required`) and a person's sign-in: an API key gets 401 `person_sign_in_required`. The console offers the AI Risk row to the same
+people. Use case: uc-991.
+
+`POST /v1/risk/projects` saves a project (`src/ops_platform/risk_projects.py`): name (unique in the team in any case),
+kind (`agent`, `workflow`, `outside_system`, `vendor_feature`, `model`, or none for Other), the agent or workflow for
+those two kinds by id only, business line from the team's `riskBusinessLines`, uses AI and residual rating (left out: Not rated until assessed). Every
+check runs first; then it makes the knowledge base `kb_<project id>`, "Risk: {name}", in kb-service as the person
+(`src/ops_platform/as_person.py`), then the row and its audit entry. A sample install refuses 409 `sample_source`;
+kb-service not answering gets one delete and 503 `knowledge_unavailable`; a row refused after the base gets one delete
+and 409; the same body with the same `id` again answers 200 with the project, or saves it on a base an interrupted
+create left. The hub names the project's agent or workflow by its current name, read after the hub's transaction ends
+with one attempt of `OPS_RISK_SUBJECT_READ_TIMEOUT_S` (1 second). `OPS_RISK_SOURCE=stored` needs `OPS_KB_URL`.
 
 ## Operations
 

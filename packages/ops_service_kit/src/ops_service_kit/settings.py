@@ -226,6 +226,9 @@ class Settings(BaseSettings):
     # models-service's wait for a provider (PROVIDER_WAIT_S, 60 seconds) needs about 133 tokens a second, so on a
     # slower model a long read ends as model_late, not reply_cut_off; lower this for such a model.
     extract_output_tokens: int = Field(default=8000, ge=256)
+    # The most tokens the ask after a cut-off reply may write (OPS_EXTRACT_RETRY_OUTPUT_TOKENS); the ask is made with
+    # at least one more than the first so a retry always has more room. The model's own ceiling still applies.
+    extract_retry_output_tokens: int = Field(default=16000, ge=256)
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY"))
     openai_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("OPENAI_API_KEY"))
     # Read here only so the agents kernel's direct path can refuse an Azure key; models-service reads and checks
@@ -453,6 +456,9 @@ class Settings(BaseSettings):
     # How long kb-service waits for agents-service's "used by" on a knowledge base list or page, asked once: the page
     # answers without it (usage unknown) rather than hold the console for the agents endpoint's tries and timeout.
     kb_used_by_timeout_s: float = Field(default=5.0, gt=0)
+    # How long kb-service waits, once and with no retry, for platform-service to name the owners a knowledge page shows:
+    # past it the page shows the stored owners rather than wait on the directory.
+    kb_people_timeout_s: float = Field(default=2.0, gt=0)
     # The time one knowledge search's model steps share (rewrite, the question's embedding, rerank, in sequence); a
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
@@ -532,8 +538,16 @@ class Settings(BaseSettings):
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
     # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
-    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
-    risk_source: Literal["sample"] = "sample"
+    # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
+    # (ops_platform.risk.source_for) and needs the kb and agents endpoints.
+    risk_source: Literal["sample", "stored"] = "sample"
+    # How long a risk project's hub waits, once, for agents-service to name the project's agent or workflow; past it
+    # the hub opens with the name unknown.
+    risk_subject_read_timeout_s: float = Field(default=1.0, gt=0)
+    # How long an Ask in AI Risk waits for kb-service's one answer over a project's base and the team corpus: a search
+    # and a rerank of each base, then the model's answer, which kb-service bounds at kb_search_wait_s + kb_rerank_wait_s
+    # + kb_answer_wait_s (4 + 6 + 15 s) with some room for the second base. Past it the Ask fails with 503.
+    risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.

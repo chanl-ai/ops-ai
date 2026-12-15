@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-14",
+  "title": "Add a business line while creating a project",
+  "description": "A team admin can name a new business line in New project; it is added to the team's lines once the project is saved.",
+  "tag": "improved"
+}

@@ -61,16 +61,21 @@ kill_timeout = 30
   # catalog), so knowledge search matches. The fake (the fake process in processes.toml) is for automated runs, which
   # set OPENAI_API_BASE and OPS_PROVIDER_MODEL_ID themselves.
   OPENAI_API_TYPE = "openai"
-  OPS_PROVIDER_MODEL_ID = "gpt-5-mini"
+  OPS_PROVIDER_MODEL_ID = "gpt-5.4-mini"
   OPS_PROVIDER_KEY_NAME = "openai"
   OPS_PROVIDER_KEY_ENV = "OPENAI_API_KEY"
-  OPS_PRICES = '{"default": {"input": "0.25", "output": "2"}, "assistant": {"input": "0.25", "output": "2"}}'
+  OPS_PRICES = '{"default": {"input": "0.75", "output": "4.5"}, "assistant": {"input": "0.75", "output": "4.5"}, "judge": {"input": "0.75", "output": "4.5"}}'
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   # The features this install turns on, separated by commas (docs/deploy/install.md, Feature flags); unset turns none on.
   # OPS_FLAGS = "mcp_gateway"
   # tools-service keeps its records under tenant "local" until it resolves tenants from tokens.
   OPS_BOOTSTRAP_TENANT_ID = "local"
+  # The model gateway (deploy/fly/model-gateway.caddy): the account that calls made with a model key on
+  # /api/models/v1/models/chat/completions and /embeddings are charged to. The proxy sets it on every call, so a caller
+  # cannot pick another account. Empty or removed, completions stay internal. Staging has one account, so this is "local";
+  # an install with customer accounts needs a key that carries its account before this is set there.
+  OPS_GATEWAY_ACCOUNT = "local"
 
 [[mounts]]
   source = "ops_ai_data"

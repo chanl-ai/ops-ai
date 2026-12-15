@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-14",
+  "title": "A project with deleted documents says so plainly",
+  "description": "When a project's documents are deleted in Knowledge, its page says they cannot be restored yet, turns Ask off and links to the Portfolio.",
+  "tag": "fix"
+}

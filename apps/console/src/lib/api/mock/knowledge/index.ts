@@ -845,6 +845,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
         run(() => {
           const it = itemOr404(iid);
           it.owner = owner;
+          it.ownerName = owner;
           return it;
         }),
       remove: (iid) =>
@@ -869,8 +870,10 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             const v = raw.trim();
             if (!v) continue;
             const key = snakeKey(k);
-            if (key === 'owner') it.owner = v;
-            else if (key === 'effective_date') {
+            if (key === 'owner') {
+              it.owner = v;
+              it.ownerName = v;
+            } else if (key === 'effective_date') {
               if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ApiError('Effective date is a date such as 2026-07-01.', 422);
               it.effectiveDate = v;
             } else it.metadata = { ...it.metadata, [key]: v };

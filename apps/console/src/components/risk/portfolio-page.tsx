@@ -1,10 +1,12 @@
 'use client';
 
+import * as React from 'react';
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, CheckCircle2, Clock, Gauge, MessageCircleQuestion } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChartBar, Clock, FolderKanban, Gauge, Hourglass, MessageCircleQuestion, Plus } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { type ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
@@ -14,10 +16,16 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { QueryError } from '@/components/shared/query-states';
 import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
-import { RiskBadge, RiskReviewStatusBadge } from '@/components/status-badges';
+import { ResidualBadge, RiskReviewStatusBadge } from '@/components/status-badges';
+import { useCan } from '@/hooks/me-queries';
 import { useBrand } from '@/hooks/queries';
-import { type RiskPortfolio, type RiskProjectRow, useRiskPortfolio } from '@/hooks/risk-queries';
+import { type RiskPortfolio, type RiskProjectRow, useAskRiskCorpus, useRiskCorpus, useRiskPortfolio } from '@/hooks/risk-queries';
+import { plural } from '@/lib/format';
+import { KIND_WORDS, kindWord, projectLine } from '@/lib/risk-project-words';
 
+import { RiskFirstSteps } from './first-steps';
+import { NewProjectDialog } from './new-project-dialog';
+import { LIBRARY_CLOSES, LIBRARY_NONE, LIBRARY_UNREADABLE, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { change, outOf, SampleSourceBadge } from './risk-parts';
 
 const TREND: ChartConfig = { opened: { label: 'Opened', color: 'var(--chart-4)' }, closed: { label: 'Closed', color: 'var(--chart-2)' } };
@@ -41,7 +49,14 @@ const lineColumns: ColumnDef<BusinessLine>[] = [
   { accessorKey: 'medianDaysToSignOff', header: () => <div className="text-right">Days to sign-off</div>, cell: ({ row }) => num(row.original.medianDaysToSignOff) },
 ];
 
+// A saved install counts projects only; risks, sign-off times and documents come with saved assessments.
+const UNTRACKED_LINE = new Set(['openRisks', 'aboveAppetite', 'medianDaysToSignOff']);
+const UNTRACKED_PROJECT = new Set(['risks', 'documents']);
+const columnKey = <T,>(c: ColumnDef<T>) => c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '');
+
 const RESIDUAL_RANK = { high: 0, medium: 1, low: 2 } as const;
+// Not rated sorts after every rated project and filters as `unrated`.
+const rank = (level: RiskProjectRow['residual']) => (level ? RESIDUAL_RANK[level] : 3);
 const projectColumns: ColumnDef<RiskProjectRow>[] = [
   {
     accessorKey: 'name',
@@ -51,20 +66,24 @@ const projectColumns: ColumnDef<RiskProjectRow>[] = [
         <Link href={`/risk/hub/${row.original.id}`} className="font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring" data-testid={`risk-project-link-${row.original.id}`}>
           {row.original.name}
         </Link>
-        <p className="text-xs text-muted-foreground">
-          {row.original.businessLine}
-          {row.original.usesAi ? ' · uses AI' : ''}
-        </p>
+        <p className="text-xs text-muted-foreground">{projectLine(row.original)}</p>
       </div>
     ),
     enableHiding: false,
   },
   {
+    id: 'kind',
+    accessorFn: (row) => row.kind ?? 'other',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Kind" />,
+    filterFn: (row, _id, value: string[]) => value.includes(row.original.kind ?? 'other'),
+    cell: ({ row }) => kindWord(row.original.kind),
+  },
+  {
     accessorKey: 'residual',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Residual" />,
-    sortingFn: (a, b) => RESIDUAL_RANK[a.original.residual] - RESIDUAL_RANK[b.original.residual],
-    filterFn: (row, id, value: string[]) => value.includes(row.getValue(id)),
-    cell: ({ row }) => <RiskBadge risk={row.original.residual} />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Risk level" />,
+    sortingFn: (a, b) => rank(a.original.residual) - rank(b.original.residual),
+    filterFn: (row, _id, value: string[]) => value.includes(row.original.residual ?? 'unrated'),
+    cell: ({ row }) => <ResidualBadge level={row.original.residual} />,
   },
   { accessorKey: 'status', header: 'Status', cell: ({ row }) => <RiskReviewStatusBadge status={row.original.status} /> },
   { id: 'risks', header: () => <div className="text-right">Internal / third-party</div>, cell: ({ row }) => <div className="text-right tabular-nums">{row.original.internalRisks} / {row.original.thirdPartyRisks}</div> },
@@ -77,28 +96,100 @@ export function RiskPortfolioPage() {
   const brand = useBrand();
   const q = useRiskPortfolio();
   const description = `Risk across ${brand.name ? `${brand.name}'s` : 'the team’s'} AI and change projects`;
-  const shell = (body: React.ReactNode, badge?: React.ReactNode) => (
-    <PageLayout icon={Gauge} title="Risk portfolio" description={description} badge={badge}>
+  const [creating, setCreating] = React.useState(false);
+  // Projects can be saved only on a stored source; the area gate already needs access.manage, which saving needs too.
+  const canCreate = useCan('access', 'manage') === true && q.data?.source === 'stored';
+  // Asking reads the team corpus as the person; the route answers why when there is none, so the button stays offered.
+  const [asking, setAsking] = React.useState(false);
+  const ask = useAskRiskCorpus();
+  // Read once the sheet opens, so the box is off before a question is typed when there is no library to read.
+  const library = useRiskCorpus(asking);
+  const shutBy = library.data?.state === 'none' ? LIBRARY_NONE : library.data?.state === 'missing' ? LIBRARY_UNREADABLE : undefined;
+  useReopenAsk(() => setAsking(true));
+  const shell = (body: React.ReactNode, badge?: React.ReactNode, actions?: React.ReactNode) => (
+    <PageLayout icon={Gauge} title="Portfolio" description={description} badge={badge} actions={actions}>
       {body}
     </PageLayout>
   );
   if (q.isPending) return shell(<PageSkeleton statCards={4} tableRows={6} showToolbar={false} />);
   if (q.isError) return shell(<QueryError what="the risk portfolio" error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} testId="risk-portfolio-error" />);
   const p = q.data;
-  return shell(<PortfolioBody p={p} />, <SampleSourceBadge source={p.source} />);
+  return shell(
+    <>
+      <PortfolioBody p={p} onNewProject={canCreate ? () => setCreating(true) : undefined} />
+      {canCreate && <NewProjectDialog open={creating} onOpenChange={setCreating} />}
+      {p.source === 'stored' && (
+        <RiskAskSheet
+          open={asking}
+          onOpenChange={setAsking}
+          title="Ask the Policy library"
+          description="Answers from the team’s own policies and standards, across every project. Nothing is saved."
+          ask={ask}
+          memoryKey="portfolio"
+          testId="risk-ask-corpus-sheet"
+          closed={shutBy}
+          closes={LIBRARY_CLOSES}
+        />
+      )}
+    </>,
+    <SampleSourceBadge source={p.source} />,
+    p.source === 'stored' && (
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={() => setAsking(true)} title="Ask the Policy library" data-testid="risk-ask-corpus">
+          <MessageCircleQuestion className="h-4 w-4" aria-hidden /> Ask library
+        </Button>
+        {canCreate && (
+          <Button onClick={() => setCreating(true)} data-testid="risk-new-project-button">
+            <Plus className="h-4 w-4" aria-hidden /> New project
+          </Button>
+        )}
+      </div>
+    ),
+  );
 }
 
-function PortfolioBody({ p }: { p: RiskPortfolio }) {
+function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: () => void }) {
   const s = p.summary;
+  const stored = p.source === 'stored';
+  // A saved team with no project yet: every tile and chart would read zero, so the page is its first steps instead.
+  if (stored && p.projects.length === 0)
+    return (
+      <div className="space-y-6" data-testid="risk-portfolio">
+        <RiskFirstSteps onNewProject={onNewProject} />
+      </div>
+    );
   return (
     <div className="space-y-6" data-testid="risk-portfolio">
+      {stored ? (
+        <StatCardGrid>
+          <StatCard label="Projects" value={p.projects.length} icon={FolderKanban} footer={{ text: `${p.businessLines.length} business ${p.businessLines.length === 1 ? 'line' : 'lines'}` }} />
+          <StatCard label="Risk level high" value={p.residualMix.high} icon={Gauge} footer={{ text: `${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
+          <StatCard label="In review" value={s.projectsInReview} icon={CheckCircle2} footer={{ text: `${plural(s.projectsInReview, 'project')} waiting on the second line` }} />
+          <StatCard label="Using AI" value={s.projectsUsingAi} icon={Bot} footer={{ text: `of ${plural(p.projects.length, 'project')}` }} />
+        </StatCardGrid>
+      ) : (
       <StatCardGrid>
-        <StatCard label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: change(s.openRisksChange, 'risks'), subtext: `${s.projectsInReview} projects in review` }} />
-        <StatCard label="Above appetite" value={s.aboveAppetite} icon={Gauge} footer={{ text: change(s.aboveAppetiteChange, 'risks'), subtext: `${p.residualMix.high} rated high residual` }} />
-        <StatCard label="Median days to sign-off" value={s.medianDaysToSignOff} icon={CheckCircle2} footer={{ text: `Was ${s.previousMedianDaysToSignOff} days last quarter`, subtext: `${s.projectsUsingAi} projects use AI` }} />
-        <StatCard label="Mitigations overdue" value={s.mitigationsOverdue} icon={Clock} footer={{ text: `On ${s.projectsWithOverdueMitigations} projects`, subtext: `${s.openQuestions} open questions, ${s.questionsOlderThanAWeek} older than a week` }} />
+        <StatCard label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: change(s.openRisksChange, 'risks'), subtext: `${plural(s.projectsInReview, 'project')} in review` }} />
+        <StatCard label="Above appetite" value={s.aboveAppetite} icon={Gauge} footer={{ text: change(s.aboveAppetiteChange, 'risks'), subtext: `${p.residualMix.high} with risk level high` }} />
+        <StatCard label="Median days to sign-off" value={s.medianDaysToSignOff} icon={CheckCircle2} footer={{ text: `Was ${s.previousMedianDaysToSignOff} days last quarter`, subtext: `${plural(s.projectsUsingAi, 'project')} ${s.projectsUsingAi === 1 ? 'uses' : 'use'} AI` }} />
+        <StatCard label="Mitigations overdue" value={s.mitigationsOverdue} icon={Clock} footer={{ text: `On ${plural(s.projectsWithOverdueMitigations, 'project')}`, subtext: `${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week` }} />
       </StatCardGrid>
+      )}
 
+      {stored && (
+        <Card data-testid="risk-not-tracked">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base font-medium">
+              <Hourglass className="h-4 w-4 text-muted-foreground" aria-hidden /> Not tracked yet
+            </CardTitle>
+            <CardDescription>
+              Open risks, risk appetite, days to sign-off, overdue mitigations and approved documents are counted once assessments are saved, which comes in a later release. Until then this page counts projects only.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
+      {!stored && (
       <Card>
         <CardHeader>
           <CardTitle className="text-base font-medium">Risks opened and closed by week</CardTitle>
@@ -124,40 +215,48 @@ function PortfolioBody({ p }: { p: RiskPortfolio }) {
           )}
         </CardContent>
       </Card>
+      )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className={stored ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'}>
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="text-base font-medium">By business line</CardTitle>
           </CardHeader>
           <CardContent>
             <div data-testid="risk-business-lines">
-              <DataTableWithViews columns={lineColumns} data={p.businessLines} getRowId={(b) => b.name} hideToolbar hideViewSwitcher hidePaginationOnOnePage rowNoun="business line" />
+              <DataTableWithViews columns={stored ? lineColumns.filter((c) => !UNTRACKED_LINE.has(columnKey(c))) : lineColumns} data={p.businessLines} getRowId={(b) => b.name} hideToolbar hideViewSwitcher hidePaginationOnOnePage rowNoun="business line" />
             </div>
           </CardContent>
         </Card>
 
+        {!stored && (
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle className="text-base font-medium">Residual risk by category</CardTitle>
+            <CardTitle className="text-base font-medium">Risk level by category</CardTitle>
           </CardHeader>
           <CardContent>
-            <ChartContainer config={MIX} className="aspect-auto h-64 w-full" data-testid="risk-category-chart">
-              <BarChart data={p.categories} layout="vertical" margin={{ left: 8, right: 8 }}>
-                <CartesianGrid horizontal={false} />
-                <XAxis type="number" tickLine={false} axisLine={false} />
-                <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={112} />
-                <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="high" stackId="r" fill="var(--color-high)" />
-                <Bar dataKey="medium" stackId="r" fill="var(--color-medium)" />
-                <Bar dataKey="low" stackId="r" fill="var(--color-low)" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ChartContainer>
+            {p.categories.length === 0 ? (
+              <EmptyState icon={ChartBar} title="No categories yet" description="Categories appear once an assessment rates a risk." testId="risk-categories-empty" />
+            ) : (
+              <ChartContainer config={MIX} className="aspect-auto h-64 w-full" data-testid="risk-category-chart">
+                <BarChart data={p.categories} layout="vertical" margin={{ left: 8, right: 8 }}>
+                  <CartesianGrid horizontal={false} />
+                  <XAxis type="number" tickLine={false} axisLine={false} />
+                  <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={112} />
+                  <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
+                  <ChartLegend content={<ChartLegendContent />} />
+                  <Bar dataKey="high" stackId="r" fill="var(--color-high)" />
+                  <Bar dataKey="medium" stackId="r" fill="var(--color-medium)" />
+                  <Bar dataKey="low" stackId="r" fill="var(--color-low)" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ChartContainer>
+            )}
           </CardContent>
         </Card>
+        )}
       </div>
 
+      {!stored && (
       <Card>
         <CardHeader>
           <CardTitle className="text-base font-medium">Needs a decision</CardTitle>
@@ -187,24 +286,34 @@ function PortfolioBody({ p }: { p: RiskPortfolio }) {
           )}
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base font-medium">Projects</CardTitle>
-          <CardDescription>Highest residual risk first</CardDescription>
+          <CardDescription>Highest risk level first</CardDescription>
         </CardHeader>
         <CardContent>
           {p.projects.length === 0 ? (
-            <EmptyState icon={Gauge} title="No projects yet" description="Projects appear here once the first line starts an assessment." testId="risk-projects-empty" />
+            <EmptyState
+              icon={Gauge}
+              title="No projects yet"
+              description={stored ? 'Add a project for each agent, workflow, outside system, vendor feature or model the second line reviews.' : 'Projects appear here once the first line starts an assessment.'}
+              action={onNewProject ? { label: 'New project', onClick: onNewProject } : undefined}
+              testId="risk-projects-empty"
+            />
           ) : (
             <div data-testid="risk-projects">
               <DataTableWithViews
-                columns={projectColumns}
+                columns={stored ? projectColumns.filter((c) => !UNTRACKED_PROJECT.has(columnKey(c))) : projectColumns.filter((c) => c.id !== 'kind')}
                 data={p.projects}
                 getRowId={(x) => x.id}
                 searchColumn="name"
                 searchPlaceholder="Search projects…"
-                filters={[{ column: 'residual', title: 'Residual', options: [{ label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }] }]}
+                filters={[
+                  ...(stored ? [{ column: 'kind', title: 'Kind', options: Object.entries(KIND_WORDS).map(([value, label]) => ({ label, value })) }] : []),
+                  { column: 'residual', title: 'Risk level', options: [{ label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] },
+                ]}
                 hideViewSwitcher
                 hidePaginationOnOnePage
                 rowNoun="project"

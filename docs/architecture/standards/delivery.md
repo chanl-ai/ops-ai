@@ -41,8 +41,12 @@ paths: a documents-only change (markdown or `docs/`) runs the docs job and the l
 it, its packages or a shared package changes; the console job on `apps/` or `sdk/`; `store-mssql` on any change
 under `services/`, `packages/` or `deploy/database/`; `golden-ddl` (the SQL Server DDL golden test) on a pull request that
 changes a service's `store/` or `migrations/`, `packages/ops_store`, `deploy/database/`, the engine's store, the
-checkpointer's tables or `deploy/images/chains` (what compiles into a golden file). A skipped job counts as passed in
-`ci-ok`. `[ci full]` in the pull request title, or the `ci:full` label, runs every job.
+checkpointer's tables or `deploy/images/chains` (what compiles into a golden file); the check list (`make checks`,
+which holds the import contracts and the gateway route test under the image's Caddy) runs in the `checks` job on a
+pull request whose plan is narrow or full and not heavy, and in the `repo` job's checks part on a heavy plan, so any
+plan runs it in one job (a push to `rc/*` or `hotfix/*` runs both); the script tests run when `scripts/`, a workflow,
+`deploy/fly` or `deploy/images` changes. A skipped job counts
+as passed in `ci-ok`. `[ci full]` in the pull request title, or the `ci:full` label, runs every job.
 
 Before a pull request is pushed, the tests of the files it touches pass (`make test`, which selects from `origin/develop`); the hosted run gates, and the merge queue runs the heavy jobs. `make ci-local FULL=1` reproduces a red heavy job locally.
 
@@ -73,12 +77,14 @@ A push's deploy starts after that push's own full run, and runs finish out of or
 `deploy/fly/stg_deploy.sh` does everything the rule asks; a failed check after the machine changed rolls back to the
 release before. Not yet run on GitHub.
 
-Pattern (`deploy/fly/stg_deploy.sh:1`): build from `git archive`, migrate as the release command, apply grants, check
-processes, OCR, plugins, that models-service knows each model key the services present (`deploy/fly/check_model_keys.py`,
+Pattern (`deploy/fly/stg_deploy.sh:1`): refuse before the build an app that lacks a variable `processes.toml` names
+(`deploy/fly/check_staging_env.py`, planted failure in `scripts/tests/test_check_staging_env.py`), build from
+`git archive`, migrate as the release command, apply grants, check processes, OCR, plugins, that models-service knows each model key the services present (`deploy/fly/check_model_keys.py`,
 planted failure in `scripts/tests/test_check_model_keys.py`), a signed-in request, then the click walk.
 
 Check: `.github/workflows/deploy-staging.yml` running `make stg-deploy`; `make stg-health`; `deploy/fly/check_model_keys.py`
-(`scripts/tests/test_check_model_keys.py`, `scripts/tests/test_stg_model_keys.py`); `scripts/tests/test_staging_order.py`
+(`scripts/tests/test_check_model_keys.py`, `scripts/tests/test_stg_model_keys.py`); `deploy/fly/check_staging_env.py`
+(`scripts/tests/test_check_staging_env.py`, the refusal wired in `scripts/tests/test_stg_deploy.py`); `scripts/tests/test_staging_order.py`
 (an older commit is not deployed over a newer one); the use cases' api scripts
 run against the deployed host with `OPS_USECASE_BASE_URL=https://<host>` (`docs/usecases/README.md`). Needed: the first
 run after merge, which proves the `staging` environment's secrets and the rollback.

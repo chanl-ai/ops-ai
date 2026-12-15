@@ -192,6 +192,18 @@ class Answer(TypedDict):
     noAnswerMessage: str
 
 
+@dataclass(frozen=True)
+class Written:
+    """An answer under a base's answer settings: its text, the shape it took, how long writing it took, why none was
+    written when the model could not, and whether it was declined (then it cites nothing)."""
+
+    answer: str
+    shape: str
+    synthesis_ms: int
+    skipped: str | None
+    declined: bool
+
+
 class Sync(TypedDict):
     changes: str
     removedAtSource: str
@@ -931,9 +943,15 @@ class KnowledgeService:
             )
         existing = await self.store.taken(who.tenant_id, name=name, kb_id=i.get("id") or None)
         if any(b.name.lower() == name.lower() for b in existing):
-            raise Conflict("A knowledge base with this name already exists.")
+            raise Conflict("A knowledge base with this name already exists.", code="name_taken")
         if (kb_id := i.get("id")) and any(b.id == kb_id for b in existing):
-            raise Conflict(f"A knowledge base with id {kb_id} already exists.")
+            raise Conflict(f"A knowledge base with id {kb_id} already exists.", code="id_taken")
+        if kb_id and await self.store.was_retired(who.tenant_id, kb_id):
+            raise Conflict(
+                f"The id {kb_id} belonged to a deleted knowledge base and is not used again. "
+                "Make the base under a new id.",
+                code="id_retired",
+            )
         who.require_provisioner_for(i)
         source_ids = list(dict.fromkeys(i.get("sourceIds") or []))
         await self._known_sources(who, source_ids)
@@ -1017,7 +1035,7 @@ class KnowledgeService:
                 raise ValidationFailed("Give the knowledge base a name.")
             taken = any(x.id != kb_id for x in await self.store.taken(who.tenant_id, name=name))
             if taken:
-                raise Conflict("A knowledge base with this name already exists.")
+                raise Conflict("A knowledge base with this name already exists.", code="name_taken")
             values["name"] = name
             values["slug"] = _slug(name)
         if patch.get("owner") is not None:
@@ -2722,34 +2740,8 @@ class KnowledgeService:
 
         retrieval_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
         read_by = await self._read_by(who, passages, items, sources)
-        rule = settings_of(b)["answer"]
-        answer = passages[0].snippet if passages else rule["noAnswerMessage"]
-        shape, synthesis_ms, skipped, declined = "chunks", 0, None, False
-        if passages and rule["shape"] == "answer_with_citations":
-            alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
-            synthesis = time.monotonic()
-            try:
-                written = await self._written(who.tenant_id, question, passages, alias)
-                cited = [
-                    f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)
-                ]
-                absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
-                # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
-                held = (
-                    (rule["noAnswerMessage"] or NO_ANSWER)
-                    if absent or isinstance(written, NotFoundAnswer) or states_no_answer(written)
-                    else withheld(
-                        written,
-                        shape=rule["shape"],
-                        withhold_uncited=bool(rule["withholdUncited"]),
-                        no_answer_message=rule["noAnswerMessage"],
-                    )
-                )
-                answer, declined = held or written, held is not None
-                shape, synthesis_ms = "answer_with_citations", ms_since(synthesis)
-            except QueryStepFailed as e:
-                # The passages are listed below; they are not the answer, so the answer says none was written.
-                skipped, answer = e.reason, ANSWER_SLOW if e.reason == "timeout" else ANSWER_NOT_WRITTEN
+        w = await self._answer_from(who.tenant_id, question, passages, b)
+        answer, shape, synthesis_ms, skipped, declined = w.answer, w.shape, w.synthesis_ms, w.skipped, w.declined
         return {
             "id": new_id("qry"),
             "question": question,
@@ -2794,6 +2786,81 @@ class KnowledgeService:
             "synthesisMs": synthesis_ms,
             "shape": shape,
             **cast(FoundParts, {"answerSkipped": skipped} if skipped else {}),
+        }
+
+    async def _answer_from(self, tenant: str, question: str, passages: list[Passage], b: BaseRow) -> Written:
+        """The answer to `question` from `passages` under base `b`'s answer settings and query model: the first
+        passage's snippet for a chunks base, a written answer otherwise, declined with the base's message when it
+        cites nothing the base allows, says the passages do not hold it, or names a subject no cited passage does."""
+        rule = settings_of(b)["answer"]
+        if not passages or rule["shape"] != "answer_with_citations":
+            return Written(passages[0].snippet if passages else rule["noAnswerMessage"], "chunks", 0, None, False)
+        alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
+        synthesis = time.monotonic()
+        try:
+            written = await self._written(tenant, question, passages, alias)
+        except QueryStepFailed as e:
+            # The passages are listed below; they are not the answer, so the answer says none was written.
+            said = ANSWER_SLOW if e.reason == "timeout" else ANSWER_NOT_WRITTEN
+            return Written(said, "chunks", 0, e.reason, False)
+        cited = [f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
+        absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
+        # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
+        held = (
+            (rule["noAnswerMessage"] or NO_ANSWER)
+            if absent or isinstance(written, NotFoundAnswer) or states_no_answer(written)
+            else withheld(
+                written,
+                shape=rule["shape"],
+                withhold_uncited=bool(rule["withholdUncited"]),
+                no_answer_message=rule["noAnswerMessage"],
+            )
+        )
+        return Written(held or written, "answer_with_citations", ms_since(synthesis), None, held is not None)
+
+    async def answer_over(self, who: Who, kb_ids: list[str], question: str) -> Json:
+        """One answer from several bases, for a risk project's Ask (its own base, then the team's corpus) and the Risk
+        home's Ask (the corpus alone). The first base must be one the caller may read and not deleted, or the answer is
+        refused as search refuses an unknown id, so a deleted project base never answers from the corpus alone. Each
+        further base is read only when the caller may read it, and `read` lists the bases read, so a caller learns that
+        one was left out without a second request. The first base's answer settings and query model write the answer,
+        as the single-base query does; an answer citing a passage number the reply does not list is declined."""
+        readable = {b.id: b for b in await self.readable_bases(who)}
+        ids = list(dict.fromkeys(kb_ids))
+        if ids[0] not in readable:
+            raise NotFound(f"No knowledge base with id {ids[0]}.")
+        bases = [readable[k] for k in ids if k in readable]
+        started = time.monotonic()
+        found = await self._retrieve(who.tenant_id, bases, question, rerank=True)
+        passages = found.passages
+        retrieval_ms = ms_since(started)
+        w = await self._answer_from(who.tenant_id, question, passages, bases[0])
+        answer, no_answer = w.answer, w.declined
+        # A number past the listed passages points at nothing the person can check, so the answer is not shown.
+        written = w.shape == "answer_with_citations"
+        unlisted = written and any(n < 1 or n > len(passages) for n in cited_numbers(answer))
+        if not passages or (unlisted and not no_answer):
+            answer, no_answer = settings_of(bases[0])["answer"]["noAnswerMessage"] or NO_ANSWER, True
+        # A declined answer cites nothing: the pieces that matched did not support it.
+        citations: list[JsonValue] = []
+        for n, p in enumerate([] if no_answer else passages, 1):
+            cited: Json = {"n": n, "kbId": p.kb_id, "documentId": p.item_id, "title": p.title, "section": p.section}
+            if p.page:
+                cited["page"] = p.page
+            if (piece := piece_parts(p.position).get("pieceNumber")) is not None:
+                cited["pieceNumber"] = piece
+            citations.append({**cited, "version": f"v{p.version}", "snippet": p.snippet})
+        return {
+            "id": new_id("qry"),
+            "question": question,
+            "answer": answer,
+            "read": [b.id for b in bases],
+            "citations": citations,
+            **({"noAnswer": True} if no_answer else {}),
+            "shape": w.shape,
+            **({"answerSkipped": w.skipped} if w.skipped else {}),
+            "retrievalMs": retrieval_ms,
+            "synthesisMs": w.synthesis_ms,
         }
 
     async def _read_by(
@@ -3128,14 +3195,16 @@ class KnowledgeService:
             "verified_at": datetime.now(UTC) if verified else None,
         }
         await self.store.update_item(who.tenant_id, item_id, values)
-        return self._item(i.model_copy(update=values), s, await self._copies(who, [i]))
+        named = await self._owner_names(who, [i.owner])
+        return self._item(i.model_copy(update=values), s, await self._copies(who, [i]), named)
 
     async def set_item_owner(self, who: Who, item_id: str, owner: str) -> ItemView:
         if not owner.strip():
             raise ValidationFailed("A document always has an owner.")
         i, s = await self._changeable_item(who, item_id)
         await self.store.update_item(who.tenant_id, item_id, {"owner": owner.strip()})
-        return self._item(i.model_copy(update={"owner": owner.strip()}), s, await self._copies(who, [i]))
+        named = await self._owner_names(who, [owner.strip()])
+        return self._item(i.model_copy(update={"owner": owner.strip()}), s, await self._copies(who, [i]), named)
 
     async def lookups(self, who: Who) -> dict[str, list[str]]:
         bases = await self.store.bases(who.tenant_id)
@@ -3269,7 +3338,14 @@ class KnowledgeService:
         ids = sorted({i.duplicate_of for i in items if i.duplicate_of})
         return {c.id: c for c in await self.store.copy_names(who.tenant_id, ids)} if ids else {}
 
-    def _item(self, i: ItemRow, s: SourceRow, copies: dict[str, CopyName] | None = None) -> ItemView:
+    def _item(
+        self,
+        i: ItemRow,
+        s: SourceRow,
+        copies: dict[str, CopyName] | None = None,
+        named: Mapping[str, str] | None = None,
+    ) -> ItemView:
+        """`named` is `_owner_names` of the page's owners; an owner it does not hold is shown as stored."""
         copy = (copies or {}).get(i.duplicate_of) if i.duplicate_of else None
         return {
             "id": i.id,
@@ -3294,6 +3370,7 @@ class KnowledgeService:
             "metadata": {},
             "acl": [],
             "owner": i.owner,
+            "ownerName": (named or {}).get(i.owner, i.owner),
             "version": f"v{i.version}",
             "effectiveDate": (i.processed_at or i.created_at).date().isoformat(),
             **self.review_state(s),
@@ -3309,10 +3386,14 @@ class KnowledgeService:
         }
 
     async def source_items(self, who: Who, source_id: str, q: ListParams) -> ListPage:
-        s = await self._source_row(who, source_id)
-        page, items = await self.store.item_page(who.tenant_id, source_id, q)
-        copies = await self._copies(who, items)
-        page["data"] = [{**self._item(i, s, copies)} for i in items]
+        """A source's documents read in one transaction; then, with none open, the owners' names, asked once for the
+        page."""
+        async with isolation.request_transaction():
+            s = await self._source_row(who, source_id)
+            page, items = await self.store.item_page(who.tenant_id, source_id, q)
+            copies = await self._copies(who, items)
+        named = await self._owner_names(who, (i.owner for i in items))
+        page["data"] = [{**self._item(i, s, copies, named)} for i in items]
         # Counted as stored; shown under the console's names, so an item being read counts as processing.
         shown: dict[str, int] = {}
         for status, n in page["facets"].get("status", {}).items():
@@ -3417,7 +3498,8 @@ class KnowledgeService:
             await self.store.update_item(who.tenant_id, item.id, {"url": url})
             item = item.model_copy(update={"url": url})
         outcome = "unchanged" if same else "created" if before is None else "updated"
-        return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]))}
+        named = await self._owner_names(who, [item.owner])
+        return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]), named)}
 
     async def add_documents(self, who: Who, kb_id: str, file_ids: list[str]) -> AddedDocumentsView:
         """Files from Files added to the base: into its own documents source, made and attached the first
@@ -3458,18 +3540,21 @@ class KnowledgeService:
 
     async def documents(self, who: Who, kb_id: str, q: ListParams) -> ListPage:
         """The base's documents, chosen, counted and paged in SQL; a source's freshness and tags, which the filters and
-        facets read, are worked out here from the base's sources."""
-        if await self.store.base(who.tenant_id, kb_id) is None:
-            raise NotFound("No knowledge base with that id.")
-        by_kb, _ = await self._joined(who.tenant_id)
-        sources = {s.id: s for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))}
-        freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
-        tags = {sid: s.tags for sid, s in sources.items()}
-        page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
-        copies = await self._copies(who, items)
+        facets read, are worked out here from the base's sources. Read in one transaction; then, with none open, the
+        owners' names, asked once for the page."""
+        async with isolation.request_transaction():
+            if await self.store.base(who.tenant_id, kb_id) is None:
+                raise NotFound("No knowledge base with that id.")
+            by_kb, _ = await self._joined(who.tenant_id)
+            sources = {s.id: s for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))}
+            freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
+            tags = {sid: s.tags for sid, s in sources.items()}
+            page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
+            copies = await self._copies(who, items)
+        named = await self._owner_names(who, (i.owner for i in items))
         page["data"] = [
             {
-                **self._item(i, sources[i.source_id], copies),
+                **self._item(i, sources[i.source_id], copies, named),
                 "sourceName": sources[i.source_id].name,
                 "docType": doc_type(i.mime, sources[i.source_id].type, bool(i.url)),
             }
@@ -3639,9 +3724,10 @@ class KnowledgeService:
         for u in units:
             searched.setdefault(u.chunk_id, []).append({"kind": u.kind, "text": u.text})
         reading = await self._reading_summary(who, s, i)
+        named = await self._owner_names(who, [i.owner])
         settings = self.settings_of(s)
         return {
-            **self._item(i, s, copies),
+            **self._item(i, s, copies, named),
             "reading": reading.model_dump(by_alias=True, exclude_unset=True) if reading else None,
             "settingsUsed": {
                 "preset": settings.ingest.preset,
@@ -4244,6 +4330,7 @@ class ItemView(ItemParts):
     metadata: Json
     acl: list[str]
     owner: str
+    ownerName: str
     version: str
     effectiveDate: str
     freshness: str

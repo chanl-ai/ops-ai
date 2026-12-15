@@ -738,8 +738,8 @@ opsai agents apply agent.yaml</code></pre></div>
 may draft 30 times an hour (<code>OPS_AGENTS_DRAFTS_PER_HOUR</code>); past that the command says when drafting returns. A draft
 that reaches its step or cost limit still prints what was drafted and says it is partial. On an agent page, <strong>Draft</strong>
 on the brief card uses the same drafter for the brief only. With no model for the builder configured
-(<code>OPS_AGENTS_BUILDER_ALIAS</code>, alias <code>builder</code>), drafting answers that it is unavailable. The builder&#39;s model needs to be gpt-5-mini
-or stronger; on a local stack, <code>ALIAS=builder MODEL=gpt-5-mini make demo-model</code> sets it. A draft takes about a minute.</p>
+(<code>OPS_AGENTS_BUILDER_ALIAS</code>, alias <code>builder</code>), drafting answers that it is unavailable. The builder&#39;s model needs to be gpt-5.4-mini
+or stronger; on a local stack, <code>ALIAS=builder MODEL=gpt-5.4-mini make demo-model</code> sets it. A draft takes about a minute.</p>
 <h3 id="agents-parts-of-an-agent">Parts of an agent</h3>
 <p>Rows marked planned are designed and not yet built.</p>
 <div class="table-wrap"><table>

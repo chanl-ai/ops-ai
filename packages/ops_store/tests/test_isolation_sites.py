@@ -125,6 +125,8 @@ WIDENINGS: dict[str, set[str]] = {
     "LINK_TEAMS": {"services/tools-service/src/ops_tools/store/mcp_links.py"},
     "AUDIT_RETENTION": {"services/tools-service/src/ops_tools/__main__.py"},
     "CLAIM_WORK": {"packages/ops_engine/src/ops_engine/store/work.py"},
+    # A service's job rows, claimed before their tenant is known and renewed or given back from the worker's loop.
+    "CLAIM_JOBS": {"packages/ops_store/src/ops_store/jobs.py"},
     "LIVE_WORKFLOWS": {"packages/ops_engine/src/ops_engine/store/definitions.py"},
     # The run reconciler reads every tenant's unfinished runs, then marks each in its own tenant.
     "RECONCILE_RUNS": {"packages/ops_engine/src/ops_engine/store/reconciler.py"},
@@ -140,6 +142,8 @@ WIDENINGS: dict[str, set[str]] = {
     "MOVE_TENANTS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
     # A base delete keeps a source it made that another team's base reads; the caller sees only its team's links.
     "READERS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
+    # A base create refuses an id a deleted base held in any team; it reads only whether that id is retired.
+    "RETIRED_IDS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
     "DEMO_SEED": {"services/kb-service/src/ops_kb/__main__.py"},
     "MOVE_FILES": {"services/kb-service/src/ops_kb/__main__.py"},
     # The knowledge schedule finds each tenant's due tool sources, then syncs each in its own team's scope.

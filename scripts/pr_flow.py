@@ -142,6 +142,33 @@ def repo() -> str:
     )
 
 
+def ci_ok(sha: str, slug: str = "{owner}/{repo}", gh_bin: str = "gh") -> str:
+    """The newest `ci-ok` check run of exactly `sha`: its conclusion, or its status while it has none (`in_progress`);
+    `none` when the commit has no such run; "" when gh could not say (an error, no answer within GH_TIMEOUT, no gh
+    installed, not JSON). The one reader of the required job, for the merge queue (pr_status.py) and the box gate
+    (box_gate.py): a caller that wants a green compares with `success`, so "" is never one. `slug` defaults to the
+    repository of the current directory (gh fills the placeholders)."""
+    try:
+        done = subprocess.run(
+            [gh_bin, "api", f"repos/{slug}/commits/{sha}/check-runs?check_name=ci-ok&filter=all&per_page=100"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GH_TIMEOUT,
+        )
+        if done.returncode:
+            return ""
+        # check_name narrows the list on GitHub's side; the name test keeps it narrow if that is ever ignored, because a
+        # newer green run of another job (lint) must not read as the answer for ci-ok.
+        runs = sorted(
+            (r for r in json.loads(done.stdout)["check_runs"] if isinstance(r, dict) and r.get("name") == "ci-ok"),
+            key=lambda r: str(r.get("started_at") or ""),
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return ""
+    return str(runs[-1].get("conclusion") or runs[-1].get("status") or "") if runs else "none"
+
+
 def failures(run: str) -> list[tuple[str, str]]:
     """Each failed job with the first error of its failed steps (`gh run view --log-failed`: job, step, line)."""
     jobs = json.loads(gh("run", "view", run, "--json", "jobs"))["jobs"]
@@ -452,14 +479,22 @@ def verdict_covers(pr: dict, develop: str, cwd: str | None = None) -> Callable[[
     return covers
 
 
-def verdict_reasons(pr: dict, events: list[dict], develop: str, cwd: str | None = None) -> list[str]:
+def verdict_reasons(
+    pr: dict,
+    events: list[dict],
+    develop: str,
+    cwd: str | None = None,
+    covers: Callable[[str], tuple[bool, str]] | None = None,
+) -> list[str]:
     """verdict_problems with its inputs read: the strong paths from `develop`'s copy of the list, git for the
-    carry-over and GitHub for who may write. Used by the queue run and by `make queue`, so they never disagree."""
+    carry-over and GitHub for who may write. Used by the queue run and by `make queue`, so they never disagree.
+    `covers` stands in for verdict_covers when a caller needs a narrower rule (`make queue` asks which verdict names
+    the head itself)."""
     try:
         text = git("show", f"{develop}:{LEVELS_FILE}", cwd=cwd)
     except (subprocess.CalledProcessError, OSError) as err:
         raise ValueError(f"{LEVELS_FILE} could not be read from {develop}") from err
-    return verdict_problems(pr, events, permission_of, read_levels(text), verdict_covers(pr, develop, cwd))
+    return verdict_problems(pr, events, permission_of, read_levels(text), covers or verdict_covers(pr, develop, cwd))
 
 
 def permission_of(actor: str) -> str:

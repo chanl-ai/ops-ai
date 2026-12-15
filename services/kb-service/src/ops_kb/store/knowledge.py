@@ -61,6 +61,7 @@ SYSTEM_ROLE = "ops_kb_system"
 # The start-up move between file stores reads every tenant's sources before it knows a tenant.
 MOVE_TENANTS = "background process: the start-up move between file stores lists the tenants holding a source"
 READERS = "a base delete counts the other bases, in any team, reading a source it made; only the count is read"
+RETIRED_IDS = "a base create refuses an id a deleted base held in any team; only yes or no is read"
 
 kb_bases = sa.Table(
     "kb_bases",
@@ -1401,8 +1402,11 @@ class KnowledgeStore(Store):
                 async with self.attempt(c):
                     written = await one(c, sa.insert(kb_bases).values(**row).returning(*LABEL), BaseLabel)
             except IntegrityError as e:
-                # An id is unique in the tenant; one another team holds is not seen before the insert.
-                raise Conflict(f"A knowledge base with id {row['id']} already exists.") from e
+                # An id is unique in the tenant; one another team holds is not seen before the insert. A name is
+                # unique in the team, so a clash on it here is a create of the same name that saved first.
+                if "uq_kb_bases_name" in str(e.orig):
+                    raise Conflict("A knowledge base with this name already exists.", code="name_taken") from e
+                raise Conflict(f"A knowledge base with id {row['id']} already exists.", code="id_taken") from e
             await self._link(c, row["tenant_id"], row["id"], source_ids)
             if written is not None:
                 await _changed(c, row["tenant_id"], written)
@@ -1480,6 +1484,16 @@ class KnowledgeStore(Store):
             q = q.where(kb_retired_bases.c.id.in_(kb_ids))
         async with self.tx() as c:
             return {str(r.id) for r in await c.execute(q)}
+
+    async def was_retired(self, tenant: str, kb_id: str) -> bool:
+        """Whether a deleted base in any team held `kb_id`. The retired list's key is tenant and id, so a base made
+        again under that id could never be deleted; the row policy shows a team scope only its own team's rows, so
+        this reads tenant-wide under `RETIRED_IDS`."""
+        t = kb_retired_bases.c
+        with isolation.tenant_wide(RETIRED_IDS, tenant_id=tenant):
+            async with self.tx() as c:
+                q = sa.select(t.id).where(t.tenant_id == tenant, t.id == kb_id, any_team(kb_retired_bases, RETIRED_IDS))
+                return (await c.execute(q)).first() is not None
 
     async def remove_source(self, tenant: str, source_id: str) -> bool:
         async with self.tx() as c:

@@ -2,16 +2,30 @@
 
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { Gauge } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { PageLayout } from '@/components/page-layout';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
+import { NoAccess } from '@/components/shared/query-states';
 import { useFlagState } from '@/hooks/flag-queries';
+import { useCan } from '@/hooks/me-queries';
+import { riskAreaView } from '@/lib/risk-gate';
 
-/** A Risk page exists only while the install turns risk_area on; off, it is not found, as platform-service answers. */
+/**
+ * A Risk page exists only while the install turns risk_area on; with it off the page is not found. With it on, a person
+ * without access.manage in the team (the cell platform-service checks on every Risk route) gets the no-access page.
+ */
 export function RiskAreaGate({ children }: { children: ReactNode }) {
-  const flag = useFlagState('risk_area');
-  if (flag === 'loading') return <PageSkeleton statCards={4} tableRows={5} />;
-  if (flag === 'off') notFound();
+  const view = riskAreaView(useFlagState('risk_area'), useCan('access', 'manage'));
+  if (view === 'loading') return <PageSkeleton statCards={4} tableRows={5} />;
+  if (view === 'missing') notFound();
+  if (view === 'forbidden')
+    return (
+      <PageLayout icon={Gauge} title="AI Risk">
+        <NoAccess what="AI Risk" needs={{ area: 'access', action: 'manage' }} />
+      </PageLayout>
+    );
   return <>{children}</>;
 }
 

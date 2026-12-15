@@ -87,6 +87,11 @@ packages/ops_access/src/ops_access/policies.py policy-default appsChangeWithoutA
 packages/ops_access/src/ops_access/policies.py policy-default appChanges={} 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default appChangesByApp={} 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 1 open  # keep platform: an open default, read through policy()
+packages/ops_access/src/ops_access/policies.py policy-default riskBusinessLines={} 1 open  # keep platform: an open default (no business lines until a team admin lists them), read through policy()
+packages/ops_access/src/ops_access/policies.py policy-default riskCorpusKbId={} 1 open  # keep platform: an open default (no corpus until a team admin creates it), read through policy()
+packages/ops_access/src/ops_access/policies.py policy-default extractRetries={} 1 open  # keep platform: an open default (one more ask of a cut-off read), a reading setting that refuses no one
+packages/ops_access/src/ops_access/policies.py policy-default extractAfterRetry={} 1 open  # keep platform: an open default (hand the read to a person), a reading setting that refuses no one
+packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequired={} 1 open  # keep platform: an open default; Confirm waits for required fields only on a read no model reply answered, a state of the read and not a person
 # 409 codes, each classified once (`* conflict <code> 0 state`): the record is in the wrong state, so the refusal is not
 # an access decision. A 409 that decides by who made a record gets a path line and a register row instead. A new code
 # fails until it is classified here; a code no 409 carries any more is stale. An access-deciding 409 carries its own code.
@@ -99,6 +104,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict alias_exists 0 state
 * conflict alias_in_use 0 state
 * conflict alias_shared 0 state
+* conflict already_created 0 state
 * conflict already_decided 0 state
 * conflict already_linked 0 state
 * conflict already_granted 0 state
@@ -118,6 +124,9 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict connection_in_use 0 state
 * conflict connection_secret 0 state
 * conflict copy_edited 0 state
+* conflict corpus_missing 0 state
+* conflict corpus_name_taken 0 state
+* conflict corpus_not_set 0 state
 * conflict credential_in_use 0 state
 * conflict credential_secret 0 state
 * conflict daily_cap 0 state
@@ -133,6 +142,8 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict form_needs_inputs 0 state
 * conflict guardrail_pinned 0 state
 * conflict host_waiting 0 state
+* conflict id_retired 0 state
+* conflict id_taken 0 state
 * conflict in_use 0 state
 * conflict interrupt_closed 0 state
 * conflict invite_expired 0 state
@@ -141,10 +152,12 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict key_in_use 0 state
 * conflict key_ref_in_use 0 state
 * conflict last_sign_in_method 0 state
+* conflict lines_changed 0 state
 * conflict live_workflows 0 state
 * conflict locked_in_storage 0 state
 * conflict mailbox_in_use 0 state
 * conflict name_taken 0 state
+* conflict subject_taken 0 state
 * conflict needs_reconnect 0 state
 * conflict never_published 0 state
 * conflict no_default_agent 0 state
@@ -171,9 +184,11 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict nothing_to_publish 0 state
 * conflict owner_changed 0 state
 * conflict plan_stale 0 state
+* conflict project_base_deleted 0 state
 * conflict provider_exists 0 state
 * conflict provider_not_rebindable 0 state
 * conflict purged 0 state
+* conflict required_fields_empty 0 state
 * conflict resume_via_review 0 state
 * conflict review_open 0 state
 * conflict review_required 0 state
@@ -182,6 +197,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict run_active 0 state
 * conflict run_finished 0 state
 * conflict run_not_redrivable 0 state
+* conflict sample_source 0 state
 * conflict step_not_in_version 0 state
 * conflict run_not_running 0 state
 * conflict run_not_stuck 0 state
@@ -201,6 +217,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict target_in_use 0 state
 * conflict team_archived 0 state
 * conflict team_name_taken 0 state
+* conflict too_many_lines 0 state
 * conflict tools_unavailable 0 state
 * conflict turn_unfinished 0 state
 * conflict update_changed 0 state

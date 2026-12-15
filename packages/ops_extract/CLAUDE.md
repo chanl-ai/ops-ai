@@ -31,8 +31,11 @@ model call, and the workspace floor. Package rules and test commands: [../CLAUDE
 - Document types, their rules and templates are data on a document type version; no field, category or form is
   written in code (root rule "Use cases are configuration").
 
-Depends on `ops_contracts` (field value types), `ops_identity` and `ops_ingest`. Its only caller in code is
-documents-service (`ops_documents.extraction`, `layouts`, `document_types`). The module docstrings in
+Depends on `ops_contracts` (field value types), `ops_identity` and `ops_ingest`. Its callers in code are
+documents-service (`ops_documents.extraction`, `layouts`, `document_types`); agents-service and the engine never import
+it (a scan in `scripts/tests/test_no_cross_service_imports.py` fails them). The one rule both services apply, what
+counts as a filled required field, lives in `ops_contracts.field_values` (`has_value`, `required_empty`), so Approve
+and Confirm count a filled field the same way. The module docstrings in
 `src/ops_extract/__init__.py:1` and `checks.py` name files-service's extraction API and the engine's Extract step as
 callers; extraction moved to documents-service, so those docstrings are out of date.
 
@@ -46,6 +49,10 @@ callers; extraction moved to documents-service, so those docstrings are out of d
 
 Gap: no pool job in `make verify` runs this suite ([../CLAUDE.md](../CLAUDE.md#what-make-verify-runs-for-packages)); it
 runs when the package changes.
+
+## Known traps
+
+- A rule agents-service or the engine needs from a read (what counts as a filled field) => put it in `ops_contracts.field_values`; importing `ops_extract` there fails `test_no_cross_service_imports.py`, and agents-service does not depend on this package
 
 ## Reference docs
 

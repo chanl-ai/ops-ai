@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Briefcase, ChevronDown, Database, Gauge, Hammer, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Briefcase, ChevronDown, Database, Hammer, ShieldCheck, type LucideIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -11,7 +11,7 @@ import { useFlag } from '@/hooks/flag-queries';
 import { useMyPermissions, useNavAllows, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { AREA_LABEL, areaOf, type AreaName, firstPageOf, offeredAreas, rowsOfArea } from '@/lib/nav';
 
-const ICONS: Record<AreaName, LucideIcon> = { Work: Briefcase, Build: Hammer, Data: Database, Govern: ShieldCheck, Risk: Gauge };
+const ICONS: Record<AreaName, LucideIcon> = { Work: Briefcase, Build: Hammer, Data: Database, Govern: ShieldCheck };
 
 // What the person last did in the sidebar, kept in this browser under their own address so a second person on the same
 // browser starts from Work. The area is the last one shown; pages is the last page visited in each area.

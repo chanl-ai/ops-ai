@@ -1,6 +1,9 @@
 // uc-956 open a document beside the text read from it, ui layer: docs/usecases/kb-service/open-a-document-beside-the-text.md, story S6 (steps 7-8).
 // Signed in as James on the demo stack: a pushed two-paragraph PDF opens beside its text; a paragraph lights its lines on the page and a line selects its paragraph.
-import { KB_PORT, PLATFORM_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { KB_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
@@ -72,13 +75,17 @@ await withUiStack(
 
       await page.getByTestId('document-page-next').click();
       await page.getByTestId('document-text').getByText('Replay after an outage').waitFor({ timeout: 60_000 });
+      // Page 2 is drawn after the stepper turns to it, and the original shows it; a wait here keeps a later shot from an empty place.
+      const drawnSecond = await page.getByTestId('viewer-page-2').locator('img').waitFor({ timeout: 120_000 }).then(() => true, () => false);
       const gone = await page.getByTestId('document-text').getByText('The event queue went live').count();
-      check('10 turning to page 2 shows page 2 and only its paragraph', (await page.getByText('Page 2 of 2').count()) === 1 && gone === 0, { url: page.url(), gone });
+      check('10 turning to page 2 shows page 2 and only its paragraph, and its page is drawn', (await page.getByText('Page 2 of 2').count()) === 1 && gone === 0 && drawnSecond, { url: page.url(), gone, drawnSecond });
 
       await shootBothWidths(page, 'knowledge', 'uc-956-document-view', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await paragraphs.first().waitFor({ timeout: 120_000 });
         const narrow = (page.viewportSize()?.width ?? 1440) < 768;
+        // At phone width the original opens first and the text is behind the Text tab.
+        if (narrow) await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click();
+        await paragraphs.first().waitFor({ timeout: 120_000 });
         if (narrow) await page.getByTestId('document-switch').getByRole('tab', { name: 'Original' }).click();
         await page.getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 120_000 });
         if (!narrow) {
@@ -86,6 +93,29 @@ await withUiStack(
           await page.getByTestId('viewer-page-1').scrollIntoViewIfNeeded();
         }
       });
+      // At phone width the original used to sit behind a tab, so a PDF, markdown, CSV or picture opened with no viewer on screen.
+      // Each type's viewer must be there on open, inside the 390 wide screen, with no tab tapped.
+      const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+      phone.on('pageerror', (e) => errors.push(e.message));
+      await phone.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await phone.getByLabel('Email').fill(JAMES);
+      await phone.getByLabel('Password').fill('northfield-demo');
+      await phone.getByRole('button', { name: /^Sign in/ }).first().click();
+      await phone.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+      const more = [
+        ['md', 'notes.md', 'text/markdown', Buffer.from('# Branch notes\n\n- Weekdays 9 to 5\n'), 'document-text-view'],
+        ['csv', 'rows.csv', 'text/csv', Buffer.from('Branch,Hours\nNorth,"9 to 5, weekdays"\n'), 'document-csv-view'],
+        ['png', 'photo.png', 'image/png', readFileSync(join(ROOT, 'docs/console/approved/channels/activity-400.png')), 'viewer-page-1'],
+      ];
+      const phoneItems = [['pdf', item.id, 'viewer-page-1']];
+      for (const [key, name, mime, bytes, testid] of more) phoneItems.push([key, (await post(`/v1/sources/${src.id}/items`, { name, content: bytes.toString('base64'), mime })).item.id, testid]);
+      for (const [key, id, testid] of phoneItems) {
+        await phone.goto(`${consoleUrl}/data/knowledge/documents/${id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const viewer = phone.getByTestId(testid).first();
+        const drawn = await viewer.waitFor({ state: 'visible', timeout: 120_000 }).then(() => true, () => false);
+        const box = drawn ? await viewer.boundingBox() : null;
+        check(`11 at 390 wide the ${key} opens with its viewer on screen and no tab tapped`, drawn && !!box && box.x >= 0 && box.x + box.width <= 391, { key, drawn, box });
+      }
       check('no page errors', errors.length === 0, errors);
       await context.close();
     } finally {

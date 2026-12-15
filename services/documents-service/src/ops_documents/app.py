@@ -32,7 +32,9 @@ from ops_documents.errors import (
     FileNotReadyError,
     IdempotencyConflictError,
     InvalidRequestError,
+    PageOutOfRangeError,
     PolicyUnreadError,
+    RequiredFieldsEmptyError,
     StateError,
 )
 from ops_documents.extraction import Extractor
@@ -81,6 +83,7 @@ from ops_documents.store import (
     SplitsStore,
     TemplateCopies,
 )
+from ops_documents.store.jobs import heartbeats as job_beats
 from ops_documents.store.metadata import reachable
 from ops_documents.templates import templates_router
 from ops_documents.tools_client import PluginTemplates
@@ -136,8 +139,13 @@ def _status(e: DocumentsError) -> ApiError:
         return NotFound("File")
     if isinstance(e, CreateNotAllowedError):
         return Forbidden(message, code="role_required")
+    if isinstance(e, RequiredFieldsEmptyError):
+        # Told apart from a stale revision (code conflict) by its code, with every empty required key.
+        return Conflict(message, code="required_fields_empty", details={"fields": e.fields})
     if isinstance(e, FileNotReadyError | StateError | IdempotencyConflictError):
         return Conflict(message)
+    if isinstance(e, PageOutOfRangeError):
+        return ValidationFailed(message, code="page_out_of_range")
     if isinstance(e, InvalidRequestError):
         return ValidationFailed(message)
     if isinstance(e, PolicyUnreadError):
@@ -285,7 +293,10 @@ def create_documents_app(
     @app.exception_handler(DocumentsError)
     async def documents_error(request: Request, e: DocumentsError) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         api = _status(e)
-        return JSONResponse(error_body(api.status, api.code, api.message, row=api.row), status_code=api.status)
+        body = error_body(api.status, api.code, api.message, row=api.row)
+        if api.details:
+            body["error"]["details"] = api.details
+        return JSONResponse(body, status_code=api.status)
 
     errors = error_responses({409: "Not ready or already in another state"})
 
@@ -308,10 +319,10 @@ def create_documents_app(
 
     @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
-        """This service's background processes and their state; counts and error types only, no record's data."""
-        return BackgroundHealthOut.model_validate(
-            {"processes": background_report(await LOCAL_BEATS.read(), "documents", time.time())}
-        )
+        """This service's background processes and their state; counts and error types only, no record's data. The
+        job claim loops beat to the database, so this answer covers every server's."""
+        beats = [*await LOCAL_BEATS.read(), *await job_beats(engine).read()]
+        return BackgroundHealthOut.model_validate({"processes": background_report(beats, "documents", time.time())})
 
     def found(value: Any, what: str) -> Any:
         if value is None:
@@ -484,7 +495,7 @@ def create_documents_app(
         responses=error_responses(
             {
                 404: "No such extraction for the team",
-                409: "The extraction changed since `revision`, or is not done",
+                409: "The extraction changed since `revision`, is not done, or a required field has no value",
                 400: "No such field, cell, row or column",
             }
         ),
@@ -492,7 +503,9 @@ def create_documents_app(
     )
     async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
-        verdict worked out again. 409 when the extraction changed since `revision`."""
+        verdict worked out again. 409 when the extraction changed since `revision`, and 409 `required_fields_empty`
+        (`details.fields` names the keys) while a required field has no value in a read no model reply answered, or in
+        any read when the team chose `every` in confirmNeedsRequired."""
         may_correct(who)
         changed = await extractor.confirm(who, extraction_id, body.paths, revision=body.revision, record=body.record)
         return ok(found(changed, "Extraction"))

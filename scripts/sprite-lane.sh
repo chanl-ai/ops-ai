@@ -7,7 +7,8 @@
 #
 # A warm cloud box is the same sprite with the stack set up inside it (scripts/box-setup.sh). A name that starts with
 # ops-ai- is used as given (ops-ai-box-1); any other name becomes ops-ai-lane-<name>.
-#   scripts/sprite-lane.sh up <name> [branch]   create or wake the box and set the stack up in it
+#   scripts/sprite-lane.sh up <name> [branch] [sha]   create or wake the box and set the stack up in it (sha: the commit to
+#                                                     check out; `branch` passes the one its gate checked, empty = the tip)
 #   scripts/sprite-lane.sh url <name>           print the one-time link that opens the box in a browser
 #   scripts/sprite-lane.sh check <name>         headless through the public address: gate, link, sign-in, chat, API
 #   scripts/sprite-lane.sh status <name>        awake or asleep, the branch, the stack's health
@@ -19,12 +20,14 @@
 #   scripts/sprite-lane.sh usecases <name> [branch] [uc] [layer]  run the use cases on the branch, logs to .logs/usecases/
 #       BOX_LOCAL_BRANCH=1 takes the branch from the box's own clone, not from origin (the qa batch's evidence branches);
 #       a uc holding a space or a colon is a list of id[:layer] run with ci_usecases.py, result in .logs/usecases/qa-batch.json
+#       CONVERTER=1 runs the document converter worker on the box for the run (a use case that converts a deck or a Word
+#       page needs it; the box has no docker), installing LibreOffice first when it is missing; without it none runs
 #       The run is detached on the box and followed with short polls, so a dropped connection costs a poll and not the run
 #       (BOX_RUN_LIMIT, BOX_RUN_POLL, BOX_RUN_EXEC, BOX_RUN_TRIES and BOX_RUN_BACKOFF below); its id is printed first.
 #   scripts/sprite-lane.sh usecases <name> --attach <id>  follow a run that is already going (the session that started it is
 #       gone), or fetch the folder and the results of one that ended: each run keeps its own results on the box
 #   scripts/sprite-lane.sh run <name> [--attach <id>] -- <command>  any command as such a run, its folder in .logs/box-runs/
-#   scripts/sprite-lane.sh qa-batch-up|qa-batch-down|qa-batch-busy <name> [args]  the box half of `make qa-batch` (qa-batch-box.sh)
+#   scripts/sprite-lane.sh qa-batch-up|qa-batch-down|qa-batch-busy|qa-batch-stop-uc <name> [args]  the box half of `make qa-batch` (qa-batch-box.sh)
 #   scripts/sprite-lane.sh walk <name> <routes> [as] [widths]  walk console routes in the box, evidence to .logs/agents/
 #   scripts/sprite-lane.sh lock|unlock <name>   take or give back the box for OWNER (up, reset, base, branch and
 #                                               usecases take it for their own run; a lock over 45 minutes old is stale)
@@ -105,19 +108,26 @@ box_lock() {
   sprite_exec "$1" env "VERB=$2" "OWNER=${OWNER:-}" "KIND=${3:-run}" \
     bash -s <"$(dirname "$0")/box-lock.sh"
 }
-# The cloud box is scarce: a run starts only for a branch tip with a local green (scripts/local_verify.py), and a pull
-# request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints the limit; box-lock.sh keeps the
-# count on the box. $1 box, $2 branch, $3 `count` for the verbs that cost a run.
+# The cloud box is scarce: a run starts only for a commit with a green (a ci-ok run or a logged ci-local pass;
+# scripts/box_gate.py), and a pull request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints
+# the limit; box-lock.sh keeps the count on the box. $1 box, $2 branch, $3 `count` for the verbs that cost a run.
+# A gated branch's box is told the commit that was checked (BOX_GATED_SHA, a variable of this process; `branch` hands it
+# to `up` as an argument, never through the environment, which a direct `up` would read stale) and
+# fetches exactly it, not the branch by name: origin's branch can move between this check and the box's fetch (the
+# generated-commit job pushes to a pull request's branch), and the green belongs to the commit that was checked.
+# develop, main, hotfix/* and dependabot/* leave it empty and run the branch's tip.
 gate_box() {
   local limit sha
+  BOX_GATED_SHA=
   [ "$2" != develop ] && [ "$2" != main ] || return 0
-  limit=$(python3 "$(dirname "$0")/box_gate.py" "$2") || exit 1
-  [ "${3:-}" = count ] || return 0
+  sha=$(git rev-parse --verify -q "$2^{commit}" 2>/dev/null || git rev-parse --verify -q "origin/$2^{commit}" 2>/dev/null || true)
+  limit=$(python3 "$(dirname "$0")/box_gate.py" "$2" ${sha:+"$sha"}) || exit 1
   # hotfix/* and dependabot/* are never counted or capped; push_gate.py names them (exact prefixes), so box_gate.py and
   # this count read one list.
   python3 "$(dirname "$0")/push_gate.py" exempt "$2" && return 0
+  BOX_GATED_SHA=$sha
+  [ "${3:-}" = count ] || return 0
   default_owner "$1"
-  sha=$(git rev-parse --verify -q "$2^{commit}" 2>/dev/null || git rev-parse "origin/$2^{commit}")
   "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env VERB=runs "OWNER=$OWNER" "BRANCH=$2" "SHA=$sha" "LIMIT=$limit" \
     bash -s <"$(dirname "$0")/box-lock.sh" || exit 1
   # The flow score (the flow-score numbers) count box runs per pull request from this line.
@@ -132,8 +142,14 @@ default_owner() {
 }
 hold_box() {
   local out parent=$$
-  [ "${BOX_LOCK_HELD:-}" = "$1" ] && return 0
   default_owner "$1"
+  # A nested call ($0 reset|up|stop from base and branch) runs under its parent's lock, which BOX_LOCK_HELD names. The
+  # variable is only a claim, since any shell can inherit it: the box answers it, because a renew succeeds for the lock's
+  # own OWNER and nobody else. Without that answer the lock is taken like any other.
+  if [ "${BOX_LOCK_HELD:-}" = "$1" ] && box_lock "$1" renew >/dev/null 2>&1; then
+    BOX_LOCK_KIND=${BOX_LOCK_KIND:-run}
+    return 0
+  fi
   out=$(box_lock "$1" take) || exit 1
   echo "$out"
   # Whether this run took the lock (and gives it back) or found the owner's hold, from what box-lock.sh answered.
@@ -150,6 +166,20 @@ release_box() {
   kill "$BOX_LOCK_RENEWER" 2>/dev/null
   BOX_LOCK_RENEWER=
   [ "$BOX_LOCK_KIND" = hold ] || box_lock "$1" release >/dev/null || true
+}
+
+# A verb that restarts or replaces the box's stack (up, reset, branch, base, stop, sleep, walk) is refused, exit 2, naming
+# the holder and what holds the box, while another owner's lock is fresh or the box is busy: a run is going, the qa batch
+# holds it, or use cases are running (the answer of qa-batch-box.sh `busy`, the question the qa batch asks too). The
+# decision is box-lock.sh's `guard`. It is asked before the lock is taken, because a take of a stale lock would hide a
+# run that is still going, and in nested calls too: BOX_LOCK_HELD says nothing about whether the box is busy.
+guard_restart() { # <sprite>
+  default_owner "$1"
+  local busy rc=0
+  busy=$(sprite_exec "$1" bash -s -- busy <"$(dirname "$0")/qa-batch-box.sh") || die "could not ask $1 whether it is busy"
+  sprite_exec "$1" env VERB=guard "OWNER=$OWNER" "NAME=$1" "BUSY=$busy" bash -s \
+    <"$(dirname "$0")/box-lock.sh" || rc=$?
+  [ "$rc" -eq 0 ] || exit "$rc"
 }
 
 # --- detached runs ----------------------------------------------------------------------------------------------------
@@ -292,8 +322,9 @@ case "${1:-}" in
     verb=$1
     name=${2:?usage: sprite-lane.sh $verb <name>${verb/reset/}}
     sprite=$(sprite_name "$name")
-    branch=${3:-main}
+    branch=${3:-main} gated=${4:-}
     exists "$sprite" || "$(sprite_bin)" create --skip-console -o "$org" "$sprite"
+    guard_restart "$sprite"
     hold_box "$sprite"
     origin=$(box_url "$sprite")
     # The address is public; the box's own gate (scripts/box-setup.sh) admits only browsers that opened the link from
@@ -307,11 +338,12 @@ case "${1:-}" in
     standin_address "$sprite"
     # box-stack.sh goes in front: it holds the stack start box-setup.sh calls, the same one a use-case run uses.
     sprite_exec "$sprite" \
-      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s \
+      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" "SHA=$gated" bash -s \
       < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
+    guard_restart "$sprite"
     hash=$(base_hash)
     existing=$(base_id "$sprite" "$hash" || true)
     [ -n "$existing" ] && [ -z "${FORCE:-}" ] || hold_box "$sprite"
@@ -334,6 +366,7 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh branch <name> <branch>}")
     branch=${3:?usage: sprite-lane.sh branch <name> <branch>}
     exists "$sprite" || die "no box named $sprite"
+    guard_restart "$sprite"
     gate_box "$sprite" "$branch"
     hold_box "$sprite"
     hash=$(base_hash)
@@ -352,7 +385,7 @@ case "${1:-}" in
     # The restore put back whatever lock the checkpoint holds (an older base may hold its builder's); this run holds it.
     box_lock "$sprite" put "$BOX_LOCK_KIND" >/dev/null
     echo "$sprite: restored $id in $((SECONDS - start))s"
-    "$0" up "$sprite" "$branch"
+    "$0" up "$sprite" "$branch" "${BOX_GATED_SHA:-}"
     echo "$sprite: $branch up in $((SECONDS - start))s from the base"
     ;;
   usecases)
@@ -374,9 +407,9 @@ case "${1:-}" in
       # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
       # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
       # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
-      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" "LOCAL=${BOX_LOCAL_BRANCH:-}" bash -c \
+      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" "LOCAL=${BOX_LOCAL_BRANCH:-}" "SHA=${BOX_GATED_SHA:-}" bash -c \
         'export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 CI=true &&
-         if [ -n "$LOCAL" ]; then ref=$(git -C ~/ops-ai rev-parse --verify "refs/heads/$BRANCH"); else git -C ~/ops-ai fetch -q origin "$BRANCH" && ref=$(git -C ~/ops-ai rev-parse FETCH_HEAD); fi &&
+         if [ -n "$LOCAL" ]; then ref=$(git -C ~/ops-ai rev-parse --verify "refs/heads/$BRANCH"); else git -C ~/ops-ai fetch -q origin "${SHA:-$BRANCH}" && ref=$(git -C ~/ops-ai rev-parse FETCH_HEAD); fi &&
          if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$ref"; else git -C ~/ops-ai worktree add -q --detach ~/uc "$ref"; fi &&
          cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
         || die "could not check $branch out in $sprite"
@@ -404,16 +437,37 @@ case "${1:-}" in
     # every earlier run's files would come along (2591 files, 91 MB took 28 minutes on the box's disk), and a use case that
     # did not run this time would leave an older result to be mistaken for this run's. The folder is made again because
     # ci_usecases.py writes its result file into it.
+    # CONVERTER reaches the run only when set. A use case that converts a deck or a Word page asks the worker at
+    # 8780 + OPS_PORT_OFFSET, and a box has no docker for `make up CONVERTER=1`, so the run starts the worker as a process
+    # (the container image runs the same server.py) and stops it with a trap, whatever the run ends with. LibreOffice is
+    # installed here and not in box-setup.sh, because that file's apt list is hashed into the base checkpoint key and
+    # touching it rebuilds the base of every box. No LibreOffice after the install, or a worker that does not answer
+    # /health in 90 seconds (server.py answers it without soffice, so the install is checked on its own), ends the run red.
     script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external
+       if [ -n "${CONVERTER:-}" ]; then
+         # The package lists date from when the base was saved; once the mirrors drop those versions the install fails.
+         command -v soffice >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null; }
+         command -v soffice >/dev/null || { echo "soffice is missing and apt did not install libreoffice; see the apt output in the run log"; exit 1; }
+         port=$((8780 + ${OPS_PORT_OFFSET:-0})); up=
+         OPS_CONVERTER_HOST=127.0.0.1 OPS_CONVERTER_PORT=$port python3 deploy/images/converter/server.py >~/box/converter.log 2>&1 &
+         worker=$!; trap "kill $worker 2>/dev/null; wait $worker 2>/dev/null" EXIT
+         for _ in $(seq 90); do
+           curl -fs -o /dev/null "http://127.0.0.1:$port/health" && { up=1; break; }
+           kill -0 $worker 2>/dev/null || break
+           sleep 1
+         done
+         [ -n "$up" ] || { echo "converter did not answer on :$port; log: $HOME/box/converter.log"; exit 1; }
+       fi
        case "$UC" in
          *[\ :]*) "${secrets[@]}" python3 scripts/ci_usecases.py run --no-gate --out .logs/usecases/qa-batch.json $UC ;;
          *) "${secrets[@]}" make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER} ;;
        esac'
     rc=0
     box_detached "$sprite" "$id" "$out" "$attach" "make box-usecases NAME=$2 ATTACH=" "$script" "UC=$uc" "LAYER=$layer" \
-      BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} || rc=$?
+      BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} \
+      ${CONVERTER:+"CONVERTER=$CONVERTER"} || rc=$?
     # This run's own results: the box copied ~/uc/.logs/usecases into the run's folder (BOX_RUN_KEEP) when the script ended,
     # and the folder came back with it. ~/uc/.logs/usecases itself holds whichever run ended last, so an earlier run's id
     # would bring back another run's results. Not when the polls gave up: the box did not answer them, the run is not over.
@@ -454,7 +508,7 @@ case "${1:-}" in
     echo "logs: $out"
     exit "$rc"
     ;;
-  qa-batch-up | qa-batch-down | qa-batch-busy)
+  qa-batch-up | qa-batch-down | qa-batch-busy | qa-batch-stop-uc)
     verb=${1#qa-batch-}
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh $1 <name> [args]}")
     exists "$sprite" || die "no box named $sprite"
@@ -465,6 +519,7 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]}")
     routes=${3:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]} as=${4:-admin,member} widths=${5:-1440,390}
     exists "$sprite" || die "no box named $sprite"
+    guard_restart "$sprite"
     hold_box "$sprite"
     resume_services "$sprite"
     # The walk runs inside the box against the box's own console on localhost, where dev sign-in works; through the
@@ -541,6 +596,7 @@ case "${1:-}" in
     verb=$1
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh $verb <name>}")
     exists "$sprite" || die "no box named $sprite"
+    guard_restart "$sprite"
     hold_box "$sprite"
     # stop also stops the app and the box's services. sleep leaves them running: a box with nothing connected is
     # suspended by Fly with its processes intact (same pids, connections still open), so the next wake is instant.

@@ -143,6 +143,17 @@ block or table cell ids they sit in (`ops_extract.boxes`). A quote not on its pa
 word's box is mapped back through those turns, so it lies where the word is printed on the scan as uploaded
 (layout-3). On five real court order reads every quoted field was boxed.
 
+`POST /v1/documents/extractions` takes an optional `pages` list (distinct numbers from 1; an empty list, a zero or a
+repeat answers 400 `validation_failed` naming `pages`). Only those pages are read, before `maxPages` and `maxTokens`
+apply, so one notice of a packet is read apart from its neighbours; the reply's `readPages` counts them and
+`pagesRead` names them, sorted, and appears only when the request named pages. A page the file does not have is
+refused before any model call with 400 `page_out_of_range`, naming the page and the file's page count, and the
+extraction is kept as `failed` with the same code (the row is saved before the file is opened). A file over 5 MB or
+over 5 pages is read in the background, so the caller has no 400 to see: the extraction polls as `failed` with
+`error.code` `page_out_of_range`. The code is a settled answer, like `schema_error`: a retry with the same
+`Idempotency-Key` answers 200 with the failed extraction and does not read the file again, because a file does not grow
+the page a read named. A workflow's Extract from file step asks once and leaves by its error port with the code.
+
 A document type version may hold layout templates: per template page, anchor labels with the box each is
 printed in and one zone per field, boxes as page fractions. Before the model, each template is matched against the
 file's layout: a page matches when every required anchor is found within 0.03 of its box and 80% of its anchors are
@@ -235,6 +246,31 @@ text: `trimPunctuation` (a trailing comma after a name), `lastFour` (the last fo
 `stripLabel` (a leading "Case reference: "). What the model said stays as `extractedValue`, and `cleaned` names the
 rules that changed it. On the court order fixtures' stored reads at default effort they take 59/65 values right to 63/65. The test estimate prices each call at the type's last 20
 measured extractions, then the tenant's, then a fixed guess (`basis`).
+
+### A read the model could not finish
+
+documents-service owns every ask after a model reply ends early (`reply_cut_off`, `reply_empty`, `reply_declined`,
+`reply_filtered`, `ops_documents/extraction.py`). The first reader asks again as many times as the team's
+`extractRetries` policy says (default 1, each ask on its own step so models-service logs and bills it apart:
+`extract:retry`, then `extract:retry:2`). Only a cut-off or empty reply is asked again; a declined or filtered one gets
+the same refusal, so it goes straight to the team's `extractAfterRetry` choice. A workflow step that ends on its error
+port stands down for these codes, so a cut-off reply followed by an outage makes two asks in all, not four
+(`packages/ops_engine/src/ops_engine/compiler.py`, `EXTRACT_STANDS_DOWN`, which takes the four endings from
+`ops_service_kit.model_calls.ENDINGS`). `alias_not_found` has its own words and no retry; `model_not_found` (the model is
+not available from its provider) also takes the error port, so the step does not ask a model that is not there again.
+
+When no ask answered, a read of one record ends `done` with `outcome` `review`, every value null, `needsReview` the
+required field keys and `reason` `{code: "incomplete_reply", message, cause, tries, details}` (`cause` is the code that
+ended the last ask, `tries` how many asks were made). The step sends `extraction.finished` and no `extraction.read`,
+so Save data on file saves nothing for a read that produced nothing. The team policy `extractAfterRetry` set to `fail`,
+and any read of several records, end the read `failed` with the code that ended the first ask instead. Nothing is
+migrated: a read an older release stored as `failed` stays `failed`.
+
+Confirm of a read (`POST /v1/documents/extractions/{id}/confirm`) answers 409 `required_fields_empty` with
+`details.fields` while a required field has no value, for a read with a `reason` and, when the team set
+`confirmNeedsRequired` to `every`, for any read. An empty value is null, blank text, or a list or group with no value
+under it (`ops_contracts.field_values.has_value`, the one rule agents-service applies to Approve too). A stale `revision` still
+answers 409 `conflict`. `tests/test_incomplete_replies.py`, `tests/test_required_fields_filled.py`.
 
 ## Accuracy on a long faxed packet
 

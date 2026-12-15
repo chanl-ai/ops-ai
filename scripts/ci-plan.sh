@@ -9,6 +9,7 @@
 # change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
 # that changes nothing against its base (CI_TRIVIAL) plans nothing.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, store-mssql, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
+# The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side.
 # A full plan runs what `make verify` runs, spread over jobs: every service of its suite list (make/python.mk,
@@ -87,7 +88,9 @@ for svc in ${services[@]+"${services[@]}"}; do
 done
 if [ "${#short[@]}" -gt 0 ]; then jobs_json+=("{\"service\":\"${short[*]}\",\"part\":\"verify\"}"); fi
 echo "full=$full"
-if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then echo "heavy=false"; else echo "heavy=true"; fi
+heavy=true
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then heavy=false; fi
+echo "heavy=$heavy"
 repo_json=()
 if [ "$full" = true ]; then
   for p in ${rest[@]+"${rest[@]}"} checks scripts sdk; do repo_json+=("{\"part\":\"$p\"}"); done
@@ -106,8 +109,10 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   echo "docs=$(flag '(\.md$|^docs/)')"
 fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
-# guard tests of docs/usecases/lib (test_usecase_deployed_guard.py).
-echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/)')"
+# guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
+# deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
+# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop.
+echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(fly|images)/)')"
 # code=false for a change of documents only (markdown or docs/): the checks job then has nothing to check, and the
 # leak scan and docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.

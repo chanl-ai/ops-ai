@@ -306,6 +306,9 @@ RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g;
       libreoffice-impress=4:7.4.7-1+deb12u14 libreoffice-calc=4:7.4.7-1+deb12u14 chromium fonts-liberation=1:1.07.4-11 \
       fonts-dejavu-core=2.37-6 fonts-crosextra-carlito=20220224-1 fonts-crosextra-caladea=20200211-1 \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
+# The account the converter process runs as (deploy/fly/processes.toml): the same uid as the converter image's, with a
+# home for LibreOffice. It owns nothing under /app or /data, and no other process runs as it.
+RUN useradd --system --uid 10001 --user-group --home-dir /home/converter --create-home converter
 # plans/ is present only when experiments/bake-plans.sh ran before the build (stg_deploy.sh copies it in).
 COPY experiments /app/experiments
 COPY --from=risklab-deps /lab/node_modules /app/experiments/risk-team/node_modules

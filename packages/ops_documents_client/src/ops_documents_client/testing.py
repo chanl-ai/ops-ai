@@ -44,6 +44,14 @@ class HeldExtraction(TypedDict):
     polls: int
 
 
+class HeldSplit(TypedDict):
+    """The one split of a file: asking again answers it. `polls` are the reads it has left before it finishes."""
+
+    id: str
+    fileId: str
+    polls: int
+
+
 @dataclass
 class FakeDocumentsService:
     # Each file's pages of text, by file id; a file missing here has no text, even by OCR.
@@ -59,7 +67,22 @@ class FakeDocumentsService:
     # The team's document types, answered a page of `type_page_size` at a time as the real list is.
     types: list[FakeType] = field(default_factory=list[FakeType])
     type_page_size: int = 20
+    # The documents a file splits into, by file id: each as documents-service lists a split's document.
+    segments: dict[str, list[Json]] = field(default_factory=dict[str, list[Json]])
+    # Splits made, by file id: one per file, so a second ask answers the first.
+    splits: dict[str, HeldSplit] = field(default_factory=dict[str, HeldSplit])
     _running: dict[str, HeldExtraction] = field(default_factory=dict[str, HeldExtraction])
+
+    def _split(self, held: HeldSplit) -> Json:
+        done = held["polls"] <= 0
+        found: JsonList = [*self.segments.get(held["fileId"], [])] if done else []
+        return {
+            "id": held["id"],
+            "fileId": held["fileId"],
+            "status": "done" if done else "running",
+            "segments": found,
+            "error": None,
+        }
 
     def _reading(self, file_id: str, ocr: str) -> Json:
         texts = self.pages.get(file_id)
@@ -138,6 +161,18 @@ class FakeDocumentsService:
             if held["polls"] > 0:
                 return httpx.Response(200, json={"data": {"id": held["id"], "status": "running"}})
             return httpx.Response(200, json={"data": self._answer(held["id"], str(held["request"]["fileId"]))})
+        if request.method == "POST" and path == "/v1/documents/splits":
+            file_id = str(json.loads(request.content)["fileId"])
+            held = self.splits.setdefault(
+                file_id, {"id": f"spl_{len(self.splits) + 1}", "fileId": file_id, "polls": self.polls}
+            )
+            return httpx.Response(202, json={"data": self._split(held)})
+        if request.method == "GET" and path.startswith("/v1/documents/splits/"):
+            found = [h for h in self.splits.values() if h["id"] == path.rsplit("/", 1)[-1]]
+            if not found:
+                return _error(404, "not_found", "no such split")
+            found[0]["polls"] -= 1
+            return httpx.Response(200, json={"data": self._split(found[0])})
         return _error(404, "no_route", f"{request.method} {path} is not faked")
 
     def client(self, *, service: str = "agents") -> DocumentsClient:

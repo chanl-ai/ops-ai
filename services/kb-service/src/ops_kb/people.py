@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.logging import get_logger
@@ -58,7 +58,9 @@ class PlatformPeople:
             rows = PEOPLE.validate_python(
                 await self.platform.get("/v1/people-names", params={"emails": emails, "ids": ids}, tenant=tenant_id)
             )
-        except (ServiceCallError, ServiceUnreachable) as e:
+        except (ServiceCallError, ServiceUnreachable, ValidationError) as e:
+            # A reply in a shape this reader does not know is as unanswered as a refused call: the page keeps the
+            # stored owner instead of failing.
             log.warning("people_names_unavailable", error=type(e).__name__)
             return None
         return {key: p.name for p in rows for key in (p.email.lower(), p.id)}

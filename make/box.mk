@@ -6,7 +6,7 @@
 
 ##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=, default <user>@<checkout folder>)
 
-box-up: ## Create the box if it is missing, else wake it, and set the stack up in it (BRANCH=main)
+box-up: ## Create the box if it is missing, else wake it, and set the stack up in it (BRANCH=main) [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] || { echo "make box-up: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh up "$$NAME" $${BRANCH:+"$$BRANCH"}
 
@@ -22,32 +22,32 @@ box-check: ## Headless through the public address: gate, link, sign-in, chat, AP
 	@[ -n "$${NAME:-}" ] || { echo "make box-check: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh check "$$NAME"
 
-box-sleep: ## Close sessions and wait until the box is cold (a few minutes); the stack keeps running inside it for an instant wake
+box-sleep: ## Close sessions and wait until the box is cold (a few minutes); the stack keeps running inside it for an instant wake [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] || { echo "make box-sleep: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh sleep "$$NAME"
 
-box-stop: ## Stop the app and the side services as well, then wait until the box is cold
+box-stop: ## Stop the app and the side services as well, then wait until the box is cold [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] || { echo "make box-stop: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh stop "$$NAME"
 
-box-reset: ## Fresh main (or BRANCH=) and the database back to the seeded state
+box-reset: ## Fresh main (or BRANCH=) and the database back to the seeded state [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] || { echo "make box-reset: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh reset "$$NAME" $${BRANCH:+"$$BRANCH"}
 
-box-base: ## Build develop on the box once and save it as the box's base checkpoint (FORCE=1 rebuilds; skipped while the lockfiles are unchanged)
+box-base: ## Build develop on the box once and save it as the box's base checkpoint (FORCE=1 rebuilds; skipped while the lockfiles are unchanged) [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] || { echo "make box-base: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh base "$$NAME"
 
-box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an incremental install, not a fresh one)
+box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an incremental install, not a fresh one) [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] && [ -n "$${BRANCH:-}" ] || { echo "make box-branch: name the box and the branch, e.g. NAME=ops-ai-box-1 BRANCH=feat/x"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh branch "$$NAME" "$$BRANCH"
 
-box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional, APPROVED_REAL_CALLS=<n> for real model calls (the model key comes through the box's token, make box-secrets-token); the run starts detached on the box and is followed with short polls (ended as failed after BOX_RUN_LIMIT seconds, default 43200; refused with the id of a run already going), its id is printed first and ATTACH=<id> follows a run that is already going; logs land in .logs/usecases/
+box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional, APPROVED_REAL_CALLS=<n> for real model calls (the model key comes through the box's token, make box-secrets-token), CONVERTER=1 to run the document converter worker for use cases that convert decks and Word pages (installs LibreOffice on the box when missing); the run starts detached on the box and is followed with short polls (ended as failed after BOX_RUN_LIMIT seconds, default 43200; refused with the id of a run already going), its id is printed first and ATTACH=<id> follows a run that is already going; logs land in .logs/usecases/
 	@[ -n "$${NAME:-}" ] || { echo "make box-usecases: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@if [ -n "$${ATTACH:-}" ]; then bash $(ROOT)/scripts/sprite-lane.sh usecases "$$NAME" --attach "$$ATTACH"; \
 	else bash $(ROOT)/scripts/sprite-lane.sh usecases "$$NAME" "$${BRANCH:-develop}" "$${UC:-}" "$${LAYER:-}"; fi
 
-box-walk: ## Walk console routes inside the box against its own console (dev sign-in works there): make box-walk NAME=ops-ai-box-1 ROUTES="/work /tools" [AS=admin,member] [WIDTHS=1440,390] [OWNER=]; screenshots and report land in .logs/agents/
+box-walk: ## Walk console routes inside the box against its own console (dev sign-in works there): make box-walk NAME=ops-ai-box-1 ROUTES="/work /tools" [AS=admin,member] [WIDTHS=1440,390] [OWNER=]; screenshots and report land in .logs/agents/ [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] && [ -n "$${ROUTES:-}" ] || { echo "make box-walk: name the box and the routes, e.g. NAME=ops-ai-box-1 ROUTES=/work"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh walk "$$NAME" "$$ROUTES" "$${AS:-admin,member}" "$${WIDTHS:-1440,390}"
 
@@ -55,7 +55,7 @@ box-secrets-token: ## Give the box its own read-only secrets token (SECRETS_PROJ
 	@[ -n "$${NAME:-}" ] || { echo "make box-secrets-token: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/box-secrets-token.sh "$$NAME"
 
-box-lock: ## Hold the box for OWNER= across several runs; refused while another owner holds it (a lock over 45 minutes old is taken over)
+box-lock: ## Hold the box for OWNER= across several runs; refused while another owner holds it (a lock over 45 minutes old is taken over; up, reset, branch, base, stop, sleep and walk are refused while it is held, a run is going, the qa batch holds the box or use cases are running)
 	@[ -n "$${NAME:-}" ] || { echo "make box-lock: name the box, e.g. NAME=ops-ai-box-1 [OWNER=builder-roles]"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh lock "$$NAME"
 
