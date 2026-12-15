@@ -29,6 +29,7 @@ COPIED = (
     "deploy/fly/database_url.py",
     "deploy/fly/staging/apps.py",
     "deploy/fly/staging/stg_env.py",
+    "deploy/images/chains",
     "deploy/images/service_keys.py",
     "scripts/env_pull.py",
 )
