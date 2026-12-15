@@ -9,6 +9,7 @@ background process runs it (`keep_syncing`), one pass at a time, over a real sto
 from __future__ import annotations
 
 import asyncio
+import os
 from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
@@ -26,7 +27,8 @@ from ops_kb.files import KnowledgeFiles
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore
-from ops_kb.store.knowledge import CardWrite, kb_bases, kb_items, kb_sources, outbox_relay
+from ops_kb.store.knowledge import CardWrite, ChunkRow, kb_bases, kb_items, kb_sources, outbox_relay
+from ops_kb.store.vectors import PgVectorStore
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
 from ops_store import isolation
@@ -40,6 +42,7 @@ from .test_rebuild import finished
 from .test_settings_audit import AuditLog
 from .test_sync import file_source, upload
 from .test_sync_settings import base, texts
+from .vectors_fake import ConceptEmbedder
 
 SWITCH = "OPS_KB_TABLE_ROWS_DEFAULT"
 LEGACY = ["structure", "context_headers"]
@@ -127,15 +130,22 @@ class OneTenantStore(KnowledgeStore):
 
 
 def beat_service(
-    engine: AsyncEngine, tenant: str, intake: KnowledgeFiles, readings: LocalReadings | None = None
+    engine: AsyncEngine,
+    tenant: str,
+    intake: KnowledgeFiles,
+    readings: LocalReadings | None = None,
+    embedder: ConceptEmbedder | None = None,
 ) -> KnowledgeService:
-    """The service the knowledge schedule runs on, with the environment's switch as it is when this is called."""
+    """The service the knowledge schedule runs on, with the environment's switch as it is when this is called. With an
+    `embedder` its rebuilds embed the pieces they write, as the running service's do."""
     return KnowledgeService(
         OneTenantStore(engine, tenant),
         intake,
-        HybridRetriever(engine),
+        HybridRetriever(engine, embedder),
         StaticAgents(),
         readings=readings or LocalReadings(intake),
+        embedder=embedder,
+        vectors=PgVectorStore(engine) if embedder is not None else None,
     )
 
 
@@ -216,6 +226,7 @@ async def test_switching_the_default_off_gives_a_new_source_the_old_split(
     assert steps == {"true": [*WITH_ROWS, "card"], "false": [*LEGACY, "card"]}
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_the_schedule_moves_a_source_saved_with_the_old_steps_to_table_rows_and_back_with_the_switch(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -603,3 +614,109 @@ async def test_a_base_made_while_the_switch_is_off_shows_the_old_steps_as_its_so
         kb_id = await base(client, "Wire fees")
         shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
     assert shown["sourceDefaults"]["strategies"] == LEGACY, shown["sourceDefaults"]
+
+
+async def test_a_source_the_schedule_moved_carries_its_mark_and_a_second_pass_starts_no_run(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The moved-once guarantee on stored state alone, with no search, so it also runs on SQL Server: the mark is in the
+    source's config and the pass after it finds nothing to rebuild."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    monkeypatch.delenv(SWITCH)
+    service = beat_service(engine, tenant, intake)
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    with isolation.tenant_wide("test: the source as stored", tenant_id=tenant):
+        [row] = await KnowledgeStore(engine).sources(tenant, [src["id"]])
+    async with kb_client(engine, tenant, files=intake) as client:
+        runs = await settings_runs(client, src["id"])
+        steps = await steps_of(client, src["id"])
+    assert row.config is not None and "tableRowsMoved" in row.config, row.config
+    assert (steps, len(runs)) == ([*WITH_ROWS, "card"], 1), (steps, runs)
+
+
+def shape(chunks: list[ChunkRow]) -> list[tuple[int, str, int | None, str, dict[str, JsonValue] | None]]:
+    return [(c.position, c.section, c.page, c.text, c.metadata) for c in chunks]
+
+
+async def test_the_pieces_a_rebuild_writes_are_those_a_new_source_writes(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source moved to table rows is split again from its stored reading, and a new one from the file read: if the two
+    paths differed in a piece's text, section, kind or order, a base would answer differently for the same document
+    depending on when its source was made."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    store = KnowledgeStore(engine)
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        moved = await fee_source(old, await base(old, "Wire fees"))
+    monkeypatch.delenv(SWITCH)
+    service = beat_service(engine, tenant, intake)
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        fresh = await fee_source(client, await base(client, "Wire fees again"))
+        assert await steps_of(client, moved["id"]) == await steps_of(client, fresh["id"])
+        ids = [data(await client.get(f"/v1/sources/{s['id']}/items"))["data"][0]["id"] for s in (moved, fresh)]
+    with acting_as(DEV_TEAM):
+        upgraded, new = [shape(await store.chunks(tenant, item_id)) for item_id in ids]
+    assert not any("fee 21 dollars" in c[3] and "fee 51 dollars" in c[3] for c in new), "a row is a piece of its own"
+    assert upgraded == new, (upgraded, new)
+
+
+@pytest.mark.postgresql_only("asks the keyword and meaning lanes, which SQL Server does not have")
+async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_answered_by_the_row(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild withdraws the table's piece and writes its rows, and the rows are embedded after the run ends. In
+    between the rows have no meaning vector, so the keyword lane has to answer, and never with the withdrawn piece;
+    afterwards every unit of the base is embedded."""
+    with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
+        has_vectors = await PgVectorStore(engine).ready()
+    if not has_vectors:
+        if os.environ.get("CI"):
+            pytest.fail("The test database has no kb_unit_vectors: its PostgreSQL lacks pgvector.")
+        pytest.skip("This PostgreSQL has no pgvector; make db-move-image moves the local stack onto it.")
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    embedder = ConceptEmbedder()
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake, embedder=embedder) as old:
+        kb_id = await base(old, "Wire fees")
+        src = await fee_source(old, kb_id)
+    monkeypatch.delenv(SWITCH)
+    gate = asyncio.Event()
+    embed_now = KnowledgeService.embed_now
+
+    async def held_embed(self: KnowledgeService, tenant_id: str) -> int:
+        if tenant_id == tenant:
+            await gate.wait()
+        return await embed_now(self, tenant_id)
+
+    monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
+    service = beat_service(engine, tenant, intake, embedder=embedder)
+    await one_pass(service, monkeypatch)
+    async with kb_client(engine, tenant, files=intake, embedder=embedder) as client:
+        for _ in range(200):
+            runs = await settings_runs(client, src["id"])
+            if runs and runs[0]["status"] != "running":
+                break
+            await asyncio.sleep(0.02)
+        else:
+            raise AssertionError("the rebuild never reached its embedding")
+        assert service.rebuilds, "the rebuild is held before the rows are embedded"
+        body = {"kbIds": [kb_id], "question": ASK}
+        found = data(await client.post("/v1/knowledge-bases/search", json=body))
+        waiting = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
+        gate.set()
+        await settled(service)
+        done = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
+    assert "keyword" in found["lanes"]["ran"], found["lanes"]
+    shown = [p["text"] for p in found["passages"]]
+    assert shown and "fee 51 dollars" in shown[0], shown
+    assert not any("fee 21 dollars" in t and "fee 51 dollars" in t for t in shown), "the withdrawn table piece answered"
+    assert waiting["embedded"] < waiting["units"], waiting
+    assert done["embedded"] == done["units"] > 0, done

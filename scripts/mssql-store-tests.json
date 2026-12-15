@@ -41,7 +41,8 @@
       "tests/test_system_user_predicates.py",
       "tests/test_lookup_indexes.py",
       "tests/test_list_routes.py",
-      "tests/test_statement_budget.py"
+      "tests/test_statement_budget.py",
+      "tests/test_table_rows_default.py"
     ],
     "platform-service": [
       "tests/test_store_both_databases.py",
