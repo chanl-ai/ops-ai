@@ -165,21 +165,38 @@ async def test_the_previous_refresh_token_renews_inside_the_window_and_the_sessi
     assert (await audit_actions(platform, p)).count("auth.refresh_grace") == 1
 
 
-async def test_the_token_from_a_lost_reply_is_refused_and_the_renewal_that_replaced_it_lives(
-    platform: Platform,
-) -> None:
-    # Two tabs renewing at once end the same way: the one whose reply won is current, the other holds a copy that
-    # matches nothing stored, so it is refused like any secret that matches nothing.
+async def test_a_stolen_previous_token_used_inside_the_window_never_leaves_its_thief_alone(platform: Platform) -> None:
+    # The owner has renewed once (B current, A previous) and someone holding A renews inside the window, as a page that
+    # lost its reply would. The owner's B must still be known afterwards: if it matches nothing the owner is refused
+    # while the thief's token keeps renewing, and the session is the thief's alone. Two tabs that renew at once end the
+    # same way.
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
-    lost = (await renew(platform, first["refreshToken"])).json()["data"]
-    retried = (await renew(platform, first["refreshToken"])).json()["data"]
-    assert await is_live(platform, retried["token"])
+    second = (await renew(platform, first["refreshToken"])).json()["data"]
+    thief = await renew(platform, first["refreshToken"])
+    assert thief.status_code == 200, thief.text
 
-    assert (await renew(platform, lost["refreshToken"])).status_code == 401
-    assert await is_live(platform, retried["token"])
-    assert (await renew(platform, retried["refreshToken"])).status_code == 200
-    assert not await reuse_audited(platform, p)
+    owner = await renew(platform, second["refreshToken"])
+
+    assert owner.status_code == 200 or not await is_live(platform, thief.json()["data"]["token"]), (
+        f"the owner was refused ({owner.status_code}) and the thief's session lives"
+    )
+
+
+async def test_the_owners_token_ends_the_session_once_a_stolen_previous_token_was_used(platform: Platform) -> None:
+    # Past the window the owner's B is the previous token, spent: the copy it signals is the thief's, so the session
+    # ends for both rather than staying with the one who renewed first.
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    second = (await renew(platform, first["refreshToken"])).json()["data"]
+    thief = (await renew(platform, first["refreshToken"])).json()["data"]
+    platform.clock.advance(GRACE_S + 1)
+
+    assert (await renew(platform, second["refreshToken"])).status_code == 401
+
+    assert not await is_live(platform, thief["token"])
+    assert (await renew(platform, thief["refreshToken"])).status_code == 401
+    assert await reuse_audited(platform, p)
 
 
 async def test_a_token_two_rotations_back_is_refused_alone_even_inside_the_window(platform: Platform) -> None:
