@@ -2,9 +2,9 @@
 
 The mailboxes in services/agents-service/seed/mailboxes.json name their password in `passwordSecret` and `senderSecret`.
 A fresh database has no such secret, and tools-service refuses every read of a mailbox whose secret is missing.
-`make up` runs this after the egress step: it signs in as the Security team's admin and creates, through
-tools-service's own secrets API, each secret a seeded mailbox names that its team does not have. A secret that exists
-is left as it is (its value may be one a person set). Dev stacks only.
+`make up` runs this after the egress step and before the worker starts: it signs in as the Security team's admin and
+creates, through tools-service's own secrets API, each secret a seeded mailbox names that its team does not have.
+A secret that exists is left as it is (its value may be one a person set). Dev stacks only.
 Run alone: `uv run python scripts/dev_mailbox_secrets.py`.
 """
 
@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -31,16 +33,41 @@ def missing_secrets(mailboxes: list[dict[str, Any]], existing: dict[str, set[str
     return sorted(w for w in wanted if w[1] not in existing.get(w[0], set()))
 
 
+MAX_PAGES = 100
+
+
+def secret_names(fetch: Callable[[int], dict[str, Any]]) -> set[str]:
+    """Every secret name of a team, from every page of the list (`fetch(page)` is one page's `data`)."""
+    names: set[str] = set()
+    for page in range(1, MAX_PAGES + 1):
+        body = fetch(page)
+        rows = body["data"]
+        names |= {str(s["name"]) for s in rows}
+        total_pages = body.get("totalPages")
+        if not rows or (total_pages is not None and page >= int(total_pages)):
+            break
+    return names
+
+
+def _page(team: str, headers: dict[str, str], page: int) -> dict[str, Any]:
+    listed = httpx.get(
+        f"{TOOLS}/v1/secrets", params={"teamId": team, "page": page, "pageSize": 100}, headers=headers, timeout=10
+    )
+    if listed.status_code != 200:
+        raise RuntimeError(f"cannot read {team}'s secrets ({listed.status_code}): {listed.text[:200]}")
+    return dict(listed.json()["data"])
+
+
 def main() -> int:
     mailboxes = json.loads(SEED.read_text())
     h = headers()
     existing: dict[str, set[str]] = {}
     for team in sorted({str(m["teamId"]) for m in mailboxes}):
-        listed = httpx.get(f"{TOOLS}/v1/secrets", params={"teamId": team}, headers=h, timeout=10)
-        if listed.status_code != 200:
-            print(f"dev mailbox secrets: cannot read {team}'s secrets ({listed.status_code}): {listed.text[:200]}")
+        try:
+            existing[team] = secret_names(partial(_page, team, h))
+        except RuntimeError as e:
+            print(f"dev mailbox secrets: {e}")
             return 1
-        existing[team] = {str(s["name"]) for s in listed.json()["data"]["data"]}
     wanted = missing_secrets(mailboxes, existing)
     for team, name in wanted:
         made = httpx.post(
