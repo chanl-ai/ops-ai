@@ -29,8 +29,8 @@ import { LIBRARY_CLOSES, LIBRARY_NONE, LIBRARY_UNREADABLE, RiskAskSheet, useReop
 import { change, outOf, SampleSourceBadge } from './risk-parts';
 
 const TREND: ChartConfig = { opened: { label: 'Opened', color: 'var(--chart-4)' }, closed: { label: 'Closed', color: 'var(--chart-2)' } };
+// Categories are sample data only and carry no critical count (CategoryMix).
 const MIX: ChartConfig = {
-  critical: { label: 'Critical', color: 'var(--destructive)' },
   high: { label: 'High', color: 'var(--chart-5)' },
   medium: { label: 'Medium', color: 'var(--chart-4)' },
   low: { label: 'Low', color: 'var(--chart-2)' },
@@ -164,14 +164,14 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
       {stored ? (
         <StatCardGrid>
           <StatCard label="Projects" value={p.projects.length} icon={FolderKanban} footer={{ text: `${p.businessLines.length} business ${p.businessLines.length === 1 ? 'line' : 'lines'}` }} />
-          <StatCard label="Risk level high" value={p.residualMix.high} icon={Gauge} footer={{ text: `${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
+          <StatCard label="Risk level critical" value={p.residualMix.critical} icon={Gauge} footer={{ text: `${p.residualMix.high} high, ${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
           <StatCard label="In review" value={s.projectsInReview} icon={CheckCircle2} footer={{ text: `${plural(s.projectsInReview, 'project')} waiting on the second line` }} />
           <StatCard label="Using AI" value={s.projectsUsingAi} icon={Bot} footer={{ text: `of ${plural(p.projects.length, 'project')}` }} />
         </StatCardGrid>
       ) : (
       <StatCardGrid>
         <StatCard label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: change(s.openRisksChange, 'risks'), subtext: `${plural(s.projectsInReview, 'project')} in review` }} />
-        <StatCard label="Above appetite" value={s.aboveAppetite} icon={Gauge} footer={{ text: change(s.aboveAppetiteChange, 'risks'), subtext: `${p.residualMix.high} with risk level high` }} />
+        <StatCard label="Above appetite" value={s.aboveAppetite} icon={Gauge} footer={{ text: change(s.aboveAppetiteChange, 'risks'), subtext: `${p.residualMix.critical} critical, ${p.residualMix.high} high risk level` }} />
         <StatCard label="Median days to sign-off" value={s.medianDaysToSignOff} icon={CheckCircle2} footer={{ text: `Was ${s.previousMedianDaysToSignOff} days last quarter`, subtext: `${plural(s.projectsUsingAi, 'project')} ${s.projectsUsingAi === 1 ? 'uses' : 'use'} AI` }} />
         <StatCard label="Mitigations overdue" value={s.mitigationsOverdue} icon={Clock} footer={{ text: `On ${plural(s.projectsWithOverdueMitigations, 'project')}`, subtext: `${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week` }} />
       </StatCardGrid>
@@ -246,7 +246,6 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
                   <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={112} />
                   <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
                   <ChartLegend content={<ChartLegendContent />} />
-                  <Bar dataKey="critical" stackId="r" fill="var(--color-critical)" />
                   <Bar dataKey="high" stackId="r" fill="var(--color-high)" />
                   <Bar dataKey="medium" stackId="r" fill="var(--color-medium)" />
                   <Bar dataKey="low" stackId="r" fill="var(--color-low)" radius={[0, 4, 4, 0]} />
