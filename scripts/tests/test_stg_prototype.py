@@ -235,9 +235,9 @@ def test_up_runs_each_step_in_order_with_no_value_shown_and_ends_the_app_unless_
     """Fails when a secret value reaches the output, a command line or a log; when the deploy is handed staging's own
     app, the walk is not skipped, the throwaway config fails the database guard, or the expiry is not two hours out;
     when the secrets are not imported before the deploy; when the throwaway folder of secrets stays on disk; or when the
-    app is not destroyed at exit (or is destroyed although KEEP=1)."""
+    app is not destroyed at exit (or is destroyed although PROTO_KEEP=1)."""
     before = int(time.time())
-    done, fake = run(tmp_path, **({"KEEP": "1"} if keep else {}))
+    done, fake = run(tmp_path, **({"PROTO_KEEP": "1"} if keep else {}))
     assert done.returncode == 0, done.stdout + done.stderr
     assert leaked(done, fake) == [], "a secret value was shown"
     stdin = (fake / "stdin.log").read_text()

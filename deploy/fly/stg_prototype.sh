@@ -2,7 +2,7 @@
 # `make stg-prototype-up NAME=<short>` and `make stg-prototype-down NAME=<short>` (runbook docs/deploy/fly-staging.md,
 # "A throwaway app for a risky change"): a risky staging change is tried on its own Fly app, <STG_APP_PREFIX>-proto-<NAME>,
 # before it reaches the staging app. The prototype is deployed by stg_deploy.sh (the one deploy path), shares staging's
-# database, and is destroyed when `up` ends unless KEEP=1; every prototype also records an expiry two hours out.
+# database, and is destroyed when `up` ends unless PROTO_KEEP=1; every prototype also records an expiry two hours out.
 #
 #   up    ends every prototype past its expiry first, refuses a branch with a migration develop lacks (the database is shared), reads staging's files with
 #         OPS_SECRETS_CMD into a private folder removed at exit, creates the app in STG_FLY_ORG, imports the secrets over
@@ -13,7 +13,9 @@
 # Inputs: NAME, SECRETS_PROJECT (the secrets project to read staging's files from; never defaulted), OPS_SECRETS_CMD
 # (the command env-pull uses), OPENAI_API_KEY in the environment (the provider key staging holds only as a Fly secret),
 # STG_FLY_ORG (staging.env), REF (default HEAD), SKIP_WALK (default 1: a prototype skips the click walk and the smoke
-# check), KEEP=1, DRY=1 (prints every step, runs none). No secret value is printed, put on a command line or kept.
+# check), PROTO_KEEP=1, DRY=1 (prints every step, runs none). No secret value is printed, put on a command line or kept.
+# The variable is not KEEP: make/python.mk defines KEEP (the keep-going wrapper), and make then hands a recipe that file's
+# value in place of one given in the environment (scripts/tests/test_stg_prototype.py runs the target to hold this).
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 self=$root/deploy/fly/stg_prototype.sh
@@ -128,12 +130,12 @@ up() {
     work=$(mktemp -d "${TMPDIR:-/tmp}/stg-prototype.XXXXXX")
   fi
   created=0
-  # The private folder goes with the run, and so does the app unless KEEP=1; once the app is created every exit path ends it.
+  # The private folder goes with the run, and so does the app unless PROTO_KEEP=1; once the app is created every exit path ends it.
   finish() {
     rc=$?
     trap - EXIT INT TERM
     rm -rf "$work"
-    if [ "$created" = 1 ] && [ "${KEEP:-0}" != 1 ]; then
+    if [ "$created" = 1 ] && [ "${PROTO_KEEP:-0}" != 1 ]; then
       NAME=$NAME EXPIRED= DRY= sh "$self" down || say "could not destroy $app: make stg-prototype-down NAME=$NAME"
     fi
     exit "$rc"
@@ -173,18 +175,18 @@ up() {
 
   if [ "$dry" = 1 ]; then
     printf '+ fly machine list -a %s --json   (the proto_expires metadata must be on the machine)\n' "$app"
-    printf '+ (on exit, unless KEEP=1) fly apps destroy %s --yes\n' "$app"
+    printf '+ (on exit, unless PROTO_KEEP=1) fly apps destroy %s --yes\n' "$app"
     return 0
   fi
   have=$(expiry_of "$app") || have=""
   [ -n "$have" ] || { echo "stg-prototype: $app has no expiry on its machine, so no sweep could end it; ending it" >&2; exit 1; }
   at=$(date -u -r "$have" +%FT%TZ 2>/dev/null || date -u -d "@$have" +%FT%TZ)
   say "$app is up at https://$app.fly.dev and expires $at"
-  if [ "${KEEP:-0}" = 1 ]; then
-    say "kept (KEEP=1): point a command at it with STG_APP=$app; end it with make stg-prototype-down NAME=$NAME"
+  if [ "${PROTO_KEEP:-0}" = 1 ]; then
+    say "kept (PROTO_KEEP=1): point a command at it with STG_APP=$app; end it with make stg-prototype-down NAME=$NAME"
     say "make stg-prototype-down EXPIRED=1 ends every prototype past its expiry"
   else
-    say "ending $app now; KEEP=1 keeps it for testing"
+    say "ending $app now; PROTO_KEEP=1 keeps it for testing"
   fi
 }
 
