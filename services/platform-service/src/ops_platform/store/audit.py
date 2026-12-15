@@ -68,6 +68,10 @@ KIND = {
     "group.delete": "deleted",
     "signin_secret.save": "edited",
     "signin_secret.delete": "deleted",
+    "risk_project.created": "created",
+    "risk_project.deleted": "deleted",
+    # A question asked of AI Risk, counted for the per-person limit; the entry names the base asked, not the question.
+    "risk.ask": "checked",
 }
 
 # Every route that changes a workspace or a team, and the audit action it writes in the same transaction. The
@@ -121,6 +125,7 @@ VIEWS: dict[str, frozenset[str]] = {
             "workspace.purge",
             "workspace.leave",
             "role.delete",
+            "risk_project.deleted",
         }
     ),
     "publishes": frozenset(),

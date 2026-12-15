@@ -16,8 +16,11 @@ from sqlalchemy.exc import IntegrityError
 from ops_store.team_scope import team_visible
 
 from .audit import record
-from .tables import risk_projects, users
+from .tables import audit_entries, risk_projects, users
 from .tenancy import TenantDb
+
+# The audit action an AI Risk question writes; the per-person limit counts these.
+ASK = "risk.ask"
 
 
 class ProjectConflict(Exception):
@@ -168,6 +171,45 @@ class RiskProjects(TenantDb):
                 )
             )
             return {(str(r.subject_kind), str(r.subject_id)): (str(r.id), str(r.name)) for r in found}
+
+    async def note_ask(
+        self,
+        tenant_id: str,
+        team_id: str,
+        *,
+        actor: str,
+        target: tuple[str, str],
+        since: str,
+        most: int,
+        request_id: str,
+    ) -> str | None:
+        """Writes the person's `risk.ask` entry for `target` (kind, id) unless they already have `most` since `since`;
+        then returns the oldest of those entries' times, which says when the next one is allowed. The count and the
+        write share one transaction; two Asks at the same moment may both pass, one over the limit."""
+        e = audit_entries.c
+        async with self.team_tx(tenant_id, team_id) as c:
+            recent = (
+                await c.execute(
+                    sa.select(e.at)
+                    .where(e.tenant_id == tenant_id, e.at >= since, e.actor == actor, e.action == ASK)
+                    .order_by(e.at)
+                    .limit(most)
+                )
+            ).all()
+            if len(recent) >= most:
+                return str(recent[0][0])
+            await record(
+                c,
+                tenant_id=tenant_id,
+                team_id=team_id,
+                actor=actor,
+                action=ASK,
+                target_kind=target[0],
+                target_id=target[1],
+                request_id=request_id,
+                detail={},
+            )
+        return None
 
     async def delete(self, tenant_id: str, team_id: str, project_id: str, *, actor: str, request_id: str) -> bool:
         """Removes the team's project and writes its audit entry together; False when the team holds no such project."""

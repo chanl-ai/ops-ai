@@ -913,8 +913,8 @@ export interface paths {
          * Ask Portfolio
          * @description One written answer from the Policy library alone, never from a project's documents. Asked as the caller, who
          *     needs `knowledge.view`. 409 `corpus_not_set` when the team has no corpus, `corpus_missing` when it cannot be
-         *     read, `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did
-         *     not answer in time.
+         *     read, `sample_source` on an install that shows sample data; 429 `ask_limit` past the hourly limit per person;
+         *     503 `knowledge_unavailable` when Knowledge did not answer in time.
          */
         post: operations["risk_ask_portfolio"];
         delete?: never;
@@ -1113,8 +1113,9 @@ export interface paths {
          *     the two each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no library, or
          *     one that cannot be read, it answers from the project's documents and says so in `notice`. 409
          *     `project_base_deleted` when the project's documents were deleted, `sample_source` on an install that shows
-         *     sample data; 404 when the team has no such project; 503 `knowledge_unavailable` when Knowledge did not answer
-         *     in time.
+         *     sample data; 404 when the team has no such project; 429 `ask_limit` (with Retry-After) past the hourly limit
+         *     per person, counted from the `risk.ask` audit entry each Ask writes; 503 `knowledge_unavailable` when
+         *     Knowledge did not answer in time.
          */
         post: operations["risk_ask_project"];
         delete?: never;
