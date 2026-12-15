@@ -333,12 +333,13 @@ MARK = {"tableRowsMoved": "2026-12-01T00:00:00+00:00"}
 
 
 async def waiting_site(kb: httpx.AsyncClient, web: WebPlugin) -> dict[str, Any]:
-    """A site source a builder added while its host was unlisted, and the host an admin has listed since."""
+    """A site source a builder added while its host was unlisted, and the host an admin has listed since. It is added
+    without a first sync: that one runs in the background, takes the source's lease and approves the host itself, so
+    a test taking the lease or syncing the source would race it."""
     web.listed.clear()
     body = {
         "type": "tool",
         "name": "Lending help",
-        "sync": True,
         "schedule": {"kind": "manual"},
         "config": {"plugin": "opsai.web", "source": "site", "values": {"start": [f"{SITE}/"]}},
     }
@@ -391,6 +392,25 @@ async def test_a_sync_that_cannot_take_the_lease_saves_nothing_to_a_source_waiti
         await held.release()
     assert refused.value.code == "sync_running", refused.value
     assert data(await kb.get(f"/v1/sources/{src['id']}"))["waitingHosts"] != [], "nothing was saved without the lease"
+
+
+async def test_a_sync_asked_while_a_run_holds_the_source_is_still_told_its_host_is_waiting(
+    kb: httpx.AsyncClient, web: WebPlugin, engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """A new site's first sync holds the lease while it checks the host, and a sync asked for in that moment was told a
+    run was going, not that an admin has to approve the host. The check saves nothing, so it needs no lease."""
+    src = await waiting_site(kb, web)
+    web.listed.clear()
+    service = tool_service(engine, tmp_path, web)
+    stale = await stored(service, tenant, src["id"])
+    held = await service.take_lease(tenant, src["id"])
+    assert held is not None
+    try:
+        with isolation.scope(tenant, str(stale.team_id)), pytest.raises(Conflict) as refused:
+            await service.sync_tool(Who(tenant, "james", str(stale.team_id)), stale, full=False, trigger="manual")
+    finally:
+        await held.release()
+    assert refused.value.code == "host_waiting", refused.value
 
 
 async def test_approving_the_hosts_of_a_waiting_source_keeps_a_mark_saved_after_the_sync_read_its_row(

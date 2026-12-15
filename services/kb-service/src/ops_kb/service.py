@@ -1556,19 +1556,26 @@ class KnowledgeService:
         finally:
             await lease.release()
 
-    async def hosts_approved(self, who: Who, s: SourceRow) -> SourceRow:
-        """The source once every host it waits on is approved, read again from tools-service as this service: 409
-        `host_waiting` naming the first host still waiting, so nothing is fetched from a site no admin approved. It
-        saves the config whole, so the caller holds the source's lease and passes the row read under it."""
+    async def hosts_waiting(self, who: Who, s: SourceRow) -> None:
+        """409 `host_waiting` naming the first host the source still waits on, read again from tools-service as this
+        service, so nothing is fetched from a site no admin approved. It saves nothing, so it needs no lease: a source
+        waiting for its host answers so whoever holds the lease for the moment."""
         cfg = dict(s.config or {})
         waiting = waiting_in(cfg)
         if not waiting or self.tools is None:
-            return s
+            return
         answers = HOSTS.validate_python(await self.tools.source_hosts(who.tenant_id, str(s.team_id), cfg))
         still = [h for h in waiting if any(a.host == h and a.state != "allowed" for a in answers)]
         if still:
             raise Conflict(f"Waiting for an admin to approve {still[0]}.", code="host_waiting")
-        cfg["waitingHosts"] = []
+
+    async def hosts_approved(self, who: Who, s: SourceRow) -> SourceRow:
+        """The source once every host it waits on is approved. It saves the config whole, so the caller holds the
+        source's lease and passes the row read under it."""
+        if not waiting_in(dict(s.config or {})) or self.tools is None:
+            return s
+        await self.hosts_waiting(who, s)
+        cfg = {**(s.config or {}), "waitingHosts": []}
         await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
         return s.model_copy(update={"config": cfg})
 
@@ -1578,13 +1585,16 @@ class KnowledgeService:
             raise Conflict("This service reads no tools, so the source cannot sync.", code="tools_unavailable")
         if s.status == "paused":
             raise Conflict(f"{s.name} is paused; resume it to sync.", code="source_paused")
+        # Asked before the lease, saving nothing: a site's first sync holds the lease while it checks its host, and a
+        # sync asked for in that moment must still be told the host is waiting.
+        await self.hosts_waiting(who, s)
         lease = await self.take_lease(who.tenant_id, str(s.id))
         if lease is None:
             raise Conflict(f"{s.name} is syncing now; wait for that run to end.", code="sync_running")
         try:
             # Read again under the lease: the sync saves the source's config whole, from this row, so a row read before
-            # the schedule saved its table rows marks under the same lease would write them away. The hosts check saves
-            # the config whole too, so it runs on this row and under the lease, never before it.
+            # the schedule saved its table rows marks under the same lease would write them away. Clearing the waiting
+            # hosts saves the config whole too, so it runs on this row and under the lease, never before it.
             s = await self.hosts_approved(who, await self._source_row(who, str(s.id)))
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 run = _run(run_row(await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)))
