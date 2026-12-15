@@ -2628,7 +2628,8 @@
             "received": {
               "subject": "$.input.subject",
               "from": "$.input.from",
-              "summary": "$.input.attachments"
+              "summary": "$.input.attachments",
+              "body": "$.input.body"
             },
             "reply": "We received your levy documents. Each one is being handled, and our team will contact you if anything else is needed.",
             "onApprove": "The reply goes to {$.input.from} now.",
@@ -4310,7 +4311,8 @@
             "title": "Send this reply to {$.input.from}?",
             "received": {
               "subject": "$.input.subject",
-              "from": "$.input.from"
+              "from": "$.input.from",
+              "body": "$.input.body"
             },
             "reply": "Thank you for telling us. Your complaint is with our team, and we will contact you about it.",
             "onApprove": "The reply goes to {$.input.from} now.",
