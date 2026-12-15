@@ -16,8 +16,9 @@ to `fly secrets import --stage`. Keys are generated once and kept in `--keep <fi
 model keys come from connect_model.py, run on the agents app.
 
 `one-secrets` stages the same values on the one-machine app (deploy/fly/fly.toml, runbook docs/deploy/fly-staging.md):
-every service's login as OPS_DATABASE_URL_<SERVICE>, every signing key, the superuser as OPS_DATABASE_URL for the
-release command alone, and the model keys; deploy/fly/processes.toml hands each process only its own.
+the login of every service that has a database (a chain in deploy/images/chains; runner has none) as
+OPS_DATABASE_URL_<SERVICE>, every signing key, the superuser as OPS_DATABASE_URL for the release command alone, and
+the model keys; deploy/fly/processes.toml hands each process only its own.
 """
 
 from __future__ import annotations
@@ -49,7 +50,15 @@ def _service_keys() -> dict[str, tuple[str, ...]]:
     return cast(dict[str, tuple[str, ...]], module.USES)
 
 
+def _database_chains() -> set[str]:
+    """The services that own a database, so have a login in roles.sql: deploy/images/chains, the file
+    deploy/database/schema.py compiles roles.sql from. A service in USES with no chain (runner) has no login."""
+    chains = HERE.parents[1] / "images" / "chains"
+    return {line.strip() for line in chains.read_text().splitlines() if line.strip() and not line.startswith("#")}
+
+
 USES = _service_keys()
+DATABASE_CHAINS = _database_chains()
 PLACEHOLDER = "<app-prefix>"
 
 
@@ -405,7 +414,7 @@ def one_secrets(db_file: Path, admin_file: Path, keep: Path, models_file: Path, 
     superuser, login = _database(db_file, logins_file)
     values = dict(keys)
     values["OPS_DATABASE_URL"] = superuser
-    values |= {f"OPS_DATABASE_URL_{chain.upper()}": login(chain) for chain in USES}
+    values |= {f"OPS_DATABASE_URL_{chain.upper()}": login(chain) for chain in USES if chain in DATABASE_CHAINS}
     values |= {k: v for k, v in _read_pairs(admin_file).items() if k.startswith("OPS_BOOTSTRAP_")}
     values |= {k: v for k, v in _read_pairs(models_file).items() if k.startswith("OPS_MODELS_KEY_")}
     run = subprocess.run(
@@ -434,11 +443,12 @@ def secrets(db_file: Path, admin_file: Path, keep: Path, models_file: Path | Non
         values: dict[str, str] = {}
         if app.signs_as:
             values |= {
-                "OPS_DATABASE_URL": login(app.signs_as.lower()),
                 "OPS_SERVICE_PUBLIC_KEYS": keys["OPS_SERVICE_PUBLIC_KEYS"],
                 "OPS_SERVICE_SIGNING_KEY": keys[f"OPS_SVC_KEY_{app.signs_as}"],
                 "OPS_SERVICE_SIGNING_KID": f"svc-{app.signs_as.lower()}-1",
             }
+            if app.signs_as.lower() in DATABASE_CHAINS:
+                values["OPS_DATABASE_URL"] = login(app.signs_as.lower())
         if app.signs_as:
             # Only the keys the service uses (deploy/images/service_keys.py), so none holds one it does not need.
             values |= {k: keys[k] for k in USES[app.signs_as.lower()]}
