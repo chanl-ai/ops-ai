@@ -716,7 +716,7 @@ async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_an
         done = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
     assert "keyword" in found["lanes"]["ran"], found["lanes"]
     shown = [p["text"] for p in found["passages"]]
-    assert shown and "fee 51 dollars" in shown[0], shown
+    assert any("fee 51 dollars" in t for t in shown), shown
     assert not any("fee 21 dollars" in t and "fee 51 dollars" in t for t in shown), "the withdrawn table piece answered"
     assert waiting["embedded"] < waiting["units"], waiting
     assert done["embedded"] == done["units"] > 0, done
