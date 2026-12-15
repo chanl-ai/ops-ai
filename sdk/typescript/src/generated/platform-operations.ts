@@ -78,6 +78,24 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "audit_export": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/audit/export",
+    "pathParams": [],
+    "query": [
+      "format",
+      "action",
+      "kind",
+      "view",
+      "actor",
+      "targetKind",
+      "from",
+      "to"
+    ],
+    "stream": false
+  },
   "audit_read": {
     "body": null,
     "headers": [],

@@ -73,6 +73,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "audit_export": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/audit/export",
+        "pathParams": [],
+        "query": ["format", "action", "kind", "view", "actor", "targetKind", "from", "to"],
+        "stream": False,
+    },
     "audit_read": {
         "body": None,
         "headers": [],
@@ -1183,6 +1192,37 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def audit_export(
+        self,
+        *,
+        format: str | None = None,
+        action: str | None = None,
+        kind: str | None = None,
+        view: str | None = None,
+        actor: str | None = None,
+        target_kind: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
+    ) -> Any:
+        "Export"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["audit_export"],
+            {},
+            {
+                "format": format,
+                "action": action,
+                "kind": kind,
+                "view": view,
+                "actor": actor,
+                "targetKind": target_kind,
+                "from": from_,
+                "to": to,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def auth_oidc_callback(self, *, state: str | None = None, code: str | None = None) -> Any:
         "Oidc Callback"
         return self._t.call(SERVICE, OPERATIONS["auth_oidc_callback"], {}, {"state": state, "code": code}, {}, None)  # type: ignore[no-any-return]
@@ -1975,6 +2015,37 @@ class AsyncOperations:
                 "sortBy": sort_by,
                 "sortOrder": sort_order,
                 "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def audit_export(
+        self,
+        *,
+        format: str | None = None,
+        action: str | None = None,
+        kind: str | None = None,
+        view: str | None = None,
+        actor: str | None = None,
+        target_kind: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
+    ) -> Any:
+        "Export"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["audit_export"],
+            {},
+            {
+                "format": format,
+                "action": action,
+                "kind": kind,
+                "view": view,
+                "actor": actor,
+                "targetKind": target_kind,
+                "from": from_,
+                "to": to,
             },
             {},
             None,
