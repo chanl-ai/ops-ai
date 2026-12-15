@@ -165,8 +165,11 @@ await withUiStack(
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 60_000 }).catch(() => undefined);
       await page.getByRole('button', { name: /^Open at passage \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const sheet = page.getByRole('dialog').last();
-      // The sheet opens on the original at the cited page; the cited piece, if any, is marked in the Passages list.
-      await sheet.getByRole('tab', { name: /^Passages/ }).click({ timeout: 30_000 }).catch(() => undefined);
+      // The sheet opens on the original at the cited page, with its first drawn page in view; the cited piece, if any, is marked in the Passages list.
+      const onContent = await sheet.getByRole('tab', { name: /^Content/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
+      const pageDrawn = await sheet.locator('[data-page]').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      check('a PDF citation opens the sheet on the original with its pages drawn', onContent && pageDrawn, { onContent, pageDrawn });
+      await sheet.getByRole('tab', { name: /^Passages/ }).click({ timeout: 30_000 });
       const pieces = await sheet.getByTestId('item-pieces').waitFor({ timeout: 30_000 }).then(() => true, () => false);
       await page.waitForTimeout(1_000);
       const oldPiece = await sheet.getByTestId('cited-piece').count();
