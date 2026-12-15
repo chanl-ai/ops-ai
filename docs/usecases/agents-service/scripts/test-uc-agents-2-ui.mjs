@@ -52,15 +52,14 @@ await withUiStack(
       };
       const specPut = () => armed(page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/v1/agents/${agent.id}/spec`, { timeout: 60_000 }));
 
-      // 20 Loop shows one card per kind the route lists; a kind this release cannot run is disabled with its reason.
+      // 20 Loop shows one card per kind this release can run; a kind it cannot run is not offered.
       await page.goto(`${consoleUrl}/build/agents/${agent.id}/loop`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const cardsShown = await seen(page.getByTestId(`agent-loop-card-${kinds[0]?.kind}`), 120_000);
       const cards = await page.locator('[data-testid^="agent-loop-card-"]').count();
-      const laterCard = page.getByTestId(`agent-loop-card-${later?.kind}`);
-      const laterOff = !!later && (await laterCard.getAttribute('data-available')) === 'false' && (await laterCard.getByRole('radio').isDisabled());
-      const reasonShown = !!later && (await laterCard.innerText()).includes(later.unavailableReason ?? '\u0000');
+      const runnable = kinds.filter((k) => k.available).length;
+      const laterAbsent = !later || (await page.getByTestId(`agent-loop-card-${later.kind}`).count()) === 0;
       await shoot('agent-loop');
-      check('20 the Loop tab shows one card per kind the loops route lists, and a kind not in this release is disabled with its reason', cardsShown && cards === kinds.length && laterOff && reasonShown, { cards, kinds: kinds.length, later: later?.kind, laterOff, reasonShown });
+      check('20 the Loop tab shows one card per kind this release can run, and a kind not in this release is not offered', cardsShown && cards === runnable && laterAbsent, { cards, runnable, later: later?.kind, laterAbsent });
 
       // 21 Choosing a kind and saving sends PUT /spec with the version and digest read, changing only the loop; no PATCH.
       const before = await readSpec();

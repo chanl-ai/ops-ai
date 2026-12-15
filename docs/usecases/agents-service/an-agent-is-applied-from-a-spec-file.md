@@ -60,7 +60,7 @@ needs making. No model is called.
 | 17 | Apply the file with the case fixed, then `opsai agents publish <id>` | exit 0; the request is `approved` with its id (this team's policy publishes without review) |
 | 18 | Through the SDK, apply a file whose one eval case expects text the reply lacks, `ops.agents.eval`, then `ops.agents.publish` | the run's case fails; publish raises EvalGateFailed with `problems` kind `eval_failed` |
 | 19 | Apply it with the case fixed, `ops.agents.eval`, then `ops.agents.publish` | the publish request is made with no blockers (approved or waiting for a reviewer, by the team's policy) |
-| 20 | Signed in as the builder, open the agent's Loop tab | One card per kind `GET /v1/agents/loops` lists; a kind with `available` false is disabled and shows its reason |
+| 20 | Signed in as the builder, open the agent's Loop tab | One card per kind `GET /v1/agents/loops` lists with `available` true; a kind with `available` false is not offered |
 | 21 | Choose an available kind and Save | One `PUT /spec` with the version and digest read, the rest of the document unchanged; `GET /spec` names the kind; no `PATCH` is sent |
 | 22 | Open Helpers, then add another agent from Add helper | The empty state first; then one `PUT /spec` whose `agents` holds that agent as a tool, shown as a row |
 | 23 | Someone else saves the spec, then the builder saves the loop from the copy they read | 409 `stale_base`; the newer-copy notice shows and their version stands |

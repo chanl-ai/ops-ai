@@ -152,7 +152,7 @@ shown with the reason.
 | Checked answer | As automatic, and a model judges each answer against your rubric and sends it back when it falls short | Answers with a written quality bar |
 
 Fixed workflow, which starts a published workflow as the reply, and Long running, which works in the background, are
-listed on the Loop tab and cannot be chosen yet.
+not offered on the Loop tab yet.
 
 A helper is used in one of two ways, and the loop decides which. Automatic and Supervisor call a helper as a tool, and
 Hand-overs hands the chat to it. The other loops run without helpers. An agent names at most 12 helpers, and each

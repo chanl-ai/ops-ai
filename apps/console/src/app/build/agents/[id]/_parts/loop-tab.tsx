@@ -16,6 +16,7 @@ import { type Schema, SchemaForm } from '@/components/shared/schema-form';
 import { SettingsSection } from '@/components/shared/settings-section';
 import { type AgentSpec, type LoopKind, useAgentSpec, useLoopKinds, useSaveSpecPart } from '@/hooks/agent-spec-queries';
 import { ApiError } from '@/lib/api/contract';
+import { loopKindsToShow } from '@/lib/loop-kinds';
 import { cn } from '@/lib/utils';
 
 type Loop = NonNullable<AgentSpec['loop']>;
@@ -29,8 +30,9 @@ const split = (loop: AgentSpec['loop']): { kind: string; settings: Settings } =>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Loop: how the agent works through a request, one card per kind the loops route lists. A kind the install cannot run
- * is drawn disabled with the route's reason. A save changes only the spec's `loop`, from the version this tab read.
+ * Loop: how the agent works through a request, one card per kind the install can run. A kind it cannot run is left out
+ * unless the agent already holds it, and then it is drawn disabled with the route's reason. A save changes only the
+ * spec's `loop`, from the version this tab read.
  */
 export function AgentLoopTab({ agentId, blockedReason }: { agentId: string; blockedReason?: string }) {
   const spec = useAgentSpec(agentId);
@@ -94,7 +96,7 @@ export function AgentLoopTab({ agentId, blockedReason }: { agentId: string; bloc
       <SettingsSection title="Loop" description="How the agent works through a request. Every loop keeps approvals, the budget and the agent’s tool permissions.">
         <BuilderFieldset canEdit={canEdit}>
           <RadioGroup value={current.kind} onValueChange={(kind) => setEdit({ kind, settings: kind === stored.kind ? stored.settings : {} })} className="grid gap-2" aria-label="Loop kind">
-            {kinds.data.map((k) => (
+            {loopKindsToShow(kinds.data, stored.kind).map((k) => (
               <LoopCard key={k.kind} kind={k} checked={k.kind === current.kind} />
             ))}
           </RadioGroup>
