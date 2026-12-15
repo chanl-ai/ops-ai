@@ -460,7 +460,6 @@ def self_test() -> int:
         "docs": "false",
         "mssql": "false",
         "store": "false",
-        "lint_imports": "false",
         "heavy": "true",
         "repo_jobs": "[]",
         "repo_pool": "",

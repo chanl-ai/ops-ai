@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "Task and case types set up without failing runs", "description": "When two parts of the product first read a team's task or case types together, both succeed instead of one run failing.", "tag": "fix"}

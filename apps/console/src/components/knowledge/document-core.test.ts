@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { documentCore } from './document-core.ts';
 
@@ -29,11 +31,6 @@ test('a document that is gone, not yours or failed to load says one plain senten
   assert.match(documentCore.refusal(404, 'knowledge base'), /This knowledge base was not found/);
 });
 
-test('only a PDF or a picture is drawn as pages', () => {
-  assert.equal(documentCore.drawn('application/pdf'), true);
-  assert.equal(documentCore.drawn('image/png'), true);
-  assert.equal(documentCore.drawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), false);
-});
 
 const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const slides = (count: number, paged = true, mimeType: string | null = DECK, renditionId: string | null = null) => ({
@@ -66,14 +63,6 @@ test('text that is not read page by page has no stepper', () => {
   assert.equal(documentCore.stepPages(undefined), 0);
 });
 
-// A Word file, deck or sheet without drawn pages says a page preview is not available, in one wording.
-test('a file that is not drawn says a page preview is not available, by kind', () => {
-  const word = documentCore.undrawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-  assert.match(word, /page preview is not available for this Word file/);
-  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.presentationml.presentation'), /page preview is not available for this deck/);
-  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), /page preview is not available for spreadsheets yet/);
-  assert.match(documentCore.undrawn('text/markdown'), /page preview is not available/);
-});
 
 test('a claim opens the paragraph holding its words, and waits for its page rather than pick one from the page before', () => {
   const page2 = [{ id: 'p2.m0', text: 'Replay after an  outage is tested\nevery quarter.' }];
@@ -86,4 +75,29 @@ test('a superseded version says which version replaced it and that only dated qu
   const core = documentCore({ ...base, versionStatus: 'superseded', supersededBy: 'v3' });
   assert.deepEqual(core.notices.map((n) => [n.kind, n.title, n.retry]), [['superseded', 'Superseded by v3', false]]);
   assert.match(core.notices[0].body, /as of a date/);
+});
+
+// Two lists of the types that are drawn (this one and the file viewer's) disagreed once text, markdown and CSV drew: the
+// document page said "no preview" beside a preview. The viewer's list is the only one.
+test('the knowledge model keeps no list of drawn types of its own', () => {
+  assert.equal('drawn' in documentCore, false);
+  assert.equal('undrawn' in documentCore, false);
+});
+
+// The sheet used to start on Content and let an effect move it to Passages. With the file's details already cached the
+// original mounted shown on that first render and asked for its signed link before the switch, so a passage citation to a
+// text file logged a download it never showed. The tab is decided while rendering instead.
+test('a citation to a document that is not drawn as pages starts on Passages, a page of a drawn one on Content', () => {
+  assert.equal(documentCore.startTab({ citedPiece: 4 }), 'pieces');
+  assert.equal(documentCore.startTab({ page: 2 }), 'pieces');
+  assert.equal(documentCore.startTab({ page: 3, atPage: 3 }), 'content');
+  assert.equal(documentCore.startTab({ citedPiece: 4, atPage: 6 }), 'content');
+  assert.equal(documentCore.startTab({}), 'content');
+});
+
+test('the document sheet works out its starting tab while rendering, never in an effect after the first render', () => {
+  const sheet = readFileSync(fileURLToPath(new URL('./document-sheet.tsx', import.meta.url)), 'utf8');
+  assert.match(sheet, /documentCore\.startTab\(/);
+  assert.doesNotMatch(sheet, /const \[tab, setTab\] = React\.useState/);
+  assert.doesNotMatch(sheet, /setTab\(atPage/);
 });
