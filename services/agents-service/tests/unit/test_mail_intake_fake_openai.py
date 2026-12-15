@@ -14,6 +14,8 @@ from typing import Any
 
 import pdfplumber
 
+from ops_documents.markdown import native
+
 ROOT = Path(__file__).resolve().parents[4]
 RULES = ROOT / "services" / "agents-service" / "tests" / "fixtures" / "mail-intake-fake-openai"
 USE_CASE = ROOT / "docs" / "usecases" / "agents-service" / "scripts" / "test-uc-223-api.py"
@@ -35,11 +37,13 @@ def fake_openai() -> ModuleType:
 
 
 def mailed_csv() -> str:
-    """The CSV uc-223 mails, read from the use case's own constant so the two cannot drift. documents-service hands a
-    .csv to the model as it is (markdown.py `native`), so these bytes are the model's prompt."""
+    """The text the model is given for the CSV uc-223 mails: the use case's own bytes (read from its CSV constant, so
+    the two cannot drift) through documents-service's converter, under the name and type the use case mails it with."""
     for node in ast.parse(USE_CASE.read_text()).body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "CSV" for t in node.targets):
-            return bytes(ast.literal_eval(node.value)).decode("utf-8")
+            pages = native(bytes(ast.literal_eval(node.value)), "debtors.csv", "application/octet-stream", timeout_s=5)
+            assert pages is not None, "documents-service no longer converts a .csv, so the model gets no text for it"
+            return "\n".join(pages.values())
     raise AssertionError(f"{USE_CASE.name} no longer holds a CSV constant")
 
 
