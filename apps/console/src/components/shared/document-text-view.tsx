@@ -10,7 +10,7 @@ import { usePreviewText } from '@/hooks/preview-text';
 import { count, plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-import { CSV_ROW_CAP, TEXT_CAP, capRows, capText, noPreviewReason, parseCsv } from './document-preview';
+import { CSV_ROW_CAP, MISSING_BYTES, TEXT_CAP, capRows, capText, noPreviewReason, parseCsv } from './document-preview';
 
 const FRAME = 'overflow-auto rounded-lg border bg-muted/30';
 
@@ -28,10 +28,10 @@ export function NoPreview({ mime, name, action, className }: { mime: string; nam
 /** The text to draw: given inline, or read from the link up to the cap. */
 function useDocumentText(url: string | undefined, inline: string | undefined) {
   const read = usePreviewText(inline === undefined ? url : undefined, TEXT_CAP);
-  if (inline !== undefined) return { loading: false, error: null, ...capText(inline), complete: true };
-  if (!read.read) return { loading: !read.error, error: read.error, text: '', truncated: false, complete: false };
+  if (inline !== undefined) return { loading: false, error: null, missing: false, ...capText(inline), complete: true };
+  if (!read.read) return { loading: !read.error, error: read.error, missing: read.missing, text: '', truncated: false, complete: false };
   const cut = capText(read.read.text);
-  return { loading: false, error: null, text: cut.text, truncated: cut.truncated || !read.read.complete, complete: read.read.complete && !cut.truncated };
+  return { loading: false, error: null, missing: false, text: cut.text, truncated: cut.truncated || !read.read.complete, complete: read.read.complete && !cut.truncated };
 }
 
 function Waiting({ className }: { className?: string }) {
@@ -63,7 +63,7 @@ function Cut({ what, action }: { what: string; action?: React.ReactNode }) {
 /** A text or markdown file as its text: plain text in a mono block, markdown through the safe setting. */
 export function TextDocument({ url, text, kind, action, className }: { url?: string; text?: string; kind: 'text' | 'markdown'; action?: React.ReactNode; className?: string }) {
   const doc = useDocumentText(url, text);
-  if (doc.error) return <Failed message={plainFailure('The preview')} className={className} />;
+  if (doc.error) return <Failed message={doc.missing ? MISSING_BYTES : plainFailure('The preview')} className={className} />;
   if (doc.loading) return <Waiting className={className} />;
   return (
     <div className={cn('flex min-h-0 flex-col overflow-hidden rounded-lg border bg-muted/30', className)} data-testid="document-text-view">
@@ -79,7 +79,7 @@ export function TextDocument({ url, text, kind, action, className }: { url?: str
 export function CsvDocument({ url, text, action, className }: { url?: string; text?: string; action?: React.ReactNode; className?: string }) {
   const doc = useDocumentText(url, text);
   const shown = React.useMemo(() => capRows(parseCsv(doc.text), doc.complete), [doc.text, doc.complete]);
-  if (doc.error) return <Failed message={plainFailure('The preview')} className={className} />;
+  if (doc.error) return <Failed message={doc.missing ? MISSING_BYTES : plainFailure('The preview')} className={className} />;
   if (doc.loading) return <Waiting className={className} />;
   if (!shown.header.length) return <p className={cn('rounded-lg border p-6 text-sm text-muted-foreground', className)}>This file has no rows.</p>;
   const caption =

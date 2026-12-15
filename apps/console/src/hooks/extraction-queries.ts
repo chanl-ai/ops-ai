@@ -110,7 +110,7 @@ export function useStartExtraction() {
 export function useFilePreviewUrl(fileId: string, enabled: boolean, asLink = false) {
   // A side read: the preview says in its own place when the bytes cannot be had, and the page around it still works.
   const link = useTeamQuery({ queryKey: ['files', 'preview-link', fileId], queryFn: () => api.files.downloadUrl(fileId), enabled, staleTime: Infinity, gcTime: 0, retry: false, meta: { side: true } });
-  const [state, setState] = React.useState<{ url: string | null; error: string | null }>({ url: null, error: null });
+  const [state, setState] = React.useState<{ url: string | null; error: string | null; missing: boolean }>({ url: null, error: null, missing: false });
   const signed = link.data?.url;
   React.useEffect(() => {
     if (!signed) return;
@@ -121,16 +121,18 @@ export function useFilePreviewUrl(fileId: string, enabled: boolean, asLink = fal
     const bytes = signed.startsWith('blob:') || asLink
       ? Promise.resolve(signed)
       : fetch(signed)
-          .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('The file could not be read.'))))
+          .then((r) => (r.ok ? r.blob() : Promise.reject(Object.assign(new Error('The file could not be read.'), { status: r.status }))))
           .then((b) => (created = URL.createObjectURL(b)));
-    bytes.then((u) => live && setState({ url: u, error: null })).catch((e: Error) => live && setState({ url: null, error: e.message }));
+    bytes.then((u) => live && setState({ url: u, error: null, missing: false })).catch((e: Error & { status?: number }) => live && setState({ url: null, error: e.message, missing: e.status === 404 }));
     return () => {
       live = false;
       if (created) URL.revokeObjectURL(created);
     };
   }, [signed, asLink]);
-  // A file whose bytes are gone answers 404; the viewer says so in its own words, not as a failure to try again.
-  const missing = (link.error as { status?: number } | null)?.status === 404;
+  // A file whose bytes are gone answers 404 when they are read (files-service app.py:714): from the link call on the local
+  // backend, which reads them itself, and from the signed link's fetch on a storage-backed host. The viewer says so in its
+  // own words, not as a failure to try again.
+  const missing = state.missing || (link.error as { status?: number } | null)?.status === 404;
   return { url: state.url, missing, error: link.error ? (link.error as Error).message : state.error, loading: link.isLoading || (!!signed && !state.url && !state.error) };
 }
 

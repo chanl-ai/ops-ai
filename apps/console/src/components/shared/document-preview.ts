@@ -9,6 +9,9 @@ export const TEXT_CAP = 1_000_000;
 /** A table view draws this many rows under its header. */
 export const CSV_ROW_CAP = 200;
 
+/** What a preview says when the file's record is there but its bytes are not (the bytes read answered 404). */
+export const MISSING_BYTES = "This file's content is missing from storage. Upload it again to open it.";
+
 const TEXT_MIMES = new Set(['application/json', 'application/xml', 'application/x-yaml', 'application/yaml', 'application/x-ndjson', 'application/sql']);
 const TEXT_EXTENSIONS = new Set(['txt', 'text', 'log', 'json', 'xml', 'yaml', 'yml', 'ini', 'conf', 'html', 'htm']);
 const OFFICE_EXTENSIONS: Record<string, string> = {

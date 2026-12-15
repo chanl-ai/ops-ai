@@ -7,7 +7,7 @@
 export async function readCappedText(url: string, cap: number): Promise<{ text: string; complete: boolean }> {
   const res = await fetch(url);
   // The status is for the logs; the person is shown one plain sentence by the view.
-  if (!res.ok) throw new Error('The file could not be read.');
+  if (!res.ok) throw Object.assign(new Error('The file could not be read.'), { status: res.status });
   if (!res.body) return { text: await res.text(), complete: true };
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
