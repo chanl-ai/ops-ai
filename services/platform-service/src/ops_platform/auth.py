@@ -4,9 +4,11 @@ A platform token is short-lived (15 minutes) and names every service it may be p
 it lives 8 hours and is renewed only by its opaque refresh token, `<session id>.<secret>`, never by the token itself.
 The token's `access` names, per team, the role ids the person holds there and `perm_version` the tenant's permission
 version when it was issued; ops_access decides from them with no call back here, caching role grids under the version.
-The session id in the refresh token is what lets a reused, already-rotated token be traced to its session and end it.
-Every refusal is the same 401, whatever the reason, so a caller learns nothing about which part failed, and no secret or
-part of one reaches a log.
+The session id in the refresh token picks the session, and is no secret between people who share a workspace: a secret
+that matches nothing the session holds fails only its own request, is counted and audited, and leaves the session as it
+was. Only the session's own spent token, the previous one after the grace window, is a copy of what it issued, and ends
+it. Every refusal is the same 401, whatever the reason, so a caller learns nothing about which part failed, except the
+429 for a session whose refused renewals reached the limit; no secret or part of one reaches a log.
 """
 
 from __future__ import annotations
@@ -21,12 +23,12 @@ from typing import Required, TypedDict, cast
 
 from ops_access import ANY_TEAM, BUILTIN_ROLES, base_role
 from ops_policy import STEP_UP_TTL_S, Ed25519Signer, TokenError, mint, verify
-from ops_service_kit.errors import Forbidden, Unauthorized
+from ops_service_kit.errors import Forbidden, TooManyRequests, Unauthorized
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id
 
 from .passwords import Passwords
-from .store.identity import Grant, IdentityStore, SessionRef, User
+from .store.identity import Grant, IdentityStore, Rotation, SessionRef, User
 from .store.policies import PolicyStore
 from .store.workspace import WorkspaceStore
 
@@ -242,7 +244,8 @@ class Auth:
         now = self.clock()
         fresh = secrets.token_urlsafe(32)
         # Only hashes are stored, so a retry inside the window gets a new token. The one from the lost reply is then
-        # neither the current nor the previous token: presenting it ends the session like any other copy.
+        # neither the current nor the previous token: it matches nothing and is refused, like a token two rotations
+        # back, with the session left as it is.
         grace_since = _iso(now - timedelta(seconds=self.refresh_grace_s)) if self.refresh_grace_s > 0 else None
         rotated = await self.store.rotate(
             ref,
@@ -252,11 +255,26 @@ class Auth:
             request_id=request_id,
             grace_since=grace_since,
         )
-        user = await self.store.user(ref.tenant_id, ref.user_id) if rotated else None
+        if rotated is Rotation.REFUSED:
+            raise await self.renewal_refused(ref, request_id=request_id)
+        user = await self.store.user(ref.tenant_id, ref.user_id) if rotated is Rotation.RENEWED else None
         method = await self.store.method(ref) if user else None
         if user is None or method is None:
             raise _refused()
         return await self._issue(user, ref.id, f"{ref.id}.{fresh}", method.auth_method, now)
+
+    async def renewal_refused(
+        self, ref: SessionRef, *, request_id: str, team_id: str | None = None
+    ) -> Unauthorized | TooManyRequests:
+        """Counts and audits one renewal whose secret matched nothing the session holds, and returns the refusal to
+        raise. A session id reaches more people than its owner, so the secret is checked first and a mismatch only
+        fails its own request; the count caps how many such guesses are tried and audited. Each is counted and audited
+        until the limit is reached, then answered 429 with nothing more written."""
+        if (locked := await self.passwords.refresh_locked(ref.id)) is not None:
+            return locked
+        locked = await self.passwords.count_refresh_failure(ref.id)
+        await self.store.record_refused_renewal(ref, request_id=request_id, team_id=team_id)
+        return locked or _refused()
 
     async def session_of(self, token: str, *, seen: bool = True) -> tuple[SessionRef, Claims]:
         """The live session behind a token this service issued; a signed-out session is refused at once. `seen`

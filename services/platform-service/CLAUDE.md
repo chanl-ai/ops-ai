@@ -60,7 +60,7 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 | Rule | Detail |
 |---|---|
 | One issuer | No other service mints a platform, refresh, step-up or acting-for token; they verify |
-| Short tokens | Platform tokens live 15 minutes, service tokens 60 seconds, step-up tokens 5 minutes; refresh tokens rotate; the previous console one still renews until `OPS_PLATFORM_REFRESH_GRACE_SECONDS` after its rotation, and a token reused past that ends the session |
+| Short tokens | Platform tokens live 15 minutes, service tokens 60 seconds, step-up tokens 5 minutes; refresh tokens rotate; the previous console one still renews until `OPS_PLATFORM_REFRESH_GRACE_SECONDS` after its rotation, and the previous one reused past that ends the session; a secret that matches nothing fails only its own request |
 | Secrets at rest | API key secrets are shown once and stored as SHA-256; sign-in secrets are sealed |
 | Internal port | `:8711` stays on localhost or the private network; a new internal route goes on the internal app and depends on `CurrentService` |
 | Audit | Every change to identity, roles, keys and sign-in settings writes an audit row; tests assert it |

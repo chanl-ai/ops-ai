@@ -370,6 +370,25 @@ async def test_a_renewal_used_twice_ends_the_grant_and_no_renewal_works_at_the_o
         assert "auth.refresh_reuse" in list(actions)
 
 
+# uc-mcp-4
+async def test_a_secret_that_is_not_the_grants_fails_only_its_own_renewal_and_is_audited(signin: SignInRig) -> None:
+    a = Assistant(signin)
+    client = await a.client()
+    who, team = await a.person()
+    got = await a.connect(who, a.params(client, team))
+    grant_id = got["refresh_token"].partition(".")[0]
+
+    wrong = await a.renew(f"{grant_id}.not-the-secret", client)
+    assert (wrong.status_code, wrong.json()["error"]) == (400, "invalid_grant")
+
+    assert (await a.renew(got["refresh_token"], client)).status_code == 200
+    async with signin.engine.connect() as c:
+        actions = list(
+            (await c.execute(sa.select(audit_entries.c.action).where(audit_entries.c.team_id == team))).scalars()
+        )
+    assert "auth.refresh_refused" in actions and "auth.refresh_reuse" not in actions
+
+
 # uc-mcp-5
 async def test_a_person_removed_from_the_team_or_who_disconnects_cannot_renew_and_each_end_is_audited(
     signin: SignInRig,

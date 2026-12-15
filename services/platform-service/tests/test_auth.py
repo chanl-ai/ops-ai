@@ -11,6 +11,7 @@ import sqlalchemy as sa
 
 from ops_platform.api.app import create_public_app
 from ops_platform.auth import Auth
+from ops_platform.store.identity import Rotation
 from ops_platform.store.tables import audit_entries
 from ops_policy import Ed25519Signer, Ed25519Verifier, TokenError, mint, verify
 from ops_service_kit.settings import Settings
@@ -287,7 +288,7 @@ async def test_the_previous_token_of_a_console_session_does_not_renew_it_as_anot
     assert ref is not None
 
     now = platform.clock()
-    renewed = await platform.store.rotate(
+    rotation = await platform.store.rotate(
         ref,
         presented=hashlib.sha256(secret.encode()).hexdigest(),
         replacement=hashlib.sha256(b"replacement").hexdigest(),
@@ -297,14 +298,14 @@ async def test_the_previous_token_of_a_console_session_does_not_renew_it_as_anot
         grace_since=iso(now - timedelta(seconds=GRACE_S)),
     )
 
-    assert not renewed
+    assert rotation is Rotation.REFUSED
     assert (await renew(platform, first["refreshToken"])).status_code == 200
 
 
 async def test_a_refresh_secret_under_a_colleagues_session_id_renews_nothing(platform: Platform) -> None:
     # The session id in the token picks the row, and the row's user is who the new token is minted for; the secret
     # alone is not enough to pin the row, so a person's own secret under a colleague's id must match nothing. One
-    # colleague session per probe: a refused renewal ends the session it named.
+    # colleague session per probe keeps their refusal counts apart.
     viewer = await platform.person(roles=("viewer",))
     admin = await platform.person(roles=("admin",), tenant_id=viewer.tenant_id)
     first = (await platform.sign_in(viewer)).json()["data"]

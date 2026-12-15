@@ -58,6 +58,7 @@ def summary(row: AuditEntryRow) -> str:
         "auth.step_up": lambda: "Signed in again to confirm a decision",
         "auth.refresh_reuse": lambda: "A reused sign-in token ended every session",
         "auth.refresh_grace": lambda: "Renewed the session with the sign-in token it had just replaced",
+        "auth.refresh_refused": lambda: "Refused a renewal whose sign-in token was not this session's",
         "team.rename": lambda: f"Renamed the team to {d.get('to', target)}",
         "team.create": lambda: f"Created the team {d.get('name', target)}",
         "team.archive": lambda: f"Archived the team {target}",
@@ -91,6 +92,9 @@ class AuditPage(TypedDict):
 
 
 def shown(row: AuditEntryRow) -> Json:
+    # A session id is what a refresh token names its session by, and the audit page is read by people other than the
+    # session's owner, so a session entry says who and what happened but not which session.
+    withheld = row.target_kind == "session"
     return {
         "id": row.id,
         "teamId": row.team_id,
@@ -102,8 +106,8 @@ def shown(row: AuditEntryRow) -> Json:
         "kind": KIND.get(row.action, "edited"),
         "summary": summary(row),
         "targetKind": row.target_kind,
-        "targetId": row.target_id,
-        "targetName": row.target_name,
+        "targetId": "" if withheld else row.target_id,
+        "targetName": None if withheld else row.target_name,
         "requestId": row.request_id,
         "at": row.at,
         "detail": row.detail,
