@@ -273,7 +273,8 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
 
 
 # The jobs that read the import contracts (.importlinter), the lint-imports entry of `make checks`: the checks job and
-# the repo job's checks part run the whole list; the lint-imports job runs that one entry alone.
+# the repo job's checks part run the whole list. A `lint-imports` job, if one is added again, is named here so it counts
+# as a second reader on the plans it runs for.
 LINT_IMPORTS_JOBS = ("checks", "repo", "lint-imports")
 
 
@@ -284,11 +285,11 @@ def _lint_imports_jobs(p: dict[str, str]) -> list[str]:
 
 def test_every_run_that_changes_python_under_services_or_packages_reads_the_import_contracts(tmp_path: Path) -> None:
     """Covers a pull request, the merge queue and a push to develop. A push to rc/* or hotfix/* (release=true) is not
-    covered: it runs both `checks` and `repo`, so it reads the contracts twice, as it did before the lint-imports job.
+    covered: it runs both `checks` and `repo`, so it reads the contracts twice (the check list test below pins it).
     """
-    # A change of make/python.mk makes a full plan, which a pull request runs without `checks` (it needs full != true)
-    # and without `repo` (heavy waits for the queue): a new `import httpx` in documents-service passed the pull request
-    # and broke http-clients-in-their-owners in two queue runs.
+    # A change of make/python.mk makes a full plan that is not heavy: a pull request runs `checks` there and not `repo`
+    # (heavy waits for the queue), so a new `import httpx` in documents-service meets http-clients-in-their-owners on
+    # the pull request.
     renditions = "services/documents-service/src/ops_documents/renditions.py"
     for changed in (
         (renditions,),
@@ -298,41 +299,11 @@ def test_every_run_that_changes_python_under_services_or_packages_reads_the_impo
     ):
         for event in ("pull_request", "merge_group", "push"):
             p = plan(tmp_path, *changed, event=event)
-            # At most one job runs the whole list on these plans (a narrow plan's `checks` job already runs the
-            # entry; a second repeats it). The lint-imports job may sit beside `checks` on a pull request's full
-            # plan, where `checks` now runs too and holds the same entry.
+            # Exactly one on these plans: a narrow plan's `checks` job already runs the entry; a second repeats it.
             jobs = _lint_imports_jobs(p)
-            whole_list = [j for j in jobs if j != "lint-imports"]
-            assert jobs and len(whole_list) <= 1, (
+            assert len(jobs) == 1, (
                 f"{event} {changed} full={p['full']} heavy={p['heavy']}: jobs reading contracts {jobs}"
             )
-
-
-def test_the_lint_imports_job_is_the_check_list_entry_alone_run_on_a_pull_request_and_waited_for(
-    tmp_path: Path,
-) -> None:
-    # One command: the entry of make/checks.mk picked by name, never a second copy of the lint-imports call.
-    runs = [s["run"] for s in _ci_job("lint-imports")["steps"] if "run" in s]
-    assert runs == ["make -s checks CHECKS=lint-imports"], runs
-    listed = subprocess.run(
-        ["make", "-s", "checks-list", "CHECKS=lint-imports"],
-        cwd=ROOT,
-        env=CLEAN_MAKE_ENV,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.splitlines()
-    assert [line.split("\t")[0] for line in listed] == ["lint-imports"], listed
-    # A pull request runs it beside the rest; the queue and a push have the whole list in the repo job.
-    renditions = "services/documents-service/src/ops_documents/renditions.py"
-    for event, expected in (("pull_request", True), ("merge_group", False), ("push", False)):
-        assert _runs("lint-imports", plan(tmp_path, "make/python.mk", renditions, event=event)) is expected, event
-    # A narrow plan has the checks job, which runs the whole list, so this job is not planned beside it.
-    narrow = plan(tmp_path, renditions, event="pull_request")
-    assert (narrow["full"], _runs("checks", narrow), narrow["lint_imports"]) == ("false", True, "false"), narrow
-    # Nothing under services/ or packages/ changed: nothing to read.
-    for changed in ("docs/guide/plugins.md", "apps/console/src/app.tsx"):
-        assert not _runs("lint-imports", plan(tmp_path, changed, event="pull_request")), changed
 
 
 def _check_list_runs(p: dict[str, str]) -> list[str]:
@@ -357,6 +328,9 @@ def test_a_pull_request_with_a_full_plan_runs_the_check_list_once_and_ci_ok_wait
         p = plan(tmp_path, "make/python.mk", renditions, event=event, full=full)
         assert p["full"] == "true", p
         assert _check_list_runs(p) == expected, f"{event} ci_full={full!r}: {_check_list_runs(p)}"
+    # The one plan with two: a push to rc/* or hotfix/* runs `checks` through its release term and `repo` as well.
+    release = plan(tmp_path, "make/python.mk", renditions, event="push", ref="refs/heads/rc/1.2.3")
+    assert (release["release"], _check_list_runs(release)) == ("true", ["checks", "repo checks"]), release
     # A narrow plan keeps its one `checks` job, and a documents-only change still has nothing for it.
     assert _check_list_runs(plan(tmp_path, renditions, event="pull_request")) == ["checks"]
     assert _check_list_runs(plan(tmp_path, "docs/guide/plugins.md", event="pull_request")) == []
@@ -365,43 +339,30 @@ def test_a_pull_request_with_a_full_plan_runs_the_check_list_once_and_ci_ok_wait
     assert "checks" in _ci_job("ready")["needs"]
 
 
-# The jobs that run the gateway-route entry of `make checks` (the model gateway's route under the image's Caddy): the
-# checks job and the repo job's checks part run the whole list; the gateway-route job runs that one entry alone.
-GATEWAY_ROUTE_JOBS = ("checks", "repo", "gateway-route")
-
-
-def _gateway_route_jobs(p: dict[str, str]) -> list[str]:
-    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    return [j for j in GATEWAY_ROUTE_JOBS if j in jobs and _runs(j, p)]
-
-
-def test_every_run_that_changes_the_gateway_route_files_runs_the_route_check_once(tmp_path: Path) -> None:
-    """A change of make/checks.mk or any make file plans the full suite, which a pull request runs without `checks`
-    (it needs full != true) and without `repo` (heavy waits for the queue), so the Caddyfile's route check, the only
-    one that runs it under a real Caddy, first ran in the merge queue."""
+def test_a_pull_request_that_changes_the_gateway_route_files_runs_them_in_the_checks_job(tmp_path: Path) -> None:
+    """The route test is the gateway-route entry of `make checks` and needs the image's Caddy. The `checks` job installs
+    it, so a pull request that also edits a make file (a full plan that is not heavy) meets the route there."""
     caddy = "deploy/fly/model-gateway.caddy"
     for changed in ((caddy,), ("make/checks.mk", caddy), ("make/staging.mk", "deploy/fly/Caddyfile")):
-        for event in ("pull_request", "merge_group", "push"):
-            p = plan(tmp_path, *changed, event=event)
-            jobs = _gateway_route_jobs(p)
-            # Exactly one: a narrow plan's `checks` job runs the entry, and the queue's `repo` job on a full one.
-            assert len(jobs) == 1, (
-                f"{event} {changed} full={p['full']} heavy={p['heavy']}: jobs running the check {jobs}"
-            )
-    # Files the route check does not read leave the job out, whatever else the plan is.
-    for changed in ("make/env.mk", "deploy/fly/stg_prototype.sh"):
-        assert "gateway-route" not in _gateway_route_jobs(plan(tmp_path, changed, event="pull_request")), changed
+        p = plan(tmp_path, *changed, event="pull_request")
+        ran = _check_list_runs(p)
+        assert ran == ["checks"], f"{changed} full={p['full']} heavy={p['heavy']}: {ran}"
+        for event in ("merge_group", "push"):
+            ran = _check_list_runs(plan(tmp_path, *changed, event=event))
+            assert len(ran) == 1, f"{event} {changed}: {ran}"
+    steps = [s.get("name") or s["run"] for s in _ci_job("checks")["steps"] if "run" in s]
+    assert steps.index("Install the image's Caddy for the gateway route check") < steps.index("make -s checks"), steps
 
 
-def test_the_gateway_route_job_installs_the_images_caddy_and_runs_the_check_list_entry_alone() -> None:
-    steps = [s for s in _ci_job("gateway-route")["steps"] if "run" in s]
-    # One command: the entry of make/checks.mk picked by name, as the lint-imports job does.
-    assert steps[-1]["run"] == "make -s checks CHECKS=gateway-route", steps
-    # The same Caddy step as the checks job's, so the pin the test runs under is the one the image ships.
-    install = "Install the image's Caddy for the gateway route check"
-    mine = [s["run"] for s in steps if s.get("name") == install]
-    theirs = [s["run"] for s in _ci_job("checks")["steps"] if s.get("name") == install]
-    assert mine == theirs and len(mine) == 1, (mine, theirs)
+def test_no_job_runs_one_entry_of_the_check_list_and_the_plan_has_no_key_for_one(tmp_path: Path) -> None:
+    """A job that ran `make checks CHECKS=<name>` patched a plan that skipped `checks` and `repo`. `checks` runs on
+    every plan that is not heavy now, so such a job repeats an entry, and a plan key that feeds one is a second place
+    to keep the entry's paths."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    single = [n for n, j in jobs.items() for s in j.get("steps", []) if "CHECKS=" in str(s.get("run", ""))]
+    assert single == [], single
+    p = plan(tmp_path, "make/python.mk", "deploy/fly/Caddyfile", event="pull_request")
+    assert {"lint_imports", "gateway_route"}.isdisjoint(p), sorted(p)
 
 
 def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> None:
