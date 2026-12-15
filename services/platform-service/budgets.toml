@@ -187,6 +187,11 @@ status = 401   # listed: service tokens only, and this seed signs in a person; t
 [stored."GET /v1/risk/portfolio"]
 queries = 8   # the sample source's 7 plus the one read of the team's saved projects
 
+[stored."GET /v1/risk/subject-options"]
+queries = 8   # the sample source's 7 plus the one read of the projects holding the listed agents and workflows
+transactions = 4   # listed: agents-service lists them with no transaction open; the session and workspace-open checks, the gate and the read each run in their own
+connections = 4
+
 [stored."GET /v1/risk/projects/{project_id}/hub"]
 queries = 8
 transactions = 3   # listed: the gate and the project read share one that ends before agents-service names the subject; the session and workspace-open checks run in their own

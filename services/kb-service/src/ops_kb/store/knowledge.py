@@ -1402,8 +1402,11 @@ class KnowledgeStore(Store):
                 async with self.attempt(c):
                     written = await one(c, sa.insert(kb_bases).values(**row).returning(*LABEL), BaseLabel)
             except IntegrityError as e:
-                # An id is unique in the tenant; one another team holds is not seen before the insert.
-                raise Conflict(f"A knowledge base with id {row['id']} already exists.") from e
+                # An id is unique in the tenant; one another team holds is not seen before the insert. A name is
+                # unique in the team, so a clash on it here is a create of the same name that saved first.
+                if "uq_kb_bases_name" in str(e.orig):
+                    raise Conflict("A knowledge base with this name already exists.", code="name_taken") from e
+                raise Conflict(f"A knowledge base with id {row['id']} already exists.", code="id_taken") from e
             await self._link(c, row["tenant_id"], row["id"], source_ids)
             if written is not None:
                 await _changed(c, row["tenant_id"], written)
