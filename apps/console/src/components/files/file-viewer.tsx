@@ -39,7 +39,7 @@ export function FileViewer({
 }) {
   const clean = file.scan.status === 'clean';
   const kind = previewKind(file.mime, file.name);
-  const preview = useFilePreviewUrl(file.id, wantsPreviewBytes({ scan: file.scan.status, kind, shown }));
+  const preview = useFilePreviewUrl(file.id, wantsPreviewBytes({ scan: file.scan.status, kind, shown }), kind !== 'pages' && kind !== 'image');
   // Pages scroll inside a frame of a fixed height. One page at a time sizes to that page, so a wide slide leaves no empty
   // frame below it (and on a phone, the text beside it stays in reach). Text and tables size to their content up to the cap.
   const capped = 'max-h-[min(78vh,960px)] w-full rounded-lg border bg-muted/30';

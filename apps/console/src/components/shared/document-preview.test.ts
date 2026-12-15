@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { CSV_ROW_CAP, TEXT_CAP, canPreview, capRows, capText, noPreviewReason, parseCsv, previewKind, wantsPreviewBytes } from './document-preview.ts';
 
@@ -78,4 +80,13 @@ test('bytes are asked for only by a viewer that is shown, for a scanned file of 
   assert.equal(wantsPreviewBytes({ scan: 'pending', kind: 'pages', shown: true }), false);
   assert.equal(wantsPreviewBytes({ scan: 'infected', kind: 'image', shown: true }), false);
   assert.equal(wantsPreviewBytes({ scan: 'clean', kind: 'none', shown: true }), false);
+});
+
+// The scan gate lives in FileViewer. The chat viewer widget draws a stored file, so it goes through FileViewer: handing the
+// bytes to DocumentViewer directly would draw a file that is still being scanned, or that did not pass.
+test('the chat viewer widget draws a stored file through FileViewer, which holds the scan gate', () => {
+  const widget = readFileSync(fileURLToPath(new URL('../chat/widgets/kind-view.tsx', import.meta.url)), 'utf8');
+  assert.match(widget, /from '@\/components\/files\/file-viewer'/);
+  assert.doesNotMatch(widget, /DocumentViewer/);
+  assert.equal(wantsPreviewBytes({ scan: 'pending', kind: 'pages', shown: true }), false);
 });

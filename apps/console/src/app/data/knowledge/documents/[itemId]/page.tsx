@@ -84,7 +84,8 @@ export default function KnowledgeDocumentPage() {
     setWanted(null);
   }, [wanted, text.data, text.isPlaceholderData]);
   const wide = useWide();
-  const [view, setView] = React.useState('text');
+  // Set once the person picks a tab; until then a drawn original opens first (see `view` below).
+  const [picked, setView] = React.useState<string | null>(null);
   React.useEffect(() => {
     setPage(asked);
   }, [asked, itemId]);
@@ -133,6 +134,9 @@ export default function KnowledgeDocumentPage() {
   // Pages, a page's boxes and the page turner exist only for a file drawn as pages; text, markdown and tables have none of them.
   const kind = previewKind(t?.renditionId ? 'application/pdf' : it.mimeType, it.path);
   const drawn = drawnAsPages(kind);
+  // At phone width the original sits behind a tab, so opening on the text left a phone with no viewer. A drawn original opens
+  // first; an office file opens on its text, because its drawing is a rendition that only arrives with the text.
+  const view = picked ?? (it.fileId && previewKind(it.mimeType, it.path) !== 'none' ? 'original' : 'text');
   const choose = (b: ItemTextBlock) => {
     // Choosing the chosen paragraph again clears it, so Enter then Space leaves nothing selected.
     if (selected === b.id) return setSelected(null);

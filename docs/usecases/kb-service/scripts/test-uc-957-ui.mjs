@@ -87,9 +87,11 @@ await withUiStack(
         await signIn(page, consoleUrl, email);
         const open = async () => {
           await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-          await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });
           const narrow = (page.viewportSize()?.width ?? 1440) < 768;
           const tab = (name) => page.getByTestId('document-switch').getByRole('tab', { name });
+          // At phone width a drawn original opens first and the text is behind the Text tab.
+          if (narrow) await tab('Text').click();
+          await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });
           if (narrow) await tab('Original').click();
           await page.getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 120_000 });
           if (narrow) await tab('Text').click();

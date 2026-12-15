@@ -1,5 +1,5 @@
 // uc-629 A file's page shows its preview or says why not, ui layer: docs/usecases/files-service/file-page-preview.md.
-// Priya (admin) and Ravi (viewer) open a PDF, an image, a text file and a PDF whose stored bytes are gone, none of them
+// Priya (admin) and Ravi (viewer) open a PDF, an image, a text file, a markdown file, a CSV, a Word file and a PDF whose stored bytes are gone, none of them
 // read for text yet, at 1280 and 390. Screenshots go to the evidence folder. Platform sign-in; no model call.
 import { readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,8 +17,12 @@ const own = (bytes) => Buffer.concat([bytes, RUN]);
 const FILES = [
   { key: 'pdf', name: 'levy-notice.pdf', mime: 'application/pdf', purpose: 'knowledge_source', bytes: own(readFileSync(join(ROOT, 'services/documents-service/tests/fixtures/restraining/TEST012.pdf'))), shows: 'pages' },
   { key: 'image', name: 'channel-activity.png', mime: 'image/png', purpose: 'case_attachment', bytes: own(readFileSync(join(ROOT, 'docs/console/approved/channels/activity-400.png'))), shows: 'pages' },
-  { key: 'text', name: 'branch-hours.txt', mime: 'text/plain', purpose: 'case_attachment', bytes: own(Buffer.from('Branches open 9 to 5 on weekdays.\n')), shows: 'download' },
+  { key: 'text', name: 'branch-hours.txt', mime: 'text/plain', purpose: 'case_attachment', bytes: own(Buffer.from('Branches open 9 to 5 on weekdays.\n')), shows: 'text' },
   { key: 'gone', name: 'retail-product-sheet.pdf', mime: 'application/pdf', purpose: 'knowledge_source', bytes: own(Buffer.concat([readFileSync(join(ROOT, 'services/documents-service/tests/fixtures/restraining/TEST012.pdf')), Buffer.from('% gone\n')])), shows: 'missing', drop: true },
+  // Markdown is untrusted: its image must not be requested and its script must not run.
+  { key: 'markdown', name: 'release-notes.md', mime: 'text/markdown', purpose: 'case_attachment', bytes: own(Buffer.from("# Branch hours\n\n- Weekdays 9 to 5\n- Saturday 9 to 1\n\n| Day | Hours |\n| --- | --- |\n| Mon | 9 to 5 |\n\n![tracker](https://example.invalid/pixel.png)\n\n<script>document.title = 'pwned';</script>\n")), shows: 'markdown' },
+  { key: 'csv', name: 'branch-list.csv', mime: 'text/csv', purpose: 'case_attachment', bytes: own(Buffer.from('Branch,Hours\nNorth,"9 to 5, weekdays"\nSouth,9 to 1\n')), shows: 'csv' },
+  { key: 'word', name: 'lending-memo.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', purpose: 'case_attachment', bytes: own(Buffer.from('not a real document')), shows: 'none' },
 ];
 
 async function upload(headers, f) {
@@ -38,6 +42,9 @@ function dropBytes(fileId) {
 async function signIn(browser, consoleUrl, email, width) {
   const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
   page.problems = [];
+  // Every address the page asks for, so a check can say a link was not followed.
+  page.outbound = [];
+  page.on('request', (r) => page.outbound.push(r.url()));
   page.on('pageerror', (e) => page.problems.push(`error ${e.message}`));
   // Next cancels its tab prefetches (`_rsc`) when the page changes; those aborts are not failures of the page.
   // Static chunks and GETs are cancelled the same way when the walk navigates away.
@@ -72,15 +79,22 @@ await withUiStack(
             });
             const settled = {
               pages: () => page.getByTestId('viewer-page-1').waitFor({ timeout: 60_000 }),
-              download: () => page.getByText('Preview shows PDFs and images').waitFor({ timeout: 60_000 }),
+              text: () => page.getByTestId('document-text-view').getByText('Branches open 9 to 5').waitFor({ timeout: 60_000 }),
+              markdown: () => page.getByTestId('document-text-view').getByRole('heading', { name: 'Branch hours' }).waitFor({ timeout: 60_000 }),
+              csv: () => page.getByTestId('document-csv-view').getByText('9 to 5, weekdays').waitFor({ timeout: 60_000 }),
+              none: () => page.getByText('No preview for .docx files. Download it to open it.').waitFor({ timeout: 60_000 }),
               missing: () => page.getByText('missing from storage').waitFor({ timeout: 60_000 }),
             }[f.shows];
             const shown = await settled().then(() => true, () => false);
             await page.waitForTimeout(1500);
             const banner = await page.getByTestId('services-down').count();
+            // Markdown from an uploaded file: its image is not requested, its script does not run, and the page keeps its title.
+            const safe = f.shows !== 'markdown' || ((await page.getByTestId('document-text-view').locator('img').count()) === 0 && !page.outbound.some((u) => u.includes('example.invalid')) && !(await page.title()).includes('pwned') && (await page.getByText('Image not shown').count()) > 0);
+            // A table says how many rows it has.
+            const rowsSaid = f.shows !== 'csv' || (await page.getByTestId('document-csv-view').getByText(/\b\d+ rows?\b/).count()) > 0;
             await page.screenshot({ path: join(SHOTS, `file-${tag}.png`), fullPage: true });
             const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-            check(`${FILES.indexOf(f) + 1} ${tag}: ${f.shows === 'pages' ? 'its pages show' : f.shows === 'download' ? 'it says to download it' : 'the preview says its content is missing'}, with no outage banner, no failed request and no layout 404`, shown && banner === 0 && page.problems.length === 0 && !wide, { shown, banner, wide, problems: page.problems.slice(0, 3) });
+            check(`${FILES.indexOf(f) + 1} ${tag}: ${{ pages: 'its pages show', text: 'its text shows', markdown: 'it is drawn as markdown with its image and script left out', csv: 'it is a table that says its row count', none: 'it says there is no preview and offers the download', missing: 'the preview says its content is missing' }[f.shows]}, with no outage banner, no failed request and no layout 404`, shown && safe && rowsSaid && banner === 0 && page.problems.length === 0 && !wide, { shown, safe, rowsSaid, banner, wide, problems: page.problems.slice(0, 3) });
           }
           await page.context().close();
         }

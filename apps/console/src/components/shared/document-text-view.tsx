@@ -4,6 +4,7 @@ import * as React from 'react';
 import { FileQuestion, Loader2 } from 'lucide-react';
 
 import { DataTableGrid } from '@/components/data-table-grid';
+import { plainFailure } from '@/components/knowledge/plain-failure';
 import { SafeMarkdown } from '@/components/shared/safe-markdown';
 import { usePreviewText } from '@/hooks/preview-text';
 import { count, plural } from '@/lib/format';
@@ -62,7 +63,7 @@ function Cut({ what, action }: { what: string; action?: React.ReactNode }) {
 /** A text or markdown file as its text: plain text in a mono block, markdown through the safe setting. */
 export function TextDocument({ url, text, kind, action, className }: { url?: string; text?: string; kind: 'text' | 'markdown'; action?: React.ReactNode; className?: string }) {
   const doc = useDocumentText(url, text);
-  if (doc.error) return <Failed message={doc.error} className={className} />;
+  if (doc.error) return <Failed message={plainFailure('The preview')} className={className} />;
   if (doc.loading) return <Waiting className={className} />;
   return (
     <div className={cn('flex min-h-0 flex-col overflow-hidden rounded-lg border bg-muted/30', className)} data-testid="document-text-view">
@@ -78,7 +79,7 @@ export function TextDocument({ url, text, kind, action, className }: { url?: str
 export function CsvDocument({ url, text, action, className }: { url?: string; text?: string; action?: React.ReactNode; className?: string }) {
   const doc = useDocumentText(url, text);
   const shown = React.useMemo(() => capRows(parseCsv(doc.text), doc.complete), [doc.text, doc.complete]);
-  if (doc.error) return <Failed message={doc.error} className={className} />;
+  if (doc.error) return <Failed message={plainFailure('The preview')} className={className} />;
   if (doc.loading) return <Waiting className={className} />;
   if (!shown.header.length) return <p className={cn('rounded-lg border p-6 text-sm text-muted-foreground', className)}>This file has no rows.</p>;
   const caption =
