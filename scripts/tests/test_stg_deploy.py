@@ -6,6 +6,7 @@ leaves out, or that 1 does not. Nothing here reaches Fly or a database."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -18,8 +19,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 # What `fly secrets list --json` prints in flyctl v0.5.12: lower-case name, digest and status keys. The stub keeps that
-# shape so the precheck is read against real output, not against whichever spelling the test author chose.
-SECRETS_WITH_OPENAI = '[{"name":"OPENAI_API_KEY","digest":"3f9a1c5e7b2d4a60","status":"Deployed"}]'
+# shape so the precheck is read against real output, not against whichever spelling the test author chose. The list
+# names every ${NAME} processes.toml hands a process (and OPENAI_API_KEY), so the staging env check, which refuses a
+# deploy while one is unset, lets these runs through to the steps they are about.
+_NEEDED = {*re.findall(r"\$\{([A-Z_][A-Z0-9_]*)\}", (ROOT / "deploy/fly/processes.toml").read_text()), "OPENAI_API_KEY"}
+SECRETS_WITH_OPENAI = json.dumps(
+    [{"name": n, "digest": "3f9a1c5e7b2d4a60", "status": "Deployed"} for n in sorted(_NEEDED)]
+)
 SECRETS_WITHOUT_OPENAI = '[{"name":"DATABASE_URL","digest":"b7d20e91c4a85f13","status":"Deployed"}]'
 _pin = re.search(r"^FROM \S*caddy:([^@\s]+)", (ROOT / "deploy/fly/Dockerfile").read_text(), re.M)
 assert _pin, "deploy/fly/Dockerfile has no caddy pin"
@@ -64,8 +70,14 @@ def run(tmp: Path, lab_migration: bool = False, **env: str) -> tuple[subprocess.
         "Dockerfile",
         "Caddyfile",
         "risk-lab.caddy",
+        "processes.toml",
+        "env.sh",
+        "check_staging_env.py",
     ):
         shutil.copy(ROOT / "deploy/fly" / name, repo / "deploy/fly" / name)
+    # The staging env check reads processes.toml, fly.toml and env.sh from the commit and loads the host from beside it.
+    (repo / "deploy/host").mkdir()
+    shutil.copy(ROOT / "deploy/host/ops_host.py", repo / "deploy/host/ops_host.py")
     # The model key check is `sh stg_model_keys.sh check`; the stub only logs that it was asked.
     (repo / "deploy/fly/stg_model_keys.sh").write_text('#!/bin/sh\necho "stg_model_keys ${1:-issue}" >> "$LOG"\n')
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]

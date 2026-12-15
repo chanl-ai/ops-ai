@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -32,6 +33,18 @@ exit 99
 """
 
 
+def _others() -> list[str]:
+    """Every ${NAME} in processes.toml at origin/develop, the commit these runs ship (REF below), except the secret
+    under test. The staging env check refuses a deploy while one is unset, so the fake app holds them all."""
+    text = subprocess.run(
+        ["git", "-C", str(ROOT), "show", "origin/develop:deploy/fly/processes.toml"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return sorted({*re.findall(r"\$\{([A-Z_][A-Z0-9_]*)\}", text)} - {"OPENAI_API_KEY"})
+
+
 def _deploy(tmp_path: Path, names: list[str], error: str = "") -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -51,7 +64,7 @@ def _deploy(tmp_path: Path, names: list[str], error: str = "") -> subprocess.Com
         # The migration check before the secret check compares REF with develop; develop against itself passes on any
         # branch. STG_ALLOW_NEW_MIGRATIONS=1 skips it too, but then a snapshot (fly proxy, pg_dump) precedes the build.
         "REF": "origin/develop",
-        "FAKE_FLY_JSON": json.dumps([{"Name": n} for n in names]),
+        "FAKE_FLY_JSON": json.dumps([{"Name": n} for n in [*names, *_others()]]),
         "FAKE_FLY_TABLE": table,
         "FAKE_FLY_ERROR": error,
     }
