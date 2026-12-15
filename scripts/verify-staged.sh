@@ -134,7 +134,7 @@ if touches '^scripts/check-public-paths\.mjs$'; then node scripts/check-public-p
 if [ "${#present[@]}" -gt 0 ]; then node scripts/check-public-paths.mjs "${present[@]}"; fi
 if [ "${#present[@]}" -gt 0 ]; then
   "$root/.venv/bin/python" "$root/scripts/scrub_board_paths.py" --root "$PWD" --check "${present[@]}" \
-    || { echo "verify-staged: a staged file names a home path or the machine login; run uv run python scripts/scrub_board_paths.py --apply"; exit 1; }
+    || { echo "verify-staged: a staged file names a home path or the machine login; run .venv/bin/python scripts/scrub_board_paths.py --apply"; exit 1; }
 fi
 # Every check a commit can break is a name on the one list (make/checks.mk): the migration downgrades, test token
 # lifetimes, imports between services and the code rules of every service among them. They run on this export with the
@@ -149,10 +149,7 @@ printf '%s\n' "${staged[@]}" > "$run/.staged"
 # A service's typecheck target runs `uv run pyright`, which would build an environment in the export; this `uv` runs the
 # command from the checkout's own environment instead. Any other uv command (the SBOM check's `uv export --frozen` on a
 # lock change) goes to the real uv, which reads the export's lock and writes nothing.
-real_uv="$(command -v uv || echo uv)"
-mkdir -p "$run/.bin"
-printf '#!/bin/sh\nif [ "$1" = run ]; then shift; exec "$@"; fi\nexec "%s" "$@"\n' "$real_uv" > "$run/.bin/uv"
-chmod +x "$run/.bin/uv"
+sh "$root/scripts/hook-uv-shim.sh" "$run/.bin"
 if [ -n "${OPS_FULL_HOOK:-}" ] && ! PATH="$run/.bin:$root/.venv/bin:$PATH" GIT_DIR="$git_dir" PYTHONPATH="$export_path" make -s -C "$tmp" checks STAGED=1 STAGED_FILES="$run/.staged" \
   PY="$root/.venv/bin/python" PYRIGHT="$root/.venv/bin/pyright" LINT_IMPORTS="$root/.venv/bin/lint-imports --no-logo" >"$run/.checks.log" 2>&1; then
   tail -60 "$run/.checks.log"; echo "verify-staged: make checks failed (above); fix what it names"; exit 1
@@ -168,7 +165,7 @@ if [ "${#py[@]}" -gt 0 ] && git -C "$root" rev-parse -q --verify MERGE_HEAD >/de
   py=("${kept[@]}")
 fi
 if [ "${#py[@]}" -gt 0 ]; then
-  fixhint="verify-staged: ruff refused the files above; run uv run ruff check --fix <file> and uv run ruff format <file>, stage the file, commit again"
+  fixhint="verify-staged: ruff refused the files above; run .venv/bin/ruff check --fix <file> and .venv/bin/ruff format <file>, stage the file, commit again"
   if [ "${#fix_skipped[@]}" -gt 0 ]; then fixhint="$fixhint (not fixed here because the working copy differs from the staged copy: ${fix_skipped[*]})"; fi
   "$root/.venv/bin/ruff" check "${py[@]}" || { echo "$fixhint"; exit 1; }
   "$root/.venv/bin/ruff" format --check "${py[@]}" || { echo "$fixhint"; exit 1; }

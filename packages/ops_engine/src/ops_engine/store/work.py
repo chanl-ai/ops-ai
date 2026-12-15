@@ -23,15 +23,15 @@ from ops_service_kit.http import Json
 from ops_store import Guarantee
 from ops_store.dialect import claim as claim_rows
 from ops_store.dialect import lock_key
+from ops_store.jobs import MAX_LAPSES
 from ops_store.team_scope import any_team
 
 from .clock import db_now, now_iso
 from .tables import ENGINE_BUILD, engine_runs, engine_work
 from .tx import CLAIM_WORK, Transactions
 
-# A row whose claim lapsed more often than this is not claimed again: its run kills the worker that takes it, and the
-# run reconciler marks it Stuck with that reason.
-MAX_LAPSES = 5
+# MAX_LAPSES (ops_store.jobs, one limit for every queue): a row whose claim lapsed more often is not claimed again; its
+# run kills the worker that takes it, and the run reconciler marks it Stuck with that reason.
 # Keys a claim passes over when each fills while it waits for its lock, before it gives up until the next poll.
 CAP_TRIES = 3
 # Rows a claim reads before it locks one; another claim holding them all at once is what makes it come back empty.

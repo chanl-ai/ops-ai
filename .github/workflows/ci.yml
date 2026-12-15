@@ -168,6 +168,16 @@ jobs:
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
           if git diff --name-only "$base" HEAD | grep -q '^packages/'; then uv run python scripts/check_tests_typecheck.py packages; fi
+      # The gateway-route check (make/checks.mk) runs the Caddyfile under a real Caddy and fails, never skips, without
+      # one. The binary is the one the staging image copies, taken out of its pinned image so the test runs what ships.
+      - name: Install the image's Caddy for the gateway route check
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
       - run: make -s checks
       - name: Script tests
         # The slowest check here; it runs whenever scripts/ or a workflow changed, so a pull request sees what the queue will.
@@ -366,6 +376,16 @@ jobs:
           # Chromium, as in the checks job; the setup action caches the browser by the lockfile.
           browser: ${{ matrix.part == 'checks' || matrix.part == 'scripts' }}
           infra: "true"
+      # The check list's gateway-route check needs the image's Caddy (the checks job installs it the same way).
+      - name: Install the image's Caddy for the gateway route check
+        if: matrix.part == 'checks'
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
       - env:
           PART: ${{ matrix.part }}
         run: |

@@ -56,6 +56,7 @@ from .agents import AgentDirectory, AgentsUsage
 from .ai import AiClients, models_clients
 from .embedding import Backlog, Embedder, ModelsEmbedder, keep_embedding
 from .files import FileIntake, file_intake
+from .people import PeopleDirectory, PlatformPeople
 from .query_steps import ModelsQuery, QueryModel
 from .readings import DocumentsReadings, Readings
 from .schedule import keep_syncing
@@ -192,6 +193,22 @@ def agents_usage(settings: Settings) -> AgentsUsage:
     return AgentsUsage(ServiceClient.for_settings(once, service="kb", audience="agents", scopes=["agents:view"]))
 
 
+def platform_people(settings: Settings) -> PlatformPeople | None:
+    """platform-service's directory of names, for the owner a base, a source or a document shows; None on a stack with
+    no platform-service, where the stored owner is shown as it is."""
+    if settings.platform is None:
+        return None
+    # One short try, as agents_usage does: a slow directory leaves the stored owner shown instead of holding every page
+    # for the endpoint's timeout and retries.
+    platform = settings.endpoint("platform").model_copy(
+        update={"timeout_s": settings.kb_people_timeout_s, "retries": 0}
+    )
+    short = settings.model_copy(update={"platform": platform})
+    return PlatformPeople(
+        ServiceClient.for_settings(short, service="kb", audience="platform", scopes=["settings:view"])
+    )
+
+
 def _tools_service(settings: Settings) -> ToolReader | None:
     """tools-service's gateway, for "tool" sources: the declared sources and one call per list page or item."""
     # An install with no plugin (Settings.plugins) has no tool sources: kb-service then calls no tools route at all.
@@ -287,6 +304,7 @@ def create_kb_app(
     auth: Auth | None = None,
     files: FileIntake | None = None,
     agents: AgentDirectory | None = None,
+    people: PeopleDirectory | None = None,
     tools: ToolReader | None = None,
     readings: Readings | None = None,
     schedule: bool = True,
@@ -357,6 +375,7 @@ def create_kb_app(
         HybridRetriever(engine, embedder),
         agents or agents_usage(Settings()),
         reader,
+        people=people or platform_people(Settings()),
         readings=readings,
         ocr=Settings().kb_ocr,
         embedder=embedder,
@@ -482,7 +501,6 @@ def create_kb_app(
     async def list_documents(  # pyright: ignore[reportUnusedFunction]
         kb_id: str,
         who: Person,
-        _: Tx,
         *,
         page: Page = 1,
         page_size: PageSize = 25,
@@ -497,6 +515,7 @@ def create_kb_app(
     ) -> JSONResponse:
         """A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
         the rows the other filters keep, so a chip's counts say what choosing it would show."""
+        # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         filters = {
             "sourceId": source_id,
             "status": status,
@@ -638,8 +657,9 @@ def create_kb_app(
         return ok(await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True))))
 
     @sources.get("/{source_id}/items", response_model=Envelope[ListResult[Item]], dependencies=SEARCHERS)
-    async def list_items(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def list_items(source_id: str, who: Person, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A source's documents, oldest first; `search` in the title or path; a facet by status."""
+        # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         return ok(await service.source_items(who, source_id, q))
 
     @sources.delete("/{source_id}", name="remove", status_code=204, response_class=Response)

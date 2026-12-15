@@ -1,0 +1,30 @@
+# The model gateway: the two OpenAI-compatible routes of models-service, for a local stack or an outside agent that
+# holds a model key. Imported only where deploy/fly/env.sh names this file, which it does when OPS_GATEWAY_ACCOUNT is
+# set; every other install keeps completions internal. The key (Authorization: Bearer mk_...) is the caller's login:
+# models-service refuses no key, an unknown key, a revoked or expired one, one over its cap or its rate.
+#
+# models-service reads who is charged, and what a call may spend or see, from headers the caller would otherwise choose.
+# Caddy applies header_up operations as add, then set, then delete, so X-Tenant-Id is set to the one account named in
+# OPS_GATEWAY_ACCOUNT (replacing any value the caller sent, repeats included) and every other such header is deleted.
+# The admin routes (keys, calls, admit, chat-model) are not listed here and stay internal.
+@gateway path /api/models/v1/models/chat/completions /api/models/v1/models/embeddings
+handle @gateway {
+	uri strip_prefix /api/models
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy {$OPS_UPSTREAM_MODELS:127.0.0.1:8730} {
+		import wait_for_upstream
+		flush_interval -1
+		header_up X-Tenant-Id {$OPS_GATEWAY_ACCOUNT}
+		header_up -X-Data-Sensitivity
+		header_up -X-Run-Spend-Cap
+		header_up -X-Budget-Id
+		header_up -X-Replay-Key
+		header_up -X-Call-Purpose
+		header_up -X-Run-Id
+		header_up -X-Step-Id
+		header_up -X-Thread-Id
+		header_up -X-Request-Hash
+	}
+}

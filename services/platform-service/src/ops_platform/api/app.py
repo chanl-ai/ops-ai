@@ -1273,12 +1273,15 @@ def create_public_app(
         _: Tx,
         request: Request,
         token: Annotated[str, Depends(_bearer)],
-        emails: Annotated[list[str], Query(min_length=1, max_length=IDS_MAX)],
+        emails: Annotated[list[str] | None, Query(max_length=IDS_MAX)] = None,
+        ids: Annotated[list[str] | None, Query(max_length=IDS_MAX)] = None,
         x_team_id: Annotated[str | None, Header()] = None,
     ) -> Any:
-        """The display names of the people `emails` names, so a list naming who did something shows a name
-        rather than an address. A person needs access.view where the request acts (no console screen calls it, a Chat
-        user's none); a service token needs the `settings:view` scope."""
+        """The display names of the people `emails` and `ids` (user ids) name, so a list naming who did something
+        shows a name rather than an address or an id. A person needs access.view where the request acts (no console
+        screen calls it, a Chat user's none); a service token needs the `settings:view` scope."""
+        if not emails and not ids:
+            raise ValidationFailed("Name at least one email or id.", code="people_required")
         if readers.signs(token):
             svc = await service_of(token)
             if "settings:view" not in svc.scopes:
@@ -1288,7 +1291,7 @@ def create_public_app(
             actor = await reading(await claims_of(request, token), x_team_id)
             await reads_access(actor)
             tenant = actor.tenant_id
-        return ok([p.model_dump(by_alias=True) for p in await team_store.people_names(tenant, emails)])
+        return ok([p.model_dump(by_alias=True) for p in await team_store.people_names(tenant, emails or [], ids)])
 
     @app.put("/v1/policies/{key}", tags=["policies"], response_model=Envelope[PolicyOut], responses=ERRORS)
     async def set_policy(  # pyright: ignore[reportUnusedFunction]
