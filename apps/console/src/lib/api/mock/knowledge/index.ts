@@ -383,6 +383,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             id: id('kb'),
             name: input.name,
             owner: input.owner,
+            ownerName: input.owner,
             answer: defaultAnswer,
             sync: defaultSync,
             sourceDefaults: defaultSourceDefaults,
@@ -422,6 +423,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           if (rest.name && kbs.some((x) => x.id !== kid && x.name.toLowerCase() === rest.name!.toLowerCase())) throw new ApiError('A knowledge base with this name already exists.', 409);
           if (rest.metadataProfile) rest.metadataProfile = { required: Array.from(new Set(rest.metadataProfile.required.map(snakeKey).filter(Boolean))) };
           Object.assign(k, rest);
+          if (rest.owner) k.ownerName = rest.owner;
           if (retrieval) k.retrieval = { ...k.retrieval, ...retrieval };
           if (rest.metadataProfile) regovern();
           return k;
@@ -843,6 +845,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
         run(() => {
           const it = itemOr404(iid);
           it.owner = owner;
+          it.ownerName = owner;
           return it;
         }),
       remove: (iid) =>
@@ -867,8 +870,10 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             const v = raw.trim();
             if (!v) continue;
             const key = snakeKey(k);
-            if (key === 'owner') it.owner = v;
-            else if (key === 'effective_date') {
+            if (key === 'owner') {
+              it.owner = v;
+              it.ownerName = v;
+            } else if (key === 'effective_date') {
               if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ApiError('Effective date is a date such as 2026-07-01.', 422);
               it.effectiveDate = v;
             } else it.metadata = { ...it.metadata, [key]: v };

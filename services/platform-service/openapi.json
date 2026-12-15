@@ -4634,12 +4634,17 @@
             "title": "Email",
             "type": "string"
           },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
           }
         },
         "required": [
+          "id",
           "email",
           "name"
         ],
@@ -13855,21 +13860,47 @@
     },
     "/v1/people-names": {
       "get": {
-        "description": "The display names of the people `emails` names, so a list naming who did something shows a name\nrather than an address. A person needs access.view where the request acts (no console screen calls it, a Chat\nuser's none); a service token needs the `settings:view` scope.",
+        "description": "The display names of the people `emails` and `ids` (user ids) name, so a list naming who did something\nshows a name rather than an address or an id. A person needs access.view where the request acts (no console\nscreen calls it, a Chat user's none); a service token needs the `settings:view` scope.",
         "operationId": "people_names",
         "parameters": [
           {
             "in": "query",
             "name": "emails",
-            "required": true,
+            "required": false,
             "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 1000,
-              "minItems": 1,
-              "title": "Emails",
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Emails"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
             }
           },
           {

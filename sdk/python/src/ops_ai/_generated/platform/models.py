@@ -519,6 +519,7 @@ class PermissionVersionOut(TypedDict, closed=True):
 
 class PersonName(TypedDict, closed=True):
     email: str
+    id: str
     name: str
 
 

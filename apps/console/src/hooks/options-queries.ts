@@ -29,6 +29,16 @@ export const linkToolOptions: OptionSource<ToolOptionsPage> = { key: 'link-tool-
 export const fileOptions: OptionSource = { key: 'file-options', fetch: (p) => api.files.options(p) };
 /** The team's active people, by email: who a task is sent to. */
 export const peopleOptions: OptionSource = { key: 'people-options', fetch: (p) => api.settings.members.options(p) };
+/**
+ * The people picker for a record that already names its person. That value is labelled with the name the record came
+ * with (the service joins it), so it reads as a name when the value is a user id, or the person may not list the
+ * team's people; any other value, and every search, goes to the people list.
+ */
+export const heldPersonOptions = (held: { value: string; name: string }): OptionSource => ({
+  key: `people-options:${held.value}:${held.name}`,
+  fetch: (p) =>
+    p.ids?.length === 1 && p.ids[0] === held.value ? Promise.resolve({ data: [{ id: held.value, label: held.name }], nextCursor: null }) : peopleOptions.fetch(p),
+});
 /** Who a role can be given to in the team the console acts in: its people and the workspace's groups, one list. */
 export const roleHolderOptions = (roleId: string): OptionSource => ({ key: `role-holder-options:${roleId}`, fetch: (p) => api.teams.roleHolderOptions!(roleId, p) });
 /**
