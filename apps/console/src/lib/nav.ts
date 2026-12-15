@@ -157,9 +157,22 @@ function ownOffered(allows: Allows, item: NavItem): boolean {
   return allows(item.needs) === true || (item.or ?? []).some((n) => allows(n) === true);
 }
 
-/** A child page is offered on its own cell, or on its parent's when it names none (Runs is open to who may open Workflows). */
+/**
+ * A child page is offered on its own cell, or on its parent's when it names none (Runs is open to who may open Workflows).
+ * A flag adds to the parent's cell: the install turning a page on does not open it to someone the parent is closed to.
+ */
+function childOffered(allows: Allows, item: NavItem, child: NavChild): boolean {
+  if (child.needs && !('flag' in child.needs)) return allows(child.needs) === true;
+  return (!child.needs || allows(child.needs) === true) && ownOffered(allows, item);
+}
+
 export function childrenOffered(allows: Allows, item: NavItem): NavChild[] {
-  return (item.children ?? []).filter((c) => (c.needs ? allows(c.needs) === true : ownOffered(allows, item)));
+  return (item.children ?? []).filter((c) => childOffered(allows, item, c));
+}
+
+/** Whether one page of a section is offered: the sidebar, Find and the title menu all ask this. */
+export function pageOffered(allows: Allows, page: SectionPage): boolean {
+  return page.child ? childOffered(allows, page.item, page.child) : ownOffered(allows, page.item);
 }
 
 /** The rows of an area the person may open: every item that draws a row. */
@@ -273,8 +286,10 @@ export function crumbsFor(pathname: string): Crumb[] {
 }
 
 /** The pages grouped under one sidebar item, for the title switcher: the item's name, then the parent page and its children. Null when the item has no children. */
-export function sectionFor(pathname: string): { label: string; pages: { href: string; label: string; icon?: Icon; needs?: NavGate }[] } | null {
+export interface SectionPage { href: string; label: string; icon?: Icon; needs?: NavGate; item: NavItem; child?: NavChild }
+export function sectionFor(pathname: string): { label: string; pages: SectionPage[] } | null {
   const best = navMatch(pathname);
   if (!best?.item.children?.length) return null;
-  return { label: best.item.title, pages: [{ href: best.item.url, label: best.item.tabTitle ?? best.item.title, icon: best.item.tabIcon, needs: best.item.needs }, ...best.item.children.map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs }))] };
+  const item = best.item;
+  return { label: item.title, pages: [{ href: item.url, label: item.tabTitle ?? item.title, icon: item.tabIcon, needs: item.needs, item }, ...(item.children ?? []).map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs, item, child: c }))] };
 }
