@@ -80,7 +80,9 @@ guard=$( (. "$dir/stg_env.sh"; . "$dir/stg_db.sh"; stg_require_staging_app; echo
 echo "app=$STG_APP file=$(grep '^STG_APP=' "$OPS_STAGING_CONFIG/staging.env") guard=$guard skip_walk=${SKIP_WALK:-} \\
 allow=${STG_ALLOW_NEW_MIGRATIONS:-} expires=${STG_PROTO_EXPIRES:-}" >> "$FAKE_DIR/deploy.log"
 [ "$guard" = ok ] || exit 2
-printf '[{"config":{"metadata":{"proto_expires":"%s"}}}]\\n' "$STG_PROTO_EXPIRES" > "$FAKE_DIR/machines-$STG_APP.json"
+if [ "${FAKE_NO_EXPIRY:-}" != 1 ]; then
+  printf '[{"config":{"metadata":{"proto_expires":"%s"}}}]\\n' "$STG_PROTO_EXPIRES" > "$FAKE_DIR/machines-$STG_APP.json"
+fi
 exit "${FAKE_DEPLOY_EXIT:-0}"
 """
 
@@ -262,11 +264,21 @@ def test_up_runs_each_step_in_order_with_no_value_shown_and_ends_the_app_unless_
 
 
 @pytest.mark.parametrize(
-    "fails", [{"FAKE_FAIL_ON": "secrets import"}, {"FAKE_DEPLOY_EXIT": "1"}, {"FAKE_FAIL_ON": "apps create"}]
+    "fails",
+    [
+        {"FAKE_FAIL_ON": "secrets import"},
+        {"FAKE_DEPLOY_EXIT": "1"},
+        {"FAKE_FAIL_ON": "apps create"},
+        # PROTO_KEEP=1 keeps the app of a run that succeeded. A failed run's app has no expiry on its machine yet (the
+        # deploy did not finish, or the expiry did not reach it), so no sweep would ever end it.
+        {"PROTO_KEEP": "1", "FAKE_DEPLOY_EXIT": "1"},
+        {"PROTO_KEEP": "1", "FAKE_NO_EXPIRY": "1"},
+    ],
 )
 def test_a_failed_step_destroys_the_app_and_leaves_no_secrets_behind(tmp_path: Path, fails: dict[str, str]) -> None:
-    """Fails when a run that stops at the secrets, the deploy or the app's creation leaves the app running (it would be
-    billed and share staging's database until someone found it), or leaves the folder of pulled secrets on disk."""
+    """Fails when a run that stops at the secrets, the deploy, the expiry check or the app's creation leaves the app
+    running, with PROTO_KEEP=1 too (it would be billed and share staging's database until someone found it), or leaves
+    the folder of pulled secrets on disk."""
     done, fake = run(tmp_path, **fails)
     assert done.returncode != 0, done.stdout + done.stderr
     made = calls(fake)
