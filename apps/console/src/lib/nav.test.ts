@@ -10,7 +10,7 @@ test('an admin sees every section, each holding every row of its area exactly on
   const sections = sidebarSections(everything);
   assert.deepEqual(sections.map((s) => s.label), ['Work', 'Agent Builder', 'Data Gateway', 'Governance']);
   // Decided 2026-12-14: AI Risk is part of Governance, risk work first and administration last.
-  assert.deepEqual(sections[3].items.map((i) => i.title), ['Portfolio', 'Policy library', 'Evals', 'Reviews', 'Activity', 'Access', 'Policies', 'Settings']);
+  assert.deepEqual(sections[3].items.map((i) => i.title), ['Portfolio', 'Policy library', 'AI inventory', 'Evals', 'Reviews', 'Activity', 'Access', 'Policies', 'Settings']);
   // Owner, 12 November: Workflows sits under Agents, then Channels.
   assert.deepEqual(sections[1].items.slice(0, 3).map((i) => i.title), ['Agents', 'Workflows', 'Channels']);
   const listed = sections.flatMap((s) => s.items.map((i) => i.url));
@@ -49,11 +49,11 @@ test('a person who can chat and open the Overview opens Work on the Overview', (
   assert.equal(firstPageOf('Work', everything), '/overview');
 });
 
-const RISK_ROWS = ['/risk', '/risk/library'];
+const RISK_ROWS = ['/risk', '/risk/library', '/govern/models'];
 const riskRows = (allows: Allows) => rowsOfArea('Govern', allows).map((i) => i.url).filter((u) => RISK_ROWS.includes(u));
 
 // The risk rows exist only while the install turns risk_area on: off, Governance reads as it did before them.
-test('the Portfolio and Policy library rows are offered only while risk_area is on', () => {
+test('the Portfolio, Policy library and AI inventory rows are offered only while risk_area is on', () => {
   const flagOff = (needs?: NavGate) => !(needs && 'flag' in needs);
   assert.deepEqual(riskRows(flagOff), []);
   assert.deepEqual(rowsOfArea('Govern', flagOff).map((i) => i.title), ['Evals', 'Reviews', 'Activity', 'Access', 'Policies', 'Settings']);
