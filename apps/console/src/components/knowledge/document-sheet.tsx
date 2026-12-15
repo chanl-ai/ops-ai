@@ -349,7 +349,7 @@ export function DocumentSheet({
 
               <TabsContent value="metadata" className="flex flex-col pt-1">
                 <FieldSectionLabel>Governance</FieldSectionLabel>
-                <FieldRow label="Owner" value={item.owner} />
+                <FieldRow label="Owner" value={item.ownerName || item.owner} />
                 <FieldRow label="Version" value={item.version} mono />
                 <FieldRow label="Effective" value={dateOnly(item.effectiveDate)} />
                 <FieldRow label="Supersedes" value={item.supersedes} />
@@ -495,7 +495,7 @@ export function DocumentSheet({
             <SelectContent>
               {Array.from(new Set([...owners, ...(item ? [item.owner] : [])])).map((o) => (
                 <SelectItem key={o} value={o}>
-                  {o}
+                  {o === item?.owner ? item.ownerName || o : o}
                 </SelectItem>
               ))}
             </SelectContent>

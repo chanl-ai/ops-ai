@@ -63,9 +63,17 @@ command = ["/app/.venv/bin/python", "-m", "ops_kb"]
 env = { OPS_DATABASE_URL = "${OPS_DATABASE_URL_KB}", OPS_SERVICE_SIGNING_KEY = "${OPS_SVC_KEY_KB}", OPS_SERVICE_SIGNING_KID = "svc-kb-1", OPS_MODELS_KEY = "${OPS_MODELS_KEY_KB}", OPS_TOOLS__TIMEOUT_S = "60" }
 ready = "http://127.0.0.1:8740/health"
 
+# Draws a Word file or deck as PDF for documents-service (docs/deploy/converter.md). Port 8780, not the worker's default
+# 8770: the code runner above holds 8770, a second bind there fails, and the runner's /health would still pass this gate.
+# It opens untrusted files inside the machine's one container, so it is not isolated here as it is in its own image.
+[process.converter]
+command = ["/app/.venv/bin/python", "/app/deploy/images/converter/server.py"]
+env = { OPS_CONVERTER_HOST = "127.0.0.1", OPS_CONVERTER_PORT = "8780" }
+ready = "http://127.0.0.1:8780/health"
+
 [process.documents]
 command = ["/app/.venv/bin/python", "-m", "ops_documents"]
-env = { OPS_DATABASE_URL = "${OPS_DATABASE_URL_DOCUMENTS}", OPS_SERVICE_SIGNING_KEY = "${OPS_SVC_KEY_DOCUMENTS}", OPS_SERVICE_SIGNING_KID = "svc-documents-1", OPS_MODELS_KEY = "${OPS_MODELS_KEY_DOCUMENTS}" }
+env = { OPS_DATABASE_URL = "${OPS_DATABASE_URL_DOCUMENTS}", OPS_SERVICE_SIGNING_KEY = "${OPS_SVC_KEY_DOCUMENTS}", OPS_SERVICE_SIGNING_KID = "svc-documents-1", OPS_MODELS_KEY = "${OPS_MODELS_KEY_DOCUMENTS}", OPS_DOCUMENTS_CONVERTER_URL = "http://127.0.0.1:8780" }
 ready = "http://127.0.0.1:8760/health"
 
 # No ready gate: its health answers 503 until a model is bound, and nothing below needs it to start.

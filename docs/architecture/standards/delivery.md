@@ -43,7 +43,10 @@ under `services/`, `packages/` or `deploy/database/`; `golden-ddl` (the SQL Serv
 changes a service's `store/` or `migrations/`, `packages/ops_store`, `deploy/database/`, the engine's store, the
 checkpointer's tables or `deploy/images/chains` (what compiles into a golden file); `lint-imports` (the import
 contracts alone) on a pull request that changes a Python file under `services/` or `packages/`, `.importlinter` or a
-`pyproject.toml` and plans the full suite, so the contracts are read where `checks` does not run. A skipped job counts
+`pyproject.toml` and plans the full suite, so the contracts are read where `checks` does not run; `gateway-route` (the
+model gateway's route test under the image's Caddy) on a pull request that changes the gateway's Caddy files and plans
+the full suite, for the same reason; the script tests run when `scripts/`, a workflow, `deploy/fly` or `deploy/images`
+changes. A skipped job counts
 as passed in `ci-ok`. `[ci full]` in the pull request title, or the `ci:full` label, runs every job.
 
 Before a pull request is pushed, the tests of the files it touches pass (`make test`, which selects from `origin/develop`); the hosted run gates, and the merge queue runs the heavy jobs. `make ci-local FULL=1` reproduces a red heavy job locally.
