@@ -140,6 +140,8 @@ WIDENINGS: dict[str, set[str]] = {
     "MOVE_TENANTS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
     # A base delete keeps a source it made that another team's base reads; the caller sees only its team's links.
     "READERS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
+    # A base create refuses an id a deleted base held in any team; it reads only whether that id is retired.
+    "RETIRED_IDS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
     "DEMO_SEED": {"services/kb-service/src/ops_kb/__main__.py"},
     "MOVE_FILES": {"services/kb-service/src/ops_kb/__main__.py"},
     # The knowledge schedule finds each tenant's due tool sources, then syncs each in its own team's scope.
