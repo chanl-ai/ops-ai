@@ -14,12 +14,13 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 
 from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
 from ops_service_kit.settings import Settings
 
-from .conftest import DEMO_PASSWORD, SignInRig
+from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
 from .test_risk_projects import PROJECTS, Edge, FakeAgents, FakeKnowledge, risk_reader
 
 INVENTORY = "/v1/risk/inventory"
@@ -206,3 +207,49 @@ async def test_a_person_without_access_manage_is_refused_all_three_intake_routes
     assert codes == dict.fromkeys(seen, (403, "admin_required")), codes
     latest = await signin.public.get(f"{at}/assessment", headers=signin.admin)
     assert latest.json()["data"] is None, latest.text
+
+
+async def test_a_sample_install_refuses_an_assessment_and_a_level_set_with_409(
+    sample_on: None, signin: SignInRig
+) -> None:
+    at = f"{PROJECTS}/rp_sample_any"
+    submitted = await _submit(signin, "rp_sample_any", LOWEST)
+    level = await signin.public.put(
+        f"{at}/risk-level", json={"riskLevel": "low", "reason": "Reviewed."}, headers=signin.admin
+    )
+    codes = [(r.status_code, r.json()["error"]["code"]) for r in (submitted, level)]
+    assert codes == [(409, "sample_source")] * 2, codes
+
+
+async def test_another_teams_project_is_not_found_when_setting_its_level(edge: Edge, signin: SignInRig) -> None:
+    project = await _project(signin, "Other team level")
+    other = await risk_reader(signin, f"level-other@{signin.zone}")
+    r = await signin.public.put(
+        f"{PROJECTS}/{project['id']}/risk-level", json={"riskLevel": "low", "reason": "Not mine."}, headers=other
+    )
+    assert (r.status_code, r.json()["error"]["code"]) == (404, "not_found"), r.text
+
+
+async def test_a_new_project_cannot_start_at_critical_without_an_assessment(edge: Edge, signin: SignInRig) -> None:
+    r = await signin.public.post(
+        PROJECTS,
+        json={"name": "Critical at create", "kind": "model", "usesAi": True, "residual": "critical"},
+        headers=signin.admin,
+    )
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "validation_failed"), r.text
+    assert "residual" in r.text, r.text
+    assert edge.kb.calls == []
+
+
+async def test_an_assessed_project_is_deleted_with_its_assessments(edge: Edge, signin: SignInRig) -> None:
+    project = await _project(signin, "Assessed then deleted")
+    assert (await _submit(signin, project["id"], LOWEST)).status_code == 201
+    gone = await signin.public.delete(f"{PROJECTS}/{project['id']}", headers=signin.admin)
+    assert gone.status_code == 204, gone.text
+    async with seed_tx(signin.engine, signin.tenant) as c:
+        left = (
+            await c.execute(
+                sa.text("SELECT count(*) FROM risk_assessments WHERE project_id = :p"), {"p": project["id"]}
+            )
+        ).scalar_one()
+    assert left == 0, left

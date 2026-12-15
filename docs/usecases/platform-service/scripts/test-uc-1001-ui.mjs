@@ -32,6 +32,7 @@ await run(
     const errors = [];
     const browser = await chromium.launch();
     let hub = null;
+    const named = `Claims triage ${Math.random().toString(36).slice(2, 6)}`;
     try {
       const page = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
       const tab = () => page.getByTestId('risk-assessment-questions');
@@ -39,7 +40,7 @@ await run(
       await step('1 a new project opens on questions, and Save waits for every answer', async () => {
         await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
-        await page.locator('#risk-project-name').fill(`Claims triage ${Math.random().toString(36).slice(2, 6)}`);
+        await page.locator('#risk-project-name').fill(named);
         await page.getByRole('radio', { name: /Something else/ }).click();
         await page.getByTestId('risk-project-create').click();
         await page.waitForURL(/\/risk\/hub\/rp_/, { timeout: 60_000 });
@@ -74,11 +75,21 @@ await run(
         const count = Number((card.match(/\n(\d+)\n/) ?? [])[1] ?? 0);
         await page.screenshot({ path: join(SHOTS, 'portfolio-critical-1440.png') });
         check('2b the Portfolio summary counts the critical project', shown && count >= 1, { shown, card });
-        await page.goto(`${hub}?tab=assessment`, { waitUntil: 'domcontentloaded' });
-        await page.getByTestId('risk-assessment-result').waitFor({ timeout: 60_000 });
+      }, page);
+
+      await step('2c the Risk level filter offers Critical and keeps the critical project', async () => {
+        await page.getByTestId('risk-projects').locator('[data-slot="popover-trigger"]', { hasText: 'Risk level' }).click();
+        const option = page.getByRole('option', { name: 'Critical' });
+        const offered = await option.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        if (offered) await option.click();
+        await page.keyboard.press('Escape');
+        const kept = offered && (await page.getByTestId('risk-projects').getByText(named).isVisible());
+        check('2c the Risk level filter offers Critical and keeps the critical project', kept, { offered, kept });
       }, page);
 
       await step('3 the admin sets the level to High only with a reason, and the reason shows', async () => {
+        await page.goto(`${hub}?tab=assessment`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-assessment-result').waitFor({ timeout: 60_000 });
         await page.getByTestId('risk-level-set-open').click();
         await page.getByTestId('risk-level-high').click();
         const held = await page.getByTestId('risk-level-set-save').isDisabled();
