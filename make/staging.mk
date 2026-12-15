@@ -11,7 +11,7 @@ stg-deploy: ## Build and deploy REF (default HEAD) to your staging app (STG_APP)
 stg-deploy-ci: ## Deploy REF (default develop) to staging on GitHub (deploy-staging.yml) and watch the run; SKIP_WALK=1, REASON=; changes the live app
 	sh $(ROOT)/deploy/fly/stg_deploy_ci.sh
 
-stg-prototype-up: ## Try a risky change on a throwaway Fly app <prefix>-proto-<NAME> that shares staging's database: make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project> OPENAI_API_KEY=<in env> [KEEP=1] [DRY=1]; refuses a branch with a migration; ends the app on exit unless KEEP=1; expires in 2 hours
+stg-prototype-up: ## Try a risky change on a throwaway Fly app <prefix>-proto-<NAME> that shares staging's database: make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project> OPENAI_API_KEY=<in env> [PROTO_KEEP=1] [DRY=1]; refuses a branch with a migration; ends the app on exit unless PROTO_KEEP=1; expires in 2 hours
 	sh $(ROOT)/deploy/fly/stg_prototype.sh up
 
 stg-prototype-down: ## Destroy a throwaway app: make stg-prototype-down NAME=<short>, or EXPIRED=1 for every one past its expiry; an app already gone is fine; DRY=1 prints the steps
@@ -49,8 +49,9 @@ model-gateway-probe: ## No-spend check that staging's model gateway is on and re
 	@[ "$(or $(ENV),staging)" = staging ] || { echo "model-gateway-probe: ENV must be staging"; exit 2; }
 	@. $(ROOT)/deploy/fly/stg_env.sh; python3 $(ROOT)/deploy/fly/probe_model_gateway.py "https://$$STG_APP.fly.dev"
 
-stg-health: ## Every process on the staging machine, up or down
+stg-health: ## Every process on the staging machine, up or down, and that the live converter runs as its own user with no machine secrets and no way into /data (read only)
 	@. $(ROOT)/deploy/fly/stg_env.sh; fly ssh console -a "$$STG_APP" -C "python3 /app/deploy/host/ops_host.py --check /app/deploy/fly/processes.toml"
+	@. $(ROOT)/deploy/fly/stg_env.sh; fly ssh console -a "$$STG_APP" -C "python3 /app/deploy/fly/check_converter_lockdown.py"
 
 env-pull: ## Optional: write the config files your secrets manager holds under FILE_<NAME> (CONFIG=stg or dev; set OPS_SECRETS_CMD to the command that prints them as JSON) into $OPS_STAGING_CONFIG (default ~/.config/ops-ai), mode 600; make env-pull SECRETS_PROJECT=<project> [CONFIG=stg|dev]; never prints a value
 	@python3 $(ROOT)/scripts/env_pull.py --project "$(SECRETS_PROJECT)" --config "$(or $(CONFIG),stg)"

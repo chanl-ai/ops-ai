@@ -1,6 +1,8 @@
 #!/bin/sh
 # make stg-deploy: staging from one image on one Fly app (deploy/fly/fly.toml), in one command. From `git archive REF`
-# (default HEAD), so other builders' uncommitted files never reach the image:
+# (default HEAD), so other builders' uncommitted files never reach the image. Before the build it refuses a REF whose
+# migrations develop lacks, an app without the OPENAI_API_KEY secret, and an app that lacks any other variable
+# processes.toml names (check_staging_env.py, names only):
 #   1 build   the runtime image on Fly's remote builder, pushed as registry.fly.io/<app>:<sha>
 #   2 deploy  the release command migrates every chain as the superuser, then the machine is replaced in place
 #   3 grants  grants.sql from `make db-ddl` at REF (a throwaway local PostgreSQL), applied through `fly proxy`, so a table
@@ -78,6 +80,12 @@ if [ "$rollback" != 1 ]; then
     echo "stg-deploy: the Fly secret OPENAI_API_KEY is not set on $app, so chat has no model; the owner sets it with: fly secrets set OPENAI_API_KEY=... -a $app" >&2
     exit 2
   fi
+  # The host refuses to start while a ${NAME} in processes.toml is unset; name each one now, from the same secret list,
+  # instead of after the build. The three files are REF's, read by the host's own reader (check_staging_env.py).
+  mkdir -p "$work/envcheck"
+  git -C "$root" archive "$sha" deploy/fly/processes.toml deploy/fly/fly.toml deploy/fly/env.sh | tar -x -C "$work/envcheck"
+  printf '%s' "$names" | python3 "$root/deploy/fly/check_staging_env.py" --root "$work/envcheck" --fly-secrets - --config-dir "$conf" \
+    || { echo "stg-deploy: refused, nothing built" >&2; exit 2; }
 fi
 
 # A head with new migrations is about to change the shared database: keep a copy first (make stg-db-restore). After the
@@ -169,6 +177,11 @@ fi
 fly ssh console -a "$app" -C "python3 /app/deploy/fly/check_ocr.py" >"$work/ocr.txt" 2>&1 || { cat "$work/ocr.txt"; exit 1; }
 grep -E '^(ok|FAIL) ocr' "$work/ocr.txt"
 step "OCR available"
+# The page converter runs as its own account with no machine secrets and no way into /data (processes.toml, entrypoint.sh);
+# read from the live process, so a deploy that lost any of it fails here and not only in a test of the files.
+fly ssh console -a "$app" -C "python3 /app/deploy/fly/check_converter_lockdown.py" >"$work/lockdown.txt" 2>&1 || { cat "$work/lockdown.txt"; exit 1; }
+cat "$work/lockdown.txt"
+step "converter locked down"
 # A 200 for /login proves nothing if the page is a cached copy from the previous build: check that a script it names exists.
 python3 - "$origin" <<'PY' || { echo "stg-deploy: /login references scripts this build does not serve"; exit 1; }
 import re, sys, urllib.request

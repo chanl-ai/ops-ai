@@ -5,11 +5,16 @@ so one request converts and up to OPS_CONVERTER_MAX_WAITING more wait for it. Th
 before its body is read, because every request past that point holds its whole upload in memory. Each call gets a
 fresh temp folder and its own LibreOffice profile, so a file that crashes soffice leaves nothing behind for the next
 one.
+
+GET /health answers as soon as the port is open. GET /health/convert converts a one-paragraph Word file and answers 200
+only when LibreOffice drew a PDF, so a missing library, a broken profile folder or a user that cannot run soffice shows
+there and not first in a customer's upload.
 """
 
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import shutil
@@ -19,6 +24,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -51,15 +57,65 @@ _admitted = threading.BoundedSemaphore(1 + MAX_WAITING)
 
 
 def reap_orphans() -> None:
-    """Collects the helper processes soffice leaves behind when its group is killed. This server is the container's
-    PID 1, so they are re-parented to it and stay zombies until waited for; at the container's process limit every
-    later conversion fails to start and answers 422. Called while the lock is held, when no other child exists."""
+    """Collects the helper processes soffice leaves behind when its group is killed. A zombie stays until its parent
+    waits for it, and at the container's process limit every later conversion fails to start and answers 422.
+    Only the converter image makes this server PID 1: there the orphans are re-parented to it and this loop is the
+    only thing that waits for them. On the staging machine it is not PID 1. The machine's init is, and the process host
+    (deploy/host/ops_host.py) is the entrypoint, so the orphans go to the init, waitpid(-1) here sees none and returns
+    at once, and whether that init collects them has not been measured. waitpid(-1) reaches only this server's own
+    children, so it never takes another process's exit status. Called while the lock is held, when no other child
+    exists."""
     for _ in range(20):
         try:
             if os.waitpid(-1, os.WNOHANG)[0] == 0:
                 time.sleep(0.05)
         except ChildProcessError:
             return
+
+
+def probe_document() -> bytes:
+    """The smallest Word file LibreOffice opens: one paragraph, built in memory so the probe reads no file."""
+    parts = {
+        "[Content_Types].xml": (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/word/document.xml" '
+            'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+        ),
+        "_rels/.rels": (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Target="word/document.xml" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/></Relationships>'
+        ),
+        "word/document.xml": (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>health</w:t></w:r></w:p></w:body></w:document>"
+        ),
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in parts.items():
+            archive.writestr(name, text)
+    return buffer.getvalue()
+
+
+def probe() -> tuple[int, str]:
+    """Convert the probe document through the same path a request takes: (200, "ok") when LibreOffice drew a PDF,
+    (200, "busy") when a conversion is already running, which is LibreOffice working, and (503, why) otherwise. A
+    probe never waits for the lock, so it cannot queue behind a real file or hold one while a request waits."""
+    if not _lock.acquire(blocking=False):
+        return 200, "busy"
+    try:
+        code, result = convert(probe_document(), ".docx")
+    finally:
+        _lock.release()
+    if code == 200 and isinstance(result, bytes) and result.startswith(b"%PDF"):
+        return 200, "ok"
+    return 503, str(result) if code != 200 else "the drawing is not a PDF"
 
 
 def convert(data: bytes, suffix: str) -> tuple[int, bytes | str]:
@@ -116,8 +172,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps({"error": message}).encode(), "application/json")
 
     def do_GET(self) -> None:
-        if urlparse(self.path).path == "/health":
+        path = urlparse(self.path).path
+        if path == "/health":
             self._send(200, b'{"status":"ok"}', "application/json")
+        elif path == "/health/convert":
+            # Not the readiness or container probe: those run every half second to 15 s and must answer at once,
+            # while this one starts LibreOffice. `ops_host.py --check` reads it, with a timeout for a cold start.
+            code, state = probe()
+            self._send(code, json.dumps({"status" if code == 200 else "error": state}).encode(), "application/json")
         else:
             self._text(404, "not found")
 

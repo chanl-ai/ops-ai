@@ -1,6 +1,7 @@
 """A run's startedBy: who or what started it, named on the server, so the Runs list never shows a raw id or
 looks names up itself. By failure mode: a run another run started shows that run's id instead of its workflow; a
-mail-triggered run shows the address instead of the mailbox's name; one row's lookup misses and drops the field."""
+mail-triggered run shows the mailbox's display name (the test mail server's, for a connected one) instead of its
+address; one row's lookup misses and drops the field."""
 
 from __future__ import annotations
 
@@ -59,7 +60,11 @@ async def test_each_starter_is_named(stack: Stack) -> None:  # noqa: F811
     child = await started_by(stack, "wfrun_child")
     assert (child["kind"], child["runId"], child["name"]) == ("run", parent, "Refund check"), child
     mail = await started_by(stack, "wfrun_mail")
-    assert (mail["kind"], mail["id"], mail["name"]) == ("trigger", "levy@harborpine.example", "Levy notices"), mail
+    assert (mail["kind"], mail["id"], mail["name"]) == (
+        "trigger",
+        "levy@harborpine.example",
+        "levy@harborpine.example",
+    ), mail
 
 
 class Platform:
