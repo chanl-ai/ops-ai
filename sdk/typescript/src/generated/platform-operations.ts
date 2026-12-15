@@ -671,6 +671,17 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_delete_project": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/risk/projects/{project_id}",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_owner_options": {
     "body": null,
     "headers": [],

@@ -169,6 +169,31 @@ class RiskProjects(TenantDb):
             )
             return {(str(r.subject_kind), str(r.subject_id)): (str(r.id), str(r.name)) for r in found}
 
+    async def delete(self, tenant_id: str, team_id: str, project_id: str, *, actor: str, request_id: str) -> bool:
+        """Removes the team's project and writes its audit entry together; False when the team holds no such project."""
+        key = (
+            risk_projects.c.tenant_id == tenant_id,
+            risk_projects.c.team_id == team_id,
+            risk_projects.c.id == project_id,
+        )
+        async with self.team_tx(tenant_id, team_id) as c:
+            # Read, then deleted only while it is still there: two deletes at once write one entry.
+            gone = (await c.execute(sa.select(risk_projects.c.name, risk_projects.c.kb_id).where(*key))).first()
+            if gone is None or (await c.execute(risk_projects.delete().where(*key))).rowcount != 1:
+                return False
+            await record(
+                c,
+                tenant_id=tenant_id,
+                team_id=team_id,
+                actor=actor,
+                action="risk_project.deleted",
+                target_kind="risk_project",
+                target_id=project_id,
+                request_id=request_id,
+                detail={"name": gone[0], "kbId": gone[1]},
+            )
+        return True
+
     async def insert(self, tenant_id: str, p: RiskProjectRecord, *, actor: str, request_id: str) -> None:
         """Saves `p` and its audit entry together. ProjectConflict when a row already holds its id, name or subject."""
         async with self.team_tx(tenant_id, p.team_id) as c:

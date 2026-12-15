@@ -600,6 +600,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_delete_project": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/risk/projects/{project_id}",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_owner_options": {
         "body": None,
         "headers": [],
@@ -1370,6 +1379,10 @@ class Operations:
         "Create Project"
         return self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_delete_project(self, project_id: str) -> Any:
+        "Delete Project"
+        return self._t.call(SERVICE, OPERATIONS["risk_delete_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
         "Ask Project"
         return self._t.call(SERVICE, OPERATIONS["risk_ask_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -2109,6 +2122,10 @@ class AsyncOperations:
     async def risk_create_project(self, body: RiskProjectIn) -> RiskProject:
         "Create Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_delete_project(self, project_id: str) -> Any:
+        "Delete Project"
+        return await self._t.call(SERVICE, OPERATIONS["risk_delete_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
         "Ask Project"

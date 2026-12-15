@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from ops_identity.fastapi import Tx
 from ops_identity.resolve import is_api_key
@@ -32,7 +32,7 @@ from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSourc
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
 from ..risk_lines import BusinessLineIn, BusinessLines, BusinessLinesOut
-from ..risk_projects import ProjectCreate, RiskProject, RiskProjectIn
+from ..risk_projects import ProjectCreate, ProjectDelete, RiskProject, RiskProjectIn
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
@@ -103,6 +103,7 @@ def install_risk_routes(
     stored = settings.risk_source == "stored"
     lines = BusinessLines(policy_store, people)
     creating = ProjectCreate(projects, policy_store, lines, stored=stored)
+    deleting = ProjectDelete(projects, people, stored=stored)
     corpus = TeamCorpus(policy_store, people, stored=stored)
     asking = Asking(projects, corpus)
     picker = SubjectPicker(projects, stored=stored)
@@ -149,6 +150,26 @@ def install_risk_routes(
         behind."""
         status, made = await creating.create(actor, person_of(request, actor), calls, body)
         return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.delete(
+        "/v1/risk/projects/{project_id}",
+        name="delete_project",
+        tags=["risk"],
+        status_code=204,
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def delete_project(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        actor: Annotated[Actor, Depends(acting)],
+        project_id: Annotated[str, Path(pattern=r"^rp_[a-z0-9_]{1,40}$")],
+    ) -> Response:
+        """Deletes the project and its knowledge base in Knowledge, as the caller, with an audit entry. A team admin
+        (`team.manage`) only, 403 `admin_required` otherwise; 404 for a project the team does not hold; 409
+        `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did not
+        answer, with the project kept so the same delete can be sent again."""
+        await deleting.delete(actor, person_of(request, actor), calls, project_id)
+        return Response(status_code=204)
 
     @app.get(
         "/v1/risk/subject-options",

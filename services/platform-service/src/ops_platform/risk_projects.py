@@ -1,5 +1,5 @@
-"""Creating a saved AI Risk project: every platform check, then its knowledge base in kb-service as the person, then
-its row.
+"""Creating and deleting a saved AI Risk project. A create runs every platform check, then makes its knowledge base
+in kb-service as the person, then its row; a delete (`ProjectDelete`) drops the base first, then the row.
 
 The base and the row live in two services' databases with no transaction across them, so the order decides what a
 failure leaves. Nothing is asked of kb-service until every platform check has passed (sign-in, area, cell, body,
@@ -31,7 +31,7 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from ops_identity.client import ServiceCallError, ServiceUnreachable
-from ops_service_kit.errors import Conflict, Forbidden, ServiceUnavailable, ValidationFailed
+from ops_service_kit.errors import Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailed
 from ops_service_kit.http import In, Json, Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
@@ -43,6 +43,7 @@ from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
 from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProjects
+from .teams import Members
 
 log = get_logger(__name__)
 
@@ -125,6 +126,39 @@ def _same(p: RiskProjectRecord, body: RiskProjectIn) -> bool:
 
 UNREACHABLE = "The project was not created because Knowledge could not be reached. Try again in a minute."
 ID_TAKEN = "The project was not created because its id is in use. Press Create again."
+
+
+@dataclass
+class ProjectDelete:
+    store: RiskProjects
+    people: Members
+    stored: bool
+
+    async def delete(self, actor: Actor, person: Person, calls_of: Callable[[], PersonCalls], project_id: str) -> None:
+        """Deletes the project's knowledge base as the person, then the project with its audit entry. A team admin
+        (`team.manage`) only. The base goes first: when Knowledge does not answer the project stays, and the same
+        delete again finishes it; a base already gone is no reason to keep the project."""
+        if not self.stored:
+            raise Conflict(
+                "Projects are not saved while AI Risk shows sample data, so none can be deleted.", code="sample_source"
+            )
+        await self.people.require_admin(actor, "team", "manage", in_team=True)
+        held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
+        if held is None:
+            raise NotFound("No risk project with that id in this team.")
+        try:
+            await calls_of().drop_base(person, held.kb_id)
+        except ServiceUnreachable:
+            raise ServiceUnavailable(
+                "The project was not deleted because Knowledge could not be reached. Try again in a minute.",
+                code="knowledge_unavailable",
+            ) from None
+        except ServiceCallError as e:
+            if e.status != 404:
+                raise
+        await self.store.delete(
+            actor.tenant_id, actor.team_id, project_id, actor=actor.user_id, request_id=actor.request_id
+        )
 
 
 @dataclass
