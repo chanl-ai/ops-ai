@@ -51,7 +51,7 @@ from ops_store.listing import ListPage
 from ops_store.schedule import last_slot, next_run
 
 from .agents import AgentDirectory, Usage
-from .ai import CARD_STEP, AiClients, ai_run, on_step, spent_on
+from .ai import CARD_STEP, AiClients, ai_run, card_lost_claims, on_step, spent_on
 from .cards import on_stored_pieces, repointed, shown_claims, write_card
 from .embedding import Embedder, EmbedFailed, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
@@ -2557,6 +2557,8 @@ class KnowledgeService:
                 async with isolation.request_transaction():
                     live = [(c.id, c.page, c.text) for c in await self.store.chunks(who.tenant_id, item_id)]
                 if (claims := repointed(held.claims, live)) is not None:
+                    if len(claims) < len(held.claims):
+                        card_lost_claims()
                     kept: CardWrite = {
                         "type": held.type,
                         "author": held.author,

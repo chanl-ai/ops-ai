@@ -347,7 +347,8 @@ async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A card is kept while the document's text is the same, and a split does not change the text; its claims name the
-    pieces of the old split, and the piece that held the table is withdrawn for its rows."""
+    pieces of the old split, and the piece that held the table is withdrawn for its rows. A claim quoting two cells of
+    a row has no piece that holds it whole, so it is dropped, and the rebuild's log counts the cards that lost one."""
     intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
     monkeypatch.setenv(SWITCH, "false")
     store = KnowledgeStore(engine)
@@ -366,19 +367,31 @@ async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_
                 "page": None,
                 "quote": "fee 51 dollars",
             }
-            card = CardWrite(type="Fee list", author="", doc_date="", summary="Wire fees.", claims=[claim])
+            across_cells: dict[str, JsonValue] = {
+                "text": "Swiss franc 4 costs 51 dollars and settles in 2 days.",
+                "pieceId": table_piece,
+                "page": None,
+                "quote": "fee 51 dollars | in 2 days",
+            }
+            card = CardWrite(
+                type="Fee list", author="", doc_date="", summary="Wire fees.", claims=[claim, across_cells]
+            )
             await store.put_card(
                 tenant, item.team_id, item_id, version=item.version, digest=item.content_digest, card=card
             )
     monkeypatch.delenv(SWITCH)
     async with kb_client(engine, tenant, files=intake) as new:
         saved = data(await new.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": [*WITH_ROWS, "card"]}}))
-        await finished(new, saved["rebuild"]["id"])
+        run = await finished(new, saved["rebuild"]["id"])
     with acting_as(DEV_TEAM):
         live = {c.id for c in await store.chunks(tenant, item_id)}
         kept = await store.card(tenant, item_id)
     assert kept is not None and kept.claims, kept
     assert [json_object(c)["pieceId"] in live for c in kept.claims] == [True], (kept.claims, live)
+    assert [json_object(c)["quote"] for c in kept.claims] == ["fee 51 dollars"], kept.claims
+    assert any(line.startswith("Kept cards that dropped a claim") and line.endswith(": 1.") for line in run["log"]), (
+        run["log"]
+    )
 
 
 async def steps_of(client: httpx.AsyncClient, source_id: str) -> list[str]:
