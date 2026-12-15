@@ -258,8 +258,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_break_glass TO ops_platform_r
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.password_credentials TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.password_resets TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_lockouts TO ops_platform_runtime;
-REVOKE DELETE ON dbo.risk_projects FROM ops_platform_runtime;
-GRANT SELECT, INSERT, UPDATE ON dbo.risk_projects TO ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.risk_projects TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_domains TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_certificates TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_group_rules TO ops_platform_runtime;
