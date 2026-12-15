@@ -978,3 +978,16 @@ def test_split_starts_shows_and_moves_pages_on_the_split_routes(
         ("PUT", f"{route}/spl_1/segments", {"revision": 2, "segments": json.loads(moved)}),
     ]
     assert "uncategorized  pages 3  low  review" in capsys.readouterr().out
+
+
+def test_audit_export_saves_the_file_the_server_sends(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # One entry of JSON lines is itself valid JSON; the file is still written as sent, not as a parsed object.
+    seen: list[httpx.Request] = []
+    line = '{"at": "2026-12-14T09:42:00Z", "action": "risk_project.created"}\n'
+    sent = httpx.Response(200, text=line, headers={"Content-Type": "application/x-ndjson"})
+    _use(monkeypatch, "audit", _client(seen, lambda _r: sent))
+    out = tmp_path / "audit.jsonl"
+    assert main(["audit", "export", "--format", "jsonl", "--view", "changes", "--out", str(out)]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/audit/export")
+    assert (seen[-1].url.params["format"], seen[-1].url.params["view"]) == ("jsonl", "changes")
+    assert out.read_text() == line

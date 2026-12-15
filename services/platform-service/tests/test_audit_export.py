@@ -97,3 +97,18 @@ async def test_a_typed_name_never_runs_as_a_formula_in_the_csv(platform: Platfor
     assert r.status_code == 200, r.text
     [row] = list(csv.DictReader(io.StringIO(r.text)))
     assert row["summary"] == '\'=HYPERLINK("http://x.test","open")', row
+
+
+async def test_each_export_is_recorded_with_who_the_filters_and_the_count(platform: Platform) -> None:
+    admin, h = await as_admin(platform)
+    await _sign_ins(platform, admin.tenant_id, h["X-Team-Id"], admin.user_id, 3)
+    params = {"format": "jsonl", "view": "sign_ins", "from": "2000-01-01T00:00:00.000Z"}
+    r = await platform.public.get("/v1/audit/export", headers=h, params=params)
+    assert r.status_code == 200, r.text
+    assert len(r.text.splitlines()) == 3, "the file holds what matched before its own entry was written"
+    page = await platform.public.get("/v1/audit", headers=h, params={"action": "audit.export"})
+    [entry] = page.json()["data"]["data"]
+    assert entry["actor"] == admin.user_id, entry
+    assert entry["detail"]["format"] == "jsonl" and entry["detail"]["rows"] == 3, entry["detail"]
+    assert entry["detail"]["filters"] == {"view": "sign_ins", "from": "2000-01-01T00:00:00.000Z"}, entry["detail"]
+    assert entry["summary"] == "Exported 3 audit entries as JSON lines", entry["summary"]
