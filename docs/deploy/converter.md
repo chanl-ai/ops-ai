@@ -103,7 +103,10 @@ against a faked answer).
 
 If the `converter` account is missing from the image, or the host cannot become it, the process does not start. The
 host counts that as an exit, and after more than `max_restarts` in `restart_window_seconds` it stops, which stops every
-service on the machine until the next deploy. A missing account is a broken deploy, not a degraded converter.
+service on the machine until the next deploy. A missing account breaks the whole deploy, not only the converter.
+Create the account in the `runtime` stage of `fly/Dockerfile` (`scripts/tests/test_deploy_required_keys.py` reads the
+`useradd` there). Because `inherit = []` starts the process with only its own `env`, it has no `PATH` or `HOME` unless
+its entry sets them.
 
 ### PID 1
 
