@@ -51,6 +51,8 @@ class Policy:
     # An "hours" policy's largest value, or a "names" policy's longest name; None takes the general limit (a year of
     # hours, 200 characters).
     maximum: int | None = None
+    # How many names a "names" policy holds, per team for a per-team one; None takes the general 500.
+    most: int | None = None
     # The console page that draws the policy: "policies" (the Policies page), "approvals" (the team's approval rules,
     # on the Approvals page) or "risk" (Settings, AI Risk; listed only while the install's risk_area is on).
     shown_on: str = "policies"
@@ -440,6 +442,8 @@ POLICIES: tuple[Policy, ...] = (
         live=True,
         title="Business lines",
         maximum=80,
+        # The add route (ops_platform.risk_lines) and this policy write the same list, so both stop here.
+        most=50,
         shown_on="risk",
     ),
     Policy(
@@ -485,7 +489,7 @@ def check_value(key: str, value: Any) -> Any:
     if (
         policy.kind == "names"
         and isinstance(value, list)
-        and len(cast(list[Any], value)) <= 500
+        and len(cast(list[Any], value)) <= (policy.most or 500)
         and all(isinstance(n, str) and 0 < len(n) <= (policy.maximum or 200) for n in cast(list[Any], value))
     ):
         return list(dict.fromkeys(cast(list[str], value)))
@@ -548,7 +552,7 @@ def check_value(key: str, value: Any) -> Any:
         "floor": "a number from 0 to 1, or null",
         "days": "a whole number of days, or null",
         "hours": f"a whole number of hours from 1 to {policy.maximum or 8760}",
-        "names": f"a list of up to 500 names, each 1 to {policy.maximum or 200} characters",
+        "names": f"a list of up to {policy.most or 500} names, each 1 to {policy.maximum or 200} characters",
         "publish_modes": f"an object of area ({', '.join(PUBLISH_AREAS)}) to mode ({', '.join(PUBLISH_MODES)})",
         "choice": f"one of {', '.join(c[0] for c in policy.choices)}",
         "app_changes": "{ask, answer (none, person or reviewer), reviewerRole, testAccountsNeverAsk, testRunsAsk, "

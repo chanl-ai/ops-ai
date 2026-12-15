@@ -382,6 +382,19 @@ async def test_business_lines_are_listed_with_risk_on_and_take_names_of_80(risk_
     assert put.json()["data"]["value"] == {signin.security_team: ["Retail lending"]}
 
 
+async def test_business_lines_set_through_policies_keep_the_add_routes_limit_of_50(
+    risk_on: None, signin: SignInRig
+) -> None:
+    """The add route stops at 50 lines; the policy route writes the same value, so it must stop there too."""
+    lines = [f"Line {n}" for n in range(51)]
+    over = await signin.public.put("/v1/policies/riskBusinessLines", json={"value": lines}, headers=signin.admin)
+    assert over.status_code == 400, over.text
+    put = await signin.public.put("/v1/policies/riskBusinessLines", json={"value": lines[:50]}, headers=signin.admin)
+    assert put.status_code == 200, put.text
+    shown = await signin.public.get("/v1/risk/business-lines", headers=signin.admin)
+    assert len(shown.json()["data"]["data"]) == 50, shown.text
+
+
 async def test_a_team_lists_the_apps_whose_writes_wait_through_the_route(signin: SignInRig) -> None:
     """appWritesNeedApproval takes a list, which a route typed for switches and numbers would refuse."""
     put = await signin.public.put(
