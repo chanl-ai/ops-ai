@@ -203,8 +203,11 @@ await withUiStack(
 
       // The composer's chip for a file not yet sent opens it in a side sheet, and the typed draft is still there after.
       await box2.fill('keep this draft');
-      await page.locator('input[type="file"]').first().setInputFiles({ name: 'branch-handover.txt', mimeType: 'text/plain', buffer: Buffer.from('Handover: the safe code changes on Friday.\n') });
-      await page.getByRole('button', { name: /branch-handover\.txt/ }).first().click({ timeout: 30_000 }).catch(() => undefined);
+      // Attach files opens a dialog that uploads the file; its submit puts the chip in the composer.
+      await page.getByTestId('chat-attach').click({ timeout: 30_000 });
+      await page.getByRole('dialog').locator('input[type="file"]').first().setInputFiles({ name: 'branch-handover.txt', mimeType: 'text/plain', buffer: Buffer.from('Handover: the safe code changes on Friday.\n') });
+      await page.getByTestId('add-documents-submit').click({ timeout: 60_000 });
+      await page.getByTestId('chat-attached-file-open').click({ timeout: 60_000 }).catch(() => undefined);
       const chipShown = await page.getByRole('dialog').last().getByTestId('document-text-view').getByText('the safe code changes on Friday').waitFor({ timeout: 30_000 }).then(() => true, () => false);
       await page.keyboard.press('Escape');
       const draft = await box2.inputValue().catch(() => '');
