@@ -34,6 +34,7 @@ SYSTEM_READS = {
     "documents_readings",
     "file_splits",
     "split_segments",
+    "documents_jobs",
 }
 
 

@@ -65,7 +65,9 @@ from .schemas import (
     AddedFile,
     AiApprovalIn,
     AiEstimate,
+    AnswersIn,
     AttachIn,
+    BasesAnswer,
     ChangeList,
     DecideIn,
     DocumentRow,
@@ -467,6 +469,14 @@ def create_kb_app(
         return ok(
             await service.search(caller, body.kb_ids, body.question, limit=body.limit, collection=body.collection)
         )
+
+    # A person's question only (AI Risk asks it as the person): a service token is refused 403 `scope_required`.
+    @kbs.post("/answers", name="answer", response_model=Envelope[BasesAnswer], dependencies=[Depends(person)])
+    async def answer_knowledge_bases(body: AnswersIn, caller: KnowledgeReader) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """One written answer from up to two bases, each citation naming its base: the first must be readable (404 as
+        search answers otherwise); a further base the caller may not read is skipped and left out of `read`. A person
+        asks; a service token is refused."""
+        return ok(await service.answer_over(caller, body.kb_ids, body.question))
 
     @kbs.get("/{kb_id}", name="get", response_model=Envelope[KnowledgeBaseDetail], dependencies=SEARCHERS)
     async def get_knowledge_base(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

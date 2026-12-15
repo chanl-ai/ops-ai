@@ -183,6 +183,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/knowledge-bases/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer
+         * @description One written answer from up to two bases, each citation naming its base: the first must be readable (404 as
+         *     search answers otherwise); a further base the caller may not read is skipped and left out of `read`. A person
+         *     asks; a service token is refused.
+         */
+        post: operations["knowledge_bases_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/knowledge-bases/options": {
         parameters: {
             query?: never;
@@ -903,6 +925,13 @@ export interface components {
             /** Withholduncited */
             withholdUncited: boolean;
         };
+        /** AnswersIn */
+        AnswersIn: {
+            /** Kbids */
+            kbIds: string[];
+            /** Question */
+            question: string;
+        };
         /** AttachIn */
         AttachIn: {
             /** Sourceids */
@@ -944,6 +973,53 @@ export interface components {
             title: string;
             /** Waiting */
             waiting: number | null;
+        };
+        /** BasesAnswer */
+        BasesAnswer: {
+            /** Answer */
+            answer: string;
+            /** Answerskipped */
+            answerSkipped?: string | null;
+            /** Citations */
+            citations: components["schemas"]["BasesCitation"][];
+            /** Id */
+            id: string;
+            /** Noanswer */
+            noAnswer?: boolean | null;
+            /** Question */
+            question: string;
+            /** Read */
+            read: string[];
+            /** Retrievalms */
+            retrievalMs: number;
+            /** Shape */
+            shape: string;
+            /** Synthesisms */
+            synthesisMs: number;
+        };
+        /**
+         * BasesCitation
+         * @description A passage the answer cites, numbered as the answer cites it, with the base it came from.
+         */
+        BasesCitation: {
+            /** Documentid */
+            documentId: string;
+            /** Kbid */
+            kbId: string;
+            /** N */
+            n: number;
+            /** Page */
+            page?: number | null;
+            /** Piecenumber */
+            pieceNumber?: number | null;
+            /** Section */
+            section: string;
+            /** Snippet */
+            snippet: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: string;
         };
         /**
          * CardClaim
@@ -1137,6 +1213,15 @@ export interface components {
         /** Envelope[AiEstimate] */
         Envelope_AiEstimate_: {
             data: components["schemas"]["AiEstimate"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[BasesAnswer] */
+        Envelope_BasesAnswer_: {
+            data: components["schemas"]["BasesAnswer"];
             /**
              * Success
              * @constant
@@ -4706,6 +4791,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_KnowledgeBase_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    knowledge_bases_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswersIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BasesAnswer_"];
                 };
             };
             /** @description Invalid request */

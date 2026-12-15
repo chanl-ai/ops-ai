@@ -603,6 +603,14 @@ def test_ordinary_paths_stay_standard() -> None:
     assert got == dict.fromkeys(STANDARD_PATHS, "standard")
 
 
+def test_the_scripts_the_commit_and_push_hooks_run_need_a_strong_review() -> None:
+    # A hook runs on every builder's machine before a commit or push; the stand-in script is run by both.
+    hook_scripts = [".githooks/pre-push", "scripts/verify-staged.sh", "scripts/hook-uv-shim.sh"]
+    strong = pr_flow.read_levels((REPO / pr_flow.LEVELS_FILE).read_text())
+    got = {p: pr_flow.level_needed({"files": [p], "changed_files": 1}, strong)[0] for p in hook_scripts}
+    assert got == dict.fromkeys(hook_scripts, "strong")
+
+
 def test_make_queue_judges_the_verdict_as_the_queue_run_does(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pr = reviewed_pr(tmp_path)
     git(pr.repo, "update-ref", "refs/remotes/origin/develop", develop_tip(pr))

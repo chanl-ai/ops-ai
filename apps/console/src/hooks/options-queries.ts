@@ -92,6 +92,28 @@ const workflowsWhere = (key: string, filters: WorkflowFilters = {}): OptionSourc
 });
 /** Every workflow of the team. */
 export const workflowOptions = workflowsWhere('workflow-options');
+/**
+ * The agents and workflows a risk project can stand for, in one searched list. An option's id is `agent:<id>` or
+ * `workflow:<id>` and its hint names the kind, because one list cannot draw group headings.
+ */
+export const riskSubjectOptions: OptionSource = {
+  key: 'risk-subject-options',
+  fetch: async ({ search, ids, limit = 25 }) => {
+    const half = Math.max(1, Math.ceil(limit / 2));
+    const held = (kind: string) => ids?.filter((i) => i.startsWith(`${kind}:`)).map((i) => i.slice(kind.length + 1));
+    const [agents, workflows] = await Promise.all([
+      ids && !held('agent')?.length ? { data: [] } : agentOptions.fetch({ search, limit: half, ids: held('agent') }),
+      ids && !held('workflow')?.length ? { data: [] } : workflowOptions.fetch({ search, limit: half, ids: held('workflow') }),
+    ]);
+    return {
+      data: [
+        ...agents.data.map((o) => ({ ...o, id: `agent:${o.id}`, hint: 'Agent' })),
+        ...workflows.data.map((o) => ({ ...o, id: `workflow:${o.id}`, hint: 'Workflow' })),
+      ],
+      nextCursor: null,
+    };
+  },
+};
 /** Workflows a person may start by hand: those only other workflows start are left out. */
 export const startableWorkflowOptions = workflowsWhere('workflow-options:startable', { startable: ['true'] });
 /** Workflows a file can start: an email trigger, or a form with a file field; never one only other workflows start. */

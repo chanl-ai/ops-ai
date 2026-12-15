@@ -125,6 +125,8 @@ WIDENINGS: dict[str, set[str]] = {
     "LINK_TEAMS": {"services/tools-service/src/ops_tools/store/mcp_links.py"},
     "AUDIT_RETENTION": {"services/tools-service/src/ops_tools/__main__.py"},
     "CLAIM_WORK": {"packages/ops_engine/src/ops_engine/store/work.py"},
+    # A service's job rows, claimed before their tenant is known and renewed or given back from the worker's loop.
+    "CLAIM_JOBS": {"packages/ops_store/src/ops_store/jobs.py"},
     "LIVE_WORKFLOWS": {"packages/ops_engine/src/ops_engine/store/definitions.py"},
     # The run reconciler reads every tenant's unfinished runs, then marks each in its own tenant.
     "RECONCILE_RUNS": {"packages/ops_engine/src/ops_engine/store/reconciler.py"},

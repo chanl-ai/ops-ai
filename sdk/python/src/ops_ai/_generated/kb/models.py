@@ -29,6 +29,11 @@ class AnswerSettings(TypedDict, closed=True):
     withholdUncited: bool
 
 
+class AnswersIn(TypedDict, closed=True):
+    kbIds: list[str]
+    question: str
+
+
 class AttachIn(TypedDict, closed=True):
     sourceIds: list[str]
 
@@ -47,6 +52,18 @@ class BackgroundProcessOut(TypedDict, closed=True):
     state: Literal["running", "late", "stopped", "not_reported"]
     title: str
     waiting: int | None
+
+
+class BasesCitation(TypedDict, closed=True):
+    documentId: str
+    kbId: str
+    n: int
+    page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
+    section: str
+    snippet: str
+    title: str
+    version: str
 
 
 class CardClaim(TypedDict, closed=True):
@@ -818,6 +835,19 @@ class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
 
 
+class BasesAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: NotRequired[str | None]
+    citations: list[BasesCitation]
+    id: str
+    noAnswer: NotRequired[bool | None]
+    question: str
+    read: list[str]
+    retrievalMs: int
+    shape: str
+    synthesisMs: int
+
+
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
     chunkCount: int
@@ -866,6 +896,11 @@ class EnvelopeAddedDocuments(TypedDict, closed=True):
 
 class EnvelopeAiEstimate(TypedDict, closed=True):
     data: AiEstimate
+    success: Literal[True]
+
+
+class EnvelopeBasesAnswer(TypedDict, closed=True):
+    data: BasesAnswer
     success: Literal[True]
 
 

@@ -55,6 +55,15 @@ KEY_PREFIX = "ok_"
 log = get_logger(__name__)
 
 
+def is_api_key(authorization: str | None, x_api_key: str | None) -> bool:
+    """Whether a request carries an API key, in either header: a route that only a person may call (AI Risk) refuses
+    it with a code that says so, before reading any credential."""
+    if x_api_key:
+        return True
+    scheme, _, token = (authorization or "").partition(" ")
+    return scheme.lower() == "bearer" and token.strip().startswith(KEY_PREFIX)
+
+
 def _refused() -> Unauthorized:
     return Unauthorized("Sign in, or send a valid API key.")
 

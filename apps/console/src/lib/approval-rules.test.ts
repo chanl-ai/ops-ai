@@ -14,8 +14,8 @@ test('self-approval is read from the team’s own saved part, falling back to th
   assert.equal(requesterMayDecideOf(null, 'team_ops'), true);
 });
 
-test('Governance › Policies does not list the approvals floor', () => {
-  assert.equal(listedOnPolicies('approvalsFloor'), false);
-  assert.equal(listedOnPolicies('requesterMayDecide'), false);
-  assert.equal(listedOnPolicies('egressNewHosts'), true);
+test('Governance › Policies lists only the policies the server draws there', () => {
+  assert.equal(listedOnPolicies({ shownOn: 'approvals' }), false);
+  assert.equal(listedOnPolicies({ shownOn: 'risk' }), false);
+  assert.equal(listedOnPolicies({ shownOn: 'policies' }), true);
 });

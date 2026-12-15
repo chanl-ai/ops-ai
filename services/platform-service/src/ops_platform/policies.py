@@ -38,6 +38,7 @@ class PolicyView(TypedDict):
     effect: str
     kind: str
     title: str
+    shownOn: str
     choices: NotRequired[list[PolicyChoiceView]]
     note: NotRequired[str]
 
@@ -48,6 +49,8 @@ class Policies:
     members: Members
     # Checks a value must pass before it is set, by policy key (companySignInRequired needs a break-glass account).
     guards: dict[str, Guard] = field(default_factory=dict[str, "Guard"])
+    # Whether the install's AI Risk area is on (feature flag risk_area), read on each list.
+    risk_area: Callable[[], bool] = lambda: False
 
     async def list(self, actor: Actor) -> list[PolicyView]:
         """Every member of the workspace reads every policy: they are not secret, and a person who may change one
@@ -66,6 +69,8 @@ class Policies:
         # otherwise a holder of the old key's cell could change what its cell never covered.
         landing = {"toolWritesNeedApproval": "appChanges"}.get(key, "appChangesByApp") if key in OLD_KEYS else key
         policy = BY_KEY.get(landing)
+        if policy and policy.shown_on == "risk" and not self.risk_area():
+            raise ValidationFailed(f"{key} is not a policy", code="policy_value")
         area, action = policy.changed_by if policy else ("settings", "manage")
         await self.members.require_admin(actor, area, action, in_team=bool(policy and policy.held_in == "team"))
         if policy and policy.maximum and type(value) is int and value > policy.maximum:
@@ -113,10 +118,12 @@ class Policies:
                     f"{role.name} cannot decide reviews. Choose a role that can approve.", code="role_cannot_approve"
                 )
 
-    @staticmethod
-    def _rows(values: Json) -> list[PolicyView]:
+    def _rows(self, values: Json) -> list[PolicyView]:
         rows: list[PolicyView] = []
         for p in POLICIES:
+            # A setting of AI Risk is not listed while the install's area is off, so no page shows it.
+            if p.shown_on == "risk" and not self.risk_area():
+                continue
             row: PolicyView = {
                 "key": p.key,
                 "value": values[p.key],
@@ -126,6 +133,8 @@ class Policies:
                 # How the Policies page draws it and names it, so a new policy needs no console change.
                 "kind": p.kind,
                 "title": p.title,
+                # The page that draws it (Policies, Approvals or Settings, AI Risk), so no page keeps its own list.
+                "shownOn": p.shown_on,
             }
             if p.choices:
                 row["choices"] = [{"value": v, "title": t, "description": d} for v, t, d in p.choices]

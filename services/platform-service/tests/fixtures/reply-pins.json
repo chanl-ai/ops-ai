@@ -5781,6 +5781,8 @@
       "readingTier": {},
       "requesterMayDecide": true,
       "reviewSlaHours": 8,
+      "riskBusinessLines": {},
+      "riskCorpusKbId": {},
       "securityStepsAlways": false,
       "securityTeamAddsSecrets": false,
       "skillPublishStrict": {},
