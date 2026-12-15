@@ -69,8 +69,24 @@ await withUiStack(
         check('2 Access changes counts and lists member entries only', n >= 2 && body.data.viewCounts.access === n && [...actions].every((a) => a === 'member' || a === 'key'), { label, actions: [...actions] });
       });
 
-      // 3. James, a builder, is told the log is for admins, and platform-service refuses him.
-      await step('3 a builder is told only an admin reads the log', async () => {
+      // 3. Export downloads the file platform-service writes for the view on screen: one request, one CSV.
+      await step('3 Export downloads the audit log as a CSV file', async () => {
+        const asked = priya.waitForRequest((r) => r.url().startsWith(`${platform}/v1/audit/export?`), { timeout: 60_000 });
+        const saved = priya.waitForEvent('download', { timeout: 60_000 });
+        await priya.getByRole('button', { name: /^Export/ }).click();
+        const url = new URL((await asked).url());
+        const file = await saved;
+        const path = await file.path();
+        const text = path ? (await import('node:fs')).readFileSync(path, 'utf8') : '';
+        check(
+          '3 Export downloads the audit log as a CSV file',
+          url.searchParams.get('format') === 'csv' && url.searchParams.get('view') === 'access' && /^audit-log-\d{4}-\d{2}-\d{2}\.csv$/.test(file.suggestedFilename()) && text.startsWith('at,actorName,actorEmail') && text.includes(NEWCOMER),
+          { asked: url.search, name: file.suggestedFilename(), head: text.slice(0, 200) },
+        );
+      });
+
+      // 4. James, a builder, is told the log is for admins, and platform-service refuses him.
+      await step('4 a builder is told only an admin reads the log', async () => {
         const james = await signIn(browser, consoleUrl, 'j.richardson@harborpine.example', errors);
         await james.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const said = await james.getByTestId('audit-admin-only').waitFor({ timeout: 60_000 }).then(() => true, () => false);
@@ -78,7 +94,7 @@ await withUiStack(
         const r = await fetch(`${platform}/v1/audit`, { headers: { Authorization: `Bearer ${t}`, 'X-Team-Id': 'team_ops' } });
         // An export of the log is offered to the admins who may read it, not to a person told they may not.
         const exportOffered = await james.getByRole('button', { name: /^Export/ }).count();
-        check('3 a builder is told only an admin reads the log', said && r.status === 403 && exportOffered === 0, { said, status: r.status, exportOffered });
+        check('4 a builder is told only an admin reads the log', said && r.status === 403 && exportOffered === 0, { said, status: r.status, exportOffered });
       });
 
       check('no page errors', errors.length === 0, errors);

@@ -22,7 +22,9 @@ from structlog.testing import capture_logs
 from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
 from ops_platform.store.risk_projects import RiskProjects
+from ops_platform.store.roles import mirror_membership
 from ops_platform.store.tables import members, role_assignments
+from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
 
 from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
@@ -465,8 +467,9 @@ async def test_a_repeated_create_with_a_differently_spaced_or_cased_line_answers
     assert repeat.status_code == 200, repeat.text
 
 
-async def risk_reader(signin: SignInRig, email: str) -> dict[str, str]:
-    """Headers of a person whose role in their own team grants access.manage (the risk area) but not team.manage."""
+async def risk_reader(signin: SignInRig, email: str, *, team: str | None = None) -> dict[str, str]:
+    """Headers of a person whose role grants access.manage (the risk area) but not team.manage: in their own team, or
+    as a viewer of `team` acting there."""
     role = await signin.public.post(
         "/v1/roles",
         json={"name": f"Risk reader {email}", "permissions": [{"area": "access", "action": "manage", "scope": "all"}]},
@@ -475,7 +478,20 @@ async def risk_reader(signin: SignInRig, email: str) -> dict[str, str]:
     assert role.status_code == 201, role.text
     user = await signin.person(email, role="viewer")
     async with seed_tx(signin.engine, signin.tenant) as c:
-        team = (await c.execute(sa.select(members.c.team_id).where(members.c.user_id == user))).scalar_one()
+        if team is None:
+            team = (await c.execute(sa.select(members.c.team_id).where(members.c.user_id == user))).scalar_one()
+        else:
+            at = now_iso()
+            await c.execute(
+                members.insert().values(
+                    id=new_id("mem"), tenant_id=signin.tenant, team_id=team, user_id=user, email=email,
+                    role="viewer", status="active", created_at=at, updated_at=at,
+                )
+            )  # fmt: skip
+            await mirror_membership(
+                c, tenant_id=signin.tenant, team_id=team, user_id=user, member_role="viewer",
+                security_team=signin.security_team, granted_by="test", at=at,
+            )  # fmt: skip
         await c.execute(
             role_assignments.insert().values(
                 id=f"ras_{user[-12:]}", tenant_id=signin.tenant, subject_kind="person", subject_id=user,
@@ -484,7 +500,7 @@ async def risk_reader(signin: SignInRig, email: str) -> dict[str, str]:
             )
         )  # fmt: skip
     signed = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
-    return {"Authorization": f"Bearer {signed.json()['data']['token']}"}
+    return {"Authorization": f"Bearer {signed.json()['data']['token']}", "X-Team-Id": str(team)}
 
 
 async def test_only_a_team_admin_adds_a_business_line_here_or_with_a_project(edge: Edge, signin: SignInRig) -> None:
@@ -535,6 +551,18 @@ async def test_a_person_who_is_not_a_team_admin_cannot_delete_a_project(edge: Ed
     refused = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=reader)
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "admin_required"), refused.text
     assert made["kbId"] in edge.kb.bases and "Kept project" in await _names(signin)
+
+
+async def test_a_risk_user_in_the_same_team_who_is_not_its_admin_cannot_delete_its_project(
+    edge: Edge, signin: SignInRig
+) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Same team kept"), headers=signin.admin)).json()["data"]
+    reader = await risk_reader(signin, f"same-team-reader@{signin.zone}", team=edge.kb.bases[made["kbId"]]["team"])
+    seen = await signin.public.get("/v1/risk/portfolio", headers=reader)
+    assert "Same team kept" in [p["name"] for p in seen.json()["data"]["projects"]], seen.text
+    refused = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=reader)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "admin_required"), refused.text
+    assert made["kbId"] in edge.kb.bases and "Same team kept" in await _names(signin)
 
 
 async def test_a_delete_when_knowledge_is_down_keeps_the_project_and_a_retry_finishes_it(
