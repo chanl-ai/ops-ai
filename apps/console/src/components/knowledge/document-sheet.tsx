@@ -219,6 +219,8 @@ export function DocumentSheet({
               </TabsList>
 
               <TabsContent value="content" className="flex flex-col gap-3 pt-3">
+                {/* The original first, so a citation lands on its page without scrolling past the reading table. */}
+                <SheetOriginal item={item} shown={open && tab === 'content'} startPage={atPage} />
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                   {item.pageCount && <span>{item.pageCount} pages</span>}
                   <span>
@@ -234,8 +236,8 @@ export function DocumentSheet({
                   </div>
                 )}
                 {item.reading ? (
-                  <div className="flex flex-col gap-1.5" data-testid="item-reading">
-                    <p className="text-sm font-medium">How it was read</p>
+                  <details className="flex flex-col gap-1.5" data-testid="item-reading">
+                    <summary className="cursor-pointer text-sm font-medium">How it was read</summary>
                     <details className="text-xs text-muted-foreground" data-testid="item-reader-details">
                       <summary className="cursor-pointer">Reader details</summary>
                       Picture text: {item.reading.ocr}
@@ -268,13 +270,12 @@ export function DocumentSheet({
                         </TableBody>
                       </Table>
                     </div>
-                  </div>
+                  </details>
                 ) : (
                   <p className="text-xs text-muted-foreground" data-testid="item-no-reading">
-                    No page-by-page reading is kept for this item: it has no file, or its reading is not finished. The text below is what was indexed.
+                    No page-by-page reading is kept for this item: it has no file, or its reading is not finished.
                   </p>
                 )}
-                <SheetOriginal item={item} shown={open && tab === 'content'} startPage={atPage} />
               </TabsContent>
 
               <TabsContent value="pieces" className="flex flex-col gap-2 pt-3">
