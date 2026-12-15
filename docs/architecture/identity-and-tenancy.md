@@ -83,7 +83,9 @@ previous one is refused for that request alone and changes nothing: the token fr
 back and a guess all end this way, because only the two latest hashes are stored and an older token cannot be told
 from a guess. Each is counted per session id with the sign-in limits (5 in 15 minutes, then 429 `refresh_locked` for 15
 minutes), and each counted one writes `auth.refresh_refused`; the session's own token is tried first, so a lock never
-turns its owner away. The audit page names the actor and the action of a session entry but never the session id.
+turns its owner away. A session that is signed out, expired or already ended by a reuse answers 401 without a count or
+an entry: its owner's token is no guess. The audit page names the actor and the action of a session entry but never the
+session id.
 A console token is refused at `/mcp`, and an assistant's token is
 refused at every REST route. tools-service verifies assistant tokens only through `ops_identity` `bearer(resource=…)`
 and the expected audience comes from the configured public URL, never the request's Host header. Client records are

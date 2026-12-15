@@ -338,9 +338,12 @@ async def test_a_refresh_secret_under_a_colleagues_session_id_renews_nothing(pla
     current_secret = current["refreshToken"].partition(".")[2]
 
     for secret in (previous_secret, current_secret):
-        colleague_session = (await platform.sign_in(admin)).json()["data"]["refreshToken"].partition(".")[0]
-        probe = await renew(platform, f"{colleague_session}.{secret}")
+        theirs = (await platform.sign_in(admin)).json()["data"]
+        probe = await renew(platform, f"{theirs['refreshToken'].partition('.')[0]}.{secret}")
         assert probe.status_code == 401, "another person's secret renewed the colleague's session"
+        # The probe fails alone: the colleague stays signed in and renews with their own token.
+        assert await is_live(platform, theirs["token"]), "another person's secret ended the colleague's session"
+        assert (await renew(platform, theirs["refreshToken"])).status_code == 200
 
 
 @pytest.mark.parametrize(("grace_s", "later_s", "renews"), [(60, 30, True), (0, 0, False)])

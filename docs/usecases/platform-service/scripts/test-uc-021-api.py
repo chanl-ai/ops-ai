@@ -14,7 +14,8 @@ def bearer(token: str) -> dict[str, str]:
 
 
 # Tokens live two seconds here, so one expires inside the run.
-with platform(token_ttl_s=2) as (api, _):
+# The refresh grace window is one second here, so a spent token falls outside it within the run.
+with platform(token_ttl_s=2, env={"OPS_PLATFORM_REFRESH_GRACE_SECONDS": "1"}) as (api, _):
     r = api.post("/v1/auth/sign-in", json=JAMES)
     first = data(r) if r.status_code == 200 else {}
     check(
@@ -40,11 +41,21 @@ with platform(token_ttl_s=2) as (api, _):
     r = api.post("/v1/auth/refresh", json={"refreshToken": second.get("refreshToken")})
     latest = data(r) if r.status_code == 200 else {}
     check("a second refresh rotates again", r.status_code == 200 and latest.get("refreshToken") != second.get("refreshToken"), r.text[:200])
-    # Non-vacuous: a refresh token two rotations back presented again is theft, so the whole session ends.
-    reused = api.post("/v1/auth/refresh", json={"refreshToken": first.get("refreshToken")})
-    check("reusing a refresh token two rotations back is 401", reused.status_code == 401, reused.status_code)
+    # A secret that is not the session's current or previous one says nothing about its owner: it fails alone.
+    stale = api.post("/v1/auth/refresh", json={"refreshToken": first.get("refreshToken")})
+    check("a refresh token two rotations back is refused (401)", stale.status_code == 401, stale.status_code)
     after = api.get("/v1/auth/session", headers=bearer(latest.get("token", "")))
-    check("the reuse ended the session for its current token too", after.status_code == 401, after.status_code)
+    check("the refusal left the session alive for its current token", after.status_code == 200, after.status_code)
+    r = api.post("/v1/auth/refresh", json={"refreshToken": latest.get("refreshToken")})
+    newest = data(r) if r.status_code == 200 else {}
+    check("and the owner's own refresh token still renews", r.status_code == 200 and bool(newest), r.text[:200])
+    # Non-vacuous: the session's own previous token, spent and presented after the window, is theft, so the whole
+    # session ends, the current refresh token included.
+    time.sleep(2)
+    reused = api.post("/v1/auth/refresh", json={"refreshToken": latest.get("refreshToken")})
+    check("reusing the previous refresh token after the window is 401", reused.status_code == 401, reused.status_code)
+    r = api.post("/v1/auth/refresh", json={"refreshToken": newest.get("refreshToken")})
+    check("the reuse ended the session for its current refresh token too", r.status_code == 401, r.status_code)
 
     third = data(api.post("/v1/auth/sign-in", json=JAMES))
     out = api.post("/v1/auth/sign-out", headers=bearer(third["token"]))

@@ -57,11 +57,13 @@ class SessionRef:
 
 class Rotation(Enum):
     """What a renewal did: RENEWED swapped the refresh token; REUSED presented the session's own spent token, which
-    ended the session; REFUSED matched nothing the session holds and changed nothing."""
+    ended the session; REFUSED matched nothing a live session holds and changed nothing; GONE found no live
+    session (signed out, expired or ended by a reuse), which is no guess and is not counted."""
 
     RENEWED = "renewed"
     REUSED = "reused"
     REFUSED = "refused"
+    GONE = "gone"
 
 
 @dataclass(frozen=True)
@@ -331,12 +333,7 @@ class IdentityStore(TenantDb):
         under it must not end the session, and the owner's own token from before the previous one, which the store
         cannot tell from a guess, is refused alone. `kind` keeps a console token and an assistant's from renewing
         each other: a session of the other kind is left alone."""
-        live = (
-            sessions.c.id == ref.id,
-            sessions.c.kind == kind,
-            sessions.c.revoked_at.is_(None),
-            sessions.c.expires_at > at,
-        )
+        live = (*_live(ref, at), sessions.c.kind == kind)
         async with self.tenant_tx(ref.tenant_id) as c:
             # Both databases evaluate the right-hand sides against the row as it was, so the old hash moves to
             # `prev_refresh_hash` in the same statement that replaces it.
@@ -377,7 +374,11 @@ class IdentityStore(TenantDb):
                 sessions.update().where(*live, sessions.c.prev_refresh_hash == presented).values(revoked_at=at)
             )
             if revoked.rowcount != 1:
-                return Rotation.REFUSED
+                # A session that is signed out, expired or ended by a reuse refuses every secret, its owner's right one
+                # included (a console left open past the session's life), so only a live session's mismatch is a guess
+                # worth counting.
+                lives = await c.execute(sa.select(sessions.c.id).where(*_live(ref, at)))
+                return Rotation.REFUSED if lives.first() is not None else Rotation.GONE
             await record(
                 c,
                 tenant_id=ref.tenant_id,
