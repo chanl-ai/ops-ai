@@ -60,6 +60,8 @@ up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, the
 	@# The dev mail and bank fakes answer at this machine's private address, which moves with the network; the
 	@# egress list is brought up to date with it so mail and bank calls are not refused after a move.
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_egress.py
+	@# Each seeded mailbox's password secret, for its team: without it tools-service refuses every read of the mailbox.
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_mailbox_secrets.py
 	@# The stack's agents and workflow reads run on a real OpenAI model (DEMO_MODEL picks it, DEMO_MODEL=fake keeps
 	@# the fake). Use cases and tests start their own services and keep the fake. An alias an admin pointed at their
 	@# own model in the console is left there (KEEP_ADMIN_CHOICE).
