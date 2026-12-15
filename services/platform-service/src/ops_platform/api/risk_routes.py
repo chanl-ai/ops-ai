@@ -499,7 +499,7 @@ def install_risk_routes(
         "/v1/risk/projects/{project_id}/assessment",
         name="latest_assessment",
         tags=["risk"],
-        response_model=Envelope[RiskAssessment],
+        response_model=Envelope[RiskAssessment | None],
         responses=ERRORS,
         dependencies=[key, on],
     )
@@ -507,8 +507,9 @@ def install_risk_routes(
         _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
     ) -> Any:
         """The project's newest assessment, with the level the project holds now and whether a team admin set it by
-        hand. 404 when the team holds no such project or it has no assessment yet."""
-        return ok((await intake.latest(actor, project_id)).model_dump(by_alias=True, mode="json"))
+        hand; null before its first. 404 when the team holds no such project."""
+        found = await intake.latest(actor, project_id)
+        return ok(found.model_dump(by_alias=True, mode="json") if found else None)
 
     @app.put(
         "/v1/risk/projects/{project_id}/risk-level",

@@ -114,6 +114,7 @@ def reviews_for(answers: dict[str, str]) -> list[dict[str, str]]:
 
 def _out(latest: LatestAssessment) -> RiskAssessment:
     a = latest.assessment
+    assert a is not None, "callers pass an assessed project"
     return RiskAssessment.model_validate(
         {
             "id": a.id,
@@ -170,11 +171,13 @@ class Intake:
             raise NotFound(_NO_PROJECT)
         return _out(LatestAssessment(made, level, "assessment", None))
 
-    async def latest(self, actor: Actor, project_id: str) -> RiskAssessment:
+    async def latest(self, actor: Actor, project_id: str) -> RiskAssessment | None:
+        """None for a project never assessed, which is the usual state of a new one; 404 only when the team holds no
+        such project."""
         found = await self.store.latest(actor.tenant_id, actor.team_id, project_id)
         if found is None:
-            raise NotFound("This project has no assessment yet.")
-        return _out(found)
+            raise NotFound(_NO_PROJECT)
+        return _out(found) if found.assessment is not None else None
 
     async def set_level(self, actor: Actor, project_id: str, body: RiskLevelIn) -> RiskLevelOut:
         if not self.stored:

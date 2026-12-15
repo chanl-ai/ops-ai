@@ -1322,6 +1322,11 @@ class EnvelopeTeamDeleteCheckOut(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeUnionRiskAssessmentNoneType(TypedDict, closed=True):
+    data: RiskAssessment | None
+    success: Literal[True]
+
+
 class EnvelopeWhyOut(TypedDict, closed=True):
     data: WhyOut
     success: Literal[True]

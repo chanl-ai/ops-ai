@@ -1199,7 +1199,7 @@ export interface paths {
         /**
          * Latest Assessment
          * @description The project's newest assessment, with the level the project holds now and whether a team admin set it by
-         *     hand. 404 when the team holds no such project or it has no assessment yet.
+         *     hand; null before its first. 404 when the team holds no such project.
          */
         get: operations["risk_latest_assessment"];
         put?: never;
@@ -3269,6 +3269,15 @@ export interface components {
         /** Envelope[TeamDeleteCheckOut] */
         Envelope_TeamDeleteCheckOut_: {
             data: components["schemas"]["TeamDeleteCheckOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Union[RiskAssessment, NoneType]] */
+        Envelope_Union_RiskAssessment__NoneType__: {
+            data: components["schemas"]["RiskAssessment"] | null;
             /**
              * Success
              * @constant
@@ -11582,7 +11591,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_RiskAssessment_"];
+                    "application/json": components["schemas"]["Envelope_Union_RiskAssessment__NoneType__"];
                 };
             };
             /** @description Invalid request */

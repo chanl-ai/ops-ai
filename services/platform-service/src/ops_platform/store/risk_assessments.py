@@ -36,9 +36,9 @@ class AssessmentRecord:
 
 @dataclass(frozen=True)
 class LatestAssessment:
-    """The project's newest intake, with the level the project holds now and where that level came from."""
+    """The project's newest intake (None before its first), with the level the project holds now and its source."""
 
-    assessment: AssessmentRecord
+    assessment: AssessmentRecord | None
     project_level: str | None
     level_source: str | None
     level_reason: str | None
@@ -86,7 +86,8 @@ class RiskAssessments(TenantDb):
         return True
 
     async def latest(self, tenant_id: str, team_id: str, project_id: str) -> LatestAssessment | None:
-        """The project's newest intake, or None when the team holds no such project or it has none."""
+        """The project's newest intake, or None when the team holds no such project. The join starts from the project,
+        so a project never assessed still answers, with no intake."""
         async with self.team_tx(tenant_id, team_id) as c:
             row = (
                 await c.execute(
@@ -104,12 +105,14 @@ class RiskAssessments(TenantDb):
                         _P.level_reason,
                     )
                     .select_from(
-                        risk_assessments.join(
-                            risk_projects,
-                            sa.and_(_P.tenant_id == _A.tenant_id, _P.id == _A.project_id),
+                        risk_projects.outerjoin(
+                            risk_assessments,
+                            sa.and_(
+                                _A.tenant_id == _P.tenant_id, _A.project_id == _P.id, team_visible(risk_assessments)
+                            ),
                         )
                     )
-                    .where(*_key(tenant_id, team_id, project_id), team_visible(risk_assessments))
+                    .where(*_key(tenant_id, team_id, project_id))
                     .order_by(_A.created_at.desc(), _A.id.desc())
                     .limit(1)
                 )
@@ -117,7 +120,8 @@ class RiskAssessments(TenantDb):
         if row is None:
             return None
         return LatestAssessment(
-            assessment=AssessmentRecord(*row[:8]),  # pyright: ignore[reportArgumentType] - columns in field order
+            # Columns in AssessmentRecord's field order; no intake id means the project was never assessed.
+            assessment=AssessmentRecord(*row[:8]) if row[0] is not None else None,  # pyright: ignore[reportArgumentType]
             project_level=row[8],
             level_source=row[9],
             level_reason=row[10],

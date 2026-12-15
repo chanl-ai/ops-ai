@@ -55,6 +55,8 @@ def _inventory(ns: argparse.Namespace, platform: Any) -> int:
 def _assess(ns: argparse.Namespace, platform: Any) -> int:
     if ns.show:
         a = platform.risk_latest_assessment(ns.project_id)
+        if a is None:
+            return emit(ns, None, text=f"{ns.project_id}: not assessed yet")
     else:
         missing = [flag for q, (flag, _) in QUESTIONS.items() if getattr(ns, q) is None]
         if missing:
