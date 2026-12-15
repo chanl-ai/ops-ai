@@ -371,7 +371,6 @@ async def test_a_renewal_used_twice_ends_the_grant_and_no_renewal_works_at_the_o
         assert "auth.refresh_reuse" in list(actions)
 
 
-# uc-mcp-4
 async def test_a_secret_that_is_not_the_grants_fails_only_its_own_renewal_and_is_audited(signin: SignInRig) -> None:
     a = Assistant(signin)
     client = await a.client()
@@ -390,7 +389,6 @@ async def test_a_secret_that_is_not_the_grants_fails_only_its_own_renewal_and_is
     assert "auth.refresh_refused" in actions and "auth.refresh_reuse" not in actions
 
 
-# uc-mcp-5
 async def test_a_disconnected_assistant_presenting_its_own_token_is_never_counted_as_a_guess(
     signin: SignInRig,
 ) -> None:

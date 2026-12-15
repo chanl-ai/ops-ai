@@ -323,16 +323,17 @@ class IdentityStore(TenantDb):
     ) -> Rotation:
         """Swap the refresh hash when `presented` is the current one and the session lives; the hash it replaces is
         kept as the previous one, with the time of the rotation. A `presented` that is the previous one and was
-        rotated at or after `grace_since` also swaps, the reply that carried the new token having been lost; that
-        takes the current hash alone, so the window stays measured from the rotation and a token two rotations back
-        is never one of the two; the retry is audited as `auth.refresh_grace`.
+        rotated at or after `grace_since` also swaps, the reply that carried the new token having been lost; the hash
+        it replaces becomes the previous one, so the token that was current stays known and the window stays measured
+        from the rotation (`rotated_at` is not moved); the retry is audited as `auth.refresh_grace`.
 
         A `presented` that is the previous hash after the window is this session's own token, spent: someone holds a
         copy, so the session is revoked and the reuse audited (REUSED). Anything else matches nothing this session
         holds (REFUSED) and changes nothing: a session id is no secret between colleagues, so a stranger's guess
-        under it must not end the session, and the owner's own token from before the previous one, which the store
-        cannot tell from a guess, is refused alone. `kind` keeps a console token and an assistant's from renewing
-        each other: a session of the other kind is left alone."""
+        under it must not end the session, and an owner's token from before the previous one, which the store cannot
+        tell from a guess, is refused alone; so is the token a grace renewal let go of, since only two hashes are
+        kept. `kind` keeps a console token and an assistant's from renewing each other: a session of the other kind is
+        left alone."""
         live = (*_live(ref, at), sessions.c.kind == kind)
         async with self.tenant_tx(ref.tenant_id) as c:
             # Both databases evaluate the right-hand sides against the row as it was, so the old hash moves to
@@ -350,10 +351,14 @@ class IdentityStore(TenantDb):
             if swapped.rowcount == 1:
                 return Rotation.RENEWED
             if grace_since is not None:
+                # The hash this replaces becomes the previous one, as in a swap: it may be the owner's own token, held
+                # by a page whose reply won, and presenting it later must still end the session as a reuse. Leaving
+                # the first token there would make it match nothing and refuse the owner while the retry's token
+                # keeps renewing. `rotated_at` is not moved, so the window stays measured from the rotation.
                 late = await c.execute(
                     sessions.update()
                     .where(*live, sessions.c.prev_refresh_hash == presented, sessions.c.rotated_at >= grace_since)
-                    .values(refresh_hash=replacement, last_seen_at=at)
+                    .values(prev_refresh_hash=sessions.c.refresh_hash, refresh_hash=replacement, last_seen_at=at)
                 )
                 if late.rowcount == 1:
                     # In the same transaction as the swap: a spent token that was used is a fact the log keeps.

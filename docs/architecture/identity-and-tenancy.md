@@ -75,15 +75,18 @@ token has `aud` equal to the address only, `team_ids` equal to that team, and li
 token, re-reads the person's teams and role and ends the grant when the team or `tools.run` is gone; the token a renewal
 just replaced, used again, ends the grant and writes `auth.refresh_reuse`; an assistant's renewal has no grace window. A
 console session instead accepts the previous refresh token for `OPS_PLATFORM_REFRESH_GRACE_SECONDS` (30) after a
-rotation, because a page can unload before it stores the renewal's reply; the retry gets a new token and writes
-`auth.refresh_grace`. The previous token after the window ends the session, as the one signal that a copy exists.
+rotation, because a page can unload before it stores the renewal's reply; the retry gets a new token, the token it
+replaced becomes the previous one, and it writes `auth.refresh_grace`. The previous token after the window ends the
+session, as the one signal that a copy exists. A copy of the previous token that renews once does not hide its owner's
+own token, which is now the previous one: presented past the window it ends the session, and inside it renews. A copy
+that renews a second time before the owner returns leaves the owner's token two back, refused alone like a guess.
 
 A session id is no secret between people in a workspace, so a refresh secret that is not the session's current or
-previous one is refused for that request alone and changes nothing: the token from a lost reply, a token two rotations
-back and a guess all end this way, because only the two latest hashes are stored and an older token cannot be told
-from a guess. Each is counted per session id with the sign-in limits (5 in 15 minutes, then 429 `refresh_locked` for 15
-minutes), and each counted one writes `auth.refresh_refused`; the session's own token is tried first, so a lock never
-turns its owner away. A session that is signed out, expired or already ended by a reuse answers 401 without a count or
+previous one is refused for that request alone and changes nothing: a token two rotations back, the spent token a
+retry already used and a guess all end this way, because only the two latest hashes are stored and an older token
+cannot be told from a guess. Each is counted per session id with the sign-in limits (5 in 15 minutes, then 429
+`refresh_locked` for 15 minutes), and each counted one writes `auth.refresh_refused`; the session's own token is tried
+first, so a lock never turns its owner away. A session that is signed out, expired or already ended by a reuse answers 401 without a count or
 an entry: its owner's token is no guess. The audit page names the actor and the action of a session entry but never the
 session id.
 A console token is refused at `/mcp`, and an assistant's token is

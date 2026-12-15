@@ -159,17 +159,22 @@ async def test_the_previous_refresh_token_renews_inside_the_window_and_the_sessi
     third = again.json()["data"]
     assert third["refreshToken"] != first["refreshToken"]
     assert await is_live(platform, third["token"])
+    # The retry used the spent token up: only two hashes are kept, so a second retry with it matches nothing.
+    assert (await renew(platform, first["refreshToken"])).status_code == 401
     assert (await renew(platform, third["refreshToken"])).status_code == 200
     assert not await reuse_audited(platform, p)
     # The retry is recorded, so a spent token that was used shows in the log; the ordinary renewals write nothing.
     assert (await audit_actions(platform, p)).count("auth.refresh_grace") == 1
 
 
-async def test_a_stolen_previous_token_used_inside_the_window_never_leaves_its_thief_alone(platform: Platform) -> None:
+async def test_a_stolen_previous_token_used_once_inside_the_window_does_not_leave_its_thief_alone(
+    platform: Platform,
+) -> None:
     # The owner has renewed once (B current, A previous) and someone holding A renews inside the window, as a page that
     # lost its reply would. The owner's B must still be known afterwards: if it matches nothing the owner is refused
     # while the thief's token keeps renewing, and the session is the thief's alone. Two tabs that renew at once end the
-    # same way.
+    # same way. A thief who renews a second time before the owner returns leaves B two back, which only two stored
+    # hashes cannot tell from a guess.
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
     second = (await renew(platform, first["refreshToken"])).json()["data"]
@@ -284,16 +289,16 @@ async def test_a_session_that_has_ended_answers_its_owners_token_with_a_plain_40
 
 
 async def test_renewing_with_the_previous_token_does_not_move_the_window(platform: Platform) -> None:
-    # Measured from the rotation: a copied token cannot keep renewing by being presented again and again.
+    # Measured from the rotation: a retry that renews does not give the token it let go of a window of its own.
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
-    assert (await renew(platform, first["refreshToken"])).status_code == 200
+    second = (await renew(platform, first["refreshToken"])).json()["data"]
     platform.clock.advance(GRACE_S - MARGIN_S)
     third = await renew(platform, first["refreshToken"])
     assert third.status_code == 200, third.text
 
     platform.clock.advance(MARGIN_S + 2)
-    assert (await renew(platform, first["refreshToken"])).status_code == 401
+    assert (await renew(platform, second["refreshToken"])).status_code == 401
     assert not await is_live(platform, third.json()["data"]["token"])
 
 
