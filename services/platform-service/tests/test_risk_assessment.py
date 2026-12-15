@@ -19,7 +19,7 @@ from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
 from ops_service_kit.settings import Settings
 
-from .conftest import SignInRig
+from .conftest import DEMO_PASSWORD, SignInRig
 from .test_risk_projects import PROJECTS, Edge, FakeAgents, FakeKnowledge, risk_reader
 
 INVENTORY = "/v1/risk/inventory"
@@ -186,3 +186,23 @@ async def test_only_the_projects_team_with_access_manage_submits_and_only_its_ad
         f"{PROJECTS}/{project['id']}/risk-level", json={"riskLevel": "low", "reason": "Reviewed."}, headers=reader
     )
     assert (r.status_code, r.json()["error"]["code"]) == (403, "admin_required"), r.text
+
+
+async def test_a_person_without_access_manage_is_refused_all_three_intake_routes(edge: Edge, signin: SignInRig) -> None:
+    project = await _project(signin, "Refused intake")
+    email = f"assess-viewer@{signin.zone}"
+    await signin.person(email, role="viewer")
+    signed = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
+    viewer = {"Authorization": f"Bearer {signed.json()['data']['token']}"}
+    at = f"{PROJECTS}/{project['id']}"
+    seen = {
+        "read": await signin.public.get(f"{at}/assessment", headers=viewer),
+        "submit": await _submit(signin, project["id"], LOWEST, headers=viewer),
+        "level": await signin.public.put(
+            f"{at}/risk-level", json={"riskLevel": "low", "reason": "No."}, headers=viewer
+        ),
+    }
+    codes = {k: (r.status_code, r.json()["error"]["code"]) for k, r in seen.items()}
+    assert codes == dict.fromkeys(seen, (403, "admin_required")), codes
+    latest = await signin.public.get(f"{at}/assessment", headers=signin.admin)
+    assert latest.json()["data"] is None, latest.text

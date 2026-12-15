@@ -64,6 +64,20 @@ await run(
         check('2 five answers save as Critical with a privacy and a vendor review waiting', ok, { level, reviews });
       }, page);
 
+      await step('2b the Portfolio summary counts the critical project', async () => {
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const portfolio = page.getByTestId('risk-portfolio');
+        await portfolio.waitFor({ timeout: 60_000 });
+        const tile = portfolio.getByText('Risk level critical', { exact: true });
+        const shown = await tile.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const card = shown ? await tile.locator('xpath=ancestor::*[@data-slot="card"][1]').innerText() : '';
+        const count = Number((card.match(/\n(\d+)\n/) ?? [])[1] ?? 0);
+        await page.screenshot({ path: join(SHOTS, 'portfolio-critical-1440.png') });
+        check('2b the Portfolio summary counts the critical project', shown && count >= 1, { shown, card });
+        await page.goto(`${hub}?tab=assessment`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-assessment-result').waitFor({ timeout: 60_000 });
+      }, page);
+
       await step('3 the admin sets the level to High only with a reason, and the reason shows', async () => {
         await page.getByTestId('risk-level-set-open').click();
         await page.getByTestId('risk-level-high').click();
