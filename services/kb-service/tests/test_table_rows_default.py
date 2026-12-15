@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
@@ -25,12 +26,13 @@ from ops_kb import schedule
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
 from ops_kb.search import HybridRetriever
-from ops_kb.service import KnowledgeService
+from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import CardWrite, ChunkRow, kb_bases, kb_items, kb_sources, outbox_relay
 from ops_kb.store.vectors import PgVectorStore
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
+from ops_service_kit.settings import Settings
 from ops_store import isolation
 from ops_store.team_scope import acting_as
 
@@ -584,6 +586,39 @@ async def test_the_schedule_leaves_a_source_a_run_holds_and_moves_it_once_the_ru
     async with kb_client(engine, tenant, files=intake) as client:
         after = await steps_of(client, src["id"])
     assert (while_held, after) == ([*LEGACY, "card"], [*WITH_ROWS, "card"])
+
+
+async def test_a_mark_is_saved_on_the_source_as_it_is_under_the_lease_not_as_the_pass_listed_it(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass lists every source and then visits them one by one, so a sync can save its place in a source's config
+    after the list was read and before the pass takes the lease. The mark is built from the row read under the lease:
+    built from the listed row it wrote that save away. The listed row is handed to `upgrade_split` after the save."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    monkeypatch.delenv(SWITCH)
+    service = beat_service(engine, tenant, intake)
+    with acting_as(DEV_TEAM):
+        [listed] = await service.store.sources(tenant, [src["id"]])
+    with isolation.scope(tenant, str(listed.team_id)):
+        await service.store.update_source(tenant, src["id"], {"config": {**(listed.config or {}), "cursor": "page-7"}})
+        await service.upgrade_split(Who(tenant, "knowledge schedule", str(listed.team_id)), listed, rebuild=False)
+    with acting_as(DEV_TEAM):
+        [after] = await service.store.sources(tenant, [src["id"]])
+    assert after.config is not None and "tableRowsMoved" in after.config, after.config
+    assert after.config.get("cursor") == "page-7", after.config
+
+
+@pytest.mark.parametrize("path", ["deploy/fly/fly.toml", "deploy/fly/staging/kb.toml", "deploy/fly/staging/apps.py"])
+def test_a_fresh_deploy_reads_the_switch_off(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Row pieces reach a deploy only once the table eval shows they score no lower, so each deploy file names the
+    switch off and kb-service reads it so. The value is read from the file as the process would receive it."""
+    text = (Path(__file__).resolve().parents[3] / path).read_text()
+    [value] = re.findall(rf'{SWITCH}"?\s*[=:]\s*"([^"]*)"', text)
+    monkeypatch.setenv(SWITCH, value)
+    assert Settings().kb_table_rows_default is False, (path, value)
 
 
 async def test_a_change_of_the_ocr_mode_starts_no_rebuild_from_the_schedule(
