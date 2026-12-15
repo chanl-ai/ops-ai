@@ -27,8 +27,11 @@ import { cn } from '@/lib/utils';
 
 import { PRESET_LABEL, STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 
+import { previewKind } from '@/components/shared/document-preview';
+
 import { DocumentNotices } from './document-notices';
 import { FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
+import { SheetOriginal } from './sheet-original';
 
 export const READ_BY: Record<string, string> = { text: 'Text', ocr: 'Text read from the page', mixed: 'Text and text read from the page', model: 'Read by a model' };
 /** The document view of an item, opened at `page` when a citation names one. */
@@ -97,10 +100,14 @@ export function DocumentSheet({
   const [tab, setTab] = React.useState('content');
   // A piece number names a piece of one version; once the document has a newer version it may point elsewhere, so the cited page is shown instead.
   const citedPiece = piece && item && piece.version === item.version ? piece.number : undefined;
+  // A citation opens the original at its page when the original is drawn as pages (a PDF or a picture); the Passages tab
+  // holds the list, with the cited passage marked. Any other document opens its Passages at the citation, as before.
+  const asPages = item?.fileId && ['pages', 'image'].includes(previewKind(item.mimeType, item.path));
+  const atPage = asPages ? (page ?? (citedPiece ? item?.detail?.chunks.find((c) => c.pieceNumber === citedPiece)?.page ?? undefined : undefined)) : undefined;
   React.useEffect(() => {
     setChunkQuery('');
-    setTab(citedPiece || page ? 'pieces' : 'content');
-  }, [item?.id, page, citedPiece]);
+    setTab(atPage ? 'content' : citedPiece || page ? 'pieces' : 'content');
+  }, [item?.id, page, citedPiece, atPage]);
   const citedRef = React.useRef<HTMLLIElement>(null);
   const cited = citedPiece ?? (page ? item?.detail?.chunks.find((c) => c.page === page)?.pieceNumber : undefined);
   const isCited = (c: { page?: number | null; pieceNumber: number }) => (citedPiece ? c.pieceNumber === citedPiece : !!page && c.page === page);
@@ -267,27 +274,7 @@ export function DocumentSheet({
                     No page-by-page reading is kept for this item: it has no file, or its reading is not finished. The text below is what was indexed.
                   </p>
                 )}
-                <article className="text-sm">
-                  {d.content.split('\n').map((line, i) =>
-                    line.startsWith('# ') ? (
-                      <h2 key={i} className="mt-2 text-base font-semibold">
-                        {line.slice(2)}
-                      </h2>
-                    ) : line.startsWith('## ') ? (
-                      <h3 key={i} className="mt-4 text-sm font-semibold">
-                        {line.slice(3)}
-                      </h3>
-                    ) : line.startsWith('|') ? (
-                      <pre key={i} className="overflow-x-auto font-mono text-[11px]">
-                        {line}
-                      </pre>
-                    ) : line ? (
-                      <p key={i} className="my-1.5 leading-relaxed">
-                        {line}
-                      </p>
-                    ) : null,
-                  )}
-                </article>
+                <SheetOriginal item={item} shown={open && tab === 'content'} startPage={atPage} />
               </TabsContent>
 
               <TabsContent value="pieces" className="flex flex-col gap-2 pt-3">

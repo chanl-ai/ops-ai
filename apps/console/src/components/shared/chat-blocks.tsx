@@ -3,7 +3,6 @@
 import * as React from 'react';
 import type { ToolUIPart } from 'ai';
 import { Square } from 'lucide-react';
-import { defaultComponents, defaultRehypePlugins, type StreamdownProps } from 'streamdown';
 
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
 import { Message, MessageAction, MessageActions, MessageContent, MessageResponse } from '@/components/ai-elements/message';
@@ -11,6 +10,8 @@ import { PromptInput, PromptInputFooter, PromptInputHeader, PromptInputSubmit, P
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
 import { cn } from '@/lib/utils';
+
+import { BlockedImage, DefaultLink, SAFE_REHYPE as REHYPE } from './safe-markdown';
 
 // The chat surface's AI Elements blocks, wrapped once so pages and chat components never import components/ai-elements
 // directly (docs/console/standards.md: compose registry blocks behind components/shared).
@@ -57,24 +58,6 @@ export function ChatThinking({ label }: { label: string }) {
 const CITE = /\s?\[\^?(\d+)\]/g;
 const CITE_HREF = /^#cite-(\d+)$/;
 
-// Replies can carry text from documents and tool results the model read, so markdown in them is not trusted: an
-// image would load from its host on render, with no click, and could carry what the model saw in its URL. Images are
-// never fetched: harden allows no image prefix and puts "[Image blocked: alt]" in its place, and the img renderer, a
-// second guard, draws no source. Links keep Streamdown's link-safety confirmation before they open.
-type PluggableList = NonNullable<StreamdownProps['rehypePlugins']>;
-type Pluggable = PluggableList[number];
-const { harden: hardenPlugin, ...otherRehype } = defaultRehypePlugins;
-const [harden, hardenOptions] = hardenPlugin as [Pluggable, Record<string, unknown>];
-const REHYPE = [...Object.values(otherRehype), [harden, { ...hardenOptions, allowedImagePrefixes: [], allowDataImages: false, blockedImageClass: 'inline-block rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground' }]] as PluggableList;
-const DefaultLink = defaultComponents.a;
-
-function BlockedImage({ alt }: React.ComponentProps<'img'>) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground" data-testid="blocked-image">
-      Image not shown{alt ? `: ${alt}` : ''}
-    </span>
-  );
-}
 
 /**
  * The agent's reply as markdown, streamed. `renderCitation` draws each [n] marker; a marker cut off mid-stream stays

@@ -121,7 +121,9 @@ await withUiStack(
       const citedPage = popover.match(/p\.\s?(\d+)/)?.[1];
       const citedPiece = popover.match(/passage (\d+)/)?.[1];
       await page.getByRole('button', { name: /^Open (document|at p\.\d+|at passage \d+)$/ }).click().catch(() => undefined);
-      // The document opens on the cited piece, numbered as the citation names it, marked and scrolled into view.
+      // A PDF citation opens the original at its page; the Passages tab holds the cited piece, numbered as the citation
+      // names it, marked and scrolled into view.
+      await page.getByRole('tab', { name: /^Passages/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const landed = page.getByTestId('cited-piece').first();
       const shown = await landed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
       const where = shown ? await landed.innerText() : '';

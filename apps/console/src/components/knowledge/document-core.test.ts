@@ -29,11 +29,6 @@ test('a document that is gone, not yours or failed to load says one plain senten
   assert.match(documentCore.refusal(404, 'knowledge base'), /This knowledge base was not found/);
 });
 
-test('only a PDF or a picture is drawn as pages', () => {
-  assert.equal(documentCore.drawn('application/pdf'), true);
-  assert.equal(documentCore.drawn('image/png'), true);
-  assert.equal(documentCore.drawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), false);
-});
 
 const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const slides = (count: number, paged = true, mimeType: string | null = DECK, renditionId: string | null = null) => ({
@@ -66,14 +61,6 @@ test('text that is not read page by page has no stepper', () => {
   assert.equal(documentCore.stepPages(undefined), 0);
 });
 
-// A Word file, deck or sheet without drawn pages says a page preview is not available, in one wording.
-test('a file that is not drawn says a page preview is not available, by kind', () => {
-  const word = documentCore.undrawn('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-  assert.match(word, /page preview is not available for this Word file/);
-  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.presentationml.presentation'), /page preview is not available for this deck/);
-  assert.match(documentCore.undrawn('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), /page preview is not available for spreadsheets yet/);
-  assert.match(documentCore.undrawn('text/markdown'), /page preview is not available/);
-});
 
 test('a claim opens the paragraph holding its words, and waits for its page rather than pick one from the page before', () => {
   const page2 = [{ id: 'p2.m0', text: 'Replay after an  outage is tested\nevery quarter.' }];

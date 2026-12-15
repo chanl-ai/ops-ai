@@ -1,6 +1,7 @@
 /** What the one document viewer draws for a file, decided without a DOM: the kind from the type and name, the sentence
  * when nothing can be drawn, the caps on what a text or table view reads, the CSV reader, and whether to ask for bytes. */
 
+/** `pages` is a PDF (or an office file's converted PDF), `image` one picture; the rest read the file's text. */
 export type PreviewKind = 'pages' | 'image' | 'text' | 'markdown' | 'csv' | 'none';
 
 /** Text and table views read at most this many characters; the rest stays in the download. */
@@ -8,24 +9,99 @@ export const TEXT_CAP = 1_000_000;
 /** A table view draws this many rows under its header. */
 export const CSV_ROW_CAP = 200;
 
-export const previewKind = (mime: string, name?: string): PreviewKind => (mime === 'application/pdf' ? 'pages' : mime.startsWith('image/') ? 'image' : 'none');
+const TEXT_MIMES = new Set(['application/json', 'application/xml', 'application/x-yaml', 'application/yaml', 'application/x-ndjson', 'application/sql']);
+const TEXT_EXTENSIONS = new Set(['txt', 'text', 'log', 'json', 'xml', 'yaml', 'yml', 'ini', 'conf', 'html', 'htm']);
+const OFFICE_EXTENSIONS: Record<string, string> = {
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/msword': 'doc',
+  'application/vnd.ms-powerpoint': 'ppt',
+};
+
+/** The lower-case extension of a file name, without the dot; empty when it has none. */
+export function extensionOf(name?: string): string {
+  const dot = name ? name.lastIndexOf('.') : -1;
+  return name && dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : '';
+}
+
+/**
+ * What a file is drawn as. The type decides; a generic or missing type (a source that does not know it sends
+ * `application/octet-stream`) falls back to the name's extension. HTML is read as text and never framed or parsed.
+ */
+export function previewKind(mime: string, name?: string): PreviewKind {
+  const type = mime.split(';')[0].trim().toLowerCase();
+  const ext = extensionOf(name);
+  if (type === 'application/pdf') return 'pages';
+  if (type.startsWith('image/')) return 'image';
+  if (type === 'text/csv' || type === 'application/csv' || ext === 'csv') return 'csv';
+  if (type === 'text/markdown' || type === 'text/x-markdown' || ext === 'md' || ext === 'markdown') return 'markdown';
+  if (type.startsWith('text/') || TEXT_MIMES.has(type) || (!OFFICE_EXTENSIONS[type] && TEXT_EXTENSIONS.has(ext))) return 'text';
+  return 'none';
+}
 
 export const canPreview = (mime: string, name?: string): boolean => previewKind(mime, name) !== 'none';
 
-export const noPreviewReason = (mime: string, name?: string): string => `A page preview is not available for this kind of file.`;
+/** What the pane says when nothing can be drawn: the file's kind and the way to open it. */
+export function noPreviewReason(mime: string, name?: string): string {
+  const ext = extensionOf(name) || OFFICE_EXTENSIONS[mime.split(';')[0].trim().toLowerCase()];
+  return ext ? `No preview for .${ext} files. Download it to open it.` : 'No preview for this kind of file. Download it to open it.';
+}
 
+/** The first `cap` characters of a text, never ending inside a surrogate pair. */
 export function capText(text: string, cap = TEXT_CAP): { text: string; truncated: boolean } {
-  return { text, truncated: false };
+  if (text.length <= cap) return { text, truncated: false };
+  const last = text.charCodeAt(cap - 1);
+  return { text: text.slice(0, last >= 0xd800 && last <= 0xdbff ? cap - 1 : cap), truncated: true };
 }
 
+/** CSV as rows of cells: quoted commas and line breaks, doubled quotes, CRLF and a byte-order mark. */
 export function parseCsv(text: string): string[][] {
-  return [];
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const endRow = () => {
+    row.push(cell);
+    cell = '';
+    if (!(row.length === 1 && row[0] === '')) rows.push(row);
+    row = [];
+  };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (src[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else quoted = false;
+    } else if (c === '"' && cell === '') quoted = true;
+    else if (c === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && src[i + 1] === '\n') i++;
+      endRow();
+    } else cell += c;
+  }
+  if (cell !== '' || row.length > 0) endRow();
+  return rows;
 }
 
+/**
+ * The header and the first rows to draw. `complete` is whether the whole file was read: when the text was cut at the
+ * cap the last row may be partial and the count of rows in the file is not known, so neither is shown.
+ */
 export function capRows(rows: string[][], complete: boolean, cap = CSV_ROW_CAP): { header: string[]; rows: string[][]; total: number | null; more: boolean } {
-  return { header: [], rows: [], total: null, more: false };
+  const body = (complete ? rows : rows.slice(0, -1)).slice(1);
+  return { header: rows[0] ?? [], rows: body.slice(0, cap), total: complete ? body.length : null, more: !complete || body.length > cap };
 }
 
+/**
+ * Each preview asks for a signed link, which is logged, so none is asked for by a viewer that is not on screen, for a
+ * file the scan has not cleared, or for a type that is not drawn.
+ */
 export function wantsPreviewBytes(file: { scan: string; kind: PreviewKind; shown: boolean }): boolean {
-  return false;
+  return file.shown && file.scan === 'clean' && file.kind !== 'none';
 }

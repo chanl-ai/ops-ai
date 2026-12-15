@@ -52,13 +52,8 @@ documentCore.refusal = (status: number, what = 'document'): string => {
   return `This ${what} could not be opened. Try again in a moment.`;
 };
 
-/** Whether a file is drawn as pages in the original's pane: PDFs and pictures are; Word files and decks are once the
- * converter has drawn them as a PDF. */
-documentCore.drawn = (mime: string): boolean => mime === 'application/pdf' || mime.startsWith('image/');
-
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-const SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /** How many pages the page stepper turns: the pages of a document whose text is read page by page and whose pages come
  * from its source, 0 for any other. A PDF, a picture and a deck have source pages, and so does a Word file once the
@@ -70,15 +65,6 @@ documentCore.stepPages = (text: (Pick<ItemText, 'paged' | 'pages'> & Partial<Pic
   const mime = text.mimeType ?? '';
   const sourcePages = mime === 'application/pdf' || mime === DECK || mime.startsWith('image/') || Boolean(text.renditionId);
   return sourcePages ? text.pages.length : 0;
-};
-
-/** What the original's pane says when a file has no page preview: that none is available, and where the text is. Word
- * files and decks are drawn by the converter; a system without one, or a file it could not draw, shows the text. */
-documentCore.undrawn = (mime: string): string => {
-  if (mime === WORD) return 'A page preview is not available for this Word file yet. Its text is shown instead.';
-  if (mime === DECK) return 'A page preview is not available for this deck yet. Its slide text is shown instead.';
-  if (mime === SHEET) return 'A page preview is not available for spreadsheets yet. Its text and tables are shown instead.';
-  return 'A page preview is not available for this kind of file. Its text is shown instead.';
 };
 
 const squash = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
