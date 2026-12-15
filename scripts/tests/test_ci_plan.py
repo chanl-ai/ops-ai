@@ -298,9 +298,12 @@ def test_every_run_that_changes_python_under_services_or_packages_reads_the_impo
     ):
         for event in ("pull_request", "merge_group", "push"):
             p = plan(tmp_path, *changed, event=event)
-            # Exactly one on these plans: a narrow plan's `checks` job already runs the entry; a second repeats it.
+            # At most one job runs the whole list on these plans (a narrow plan's `checks` job already runs the
+            # entry; a second repeats it). The lint-imports job may sit beside `checks` on a pull request's full
+            # plan, where `checks` now runs too and holds the same entry.
             jobs = _lint_imports_jobs(p)
-            assert len(jobs) == 1, (
+            whole_list = [j for j in jobs if j != "lint-imports"]
+            assert jobs and len(whole_list) <= 1, (
                 f"{event} {changed} full={p['full']} heavy={p['heavy']}: jobs reading contracts {jobs}"
             )
 
@@ -330,6 +333,36 @@ def test_the_lint_imports_job_is_the_check_list_entry_alone_run_on_a_pull_reques
     # Nothing under services/ or packages/ changed: nothing to read.
     for changed in ("docs/guide/plugins.md", "apps/console/src/app.tsx"):
         assert not _runs("lint-imports", plan(tmp_path, changed, event="pull_request")), changed
+
+
+def _check_list_runs(p: dict[str, str]) -> list[str]:
+    """The jobs of ci.yml that run `make checks` whole for this plan: the `checks` job, and the repo job's `checks`
+    part (python-checks calls the list)."""
+    runs = ["checks"] if _runs("checks", p) else []
+    if _runs("repo", p):
+        runs += [f"repo {e['part']}" for e in json.loads(p["repo_jobs"]) if e["part"] == "checks"]
+    return runs
+
+
+def test_a_pull_request_with_a_full_plan_runs_the_check_list_once_and_ci_ok_waits_for_it(tmp_path: Path) -> None:
+    # A change of make/python.mk plans the full suite, which a pull request runs without `repo` (heavy waits for the
+    # queue): neither `checks` nor `repo` ran, so `make checks` first met four findings in the merge queue.
+    renditions = "services/documents-service/src/ops_documents/renditions.py"
+    for event, full, expected in (
+        ("pull_request", "", ["checks"]),
+        ("pull_request", "true", ["repo checks"]),  # [ci full] or the ci:full label: the repo job, as in the queue
+        ("merge_group", "", ["repo checks"]),
+        ("push", "", ["repo checks"]),
+    ):
+        p = plan(tmp_path, "make/python.mk", renditions, event=event, full=full)
+        assert p["full"] == "true", p
+        assert _check_list_runs(p) == expected, f"{event} ci_full={full!r}: {_check_list_runs(p)}"
+    # A narrow plan keeps its one `checks` job, and a documents-only change still has nothing for it.
+    assert _check_list_runs(plan(tmp_path, renditions, event="pull_request")) == ["checks"]
+    assert _check_list_runs(plan(tmp_path, "docs/guide/plugins.md", event="pull_request")) == []
+    # ci-ok and ready wait for the job, so a red `checks` blocks the merge.
+    assert "checks" in _ci_ok()[0]["needs"]
+    assert "checks" in _ci_job("ready")["needs"]
 
 
 def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> None:
