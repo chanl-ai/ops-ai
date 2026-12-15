@@ -76,6 +76,7 @@ jobs:
       mssql_jobs: ${{ steps.plan.outputs.mssql_jobs }}
       store: ${{ steps.plan.outputs.store }}
       lint_imports: ${{ steps.plan.outputs.lint_imports }}
+      gateway_route: ${{ steps.plan.outputs.gateway_route }}
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
@@ -220,6 +221,32 @@ jobs:
       - name: Import contracts
         # The entry picked by name from make/checks.mk, so the command is the one `make verify` and the hooks run.
         run: make -s checks CHECKS=lint-imports
+
+  gateway-route:
+    # The model gateway's Caddy route test on a pull request whose full plan skips `checks` and `repo`, the only jobs that
+    # install Caddy (the `gateway_route` key of scripts/ci-plan.sh, true only for full and not heavy, when a changed path
+    # is the entry's). It is the gateway-route entry of `make checks`, so a pull request that also edits a make file or
+    # uv.lock no longer meets the route under a real Caddy for the first time in the merge queue. Never on a narrow plan
+    # (`checks` runs the entry), the queue or a push (the `repo` job's checks part does).
+    needs: plan
+    if: needs.plan.outputs.gateway_route == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      # The same step as the checks job's: the binary the staging image copies, so the test runs what ships.
+      - name: Install the image's Caddy for the gateway route check
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
+      - name: Gateway route
+        # The entry picked by name from make/checks.mk, so the command is the one `make verify` and the hooks run.
+        run: make -s checks CHECKS=gateway-route
 
   service:
     # One job per service; the long suites as test shards beside one job for their lint, types and gates. The services
@@ -793,7 +820,7 @@ jobs:
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
     if: always()
-    needs: [plan, checks, golden-ddl, lint-imports, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
+    needs: [plan, checks, golden-ddl, lint-imports, gateway-route, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
     # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
     timeout-minutes: 15
