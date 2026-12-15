@@ -34,10 +34,11 @@ add the client lookups as tools and publish it so the team can chat with it. Eac
    Balanced portfolio and where excess cash goes first. Hover a source under the reply to see the passage it came from. Change the instructions and
    ask again until the answer reads the way an adviser needs it.
 
-4. **Add the client lookups.** On the **Tools** section, press **Add tools** and search for each tool by name:
+4. **Add the client lookups.** On the **Tools** section, press **Add tools**, search for each tool by name and tick it:
    `salesforce_search`, `salesforce_query` and `salesforce_account_cases` from the Salesforce app,
    `search_portfolios` and `get_portfolio` from the Wealth Portfolios app, and `list_meetings`, `get_meeting` and
-   `search_mail` from the Calendar and Mail app. In the instructions, say which to call in what order: the day's
+   `search_mail` from the Calendar and Mail app. Ticks stay while you search; nothing is added until you press **Add**
+   at the bottom of the dialog. In the instructions, say which to call in what order: the day's
    meetings first, asking which one when there are several; then the client's latest email; then the account, its
    open cases and recent activity; then the portfolio's holdings and drift. Asked for a brief without a client, the
    draft checks the calendar and asks which meeting. Salesforce calls run
@@ -47,10 +48,12 @@ add the client lookups as tools and publish it so the team can chat with it. Eac
 5. **Publish.** Press **Publish**, say what changed and send it for review. A change to instructions or tools waits
    for another publisher on the team to approve it; once they do, the published version is the one the team chats
    with, and later edits stay in the draft until the next publish. In chat, ask for a brief: the agent asks which
-   meeting, then answers from the client's email, Salesforce, the portfolio and the guide, and cites the guide for
-   each point it raises.
+   meeting, then answers from the client's email, Salesforce, the portfolio and the guide, and cites the guide on the
+   points that apply one of its rules.
 
 ## Watch each step
+
+The videos are recorded by script from a story file; to record them again, see [Record demo videos](demo-videos.md).
 
 ![Create the agent from a description of the job](https://opsai.chanl.ai/docs/media/wealth-agent-create.mp4)
 
