@@ -9,11 +9,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+from team_asks import team_asks_reviewer
 from usecase_harness import (
     ROOT,
     agents,
     approve_tool_review,
-    as_role,
     check,
     data,
     dev_user,
@@ -56,11 +56,12 @@ def call(gw: Any, tool: str, args: dict[str, Any], step: str) -> Any:
     return gw.post("/v1/calls", json=body, headers=service_headers("tools", team="team_platform"))
 
 
-with platform() as (people, _internal), agents(), tools(approval_rules=True) as gw:
-    ask_reviewer = {"ask": True, "answer": "reviewer", "reviewerRole": "reviewer"}
-    platform_admin = as_role(people, "platform", "team_platform")
-    _asked = people.put("/v1/policies/appChanges", json={"value": ask_reviewer}, headers=platform_admin)
-    check("setup: the Platform team asks a reviewer before a write", _asked.status_code == 200, _asked.text[:200])
+with (
+    platform() as (people, _internal),
+    team_asks_reviewer(people, "team_platform"),
+    agents(),
+    tools(approval_rules=True) as gw,
+):
     read = call(gw, "get_loan_account", {"loanAccountId": "LN-0048213"}, "s1")
     output = data(read).get("output", {}) if read.status_code == 200 else {}
     check(
