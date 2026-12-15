@@ -503,7 +503,113 @@ await run(
         check('15 at 390 New project names no placeholder base and shows the whole add row', !seen.placeholder && !seen.cut, seen);
       }, page);
 
-      check('16 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('16 New project picks the owner from the team by name and sends their user id', async () => {
+        // mock-v2 5b. The create is caught in this browser, so nothing is saved; its body shows the id that was picked.
+        const CREATE = '**/v1/risk/projects';
+        const seen = {};
+        let sent = null;
+        await page.route(CREATE, (route) => {
+          if (route.request().method() !== 'POST') return route.continue();
+          sent = JSON.parse(route.request().postData() ?? '{}');
+          return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'knowledge_unavailable', status: 503, message: 'Knowledge could not be reached.' } }) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        await page.locator('#risk-project-name').fill('Owner check');
+        await page.getByRole('radio', { name: /Something else/ }).click();
+        seen.preset = (await page.locator('#risk-project-owner').innerText()).trim();
+        await page.locator('#risk-project-owner').click();
+        await page.getByTestId('risk-project-owner-search').fill('Menon');
+        const option = page.getByRole('option', { name: /Menon/ }).first();
+        seen.offered = await option.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        seen.optionText = seen.offered ? (await option.innerText()).trim() : '';
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-1440.png') });
+        if (seen.offered) await option.click();
+        seen.chosen = (await page.locator('#risk-project-owner').innerText()).trim();
+        await page.getByTestId('risk-project-create').click();
+        await page.getByTestId('risk-new-project-error').waitFor({ timeout: 30_000 }).catch(() => {});
+        seen.sentOwner = sent?.owner ?? null;
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard' }).click({ timeout: 5000 }).catch(() => {});
+        await page.unroute(CREATE);
+        const ok =
+          seen.preset.includes('Priya') && seen.offered && seen.chosen.includes('Menon') && typeof seen.sentOwner === 'string' &&
+          !seen.sentOwner.includes('@') && !seen.sentOwner.includes(' ');
+        check('16 New project picks the owner from the team by name and sends their user id', ok, seen);
+      }, page);
+
+      await step('17 a member refused AI Risk is told the documents stay readable in Knowledge, with a link', async () => {
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
+        await member.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const link = member.getByTestId('risk-no-access-knowledge');
+        const shown = await link.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const href = shown ? await link.getAttribute('href') : null;
+        const text = shown ? (await member.getByTestId('risk-no-access').innerText()).trim() : '';
+        await member.screenshot({ path: join(SHOTS, 'risk-no-access-member-1440.png') });
+        await member.close();
+        check('17 a member refused AI Risk is told the documents stay readable in Knowledge, with a link', shown && href === '/data/knowledge' && text.includes('Knowledge'), { shown, href, text });
+      }, page);
+
+      await step('18 only a team admin deletes a project, after confirming, and its page is gone', async () => {
+        const seen = {};
+        // A route an earlier failed step left behind would catch this create too.
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        // A project made for this step through the dialog, so each run deletes its own.
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        const NAME = `Delete check ${Math.random().toString(36).slice(2, 6)}`;
+        await page.locator('#risk-project-name').fill(NAME);
+        await page.getByRole('radio', { name: /Something else/ }).click();
+        await page.getByTestId('risk-project-create').click();
+        await page.waitForURL(/\/risk\/hub\/rp_/, { timeout: 60_000 });
+        const hub = page.url();
+        seen.adminSees = await page.getByTestId('risk-project-delete').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+
+        // Without team.manage, in this browser only: no Delete.
+        const ME = '**/v1/me';
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'team' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await page.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        await page.goto(hub, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-hub-owner').waitFor({ timeout: 60_000 }).catch(() => {});
+        seen.nonAdminDelete = await page.getByTestId('risk-project-delete').count();
+        await page.unroute(ME);
+
+        await page.goto(hub, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-project-delete').click({ timeout: 60_000 });
+        const confirm = page.getByRole('alertdialog');
+        seen.asks = (await confirm.innerText()).includes(NAME);
+        await page.screenshot({ path: join(SHOTS, 'project-delete-confirm-1440.png') });
+        await confirm.getByTestId('risk-project-delete-confirm').click();
+        await page.waitForURL((u) => u.pathname === '/risk', { timeout: 60_000 }).catch(() => {});
+        seen.back = new URL(page.url()).pathname;
+        await page.goto(hub, { waitUntil: 'domcontentloaded' });
+        seen.gone = await page.getByText(/No risk project|not found/i).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const ok = seen.adminSees && seen.nonAdminDelete === 0 && seen.asks && seen.back === '/risk' && seen.gone;
+        check('18 only a team admin deletes a project, after confirming, and its page is gone', ok, seen);
+      }, page);
+
+      await step('19 an Ask past the hourly limit says so plainly, with no permission code', async () => {
+        const MESSAGE = 'You have asked 60 questions in the last hour, the most one person may ask. Try again in 12 minutes.';
+        await page.route(ANSWERS, (route) =>
+          route.fulfill({ status: 429, headers: { 'retry-after': '700' }, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'ask_limit', status: 429, message: MESSAGE } }) }),
+        );
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await open();
+        await ask(QUESTION);
+        const turn = sheet.getByTestId('risk-ask-turn').last();
+        await turn.getByTestId('risk-ask-failed').waitFor({ timeout: 30_000 }).catch(() => {});
+        const text = (await turn.innerText()).trim();
+        await page.screenshot({ path: join(SHOTS, 'ask-limit-1440.png') });
+        await close();
+        await page.unroute(ANSWERS);
+        check('19 an Ask past the hourly limit says so plainly, with no permission code', text.includes(MESSAGE) && !text.includes('ask_limit') && !text.includes('429'), { text: text.slice(0, 300) });
+      }, page);
+
+      check('20 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
