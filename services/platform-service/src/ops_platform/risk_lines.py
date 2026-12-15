@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from pydantic import JsonValue
 
+from ops_access.policies import BY_KEY
 from ops_service_kit.errors import Conflict, ValidationFailed
 from ops_service_kit.http import In, Out
 from ops_service_kit.names import Name80
@@ -20,7 +21,7 @@ from .store.policies import Expect, PolicyChanged, PolicyStore, PolicyValues
 from .teams import Members
 
 KEY = "riskBusinessLines"
-MOST = 50
+MOST = BY_KEY[KEY].most or 50
 TRIES = 3
 
 
