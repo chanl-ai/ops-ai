@@ -1,10 +1,10 @@
 """The previous refresh token stays accepted for a short window after a rotation
 
 `sessions.prev_refresh_hash` holds the hash a rotation replaced and `rotated_at` the time of that rotation, so a
-renewal whose reply never reached the page (it unloaded first) can be retried once with the spent token instead of
-ending the session. Both are null on a session that has not rotated since this migration, which the window treats as
-no previous token. There is no unique index on the previous hash: SQL Server lets a unique index hold one null row
-only, and a token is never looked up by it alone.
+renewal whose reply never reached the page (it unloaded first) can be retried with the spent token, until the window
+after the rotation ends, instead of ending the session. Both are null on a session that has not rotated since this
+migration, which the window treats as no previous token. There is no unique index on the previous hash: SQL Server
+lets a unique index hold one null row only, and a token is never looked up by it alone.
 
 Downgrade drops both columns; a spent token is then refused at once, as before.
 
