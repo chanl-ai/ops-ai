@@ -166,6 +166,15 @@ and `origin/release/*` lack (staging has one database; a revision no develop ima
 with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRATIONS=1` is the owner's override.
 `scripts/tests/test_stg_deploy.py` plants such a migration and sees the refusal.
 
+Also before the build, `deploy/fly/check_staging_env.py` reads the Fly app's secret names (`fly secrets list --json`, the
+list the `OPENAI_API_KEY` check already fetches), REF's `fly.toml` `[env]` and the exports `env.sh` makes, and runs them
+through `ops_host.load`, the host's own reader. It names every `${NAME}` in `processes.toml` that has no value, so a
+missing `OPS_MODELS_KEY_KB` stops the deploy in seconds instead of after the build, when the machine would not start. It
+reads names only and never prints a value. The optional `OPS_RISK_LAB_*` pair is not required, because `env.sh` exports
+each as empty. A name that sits only in a private `staging-*.env` file does not count: the machine never sees it until
+`deploy/fly/staging/apps.py one-secrets` stages it. The check runs on the deploy path (the GitHub deploy job and
+`make stg-deploy`), which holds the Fly token; a pull request's `checks` job has none, so it runs the check's tests only.
+
 | Step | What it does | Measured on 4d5a9e56 |
 |---|---|---|
 | Build | The `runtime` target on Fly's remote builder, pushed as `registry.fly.io/<your-app>:<sha>` | 31 s with the builder's cache, 177 s without |
