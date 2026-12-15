@@ -22,7 +22,7 @@ const FILES = [
   // Markdown is untrusted: its image must not be requested and its script must not run.
   { key: 'markdown', name: 'release-notes.md', mime: 'text/markdown', purpose: 'case_attachment', bytes: own(Buffer.from("# Branch hours\n\n- Weekdays 9 to 5\n- Saturday 9 to 1\n\n| Day | Hours |\n| --- | --- |\n| Mon | 9 to 5 |\n\n![tracker](https://example.invalid/pixel.png)\n\n<script>document.title = 'pwned';</script>\n")), shows: 'markdown' },
   { key: 'csv', name: 'branch-list.csv', mime: 'text/csv', purpose: 'case_attachment', bytes: own(Buffer.from('Branch,Hours\nNorth,"9 to 5, weekdays"\nSouth,9 to 1\n')), shows: 'csv' },
-  { key: 'word', name: 'lending-memo.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', purpose: 'case_attachment', bytes: own(Buffer.from('not a real document')), shows: 'none' },
+  { key: 'word', name: 'lending-memo.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', purpose: 'case_attachment', bytes: own(Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]), Buffer.from('word/document.xml')])), shows: 'none' },
 ];
 
 async function upload(headers, f) {
@@ -89,7 +89,7 @@ await withUiStack(
             await page.waitForTimeout(1500);
             const banner = await page.getByTestId('services-down').count();
             // Markdown from an uploaded file: its image is not requested, its script does not run, and the page keeps its title.
-            const safe = f.shows !== 'markdown' || ((await page.getByTestId('document-text-view').locator('img').count()) === 0 && !page.outbound.some((u) => u.includes('example.invalid')) && !(await page.title()).includes('pwned') && (await page.getByText('Image not shown').count()) > 0);
+            const safe = f.shows !== 'markdown' || ((await page.getByTestId('document-text-view').locator('img').count()) === 0 && !page.outbound.some((u) => u.includes('example.invalid')) && !(await page.title()).includes('pwned') && (await page.getByText('Image blocked').count()) > 0);
             // A table says how many rows it has.
             const rowsSaid = f.shows !== 'csv' || (await page.getByTestId('document-csv-view').getByText(/\b\d+ rows?\b/).count()) > 0;
             await page.screenshot({ path: join(SHOTS, `file-${tag}.png`), fullPage: true });

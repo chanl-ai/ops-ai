@@ -47,6 +47,7 @@ export function FileViewer({
   const download = <FileDownloadButton fileId={file.id} name={file.name} />;
   if (!clean) return <p className={`${frame} flex items-center justify-center p-6 text-sm text-muted-foreground`}>{file.scan.status === 'pending' ? 'Shown once the scan finishes.' : 'Not shown: the scan did not clear it.'}</p>;
   if (kind === 'none') return <NoPreview mime={file.mime} name={file.name} action={download} />;
+  if (preview.missing) return <p className={`${frame} flex items-center justify-center p-6 text-center text-sm text-muted-foreground`}>This file&apos;s content is missing from storage. Upload it again to open it.</p>;
   if (preview.error) return <p className={`${frame} flex items-center justify-center p-6 text-sm text-destructive-text`}>{plainFailure('The preview')}</p>;
   if (!preview.url)
     return (

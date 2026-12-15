@@ -29,7 +29,7 @@ Each step runs as Priya and as Ravi, at 1280 and 390 wide.
 | 2 | Open the image's page | It shows as a page |
 | 3 | Open the text file's page | Its text shows in a block |
 | 4 | Open the PDF whose bytes are gone | The preview says the file's content is missing from storage; the name, tabs and fields still show |
-| 5 | Open the markdown file's page | The heading, list and table are drawn; "Image not shown"; no request to the image's address; the page title is unchanged |
+| 5 | Open the markdown file's page | The heading, list and table are drawn; the image is replaced by "[Image blocked: tracker]"; no request to the image's address; the page title is unchanged |
 | 6 | Open the CSV's page | A table with the header and its rows, the quoted comma kept in one cell, and the row count |
 | 7 | Open the Word file's page | "No preview for .docx files. Download it to open it." with a Download button |
 

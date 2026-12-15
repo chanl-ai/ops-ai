@@ -129,7 +129,9 @@ export function useFilePreviewUrl(fileId: string, enabled: boolean, asLink = fal
       if (created) URL.revokeObjectURL(created);
     };
   }, [signed, asLink]);
-  return { url: state.url, error: link.error ? (link.error as Error).message : state.error, loading: link.isLoading || (!!signed && !state.url && !state.error) };
+  // A file whose bytes are gone answers 404; the viewer says so in its own words, not as a failure to try again.
+  const missing = (link.error as { status?: number } | null)?.status === 404;
+  return { url: state.url, missing, error: link.error ? (link.error as Error).message : state.error, loading: link.isLoading || (!!signed && !state.url && !state.error) };
 }
 
 /** Saves a person's values for a read's fields, one call per changed field, then reads the file's reads again. */
