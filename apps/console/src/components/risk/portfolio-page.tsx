@@ -30,6 +30,7 @@ import { change, outOf, SampleSourceBadge } from './risk-parts';
 
 const TREND: ChartConfig = { opened: { label: 'Opened', color: 'var(--chart-4)' }, closed: { label: 'Closed', color: 'var(--chart-2)' } };
 const MIX: ChartConfig = {
+  critical: { label: 'Critical', color: 'var(--destructive)' },
   high: { label: 'High', color: 'var(--chart-5)' },
   medium: { label: 'Medium', color: 'var(--chart-4)' },
   low: { label: 'Low', color: 'var(--chart-2)' },
@@ -54,9 +55,9 @@ const UNTRACKED_LINE = new Set(['openRisks', 'aboveAppetite', 'medianDaysToSignO
 const UNTRACKED_PROJECT = new Set(['risks', 'documents']);
 const columnKey = <T,>(c: ColumnDef<T>) => c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '');
 
-const RESIDUAL_RANK = { high: 0, medium: 1, low: 2 } as const;
+const RESIDUAL_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
 // Not rated sorts after every rated project and filters as `unrated`.
-const rank = (level: RiskProjectRow['residual']) => (level ? RESIDUAL_RANK[level] : 3);
+const rank = (level: RiskProjectRow['residual']) => (level ? RESIDUAL_RANK[level] : 4);
 const projectColumns: ColumnDef<RiskProjectRow>[] = [
   {
     accessorKey: 'name',
@@ -245,6 +246,7 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
                   <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={112} />
                   <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
                   <ChartLegend content={<ChartLegendContent />} />
+                  <Bar dataKey="critical" stackId="r" fill="var(--color-critical)" />
                   <Bar dataKey="high" stackId="r" fill="var(--color-high)" />
                   <Bar dataKey="medium" stackId="r" fill="var(--color-medium)" />
                   <Bar dataKey="low" stackId="r" fill="var(--color-low)" radius={[0, 4, 4, 0]} />
