@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { type Allows, AREAS, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
+import { type Allows, AREAS, childrenOffered, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sectionFor, sidebarSections } from './nav.ts';
 
 const everything = () => true;
 
@@ -95,4 +95,35 @@ test('the risk rows are offered only to a person who holds access.manage', () =>
   assert.deepEqual(riskRows(holding(false)), []);
   assert.deepEqual(riskRows(holding(true)), RISK_ROWS);
   assert.ok(!(AREAS as readonly string[]).includes('Risk'));
+});
+
+const evalsRow = () => NAV.find((g) => g.label === 'Govern')!.items.find((i) => i.url === '/govern/evals')!;
+// The rule useNavAllows applies, for a person who holds evals.view and no other cell; the sample_settings flag answers
+// `flag`, so `undefined` is a flag still loading.
+const evalsReader =
+  (flag: boolean | undefined): Allows =>
+  (needs) => {
+    if (!needs) return true;
+    if ('flag' in needs) return needs.flag === 'sample_settings' ? flag : true;
+    return needs.area === 'evals';
+  };
+
+// The Model inventory draws the console's mock for every model, so it exists only on an install showing sample data.
+test('the Model inventory page is offered only while sample_settings is on', () => {
+  for (const flag of [false, undefined]) {
+    assert.deepEqual(childrenOffered(evalsReader(flag), evalsRow()), [], `flag ${flag}`);
+    assert.ok(evalsOffered(evalsReader(flag)), `the Evals row itself stays, flag ${flag}`);
+    assert.equal(firstPageOf('Govern', evalsReader(flag)), '/govern/evals');
+  }
+  assert.deepEqual(childrenOffered(evalsReader(true), evalsRow()).map((c) => c.url), ['/govern/models']);
+});
+
+// The Evals tab strip and title menu read sectionFor and keep a page whose gate answers true (title-switcher useSection),
+// so a page whose gate leaves out its flag stays offered there while the sidebar drops it.
+test('the title menu pages carry their flag and drop one that is off', () => {
+  const pages = sectionFor('/govern/evals')!.pages;
+  const kept = (flag: boolean | undefined) => pages.filter((p) => evalsReader(flag)(p.needs) === true).map((p) => p.label);
+  assert.deepEqual(kept(false), ['Suites']);
+  assert.deepEqual(kept(undefined), ['Suites']);
+  assert.deepEqual(kept(true), ['Suites', 'Model inventory']);
 });
