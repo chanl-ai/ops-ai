@@ -3,8 +3,9 @@ import type { InvitePreview } from '@/lib/types/invites';
 import type { ListParams, ListResult } from '@/lib/types/query';
 import type { SignInOptions } from '@/lib/types/sign-in';
 
-import type { OpsApi } from './contract';
+import { ApiError, type OpsApi } from './contract';
 import { createTransport } from './http';
+import { fetchWithIdentity } from './request-identity';
 import { optionsQs } from './options';
 import { addSort } from './sort-query';
 
@@ -31,6 +32,14 @@ type PlatformInvite = Omit<InvitePreview, 'invitedBy' | 'sso' | 'mfaRequired' | 
 // first SSO sign-in gives a person new to the workspace.
 const ROLE_LABEL: Record<string, string> = { admin: 'Admin', builder: 'Builder', approver: 'Reviewer', viewer: 'Viewer', chat_user: 'Chat user' };
 const TARGETS = new Set<string>(['member', 'api_key', 'session', 'team']);
+
+/** The page's Action and Target filters, as the service's `kind` and `targetKind`; the list and the export share them. */
+function withFilters(q: URLSearchParams, p: ListParams<AuditFilters>) {
+  const kind = p.filters?.action?.[0];
+  const target = p.filters?.targetType?.[0];
+  if (kind) q.set('kind', kind);
+  if (target) q.set('targetKind', target);
+}
 
 const entry = (r: PlatformAuditRow): AuditEntry => ({
   id: r.id,
@@ -84,12 +93,24 @@ export function createPlatformAccessHttp(
     audit: {
       list: async (p: ListParams<AuditFilters> & { view: AuditView }) => {
         const q = addSort(new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), view: p.view }), p);
-        const kind = p.filters?.action?.[0];
-        const target = p.filters?.targetType?.[0];
-        if (kind) q.set('kind', kind);
-        if (target) q.set('targetKind', target);
+        withFilters(q, p);
         const page = await get<ListResult<PlatformAuditRow> & { viewCounts: AuditViewCounts }>(`/audit?${q}`);
         return { ...page, data: page.data.map(entry) };
+      },
+      // The route needs the person's token, which a plain link cannot carry, so the bytes are fetched with it and
+      // handed to the page as a blob link.
+      exportCsv: async (p) => {
+        const q = new URLSearchParams({ format: 'csv', view: p.view });
+        withFilters(q, p);
+        const res = await fetchWithIdentity(`${baseUrl}/v1/audit/export?${q}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new ApiError(body?.error?.message ?? `The export was refused (${res.status}).`, res.status, body?.error?.team, body?.error?.code);
+        }
+        // A console on another origin cannot read Content-Disposition (CORS does not expose it), so the service's
+        // name, audit-log-<UTC date>.csv, is rebuilt here when the header is hidden.
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+        return { url: URL.createObjectURL(await res.blob()), name };
       },
     },
   };
