@@ -400,7 +400,8 @@ class Settings(BaseSettings):
     # Whether a file source splits a lookup table into one piece per row by default (the `documents` steps). False is
     # the way back from the old split if row pieces answer worse: new and settings-less sources split as they did
     # before rows became pieces. Only kb-service reads it, to choose the defaults it gives a source. The deploy files
-    # set it false until the table eval shows rows score no lower; this default is what a local stack and tests read.
+    # set it false for the whole install (there is no per-team switch) and rows are turned on per source after the table
+    # eval; this default is what a local stack and tests read.
     kb_table_rows_default: bool = True
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.

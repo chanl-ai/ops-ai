@@ -54,9 +54,10 @@ kill_timeout = 30
   # Scanned pages are read by OCR (Tesseract is in the image) for knowledge sources, chat attachments and read_file;
   # stg-deploy's health step fails when documents-service reports OCR missing.
   OPS_KB_OCR = "auto"
-  # Off here: file sources keep the headings-only split. Set to true and redeploy, once the table eval shows row pieces
-  # score no lower, to split each lookup table into one piece per row and to move, on the next knowledge schedule pass,
-  # the sources still on the old steps (each once). Setting it back to false reverts the sources the schedule moved.
+  # Off for the whole install: file sources keep the headings-only split and the schedule moves none. There is no
+  # per-team switch. Once the table eval shows row pieces score no lower, turn Table rows on for one source in its own
+  # settings. Set to true and redeploy only to make rows the default for every source and to move, on the next knowledge
+  # schedule pass, the sources still on the old steps (each once). Back to false reverts the sources it moved.
   OPS_KB_TABLE_ROWS_DEFAULT = "false"
   # The install's shared default model, written by models-service at start-up while public sign-up is off: a small real
   # OpenAI model, so Chat answers in every account with no one's action (docs/deploy/fly-staging.md, The model). The key
