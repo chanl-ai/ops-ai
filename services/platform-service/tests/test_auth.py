@@ -9,8 +9,9 @@ import sqlalchemy as sa
 from ops_platform.api.app import create_public_app
 from ops_platform.store.tables import audit_entries
 from ops_policy import Ed25519Signer, Ed25519Verifier, TokenError, mint, verify
+from ops_service_kit.settings import Settings
 
-from .conftest import Platform, seed_tx
+from .conftest import DEMO_PASSWORD, Person, Platform, rig_address, seed_tx
 
 
 async def test_sign_in_issues_a_token_any_service_verifies_with_the_published_key(platform: Platform) -> None:
@@ -82,21 +83,105 @@ async def test_session_refuses_no_token_and_a_token_from_another_key(platform: P
     assert r.status_code == 401
 
 
-async def test_refresh_rotates_and_reuse_of_a_rotated_token_ends_the_session(platform: Platform) -> None:
+# Where the window comes from: the same setting the service reads, so the tests move with it.
+GRACE_S = Settings().platform_refresh_grace_seconds
+
+
+async def renew(platform: Platform, refresh_token: str) -> httpx.Response:
+    return await platform.public.post("/v1/auth/refresh", json={"refreshToken": refresh_token})
+
+
+async def is_live(platform: Platform, token: str) -> bool:
+    r = await platform.public.get("/v1/auth/session", headers={"Authorization": f"Bearer {token}"})
+    return r.status_code == 200
+
+
+async def reuse_audited(platform: Platform, p: Person) -> bool:
+    async with seed_tx(platform.engine, p.tenant_id) as c:
+        actions = (
+            await c.execute(sa.select(audit_entries.c.action).where(audit_entries.c.tenant_id == p.tenant_id))
+        ).scalars()
+        return "auth.refresh_reuse" in list(actions)
+
+
+async def test_refresh_rotates_and_reuse_of_a_rotated_token_after_the_window_ends_the_session(
+    platform: Platform,
+) -> None:
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
-    r = await platform.public.post("/v1/auth/refresh", json={"refreshToken": first["refreshToken"]})
+    r = await renew(platform, first["refreshToken"])
     assert r.status_code == 200, r.text
     second = r.json()["data"]
     assert second["refreshToken"] != first["refreshToken"]
 
-    reused = await platform.public.post("/v1/auth/refresh", json={"refreshToken": first["refreshToken"]})
+    platform.clock.advance(GRACE_S + 1)
+    reused = await renew(platform, first["refreshToken"])
     assert reused.status_code == 401
     # The reuse is treated as theft: the current refresh token and the session both stop working.
-    after = await platform.public.post("/v1/auth/refresh", json={"refreshToken": second["refreshToken"]})
-    assert after.status_code == 401
-    r = await platform.public.get("/v1/auth/session", headers={"Authorization": f"Bearer {second['token']}"})
-    assert r.status_code == 401
+    assert (await renew(platform, second["refreshToken"])).status_code == 401
+    assert not await is_live(platform, second["token"])
+    assert await reuse_audited(platform, p)
+
+
+async def test_the_previous_refresh_token_renews_inside_the_window_and_the_session_lives(platform: Platform) -> None:
+    # A page that unloads before it stores a renewal's reply presents the spent token next.
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    assert (await renew(platform, first["refreshToken"])).status_code == 200
+
+    platform.clock.advance(GRACE_S - 1)
+    again = await renew(platform, first["refreshToken"])
+    assert again.status_code == 200, again.text
+    third = again.json()["data"]
+    assert third["refreshToken"] != first["refreshToken"]
+    assert await is_live(platform, third["token"])
+    assert (await renew(platform, third["refreshToken"])).status_code == 200
+    assert not await reuse_audited(platform, p)
+
+
+async def test_a_token_two_rotations_back_is_never_accepted_even_inside_the_window(platform: Platform) -> None:
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    second = (await renew(platform, first["refreshToken"])).json()["data"]
+    third = (await renew(platform, second["refreshToken"])).json()["data"]
+
+    assert (await renew(platform, first["refreshToken"])).status_code == 401
+    assert not await is_live(platform, third["token"])
+    assert await reuse_audited(platform, p)
+
+
+async def test_renewing_with_the_previous_token_does_not_move_the_window(platform: Platform) -> None:
+    # Measured from the rotation: a copied token cannot keep renewing by being presented again and again.
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    assert (await renew(platform, first["refreshToken"])).status_code == 200
+    platform.clock.advance(GRACE_S - 1)
+    third = await renew(platform, first["refreshToken"])
+    assert third.status_code == 200, third.text
+
+    platform.clock.advance(2)
+    assert (await renew(platform, first["refreshToken"])).status_code == 401
+    assert not await is_live(platform, third.json()["data"]["token"])
+
+
+@pytest.mark.parametrize(("grace_s", "later_s", "renews"), [(120, 60, True), (0, 0, False)])
+async def test_the_window_is_the_setting_and_zero_accepts_no_previous_token(
+    platform: Platform, monkeypatch: pytest.MonkeyPatch, grace_s: int, later_s: int, renews: bool
+) -> None:
+    monkeypatch.setenv("OPS_PLATFORM_REFRESH_GRACE_SECONDS", str(grace_s))
+    p = await platform.person()
+    app = create_public_app(
+        platform.store, platform.signer, demo_password=DEMO_PASSWORD, audiences=["platform"], clock=platform.clock
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://p", headers=rig_address()
+    ) as c:
+        signed = await c.post("/v1/auth/sign-in", json={"email": p.email, "password": DEMO_PASSWORD})
+        first = signed.json()["data"]["refreshToken"]
+        assert (await c.post("/v1/auth/refresh", json={"refreshToken": first})).status_code == 200
+        platform.clock.advance(later_s)
+        again = await c.post("/v1/auth/refresh", json={"refreshToken": first})
+    assert (again.status_code == 200) is renews
 
 
 async def test_sign_out_ends_the_session_and_its_refresh_token(platform: Platform) -> None:
