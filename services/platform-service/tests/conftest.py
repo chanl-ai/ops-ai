@@ -78,6 +78,7 @@ BOTH_DATABASES = frozenset(
         "test_rls.py",
         "test_policies.py",
         "test_risk_corpus.py",
+        "test_risk_projects.py",
         "test_access_check.py",
         "test_acting_for.py",
         "test_api_key_target.py",
