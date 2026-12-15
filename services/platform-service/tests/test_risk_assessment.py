@@ -223,7 +223,10 @@ async def test_a_sample_install_refuses_an_assessment_and_a_level_set_with_409(
 
 async def test_another_teams_project_is_not_found_when_setting_its_level(edge: Edge, signin: SignInRig) -> None:
     project = await _project(signin, "Other team level")
-    other = await risk_reader(signin, f"level-other@{signin.zone}")
+    email = f"level-other@{signin.zone}"
+    await signin.person(email, role="admin")
+    signed = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
+    other = {"Authorization": f"Bearer {signed.json()['data']['token']}"}
     r = await signin.public.put(
         f"{PROJECTS}/{project['id']}/risk-level", json={"riskLevel": "low", "reason": "Not mine."}, headers=other
     )
