@@ -1,14 +1,18 @@
-"""First reads of a team's task types or case types at once, on PostgreSQL: the API and the worker both seed a team on
-its first read, both find none, and the second insert of each seed fails on the type key."""
+"""First reads of a team's task types or case types at once, on PostgreSQL and SQL Server: the API and the worker both
+seed a team on its first read, both find none, and the second insert of each seed fails on the type key."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+import os
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agents.api.case_type_seeds import seeded_case_types
@@ -19,13 +23,28 @@ from ops_agents.store.tenancy import tenant_scope
 from ops_agents.store.typed_records import VersionedRecords
 from ops_agents.task_types import seeds as task_seeds
 from ops_service_kit.http import Json
+from ops_service_kit.settings import Settings
+from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 
+ROOT = Path(__file__).resolve().parents[2]
 TEAM = "team_ops"
 
 
+@pytest.fixture(scope="module", params=DATABASES)
+def url(request: pytest.FixtureRequest) -> Iterator[str]:
+    if request.param == "postgresql":
+        command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
+        yield Settings().database_url
+        return
+    with sql_server_schema("agents", os.environ.get("OPS_MSSQL_SERVER"), os.environ.get("MSSQL_SA_PASSWORD")) as u:
+        if u is None:
+            pytest.skip(NO_SQL_SERVER)
+        yield u
+
+
 @pytest.fixture
-async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
-    e = create_async_engine(database_url)
+async def engine(url: str) -> AsyncIterator[AsyncEngine]:
+    e = create_async_engine(url)
     yield e
     await e.dispose()
 
