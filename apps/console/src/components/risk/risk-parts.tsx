@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Gauge } from 'lucide-react';
@@ -23,7 +24,16 @@ export function RiskAreaGate({ children }: { children: ReactNode }) {
   if (view === 'forbidden')
     return (
       <PageLayout icon={Gauge} title="AI Risk">
-        <NoAccess what="AI Risk" needs={{ area: 'access', action: 'manage' }} />
+        <div className="flex flex-col items-center gap-4" data-testid="risk-no-access">
+          <NoAccess what="AI Risk" needs={{ area: 'access', action: 'manage' }} />
+          {/* Each project's documents are a knowledge base in the team, so a member reads them in Knowledge. */}
+          <p className="max-w-prose text-center text-sm text-muted-foreground">
+            Risk project documents stay readable in Knowledge, as “Risk:” and the project’s name.{' '}
+            <Link href="/data/knowledge" className="underline underline-offset-4" data-testid="risk-no-access-knowledge">
+              Open Knowledge
+            </Link>
+          </p>
+        </div>
       </PageLayout>
     );
   return <>{children}</>;

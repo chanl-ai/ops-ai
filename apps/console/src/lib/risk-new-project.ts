@@ -8,6 +8,8 @@ export interface NewProjectValues {
   businessLine: string;
   residual: 'unrated' | 'high' | 'medium' | 'low';
   usesAi: boolean;
+  /** The member picked as owner; null leaves the person creating it as the owner. */
+  owner?: { id: string; label: string } | null;
 }
 
 /**
@@ -25,6 +27,7 @@ export function newProjectBody(id: string, v: NewProjectValues): NewRiskProject 
     businessLine: v.businessLine || null,
     residual: v.residual === 'unrated' ? null : v.residual,
     usesAi: v.usesAi,
+    ...(v.owner ? { owner: v.owner.id } : {}),
   };
 }
 

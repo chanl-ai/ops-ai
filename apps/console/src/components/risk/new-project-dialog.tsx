@@ -21,7 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useCan, useHolders, useWorkspaceIdentity } from '@/hooks/me-queries';
-import { fixedOptions, riskSubjectOptions } from '@/hooks/options-queries';
+import { fixedOptions, riskOwnerOptions, riskSubjectOptions } from '@/hooks/options-queries';
 import { useCreateRiskProject, useRiskBusinessLines } from '@/hooks/risk-queries';
 import { type CreateRefusal, idSpent, newProjectBody, placeRefusal } from '@/lib/risk-new-project';
 
@@ -42,12 +42,13 @@ const schema = z
     businessLine: z.string(),
     residual: z.enum(['unrated', 'high', 'medium', 'low']),
     usesAi: z.boolean(),
+    owner: z.object({ id: z.string(), label: z.string() }).nullable(),
   })
   .superRefine((v, ctx) => {
     if (v.kind === 'built_here' && !v.subject) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'Pick the agent or workflow this project stands for.' });
   });
 type Values = z.input<typeof schema>;
-const EMPTY = { name: '', kind: '' as unknown as Values['kind'], subject: null, businessLine: '', residual: 'unrated', usesAi: true } satisfies Values;
+const EMPTY = { name: '', kind: '' as unknown as Values['kind'], subject: null, businessLine: '', residual: 'unrated', usesAi: true, owner: null } satisfies Values;
 
 /** Lower case, because the knowledge base id is made from it; kept for the open dialog so a retry repairs the first try. */
 const newProjectId = () => `rp_${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join('')}`;
@@ -230,8 +231,30 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
               )}
             />
           </FormField>
-          <FormField id="risk-project-owner" label="Owner" hint="Whoever creates a project owns it.">
-            <Input id="risk-project-owner" value={owner ?? 'You'} readOnly disabled />
+          <FormField id="risk-project-owner" label="Owner" hint="Who answers for this project. You, unless you pick someone in this team.">
+            <Controller
+              control={control}
+              name="owner"
+              render={({ field }) => (
+                <SearchSelect
+                  id="risk-project-owner"
+                  source={riskOwnerOptions}
+                  value={field.value ?? null}
+                  onChange={(id, o) => field.onChange(o ? { id, label: o.label } : null)}
+                  placeholder={owner ? `${owner} (you)` : 'You'}
+                  searchPlaceholder="Search people in this team"
+                  emptyText="No one in this team matches."
+                  noneLabel={owner ? `${owner} (you)` : 'You'}
+                  renderOption={(o) => (
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate">{o.label}</span>
+                      {o.hint && <span className="truncate text-xs text-muted-foreground">{o.hint}</span>}
+                    </span>
+                  )}
+                  testId="risk-project-owner"
+                />
+              )}
+            />
           </FormField>
             <FormField id="risk-project-residual" label="Risk level" optional hint="Leave it until the first assessment if you are not sure.">
               <Controller

@@ -108,6 +108,15 @@ export function useCreateRiskProject() {
   });
 }
 
+/** Deletes a project and its documents (team.manage); the Portfolio and every risk read refresh after. */
+export function useDeleteRiskProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => sdk((ops) => ops.raw.platform.risk_delete_project({ path: { project_id: projectId } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
 /**
  * The team's corpus: none yet, ready (with its base and document count), or missing (deleted, or not readable by this
  * person). `wanted` false holds the read until a page needs it (the Portfolio reads it once its Ask opens).
