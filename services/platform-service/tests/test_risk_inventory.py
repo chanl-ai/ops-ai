@@ -24,9 +24,14 @@ INVENTORY = "/v1/risk/inventory"
 
 
 @pytest.fixture
-def edge(monkeypatch: pytest.MonkeyPatch, signin: SignInRig) -> Edge:
+def stored(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Set before `signin` builds the app, which reads its settings once.
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
     monkeypatch.setenv("OPS_RISK_SOURCE", "stored")
+
+
+@pytest.fixture
+def edge(stored: None, signin: SignInRig) -> Edge:
     kb, agents = FakeKnowledge(), FakeAgents()
 
     def client(audience: str, handler: Callable[[httpx.Request], Any]) -> ServiceClient:
@@ -68,8 +73,12 @@ async def test_an_added_system_lists_with_its_provider_model_and_version_and_an_
     )
     r = await signin.public.get(INVENTORY, params={"sortBy": "name", "sortOrder": "asc"}, headers=signin.admin)
     assert r.status_code == 200, r.text
-    rows = {e["id"]: e for e in r.json()["data"]}
-    assert [e["name"] for e in r.json()["data"]] == ["Claims triage", "Payroll vendor", "Telematics pricing model"]
+    rows = {e["id"]: e for e in r.json()["data"]["data"]}
+    assert [e["name"] for e in r.json()["data"]["data"]] == [
+        "Claims triage",
+        "Payroll vendor",
+        "Telematics pricing model",
+    ]
     seen = {k: rows[added["id"]][k] for k in ("kind", "provider", "model", "version", "source", "riskLevel")}
     assert seen == {
         "kind": "model",
@@ -89,7 +98,7 @@ async def test_an_added_system_lists_with_its_provider_model_and_version_and_an_
     other = await _own_team(signin, f"inventory-other@{signin.zone}", "admin")
     hidden = await signin.public.get(f"{INVENTORY}/{added['id']}", headers=other)
     assert hidden.status_code == 404, hidden.text
-    assert (await signin.public.get(INVENTORY, headers=other)).json()["data"] == []
+    assert (await signin.public.get(INVENTORY, headers=other)).json()["data"]["data"] == []
 
 
 async def test_the_inventory_filters_searches_and_counts_the_not_assessed_view(edge: Edge, signin: SignInRig) -> None:
@@ -99,15 +108,17 @@ async def test_the_inventory_filters_searches_and_counts_the_not_assessed_view(e
     del unrated["residual"]
     assert (await signin.public.post(PROJECTS, json=unrated, headers=signin.admin)).status_code == 201
     by_provider = await signin.public.get(INVENTORY, params={"provider": "Orbit Telematics"}, headers=signin.admin)
-    page = by_provider.json()
+    page = by_provider.json()["data"]
     assert sorted(e["name"] for e in page["data"]) == ["Renewal reminder", "Telematics pricing model"], page
     # A facet leaves its own filter out, so both providers keep their counts while one is picked.
     assert page["facets"]["provider"] == {"Northwind Scoring": 1, "Orbit Telematics": 2}, page["facets"]
     assert page["facets"]["riskLevel"] == {"low": 1, "not_rated": 1}, page["facets"]
-    not_assessed = (await signin.public.get(INVENTORY, params={"riskLevel": "not_rated"}, headers=signin.admin)).json()
+    not_assessed = (await signin.public.get(INVENTORY, params={"riskLevel": "not_rated"}, headers=signin.admin)).json()[
+        "data"
+    ]
     assert [(e["name"], e["riskLevel"]) for e in not_assessed["data"]] == [("Renewal reminder", None)], not_assessed
     assert not_assessed["facets"]["riskLevel"] == {"high": 1, "low": 1, "not_rated": 1}, not_assessed["facets"]
-    searched = (await signin.public.get(INVENTORY, params={"search": "fraud"}, headers=signin.admin)).json()
+    searched = (await signin.public.get(INVENTORY, params={"search": "fraud"}, headers=signin.admin)).json()["data"]
     assert [e["name"] for e in searched["data"]] == ["Fraud score model"], searched
     assert searched["pagination"]["total"] == 1, searched["pagination"]
 
