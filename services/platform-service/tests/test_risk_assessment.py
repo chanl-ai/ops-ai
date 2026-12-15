@@ -21,7 +21,14 @@ from ops_platform.as_person import PersonCalls
 from ops_service_kit.settings import Settings
 
 from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
-from .test_risk_projects import PROJECTS, Edge, FakeAgents, FakeKnowledge, risk_reader
+from .test_risk_projects import (
+    PROJECTS,
+    Edge,
+    FakeAgents,
+    FakeKnowledge,
+    risk_reader,
+    sample_on,  # noqa: F401  # pyright: ignore[reportUnusedImport]  (a fixture, used by name)
+)
 
 INVENTORY = "/v1/risk/inventory"
 
@@ -209,9 +216,8 @@ async def test_a_person_without_access_manage_is_refused_all_three_intake_routes
     assert latest.json()["data"] is None, latest.text
 
 
-async def test_a_sample_install_refuses_an_assessment_and_a_level_set_with_409(
-    sample_on: None, signin: SignInRig
-) -> None:
+@pytest.mark.usefixtures("sample_on")
+async def test_a_sample_install_refuses_an_assessment_and_a_level_set_with_409(signin: SignInRig) -> None:
     at = f"{PROJECTS}/rp_sample_any"
     submitted = await _submit(signin, "rp_sample_any", LOWEST)
     level = await signin.public.put(
