@@ -14,7 +14,7 @@ attempt with the wait `risk_answer_timeout_s`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, TypedDict
+from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from pydantic.alias_generators import to_camel
@@ -111,6 +111,15 @@ class KbAnswer(_Reply):
     answer_skipped: str | None = None
 
 
+class SubjectQuery(TypedDict, total=False):
+    """The query agents-service's agent and workflow lists take, as `subjects` sends it."""
+
+    page: int
+    pageSize: int
+    ids: list[str]
+    search: str
+
+
 @dataclass
 class PersonCalls:
     kb: ServiceClient
@@ -188,7 +197,7 @@ class PersonCalls:
     ) -> tuple[list[Json], bool]:
         """One page of the team's agents or workflows as the person lists them, by name (`search`), or the ones named
         in `ids`; and whether another page follows. One attempt, a short wait."""
-        params: dict[str, Any] = {"page": page, "pageSize": page_size}
+        params: SubjectQuery = {"page": page, "pageSize": page_size}
         if ids:
             params["ids"] = ids
         elif search:

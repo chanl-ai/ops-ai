@@ -6,16 +6,17 @@ written only when the team's list still holds what it read, so two people adding
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, cast
+
+from pydantic import JsonValue
 
 from ops_service_kit.errors import Conflict, ValidationFailed
 from ops_service_kit.http import In, Out
 from ops_service_kit.names import Name80
+from ops_service_kit.narrow import json_object
 
 from .store.members import Actor
-from .store.policies import Expect, PolicyChanged, PolicyStore
+from .store.policies import Expect, PolicyChanged, PolicyStore, PolicyValues
 from .teams import Members
 
 KEY = "riskBusinessLines"
@@ -31,15 +32,14 @@ class BusinessLineIn(In):
     name: Name80
 
 
-def team_part(values: Mapping[str, Any], team_id: str) -> Any:
+def team_part(values: PolicyValues, team_id: str) -> JsonValue:
     """The team's part of the policy's value, which holds every team's list by team id; None when it set nothing."""
-    held: Any = values.get(KEY)
-    return cast(dict[str, Any], held).get(team_id) if isinstance(held, dict) else None
+    return json_object(values.get(KEY)).get(team_id)
 
 
-def team_lines(values: Mapping[str, Any], team_id: str) -> list[str]:
+def team_lines(values: PolicyValues, team_id: str) -> list[str]:
     mine = team_part(values, team_id)
-    return [str(x) for x in cast(list[Any], mine)] if isinstance(mine, list) else []
+    return [str(x) for x in mine] if isinstance(mine, list) else []
 
 
 @dataclass
