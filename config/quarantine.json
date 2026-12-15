@@ -658,13 +658,6 @@
       "expires": "2026-12-19",
       "reason": "step 12 fails on a slow runner when tools-service restarts after the run's four passes are spent; failed on two unrelated runs 2026-12-05, passed on rerun",
       "added": "2026-12-05"
-    },
-    {
-      "id": "uc-223:api",
-      "owner": "release-mgr",
-      "expires": "2026-12-22",
-      "reason": "red on develop's own code (3 of 7 checks: no cases from a mailed PDF, redelivered message opens cases); worker log shows a task_types_pkey duplicate from task_type_seeds.py:25",
-      "added": "2026-12-15"
     }
   ]
 }
