@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 
 import { PRESET_LABEL, STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 
-import { previewKind } from '@/components/shared/document-preview';
+import { drawnAsPages, previewKind } from '@/components/shared/document-preview';
 
 import { DocumentNotices } from './document-notices';
 import { FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
@@ -102,7 +102,7 @@ export function DocumentSheet({
   const citedPiece = piece && item && piece.version === item.version ? piece.number : undefined;
   // A citation opens the original at its page when the original is drawn as pages (a PDF or a picture); the Passages tab
   // holds the list, with the cited passage marked. Any other document opens its Passages at the citation, as before.
-  const asPages = item?.fileId && ['pages', 'image'].includes(previewKind(item.mimeType, item.path));
+  const asPages = !!item?.fileId && drawnAsPages(previewKind(item.mimeType, item.path));
   const atPage = asPages ? (page ?? (citedPiece ? item?.detail?.chunks.find((c) => c.pieceNumber === citedPiece)?.page ?? undefined : undefined)) : undefined;
   React.useEffect(() => {
     setChunkQuery('');

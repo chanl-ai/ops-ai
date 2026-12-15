@@ -42,6 +42,12 @@ export function previewKind(mime: string, name?: string): PreviewKind {
 
 export const canPreview = (mime: string, name?: string): boolean => previewKind(mime, name) !== 'none';
 
+/** Word, deck and sheet files: only the PDF the converter made of them can be drawn, so a surface asks for that rendition. */
+export const isOfficeFile = (mime: string): boolean => mime.split(';')[0].trim().toLowerCase() in OFFICE_EXTENSIONS;
+
+/** Whether a kind is drawn as pages (the pdf.js column, which scrolls to a cited page). */
+export const drawnAsPages = (kind: PreviewKind): boolean => kind === 'pages' || kind === 'image';
+
 /** What the pane says when nothing can be drawn: the file's kind and the way to open it. */
 export function noPreviewReason(mime: string, name?: string): string {
   const ext = extensionOf(name) || OFFICE_EXTENSIONS[mime.split(';')[0].trim().toLowerCase()];

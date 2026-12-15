@@ -18,7 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useWide } from '@/hooks/use-wide';
 import { ApiError } from '@/lib/api/contract';
 import { documentCore } from '@/components/knowledge/document-core';
-import { noPreviewReason, previewKind } from '@/components/shared/document-preview';
+import { drawnAsPages, noPreviewReason, previewKind } from '@/components/shared/document-preview';
 import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
@@ -132,7 +132,7 @@ export default function KnowledgeDocumentPage() {
   // The original is drawn from a rendition (a PDF) when a Word file or deck has one.
   // Pages, a page's boxes and the page turner exist only for a file drawn as pages; text, markdown and tables have none of them.
   const kind = previewKind(t?.renditionId ? 'application/pdf' : it.mimeType, it.path);
-  const drawn = kind === 'pages' || kind === 'image';
+  const drawn = drawnAsPages(kind);
   const choose = (b: ItemTextBlock) => {
     // Choosing the chosen paragraph again clears it, so Enter then Space leaves nothing selected.
     if (selected === b.id) return setSelected(null);
