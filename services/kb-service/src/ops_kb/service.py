@@ -1558,7 +1558,8 @@ class KnowledgeService:
 
     async def hosts_approved(self, who: Who, s: SourceRow) -> SourceRow:
         """The source once every host it waits on is approved, read again from tools-service as this service: 409
-        `host_waiting` naming the first host still waiting, so nothing is fetched from a site no admin approved."""
+        `host_waiting` naming the first host still waiting, so nothing is fetched from a site no admin approved. It
+        saves the config whole, so the caller holds the source's lease and passes the row read under it."""
         cfg = dict(s.config or {})
         waiting = waiting_in(cfg)
         if not waiting or self.tools is None:
@@ -1577,14 +1578,14 @@ class KnowledgeService:
             raise Conflict("This service reads no tools, so the source cannot sync.", code="tools_unavailable")
         if s.status == "paused":
             raise Conflict(f"{s.name} is paused; resume it to sync.", code="source_paused")
-        s = await self.hosts_approved(who, s)
         lease = await self.take_lease(who.tenant_id, str(s.id))
         if lease is None:
             raise Conflict(f"{s.name} is syncing now; wait for that run to end.", code="sync_running")
         try:
             # Read again under the lease: the sync saves the source's config whole, from this row, so a row read before
-            # the schedule saved its table rows marks under the same lease would write them away.
-            s = await self._source_row(who, str(s.id))
+            # the schedule saved its table rows marks under the same lease would write them away. The hosts check saves
+            # the config whole too, so it runs on this row and under the lease, never before it.
+            s = await self.hosts_approved(who, await self._source_row(who, str(s.id)))
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 run = _run(run_row(await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)))
         finally:

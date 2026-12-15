@@ -23,6 +23,7 @@ from ops_kb.schedule import due
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import SourceRow
 from ops_kb.tool_sources import Answer
 from ops_service_kit.errors import Conflict
 from ops_service_kit.settings import Settings
@@ -271,11 +272,16 @@ async def test_a_page_whose_text_did_not_change_keeps_its_version_whatever_its_b
     assert item["version"] == "v1" and again["counts"]["unchanged"] >= 1, (item["version"], again["counts"])
 
 
+def tool_service(engine: AsyncEngine, tmp_path: Any, web: WebPlugin) -> KnowledgeService:
+    """The service the schedule runs, reading its tool sources through `web`."""
+    files = KnowledgeFiles(tmp_path)
+    return KnowledgeService(KnowledgeStore(engine), files, HybridRetriever(engine), StaticAgents(), tools=web,  # type: ignore[arg-type]
+                            readings=LocalReadings(files))  # fmt: skip
+
+
 async def beat(engine: AsyncEngine, tmp_path: Any, web: WebPlugin, tenant: str, source_id: str) -> bool:
     """The schedule's pass for this one source, as run_due makes it: whether it was due and synced."""
-    files = KnowledgeFiles(tmp_path)
-    service = KnowledgeService(KnowledgeStore(engine), files, HybridRetriever(engine), StaticAgents(), tools=web,  # type: ignore[arg-type]
-                               readings=LocalReadings(files))  # fmt: skip
+    service = tool_service(engine, tmp_path, web)
     with isolation.tenant_wide("test: the schedule's pass", tenant_id=tenant):
         [s] = [s for s in await service.store.sources(tenant) if s.id == source_id]
     assert due(service, s, datetime.now(UTC)), "a source waiting for its host is due whatever its schedule"
@@ -320,3 +326,85 @@ async def test_a_builders_new_site_is_fetched_only_once_an_admin_approves_its_ho
     items = data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]
     assert len(items) == len(web.pages), items
     assert data(await kb.get(f"/v1/sources/{src['id']}"))["waitingHosts"] == []
+
+
+HOST = "help.northbank.test"
+MARK = {"tableRowsMoved": "2026-12-01T00:00:00+00:00"}
+
+
+async def waiting_site(kb: httpx.AsyncClient, web: WebPlugin) -> dict[str, Any]:
+    """A site source a builder added while its host was unlisted, and the host an admin has listed since."""
+    web.listed.clear()
+    body = {
+        "type": "tool",
+        "name": "Lending help",
+        "sync": True,
+        "schedule": {"kind": "manual"},
+        "config": {"plugin": "opsai.web", "source": "site", "values": {"start": [f"{SITE}/"]}},
+    }
+    src = data(await kb.post("/v1/sources", json=body, headers={"X-Dev-User": "james@harborpine.example"}), 201)
+    assert src["waitingHosts"], src
+    web.listed.add(HOST)
+    return src
+
+
+async def stored(service: KnowledgeService, tenant: str, source_id: str) -> SourceRow:
+    with isolation.tenant_wide("test: the source as stored", tenant_id=tenant):
+        [s] = await service.store.sources(tenant, [source_id])
+    return s
+
+
+async def test_a_sync_whose_row_was_read_before_another_save_does_not_write_that_save_away(
+    kb: httpx.AsyncClient, web: WebPlugin, engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """A sync saves the source's config whole, from the row it was handed; the schedule saves its table rows mark under
+    the source's lease, so a row read before that save wrote the mark away and the person's rollback was undone."""
+    src, _ = await site_source(kb)
+    service = tool_service(engine, tmp_path, web)
+    stale = await stored(service, tenant, src["id"])
+    who = Who(tenant, "knowledge schedule", str(stale.team_id))
+    with isolation.scope(tenant, str(stale.team_id)):
+        await service.store.update_source(tenant, src["id"], {"config": {**(stale.config or {}), **MARK}})
+        await service.sync_tool(who, stale, full=False, trigger="schedule")
+    after = await stored(service, tenant, src["id"])
+    assert web.got(), "the sync ran and saved its place"
+    assert after.config is not None and after.config["tableRowsMoved"] == MARK["tableRowsMoved"], after.config
+    assert "tombstones" in after.config, "the sync's own save reached the config"
+
+
+async def test_a_sync_that_cannot_take_the_lease_saves_nothing_to_a_source_waiting_for_its_host(
+    kb: httpx.AsyncClient, web: WebPlugin, engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """Clearing the waiting hosts saves the config whole, and it ran before the lease: a run holding the source had its
+    mark or cursor written over by a refused sync's stale row."""
+    src = await waiting_site(kb, web)
+    service = tool_service(engine, tmp_path, web)
+    stale = await stored(service, tenant, src["id"])
+    held = await service.take_lease(tenant, src["id"])
+    assert held is not None
+    try:
+        with isolation.scope(tenant, str(stale.team_id)), pytest.raises(Conflict) as refused:
+            await service.sync_tool(
+                Who(tenant, "knowledge schedule", str(stale.team_id)), stale, full=False, trigger="schedule"
+            )
+    finally:
+        await held.release()
+    assert refused.value.code == "sync_running", refused.value
+    assert data(await kb.get(f"/v1/sources/{src['id']}"))["waitingHosts"] != [], "nothing was saved without the lease"
+
+
+async def test_approving_the_hosts_of_a_waiting_source_keeps_a_mark_saved_after_the_sync_read_its_row(
+    kb: httpx.AsyncClient, web: WebPlugin, engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """The hosts check saves the config whole from the row it is given, so it runs on the row read under the lease."""
+    src = await waiting_site(kb, web)
+    service = tool_service(engine, tmp_path, web)
+    stale = await stored(service, tenant, src["id"])
+    with isolation.scope(tenant, str(stale.team_id)):
+        await service.store.update_source(tenant, src["id"], {"config": {**(stale.config or {}), **MARK}})
+        await service.sync_tool(
+            Who(tenant, "knowledge schedule", str(stale.team_id)), stale, full=False, trigger="schedule"
+        )
+    after = await stored(service, tenant, src["id"])
+    assert after.config is not None and after.config["waitingHosts"] == [], after.config
+    assert after.config["tableRowsMoved"] == MARK["tableRowsMoved"], after.config
