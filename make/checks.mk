@@ -35,7 +35,7 @@ CHECKS = \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
-  network-retries
+  network-retries gateway-route
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -131,7 +131,12 @@ check-paths.known-traps = (^|/)CLAUDE\.md$$|^scripts/check-known-traps\.mjs$$
 
 # The staging Caddyfile, validated by the Caddy the image runs (stg_deploy.sh runs the same check before building).
 check-run.caddyfile = bash deploy/fly/check_caddyfile.sh && bash deploy/fly/check_caddyfile.sh --self-test
-check-paths.caddyfile = ^deploy/fly/(Caddyfile|risk-lab\.caddy|env\.sh|Dockerfile|check_caddyfile\.sh)$$
+check-paths.caddyfile = ^deploy/fly/(Caddyfile|risk-lab\.caddy|model-gateway\.caddy|env\.sh|Dockerfile|check_caddyfile\.sh)$$
+
+# The model gateway's proxy route, run through a real Caddy (the test fails, never skips, when Caddy is missing; CI
+# installs the Dockerfile's pin in the jobs that run this list).
+check-run.gateway-route = $(PYTEST) deploy/fly/tests/test_model_gateway_route.py
+check-paths.gateway-route = ^deploy/fly/(Caddyfile|model-gateway\.caddy|env\.sh|Dockerfile|tests/test_model_gateway_route\.py)$$
 
 # The risk lab's password gate, input checks and job limits (experiments/risk-team/lab). The proposal sample prints
 # through Chromium, so that one case is left out where CHROMIUM_PATH is unset (CI); the others need no browser.

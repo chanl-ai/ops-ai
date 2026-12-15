@@ -149,8 +149,8 @@ demo-salesforce-templates: ## Story 3 of the Salesforce demo: the team admin add
 demo-salesforce-walk: ## Walk the Salesforce demo's five stories in a browser on the stack's console; screenshots in .logs/demo-salesforce (SF=real stops at the owner's Allow)
 	@SF=$(SF) node $(ROOT)/scripts/demo-salesforce/walk.mjs
 
-demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5.4-nano), or back at the fake (MODEL=fake); the drafter needs ALIAS=builder MODEL=gpt-5.4-mini or stronger
-	@MODEL=$(MODEL) uv run python scripts/demo_model.py
+demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5.4-nano), or back at the fake (MODEL=fake); VIA=staging uses staging's model gateway with the key make model-key-create saved; the drafter needs ALIAS=builder MODEL=gpt-5.4-mini or stronger
+	@MODEL=$(MODEL) VIA=$(VIA) uv run python scripts/demo_model.py
 
 docs-accuracy: ## Measure extraction on a generated 200-page faxed loan packet through the stack's API, per document type and field (AS=admin, SMALL=1 one page per document, ALLOW_FAKE=1 runs on the scripted model); JSON in .logs/docs-accuracy
 	@uv run --quiet python services/documents-service/scripts/measure_loan_packet.py --as $(AS) \

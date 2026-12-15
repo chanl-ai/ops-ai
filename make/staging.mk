@@ -1,7 +1,7 @@
 # Staging on one Fly app from one image (docs/deploy/fly-staging.md): build, deploy, migrate, grants, health, click walk, smoke check.
 # App names come from ~/.config/ops-ai/staging.env (deploy/fly/staging.env.example); each recipe loads it with stg_env.sh
 # and stops with a message when it is missing.
-.PHONY: env-pull stg-deploy stg-deploy-ci stg-health stg-model-keys stg-rollback stg-smoke stg-db-reset stg-db-restore stg-db-snapshot
+.PHONY: env-pull stg-deploy stg-deploy-ci stg-health stg-model-keys model-key-create model-key-revoke model-gateway-probe stg-rollback stg-smoke stg-db-reset stg-db-restore stg-db-snapshot stg-prototype-up stg-prototype-down
 
 ##@ Staging
 
@@ -10,6 +10,12 @@ stg-deploy: ## Build and deploy REF (default HEAD) to your staging app (STG_APP)
 
 stg-deploy-ci: ## Deploy REF (default develop) to staging on GitHub (deploy-staging.yml) and watch the run; SKIP_WALK=1, REASON=; changes the live app
 	sh $(ROOT)/deploy/fly/stg_deploy_ci.sh
+
+stg-prototype-up: ## Try a risky change on a throwaway Fly app <prefix>-proto-<NAME> that shares staging's database: make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project> OPENAI_API_KEY=<in env> [KEEP=1] [DRY=1]; refuses a branch with a migration; ends the app on exit unless KEEP=1; expires in 2 hours
+	sh $(ROOT)/deploy/fly/stg_prototype.sh up
+
+stg-prototype-down: ## Destroy a throwaway app: make stg-prototype-down NAME=<short>, or EXPIRED=1 for every one past its expiry; an app already gone is fine; DRY=1 prints the steps
+	sh $(ROOT)/deploy/fly/stg_prototype.sh down
 
 stg-rollback: ## Swap the machine back to the image of the release before the current one (or TO=<sha>) and check every process: no build, grants or walk
 	@. $(ROOT)/deploy/fly/stg_env.sh; ref="$(TO)"; [ -n "$$ref" ] || ref=$$(fly releases -a "$$STG_APP" --json | python3 -c \
@@ -32,6 +38,16 @@ stg-smoke: ## Run the deploy's smoke check (deploy/fly/smoke.mjs) against stagin
 
 stg-model-keys: ## Issue model keys models-service knows (after its database was rebuilt), set the OPS_MODELS_KEY_* Fly secrets, restart and check them; BUDGET= (default 25); changes the live app
 	sh $(ROOT)/deploy/fly/stg_model_keys.sh
+
+model-key-create: ## Make a capped, expiring model key for a client of staging's model gateway (ENV=staging NAME= CAP=<usd, default 5> RATE=<per minute, default 60> EXPIRES_DAYS=<default 7>); saved only to ~/.config/ops-ai/model-key-staging, never shown; REPLACE=1 overwrites that file
+	@sh $(ROOT)/deploy/fly/stg_model_keys.sh gateway
+
+model-key-revoke: ## End a gateway model key's secret at once (ENV=staging NAME=); its name stays used, so make a new key under another name
+	@sh $(ROOT)/deploy/fly/stg_model_keys.sh revoke
+
+model-gateway-probe: ## No-spend check that staging's model gateway is on and refuses a call with no key or a wrong key (401); run it after a staging deploy (ENV=staging)
+	@[ "$(or $(ENV),staging)" = staging ] || { echo "model-gateway-probe: ENV must be staging"; exit 2; }
+	@. $(ROOT)/deploy/fly/stg_env.sh; python3 $(ROOT)/deploy/fly/probe_model_gateway.py "https://$$STG_APP.fly.dev"
 
 stg-health: ## Every process on the staging machine, up or down
 	@. $(ROOT)/deploy/fly/stg_env.sh; fly ssh console -a "$$STG_APP" -C "python3 /app/deploy/host/ops_host.py --check /app/deploy/fly/processes.toml"

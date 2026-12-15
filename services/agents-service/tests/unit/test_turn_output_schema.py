@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx2
+import pytest
 from openai import AsyncOpenAI
 
 from ops_agent_kernel.contract import ModelEndpoint
@@ -75,6 +76,83 @@ async def test_output_matching_the_schema_is_returned_validated() -> None:
     assert sent.get("type") == "json_schema" and cast(Json, sent["json_schema"])["name"] == "final_result", sent
     offered = tool_names(cast(list[Json], wire.requests[0].get("tools") or []))
     assert "final_result" not in offered, offered
+
+
+async def test_a_closed_schema_is_sent_strict_and_an_open_one_is_not() -> None:
+    """Anthropic's OpenAI-compatible endpoint refuses a json_schema response format without `strict` (400 "strict:
+    Field required"), which failed every workflow AI step on Claude. OpenAI refuses `strict` on a schema that leaves
+    properties optional or extra keys open, so only a closed schema is sent strict."""
+    closed = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["subject", "body"],
+        "properties": {"subject": {"type": ["string", "null"]}, "body": {"type": "string"}},
+    }
+    model, wire = answering(json.dumps({"subject": None, "body": "Approved."}))
+    await turn(model, schema=closed)
+    assert cast(Json, response_format(wire)["json_schema"]).get("strict") is True, response_format(wire)
+    model, wire = answering(json.dumps({"category": "dispute", "amount": 42.5}))
+    await turn(model)
+    assert "strict" not in cast(Json, response_format(wire)["json_schema"]), response_format(wire)
+    # A turn with no tools sends no tools list: Anthropic refuses an empty one (400 "tools: List should have at
+    # least 1 item"), and an AI step offers none.
+    assert "tools" not in wire.requests[0], wire.requests[0].get("tools")
+
+
+def _obj(props: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "additionalProperties": False, "required": [*props], "properties": props}
+
+
+BARE: dict[str, Any] = {"type": "object"}
+STRING: dict[str, Any] = {"type": "string"}
+
+
+@pytest.mark.parametrize(
+    ("schema", "strict"),
+    [
+        pytest.param(BARE, False, id="bare object"),
+        pytest.param({"type": "object", "additionalProperties": STRING}, False, id="map"),
+        pytest.param(_obj({"extra": BARE}), False, id="nested free-form object"),
+        pytest.param(_obj({"rows": {"type": "array", "items": BARE}}), False, id="array of bare objects"),
+        pytest.param(_obj({"either": {"anyOf": [STRING, BARE]}}), False, id="anyOf with a bare object"),
+        pytest.param(_obj({"default": BARE}), False, id="field named default holding a bare object"),
+        pytest.param(_obj({"properties": STRING}), True, id="field named properties"),
+        pytest.param(
+            {**_obj({"who": {"$ref": "#/$defs/person"}}), "$defs": {"person": _obj({"name": STRING})}},
+            True,
+            id="ref to a closed definition",
+        ),
+        pytest.param(
+            {**_obj({"who": {"$ref": "#/$defs/person"}}), "$defs": {"person": BARE}},
+            False,
+            id="ref to an open definition",
+        ),
+        pytest.param(_obj({"anything": {}}), False, id="field with an empty schema"),
+        pytest.param(_obj({"note": {"description": "free"}}), False, id="field with only a description"),
+        pytest.param({**_obj({}), "patternProperties": {"^x": STRING}}, False, id="patternProperties"),
+        pytest.param({**_obj({}), "unevaluatedProperties": True}, False, id="unevaluatedProperties"),
+        pytest.param({"type": "array", "items": _obj({"name": STRING})}, False, id="root that is not an object"),
+        pytest.param(
+            _obj({"score": {"type": "integer", "minimum": 1, "maximum": 5}, "tag": {"enum": ["a", "b"]}}),
+            True,
+            id="bounded number and enum",
+        ),
+    ],
+)
+async def test_strict_is_sent_only_when_every_object_is_closed(schema: dict[str, Any], strict: bool) -> None:
+    """OpenAI refuses `strict` unless every object in the schema, however deep, lists all its properties as required
+    and refuses extra keys; a loose answer format sent strict fails a step that works without it."""
+    model, wire = answering("{}")
+    await turn(model, schema=schema)
+    assert cast(Json, response_format(wire)["json_schema"]).get("strict") is (True if strict else None), schema
+
+
+async def test_a_turn_with_no_tools_sends_no_parallel_tool_calls() -> None:
+    """With parallel reads off the kernel sends parallel_tool_calls false; with no tools list beside it, OpenAI and
+    Anthropic refuse the request."""
+    model, wire = answering(json.dumps({"category": "dispute", "amount": 42.5}))
+    await turn(model, settings=replace(SETTINGS, parallel_reads=False))
+    assert "parallel_tool_calls" not in wire.requests[0], wire.requests[0]
 
 
 async def test_output_not_matching_the_schema_is_a_schema_error() -> None:
