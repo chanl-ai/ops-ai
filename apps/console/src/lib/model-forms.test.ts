@@ -5,6 +5,8 @@ import { without } from './schema-values.ts';
 import {
   aliasSaveErrors,
   aliasSaveMode,
+  keptPriceNote,
+  pricesAfterPick,
   setupAccess,
   usedByLabel,
   connectionBody,
@@ -100,4 +102,35 @@ test('a model setup page waits for permissions before it refuses anyone', () => 
   assert.equal(setupAccess(undefined), 'loading');
   assert.equal(setupAccess(true), 'allowed');
   assert.equal(setupAccess(false), 'refused');
+});
+
+// Picking another model used to overwrite both prices every time, so a negotiated rate was lost without a word.
+test('another model takes the catalog price only where the price is empty or still the old catalog price', () => {
+  const was = { inputPerMillion: 0.75, outputPerMillion: 4.5 };
+  const next = { inputPerMillion: 10, outputPerMillion: 50 };
+  assert.deepEqual(pricesAfterPick({ input: '', output: '' }, null, next), { prices: { input: '10', output: '50' }, kept: null });
+  assert.deepEqual(pricesAfterPick({ input: '0.75', output: '4.5' }, was, next), { prices: { input: '10', output: '50' }, kept: null });
+});
+
+test('a negotiated price stays when another model is picked, and the catalog price that was not applied is named', () => {
+  const was = { inputPerMillion: 0.75, outputPerMillion: 4.5 };
+  const next = { inputPerMillion: 10, outputPerMillion: 50 };
+  const picked = pricesAfterPick({ input: '0.6', output: '4.5' }, was, next);
+  assert.deepEqual(picked.prices, { input: '0.6', output: '50' });
+  assert.deepEqual(picked.kept, { inputPerMillion: 10, outputPerMillion: null });
+  // A saved alias has no earlier catalog price in the dialog, so a stored price cannot be told from a typed one: it stays.
+  assert.deepEqual(pricesAfterPick({ input: '0.75', output: '4.5' }, null, next).prices, { input: '0.75', output: '4.5' });
+  // A model with no catalog price changes nothing.
+  assert.deepEqual(pricesAfterPick({ input: '1', output: '2' }, was, { inputPerMillion: null, outputPerMillion: null }), {
+    prices: { input: '1', output: '2' },
+    kept: null,
+  });
+});
+
+test('the kept-price note says what the catalog charges', () => {
+  assert.equal(keptPriceNote({ inputPerMillion: 10, outputPerMillion: null }), 'Your price is kept. This model’s catalog input price is 10.');
+  assert.equal(
+    keptPriceNote({ inputPerMillion: 10, outputPerMillion: 50 }),
+    'Your prices are kept. This model’s catalog prices are 10 in and 50 out.',
+  );
 });

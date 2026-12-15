@@ -136,6 +136,42 @@ export function setupAccess(can: boolean | undefined): 'loading' | 'allowed' | '
   return can ? 'allowed' : 'refused';
 }
 
+export type PriceFields = { input: string; output: string };
+export type CatalogPrices = { inputPerMillion: number | null; outputPerMillion: number | null };
+
+function priceAfterPick(current: string, was: number | null | undefined, next: number | null): { value: string; kept: number | null } {
+  if (next === null) return { value: current, kept: null };
+  // Empty, or still the earlier model's catalog price: nobody chose it, so the new catalog price takes its place.
+  if (!current.trim() || (was != null && Number(current) === was)) return { value: String(next), kept: null };
+  // Anything else is a rate someone typed or saved (a negotiated price), and replacing it would change every cost figure.
+  return { value: current, kept: Number(current) === next ? null : next };
+}
+
+/**
+ * The price fields after another model is picked. `was` is the previous model's catalog price, null when the dialog
+ * has not seen one (a saved alias just opened): then a filled price stays, because a stored rate cannot be told from a
+ * catalog one. `kept` holds the new catalog prices that were not applied, null when every field took its own.
+ */
+export function pricesAfterPick(
+  current: PriceFields,
+  was: CatalogPrices | null,
+  next: CatalogPrices,
+): { prices: PriceFields; kept: CatalogPrices | null } {
+  const input = priceAfterPick(current.input, was?.inputPerMillion, next.inputPerMillion);
+  const output = priceAfterPick(current.output, was?.outputPerMillion, next.outputPerMillion);
+  const kept = input.kept === null && output.kept === null ? null : { inputPerMillion: input.kept, outputPerMillion: output.kept };
+  return { prices: { input: input.value, output: output.value }, kept };
+}
+
+/** The hint under the price fields when a picked model's catalog price was not applied. */
+export function keptPriceNote(kept: CatalogPrices): string {
+  if (kept.inputPerMillion !== null && kept.outputPerMillion !== null) {
+    return `Your prices are kept. This model’s catalog prices are ${kept.inputPerMillion} in and ${kept.outputPerMillion} out.`;
+  }
+  const side = kept.inputPerMillion !== null ? 'input' : 'output';
+  return `Your price is kept. This model’s catalog ${side} price is ${kept.inputPerMillion ?? kept.outputPerMillion}.`;
+}
+
 /** The Used by cell: a count of agents, or a dash when the service does not know (never 0, which would claim it is free to remove). */
 export function usedByLabel(usedBy: number | null | undefined): string {
   return typeof usedBy === 'number' ? `${usedBy} ${usedBy === 1 ? 'agent' : 'agents'}` : '–';
