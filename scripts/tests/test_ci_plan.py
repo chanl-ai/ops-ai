@@ -717,17 +717,10 @@ def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path:
     assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
 
 
-def _copy_check_list(repo: Path) -> None:
-    """ci-plan.sh reads the lint-imports paths from make/checks.mk, so a repo built around it holds that file."""
-    (repo / "make").mkdir(exist_ok=True)
-    (repo / "make" / "checks.mk").write_text((ROOT / "make" / "checks.mk").read_text())
-
-
 def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:
     """With rename detection the diff named only the new path under docs/, so a moved module read as a docs change."""
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
-    _copy_check_list(repo)
     (repo / "scripts" / "ci-plan.sh").write_text((ROOT / "scripts" / "ci-plan.sh").read_text())
     (repo / "scripts" / "verify-changed.sh").write_text("#!/bin/sh\n")  # plans no service: only the diff is judged
     (repo / "scripts" / "verify-changed.sh").chmod(0o755)
@@ -759,7 +752,7 @@ def _pull_request_test_merge(tmp_path: Path, pr_file: str) -> tuple[Path, str]:
         (repo / "scripts").mkdir(parents=True, exist_ok=True)
         (repo / "scripts" / name).write_text((ROOT / "scripts" / name).read_text())
     (repo / "scripts" / "verify-changed.sh").chmod(0o755)
-    _copy_check_list(repo)
+    (repo / "make").mkdir(exist_ok=True)
     (repo / "make" / "python.mk").write_text("VERIFY_POOL = pool-a\n")
     (repo / "services" / "a-service").mkdir(parents=True)
     (repo / "services" / "a-service" / "Makefile").write_text("verify:\n\t@true\n")
