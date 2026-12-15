@@ -42,7 +42,7 @@ from .risk import Level, ProjectKind, ProjectStatus
 from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
-from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProjects
+from .store.risk_projects import InventoryRow, ProjectConflict, RiskProjectRecord, RiskProjects
 from .teams import Members
 
 log = get_logger(__name__)
@@ -71,6 +71,11 @@ class RiskProjectIn(In):
     uses_ai: bool
     # None: not rated until the project is assessed.
     residual: Level | None = None
+    # The AI inventory's fields for the system the project stands for: who makes it (GET /v1/risk/provider-options
+    # offers the team's; any other is added by naming it), which of their models or products, and the version in use.
+    provider: str | None = Field(default=None, min_length=1, max_length=80)
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+    version: str | None = Field(default=None, min_length=1, max_length=40)
 
 
 class RiskSubjectRef(Out):
@@ -91,6 +96,9 @@ class RiskProject(Out):
     kb_id: str
     revision: int
     created_at: str
+    provider: str | None = None
+    model: str | None = None
+    version: str | None = None
 
 
 def project_out(p: RiskProjectRecord) -> RiskProject:
@@ -109,6 +117,44 @@ def project_out(p: RiskProjectRecord) -> RiskProject:
         kb_id=p.kb_id,
         revision=p.revision,
         created_at=p.created_at,
+        provider=p.provider,
+        model=p.model,
+        version=p.version,
+    )
+
+
+InventorySource = Literal["built_here", "added"]
+
+
+class InventoryEntry(Out):
+    """A risk project as the AI inventory lists it: the system, who answers for it and its risk level. `source` is
+    `built_here` for a project standing for an agent or workflow of this install, else `added`; `riskLevel` is None
+    until the project is rated."""
+
+    id: str
+    name: str
+    kind: ProjectKind | None
+    source: InventorySource
+    owner_user_id: str
+    # None once the owner is no longer in the workspace.
+    owner: str | None
+    business_line: str | None
+    provider: str | None
+    model: str | None
+    version: str | None
+    risk_level: Level | None
+    subject: RiskSubjectRef | None
+    created_at: str
+
+
+def entry_out(row: InventoryRow) -> InventoryEntry:
+    kind, sid = row.subject_kind, row.subject_id
+    return InventoryEntry.model_validate(
+        {
+            **row.model_dump(exclude={"subject_kind", "subject_id"}),
+            "risk_level": None if row.risk_level == "not_rated" else row.risk_level,
+            "subject": RiskSubjectRef.model_validate({"kind": kind, "id": sid}) if kind and sid else None,
+        }
     )
 
 
@@ -121,7 +167,8 @@ def _same(p: RiskProjectRecord, body: RiskProjectIn) -> bool:
     subject = (body.subject.kind, body.subject.id) if body.subject else (None, None)
     held = (p.name, p.kind, (p.subject_kind, p.subject_id), _line_key(p.business_line), p.owner_user_id)
     asked = (body.name, body.kind, subject, _line_key(body.business_line), body.owner or p.created_by)
-    return held == asked and (p.uses_ai, p.residual) == (body.uses_ai, body.residual)
+    system = (p.uses_ai, p.residual, p.provider, p.model, p.version)
+    return held == asked and system == (body.uses_ai, body.residual, body.provider, body.model, body.version)
 
 
 UNREACHABLE = "The project was not created because Knowledge could not be reached. Try again in a minute."
@@ -224,6 +271,9 @@ class ProjectCreate:
             created_by=actor.user_id,
             created_at=now,
             updated_at=now,
+            provider=body.provider,
+            model=body.model,
+            version=body.version,
         )
         try:
             await self.store.insert(actor.tenant_id, record, actor=actor.user_id, request_id=actor.request_id)
@@ -273,7 +323,7 @@ class ProjectCreate:
                 "subject: name the agent or workflow for a project of that kind, and only for one.",
                 details={"field": "subject"},
             )
-        if body.owner is not None and body.owner != actor.user_id:
+        if body.owner is not None:
             found = await self.lines.people.store.user_options(
                 actor.tenant_id, actor.team_id, search=None, ids=[body.owner], offset=0, limit=1
             )

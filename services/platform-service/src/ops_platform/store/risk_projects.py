@@ -9,10 +9,15 @@ first) is answered as `ProjectConflict` and the request's connection stays usabl
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import sqlalchemy as sa
+from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 
+from ops_service_kit.listing import ListParams
+from ops_store.listing import ListPage, list_page
+from ops_store.rows import one
 from ops_store.team_scope import team_visible
 
 from .audit import record
@@ -64,6 +69,10 @@ class RiskProjectRecord:
     created_by: str
     created_at: str
     updated_at: str
+    # The AI inventory's fields; None when not given, and on every project saved before them.
+    provider: str | None = None
+    model: str | None = None
+    version: str | None = None
     # Read with the row, never saved: the owner's name, or None once the person is no longer in the workspace.
     owner_name: str | None = None
 
@@ -89,7 +98,98 @@ class Taken:
     subject_project: str | None = None
 
 
+_P = risk_projects.c
+# The inventory's two derived values: a project with no residual is not rated yet (the Not assessed view), and one
+# standing for an agent or workflow of this install was built here; any other was added by hand.
+_LEVEL = sa.func.coalesce(_P.residual, "not_rated")
+_SOURCE = sa.case((_P.subject_id.isnot(None), "built_here"), else_="added")
+
+
+class InventoryRow(BaseModel):
+    """One inventory entry as the store reads it; `risk_level` is `not_rated` for a project with no residual."""
+
+    id: str
+    name: str
+    kind: str | None
+    source: str
+    owner_user_id: str
+    # None once the owner is no longer in the workspace.
+    owner: str | None
+    business_line: str | None
+    provider: str | None
+    model: str | None
+    version: str | None
+    risk_level: str
+    subject_kind: str | None
+    subject_id: str | None
+    created_at: str
+
+
 class RiskProjects(TenantDb):
+    def _inventory(self, tenant_id: str, team_id: str) -> sa.Select[*tuple[Any, ...]]:
+        return (
+            sa.select(
+                _P.id,
+                _P.name,
+                _P.kind,
+                _SOURCE.label("source"),
+                _P.owner_user_id,
+                users.c.name.label("owner"),
+                _P.business_line,
+                _P.provider,
+                _P.model,
+                _P.version,
+                _LEVEL.label("risk_level"),
+                _P.subject_kind,
+                _P.subject_id,
+                _P.created_at,
+            )
+            .select_from(_WITH_OWNER)
+            .where(_P.tenant_id == tenant_id, _P.team_id == team_id, team_visible(risk_projects))
+        )
+
+    async def inventory(self, tenant_id: str, team_id: str, params: ListParams) -> ListPage[InventoryRow]:
+        """The team's projects as AI inventory entries on the shared list contract: searched by name, filtered and
+        counted by kind, provider, risk level (`not_rated` for none) and source, by name unless sorted."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            page = await list_page(
+                c,
+                self._inventory(tenant_id, team_id),
+                params,
+                search=[_P.name],
+                sortable={"name": _P.name_key},
+                default_sort=_P.name_key.asc(),
+                filters={"kind": _P.kind, "provider": _P.provider, "riskLevel": _LEVEL, "source": _SOURCE},
+                facets={"kind": _P.kind, "provider": _P.provider, "riskLevel": _LEVEL, "source": _SOURCE},
+            )
+        return {**page, "data": [InventoryRow.model_validate(r) for r in page["data"]]}
+
+    async def inventory_entry(self, tenant_id: str, team_id: str, project_id: str) -> InventoryRow | None:
+        async with self.team_tx(tenant_id, team_id) as c:
+            return await one(c, self._inventory(tenant_id, team_id).where(_P.id == project_id), InventoryRow)
+
+    async def providers(
+        self, tenant_id: str, team_id: str, *, search: str | None, ids: list[str], offset: int, limit: int
+    ) -> list[str]:
+        """Each provider the team's projects name, once, in order; `search` matches any part in any case."""
+        q = (
+            sa.select(_P.provider)
+            .distinct()
+            .where(
+                _P.tenant_id == tenant_id,
+                _P.team_id == team_id,
+                team_visible(risk_projects),
+                _P.provider.isnot(None),
+            )
+            .order_by(_P.provider)
+        )
+        if ids:
+            q = q.where(_P.provider.in_(ids))
+        elif search:
+            q = q.where(sa.func.lower(_P.provider).like(f"%{search.strip().lower()}%"))
+        async with self.team_tx(tenant_id, team_id) as c:
+            return [str(r[0]) for r in await c.execute(q.offset(offset).limit(limit))]
+
     async def one(self, tenant_id: str, team_id: str, project_id: str) -> RiskProjectRecord | None:
         async with self.team_tx(tenant_id, team_id) as c:
             row = (

@@ -683,6 +683,37 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_inventory": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/inventory",
+    "pathParams": [],
+    "query": [
+      "kind",
+      "provider",
+      "riskLevel",
+      "source",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
+  "risk_inventory_entry": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/inventory/{project_id}",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_owner_options": {
     "body": null,
     "headers": [],
@@ -715,6 +746,20 @@ export const platformOperations = {
       "project_id"
     ],
     "query": [],
+    "stream": false
+  },
+  "risk_provider_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/provider-options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
     "stream": false
   },
   "risk_subject_options": {

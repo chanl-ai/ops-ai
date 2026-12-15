@@ -15,7 +15,7 @@ transaction is open. Creating the corpus also needs `team.manage` in the acting 
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -23,16 +23,33 @@ from fastapi.responses import JSONResponse, Response
 from ops_identity.fastapi import Tx
 from ops_identity.resolve import is_api_key
 from ops_service_kit.errors import NotFound, Unauthorized
-from ops_service_kit.http import Envelope, OptionsPage, error_responses, ok, options_page, options_window
+from ops_service_kit.http import Envelope, ListResult, OptionsPage, error_responses, ok, options_page, options_window
+from ops_service_kit.listing import ListQuery
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from ..as_person import Person, PersonCalls
-from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSource, RiskSubject, risk_source
+from ..risk import (
+    ProjectKind,
+    RiskAssessmentDraft,
+    RiskPortfolio,
+    RiskProjectHub,
+    RiskSource,
+    RiskSubject,
+    risk_source,
+)
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
 from ..risk_lines import BusinessLineIn, BusinessLines, BusinessLinesOut
-from ..risk_projects import ProjectCreate, ProjectDelete, RiskProject, RiskProjectIn
+from ..risk_projects import (
+    InventoryEntry,
+    InventorySource,
+    ProjectCreate,
+    ProjectDelete,
+    RiskProject,
+    RiskProjectIn,
+    entry_out,
+)
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
@@ -221,6 +238,74 @@ def install_risk_routes(
             actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window
         )
         return ok(options_page([r.model_dump(by_alias=True) for r in rows], offset, limit))
+
+    @app.get(
+        "/v1/risk/inventory",
+        name="inventory",
+        tags=["risk"],
+        response_model=Envelope[ListResult[InventoryEntry]],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def inventory(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        q: ListQuery,
+        actor: Annotated[Actor, Depends(acting)],
+        *,
+        kind: Annotated[ProjectKind | None, Query()] = None,
+        provider: Annotated[str | None, Query(max_length=80)] = None,
+        risk_level: Annotated[Literal["high", "medium", "low", "not_rated"] | None, Query(alias="riskLevel")] = None,
+        source: Annotated[InventorySource | None, Query()] = None,
+    ) -> Any:
+        """The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk
+        level, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`
+        (`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,
+        else `added`). The filters are declared here so a bad value is refused; ListQuery reads the same keys."""
+        del kind, provider, risk_level, source
+        page = await projects.inventory(actor.tenant_id, actor.team_id, q)
+        return ok({**page, "data": [entry_out(r).model_dump(by_alias=True, mode="json") for r in page["data"]]})
+
+    @app.get(
+        "/v1/risk/inventory/{project_id}",
+        name="inventory_entry",
+        tags=["risk"],
+        response_model=Envelope[InventoryEntry],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def inventory_entry(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """One AI system of the acting team's inventory; 404 for a project the team does not hold."""
+        row = await projects.inventory_entry(actor.tenant_id, actor.team_id, project_id)
+        if row is None:
+            raise NotFound("No AI system with that id in this team's inventory.")
+        return ok(entry_out(row).model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/provider-options",
+        name="provider_options",
+        tags=["risk"],
+        response_model=Envelope[OptionsPage],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def provider_options(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        actor: Annotated[Actor, Depends(acting)],
+        *,
+        search: Annotated[str | None, Query(max_length=80)] = None,
+        cursor: Annotated[str | None, Query(max_length=10)] = None,
+        limit: Annotated[int, Query(ge=1, le=50)] = 25,
+        ids: Annotated[list[str] | None, Query(max_length=50)] = None,
+    ) -> Any:
+        """Each provider the acting team's AI systems name, once, searched in any case: the id and the label are the
+        provider as saved. A provider not listed is added by naming it on the create."""
+        offset, window = options_window(cursor, limit)
+        found = await projects.providers(
+            actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window
+        )
+        return ok(options_page([{"id": p, "label": p} for p in found], offset, limit))
 
     @app.get(
         "/v1/risk/business-lines",

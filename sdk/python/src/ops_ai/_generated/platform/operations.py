@@ -609,6 +609,35 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_inventory": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/inventory",
+        "pathParams": [],
+        "query": [
+            "kind",
+            "provider",
+            "riskLevel",
+            "source",
+            "page",
+            "pageSize",
+            "search",
+            "sortBy",
+            "sortOrder",
+            "ids",
+        ],
+        "stream": False,
+    },
+    "risk_inventory_entry": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/inventory/{project_id}",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_owner_options": {
         "body": None,
         "headers": [],
@@ -634,6 +663,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/projects/{project_id}/hub",
         "pathParams": ["project_id"],
         "query": [],
+        "stream": False,
+    },
+    "risk_provider_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/provider-options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
         "stream": False,
     },
     "risk_subject_options": {
@@ -1353,6 +1391,45 @@ class Operations:
         "Create Corpus"
         return self._t.call(SERVICE, OPERATIONS["risk_create_corpus"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_inventory(
+        self,
+        *,
+        kind: str | None = None,
+        provider: str | None = None,
+        risk_level: str | None = None,
+        source: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultInventoryEntry:
+        "Inventory"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_inventory"],
+            {},
+            {
+                "kind": kind,
+                "provider": provider,
+                "riskLevel": risk_level,
+                "source": source,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def risk_inventory_entry(self, project_id: str) -> InventoryEntry:
+        "Inventory Entry"
+        return self._t.call(SERVICE, OPERATIONS["risk_inventory_entry"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def risk_owner_options(
         self,
         *,
@@ -1390,6 +1467,24 @@ class Operations:
     def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_provider_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Provider Options"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_provider_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def risk_subject_options(
         self,
@@ -2097,6 +2192,45 @@ class AsyncOperations:
         "Create Corpus"
         return await self._t.call(SERVICE, OPERATIONS["risk_create_corpus"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_inventory(
+        self,
+        *,
+        kind: str | None = None,
+        provider: str | None = None,
+        risk_level: str | None = None,
+        source: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultInventoryEntry:
+        "Inventory"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_inventory"],
+            {},
+            {
+                "kind": kind,
+                "provider": provider,
+                "riskLevel": risk_level,
+                "source": source,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def risk_inventory_entry(self, project_id: str) -> InventoryEntry:
+        "Inventory Entry"
+        return await self._t.call(SERVICE, OPERATIONS["risk_inventory_entry"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def risk_owner_options(
         self,
         *,
@@ -2134,6 +2268,24 @@ class AsyncOperations:
     async def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return await self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_provider_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Provider Options"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_provider_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     async def risk_subject_options(
         self,

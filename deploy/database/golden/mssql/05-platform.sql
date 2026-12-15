@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261215_0100_risk_delete
+-- platform-service, stamped at 20261215_0200_risk_inventory
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -397,6 +397,9 @@ CREATE TABLE risk_projects (
 	uses_ai BIT NOT NULL, 
 	status VARCHAR(24) NOT NULL, 
 	residual VARCHAR(8) NULL, 
+	provider VARCHAR(80) NULL, 
+	model VARCHAR(120) NULL, 
+	version VARCHAR(40) NULL, 
 	kb_id VARCHAR(64) NOT NULL, 
 	revision INTEGER NOT NULL, 
 	created_by VARCHAR(64) NOT NULL, 
@@ -408,6 +411,10 @@ CREATE TABLE risk_projects (
 	CONSTRAINT uq_risk_projects_kb UNIQUE (tenant_id, kb_id), 
 	CONSTRAINT risk_projects_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
 );
+GO
+CREATE INDEX ix_risk_projects_kind ON risk_projects (tenant_id, team_id, kind);
+GO
+CREATE INDEX ix_risk_projects_provider ON risk_projects (tenant_id, team_id, provider);
 GO
 CREATE INDEX ix_risk_projects_team ON risk_projects (tenant_id, team_id, residual);
 GO
@@ -808,5 +815,5 @@ CREATE TABLE alembic_version_platform (
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261215_0100_risk_delete');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261215_0200_risk_inventory');
 GO

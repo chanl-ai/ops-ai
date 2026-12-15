@@ -1333,6 +1333,22 @@ class HoldersOut(TypedDict, closed=True):
     teamId: str
 
 
+class InventoryEntry(TypedDict, closed=True):
+    businessLine: str | None
+    createdAt: str
+    id: str
+    kind: Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None
+    model: str | None
+    name: str
+    owner: str | None
+    ownerUserId: str
+    provider: str | None
+    riskLevel: Literal["high", "medium", "low"] | None
+    source: Literal["built_here", "added"]
+    subject: RiskSubjectRef | None
+    version: str | None
+
+
 class InviteBulkOut(TypedDict, closed=True):
     invites: list[InviteLink]
     skipped: list[Skip]
@@ -1346,6 +1362,12 @@ class KeyRef(TypedDict, closed=True):
 
 class ListResultApiKeyOut(TypedDict, closed=True):
     data: list[ApiKeyOut]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class ListResultInventoryEntry(TypedDict, closed=True):
+    data: list[InventoryEntry]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
 
@@ -1466,8 +1488,10 @@ class RiskProject(TypedDict, closed=True):
     id: str
     kbId: str
     kind: Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None
+    model: NotRequired[str | None]
     name: str
     ownerUserId: str
+    provider: NotRequired[str | None]
     residual: Literal["high", "medium", "low"] | None
     revision: int
     status: Literal[
@@ -1480,6 +1504,7 @@ class RiskProject(TypedDict, closed=True):
     ]
     subject: RiskSubjectRef | None
     usesAi: bool
+    version: NotRequired[str | None]
 
 
 class RiskProjectHub(TypedDict, closed=True):
@@ -1499,11 +1524,14 @@ class RiskProjectIn(TypedDict, closed=True):
     businessLine: NotRequired[str | None]
     id: NotRequired[str | None]
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
+    model: NotRequired[str | None]
     name: str
     owner: NotRequired[str | None]
+    provider: NotRequired[str | None]
     residual: NotRequired[Literal["high", "medium", "low"] | None]
     subject: NotRequired[SubjectIn | None]
     usesAi: bool
+    version: NotRequired[str | None]
 
 
 class SessionOut(TypedDict, closed=True):
@@ -1535,6 +1563,11 @@ class EnvelopeHoldersOut(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeInventoryEntry(TypedDict, closed=True):
+    data: InventoryEntry
+    success: Literal[True]
+
+
 class EnvelopeInviteBulkOut(TypedDict, closed=True):
     data: InviteBulkOut
     success: Literal[True]
@@ -1542,6 +1575,11 @@ class EnvelopeInviteBulkOut(TypedDict, closed=True):
 
 class EnvelopeListResultApiKeyOut(TypedDict, closed=True):
     data: ListResultApiKeyOut
+    success: Literal[True]
+
+
+class EnvelopeListResultInventoryEntry(TypedDict, closed=True):
+    data: ListResultInventoryEntry
     success: Literal[True]
 
 
