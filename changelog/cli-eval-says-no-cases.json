@@ -1,1 +1,1 @@
-{"date": "2026-12-15", "title": "agents eval says when an agent has no cases", "description": "opsai agents eval now says the agent has no eval cases yet and how to add them, instead of a bare empty_cases error. The exit code stays 2.", "tag": "fix"}
+{"date": "2026-12-15", "title": "agents eval says when an agent has no cases", "description": "opsai agents eval now says the agent has no eval cases yet and how to add them, not a bare empty_cases error.", "tag": "fix"}

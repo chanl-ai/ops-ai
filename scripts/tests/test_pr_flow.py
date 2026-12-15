@@ -511,7 +511,7 @@ STANDARD_ON_PURPOSE = re.compile(
             r"(^|/)(tests?|__tests__|mock|experiments)/",
             r"\.(test|spec)\.[jt]sx?$",
             r"\.(png|jpe?g|svg|pdf|md)$",
-            r"^scripts/(sample-team/|sf_signin\.py$)",
+            r"^scripts/(sample-team/|videos/|sf_signin\.py$)",
             r"^services/[^/]+/scripts/",
             r"^apps/console/src/components/shared/(delete-dialog|delete-files-dialog|setting/key-value-editor)\.tsx$",
             r"^scripts/roles_matrix\.py$",
