@@ -11,7 +11,7 @@ stg-deploy: ## Build and deploy REF (default HEAD) to your staging app (STG_APP)
 stg-deploy-ci: ## Deploy REF (default develop) to staging on GitHub (deploy-staging.yml) and watch the run; SKIP_WALK=1, REASON=; changes the live app
 	sh $(ROOT)/deploy/fly/stg_deploy_ci.sh
 
-stg-prototype-up: ## Try a risky change on a throwaway Fly app <prefix>-proto-<NAME> that shares staging's database: make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project> OPENAI_API_KEY=<in env> [KEEP=1] [DRY=1]; refuses a branch with a migration; ends the app on exit unless KEEP=1; expires in 2 hours
+stg-prototype-up: ## Try a risky change on a throwaway Fly app <prefix>-proto-<NAME> that shares staging's database: make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project> OPENAI_API_KEY=<in env> [PROTO_KEEP=1] [DRY=1]; refuses a branch with a migration; ends the app on exit unless PROTO_KEEP=1; expires in 2 hours
 	sh $(ROOT)/deploy/fly/stg_prototype.sh up
 
 stg-prototype-down: ## Destroy a throwaway app: make stg-prototype-down NAME=<short>, or EXPIRED=1 for every one past its expiry; an app already gone is fine; DRY=1 prints the steps

@@ -461,6 +461,7 @@ def self_test() -> int:
         "mssql": "false",
         "store": "false",
         "lint_imports": "false",
+        "gateway_route": "false",
         "heavy": "true",
         "repo_jobs": "[]",
         "repo_pool": "",
