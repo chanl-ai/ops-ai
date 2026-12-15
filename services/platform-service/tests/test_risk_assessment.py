@@ -114,10 +114,15 @@ async def test_a_submitted_assessment_sets_the_level_the_portfolio_and_inventory
     )
 
 
-async def test_a_project_with_no_assessment_answers_404(edge: Edge, signin: SignInRig) -> None:
+async def test_a_project_with_no_assessment_reads_as_none_and_another_teams_project_as_404(
+    edge: Edge, signin: SignInRig
+) -> None:
     project = await _project(signin, "Not yet assessed")
     r = await signin.public.get(f"{PROJECTS}/{project['id']}/assessment", headers=signin.admin)
-    assert (r.status_code, r.json()["error"]["code"]) == (404, "not_found"), r.text
+    assert (r.status_code, r.json()["data"]) == (200, None), r.text
+    other = await risk_reader(signin, f"assess-peek@{signin.zone}")
+    theirs = await signin.public.get(f"{PROJECTS}/{project['id']}/assessment", headers=other)
+    assert (theirs.status_code, theirs.json()["error"]["code"]) == (404, "not_found"), theirs.text
 
 
 async def test_a_missing_answer_or_unknown_option_is_refused_with_400_and_saves_nothing(
@@ -130,7 +135,7 @@ async def test_a_missing_answer_or_unknown_option_is_refused_with_400_and_saves_
         assert (r.status_code, r.json()["error"]["code"]) == (400, "validation_failed"), r.text
         assert field in r.text, r.text
     latest = await signin.public.get(f"{PROJECTS}/{project['id']}/assessment", headers=signin.admin)
-    assert latest.status_code == 404, latest.text
+    assert (latest.status_code, latest.json()["data"]) == (200, None), latest.text
 
 
 async def test_personal_data_and_a_vendor_model_each_add_their_review_and_no_adds_none(
