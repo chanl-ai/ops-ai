@@ -357,6 +357,8 @@ def create_public_app(
             allow_origins=cors_origins,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Authorization", "Content-Type", "X-Team-Id"],
+            # The audit export's file name; a browser hides every other response header from another origin.
+            expose_headers=["Content-Disposition"],
             max_age=600,
         )
     jwks = Jwks.model_validate({"keys": [signer.public_jwk()]})

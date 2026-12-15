@@ -107,9 +107,7 @@ export function createPlatformAccessHttp(
           const body = await res.json().catch(() => null);
           throw new ApiError(body?.error?.message ?? `The export was refused (${res.status}).`, res.status, body?.error?.team, body?.error?.code);
         }
-        // A console on another origin cannot read Content-Disposition (CORS does not expose it), so the service's
-        // name, audit-log-<UTC date>.csv, is rebuilt here when the header is hidden.
-        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'audit-log.csv';
         return { url: URL.createObjectURL(await res.blob()), name };
       },
     },

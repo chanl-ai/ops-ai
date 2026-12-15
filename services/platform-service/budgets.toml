@@ -31,6 +31,9 @@ queries = 9
 ["GET /v1/audit"]
 queries = 15
 
+["GET /v1/audit/export"]
+queries = 14
+
 ["GET /v1/auth/oidc/callback"]
 queries = 0
 status = 303   # listed: it answers the browser with a redirect by design
@@ -109,6 +112,16 @@ connections = 4
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 transactions = 3   # listed: a saved corpus is read from knowledge-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
 connections = 3
+
+["GET /v1/risk/inventory"]
+queries = 13
+
+["GET /v1/risk/inventory/{project_id}"]
+status = 404   # listed: inventory entries are saved risk projects, and this seed's prj_atlas is a sample record
+queries = 8
+
+["GET /v1/risk/provider-options"]
+queries = 8
 
 ["GET /v1/risk/portfolio"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
