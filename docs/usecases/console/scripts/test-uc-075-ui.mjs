@@ -165,6 +165,8 @@ await withUiStack(
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 60_000 }).catch(() => undefined);
       await page.getByRole('button', { name: /^Open at passage \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const sheet = page.getByRole('dialog').last();
+      // The sheet opens on the original at the cited page; the cited piece, if any, is marked in the Passages list.
+      await sheet.getByRole('tab', { name: /^Passages/ }).click({ timeout: 30_000 }).catch(() => undefined);
       const pieces = await sheet.getByTestId('item-pieces').waitFor({ timeout: 30_000 }).then(() => true, () => false);
       await page.waitForTimeout(1_000);
       const oldPiece = await sheet.getByTestId('cited-piece').count();
