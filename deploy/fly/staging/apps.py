@@ -199,7 +199,18 @@ APPS: list[App] = [
         public=True,
         python=False,
     ),
-    App("kb", "kb", 256, 8740, "/health", signs_as="KB", models_key="OPS_MODELS_KEY_KB"),
+    App(
+        "kb",
+        "kb",
+        256,
+        8740,
+        "/health",
+        signs_as="KB",
+        models_key="OPS_MODELS_KEY_KB",
+        # Only kb-service reads it. Set to false and redeploy to give new file sources the headings-only split again and
+        # to revert, on the next knowledge schedule pass, the sources the schedule moved to one piece per table row.
+        env={"OPS_KB_TABLE_ROWS_DEFAULT": "true"},
+    ),
     App(
         "files",
         "files",

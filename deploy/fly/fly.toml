@@ -54,6 +54,9 @@ kill_timeout = 30
   # Scanned pages are read by OCR (Tesseract is in the image) for knowledge sources, chat attachments and read_file;
   # stg-deploy's health step fails when documents-service reports OCR missing.
   OPS_KB_OCR = "auto"
+  # File sources split each lookup table into one piece per row. Set to false and redeploy to give new sources the
+  # headings-only split again and to revert, on the next knowledge schedule pass, the sources the schedule moved.
+  OPS_KB_TABLE_ROWS_DEFAULT = "true"
   # The install's shared default model, written by models-service at start-up while public sign-up is off: a small real
   # OpenAI model, so Chat answers in every account with no one's action (docs/deploy/fly-staging.md, The model). The key
   # is the Fly secret OPENAI_API_KEY, which start-up copies into the shared scope as key `openai`; models-service stops

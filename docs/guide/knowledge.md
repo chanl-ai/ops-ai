@@ -330,6 +330,24 @@ The **Sync** section holds three settings:
 | Removed at its source | **Keep and flag it** leaves the last version searchable, marked Removed at source. **Remove it from search** takes it out |
 | Tell the owner when a sync fails | An email and a Human Tasks item go to the base's owner. Can be turned off |
 
+## Tables in a file
+
+A file source splits each lookup table into one passage per row, so an answer that cites a fee or a rate cites its
+whole row, down to the last cell. A lookup table has at least two columns, at least two rows with a cell filled and at
+most 500 rows. Any other table stays in the text of its section. The **Table rows** switch under **Passages**, on a base
+or on one source, turns this off.
+
+The knowledge schedule moves a source that was saved with the old default (headings and context headers only) to table
+rows, once. It rebuilds the source's items in the background from their stored readings and fetches nothing from where
+they came from. The new row passages are searched by keyword at once and by meaning once they are embedded. A source
+on any other steps, and a website's pages, are not moved, and a person who turns **Table rows** off on a moved source is
+not moved again. A document card keeps a claim only while one passage holds its quote whole, so a claim that
+quotes across two rows is dropped from its card, and the run's log counts the cards that lost one.
+
+To take table rows back for the whole installation, set `OPS_KB_TABLE_ROWS_DEFAULT` to `false` for kb-service (the
+deploy files set it to `true`) and redeploy. New file sources get the old steps, and the next pass of the schedule
+moves the sources it moved back, once.
+
 ## Not built yet
 
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who
