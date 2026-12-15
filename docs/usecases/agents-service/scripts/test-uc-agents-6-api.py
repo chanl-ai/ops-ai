@@ -1,18 +1,16 @@
-# The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
-# pyright: basic, reportMissingImports=false
-"""uc-agents-6 a case record keeps its case number and account id readable and masks a person's own numbers, api layer:
-docs/usecases/agents-service/a-case-record-keeps-its-ids-readable.md.
+"""uc-agents-6 a case record keeps its case number and account id readable and masks a person's own numbers, api layer.
 
-The agents service on the target, with the scripted model presenting a Salesforce-style case record (the UCAG6-CASE rule
-of services/models-service/seed/demo-fake-openai). A builder makes an agent, whose Redact personal data setting is on by
-default, and an approver approves its publish when it waits. The builder asks for Ann's case, then reads the thread
-back. Everything the run makes is deleted."""
+Doc: docs/usecases/agents-service/a-case-record-keeps-its-ids-readable.md. ai_steps_stack (platform-service, models-service
+on the fake OpenAI, agents service, worker). The fake model presents a Salesforce-style case record; the agent's
+redactPii is on by default.
+"""
 
 from __future__ import annotations
 
 import json
 
-from usecase_harness import check, client, data, finish, new_agent, scratch, sse
+from ai_steps_stack import OPS, ai_stack
+from usecase_harness import check, data, finish, new_agent, sse
 
 # Written as the record's own numbers: kept as they are.
 KEPT = ("00044817", "001300000000ACMEAA")
@@ -24,18 +22,20 @@ def seen(text: str) -> list[str]:
     return [v for v in HIDDEN if v in text]
 
 
-with scratch() as run, client("agents", "builder", run) as api, client("agents", "approver", run) as approver:
-    made = data(api.post("/v1/agents", json=new_agent(run.name("case-reader"), "Answers about cases")))
-    asked = api.post(f"/v1/agents/{made['id']}/publish-requests", json={"version": made["version"], "note": "uc-agents-6"})
-    request = data(asked) or {}
-    if request.get("status") not in ("approved", "published"):
-        decided = approver.post(f"/v1/publish-requests/{request.get('id')}/decision", json={"decision": "approved"})
-        assert decided.status_code == 200, decided.text[:300]
+with ai_stack("ucag6") as (api, _people):
+    made = data(api.post("/v1/agents", json=new_agent("Case Reader", "Answers about cases"), headers=OPS))
+    aid = made["id"]
+    # No publish review on this team, so the request goes live at once; the check fails if it waits for a person.
+    asked = api.post(f"/v1/agents/{aid}/publish-requests", json={"version": made["version"], "note": "first"}, headers=OPS)
+    check("0 the agent is published", (data(asked) or {}).get("status") in ("approved", "published"), asked.text[:300])
 
-    opened = api.post("/chat/threads", json={"agentId": made["id"], "kbIds": []})
-    assert opened.status_code == 201, opened.text[:300]
-    tid = data(opened)["id"]
-    res = api.post(f"/chat/threads/{tid}/messages", json={"content": "UCAG6-CASE show Ann's case"}, timeout=120)
+    tid = data(api.post("/chat/threads", json={"agentId": aid, "kbIds": []}, headers=OPS))["id"]
+    res = api.post(
+        f"/chat/threads/{tid}/messages",
+        json={"content": "UCAG6-CASE show Ann's case"},
+        headers={**OPS, "Accept": "text/event-stream"},
+        timeout=120,
+    )
     events = sse(res.text)
     streamed = json.dumps(events)
     check(
@@ -49,7 +49,7 @@ with scratch() as run, client("agents", "builder", run) as api, client("agents",
         {"types": [e.get("type") for e in events], "streamed": streamed[:900]},
     )
 
-    kept = json.dumps(data(api.get(f"/chat/threads/{tid}"))["messages"])
+    kept = json.dumps(data(api.get(f"/chat/threads/{tid}", headers=OPS))["messages"])
     check(
         "2 the stored record reads the same",
         all(k in kept for k in KEPT) and not seen(kept) and "[SSN]" in kept and "Ann Lee" in kept,
