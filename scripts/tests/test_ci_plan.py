@@ -365,6 +365,45 @@ def test_a_pull_request_with_a_full_plan_runs_the_check_list_once_and_ci_ok_wait
     assert "checks" in _ci_job("ready")["needs"]
 
 
+# The jobs that run the gateway-route entry of `make checks` (the model gateway's route under the image's Caddy): the
+# checks job and the repo job's checks part run the whole list; the gateway-route job runs that one entry alone.
+GATEWAY_ROUTE_JOBS = ("checks", "repo", "gateway-route")
+
+
+def _gateway_route_jobs(p: dict[str, str]) -> list[str]:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    return [j for j in GATEWAY_ROUTE_JOBS if j in jobs and _runs(j, p)]
+
+
+def test_every_run_that_changes_the_gateway_route_files_runs_the_route_check_once(tmp_path: Path) -> None:
+    """A change of make/checks.mk or any make file plans the full suite, which a pull request runs without `checks`
+    (it needs full != true) and without `repo` (heavy waits for the queue), so the Caddyfile's route check, the only
+    one that runs it under a real Caddy, first ran in the merge queue."""
+    caddy = "deploy/fly/model-gateway.caddy"
+    for changed in ((caddy,), ("make/checks.mk", caddy), ("make/staging.mk", "deploy/fly/Caddyfile")):
+        for event in ("pull_request", "merge_group", "push"):
+            p = plan(tmp_path, *changed, event=event)
+            jobs = _gateway_route_jobs(p)
+            # Exactly one: a narrow plan's `checks` job runs the entry, and the queue's `repo` job on a full one.
+            assert len(jobs) == 1, (
+                f"{event} {changed} full={p['full']} heavy={p['heavy']}: jobs running the check {jobs}"
+            )
+    # Files the route check does not read leave the job out, whatever else the plan is.
+    for changed in ("make/env.mk", "deploy/fly/stg_prototype.sh"):
+        assert "gateway-route" not in _gateway_route_jobs(plan(tmp_path, changed, event="pull_request")), changed
+
+
+def test_the_gateway_route_job_installs_the_images_caddy_and_runs_the_check_list_entry_alone() -> None:
+    steps = [s for s in _ci_job("gateway-route")["steps"] if "run" in s]
+    # One command: the entry of make/checks.mk picked by name, as the lint-imports job does.
+    assert steps[-1]["run"] == "make -s checks CHECKS=gateway-route", steps
+    # The same Caddy step as the checks job's, so the pin the test runs under is the one the image ships.
+    install = "Install the image's Caddy for the gateway route check"
+    mine = [s["run"] for s in steps if s.get("name") == install]
+    theirs = [s["run"] for s in _ci_job("checks")["steps"] if s.get("name") == install]
+    assert mine == theirs and len(mine) == 1, (mine, theirs)
+
+
 def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     script_step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
@@ -463,6 +502,25 @@ def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests
         p = plan(tmp_path, changed, event="pull_request")
         assert ci_local.condition(step["if"], p) is True, (changed, p)
     assert ci_local.condition(step["if"], plan(tmp_path, "apps/console/src/x.ts", event="pull_request")) is False
+
+
+def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(tmp_path: Path) -> None:
+    """test_stg_prototype.py copies files out of deploy/fly and deploy/images, so a change of one of them breaks a
+    script test while touching nothing under scripts/. A change of deploy/fly/staging/apps.py alone passed its pull
+    request and its queue run with the script tests skipped, and the push to develop, which plans every suite, failed
+    on them."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
+    for changed in ("deploy/fly/staging/apps.py", "deploy/images/chains"):
+        for event in ("pull_request", "merge_group"):
+            p = plan(tmp_path, changed, event=event)
+            assert (p["full"], _runs("checks", p), ci_local.condition(step["if"], p)) == ("false", True, True), (
+                event,
+                changed,
+                p,
+            )
+    # Other files under deploy/ stay out: the compose and k8s proofs have their own checks.
+    assert ci_local.condition(step["if"], plan(tmp_path, "deploy/k8s/base/x.yaml", event="pull_request")) is False
 
 
 def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) -> None:

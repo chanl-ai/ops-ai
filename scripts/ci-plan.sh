@@ -2,7 +2,8 @@
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
 # plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
 # service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release,
-# lint_imports (a pull request with a full plan that changes a file the import contracts read: the lint-imports job).
+# lint_imports (a pull request with a full plan that changes a file the import contracts read: the lint-imports job),
+# gateway_route (the same for the files the model gateway's Caddy route test reads: the gateway-route job).
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
 # A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
@@ -23,7 +24,7 @@ cd "$(git rev-parse --show-toplevel)"
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
-  for k in full heavy release console docs scripts code mssql store usecases lint_imports; do echo "$k=false"; done
+  for k in full heavy release console docs scripts code mssql store usecases lint_imports gateway_route; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
   exit 0
@@ -110,8 +111,10 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   echo "docs=$(flag '(\.md$|^docs/)')"
 fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
-# guard tests of docs/usecases/lib (test_usecase_deployed_guard.py).
-echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/)')"
+# guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
+# deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
+# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop.
+echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(fly|images)/)')"
 # code=false for a change of documents only (markdown or docs/): the checks job then has nothing to check, and the
 # leak scan and docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
@@ -152,4 +155,13 @@ lint_paths=$(make -s --no-print-directory -f make/checks.mk -f /dev/stdin print-
 $(info $(check-paths.lint-imports))')
 : "${lint_paths:?make/checks.mk has no check-paths.lint-imports}"
 if [ "$full" = true ] && [ "$heavy" = false ]; then echo "lint_imports=$(flag "$lint_paths")"; else echo "lint_imports=false"; fi
+# gateway_route: the model gateway's route test (deploy/fly/tests/test_model_gateway_route.py), the gateway-route entry of
+# `make checks`, which needs the image's Caddy and which only the checks job and the repo job's checks part install. The
+# same gap as lint_imports: a pull request that also edits a make file plans the full suite without heavy, so neither job
+# runs and the route first met a real Caddy in the merge queue. True on the same plans (full, not heavy), for the paths
+# the entry names (check-paths.gateway-route), read from make/checks.mk so the plan holds no second copy.
+gateway_paths=$(make -s --no-print-directory -f make/checks.mk -f /dev/stdin print-paths <<<'print-paths: ; @:
+$(info $(check-paths.gateway-route))')
+: "${gateway_paths:?make/checks.mk has no check-paths.gateway-route}"
+if [ "$full" = true ] && [ "$heavy" = false ]; then echo "gateway_route=$(flag "$gateway_paths")"; else echo "gateway_route=false"; fi
 if [ "${#jobs_json[@]}" -eq 0 ]; then echo "service_jobs=[]"; else echo "service_jobs=[$(IFS=,; echo "${jobs_json[*]}")]"; fi
