@@ -1,6 +1,6 @@
 # An agent finds a workflow with search_tools and runs it; its agent step answers by schema
 
-Status: current. Id: `uc-084`. Service: `agents-service`. Layers: api, ui.
+Status: ui failing. Id: `uc-084`. Service: `agents-service`. Layers: api, ui.
 
 ## Preconditions
 
@@ -33,7 +33,9 @@ needed and no real model is called.
 
 ## Non-vacuous check
 
-`the agent searches its tools and finds the workflow`. Run with `UC084_UNGRANTED=1` (the grant dropped before the
-first chat) and it fails, as do the run and outcome checks: an agent finds only the workflows it holds. Step 6 guards
+`the agent searches its tools and its plan card shows the workflow as the step`. Run with `UC084_UNGRANTED=1` (the
+grant dropped before the first chat) and it fails, as do the other two checks: an agent finds only the workflows it
+holds. Without the demo seed's approval of the advisor's publish the same three checks fail, because the live agent
+then holds no tools. Step 6 guards
 the grant filter itself: with `ChildRuns.offers` offering every v2 workflow regardless of the grant, the direct call
 ran (`FAIL ... a direct call to the workflow is refused and starts no run`).

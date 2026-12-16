@@ -39,8 +39,8 @@ from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
 SEED = Path(__file__).resolve().parents[1] / "seed"
 PDFS = SEED / "pdfs"
 JAMES, PRIYA = "j.richardson@harborpine.example", "p.shah@harborpine.example"
-# The operations team's approver: decides the publish requests the wiring files, since a change to what an agent may
-# call waits for a reviewer other than the person who asked.
+# The operations team's approver, by default: decides the publish requests the wiring files, since a change to what an
+# agent may call waits for a reviewer other than the person who asked (--decide-as names another).
 MAYA = "m.okafor@harborpine.example"
 DOCUMENTS = {
     "retail-product-sheet": "Retail Product Sheet",
@@ -264,16 +264,20 @@ async def ask(kb_for: dict[str, httpx.AsyncClient], seeded: Seeded) -> list[dict
     return out
 
 
-async def wire_agents(agents: httpx.AsyncClient, seeded: Seeded, approver: httpx.AsyncClient | None = None) -> None:
+async def wire_agents(
+    agents: httpx.AsyncClient, seeded: Seeded, approver: httpx.AsyncClient | None = None, decider: str = MAYA
+) -> None:
     """The seeded agents name their bases by id: ag_advisor the Retail products base, ag_policy Branch operations. A
-    request the team's publish policy holds for a reviewer is approved by `approver`, so the agent's tools are live
-    when the seed ends; without one it stays waiting and the live agent keeps the tools it had."""
+    request the team's publish policy holds for a reviewer is approved by `approver` (signed in as `decider`), so the
+    agent's tools are live when the seed ends; without one it stays waiting and the live agent keeps the tools it had,
+    which the last line names."""
     # search_customers finds a customer an advisor names without an id ("What does Priya Natarajan have with us?").
     reads = ["search_customers", "get_customer", "list_accounts", "list_transactions"]
     # The seeded agents belong to the operations team (agent_registry.SEED_TEAM); the caller acts in it.
     team = {"X-Team-Id": "team_ops"}
     # The advisor may also start the seeded v2 customer summary workflow, found through search_tools.
     advisor = [*reads, "workflow:customer_summary"]
+    waiting: list[str] = []
     for agent_id, kb_ids, tools in (("ag_advisor", [seeded.retail_kb], advisor), ("ag_policy", [seeded.branch_kb], [])):
         body: dict[str, Any] = {"collections": kb_ids, "toolIds": tools}
         r = await save_agent(agents, agent_id, body, team)
@@ -289,10 +293,14 @@ async def wire_agents(agents: httpx.AsyncClient, seeded: Seeded, approver: httpx
             done = await approver.post(f"/v1/publish-requests/{review['id']}/decision", json={"decision": "approved"})
             if done.status_code != 200:
                 sys.exit(
-                    f"{MAYA} could not approve {review['id']} for {agent_id}: {done.status_code} {done.text[:200]}"
+                    f"{decider} could not approve {review['id']} for {agent_id}: {done.status_code} {done.text[:200]}"
                 )
-            decided = f", approved by {MAYA}"
+            decided = f", approved by {decider}"
+        elif review.get("status") == "pending":
+            waiting.append(str(review.get("id")))
         print(f"{agent_id}: collections {kb_ids}, publish request {r.status_code}{decided}")
+    if waiting:
+        print(f"waiting for a reviewer, the live agents keep the tools they had: {', '.join(waiting)}")
 
 
 def owner_headers(*, token: str | None = None, dev: bool = False) -> dict[str, dict[str, str]]:
@@ -331,13 +339,14 @@ async def seed_from(
 
 def approver_headers(args: argparse.Namespace) -> dict[str, str] | None:
     """Headers of the person who approves what the wiring files, in the operations team. None under one shared
-    `--token`, which names a single person, and a person cannot decide their own request."""
-    if args.token:
+    `--token` (it names a single person), for `--decide-as ""`, and when that person is the one wiring: a person cannot
+    decide their own request."""
+    if args.token or not args.decide_as or args.decide_as == args.email:
         return None
     if args.dev:
-        return {"X-Dev-User": MAYA, "X-Team-Id": "team_ops"}
+        return {"X-Dev-User": args.decide_as, "X-Team-Id": "team_ops"}
     try:
-        return sign_in(args.platform, MAYA, args.password) | {"X-Team-Id": "team_ops"}
+        return sign_in(args.platform, args.decide_as, args.password) | {"X-Team-Id": "team_ops"}
     except SystemExit as gone:
         # A platform without the demo people has no Maya; the wiring then waits for whoever reviews there.
         print(f"no approver for the wiring publishes: {gone}")
@@ -358,6 +367,11 @@ def main() -> None:
     ap.add_argument("--platform", default=f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}")
     ap.add_argument("--agents", help="agents-service base URL; set to wire ag_advisor and ag_policy to the bases")
     ap.add_argument("--as", dest="email", default=JAMES, help="who wires the agents (platform sign-in); default James")
+    ap.add_argument(
+        "--decide-as",
+        default=MAYA,
+        help="who approves the wiring's publish requests (default Maya); empty leaves them waiting",
+    )
     ap.add_argument("--dev", action="store_true", help="dev auth: X-Dev-User headers instead of platform sign-in")
     ap.add_argument("--token", help="one platform token for both owners (a harness's), instead of signing in")
     ap.add_argument("--password", default=os.environ.get("OPS_PLATFORM_DEMO_PASSWORD", "northfield-demo"))
@@ -407,7 +421,7 @@ async def run(args: argparse.Namespace, headers: dict[str, dict[str, str]], pdfs
                     await wire_agents(agents, seeded)
                 else:
                     async with httpx.AsyncClient(base_url=args.agents, headers=second, timeout=60) as approver:
-                        await wire_agents(agents, seeded, approver)
+                        await wire_agents(agents, seeded, approver, args.decide_as)
 
 
 if __name__ == "__main__":

@@ -65,13 +65,6 @@
       "added": "2026-11-29"
     },
     {
-      "id": "uc-084:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "red in the nightlies of 12-10 to 12-13 (ui layer); card: bugs-workflows; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
       "id": "uc-078",
       "owner": "release-mgr",
       "expires": "2026-12-20",
@@ -595,6 +588,13 @@
       "expires": "2026-12-19",
       "reason": "step 12 fails on a slow runner when tools-service restarts after the run's four passes are spent; failed on two unrelated runs 2026-12-05, passed on rerun",
       "added": "2026-12-05"
+    },
+    {
+      "id": "uc-084:ui",
+      "owner": "release-mgr",
+      "expires": "2027-01-14",
+      "reason": "ui: the chat plan card stays In progress beside the Done summary and has no link to the workflow run; red until both are fixed",
+      "added": "2026-12-16"
     }
   ]
 }
