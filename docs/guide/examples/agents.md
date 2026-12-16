@@ -52,7 +52,7 @@ In Python, `apply` creates the agent, or updates the draft of the agent that alr
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 
 agent = ops.agents.apply({
     "name": "Returns helper",
@@ -70,7 +70,7 @@ is created, or saved on the agent with the same id or name.
 ```ts
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI();
+const ops = OpsAI.fromLogin();
 
 const agent = await ops.agents.apply({
   name: 'Returns helper (TypeScript)',
@@ -413,7 +413,7 @@ patterns:
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 
 agent = ops.agents.apply("accounts-desk.yaml")
 print(agent["promptMode"])
@@ -436,7 +436,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI();
+const ops = OpsAI.fromLogin();
 
 const agent = await ops.agents.apply(parse(readFileSync('accounts-desk.yaml', 'utf8')));
 console.log(agent.promptMode);

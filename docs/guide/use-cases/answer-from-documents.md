@@ -65,7 +65,7 @@ opsai chat say --kb "$KB" -m "Who opens a night deposit bag?"
 ```python tab="Python"
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="builder")
+ops = OpsAI.from_login("builder")
 kb = ops.knowledge.add_base("Branch procedures", owner="branch.ops@example.com")
 ops.knowledge.add_page(kb["id"], "Night deposit", "A night deposit bag is opened by two tellers before 9 am.")
 found = ops.knowledge.search({"kbIds": [kb["id"]], "question": "Who opens a night deposit bag?"})
@@ -75,7 +75,7 @@ print(found["passages"][0]["text"])
 ```ts tab="TypeScript"
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'builder' });
+const ops = OpsAI.fromLogin('builder');
 const kb = await ops.knowledge.addBase('Branch procedures', { owner: 'branch.ops@example.com' });
 await ops.knowledge.addPage(kb.id, 'Night deposit', 'A night deposit bag is opened by two tellers before 9 am.');
 const found = await ops.knowledge.search({ kbIds: [kb.id], question: 'Who opens a night deposit bag?' });
