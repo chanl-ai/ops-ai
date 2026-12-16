@@ -1464,6 +1464,18 @@ def _schema_tokens(grants: list[ToolGrant]) -> int:
     return len(json.dumps(sent)) // 4
 
 
+def _pins_offered(grants: list[ToolGrant], pinned: frozenset[str], budget: int | None) -> set[str]:
+    """The pinned tools sent on every step while tools are searched: in name order, each one that still fits the token
+    budget with search_knowledge's schema and the pins already taken. A pin that does not fit is found by search_tools
+    like any other tool, so a long pin list cannot fill the prompt. No budget offers every pin."""
+    by_name = {g.name: g for g in grants}
+    taken = [by_name[SEARCH_KNOWLEDGE]] if SEARCH_KNOWLEDGE in by_name else []
+    for name in sorted(pinned & (by_name.keys() - {SEARCH_KNOWLEDGE})):
+        if budget is None or _schema_tokens([*taken, by_name[name]]) <= budget:
+            taken.append(by_name[name])
+    return {g.name for g in taken}
+
+
 async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEvent]:
     """One turn's events as the model's loop produces them."""
     # Every turn may present a shaped answer (a comparison table) without a tool behind it. A structured
@@ -1491,8 +1503,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     )
     # search_knowledge is never deferred: search_tools does not return it, so a hidden one would leave the agent's
     # bases unreachable and its answer uncited once it has more tools than the threshold. A pinned tool is the
-    # builder's choice to offer on every step, so it is never deferred either.
-    kept = {SEARCH_KNOWLEDGE, *req.settings.pinned_tools}
+    # builder's choice to offer on every step, so it is not deferred either, while the pins fit the token budget.
+    kept = {SEARCH_KNOWLEDGE, *_pins_offered(req.tools, req.settings.pinned_tools, budget)}
     tools = [
         _tool(state, ports, g, deferred=searching and g.name not in kept)
         for g in sorted(req.tools, key=lambda t: t.name)
