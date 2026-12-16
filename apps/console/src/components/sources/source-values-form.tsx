@@ -129,12 +129,12 @@ export function SourceValuesForm({
                       disabled={disabled}
                       onChange={(e) => set(name, list.map((y, j) => (j === i ? e.target.value : y)))}
                     />
-                    <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={`Remove ${label(name).toLowerCase()} ${i + 1}`} disabled={disabled} onClick={() => set(name, list.filter((_, j) => j !== i))}>
+                    <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label={`Remove ${label(name).toLowerCase()} ${i + 1}`} disabled={disabled} onClick={() => set(name, list.filter((_, j) => j !== i))}>
                       <Trash2 className="size-3.5" />
                     </Button>
                   </div>
                 ))}
-                <Button variant="outline" size="sm" className="w-fit" disabled={disabled} onClick={() => set(name, [...list, PATTERNS.has(name) ? '/' : ''])}>
+                <Button type="button" variant="outline" size="sm" className="w-fit" disabled={disabled} onClick={() => set(name, [...list, PATTERNS.has(name) ? '/' : ''])}>
                   <Plus className="size-3.5" /> {PATTERNS.has(name) ? 'Add rule' : `Add ${label(name).toLowerCase()}`}
                 </Button>
               </div>
