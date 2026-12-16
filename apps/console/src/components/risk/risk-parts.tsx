@@ -23,16 +23,26 @@ export function RiskAreaGate({ children }: { children: ReactNode }) {
   if (view === 'forbidden')
     return (
       <PageLayout icon={Gauge} title="AI Risk">
-        {/* Risk documents stay readable in Knowledge for members (decided 2026-12-14), so the refusal says where. */}
-        <NoAccess
-          what="AI Risk"
-          needs={{ area: 'access', action: 'manage' }}
-          also="The risk documents are readable in Knowledge."
-          back={{ label: 'Open Knowledge', href: '/data/knowledge' }}
-        />
+        <RiskNoAccess what="AI Risk" />
       </PageLayout>
     );
   return <>{children}</>;
+}
+
+/**
+ * The refusal for a person without access.manage, on the area and on its settings. Risk documents stay readable in
+ * Knowledge (decided 2026-12-14), so it points there, but only for a person holding knowledge.view: Knowledge refuses
+ * anyone else (Chat user, or a custom role without the cell).
+ */
+export function RiskNoAccess({ what }: { what: string }) {
+  const readsKnowledge = useCan('knowledge', 'view') === true;
+  return (
+    <NoAccess
+      what={what}
+      needs={{ area: 'access', action: 'manage' }}
+      elsewhere={readsKnowledge ? { says: 'The risk documents are readable in Knowledge.', label: 'Open Knowledge', href: '/data/knowledge' } : undefined}
+    />
+  );
 }
 
 /** Says the page's numbers are the fictional sample platform-service serves until a stored source replaces it. */
