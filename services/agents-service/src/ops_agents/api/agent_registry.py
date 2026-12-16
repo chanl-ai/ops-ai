@@ -35,7 +35,7 @@ from ops_service_kit.narrow import json_list, json_object
 from ops_store import isolation
 
 from ..app import agent_brief
-from ..domain.agent_spec import DOCUMENT_KEY
+from ..domain.agent_spec import DOCUMENT_KEY, pins_following_grants
 from ..store.agent_registry import (
     AgentRegistry,
     AgentRow,
@@ -252,9 +252,8 @@ def tool_use_of(spec: Json) -> ToolUse:
     grant is gone (dropped as stale by a grant route) is left out: it offers nothing."""
     held = json_object(spec.get("tools"))
     cap, search = held.get("discoveryCap"), held.get("knowledgeSearch")
-    granted = {str(t) for t in json_list(spec.get("toolIds"))}
     return {
-        "pinned": [str(t) for t in json_list(held.get("pinned")) if str(t) in granted],
+        "pinned": pins_following_grants(json_list(held.get("pinned")), json_list(spec.get("toolIds"))),
         "discoveryCap": cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
         "knowledgeSearch": search if isinstance(search, bool) else None,
     }

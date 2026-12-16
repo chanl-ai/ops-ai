@@ -14,7 +14,7 @@ Owns no lookup: rules that need a record (a tool, a helper, a skill) are in `ops
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal, cast
 
@@ -472,6 +472,18 @@ def _tool_use_problems(spec: AgentSpec) -> list[Problem]:
     return out
 
 
+def pins_following_grants(
+    pins: Iterable[object], tool_ids: Iterable[object], *, held: Iterable[object] | None = None
+) -> list[str]:
+    """The pins whose tool is still granted: a pin follows its grant, so one whose tool is no longer in `tool_ids`
+    offers nothing and is left out. With `held` (the grants of the version being saved over) only a pin whose tool
+    `held` had and `tool_ids` lacks is left out, so a pin on a tool that was never granted stays for
+    `pin_not_granted` to refuse. Every reader and writer of a spec's pins goes through here."""
+    granted = {str(t) for t in tool_ids}
+    taken = None if held is None else {str(t) for t in held} - granted
+    return [str(p) for p in pins if (str(p) in granted if taken is None else str(p) not in taken)]
+
+
 def without_removed_pins(raw: Json, held_tool_ids: list[str]) -> Json:
     """`raw` without the pins on tools the saved version granted and this save takes away: removing a grant removes
     its pin, while a pin on a tool never granted is still refused (`pin_not_granted`)."""
@@ -479,11 +491,10 @@ def without_removed_pins(raw: Json, held_tool_ids: list[str]) -> Json:
     if not isinstance(use, dict) or not isinstance(pinned := use.get("pinned"), list):
         return raw
     granted = raw.get("toolIds")
-    kept_ids = set(cast(list[str], granted)) if isinstance(granted, list) else set[str]()
-    removed = set(held_tool_ids) - kept_ids
-    if not removed:
+    kept = pins_following_grants(pinned, granted if isinstance(granted, list) else [], held=held_tool_ids)
+    if kept == pinned:
         return raw
-    return {**raw, "tools": {**use, "pinned": [p for p in pinned if p not in removed]}}
+    return {**raw, "tools": {**use, "pinned": cast(JsonValue, kept)}}
 
 
 def document_problems(spec: AgentSpec) -> list[Problem]:
@@ -891,8 +902,10 @@ def canonical(stored: Mapping[str, JsonValue], labels: Mapping[str, str] | None 
     # A pin whose grant another path dropped (a grant route drops stale ones) is left out, so the next save is not
     # refused for it.
     held = cast(Json, stored.get("tools") or {})
-    granted = set(cast(list[str], stored.get("toolIds") or []))
-    pinned: JsonValue = [p for p in cast(list[str], held.get("pinned") or []) if p in granted]
+    pinned: JsonValue = cast(
+        JsonValue,
+        pins_following_grants(cast(list[str], held.get("pinned") or []), cast(list[str], stored.get("toolIds") or [])),
+    )
     use: Json = {k: v for k, v in {**held, "pinned": pinned}.items() if v not in (None, [])}
     if use:
         out["tools"] = use
