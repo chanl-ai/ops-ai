@@ -1,12 +1,8 @@
-/** The sentence documents-service writes for a page OCR read: "Page 2 was read by OCR, so its text may hold misread characters." (`markdown.ocr_warnings`). */
-const BY_OCR = /^Page (\d+) was read by OCR\b/;
+/** The part of a read's `readingTier` that says who read each page: the vision model, the text layer, or OCR. */
+type TierPages = { pages?: readonly { page: number; reader: string }[] | null } | null | undefined;
 
-/** The pages a read's warnings say OCR read, each once, in page order. Any other warning is skipped. */
-export function ocrPages(warnings: readonly string[] | null | undefined): number[] {
-  const pages = new Set<number>();
-  for (const warning of warnings ?? []) {
-    const found = BY_OCR.exec(warning);
-    if (found) pages.add(Number(found[1]));
-  }
-  return [...pages].sort((a, b) => a - b);
+/** The pages a read's own page data says OCR read, each once, in page order. */
+export function ocrPages(tier: TierPages): number[] {
+  const found = (tier?.pages ?? []).filter((p) => p.reader === 'ocr').map((p) => p.page);
+  return [...new Set(found)].sort((a, b) => a - b);
 }

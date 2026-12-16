@@ -3,14 +3,22 @@ import { test } from 'node:test';
 
 import { ocrPages } from './ocr-pages.ts';
 
-const said = (page: number) => `Page ${page} was read by OCR, so its text may hold misread characters.`;
-
-test('the pages the warnings name as read by OCR come back once each, in page order', () => {
-  assert.deepEqual(ocrPages([said(3), said(2), said(3)]), [2, 3]);
+test('the pages the read tier says OCR read come back once each, in page order, and no other reader counts', () => {
+  const tier = {
+    pages: [
+      { page: 3, reader: 'ocr' },
+      { page: 1, reader: 'model' },
+      { page: 2, reader: 'ocr' },
+      { page: 4, reader: 'text' },
+      { page: 3, reader: 'ocr' },
+    ],
+  };
+  assert.deepEqual(ocrPages(tier), [2, 3]);
 });
 
-test('a read with no warnings, or none about OCR, names no page', () => {
+test('a read with no tier, or no page data in it, names no page', () => {
   assert.deepEqual(ocrPages(undefined), []);
   assert.deepEqual(ocrPages(null), []);
-  assert.deepEqual(ocrPages(['The file had 12 pages, 2 read.', 'Page 4 was not read.']), []);
+  assert.deepEqual(ocrPages({}), []);
+  assert.deepEqual(ocrPages({ pages: null }), []);
 });

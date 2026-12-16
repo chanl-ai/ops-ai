@@ -15,8 +15,8 @@ export default function FileTextPage() {
 
 function FileTextTab({ fileId }: { fileId: string }) {
   const layout = useFileLayout(fileId);
-  // The pages OCR read are named in the warnings of the file's newest finished read; no read, no marks.
-  const ocr = ocrPages(useFileExtractions(fileId).data?.data.find((e) => e.status === 'done')?.warnings);
+  // The pages OCR read come from the page data of the file's newest finished read; no read, no marks.
+  const ocr = ocrPages(useFileExtractions(fileId).data?.data.find((e) => e.status === 'done')?.readingTier);
   // Pages to read, from the Extract dialog's Full text: the first pages only, until the person shows every page.
   const asked = Number(useSearchParams().get('pages'));
   if (layout.isPending) return <FileTextSkeleton />;
