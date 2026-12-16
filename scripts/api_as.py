@@ -127,6 +127,34 @@ def team_of(principal: dict[str, Any]) -> str | None:
     return principal.get("teamId") or next(iter(principal.get("teamIds") or []), None)
 
 
+def home_team(who: str) -> tuple[str, str] | None:
+    """The team a roster person acts in when no TEAM= is given, as (local id, staging name): the organisation's home
+    team for `<org>/<role>`, else the person's first team. The sign-in names a default team only for a person in one
+    team, so a person in two would otherwise act in whichever team the token lists first. None for a role or an email
+    outside the roster."""
+    if is_role(who):
+        return None
+    person, data = person_for(who), roster()
+    orgs = data.get("organisations") or []
+    if "/" in who:
+        org = next(o for o in orgs if str(o["key"]) == who.partition("/")[0].strip().lower())
+        team = str(org["teams"][0])
+    else:
+        team = next(iter(person.get("teams") or {}), "")
+        org = next((o for o in orgs if team in o["teams"]), None)
+    if not team or org is None:
+        return None
+    names = {str(t["id"]): str(t["name"]) for t in data.get("teams") or []}
+    return team, f"{org['name']} - {names.get(team, team)}"
+
+
+def _staging_team(urls: dict[str, str], bearer: str, name: str) -> str | None:
+    """The id of the team named `name` among the signed-in person's teams on staging."""
+    r = httpx.get(f"{urls['platform']}/v1/me", headers={"Authorization": f"Bearer {bearer}"}, timeout=30)
+    teams = ((r.json().get("data") or {}).get("teams") or []) if r.status_code == 200 else []
+    return next((str(t["id"]) for t in teams if t.get("name") == name), None)
+
+
 def _staging_file(name: str) -> dict[str, str]:
     path = Path(os.environ.get("OPS_STAGING_CONFIG") or Path.home() / ".config" / "ops-ai") / name
     if not path.is_file():
@@ -199,10 +227,14 @@ def token(env: str, role: str, urls: dict[str, str], *, fresh: bool = False) -> 
     if r.status_code != 200:
         raise Refused(f"api: {email} could not sign in ({r.status_code}): {r.text[:200]}")
     session = r.json()["data"]
+    team = team_of(session["principal"])
+    home = home_team(role)
+    if home:
+        team = (_staging_team(urls, session["token"], home[1]) if env == "staging" else home[0]) or team
     CACHE.mkdir(parents=True, exist_ok=True)
     saved = {
         "email": email,
-        "team": team_of(session["principal"]),
+        "team": team,
         "platform": urls["platform"],
         "token": session["token"],
         "expiresAt": session["expiresAt"],
