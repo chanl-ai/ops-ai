@@ -67,7 +67,7 @@ raises `MissingCredential`. A script that keeps its key in the environment reads
 
 `OpsAI.from_login()` uses the sign-in that `opsai login` saved (`OpsAI.from_login("builder")` names another profile),
 and `base_url=` or `team=` passed beside it win over the saved ones. When a saved login holds both a person's token and
-an API key, Python sends the token first; the TypeScript SDK sends the key first. On an install with no proxy in front,
+an API key, the token is sent and the key is not, as in the TypeScript SDK. On an install with no proxy in front,
 pass `services={"agents": "<address>", ...}` with each area's own address. Calls time out after 30 seconds, and
 `timeout=` and `max_retries=` change that.
 

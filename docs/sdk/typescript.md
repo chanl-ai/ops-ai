@@ -63,7 +63,7 @@ front, pass `services: { agents: '<address>', ... }` with each area's own addres
 
 `OpsAI.fromLogin('builder')` reads the sign-in `opsai login` saved under that name, and `OpsAI.fromLogin()` reads the
 current one (Node only). A `baseUrl` or `team` passed as its second argument wins over the saved one. When a saved
-login holds both an API key and a person's token, the key is sent first. The Python SDK does the opposite.
+login holds both an API key and a person's token, the token is sent and the key is not, as in the Python SDK.
 
 To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
 session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.
