@@ -280,14 +280,49 @@ _LEAF: Json = {
 }
 # A cell answers its printed value alone; its row carries the quote and page.
 _CELL: Json = {"type": ["string", "number", "null"]}
-# A number or money cell given as text must hold a digit among letters, currency signs, spaces, points, commas and a
-# sign (what `as_number` reads), or be blank or a dash. Without it a note such as "see attached" passes as a value and
-# the row is read as having none, with nobody asked again. The lookahead keeps the match linear.
-NUMBER_TEXT = (
-    "^(?:[\\s\\-\N{EN DASH}\N{EM DASH}]*|(?=[^0-9]*[0-9])[A-Za-z0-9$\N{EURO SIGN}\N{POUND SIGN}\N{YEN SIGN}\\s.,+-]*)$"
-)
-_NUMBER_CELL: Json = {**_CELL, "pattern": NUMBER_TEXT}
-_NUMBER_KINDS = ("number", "money")
+
+
+class _AmountCell(dict[str, JsonValue]):
+    """The schema of a number or money cell in a list row. It is the same JSON as any other cell, so a model, a second
+    reader and a judge are given no rule about how an amount is written: documents print (1,234.56), 12.5%, 1'234.50 and
+    $1,234.56*, and a rule that refuses one sends back a right row or drops a second opinion. The class alone marks the
+    column for `unread_amounts`, so a schema copied through JSON loses the check and nothing else."""
+
+
+_AMOUNT_CELL: Json = _AmountCell(_CELL)
+_AMOUNT_KINDS = ("number", "money")
+# What a document prints in an amount column when there is none.
+_NO_AMOUNT = frozenset({"", "n/a", "na", "n.a.", "nil", "none", "null"})
+_NO_AMOUNT_EDGES = " \t\r\n-*\N{EN DASH}\N{EM DASH}\N{MINUS SIGN}"
+# Where a value sits in an answer: the keys and list indexes from the top.
+Place = tuple[str | int, ...]
+
+
+def _is_note(text: str) -> bool:
+    """Text with no digit in it that is not an empty marker (blank, dashes, n/a, nil, none, null, with a footnote star):
+    a note such as "see attached" that would pass as a value and leave the row read as empty, with nobody asked."""
+    return not any(c.isdecimal() for c in text) and text.strip(_NO_AMOUNT_EDGES).casefold() not in _NO_AMOUNT
+
+
+def unread_amounts(answer: JsonValue, schema: JsonValue, at: Place = ()) -> list[tuple[Place, str]]:
+    """Each number or money cell of a list row (`_AMOUNT_CELL` in the schema) whose answer is a note, with its place."""
+    if isinstance(schema, _AmountCell):
+        return [(at, answer)] if isinstance(answer, str) and _is_note(answer) else []
+    if not isinstance(schema, dict):
+        return []
+    found: list[tuple[Place, str]] = []
+    props = schema.get("properties")
+    if isinstance(answer, dict) and isinstance(props, dict):
+        for key, sub in props.items():
+            if key in answer:
+                found += unread_amounts(answer[key], sub, (*at, key))
+    elif isinstance(answer, list):
+        items = schema.get("items")
+        for i, item in enumerate(answer):
+            found += unread_amounts(item, items, (*at, i))
+    return found
+
+
 # A true-or-false field may answer a JSON true or false as well as the word printed; every other type keeps its schema.
 _FLAG: Json = {"type": ["boolean", "string", "null"]}
 _FLAG_LEAF: Json = {**_LEAF, "properties": {"value": _FLAG, "quote": _QUOTE, "page": _PAGE}}
@@ -310,7 +345,7 @@ def _node(field: FieldDefinition, in_row: bool) -> Json:
     if kind == "boolean":
         return _FLAG if in_row else _FLAG_LEAF
     if in_row:
-        return _NUMBER_CELL if kind in _NUMBER_KINDS else _CELL
+        return _AMOUNT_CELL if kind in _AMOUNT_KINDS else _CELL
     return _LEAF
 
 

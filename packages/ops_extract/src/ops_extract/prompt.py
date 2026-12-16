@@ -10,7 +10,7 @@ from typing import Any, cast
 import jsonschema
 
 from ops_contracts.field_values import FIELD_TYPES
-from ops_extract.checks import answer_schema, records_schema
+from ops_extract.checks import Place, answer_schema, records_schema, unread_amounts
 from ops_extract.shapes import CONTAINERS, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 
@@ -127,10 +127,6 @@ def reread(
     return f"{asked}\n\n{again}:\n{why}"
 
 
-# Where a list sits in an answer: the keys and record numbers from the top to the list.
-Place = tuple[str | int, ...]
-
-
 def reask(user: str, errors: list[str], held: JsonValue = None, bad: dict[Place, list[int]] | None = None) -> str:
     """The one re-ask after an answer that did not match the schema (Instructor's pattern). When only rows of a list
     were wrong (`bad_rows`), it also shows those rows as they were given and asks for just them, so a long list's good
@@ -171,18 +167,24 @@ def _said(e: jsonschema.ValidationError) -> str:
     """One failure as the model and a person read it. A failure inside a list names the list, the row counted from 1 as
     a person counts and the column key, so the row can be found on the page; anything else keeps its path."""
     path = list(e.path)
-    # The only pattern the answer schema holds is the one on a number cell (`checks.NUMBER_TEXT`).
-    message = f"{e.instance!r} is not a number" if e.validator == "pattern" else e.message
     found = _in_rows(path)
     if found is None:
-        return f"{'/'.join(str(p) for p in path) or '(root)'}: {message}"
+        return f"{'/'.join(str(p) for p in path) or '(root)'}: {e.message}"
     where, row, rest = found
     column = f", column {rest[1]}" if len(rest) > 1 and rest[0] == "cells" else ""
-    return f"{_label(where)} row {row + 1}{column}: {message}"
+    return f"{_label(where)} row {row + 1}{column}: {e.message}"
 
 
 def _failures(answer: JsonValue, schema: Json) -> list[jsonschema.ValidationError]:
-    return list(cast(Any, jsonschema.Draft202012Validator(schema)).iter_errors(answer))
+    """What the schema refuses, then each number or money cell of a row that holds a note (`checks.unread_amounts`)."""
+    refused = list(cast(Any, jsonschema.Draft202012Validator(schema)).iter_errors(answer))
+    notes = [
+        jsonschema.ValidationError(
+            f"{text!r} is not an amount: copy it as printed, or null when the page gives none", path=at
+        )
+        for at, text in unread_amounts(answer, schema)
+    ]
+    return [*refused, *notes]
 
 
 def schema_errors(answer: JsonValue, schema: Json) -> list[str]:
