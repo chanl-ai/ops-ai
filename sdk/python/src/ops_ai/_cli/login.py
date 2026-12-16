@@ -1,6 +1,6 @@
 """`opsai login`: signs a person in with their email and password and keeps the session in a profile (its address,
-team, access token and refresh token), so every later `opsai` command and `OpsAI(profile=...)` acts as them and renews
-the session on its own. `--as` signs in a dev seed person on a local stack instead. No token is printed."""
+team, access token and refresh token), so every later `opsai` command and `OpsAI.from_login(profile)` acts as them and
+renews the session on its own. `--as` signs in a dev seed person on a local stack instead. No token is printed."""
 
 from __future__ import annotations
 

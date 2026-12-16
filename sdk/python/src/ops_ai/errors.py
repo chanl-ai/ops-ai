@@ -46,6 +46,11 @@ def kind_of_status(status: int) -> Kind:
     return status_row(status)["kind"]
 
 
+class MissingCredential(ValueError):
+    """A client was made with no credential. Nothing is read from OPS_* variables or the saved login unless the caller
+    asks: pass `api_key=` or `access_token=`, or build the client with `OpsAI.from_login()`."""
+
+
 class RunFailed(Exception):
     """A run that failed, raised by `runs.wait(check=True)`: the run's `failure` in the one error model. `message` is
     for the builder, `user_message` is safe to show an end user, `retryable` says whether trying again can help."""

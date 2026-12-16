@@ -34,7 +34,7 @@ from mcp_types import Implementation
 from ops_ai import OpsAI
 
 profile = json.load(open(os.environ["OPS_CONFIG"]))["profiles"]["priya"]
-priya = OpsAI(profile="priya")
+priya = OpsAI.from_login("priya")
 
 
 @asynccontextmanager

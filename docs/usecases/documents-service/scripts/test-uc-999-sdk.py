@@ -29,7 +29,9 @@ def main() -> None:
         httpx.Client(base_url=knowledge.documents_url, headers=in_team("team_ops"), timeout=180) as documents,
     ):
         read = notice.read_it(files, documents)
-        ops = OpsAI(base_url="http://127.0.0.1", services={"documents": knowledge.documents_url}, team="team_ops")
+        # The stack under test names the person by the team header alone, so the client carries it in its own http client.
+        team_http = httpx.Client(headers=in_team("team_ops"), timeout=60)
+        ops = OpsAI.anonymous("http://127.0.0.1", services={"documents": knowledge.documents_url}, http=team_http)
 
         # The docs page's snippet, as written there.
         docs = ops.raw.documents

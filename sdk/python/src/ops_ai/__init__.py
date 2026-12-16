@@ -1,5 +1,6 @@
-"""The Ops AI SDK for Python. `OpsAI` and `AsyncOpsAI` call the platform's public API with an API key, acting in one
-team; docs: https://opsai.chanl.ai/docs/sdk/python"""
+"""The Ops AI SDK for Python. `OpsAI` and `AsyncOpsAI` call the platform's public API with the credential they are
+given (an API key, a person's sign-in, or the login `opsai login` saved), acting in one team; docs:
+https://opsai.chanl.ai/docs/sdk/python"""
 
 from ._client import AsyncOpsAI, OpsAI
 from ._config import Config
@@ -10,6 +11,7 @@ from .errors import (
     Conflict,
     EvalGateFailed,
     Forbidden,
+    MissingCredential,
     NotFound,
     OpsError,
     PublishBlocked,
@@ -29,6 +31,7 @@ __all__ = [
     "Conflict",
     "EvalGateFailed",
     "Forbidden",
+    "MissingCredential",
     "NotFound",
     "OpsAI",
     "OpsError",
