@@ -465,6 +465,8 @@ async function selfTest() {
   <div data-slot="tabs-list" style="width:120px;overflow:visible"><span data-slot="tabs-trigger" style="display:inline-block;width:40px;overflow:hidden;white-space:nowrap">Long tab label here</span></div>
   <fieldset data-testid="sample-data-gate"><button>Save</button></fieldset></main></body></html>`;
   const clean = '<!doctype html><title>clean</title><nav data-sidebar="sidebar"><a href="/clean" data-active="true">Clean</a></nav><main><div data-testid="page-header"><h1>Clean</h1></div><button>Details</button></main>';
+  // A viewer page whose tabs are named like writes: opening a tab writes nothing, so the member pass finds nothing here.
+  const tabs = '<!doctype html><title>tabs</title><nav data-sidebar="sidebar"><a href="/tabs" data-active="true">Tabs</a></nav><main><div data-testid="page-header"><h1>Agent</h1></div><div role="tablist"><button role="tab" aria-selected="true">Overview</button><button role="tab">Publish checks <span>3</span></button></div><div role="tablist"><button>Run history</button></div></main>';
   // A dialog portals outside main: its loose text field is the only breach on this page.
   const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
   // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
@@ -473,6 +475,11 @@ async function selfTest() {
     if (req.url === '/dialog') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(dialog);
+      return;
+    }
+    if (req.url === '/tabs') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(tabs);
       return;
     }
     if (req.url === '/gone' || req.url === '/gone-extra') {
@@ -512,6 +519,7 @@ async function selfTest() {
   const ruled = await inspect(page, `${origin}/broken`, { settleMs: 100, member: true, narrow: true });
   const tidy = await inspect(page, `${origin}/clean`, { settleMs: 100, member: true, narrow: true });
   const dialogRuled = await inspect(page, `${origin}/dialog`, { settleMs: 100, member: true, narrow: true });
+  const tabbed = await inspect(page, `${origin}/tabs`, { settleMs: 100, member: true });
   const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
   const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
   await browser.close();
@@ -538,6 +546,7 @@ async function selfTest() {
     ...['header', 'cell-overflow', 'number-align', 'field-contrast', 'row-tab-stops', 'pager', 'form-enter', 'sample-data', 'stuck-loading', 'sidebar-lit', 'member-write', 'phone-tabs', 'phone-list'].map((c) => [`the shared ${c} check names a page that breaks it`, hit(c)]),
     ['form-enter names a text field that sits in a dialog outside main', (dialogRuled.shared ?? []).some((f) => f.check === 'form-enter')],
     ['a page that follows every shared rule has no shared finding at the member and phone passes', tidy.ok && (tidy.shared ?? []).length === 0],
+    ['tabs named like writes (Publish checks with a count, Run history in a tablist) are no member-write finding', !(tabbed.shared ?? []).some((f) => f.check === 'member-write')],
     ['the origin follows the stack offset on localhost', originOf(undefined, { OPS_PORT_OFFSET: '100' }, 'http://localhost:3016') === 'http://localhost:3116'],
     ['a local 127.0.0.1 origin is walked as localhost', originOf('http://127.0.0.1:3216', {}, 'x') === 'http://localhost:3216'],
     ['a walk prints only the failing page and one summary line, exits 1, and still writes the full report', quiet.code === 1 && quietLines.length === 2 && quietLines[0].startsWith('FAIL / admin 390 | ') && quietLines[1] === 'walk: 2 pages, 1 failed' && report.includes('/clean')],
