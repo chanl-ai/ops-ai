@@ -148,7 +148,7 @@ def home_team(who: str) -> tuple[str, str] | None:
     if not team or org is None:
         return None
     names = {str(t["id"]): str(t["name"]) for t in data.get("teams") or []}
-    return team, f"{org['name']} - {names.get(team, team)}"
+    return team, role_accounts.staged_team_name(str(org["name"]), names.get(team, team))
 
 
 def _staging_team(urls: dict[str, str], bearer: str, name: str) -> str | None:

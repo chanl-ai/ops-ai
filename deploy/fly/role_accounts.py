@@ -132,6 +132,11 @@ def person_key(person_id: str) -> str:
     return f"STG_PERSON_{person_id.removeprefix('usr_').upper()}_"
 
 
+def staged_team_name(organisation: str, team: str) -> str:
+    """An organisation team's name on a deployed install; `make api AS=` picks the team by the same name."""
+    return f"{organisation} - {team}"
+
+
 def roster_people() -> list[RosterPerson]:
     """Every roster person who belongs to an organisation's team. On a deployed install each organisation team is
     made under '<organisation> - <team>', so it never meets a team the install already holds."""
@@ -145,7 +150,7 @@ def roster_people() -> list[RosterPerson]:
         # Failing closed: without the match the bank's people would be seeded as new test accounts.
         raise RosterRefused(f"no organisation in {roster_file()} is named for the tenant ({own or 'no name'})")
     orgs = [o for o in every if o["name"] != own]
-    staged = {t: f"{o['name']} - {names[t]}" for o in orgs for t in o["teams"]}
+    staged = {t: staged_team_name(str(o["name"]), names[t]) for o in orgs for t in o["teams"]}
     people = []
     for person in data["people"]:
         teams = {staged[t]: str(role) for t, role in person["teams"].items() if t in staged}
