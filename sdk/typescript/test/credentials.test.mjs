@@ -24,6 +24,24 @@ test('a client with no credential refuses, whatever OPS_* variables hold', () =>
   }
 });
 
+// A call acts as the person whose token the client holds, so a key beside it is not sent. The Python SDK applies the same
+// rule (test_client.py, test_a_person_token_in_the_saved_login_acts_as_that_person_even_beside_a_key).
+test('a client holding a token and a key sends the token and not the key', async () => {
+  const seen = [];
+  const ops = new OpsAI({
+    apiKey: 'ok_given',
+    accessToken: 't_person',
+    baseUrl: 'https://ops.test',
+    fetch: async (input, init) => {
+      seen.push(new Headers(init?.headers));
+      return new Response(JSON.stringify({ success: true, data: { id: 'ag_1' } }), { headers: { 'content-type': 'application/json' } });
+    },
+  });
+  await ops.agents.get('ag_1');
+  assert.equal(seen[0].get('x-api-key'), null);
+  assert.equal(seen[0].get('authorization'), 'Bearer t_person');
+});
+
 // A dev-auth stack names the person by the team header alone and refuses any token it did not sign, so a saved login
 // marked anonymous sends the team and nothing else, and only to this machine.
 function savedLogin(profile) {
