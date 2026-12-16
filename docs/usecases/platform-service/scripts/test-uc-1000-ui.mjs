@@ -503,6 +503,33 @@ await run(
         check('15 at 390 New project names no placeholder base and shows the whole add row', !seen.placeholder && !seen.cut, seen);
       }, page);
 
+      await step('15b New project is given to a teammate picked by name, and its hub names that owner', async () => {
+        const seen = {};
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        const NAME = `Vendor model review ${Math.random().toString(36).slice(2, 6)}`;
+        await page.locator('#risk-project-name').fill(NAME);
+        await page.getByRole('radio', { name: /Something else/ }).click();
+        seen.before = (await page.locator('#risk-project-owner').innerText()).trim();
+        await page.locator('#risk-project-owner').click();
+        await page.getByTestId('risk-project-owner-search').fill('Richardson');
+        const pick = page.getByRole('option', { name: /James Richardson/ });
+        seen.offered = await pick.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        if (seen.offered) await pick.click();
+        seen.chosen = (await page.locator('#risk-project-owner').innerText()).trim();
+        for (const w of [1440, 390]) {
+          await page.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: join(SHOTS, `new-project-owner-${w}.png`) });
+        }
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.getByTestId('risk-project-create').click();
+        await page.waitForURL(/\/risk\/hub\//, { timeout: 60_000 });
+        seen.owner = await page.getByTestId('risk-hub-owner').innerText({ timeout: 60_000 }).catch(() => '');
+        const ok = seen.before.startsWith('You') && seen.offered && seen.chosen === 'James Richardson' && seen.owner.includes('James Richardson');
+        check('15b New project is given to a teammate picked by name, and its hub names that owner', ok, seen);
+      }, page);
+
       check('16 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();

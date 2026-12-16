@@ -33,6 +33,7 @@ returns the matching passages without writing an answer.
 | S4 | Asking from the Risk home reads the corpus alone | api | 7 | 7 |
 | S5 | A member of the team is refused the project's Ask | api | 8 | 8 |
 | S6 | An admin reaches every risk read, and a member none of them | api | 9-10 | 10 |
+| S7 | Priya gives a new project to James, picked by name in New project, and the hub names him as owner | ui | 15b | 15b |
 
 ## Preconditions
 
