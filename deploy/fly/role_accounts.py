@@ -57,6 +57,8 @@ ROLES = ("admin", "builder", "approver", "viewer", "chat_user")
 FILE = "staging-roles.env"
 TEAM_KEY = "STG_ROLES_TEAM"
 SEED_FIX = "make seed-roles ENV=staging"
+# The roles-file line that opts the test organisations' people into the seed.
+ROSTER_KEY = "STG_ROSTER"
 
 
 @dataclass(frozen=True)
@@ -276,9 +278,16 @@ def _check_roster(platform: str, values: dict[str, str]) -> int:
         held = {str(t.get("name")): t.get("role") for t in (me or {}).get("teams") or []}
         wrong = [f"{name} ({held.get(name) or 'no role'}, not {role})" for name, role in person.teams.items()
                  if held.get(name) != role]  # fmt: skip
+        # The seed never resets an active member's password, and each wrong one counts toward the sign-in lockout, so a
+        # refused sign-in is fixed in the console; a wrong role is fixed by the seed, which sets the roster's role.
+        fix = (
+            f"reset the password in the console (Settings, People) and put it in {person.key}PASSWORD in {roles_file()}"
+            if me is None
+            else SEED_FIX
+        )
         problem = f"sign-in answered {status}" if me is None else ", ".join(wrong)
         failed += bool(problem)
-        said = f"FAIL person {person.id}: {problem}; fix: {SEED_FIX}" if problem else f"ok person {person.id}"
+        said = f"FAIL person {person.id}: {problem}; fix: {fix}" if problem else f"ok person {person.id}"
         print(said, flush=True)
     return failed
 
@@ -345,6 +354,10 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
         failed += lost
     # Kept before the roster runs, so a roster failure cannot lose the role accounts made above.
     _keep(path, new_lines)
+    if values.get(ROSTER_KEY) != "1":
+        # Like team 3, only a typed line opts in: every routine seed and staging screen walk passes --generate.
+        print(f"SKIP roster: no {ROSTER_KEY}=1 in {path}; type that line there to have the test organisations seeded")
+        return failed
     failed += _seed_roster(
         sample_team,
         admin,
@@ -360,9 +373,11 @@ def _keep(path: Path, lines: list[str]) -> None:
     if not lines:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
+    # Created at 600, so a password is never readable by others between the write and a chmod.
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "a") as f:
         f.write("\n".join(lines) + "\n")
-    path.chmod(0o600)
+    path.chmod(0o600)  # an existing file made under another umask
 
 
 def _seed_team(

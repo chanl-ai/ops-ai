@@ -3,19 +3,19 @@
   "owner": "usr_workspace_admin",
   "organisations": [
     { "key": "harbor", "name": "Harbor & Pine Bank", "industry": "Banking", "teams": ["team_ops", "team_security", "team_cards", "team_platform"] },
-    { "key": "north", "name": "North Valley Clinics", "industry": "Healthcare", "teams": ["team_north_patients", "team_north_billing"] },
-    { "key": "meridian", "name": "Meridian Mutual", "industry": "Insurance claims", "teams": ["team_meridian_claims"] },
-    { "key": "atlas", "name": "Atlas Freight", "industry": "Logistics and retail", "teams": ["team_atlas_care"] }
+    { "key": "north", "name": "North Valley Clinics", "industry": "Healthcare", "teams": ["team_nv_pat", "team_nv_bill"] },
+    { "key": "meridian", "name": "Meridian Mutual", "industry": "Insurance claims", "teams": ["team_mm_claims"] },
+    { "key": "atlas", "name": "Atlas Freight", "industry": "Logistics and retail", "teams": ["team_af_care"] }
   ],
   "teams": [
     { "id": "team_ops", "name": "Operations", "ownerGroups": ["operations"], "scope": "all" },
     { "id": "team_security", "name": "Security", "ownerGroups": ["security"], "scope": "all" },
     { "id": "team_platform", "name": "Platform", "ownerGroups": ["platform"], "scope": "all" },
     { "id": "team_cards", "name": "Card Services", "ownerGroups": ["Card Services"], "scope": "owned" },
-    { "id": "team_north_patients", "name": "Patient Services", "ownerGroups": ["patient-services"], "scope": "owned" },
-    { "id": "team_north_billing", "name": "Billing", "ownerGroups": ["clinic-billing"], "scope": "owned" },
-    { "id": "team_meridian_claims", "name": "Claims Intake", "ownerGroups": ["claims-intake"], "scope": "owned" },
-    { "id": "team_atlas_care", "name": "Customer Care", "ownerGroups": ["customer-care"], "scope": "owned" }
+    { "id": "team_nv_pat", "name": "Patient Services", "ownerGroups": ["patient-services"], "scope": "owned" },
+    { "id": "team_nv_bill", "name": "Billing", "ownerGroups": ["clinic-billing"], "scope": "owned" },
+    { "id": "team_mm_claims", "name": "Claims Intake", "ownerGroups": ["claims-intake"], "scope": "owned" },
+    { "id": "team_af_care", "name": "Customer Care", "ownerGroups": ["customer-care"], "scope": "owned" }
   ],
   "people": [
     { "id": "usr_admin", "name": "Priya Shah", "email": "p.shah@harborpine.example", "teams": { "team_ops": "admin" } },
@@ -27,20 +27,20 @@
     { "id": "usr_chat", "name": "Lena Brandt", "email": "l.brandt@harborpine.example", "teams": { "team_ops": "chat_user" } },
     { "id": "usr_two_teams", "name": "Tomas Reyes", "email": "t.reyes@harborpine.example", "teams": { "team_ops": "builder", "team_platform": "chat_user" } },
     { "id": "usr_workspace_admin", "name": "Wanjiru Kamau", "email": "w.kamau@harborpine.example", "teams": { "team_platform": "admin" }, "everyTeam": ["admin", "security_admin"] },
-    { "id": "usr_north_admin", "name": "Aisha Rahman", "email": "a.rahman@northvalley.example", "teams": { "team_north_patients": "admin" } },
-    { "id": "usr_north_builder", "name": "Daniel Kowalski", "email": "d.kowalski@northvalley.example", "teams": { "team_north_patients": "builder", "team_north_billing": "builder" } },
-    { "id": "usr_north_approver", "name": "Mei Lin Tan", "email": "m.tan@northvalley.example", "teams": { "team_north_patients": "approver" } },
-    { "id": "usr_north_viewer", "name": "Oluwaseun Bello", "email": "o.bello@northvalley.example", "teams": { "team_north_patients": "viewer" } },
-    { "id": "usr_north_chat_user", "name": "Grace Whitfield", "email": "g.whitfield@northvalley.example", "teams": { "team_north_patients": "chat_user" } },
-    { "id": "usr_meridian_admin", "name": "Carlos Mendoza", "email": "c.mendoza@meridianmutual.example", "teams": { "team_meridian_claims": "admin" } },
-    { "id": "usr_meridian_builder", "name": "Hannah Becker", "email": "h.becker@meridianmutual.example", "teams": { "team_meridian_claims": "builder" } },
-    { "id": "usr_meridian_approver", "name": "Arjun Patel", "email": "a.patel@meridianmutual.example", "teams": { "team_meridian_claims": "approver" } },
-    { "id": "usr_meridian_viewer", "name": "Sofia Rossi", "email": "s.rossi@meridianmutual.example", "teams": { "team_meridian_claims": "viewer" } },
-    { "id": "usr_meridian_chat_user", "name": "Kwame Mensah", "email": "k.mensah@meridianmutual.example", "teams": { "team_meridian_claims": "chat_user" } },
-    { "id": "usr_atlas_admin", "name": "Fatima Haddad", "email": "f.haddad@atlasfreight.example", "teams": { "team_atlas_care": "admin" } },
-    { "id": "usr_atlas_builder", "name": "Liam O'Connor", "email": "l.oconnor@atlasfreight.example", "teams": { "team_atlas_care": "builder" } },
-    { "id": "usr_atlas_approver", "name": "Yuki Tanaka", "email": "y.tanaka@atlasfreight.example", "teams": { "team_atlas_care": "approver" } },
-    { "id": "usr_atlas_viewer", "name": "Ingrid Larsen", "email": "i.larsen@atlasfreight.example", "teams": { "team_atlas_care": "viewer" } },
-    { "id": "usr_atlas_chat_user", "name": "Mateo Silva", "email": "m.silva@atlasfreight.example", "teams": { "team_atlas_care": "chat_user" } }
+    { "id": "usr_nv_admin", "name": "Aisha Rahman", "email": "a.rahman@northvalley.example", "teams": { "team_nv_pat": "admin" } },
+    { "id": "usr_nv_builder", "name": "Daniel Kowalski", "email": "d.kowalski@northvalley.example", "teams": { "team_nv_pat": "builder", "team_nv_bill": "builder" } },
+    { "id": "usr_nv_approver", "name": "Mei Lin Tan", "email": "m.tan@northvalley.example", "teams": { "team_nv_pat": "approver" } },
+    { "id": "usr_nv_viewer", "name": "Oluwaseun Bello", "email": "o.bello@northvalley.example", "teams": { "team_nv_pat": "viewer" } },
+    { "id": "usr_nv_chat_user", "name": "Grace Whitfield", "email": "g.whitfield@northvalley.example", "teams": { "team_nv_pat": "chat_user" } },
+    { "id": "usr_mm_admin", "name": "Carlos Mendoza", "email": "c.mendoza@meridianmutual.example", "teams": { "team_mm_claims": "admin" } },
+    { "id": "usr_mm_builder", "name": "Hannah Becker", "email": "h.becker@meridianmutual.example", "teams": { "team_mm_claims": "builder" } },
+    { "id": "usr_mm_approver", "name": "Arjun Patel", "email": "a.patel@meridianmutual.example", "teams": { "team_mm_claims": "approver" } },
+    { "id": "usr_mm_viewer", "name": "Sofia Rossi", "email": "s.rossi@meridianmutual.example", "teams": { "team_mm_claims": "viewer" } },
+    { "id": "usr_mm_chat_user", "name": "Kwame Mensah", "email": "k.mensah@meridianmutual.example", "teams": { "team_mm_claims": "chat_user" } },
+    { "id": "usr_af_admin", "name": "Fatima Haddad", "email": "f.haddad@atlasfreight.example", "teams": { "team_af_care": "admin" } },
+    { "id": "usr_af_builder", "name": "Liam O'Connor", "email": "l.oconnor@atlasfreight.example", "teams": { "team_af_care": "builder" } },
+    { "id": "usr_af_approver", "name": "Yuki Tanaka", "email": "y.tanaka@atlasfreight.example", "teams": { "team_af_care": "approver" } },
+    { "id": "usr_af_viewer", "name": "Ingrid Larsen", "email": "i.larsen@atlasfreight.example", "teams": { "team_af_care": "viewer" } },
+    { "id": "usr_af_chat_user", "name": "Mateo Silva", "email": "m.silva@atlasfreight.example", "teams": { "team_af_care": "chat_user" } }
   ]
 }
