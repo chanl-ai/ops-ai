@@ -1,6 +1,8 @@
 """The true-or-false field type, by failure mode: a boolean field read as the text "true"; a required checkbox that
 reads false counted as empty, so Confirm refuses it; "yes" or "checked" kept as words instead of true;
-a JSON Schema boolean imported as a two-option enum that a document type then cannot save as a boolean."""
+a JSON Schema boolean imported as a two-option enum that a document type then cannot save as a boolean;
+a quote that only looks like a yes or a no ("Policy No.", "not checked") backing an invented value at full confidence;
+a required-if check fired by a box that reads unticked."""
 
 from __future__ import annotations
 
@@ -9,9 +11,9 @@ from typing import Any, cast
 from ops_contracts.field_values import FIELD_TYPES, normalise, required_empty
 from ops_extract import rules
 from ops_extract.checks import score
-from ops_extract.shapes import FieldDefinition, from_json_schema, shape_problems
+from ops_extract.shapes import Check, FieldDefinition, from_json_schema, shape_problems
 
-PAGES = {1: "Applicant\nConsent given: true\nSmoker: No"}
+PAGES = {1: "Applicant\nConsent given: true\nSmoker: No\nPolicy No. 4471\nBox not checked"}
 CONSENT: FieldDefinition = {"key": "consent", "type": "boolean", "required": True}
 SMOKER: FieldDefinition = {"key": "smoker", "type": "boolean", "required": True}
 
@@ -45,3 +47,24 @@ def test_a_json_schema_boolean_becomes_a_boolean_field_a_type_can_save() -> None
     imported = cast(dict[str, Any], fields[0])
     assert imported["type"] == "boolean" and "options" not in imported
     assert shape_problems(fields, many=False, leaf_types=FIELD_TYPES) == []
+
+
+def test_a_boolean_needs_a_quote_that_says_it_not_an_abbreviated_no_or_a_negated_checked() -> None:
+    """ "Policy No. 4471" says nothing about smoking, and "Box not checked" says the box is not ticked."""
+    invented_false = scored(SMOKER, {"value": False, "quote": "Policy No. 4471", "page": 1})
+    invented_true = scored(CONSENT, {"value": True, "quote": "Box not checked", "page": 1})
+    assert (invented_false["confidence"], invented_true["confidence"]) == (0.0, 0.0)
+
+
+def test_required_if_is_not_fired_by_an_unticked_box_and_a_false_answer_still_fills_its_field() -> None:
+    """requiredIf asks for a field when its `when` field has a value. A box that reads false says nothing was ordered,
+    so as the trigger it counts as empty; as the field that is asked for, false is an answer and counts as filled."""
+    po: Check = {"id": "po_when_ordered", "kind": "required_if", "field": "po_reference", "when": "ordered"}
+    signed: Check = {"id": "signed_when_dated", "kind": "required_if", "field": "signed", "when": "order_date"}
+
+    def read(**values: Any) -> dict[str, Any]:
+        return {k: {"value": v, "needsReview": False} for k, v in values.items()}
+
+    assert rules.apply(read(ordered=False, po_reference=None), [po]) == []
+    assert rules.apply(read(ordered=True, po_reference=None), [po]) == [po]
+    assert rules.apply(read(order_date="2026-10-17", signed=False), [signed]) == []
