@@ -176,6 +176,32 @@ def test_a_saved_copy_that_will_not_install_falls_back_to_the_download(tmp_path:
     assert (tmp_path / "installs").read_text().count("x") == 1, "the download did not run after the saved copy failed"
 
 
+def test_a_driver_the_runner_image_already_has_is_kept_with_no_download_and_no_downgrade(tmp_path: Path) -> None:
+    """A later image that ships a newer msodbcsql18 would turn the pinned install into a downgrade, which apt -y
+    refuses; any installed 18.x opens the store's connections."""
+    env, bin_dir, _ = stand_ins(tmp_path)
+    fake_apt(bin_dir, tmp_path, update_fails=99, install_fails=99)
+    stand_in(
+        bin_dir,
+        "dpkg-query",
+        'case "$*" in *msodbcsql18*) echo "install ok installed 18.8.1.1-1"; exit 0;; esac\nexit 1\n',
+    )
+
+    out = run_driver(env)
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert not (tmp_path / "apt-calls").exists(), (tmp_path / "apt-calls").read_text()
+    assert "18.8.1.1-1" in out.stdout, out.stdout
+
+
+def test_the_driver_copy_key_moves_with_the_runner_image() -> None:
+    """A copy that will not install on a newer image is never replaced under the same key, since a cache hit saves
+    nothing; with the image version in the key the newer image downloads once and saves its own copy."""
+    steps = yaml.safe_load(SETUP_ACTION.read_text())["runs"]["steps"]
+    cached = next(s for s in steps if "actions/cache" in s.get("uses", "") and "mssql" in str(s.get("with", {})))
+    assert "ImageVersion" in cached["with"]["key"], cached["with"]["key"]
+
+
 def test_ci_restores_and_saves_the_driver_copy_keyed_on_the_driver_script() -> None:
     """The key moves when the pinned version in the script moves, and the folder is the one the script installs from."""
     setup = yaml.safe_load(SETUP_ACTION.read_text())
