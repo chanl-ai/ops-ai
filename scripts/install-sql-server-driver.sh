@@ -8,7 +8,7 @@
 # limit is in the header of retry-network.sh.
 #
 # OPS_MSSQL_DEB_CACHE (set by the setup action's mssql_driver input) names a folder CI saves between runs, keyed on
-# this file, so the pinned version below is part of the key. When it holds this version's packages they are installed
+# the runner image and the pinned version below. When it holds this version's packages they are installed
 # with dpkg and no download is made; when they will not install (a newer runner image can need a package the copy
 # lacks) or the folder is empty, apt downloads into it, and the cache step saves what it downloaded.
 set -euo pipefail
