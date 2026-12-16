@@ -235,6 +235,7 @@ def test_the_driver_copy_is_saved_on_the_default_branch_where_queue_runs_can_res
     triggers = seed.get("on", seed.get(True))
     assert "schedule" in triggers and "workflow_dispatch" in triggers, triggers
     (job,) = seed["jobs"].values()
+    assert "default_branch" in job.get("if", ""), "a manual run from another branch saves a copy no queue run reads"
     ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
     assert job["runs-on"] == ci["jobs"]["store-mssql"]["runs-on"], (
         "a different image saves a key store-mssql never reads"
