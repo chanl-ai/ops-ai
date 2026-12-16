@@ -56,7 +56,7 @@ from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, RevisionChangedError, file_read
 from ops_documents.store.jobs import EXTRACTION, Held, holding, jobs_for
 from ops_extract import boxes, classify, page_images, prompt, result, rules, shapes, templates
-from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, in_quote, threshold
+from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, Place, in_quote, threshold
 from ops_extract.floor import FloorUnreadError, PlatformFloor
 from ops_extract.layout import layout_of, page_text
 from ops_extract.pages import Pages
@@ -1656,7 +1656,7 @@ class Extractor:
         question, step, limit = user, second_read.FIRST, None
         reasked = False
         held: JsonValue = None  # the first answer that did not fit, and the rows of it the repair ask is about
-        bad: dict[prompt.Place, list[int]] | None = None
+        bad: dict[Place, list[int]] | None = None
         while True:
             asks += 1
             # `max_tokens` goes only on the ask after a cut-off reply, so a model client without it still reads.
