@@ -135,8 +135,8 @@ def ocr_pages(read_by: JsonValue) -> list[int]:
 
 def ocr_warnings(read_by: JsonValue) -> list[str]:
     """One sentence per page OCR read, for a read's `warnings`: OCR misreads characters a text layer does not, so a
-    person checking the read knows which pages to look at first. The console reads the page numbers back from these
-    sentences (apps/console/src/lib/ocr-pages.ts), so the wording "Page N was read by OCR" stays."""
+    person checking the read knows which pages to look at first. Code that needs the pages reads them from
+    `readingTier.pages`, never from these sentences."""
     return [f"Page {n} was read by OCR, so its text may hold misread characters." for n in ocr_pages(read_by)]
 
 
