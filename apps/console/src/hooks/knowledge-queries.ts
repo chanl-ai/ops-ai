@@ -198,6 +198,23 @@ export const useKnowledgeBaseNames = (ids: string[]) => {
 };
 
 /**
+ * Whether the person's Knowledge list holds a risk base: a project's own ("Risk: <name>") or the team's Policy library.
+ * Asked of the server one base at a time, so a sample install, which makes neither, answers false.
+ */
+export const useSeesRiskBase = (enabled: boolean) =>
+  useTeamQuery({
+    queryKey: ['knowledge', 'sees-risk-base'],
+    enabled,
+    queryFn: async (): Promise<boolean> => {
+      for (const search of ['Risk: ', 'Policy library']) {
+        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { search, pageSize: 1 } }));
+        if (res.data.length > 0) return true;
+      }
+      return false;
+    },
+  });
+
+/**
  * The knowledge bases whose name matches `search`, 20 at most, searched on the server once typing pauses. `within` limits
  * the search to those ids (an agent's own list); an empty `within` asks nothing.
  */

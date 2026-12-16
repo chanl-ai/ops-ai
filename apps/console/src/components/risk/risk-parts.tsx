@@ -9,7 +9,9 @@ import { PageLayout } from '@/components/page-layout';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { NoAccess } from '@/components/shared/query-states';
 import { useFlagState } from '@/hooks/flag-queries';
-import { useCan } from '@/hooks/me-queries';
+import { useSeesRiskBase } from '@/hooks/knowledge-queries';
+import { useCan, useNavAllows } from '@/hooks/me-queries';
+import { navMatch } from '@/lib/nav';
 import { riskAreaView } from '@/lib/risk-gate';
 
 /**
@@ -35,15 +37,22 @@ export function RiskAreaGate({ children }: { children: ReactNode }) {
  * anyone else (Chat user, or a custom role without the cell).
  */
 export function RiskNoAccess({ what }: { what: string }) {
-  const readsKnowledge = useCan('knowledge', 'view') === true;
+  // The Knowledge page's own nav entry says what opening it needs, so the pointer follows any change to that gate.
+  const allows = useNavAllows();
+  const knowledge = navMatch(KNOWLEDGE)?.item;
+  const readsKnowledge = !!knowledge && allows(knowledge.needs) === true;
+  // The sentence claims risk documents are there, so it shows only when the person's list holds one.
+  const seesRiskBase = useSeesRiskBase(readsKnowledge).data === true;
   return (
     <NoAccess
       what={what}
       needs={{ area: 'access', action: 'manage' }}
-      elsewhere={readsKnowledge ? { says: 'The risk documents are readable in Knowledge.', label: 'Open Knowledge', href: '/data/knowledge' } : undefined}
+      elsewhere={knowledge && readsKnowledge && seesRiskBase ? { says: 'The risk documents are readable in Knowledge.', label: 'Open Knowledge', href: knowledge.url } : undefined}
     />
   );
 }
+
+const KNOWLEDGE = '/data/knowledge';
 
 /** Says the page's numbers are the fictional sample platform-service serves until a stored source replaces it. */
 export function SampleSourceBadge({ source }: { source: 'sample' | 'stored' }) {
