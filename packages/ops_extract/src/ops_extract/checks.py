@@ -280,6 +280,14 @@ _LEAF: Json = {
 }
 # A cell answers its printed value alone; its row carries the quote and page.
 _CELL: Json = {"type": ["string", "number", "null"]}
+# A number or money cell given as text must hold a digit among letters, currency signs, spaces, points, commas and a
+# sign (what `as_number` reads), or be blank or a dash. Without it a note such as "see attached" passes as a value and
+# the row is read as having none, with nobody asked again. The lookahead keeps the match linear.
+NUMBER_TEXT = (
+    "^(?:[\\s\\-\N{EN DASH}\N{EM DASH}]*|(?=[^0-9]*[0-9])[A-Za-z0-9$\N{EURO SIGN}\N{POUND SIGN}\N{YEN SIGN}\\s.,+-]*)$"
+)
+_NUMBER_CELL: Json = {**_CELL, "pattern": NUMBER_TEXT}
+_NUMBER_KINDS = ("number", "money")
 # A true-or-false field may answer a JSON true or false as well as the word printed; every other type keeps its schema.
 _FLAG: Json = {"type": ["boolean", "string", "null"]}
 _FLAG_LEAF: Json = {**_LEAF, "properties": {"value": _FLAG, "quote": _QUOTE, "page": _PAGE}}
@@ -301,7 +309,9 @@ def _node(field: FieldDefinition, in_row: bool) -> Json:
         return _strict({"rows": {"type": "array", "items": one}})
     if kind == "boolean":
         return _FLAG if in_row else _FLAG_LEAF
-    return _CELL if in_row else _LEAF
+    if in_row:
+        return _NUMBER_CELL if kind in _NUMBER_KINDS else _CELL
+    return _LEAF
 
 
 def answer_schema(fields: list[FieldDefinition]) -> Json:
