@@ -279,15 +279,46 @@ await run(
         check('11 a member without the AI Risk permission is refused its settings', refused && cards === 0, { refused, cards });
       }, page);
 
-      await step('11b a member refused AI Risk is told the risk documents are readable in Knowledge', async () => {
+      await step('11b a member refused AI Risk who reads Knowledge is pointed there, and one who cannot is not', async () => {
         const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
-        await member.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         const refusal = member.getByTestId('query-forbidden');
-        const refused = await refusal.waitFor({ timeout: 60_000 }).then(() => true, () => false);
-        const says = refused && /readable in Knowledge/.test(await refusal.innerText());
-        const link = refused ? await refusal.locator('a[href="/data/knowledge"]').count() : 0;
+        const seen = {};
+        // The pointer, on the area and on its settings page: the sentence and one link to Knowledge.
+        const pointer = async (path) => {
+          await member.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
+          const refused = await refusal.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+          const says = refused && /readable in Knowledge/.test(await refusal.innerText());
+          const link = refused ? await refusal.locator('a[href="/data/knowledge"]').count() : 0;
+          return { refused, says, link };
+        };
+        seen.area = await pointer('/risk');
+        seen.settings = await pointer('/settings/team/risk');
+        // Following it opens Knowledge, not a second refusal.
+        await member.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await refusal.locator('a[href="/data/knowledge"]').click({ timeout: 30_000 }).catch(() => {});
+        await member.waitForURL('**/data/knowledge', { timeout: 30_000 }).catch(() => {});
+        seen.opened = {
+          url: new URL(member.url()).pathname,
+          heading: await member.getByRole('heading', { name: 'Knowledge bases' }).count(),
+          refused: await refusal.count(),
+        };
+        // The same member with knowledge.view taken out, in this browser only: Knowledge would refuse too, so no pointer.
+        const ME = '**/v1/me';
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'knowledge' && x.action === 'view')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await member.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        seen.noKnowledge = await pointer('/risk');
+        await member.unroute(ME);
         await member.close();
-        check('11b a member refused AI Risk is told the risk documents are readable in Knowledge', refused && says && link === 1, { refused, says, link });
+        const ok =
+          seen.area.refused && seen.area.says && seen.area.link === 1 &&
+          seen.settings.refused && seen.settings.says && seen.settings.link === 1 &&
+          seen.opened.url === '/data/knowledge' && seen.opened.heading === 1 && seen.opened.refused === 0 &&
+          seen.noKnowledge.refused && !seen.noKnowledge.says && seen.noKnowledge.link === 0;
+        check('11b a member refused AI Risk who reads Knowledge is pointed there, and one who cannot is not', ok, seen);
       }, page);
 
       await step('12 risk pages use one word for each thing and name what each Ask searches', async () => {
