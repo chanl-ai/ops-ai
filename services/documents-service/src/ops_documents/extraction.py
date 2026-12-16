@@ -1526,9 +1526,11 @@ class Extractor:
                 return await self._by_form(row, fields, filled, pages, pictures, tier=tier, limited=limited)
         layouts = entries(request.get("templates"))
         miss: Json | None = None
-        # A template reads the printed page, so it would drop the values the form already filled.
-        if layouts and not many and not filled and pages.layout is not None and pages.texts:
-            read, miss = await self._by_template(row, layouts, pages, pictures, tier=tier, limited=limited)
+        # A template reads the fields the form left empty from the printed page; the form's typed values stay as read.
+        if layouts and not many and pages.layout is not None and pages.texts:
+            read, miss = await self._by_template(
+                row, layouts, pages, pictures, tier=tier, limited=limited, filled=filled
+            )
             if read is not None:
                 return read
         if self.models is None:
@@ -1880,12 +1882,15 @@ class Extractor:
         *,
         tier: Json,
         limited: Json,
+        filled: Json,
     ) -> tuple[ExtractionRow | None, Json | None]:
         """The read from the first template the file matches, with no model call, or None and the best miss.
         A matched template whose required zone reads nothing is a miss too (likely the wrong form), so the model reads
-        the file rather than a part being saved; a zone that reads an invalid value is re-read alone."""
+        the file rather than a part being saved; a zone that reads an invalid value is re-read alone. The zones read
+        only the fields the form did not fill; a value typed into the form is kept as it is."""
         assert pages.layout is not None
-        fields = fields_of(row.request)
+        every = fields_of(row.request)
+        fields = [f for f in every if f["key"] not in filled]
         floor = await self.floors.floor(row.tenant_id, row.team) if self.floors is not None else DEFAULT_FLOOR
         best: templates.Miss | None = None
         for held in layouts:
@@ -1915,6 +1920,8 @@ class Extractor:
             if empty:
                 best = templates.Miss(found.template_id, 1.0, [f"zone {k} read nothing" for k in empty])
                 continue
+            if filled:
+                forms_map.merged(every, out, filled)
             usage = Usage()
             try:
                 outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
