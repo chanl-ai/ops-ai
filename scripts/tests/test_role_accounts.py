@@ -156,13 +156,14 @@ def roles_file(tmp: Path, monkeypatch: pytest.MonkeyPatch, roles: dict[str, str]
 
 
 def north_roster(
-    tmp: Path, monkeypatch: pytest.MonkeyPatch, *, four_organisations: bool = False
+    tmp: Path, monkeypatch: pytest.MonkeyPatch, *, four_organisations: bool = False, opt_in: bool = True
 ) -> list[dict[str, Any]]:
     """A people.json with the install's own bank (the organisation the tenant is named for) first, as in the repo's
     roster, and North Valley Clinics second: Patient Services (home) holds one person per role and Billing holds the
     builder too. With `four_organisations`, Meridian Mutual and Atlas Freight follow and the bank is listed after North,
     so only its name, not its place in the list, marks it as the install's own. Returns North's people.
-    OPS_ROSTER_FILE points the seed and `AS=` at it instead of the repo's roster."""
+    OPS_ROSTER_FILE points the seed and `AS=` at it instead of the repo's roster. `opt_in` adds STG_ROSTER=1 to the
+    roles file (call roles_file first), the line that has the seed and the check take the roster's people at all."""
     people = [
         {"id": f"usr_north_{role}", "name": name, "email": mail, "teams": {"team_pat": role}}
         for role, name, mail in NORTH
@@ -206,6 +207,9 @@ def north_roster(
         ]  # fmt: skip
     (tmp / "roster.json").write_text(json.dumps(roster))
     monkeypatch.setenv("OPS_ROSTER_FILE", str(tmp / "roster.json"))
+    if opt_in:
+        with (tmp / "staging-roles.env").open("a") as f:
+            f.write("STG_ROSTER=1\n")
     return people
 
 
@@ -465,6 +469,54 @@ def test_a_roster_with_no_organisation_named_for_the_tenant_seeds_none_of_it_and
     seeded = {p.id for p in role_accounts.roster_people()}
     assert bank and seeded.isdisjoint(bank)
     assert len(seeded) == 15
+
+
+def test_a_seed_before_a_staging_walk_leaves_the_roster_alone_unless_the_roles_file_opts_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `make seed-roles ENV=staging` runs `seed --generate` before every staging screen walk, so a roster seed on that
+    # path would make organisation teams and invite people each time anyone walks a screen. Like team 3's typed id, a
+    # line in the roles file (STG_ROSTER=1) is what opts the roster in.
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+    for opted_in in (False, True):
+        install = Install({"first@x": ("admin-pw", "admin")})
+        roles_file(tmp_path, monkeypatch, {})
+        north = north_roster(tmp_path, monkeypatch, opt_in=opted_in)
+        north_emails = {p["email"] for p in north}
+        capsys.readouterr()
+
+        failed = role_accounts.seed(install.origin, admin_env, generate=True)
+
+        said = f"STG_ROSTER {'set' if opted_in else 'absent'}"
+        org_teams = [name for name in install.team_posts if " - " in name]
+        seeded = north_emails & {email for email, _ in install.invited}
+        if opted_in:
+            assert failed == 0 and len(org_teams) == 2 and seeded == north_emails, (said, org_teams, failed)
+        else:
+            assert failed == 0, f"{said}: the seed failed {failed}"
+            assert not org_teams and not seeded, f"{said}: the seed made {org_teams} and invited {len(seeded)} people"
+            assert "STG_PERSON_" not in (tmp_path / "staging-roles.env").read_text(), said
+
+
+def test_a_roster_person_whose_stored_password_the_install_refuses_is_tried_once_and_told_to_reset_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A stored password that no longer signs in is fixed in the console; seed-roles cannot change it (it never resets a
+    # password), so naming it as the fix sends the person in a circle. Each wrong try counts toward locking the address.
+    install = Install({"first@x": ("admin-pw", "admin")})
+    roles_file(tmp_path, monkeypatch, {})
+    ada = north_roster(tmp_path, monkeypatch)[0]
+    with (tmp_path / "staging-roles.env").open("a") as f:
+        f.write(f"STG_PERSON_NORTH_ADMIN_EMAIL={ada['email']}\nSTG_PERSON_NORTH_ADMIN_PASSWORD=stale-pw\n")
+    capsys.readouterr()
+
+    role_accounts.check(install.origin, dev=False)
+
+    out = capsys.readouterr().out
+    line = next((s for s in out.splitlines() if s.startswith("FAIL person usr_north_admin")), "")
+    assert install.sign_ins.count(ada["email"]) == 1, install.sign_ins
+    assert "console" in line and "Settings, People" in line and "make seed-roles" not in line, line or out
 
 
 def person_lines(values: dict[str, str], person: dict[str, Any]) -> tuple[str | None, str | None]:
