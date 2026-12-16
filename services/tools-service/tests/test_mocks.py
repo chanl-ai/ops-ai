@@ -12,7 +12,7 @@ from ops_tools.mocks import MAX_WAIT_MS, MockAnswers, chosen
 from ops_tools.store.mocks import MockRow, MockStore
 
 from .conftest import service_headers
-from .test_calls import MODULE, Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from .test_calls import BANK_TEAM, MODULE, Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from .test_connections import admin, client  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from .test_review_decisions import person
 
@@ -56,7 +56,7 @@ async def _call(g: Gateway, args: dict[str, Any], step: str, environment: str | 
     if environment is not None:
         context["environment"] = environment
     body = {"tool": g.tool("get_account"), "input": args, "key": step, "runContext": context}
-    res = await g.client.post("/v1/calls", json=body, headers=service_headers(g.tenant))
+    res = await g.client.post("/v1/calls", json=body, headers=service_headers(g.tenant, team=BANK_TEAM))
     assert res.status_code == 200, res.text
     return res.json()["data"]
 

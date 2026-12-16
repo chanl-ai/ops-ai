@@ -191,20 +191,6 @@
       "added": "2026-12-02"
     },
     {
-      "id": "uc-505",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "fails on develop nightly run 46731512731 and on PR 402 (waitForURL timeouts on console pages)",
-      "added": "2026-12-02"
-    },
-    {
-      "id": "uc-081",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "red on the 12-01 nightly and on unrelated PR #414 (browser closed at the New workflow dialog); bug lane to fix or remove",
-      "added": "2026-12-02"
-    },
-    {
       "id": "uc-200",
       "owner": "ops-release",
       "expires": "2026-12-16",
@@ -212,59 +198,10 @@
       "added": "2026-12-02"
     },
     {
-      "id": "uc-568",
+      "id": "uc-568:ui",
       "owner": "ops-release",
       "expires": "2026-12-16",
-      "reason": "document steps fail with ocr_unavailable on CI (no text recognition in the CI documents service), red on the nightly and #414; bug lane to fix or remove",
-      "added": "2026-12-02"
-    },
-    {
-      "id": "uc-510",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
-      "added": "2026-12-02"
-    },
-    {
-      "id": "uc-106",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
-      "added": "2026-12-02"
-    },
-    {
-      "id": "uc-517",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
-      "added": "2026-12-02"
-    },
-    {
-      "id": "uc-562",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
-      "added": "2026-12-02"
-    },
-    {
-      "id": "uc-257",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
-      "added": "2026-12-02"
-    },
-    {
-      "id": "uc-127",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
-      "added": "2026-12-02"
-    },
-    {
-      "id": "uc-252",
-      "owner": "ops-release",
-      "expires": "2026-12-16",
-      "reason": "red on develop's nightly (issue #385) and on unrelated PR #424; section bug card to fix or remove",
+      "reason": "the cli layer fix landed; the ui batch-page check (step 40, settled null) is still flaky on CI; bug lane to fix or remove",
       "added": "2026-12-02"
     },
     {

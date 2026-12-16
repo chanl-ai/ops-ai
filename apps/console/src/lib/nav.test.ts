@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { type Allows, AREAS, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
+import { type Allows, AREAS, childrenOffered, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sectionFor, sidebarSections } from './nav.ts';
+import * as nav from './nav.ts';
 
 const everything = () => true;
 
 // The one sidebar must list every page the area tabs offer, each once, or a page becomes unreachable from the sidebar.
 test('an admin sees every section, each holding every row of its area exactly once', () => {
   const sections = sidebarSections(everything);
-  assert.deepEqual(sections.map((s) => s.label), ['Work', 'Agent Builder', 'Data Gateway', 'Governance', 'AI Risk']);
+  assert.deepEqual(sections.map((s) => s.label), ['Work', 'Agent Builder', 'Data Gateway', 'Governance']);
+  // Decided 2026-12-14: AI Risk is part of Governance, risk work first and administration last.
+  assert.deepEqual(sections[3].items.map((i) => i.title), ['Portfolio', 'Policy library', 'Evals', 'Reviews', 'Activity', 'Access', 'Policies', 'Settings']);
   // Owner, 12 November: Workflows sits under Agents, then Channels.
   assert.deepEqual(sections[1].items.slice(0, 3).map((i) => i.title), ['Agents', 'Workflows', 'Channels']);
   const listed = sections.flatMap((s) => s.items.map((i) => i.url));
@@ -47,13 +50,15 @@ test('a person who can chat and open the Overview opens Work on the Overview', (
   assert.equal(firstPageOf('Work', everything), '/overview');
 });
 
-// The Risk area exists only while the install turns risk_area on: off, it has no section, no area and no row.
-test('the Risk area is offered only while its flag is on', () => {
+const RISK_ROWS = ['/risk', '/risk/library'];
+const riskRows = (allows: Allows) => rowsOfArea('Govern', allows).map((i) => i.url).filter((u) => RISK_ROWS.includes(u));
+
+// The risk rows exist only while the install turns risk_area on: off, Governance reads as it did before them.
+test('the Portfolio and Policy library rows are offered only while risk_area is on', () => {
   const flagOff = (needs?: NavGate) => !(needs && 'flag' in needs);
-  assert.ok(!sidebarSections(flagOff).some((s) => s.label === 'AI Risk'));
-  assert.ok(!offeredAreas(flagOff).includes('Risk'));
-  assert.deepEqual(rowsOfArea('Risk', flagOff), []);
-  assert.deepEqual(rowsOfArea('Risk', everything).map((i) => i.url), ['/risk']);
+  assert.deepEqual(riskRows(flagOff), []);
+  assert.deepEqual(rowsOfArea('Govern', flagOff).map((i) => i.title), ['Evals', 'Reviews', 'Activity', 'Access', 'Policies', 'Settings']);
+  assert.deepEqual(riskRows(everything), RISK_ROWS);
 });
 
 // A person holding exactly these cells, each written `area.action`; a flag gate or a cell not listed is no.
@@ -84,13 +89,64 @@ test('Evals is not offered to a person who holds agents.decide without evals.vie
 });
 
 // platform-service answers /v1/risk/* to who holds access.manage, so a row offered to everyone leads a member to a refusal.
-test('the Risk area is offered only to a person who holds access.manage', () => {
+test('the risk rows are offered only to a person who holds access.manage', () => {
   // The rule useNavAllows applies: a row naming no cell is offered, a flag is as the install has it, a cell as the person holds it.
   const holding = (accessManage: boolean) => (needs?: NavGate) =>
     !needs || 'flag' in needs || (needs.area === 'access' && needs.action === 'manage' ? accessManage : true);
-  const member = holding(false);
-  assert.deepEqual(rowsOfArea('Risk', member), []);
-  assert.ok(!offeredAreas(member).includes('Risk'));
-  assert.ok(!sidebarSections(member).some((s) => s.label === 'AI Risk'));
-  assert.deepEqual(rowsOfArea('Risk', holding(true)).map((i) => i.url), ['/risk']);
+  assert.deepEqual(riskRows(holding(false)), []);
+  assert.deepEqual(riskRows(holding(true)), RISK_ROWS);
+  assert.ok(!(AREAS as readonly string[]).includes('Risk'));
+});
+
+const evalsRow = () => NAV.find((g) => g.label === 'Govern')!.items.find((i) => i.url === '/govern/evals')!;
+// The rule useNavAllows applies, for a person who holds evals.view and no other cell; the sample_settings flag answers
+// `flag`, so `undefined` is a flag still loading.
+const evalsReader =
+  (flag: boolean | undefined): Allows =>
+  (needs) => {
+    if (!needs) return true;
+    if ('flag' in needs) return needs.flag === 'sample_settings' ? flag : true;
+    return needs.area === 'evals';
+  };
+
+// The Model inventory draws the console's mock for every model, so it exists only on an install showing sample data.
+test('the Model inventory page is offered only while sample_settings is on', () => {
+  for (const flag of [false, undefined]) {
+    assert.deepEqual(childrenOffered(evalsReader(flag), evalsRow()), [], `flag ${flag}`);
+    assert.ok(evalsOffered(evalsReader(flag)), `the Evals row itself stays, flag ${flag}`);
+    assert.equal(firstPageOf('Govern', evalsReader(flag)), '/govern/evals');
+  }
+  assert.deepEqual(childrenOffered(evalsReader(true), evalsRow()).map((c) => c.url), ['/govern/models']);
+});
+
+// The Evals tab strip and title menu read sectionFor and keep a page whose gate answers true (title-switcher useSection),
+// so a page whose gate leaves out its flag stays offered there while the sidebar drops it.
+test('the title menu pages carry their flag and drop one that is off', () => {
+  const pages = sectionFor('/govern/evals')!.pages;
+  const kept = (flag: boolean | undefined) => pages.filter((p) => evalsReader(flag)(p.needs) === true).map((p) => p.label);
+  assert.deepEqual(kept(false), ['Suites']);
+  assert.deepEqual(kept(undefined), ['Suites']);
+  assert.deepEqual(kept(true), ['Suites', 'Model inventory']);
+});
+
+// A flag on a child page adds to its parent's cell, never replaces it: sample data on must not offer Evals' pages to
+// someone without evals: view.
+const flagOnNoEvals: Allows = (needs) => (!needs ? true : 'flag' in needs ? true : needs.area !== 'evals');
+
+test('with sample_settings on, someone without evals view is offered no Evals row and no Model inventory', () => {
+  assert.deepEqual(childrenOffered(flagOnNoEvals, evalsRow()), []);
+  assert.ok(!rowsOfArea('Govern', flagOnNoEvals).some((i) => i.url === '/govern/evals'));
+  assert.notEqual(firstPageOf('Govern', flagOnNoEvals), '/govern/models');
+});
+
+type PageOffered = (allows: Allows, page: NonNullable<ReturnType<typeof sectionFor>>['pages'][number]) => boolean;
+
+test('the title menu offers a flagged page only to someone offered its parent row', () => {
+  const pageOffered = (nav as Record<string, unknown>).pageOffered as PageOffered | undefined;
+  assert.equal(typeof pageOffered, 'function', 'nav exports pageOffered, the one answer to whether a page is offered');
+  const pages = sectionFor('/govern/models')!.pages;
+  const kept = (allows: Allows) => pages.filter((p) => pageOffered!(allows, p)).map((p) => p.label);
+  assert.deepEqual(kept(flagOnNoEvals), []);
+  assert.deepEqual(kept(evalsReader(true)), ['Suites', 'Model inventory']);
+  assert.deepEqual(kept(evalsReader(false)), ['Suites']);
 });

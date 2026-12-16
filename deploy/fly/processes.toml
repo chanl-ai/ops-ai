@@ -65,11 +65,26 @@ ready = "http://127.0.0.1:8740/health"
 
 # Draws a Word file or deck as PDF for documents-service (docs/deploy/converter.md). Port 8780, not the worker's default
 # 8770: the code runner above holds 8770, a second bind there fails, and the runner's /health would still pass this gate.
-# It opens untrusted files inside the machine's one container, so it is not isolated here as it is in its own image.
+# It opens untrusted files, so it gets what a process on one machine can give it (docs/deploy/converter.md):
+#   user, inherit  its own unprivileged account (the runtime image's `converter`, uid 10001) and none of the machine's
+#                  environment: a secret added to the machine later cannot reach it, whatever `withhold` lists.
+#   the volume     /data is root-only (entrypoint.sh) and nothing here names it. Fly mounts one volume per machine, so
+#                  this is a file mode, not an unmount.
+#   the network    NOT closed. Fly has no per-process egress rule and the machine's network is shared. It listens on
+#                  127.0.0.1 only, so nothing outside the machine reaches it, but it can still open connections out.
+#   PID 1          not this process: see reap_orphans in the server.
+# `ready` only waits for the port. `check` converts a one-paragraph Word file, so --check fails when LibreOffice cannot
+# run as this user; the 60 s covers a cold start. A converter that cannot start (the account missing) counts as an exit,
+# and more than `max_restarts` of them stop the host, so a deploy that breaks it is caught by stg-health, not served.
 [process.converter]
 command = ["/app/.venv/bin/python", "/app/deploy/images/converter/server.py"]
-env = { OPS_CONVERTER_HOST = "127.0.0.1", OPS_CONVERTER_PORT = "8780" }
+user = "converter"
+inherit = []
+cwd = "/home/converter"
+env = { PATH = "/usr/local/bin:/usr/bin:/bin", HOME = "/home/converter", LANG = "C.UTF-8", PYTHONDONTWRITEBYTECODE = "1", PYTHONUNBUFFERED = "1", OPS_CONVERTER_HOST = "127.0.0.1", OPS_CONVERTER_PORT = "8780" }
 ready = "http://127.0.0.1:8780/health"
+check = "http://127.0.0.1:8780/health/convert"
+check_timeout = 60
 
 [process.documents]
 command = ["/app/.venv/bin/python", "-m", "ops_documents"]

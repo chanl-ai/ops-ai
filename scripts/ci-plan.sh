@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
 # plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
-# service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release,
-# lint_imports (a pull request with a full plan that changes a file the import contracts read: the lint-imports job).
+# service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
 # A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
@@ -10,6 +9,7 @@
 # change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
 # that changes nothing against its base (CI_TRIVIAL) plans nothing.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, store-mssql, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
+# The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side.
 # A full plan runs what `make verify` runs, spread over jobs: every service of its suite list (make/python.mk,
@@ -22,7 +22,7 @@ cd "$(git rev-parse --show-toplevel)"
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
-  for k in full heavy release console docs scripts code mssql store usecases lint_imports; do echo "$k=false"; done
+  for k in full heavy release console docs scripts code mssql store usecases; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
   exit 0
@@ -110,8 +110,10 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   echo "docs=$(flag '(\.md$|^docs/)')"
 fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
-# guard tests of docs/usecases/lib (test_usecase_deployed_guard.py).
-echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/)')"
+# guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
+# deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
+# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop.
+echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(fly|images)/)')"
 # code=false for a change of documents only (markdown or docs/): the checks job then has nothing to check, and the
 # leak scan and docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
@@ -142,14 +144,4 @@ if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_test
 # a chain hosts besides its own service (HOSTED in deploy/database/models.py: the engine's store tables and the
 # checkpointer's tables, which agents-service's chain migrates). Add a path here when HOSTED gains a package.
 echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/|^deploy/images/chains$|^packages/ops_engine/src/ops_engine/store/|^packages/ops_checkpointer/src/ops_checkpointer/tables\.py$')"
-# lint_imports: the import contracts (.importlinter) read alone, as ci.yml's lint-imports job, on a pull request whose plan
-# is full. They are the lint-imports entry of `make checks`, which the checks job runs for a narrow plan and the repo job
-# for a heavy one; a pull request's full plan (a change of make/python.mk or uv.lock) has neither, so a new `import httpx`
-# in a service first met http-clients-in-their-owners in the merge queue. A narrow plan is false here: its checks job
-# already runs the entry. The paths are the entry's own (check-paths.lint-imports in make/checks.mk), read from there so
-# the plan holds no second copy.
-lint_paths=$(make -s --no-print-directory -f make/checks.mk -f /dev/stdin print-paths <<<'print-paths: ; @:
-$(info $(check-paths.lint-imports))')
-: "${lint_paths:?make/checks.mk has no check-paths.lint-imports}"
-if [ "$full" = true ] && [ "$heavy" = false ]; then echo "lint_imports=$(flag "$lint_paths")"; else echo "lint_imports=false"; fi
 if [ "${#jobs_json[@]}" -eq 0 ]; then echo "service_jobs=[]"; else echo "service_jobs=[$(IFS=,; echo "${jobs_json[*]}")]"; fi

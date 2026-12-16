@@ -369,4 +369,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
 | uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | `documents-service/one-notice-of-a-packet-is.md` |
 | uc-999 | documents-service | An unfinished read waits for a person to type its required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
-| uc-1000 | platform-service | A risk admin creates a project, makes the Team corpus and asks both | api | `platform-service/a-risk-admin-creates-a-project.md` |
+| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | `platform-service/a-risk-admin-creates-a-project.md` |

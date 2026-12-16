@@ -31,6 +31,7 @@ import { KbDocumentsTab } from '@/components/knowledge/kb-documents-tab';
 import { KbSettingsTab } from '../_parts/kb-settings-tab';
 import { KbSourcesTab } from '@/components/knowledge/kb-sources-tab';
 import { KnowledgeChangesQueue } from '@/components/knowledge/knowledge-changes-queue';
+import { useReopenOnBack } from '@/components/knowledge/ask-memory';
 import { REOPEN_TEST, TestSheet } from '@/components/knowledge/test-sheet';
 
 // Documents first, Overview last. `?tab=playground` (older links) opens the Test sheet over Documents.
@@ -54,12 +55,7 @@ export default function KnowledgeBasePage() {
   // history entry (test-sheet.tsx), so only a return to that entry finds the mark; a visit by address is a new entry
   // and starts with the sheet closed.
   const [testing, setTesting] = React.useState(false);
-  React.useEffect(() => {
-    if (!history.state?.[REOPEN_TEST]) return;
-    setTesting(true);
-    const { [REOPEN_TEST]: _marked, ...rest } = history.state;
-    history.replaceState(rest, '');
-  }, [id]);
+  useReopenOnBack(REOPEN_TEST, () => setTesting(true), id);
   React.useEffect(() => {
     if (tab !== 'playground') return;
     setTesting(true);

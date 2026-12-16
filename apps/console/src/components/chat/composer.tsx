@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Database, Paperclip, Plus, Slash, X } from 'lucide-react';
 
+import { AttachmentPreview } from '@/components/chat/attachment-preview';
 import { missingInputs, type PickedSkill, SkillChip, SkillInputsDialog, SkillMenu, toPick } from '@/components/chat/skill-menu';
 import { KbDot } from '@/components/knowledge/knowledge-meta';
 import { CaretMenu, type MenuRow } from '@/components/shared/caret-menu';
@@ -197,6 +198,8 @@ export function Composer({
   };
   // Files for the next message, uploaded or picked from Files in the Attach dialog.
   const [files, setFiles] = React.useState<ChatAttachment[]>([]);
+  // The attached file open in the side sheet, if any.
+  const [previewing, setPreviewing] = React.useState<ChatAttachment | null>(null);
   const [attaching, setAttaching] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
   const fileDetails = useFileDetails();
@@ -312,6 +315,7 @@ export function Composer({
           loadingMore={found.isFetchingNextPage}
         />
       )}
+    {previewing && <AttachmentPreview fileId={previewing.fileId} name={previewing.name} open onOpenChange={(o) => !o && setPreviewing(null)} />}
     {canAttach && (
       <AddDocumentsDialog
         open={attaching}
@@ -332,7 +336,9 @@ export function Composer({
             {files.map((f) => (
               <span key={f.fileId} className="inline-flex h-6 max-w-60 items-center gap-1 rounded-md border bg-muted/40 pr-1 pl-1.5 text-xs" data-testid="chat-attached-file">
                 <Paperclip className="size-3 shrink-0 text-muted-foreground" />
-                <span className="truncate">{f.name}</span>
+                <button type="button" className="min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => setPreviewing(f)} aria-label={`Open ${f.name}`} data-testid="chat-attached-file-open">
+                  {f.name}
+                </button>
                 <Button type="button" variant="ghost" size="icon" className="size-4 rounded-full" onClick={() => setFiles(files.filter((x) => x.fileId !== f.fileId))} aria-label={`Remove ${f.name}`}>
                   <X className="size-3" />
                 </Button>

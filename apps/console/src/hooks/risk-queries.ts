@@ -12,7 +12,7 @@ import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 
 import { useFlag } from './flag-queries';
-import { useSetWorkspacePolicy, useWorkspacePolicies } from './policy-queries';
+import { useSetWorkspacePolicy } from './policy-queries';
 import { useTeamQuery } from './team-query';
 import { useTeam } from './use-team';
 
@@ -63,23 +63,33 @@ export const useRiskDraft = (assessmentId: string) => {
 };
 
 /**
- * The business lines the team has named (the `riskBusinessLines` policy, held per team), which a new project's business
- * line must be one of. `known` is false while the policies load or when the person may not read them, so a form does not
- * say "no business lines yet" before it knows.
+ * The business lines the team has named, from GET /v1/risk/business-lines (the `riskBusinessLines` policy's part for the
+ * acting team). `known` is false while they load or when the read is refused, so a form does not say "no business lines
+ * yet" before it knows.
  */
 export function useRiskBusinessLines() {
-  const { teamId } = useTeam();
-  const policies = useWorkspacePolicies();
-  const held = policies.data?.find((p) => p.key === 'riskBusinessLines')?.value;
-  const mine = held && typeof held === 'object' && !Array.isArray(held) ? (held as Record<string, unknown>)[teamId] : undefined;
-  return { lines: Array.isArray(mine) ? mine.map(String) : [], known: policies.isSuccess, query: policies };
+  const on = useFlag('risk_area');
+  const query = useTeamQuery({
+    queryKey: [...RISK, 'business-lines'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_business_lines()),
+    enabled: on,
+  });
+  return { lines: query.data?.data ?? [], known: query.isSuccess, query };
 }
 
 /** Saves the team's business lines; the policy write is audited and replaces the team's whole list. */
 export function useSaveRiskBusinessLines() {
   const { teamId } = useTeam();
+  const qc = useQueryClient();
   const set = useSetWorkspacePolicy();
-  return { ...set, save: (lines: string[]) => set.mutateAsync({ key: 'riskBusinessLines', teamId, value: lines }) };
+  return {
+    ...set,
+    save: async (lines: string[]) => {
+      const saved = await set.mutateAsync({ key: 'riskBusinessLines', teamId, value: lines });
+      await qc.invalidateQueries({ queryKey: [...RISK, 'business-lines'] });
+      return saved;
+    },
+  };
 }
 
 /**
@@ -91,16 +101,23 @@ export function useCreateRiskProject() {
   return useMutation({
     mutationFn: (body: NewRiskProject) => sdk((ops) => ops.raw.platform.risk_create_project({ body })),
     onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+    // The project was saved by an earlier press whose reply was lost: the Portfolio shows it without a reload.
+    onError: (e) => {
+      if ((e as { code?: string }).code === 'already_created') void qc.invalidateQueries({ queryKey: RISK });
+    },
   });
 }
 
-/** The team's corpus: none yet, ready (with its base and document count), or missing (its base was deleted). */
-export const useRiskCorpus = () => {
+/**
+ * The team's corpus: none yet, ready (with its base and document count), or missing (deleted, or not readable by this
+ * person). `wanted` false holds the read until a page needs it (the Portfolio reads it once its Ask opens).
+ */
+export const useRiskCorpus = (wanted = true) => {
   const on = useFlag('risk_area');
   return useTeamQuery({
     queryKey: [...RISK, 'corpus'],
     queryFn: () => sdk((ops) => ops.raw.platform.risk_corpus()),
-    enabled: on,
+    enabled: on && wanted,
   });
 };
 

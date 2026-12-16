@@ -55,11 +55,16 @@ up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, the
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_admin.py
 	@# A migration that just landed makes every process started before it stale: stopped here, started below.
 	@$(STACK) stop-stale
-	@$(STACK) up
+	@$(STACK) up --no-worker
 	@$(MAKE) -s plugins-check
 	@# The dev mail and bank fakes answer at this machine's private address, which moves with the network; the
 	@# egress list is brought up to date with it so mail and bank calls are not refused after a move.
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_egress.py
+	@# Each seeded mailbox's password secret, for its team: without it tools-service refuses every read of the mailbox.
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_mailbox_secrets.py
+	@# The worker keeps a mailbox tools-service refused (no secret, or a mail host not yet on the egress list) aside until
+	@# the record changes, so it starts only now, after both seeds.
+	@$(STACK) start worker
 	@# The stack's agents and workflow reads run on a real OpenAI model (DEMO_MODEL picks it, DEMO_MODEL=fake keeps
 	@# the fake). Use cases and tests start their own services and keep the fake. An alias an admin pointed at their
 	@# own model in the console is left there (KEEP_ADMIN_CHOICE).
@@ -138,6 +143,16 @@ demo-walk: ## Walk the sample team: chat, guardrail, bank reads, a write a perso
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/sample_walk.py $(if $(NAME),--name "$(NAME)")
 
 demo: sample-team demo-walk ## Install the sample team, then walk it
+
+demo-risk: ## The AI Risk demo on a fresh or running stack: Risk and saved projects on, answers on a real model (needs OPENAI_API_KEY), then as Priya the business lines, the Team corpus and three projects; safe to run again. ENV=staging: the same seed on staging as its roles admin, a dry run until CONFIRM=<that email>
+ifeq ($(ENV),staging)
+	@DEMO_ENV=staging CONFIRM=$(CONFIRM) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk.py
+else
+	@[ -n "$(OPENAI_API_KEY)" ] || { echo "make demo-risk: no OPENAI_API_KEY (environment or the main checkout's .env); the demo's answers need a real model, so nothing was started" >&2; exit 2; }
+	@$(MAKE) -s up OPS_FLAGS=$(if $(filter risk_area,$(subst $(comma), ,$(OPS_FLAGS))),$(OPS_FLAGS),$(if $(OPS_FLAGS),$(OPS_FLAGS)$(comma))risk_area) OPS_RISK_SOURCE=stored
+	@$(MAKE) -s demo-model ALIAS=bank-standard MODEL=gpt-5.4-mini
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk.py
+endif
 
 demo-salesforce: ## The Salesforce plugin demo on the stack: plugin installed, fake Salesforce (SF=real: the owner's org), model alias, account switch; RESET=1 starts the team admin's steps again
 	@SF=$(SF) RESET=$(RESET) PLUGIN_REF=$(PLUGIN_REF) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_salesforce.py

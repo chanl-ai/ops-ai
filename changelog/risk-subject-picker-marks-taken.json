@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-14",
+  "title": "The project picker marks agents already covered",
+  "description": "New project's agent and workflow picker greys out any that already have a risk project and names that project.",
+  "tag": "improved"
+}

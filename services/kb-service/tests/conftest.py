@@ -47,6 +47,7 @@ BOTH_DATABASES = frozenset(
         "test_lookup_indexes.py",
         "test_list_routes.py",
         "test_statement_budget.py",
+        "test_table_rows_default.py",
     }
 )
 

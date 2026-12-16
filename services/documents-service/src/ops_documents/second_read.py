@@ -15,7 +15,7 @@ from typing import Any, cast
 
 from ops_contracts.field_values import normalise
 from ops_extract import prompt
-from ops_extract.checks import cleaned, fold
+from ops_extract.checks import cleaned, fold, in_quote
 from ops_extract.result import ONE_READER_WHY
 from ops_extract.shapes import CONTAINERS, GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
@@ -69,7 +69,11 @@ def doubts(field: FieldDefinition, first: JsonValue, second: JsonValue, markdown
         if kind in PARSED_TYPES and _canonical(field, first) is None:
             why.append(f"{UNPARSED} {kind}")
         text = fold(markdown)
-        if fold(str(first)) not in text and fold(str(first)).replace(" ", "") not in text.replace(" ", ""):
+        if kind == "boolean":
+            # A page prints a true-or-false value as a word ("No" for false), never as the JSON value.
+            if not in_quote(field, _canonical(field, first), markdown):
+                why.append(ABSENT)
+        elif fold(str(first)) not in text and fold(str(first)).replace(" ", "") not in text.replace(" ", ""):
             why.append(ABSENT)
     if not same(field, first, second):
         why.append(DISAGREE)

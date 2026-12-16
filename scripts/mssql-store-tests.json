@@ -12,7 +12,8 @@
       "tests/store/test_stale_saves.py",
       "tests/store/test_schedule_teams_migration.py",
       "tests/store/test_workflow_schedules.py",
-      "tests/store/test_skill_pins_migration.py"
+      "tests/store/test_skill_pins_migration.py",
+      "tests/store/test_type_seeds_race.py"
     ],
     "models-service": [
       "tests/test_call_log_isolation_migration.py",
@@ -41,7 +42,8 @@
       "tests/test_system_user_predicates.py",
       "tests/test_lookup_indexes.py",
       "tests/test_list_routes.py",
-      "tests/test_statement_budget.py"
+      "tests/test_statement_budget.py",
+      "tests/test_table_rows_default.py"
     ],
     "platform-service": [
       "tests/test_store_both_databases.py",

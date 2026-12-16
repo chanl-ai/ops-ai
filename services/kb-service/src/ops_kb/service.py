@@ -32,7 +32,7 @@ from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, v
 from ops_ingest.metadata import Sensitivity, resolve_metadata
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.rules import ItemFacts, evaluate_rules
-from ops_ingest.split import ai_step_allowed, document_digest
+from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.text import approx_tokens
 from ops_kb.item_text import dropped_by, item_text
@@ -51,8 +51,8 @@ from ops_store.listing import ListPage
 from ops_store.schedule import last_slot, next_run
 
 from .agents import AgentDirectory, Usage
-from .ai import CARD_STEP, AiClients, ai_run, on_step, spent_on
-from .cards import on_stored_pieces, shown_claims, write_card
+from .ai import CARD_STEP, AiClients, ai_run, card_lost_claims, on_step, spent_on
+from .cards import on_stored_pieces, repointed, shown_claims, write_card
 from .embedding import Embedder, EmbedFailed, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
@@ -94,10 +94,12 @@ from .schemas import (
 from .search import lanes_for
 from .settled import Settled, parse_error, settled_new, settled_row
 from .source_settings import (
+    FILE_SPLIT,
     WEB_SCHEDULE,
     InvalidSettings,
     SourceSettings,
     index_key,
+    legacy_key,
     merged,
     offered,
     rebuild_for,
@@ -276,7 +278,7 @@ DEFAULT_SETTINGS: BaseSettings = {
     },
     "sync": {"changes": "apply", "removedAtSource": "remove", "staleAfterDays": 365, "notifyOnFailure": True},
     "access": {"mcp": {"enabled": False}},
-    "sourceDefaults": {"strategies": ["structure", "context_headers"], "size": 400, "overlap": 40, "childSize": 120},
+    "sourceDefaults": {"strategies": [*FILE_SPLIT], "size": 400, "overlap": 40, "childSize": 120},
 }
 SECTIONS: dict[str, type[BaseModel]] = {
     "retrieval": RetrievalSettings,
@@ -386,6 +388,15 @@ def pagination(total: int, page: int, page_size: int) -> PageJSON:
 DOCUMENT_FACETS = ("sourceId", "status", "collection", "docType", "freshness", "sensitivity", "tags")
 # The settings a source's patch may change, each validated and applied by its stage (source_settings.py).
 SETTINGS_KEYS = ("parsing", "cleaning", "ingest", "rules", "metadataMapping", "schedule", "aiCeiling")
+# The keys in a source's `config` that settle the table rows default on it (`split_upgrade`); the API never shows them.
+# The schedule cannot tell a person's choice of the old steps from the old default, so a source is moved once. MOVED:
+# the source was made while rows are the default, or the schedule moved it there. REVERTED: the schedule moved it back.
+TABLE_ROWS_MOVED = "tableRowsMoved"
+TABLE_ROWS_REVERTED = "tableRowsReverted"
+# The key in a base's `settings`, beside its sections, that says a person turned Table rows off for it. The old steps
+# are also what every base saved before rows existed, so the list alone cannot tell the two apart; a save that names
+# exactly them sets this, and a base without it reads that list as the default. The API never shows it.
+TABLE_ROWS_OFF = "tableRowsOff"
 # The service event a source raises when it keeps failing, so a workflow can tell its owner.
 FAILING_EVENT = "knowledge.source.failing"
 FAILING_AFTER_RUNS = 2
@@ -586,12 +597,14 @@ class KnowledgeService:
         rerank_tie: float | None = None,
         scores_kept_days: int | None = None,
         card_limits: CardLimits | None = None,
+        table_rows: bool | None = None,
         people: PeopleDirectory | None = None,
     ) -> None:
         """`tools` reads "tool" sources through tools-service's gateway; without it none can be made. `readings` gives
         each file's reading from documents-service, read with OCR mode `ocr` (settings.kb_ocr); without it a file
-        source's items fail with the reason. `people` names the owners a page shows; without it the stored owner is
-        shown."""
+        source's items fail with the reason. `table_rows` is whether a source's default steps split a lookup table
+        into rows (settings.kb_table_rows_default). `people` names the owners a page shows; without it the stored owner
+        is shown."""
         self.store = store
         self.files = files
         self.retriever = retriever
@@ -599,6 +612,7 @@ class KnowledgeService:
         self.people = people
         self.readings = readings
         self.ocr = ocr
+        self.table_rows = Settings().kb_table_rows_default if table_rows is None else table_rows
         self.tools = tools
         # The environment's embedding model and the vector store: units a sync settled are embedded at once.
         self.embedder = embedder
@@ -628,7 +642,7 @@ class KnowledgeService:
     def settings_of(self, s: SourceRow) -> SourceSettings:
         """The source's saved settings over its kind's defaults; the environment's OCR mode is the default's. A plugin
         source whose items are a website's pages starts with a website's defaults."""
-        return stored(kind_of(s), s.settings, ocr=self.ocr)
+        return stored(kind_of(s), s.settings, ocr=self.ocr, table_rows=self.table_rows)
 
     def schedule_of(self, s: SourceRow) -> Json:
         """When the source syncs on its own: its saved schedule, else its plugin's for its kind of source, else a
@@ -778,7 +792,7 @@ class KnowledgeService:
             "degraded": [f"{failures} document{'s' if failures != 1 else ''} failed to index"],
             "never": ["Never indexed"],
         }.get(health, [])
-        settings = settings_of(b)
+        settings = settings_of(b, table_rows=self.table_rows)
         return {
             "id": b.id,
             "name": b.name,
@@ -943,17 +957,26 @@ class KnowledgeService:
             )
         existing = await self.store.taken(who.tenant_id, name=name, kb_id=i.get("id") or None)
         if any(b.name.lower() == name.lower() for b in existing):
-            raise Conflict("A knowledge base with this name already exists.")
+            raise Conflict("A knowledge base with this name already exists.", code="name_taken")
         if (kb_id := i.get("id")) and any(b.id == kb_id for b in existing):
-            raise Conflict(f"A knowledge base with id {kb_id} already exists.")
+            raise Conflict(f"A knowledge base with id {kb_id} already exists.", code="id_taken")
+        if kb_id and await self.store.was_retired(who.tenant_id, kb_id):
+            raise Conflict(
+                f"The id {kb_id} belonged to a deleted knowledge base and is not used again. "
+                "Make the base under a new id.",
+                code="id_retired",
+            )
         who.require_provisioner_for(i)
         source_ids = list(dict.fromkeys(i.get("sourceIds") or []))
         await self._known_sources(who, source_ids)
         preset = PRESETS.get(str(i.get("preset") or "balanced"), PRESETS["balanced"])
         slug = _slug(name)
-        defaults = narrow.an_object(sections_of(slug, {}, None), "settings")
+        defaults = narrow.an_object(sections_of(slug, {}, None, table_rows=self.table_rows), "settings")
         start = SECTIONS_READ({k: {**narrow.an_object(v, k), **preset.get(k, {})} for k, v in defaults.items()})
         chosen = settled(start, {k: i.get(k) for k in SECTIONS})
+        kept: dict[str, JsonValue] = {k: v for k, v in narrow.an_object(chosen, "settings").items() if k != "retrieval"}
+        if rows_turned_off(None, i.get("sourceDefaults"), table_rows=self.table_rows):
+            kept[TABLE_ROWS_OFF] = True
         row: NewBase = {
             "tenant_id": who.tenant_id,
             "id": i.get("id") or new_id("kb"),
@@ -965,7 +988,7 @@ class KnowledgeService:
             "owner": owner,
             "collections": list(i.get("collections") or []),
             "retrieval": narrow.an_object(chosen["retrieval"], "retrieval"),
-            "settings": {k: v for k, v in narrow.an_object(chosen, "settings").items() if k != "retrieval"},
+            "settings": kept,
             "created_by": who.email,
             "created_at": datetime.now(UTC),
             "last_refreshed_at": None,
@@ -1029,7 +1052,7 @@ class KnowledgeService:
                 raise ValidationFailed("Give the knowledge base a name.")
             taken = any(x.id != kb_id for x in await self.store.taken(who.tenant_id, name=name))
             if taken:
-                raise Conflict("A knowledge base with this name already exists.")
+                raise Conflict("A knowledge base with this name already exists.", code="name_taken")
             values["name"] = name
             values["slug"] = _slug(name)
         if patch.get("owner") is not None:
@@ -1045,11 +1068,13 @@ class KnowledgeService:
         # The route dumps the patch by field name, so the source defaults arrive as source_defaults.
         sections = {k: patch.get(k, patch.get(re.sub(r"([A-Z])", r"_\1", k).lower())) for k in SECTIONS}
         if any(v is not None for v in sections.values()):
-            current = settings_of(b)
+            current = settings_of(b, table_rows=self.table_rows)
             after = settled(current, sections)
             if after["retrieval"] != dict(b.retrieval):
                 values["retrieval"] = narrow.an_object(after["retrieval"], "retrieval")
             rest = {k: v for k, v in narrow.an_object(after, "settings").items() if k != "retrieval"}
+            if rows_turned_off(b.settings, sections["sourceDefaults"], table_rows=self.table_rows):
+                rest[TABLE_ROWS_OFF] = True
             if rest != dict(b.settings or {}):
                 values["settings"] = rest
         if values:
@@ -1098,8 +1123,10 @@ class KnowledgeService:
         b = await self.store.base(tenant, kb_id)
         if b is None:
             return {}
-        default = narrow.an_object(DEFAULT_SETTINGS["sourceDefaults"], "sourceDefaults")
-        split = narrow.an_object(settings_of(b)["sourceDefaults"], "sourceDefaults")
+        default = narrow.an_object(
+            sections_of(b.slug, {}, None, table_rows=self.table_rows)["sourceDefaults"], "sourceDefaults"
+        )
+        split = narrow.an_object(settings_of(b, table_rows=self.table_rows)["sourceDefaults"], "sourceDefaults")
         return {k: v for k, v in split.items() if default.get(k) != v}
 
     async def sync_rules(self, tenant: str, source_id: str) -> Sync:
@@ -1240,8 +1267,9 @@ class KnowledgeService:
             created_at=now,
             last_sync_at=None,
             last_run_status=None,
-            # Read through a connection's tools: what tools-service declares for the team, checked now.
-            config=await source_config(self.tools, who, i.get("config") or {}) if kind == "tool" else None,
+            # Read through a connection's tools: what tools-service declares for the team, checked now. A source made
+            # while table rows are the default is marked as moved: the old steps on it are a person's choice.
+            config=await self._made_config(who, i, kind),
             lease_until=None,
             lease_owner=None,
             settings=None,
@@ -1271,6 +1299,14 @@ class KnowledgeService:
             self._in_background(self._first_sync(who, row))
         return self._source(row, kb_ids)
 
+    async def _made_config(self, who: Who, i: SourceInput, kind: str) -> Json | None:
+        """The `config` a new source is saved with: a tool source's reading, and, for any source made while table rows
+        are the default, the mark that it already follows it, so the schedule never moves it (`split_upgrade`)."""
+        cfg: Json = dict(await source_config(self.tools, who, i.get("config") or {})) if kind == "tool" else {}
+        if self.table_rows:
+            cfg[TABLE_ROWS_MOVED] = datetime.now(UTC).isoformat(timespec="seconds")
+        return cfg or None
+
     def _in_background(self, work: Coroutine[Any, Any, Any]) -> None:
         """Work that outlives the request, ended when the service stops (as a rebuild is)."""
         task = asyncio.create_task(work)
@@ -1290,7 +1326,13 @@ class KnowledgeService:
     async def source_kinds(self, who: Who) -> list[SourceKindView]:
         """Files, then each knowledge source the team's apps offer (none when this service reads no tools)."""
         out: list[SourceKindView] = [
-            {"type": t, "kind": t, "group": "built_in", "title": KIND_LABEL[t], **kind_defaults(t, self.ocr)}
+            {
+                "type": t,
+                "kind": t,
+                "group": "built_in",
+                "title": KIND_LABEL[t],
+                **kind_defaults(t, self.ocr, table_rows=self.table_rows),
+            }
             for t in ("file", *WRITTEN_TYPES)
         ]
         if self.tools is None or not who.team_id:
@@ -1320,7 +1362,7 @@ class KnowledgeService:
                     "inputs": d.inputs,
                     # What a new source of this kind starts with, so Add source's Review shows the defaults it applies.
                     "kind": (kind := "web" if d.site else "tool"),
-                    **kind_defaults(kind, self.ocr, plugin_schedule=d.schedule),
+                    **kind_defaults(kind, self.ocr, table_rows=self.table_rows, plugin_schedule=d.schedule),
                 }
             )
         return out
@@ -1514,18 +1556,26 @@ class KnowledgeService:
         finally:
             await lease.release()
 
-    async def hosts_approved(self, who: Who, s: SourceRow) -> SourceRow:
-        """The source once every host it waits on is approved, read again from tools-service as this service: 409
-        `host_waiting` naming the first host still waiting, so nothing is fetched from a site no admin approved."""
+    async def hosts_waiting(self, who: Who, s: SourceRow) -> None:
+        """409 `host_waiting` naming the first host the source still waits on, read again from tools-service as this
+        service, so nothing is fetched from a site no admin approved. It saves nothing, so it needs no lease: a source
+        waiting for its host answers so whoever holds the lease for the moment."""
         cfg = dict(s.config or {})
         waiting = waiting_in(cfg)
         if not waiting or self.tools is None:
-            return s
+            return
         answers = HOSTS.validate_python(await self.tools.source_hosts(who.tenant_id, str(s.team_id), cfg))
         still = [h for h in waiting if any(a.host == h and a.state != "allowed" for a in answers)]
         if still:
             raise Conflict(f"Waiting for an admin to approve {still[0]}.", code="host_waiting")
-        cfg["waitingHosts"] = []
+
+    async def hosts_approved(self, who: Who, s: SourceRow) -> SourceRow:
+        """The source once every host it waits on is approved. It saves the config whole, so the caller holds the
+        source's lease and passes the row read under it."""
+        if not waiting_in(dict(s.config or {})) or self.tools is None:
+            return s
+        await self.hosts_waiting(who, s)
+        cfg = {**(s.config or {}), "waitingHosts": []}
         await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
         return s.model_copy(update={"config": cfg})
 
@@ -1535,11 +1585,17 @@ class KnowledgeService:
             raise Conflict("This service reads no tools, so the source cannot sync.", code="tools_unavailable")
         if s.status == "paused":
             raise Conflict(f"{s.name} is paused; resume it to sync.", code="source_paused")
-        s = await self.hosts_approved(who, s)
+        # Asked before the lease, saving nothing: a site's first sync holds the lease while it checks its host, and a
+        # sync asked for in that moment must still be told the host is waiting.
+        await self.hosts_waiting(who, s)
         lease = await self.take_lease(who.tenant_id, str(s.id))
         if lease is None:
             raise Conflict(f"{s.name} is syncing now; wait for that run to end.", code="sync_running")
         try:
+            # Read again under the lease: the sync saves the source's config whole, from this row, so a row read before
+            # the schedule saved its table rows marks under the same lease would write them away. Clearing the waiting
+            # hosts saves the config whole too, so it runs on this row and under the lease, never before it.
+            s = await self.hosts_approved(who, await self._source_row(who, str(s.id)))
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 run = _run(run_row(await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)))
         finally:
@@ -1595,9 +1651,12 @@ class KnowledgeService:
             logger.warning("kb_embed_deferred", tenant=tenant, code=e.code)
             return 0
 
-    async def start_rebuild(self, who: Who, s: SourceRow, *, cards: bool = False) -> RunView | None:
+    async def start_rebuild(
+        self, who: Who, s: SourceRow, *, cards: bool = False, reread: bool = True
+    ) -> RunView | None:
         """Rebuilds, in the background, every item of the source built under other settings: split again from its
-        stored reading, or read again when the OCR mode changed. Nothing is fetched from where the item came from. The
+        stored reading, or read again when the OCR mode changed (not with `reread` False, which the schedule asks so
+        that it rebuilds only what was split under other steps). Nothing is fetched from where the item came from. The
         run holds the source's lease, so no sync runs beside it, and stops between two items when cancelled. `cards`
         adds the indexed items that have no card for their text, for a card step just approved: the card is not part
         of the settings key, so only this call finds them. None when no item needs it, or a sync holds the source now
@@ -1606,7 +1665,7 @@ class KnowledgeService:
         stale = [
             i
             for i in await self.store.items(tenant, source_ids=[source_id])
-            if self.built_under_other_settings(s, i) or (cards and await self._lacks_card(tenant, i))
+            if self.built_under_other_settings(s, i, reread=reread) or (cards and await self._lacks_card(tenant, i))
         ]
         lease = await self.take_lease(tenant, source_id) if stale else None
         if lease is None:
@@ -2153,16 +2212,29 @@ class KnowledgeService:
             and item.title != PurePosixPath(name).name
         )
 
-    def built_under_other_settings(self, s: SourceRow, item: ItemRow) -> bool:
+    def built_under_other_settings(self, s: SourceRow, item: ItemRow, *, reread: bool = True) -> bool:
         """Whether an indexed item's pieces were split, or its file read, under settings the source no longer has.
-        An item indexed before items recorded their settings was split with its kind's defaults."""
-        if item.status != "indexed":
-            return False
-        settings = self.settings_of(s)
-        built = item.indexed_with or index_key(stored(kind_of(s), None, ocr=self.ocr))
-        read_ocr = (item.read_with or "").split(":")
-        reread = s.type != "tool" and len(read_ocr) > 1 and read_ocr[1] != settings.parsing.ocr
-        return built != self.key_of(s) or reread
+        An item indexed before items recorded their settings was split with its kind's defaults of the time, which
+        are not today's once table rows are a default. `reread` False leaves out a file read under another OCR mode."""
+        return bool(self.stale_items(s, [item], reread=reread))
+
+    def stale_items(self, s: SourceRow, items: Iterable[ItemRow], *, reread: bool = True) -> list[ItemRow]:
+        """The indexed `items` built under other settings than the source has (`built_under_other_settings`), with the
+        source's settings and key worked out once: the schedule asks this of every item of every source each pass. With
+        `reread` False only the split counts (its recorded key, or the legacy one, against the current key): a file read
+        under another OCR mode is left for a save or a sync, since the schedule would otherwise read every file of
+        every tenant again when the environment's OCR mode changes."""
+        settings, key = self.settings_of(s), self.key_of(s)
+        legacy = legacy_key(kind_of(s), ocr=self.ocr)
+        stale: list[ItemRow] = []
+        for item in items:
+            if item.status != "indexed":
+                continue
+            read_ocr = (item.read_with or "").split(":")
+            other_ocr = reread and s.type != "tool" and len(read_ocr) > 1 and read_ocr[1] != settings.parsing.ocr
+            if (item.indexed_with or legacy) != key or other_ocr:
+                stale.append(item)
+        return stale
 
     async def _read_file(
         self,
@@ -2482,7 +2554,9 @@ class KnowledgeService:
         """The version's document card, written by the model on the run's client and ceiling under the source's
         approved card step; nothing is asked for a source whose card step is off or not approved. A card that cannot be
         written leaves the document indexed without one. A card already written for the same text (`digest`) stays,
-        so a rebuild or a version that changes no words does not pay for it again."""
+        so a rebuild or a version that changes no words does not pay for it again. Its claims follow their pieces: a
+        split that replaced the piece a claim names (a table's text, withdrawn for its rows) changes no word of the
+        document, so the card stays and each claim is tied to the live piece that holds its quote."""
         settings = split_settings(self.settings_of(s))
         if not card_on(settings) or not chunks:
             return
@@ -2490,6 +2564,21 @@ class KnowledgeService:
             async with isolation.request_transaction():
                 held = await self.store.card(who.tenant_id, item_id)
             if held is not None and held.content_digest == digest:
+                async with isolation.request_transaction():
+                    live = [(c.id, c.page, c.text) for c in await self.store.chunks(who.tenant_id, item_id)]
+                if (claims := repointed(held.claims, live)) is not None:
+                    if len(claims) < len(held.claims):
+                        card_lost_claims()
+                    kept: CardWrite = {
+                        "type": held.type,
+                        "author": held.author,
+                        "doc_date": held.doc_date,
+                        "summary": held.summary,
+                        "claims": claims,
+                    }
+                    await self.store.put_card(
+                        who.tenant_id, s.team_id, item_id, version=held.version, digest=digest, card=kept
+                    )
                 return
         with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling) as run:
             if run.client is None:
@@ -3018,6 +3107,77 @@ class KnowledgeService:
         _, by_source = await self._joined(who.tenant_id)
         return {**self._source(changed, by_source.get(source_id, [])), "rebuild": rebuild}
 
+    def split_upgrade(self, s: SourceRow) -> SourceChanges | None:
+        """What the schedule saves on a source to settle the table rows default on it (settings.kb_table_rows_default),
+        once, in its marks in `config`. Rows are the default: a source on the steps before table rows moves to the steps
+        with them. Any other source, on rows already, on other steps, or saved with none, is only marked, and the change
+        has no `settings`: a person who later saves the old steps on it chose them, which an unmarked source could not
+        tell from the old default. With the switch off, a source the schedule saw under the default moves back the same
+        way, and one on other steps is only marked. A source never seen under the default stays unmarked while the
+        switch is off, so the move to rows still reaches it when the switch is turned on. None once it is settled, and
+        for a website's pages, whose help centre steps the default never changes."""
+        if kind_of(s) == "web":
+            return None
+        now = self.settings_of(s)
+        marks: Json = dict(s.config or {})
+        steps = list(now.ingest.strategies)
+        plain = [x for x in steps if x != "card"]
+        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        if self.table_rows:
+            # Each way is decided once; forward is skipped once either mark exists, so mixed switches settle.
+            if TABLE_ROWS_MOVED in marks or TABLE_ROWS_REVERTED in marks:
+                return None
+            if plain != LEGACY_DOCUMENTS_SPLIT:
+                return {"config": {**marks, TABLE_ROWS_MOVED: stamp}}
+            moved, mark = list(FILE_SPLIT), TABLE_ROWS_MOVED
+        else:
+            if TABLE_ROWS_MOVED not in marks or TABLE_ROWS_REVERTED in marks:
+                return None
+            if plain != FILE_SPLIT:
+                return {"config": {**marks, TABLE_ROWS_REVERTED: stamp}}
+            moved, mark = list(LEGACY_DOCUMENTS_SPLIT), TABLE_ROWS_REVERTED
+        if "card" in steps:
+            moved.append("card")
+        settings = wire(self._merged(now, {"ingest": {"strategies": [*moved]}}))
+        return {"settings": settings, "config": {**marks, mark: stamp}}
+
+    async def upgrade_split(self, who: Who, s: SourceRow, *, rebuild: bool = True) -> RunView | None:
+        """Saves what `split_upgrade` names (the settings change as the schedule's own entry in the audit log, and the
+        marks in `config`), then, with `rebuild`, rebuilds the items split under other steps from their stored
+        readings. The source's lease is held for the save and the source is read again under it: a running sync saves
+        its config whole from the row it read and would erase a mark written beside it, so a source a run holds waits
+        for the next pass. None when no run started: no item split under other steps keeps a file to rebuild from (one
+        fetched before fetched content was kept is rebuilt at its next sync, so a run for it would end the same and
+        start again), or a run holds the source."""
+        tenant, source_id = who.tenant_id, str(s.id)
+        lease = await self.take_lease(tenant, source_id)
+        if lease is None:
+            return None
+        try:
+            found = await self.store.sources(tenant, [source_id])
+            if not found:
+                return None
+            s = found[0]
+            if (values := self.split_upgrade(s)) is not None:
+                if "settings" in values:
+                    # The audit entry is the record a person reads, so it names the steps; the marks are not shown.
+                    entry = audit_entry(
+                        who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(),
+                        {"settings": values["settings"]}, actor=who.email,
+                    )  # fmt: skip
+                    await self.store.update_source(tenant, source_id, values, audit=entry)
+                else:
+                    await self.store.update_source(tenant, source_id, values)
+                s = s.model_copy(update=values)
+        finally:
+            await lease.release()
+        if not rebuild:
+            return None
+        items = await self.store.items(tenant, source_ids=[source_id])
+        if not any(i.file_id for i in self.stale_items(s, items, reread=False)):
+            return None
+        return await self.start_rebuild(who, s, reread=False)
+
     async def estimate_ai_steps(self, who: Who, source_id: str) -> AiEstimateView:
         """The chosen AI steps' calls and tokens, from a preview split of up to ESTIMATE_SAMPLE indexed items with a
         model that answers nothing (no call is made), scaled to every indexed item of the source."""
@@ -3097,10 +3257,9 @@ class KnowledgeService:
         await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
         return await self.tombstones(who, source_id)
 
-    @staticmethod
-    def _merged(current: SourceSettings, given: dict[str, JsonValue]) -> SourceSettings:
+    def _merged(self, current: SourceSettings, given: dict[str, JsonValue]) -> SourceSettings:
         try:
-            return merged(current, given)
+            return merged(current, given, table_rows=self.table_rows)
         except InvalidSettings as e:
             raise ValidationFailed(str(e), code="invalid_settings") from e
 
@@ -3794,10 +3953,14 @@ def audit_entry(  # noqa: PLR0917 - each argument a different part of the entry
     name: str,
     before: Mapping[str, JsonValue],
     values: BaseChanges | SourceChanges,
+    *,
+    actor: str | None = None,
 ) -> AuditEntry | None:
     """The audit entry for a settings change: who made it, which fields changed, and each field before and after
-    (for a nested setting, its changed keys). None when nothing changed. The seed, with no caller, is not audited."""
-    if who.caller is None:
+    (for a nested setting, its changed keys). None when nothing changed. `actor` names a change no person made (the
+    schedule's, with no caller behind it); the seed, with neither, is not audited."""
+    by = actor or (who.caller.sub if who.caller is not None else None)
+    if by is None:
         return None
     changes: Json = {}
     for key, after in values.items():
@@ -3813,7 +3976,7 @@ def audit_entry(  # noqa: PLR0917 - each argument a different part of the entry
     if not changes:
         return None
     return {
-        "actor": who.caller.sub,
+        "actor": by,
         "action": action,
         "target_kind": target_kind,
         "target_id": target_id,
@@ -3949,10 +4112,12 @@ class KindDefaults(TypedDict):
     defaults: Json
 
 
-def kind_defaults(kind: str, ocr: str, *, plugin_schedule: dict[str, JsonValue] | None = None) -> KindDefaults:
+def kind_defaults(
+    kind: str, ocr: str, *, table_rows: bool, plugin_schedule: dict[str, JsonValue] | None = None
+) -> KindDefaults:
     """A new source's settings for its kind and its schedule, as create applies them."""
     schedule = WEB_SCHEDULE if kind == "web" else plugin_schedule or {"kind": "manual"}
-    return {"defaults": {**wire(offered(kind, ocr=ocr)), "schedule": schedule}}
+    return {"defaults": {**wire(offered(kind, ocr=ocr, table_rows=table_rows)), "schedule": schedule}}
 
 
 def scope_summary(s: SourceRow) -> str:
@@ -4930,15 +5095,29 @@ def tool_name(slug: str) -> str:
     return f"search_{slug}"[:64].rstrip("_") or "search_knowledge"
 
 
-def settings_of(b: BaseRow) -> Sections:
+def settings_of(b: BaseRow, *, table_rows: bool = True) -> Sections:
     """Every settings section of a base as it applies (`sections_of`)."""
-    return sections_of(b.slug, b.retrieval, b.settings)
+    return sections_of(b.slug, b.retrieval, b.settings, table_rows=table_rows)
 
 
-def sections_of(slug: str, retrieval: Json, saved: Json | None) -> Sections:
+def rows_turned_off(saved: Json | None, sent: JsonValue, *, table_rows: bool) -> bool:
+    """Whether a base keeps Table rows off after a save that sends `sent` (its source defaults, or None) over the
+    `saved` settings: a save naming exactly the old steps while rows are the default is a person turning them off, one
+    naming other steps turns them on, and one naming no steps keeps what the base had. While the kill switch is off
+    the old steps are what every base reads, so a save of them then is no one's choice."""
+    held = bool((saved or {}).get(TABLE_ROWS_OFF))
+    steps = sent.get("strategies") if isinstance(sent, dict) else None
+    if steps is None:
+        return held
+    old = steps == LEGACY_DOCUMENTS_SPLIT
+    return old if table_rows else held and old
+
+
+def sections_of(slug: str, retrieval: Json, saved: Json | None, *, table_rows: bool = True) -> Sections:
     """Every settings section of a base as it applies: the defaults under what the base stored, with keys it no longer
     keeps left out. A base saved before the answer section existed keeps the answer shape and no-answer message it held
-    in its retrieval settings."""
+    in its retrieval settings. `table_rows` is the kill switch (settings.kb_table_rows_default): while it is off the
+    default source steps are the old ones, and a base holding either default list reads them."""
     held = dict(retrieval)
     out: Json = {
         "retrieval": {
@@ -4954,9 +5133,19 @@ def sections_of(slug: str, retrieval: Json, saved: Json | None) -> Sections:
         earlier["noAnswerMessage"] = str(held["noAnswerMessage"])
     for name, default in narrow.an_object(DEFAULT_SETTINGS, "settings").items():
         given = {**(earlier if name == "answer" else {}), **narrow.an_object((saved or {}).get(name) or {}, name)}
-        out[name] = {
-            k: v for k, v in {**narrow.an_object(default, name), **given}.items() if k in _keys(SECTIONS[name])
-        }
+        floor: Json = dict(narrow.an_object(default, name))
+        if name == "sourceDefaults":
+            steps = given.get("strategies")
+            if not table_rows:
+                floor["strategies"] = [*LEGACY_DOCUMENTS_SPLIT]
+                if steps in (LEGACY_DOCUMENTS_SPLIT, FILE_SPLIT):
+                    del given["strategies"]
+            elif steps == LEGACY_DOCUMENTS_SPLIT and not (saved or {}).get(TABLE_ROWS_OFF):
+                # Every base saved its default steps with the rest of its settings, so one holding the steps from
+                # before table rows, with no person's turning them off on record, never chose them: it reads the
+                # current default, and its new sources are not kept off rows.
+                del given["strategies"]
+        out[name] = {k: v for k, v in {**floor, **given}.items() if k in _keys(SECTIONS[name])}
     access = narrow.an_object(out["access"], "access")
     out["access"] = {"mcp": {"toolName": tool_name(slug), **dict(narrow.an_object(access.get("mcp") or {}, "mcp"))}}
     return SECTIONS_READ(out)

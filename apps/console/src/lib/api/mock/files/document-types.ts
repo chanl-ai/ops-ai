@@ -31,6 +31,7 @@ const FIELD_TYPES: DocumentFieldType[] = [
   "number",
   "money",
   "date",
+  "boolean",
   "enum",
 ];
 const ID = /^[a-z][a-z0-9_]{2,63}$/;

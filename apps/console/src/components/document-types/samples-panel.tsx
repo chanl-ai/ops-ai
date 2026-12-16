@@ -303,6 +303,23 @@ function ExpectedValuesEditor({
                             ))}
                           </SelectContent>
                         </Select>
+                      ) : f.type === "boolean" ? (
+                        <Select
+                          value={String(r[f.key] ?? "")}
+                          onValueChange={(v) => set(ri, f.key, v)}
+                        >
+                          <SelectTrigger
+                            aria-label={label}
+                            size="sm"
+                            className="w-full"
+                          >
+                            <SelectValue placeholder="Choose" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="true">True</SelectItem>
+                            <SelectItem value="false">False</SelectItem>
+                          </SelectContent>
+                        </Select>
                       ) : (
                         <Input
                           aria-label={label}

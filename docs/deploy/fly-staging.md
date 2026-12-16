@@ -166,6 +166,17 @@ and `origin/release/*` lack (staging has one database; a revision no develop ima
 with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRATIONS=1` is the owner's override.
 `scripts/tests/test_stg_deploy.py` plants such a migration and sees the refusal.
 
+Also before the build, `deploy/fly/check_staging_env.py` reads the Fly app's secret names (`fly secrets list --json`, the
+list the `OPENAI_API_KEY` check already fetches), REF's `fly.toml` `[env]` and the exports `env.sh` makes, and runs them
+through `ops_host.load`, the host's own reader. It names every `${NAME}` in `processes.toml` that has no value, so a
+missing `OPS_MODELS_KEY_KB` stops the deploy in seconds instead of after the build, when the machine would not start. It
+reads names only and never prints a value. The optional `OPS_RISK_LAB_*` pair is not required, because `env.sh` exports
+each as empty. A name that sits only in a private `staging-*.env` file does not count: the machine never sees it until
+`deploy/fly/staging/apps.py one-secrets` stages it, and the refusal says which unset names wait in those files (names
+only) and which are in none. An `env.sh` that fails under the entrypoint's `set -eu` is refused with its own error. The
+check runs on the deploy path (the GitHub deploy job and
+`make stg-deploy`), which holds the Fly token; a pull request's `checks` job has none, so it runs the check's tests only.
+
 | Step | What it does | Measured on 4d5a9e56 |
 |---|---|---|
 | Build | The `runtime` target on Fly's remote builder, pushed as `registry.fly.io/<your-app>:<sha>` | 31 s with the builder's cache, 177 s without |
@@ -173,6 +184,7 @@ with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRAT
 | Grants | `grants.sql` from `make db-ddl` at REF on a throwaway local PostgreSQL 18, applied through `fly proxy` as the superuser | 38 s (49 s pulling the image) |
 | Health | Polls `ops_host.py --check` over `fly ssh` until every process is up | 10 s |
 | OCR | `deploy/fly/check_ocr.py` on the machine: fails unless Tesseract has English data and documents-service's `/health` does not report OCR missing | not measured |
+| Converter locked down | `deploy/fly/check_converter_lockdown.py` on the machine, read only (also run by `make stg-health`): fails unless the live converter process runs as uid 10001 with no supplementary groups, holds no environment name its entry in `processes.toml` does not set, and, as its own uid and gid, cannot list `/data` or `/tmp/risk-lab`. It prints names and numbers, never an environment value. Network out is not tested: Fly cannot close it for one process | not measured |
 | Plugins | `deploy/images/bake_plugins.py --check` against the app's `OPS_PLUGINS_DIR`: fails unless the plugins match `deploy/plugins.json` by id and version | not measured |
 | Model keys | `deploy/fly/stg_model_keys.sh check` runs `deploy/fly/check_model_keys.py` on the machine: one chat call per `OPS_MODELS_KEY_*` secret with no account named, which models-service refuses with 401 `invalid_key` for a key it does not know and with 400 `tenant_required` for one it does, before any model is called, so it spends nothing. A failure names the secret and `make stg-model-keys`. `STG_SKIP_MODEL_KEY_CHECK=1` (exactly) leaves the step out; only `stg-db-reset` sets it, for its own deploy, and issues the keys itself | not measured |
 | Signed in | The first admin signs in through the origin and lists agents: platform issues the session, agents-service verifies it | not measured |
@@ -255,7 +267,7 @@ It is advisory: `ci-ok` does not need it and has finished before it starts, so a
 
 ### A throwaway app for a risky change
 
-`make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project>` (with `OPENAI_API_KEY` in the environment and `OPS_SECRETS_CMD` set as for `make env-pull`) tries a change on its own Fly app, `<app-prefix>-proto-<NAME>`, before it reaches staging. It runs `stg_deploy.sh` with `STG_APP` set to that app, so the build, grants, process checks and model-key check are the staging ones, and the app uses staging's database; a branch that adds a migration develop lacks is refused in one line, since the database is shared. The staging files are read with `OPS_SECRETS_CMD` into a mode-700 folder that is removed when the run ends, the secrets go to Fly over stdin, and no value is printed. The app is ended when `up` ends, on success, failure or interrupt, unless `KEEP=1`; every app records an expiry two hours out on its machine, and `make stg-prototype-down EXPIRED=1` destroys those past it. `make stg-prototype-down NAME=<short>` ends one and succeeds when it is already gone. `DRY=1` prints every step, with values masked, and runs none. The click walk and smoke check are skipped unless `SKIP_WALK=0`. Not yet run against Fly: that the `[metadata]` expiry reaches the machine (`up` fails and ends the app if it does not), that a new app creates its volume on deploy, and the machine size, which is the staging default.
+`make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project>` (with `OPENAI_API_KEY` in the environment and `OPS_SECRETS_CMD` set as for `make env-pull`) tries a change on its own Fly app, `<app-prefix>-proto-<NAME>`, before it reaches staging. It runs `stg_deploy.sh` with `STG_APP` set to that app, so the build, grants, process checks and model-key check are the staging ones, and the app uses staging's database; a branch that adds a migration develop lacks is refused in one line, since the database is shared. The staging files are read with `OPS_SECRETS_CMD` into a mode-700 folder that is removed when the run ends, the secrets go to Fly over stdin, and no value is printed. The app is ended when `up` ends, on success, failure or interrupt, unless `PROTO_KEEP=1` (not `KEEP`, which `make/python.mk` defines for the keep-going wrapper and which would reach the script as that wrapper's command line); every app records an expiry two hours out on its machine, and `make stg-prototype-down EXPIRED=1` destroys those past it. `make stg-prototype-down NAME=<short>` ends one and succeeds when it is already gone. A `fly apps create` that fails ends the app only when the listing then holds it (Fly can make the app and still return an error); an error that says the name is taken means another run made it, and that app is left alone. `DRY=1` prints every step, with values masked, and runs none. The click walk and smoke check are skipped unless `SKIP_WALK=0`. Not yet run against Fly: that flyctl's taken-name error reads `already been taken` or `already exists` (the test stands in for it), that the `[metadata]` expiry reaches the machine (`up` fails and ends the app if it does not), that a new app creates its volume on deploy, and the machine size, which is the staging default.
 
 ### Production on GitHub: not built yet
 

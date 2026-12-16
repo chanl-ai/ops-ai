@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs" / "usecases" / "lib"))
-from deployed_guard import mark_layers
+from deployed_guard import MODEL_ROUTE, mark_layers
 
 USECASES = "docs/usecases"
 BASELINE = "scripts/usecase-lint-baseline.txt"
@@ -454,6 +454,8 @@ def target_findings(text: str) -> list[str]:
         out.append(f"starts a stack or reaches the machine ({m.group(0).strip()!r})")
     if m := OWN_URL_OR_HEADER.search(text):
         out.append(f"writes a URL or header ({m.group(0).strip()!r}); take them from client(service, role, run)")
+    if m := MODEL_ROUTE.search(text):
+        out.append(f"makes the model answer ({m.group(0)!r}); a deployed-host run makes no model call")
     if WRITES.search(text) and "scratch(" not in text:
         out.append("makes data without scratch() deleting it in a finally")
     return out

@@ -100,14 +100,15 @@ class LegalHold(Out):
 
 class FileDataIn(In):
     """What was read from the file, as the extract workflow records it: the document type and version it was
-    read as, whether a template or the model read it, how many fields wait for a person, and the extraction. A file read
-    with Detect whose kind is none of the team's types has no type and no version: it was not recognised."""
+    read as, whether a template, the values typed into a fillable form or the model read it, how many fields wait for a
+    person, and the extraction. A file read with Detect whose kind is none of the team's types has no type and no
+    version: it was not recognised."""
 
     type_id: str | None = Field(default=None, min_length=1, max_length=64)
     # The type's display name when it was read, so the list shows it without asking documents-service per row.
     type_name: str | None = Field(default=None, max_length=200)
     version: int | None = Field(default=None, ge=1)
-    path: Literal["template", "model"]
+    path: Literal["template", "model", "form"]
     template_id: str | None = Field(default=None, max_length=64)
     fields_to_check: int = Field(ge=0)
     extraction_id: str = Field(min_length=1, max_length=64)
@@ -120,7 +121,7 @@ class FileData(Reply):
     type_id: str | None = None
     type_name: str | None = None
     version: int | None = None
-    path: Literal["template", "model"]
+    path: Literal["template", "model", "form"]
     template_id: str | None = None
     fields_to_check: int
     extraction_id: str

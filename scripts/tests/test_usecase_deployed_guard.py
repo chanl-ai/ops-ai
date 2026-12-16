@@ -245,6 +245,28 @@ def test_deployed_report_fails_on_a_row_marked_safe_that_is_not(tmp_path: Path) 
     assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr
 
 
+def test_deployed_report_never_calls_a_script_that_makes_the_model_answer_safe(tmp_path: Path) -> None:
+    """A script that posts a chat message was reported safe, though the harness refuses it on a deployed host."""
+    area = tmp_path / "docs/usecases/area/scripts"
+    area.mkdir(parents=True)
+    (tmp_path / "docs/usecases/README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | agents-service | t | api | passing | safe |\n"
+    )
+    (area / "test-uc-901-api.py").write_text(
+        "from usecase_harness import client, scratch\n"
+        "with scratch() as run, client('agents', 'builder', run) as api:\n"
+        "    api.post(f\"/chat/threads/{run.prefix}/messages\", json={'content': 'hi'})\n"
+    )
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_usecases.py"), "--root", str(tmp_path), "--deployed"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr
+
+
 # The staging host behind the sweep: rows per team (the X-Team-Id a call carries); each delete is kept with its team.
 SWEEP_SCRIPT = """
 import json, sys
@@ -317,3 +339,168 @@ def test_the_sweep_deletes_the_runs_rows_in_each_roles_team_and_nothing_in_any_o
         ["team_b", "uc1234abcd-b"],
         ["team_b", "uc1234abcd-b.txt"],
     ], done.stdout + done.stderr
+
+
+# An opted-in use case on the staging host, every call answered by a stub that records it. `act` picks the step.
+RUN_SCRIPT = """
+import json, sys
+sys.path.insert(0, {lib!r})
+import httpx
+sent = []
+# The agents staging holds, by id: a name with a run's prefix is that run's own.
+names = {{"a1": "uc", "left1": "uc0001beef-a", "x1": "uc0003beef-x", "other1": "someone-else"}}
+def handle(req):
+    sent.append([req.method, str(req.url)])
+    if req.method == "POST" and req.url.path.endswith("/v1/agents"):
+        return httpx.Response(201, json={{"data": {{"id": "a1"}}}})
+    if req.method == "GET" and "/v1/agents/" in req.url.path:
+        item = req.url.path.rsplit("/", 1)[1]
+        if item not in names:
+            return httpx.Response(404, json={{"error": "not_found"}})
+        return httpx.Response(200, json={{"data": {{"id": item, "name": names[item]}}}})
+    return httpx.Response(204 if req.method == "DELETE" else 200, json={{"data": {{}}}})
+real = httpx.Client.__init__
+def init(self, *a, **kw):
+    kw["transport"] = httpx.MockTransport(handle)
+    real(self, *a, **kw)
+httpx.Client.__init__ = init
+httpx.get = lambda *a, **k: type("R", (), {{"status_code": 200}})()
+import usecase_harness as h
+h.USECASES = h.Path({case_dir!r})
+h._role_headers = lambda role, roles_team=1: {{"X-Team-Id": "team_a"}}
+h.target_team = lambda roles_team=1: f"team_{{roles_team}}"
+act = sys.argv[1]
+try:
+    if act == "local-service":
+        with h._serve("proxy", ["false"], h.free_port(), {{}}) as base:
+            print("base", base)
+    elif act == "model":
+        with h.client("agents") as c:
+            c.post("/v1/chat/threads/t1/messages", json={{"text": "hi"}})
+    elif act == "fail-part-way":
+        with h.scratch() as run, h.client("agents", run=run) as c:
+            c.post("/v1/agents", json={{"name": run.name("a")}})
+            raise RuntimeError("step 2 failed")
+    elif act == "fresh-run":
+        with h.scratch() as run:
+            print("PREFIX", run.prefix)
+    elif act == "stream":
+        with h.client("agents") as c, c.stream("POST", "/v1/chat/threads/t1/messages", json={{"text": "hi"}}):
+            pass
+    elif act == "core-bank":
+        with h.core_bank() as bank:
+            print("bank", bank)
+    elif act == "proxy":
+        with h.proxy() as origin:
+            print("origin", origin)
+    elif act == "acting-team":
+        with h.scratch() as run, h.client("agents", run=run, acts_in=2) as c:
+            c.post("/v1/agents", json={{"name": run.name("a")}})
+            print("LEDGER", run.ledger.read_text().replace("\\n", "|"))
+finally:
+    print("SENT", json.dumps(sent))
+"""
+
+
+def _staging_run(tmp: Path, act: str) -> tuple[int, str, list[list[str]]]:
+    case = tmp / "usecases"
+    case.mkdir(exist_ok=True)
+    (case / "README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | agents-service | t | api | passing | safe |\n"
+    )
+    script = tmp / "test-uc-901-api.py"
+    script.write_text(textwrap.dedent(RUN_SCRIPT).format(lib=str(LIB), case_dir=str(case)))
+    done = subprocess.run(
+        [sys.executable, str(script), act],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "",
+            "OPS_ENV": "staging",
+            "OPS_USECASE_BASE_URL": STAGING,
+            "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev",
+            "OPS_EVIDENCE_DIR": str(tmp / "evidence"),
+        },
+        check=False,
+    )
+    out = done.stdout + done.stderr
+    sent = next((json.loads(line[5:]) for line in done.stdout.splitlines() if line.startswith("SENT ")), [])
+    return done.returncode, out, sent
+
+
+def test_an_opted_in_case_that_starts_a_local_service_on_staging_is_refused_naming_the_rule(tmp_path: Path) -> None:
+    code, out, _ = _staging_run(tmp_path, "local-service")
+    assert code != 0 and "deployed-host guard" in out and "local service" in out and "base " not in out, out
+
+
+def test_a_model_call_on_staging_is_refused_before_it_is_sent(tmp_path: Path) -> None:
+    code, out, sent = _staging_run(tmp_path, "model")
+    assert code != 0 and "deployed-host guard" in out and "model" in out, out
+    assert not any("/messages" in url for _, url in sent), sent
+
+
+def test_a_run_that_fails_part_way_deletes_what_it_made_and_leaves_an_empty_ledger(tmp_path: Path) -> None:
+    code, out, sent = _staging_run(tmp_path, "fail-part-way")
+    assert code != 0 and "step 2 failed" in out, out
+    assert ["DELETE", f"{STAGING}/api/agents/v1/agents/a1"] in sent, sent
+    ledgers = list((tmp_path / "evidence/901/scratch").glob("*.txt"))
+    assert all(not p.read_text().strip() for p in ledgers), [p.read_text() for p in ledgers]
+
+
+def test_a_new_run_first_deletes_what_a_killed_run_left_in_its_ledger(tmp_path: Path) -> None:
+    left = tmp_path / "evidence/901/scratch/uc0001beef.txt"
+    left.parent.mkdir(parents=True)
+    left.write_text(f"# pid 9999999\n{STAGING}/api/agents/v1/agents/left1\t1\n")
+    code, out, sent = _staging_run(tmp_path, "fresh-run")
+    assert code == 0, out
+    assert ["DELETE", f"{STAGING}/api/agents/v1/agents/left1"] in sent, sent
+    assert not left.exists() or not left.read_text().strip(), left.read_text()
+
+
+def _leave(tmp: Path, prefix: str, text: str) -> Path:
+    left = tmp / f"evidence/901/scratch/{prefix}.txt"
+    left.parent.mkdir(parents=True, exist_ok=True)
+    left.write_text(text)
+    return left
+
+
+def test_the_sweep_deletes_nothing_a_forged_ledger_line_names(tmp_path: Path) -> None:
+    """The ledger's team picked the admin the sweep signed in as, and any path under /api/ was deleted: a line naming
+    roles team 3 (the Security team) or an item without the ledger's run prefix must not be deleted."""
+    other_team = _leave(tmp_path, "uc0003beef", f"# pid 9999999\n{STAGING}/api/agents/v1/agents/x1\t3\n")
+    not_ours = _leave(tmp_path, "uc0004beef", f"# pid 9999999\n{STAGING}/api/agents/v1/agents/other1\t1\n")
+    code, out, sent = _staging_run(tmp_path, "fresh-run")
+    assert code == 0 and "PREFIX" in out, out
+    assert not [s for s in sent if s[0] == "DELETE"], sent
+    assert "not swept" in out and other_team.exists() and not_ours.exists(), out
+
+
+def test_a_corrupt_ledger_is_skipped_and_named_and_the_run_goes_on(tmp_path: Path) -> None:
+    _leave(tmp_path, "uc0005beef", "# pid not-a-pid\n")
+    _leave(tmp_path, "uc0006beef", f"# pid 9999999\n{STAGING}/api/agents/v1/agents/left1\tnot-a-team\n")
+    _leave(tmp_path, "not-a-prefix", f"# pid 9999999\n{STAGING}/api/agents/v1/agents/left1\t1\n")
+    code, out, sent = _staging_run(tmp_path, "fresh-run")
+    assert code == 0 and "PREFIX" in out, out
+    assert out.count("not swept") >= 3 and not [s for s in sent if s[0] == "DELETE"], (out, sent)
+
+
+def test_an_item_made_while_acting_in_another_team_is_recorded_with_that_team(tmp_path: Path) -> None:
+    """The sweep signed in as the admin of the sign-in team, so an item made acting in team 2 was unseen, its 404
+    counted as deleted and its line dropped."""
+    code, out, _ = _staging_run(tmp_path, "acting-team")
+    line = next((x for x in out.splitlines() if x.startswith("LEDGER ")), "")
+    assert code == 0 and "/v1/agents/a1\t2" in line, out
+
+
+def test_a_streamed_model_call_on_staging_is_refused_before_it_is_sent(tmp_path: Path) -> None:
+    code, out, sent = _staging_run(tmp_path, "stream")
+    assert code != 0 and "deployed-host guard" in out and "model" in out, out
+    assert not any("/messages" in url for _, url in sent), sent
+
+
+@pytest.mark.parametrize("act", ["core-bank", "proxy"])
+def test_a_local_fake_or_container_on_staging_is_refused_before_it_starts(tmp_path: Path, act: str) -> None:
+    code, out, _ = _staging_run(tmp_path, act)
+    assert code != 0 and "deployed-host guard" in out and "local process" in out, out
+    assert "bank " not in out and "origin " not in out, out

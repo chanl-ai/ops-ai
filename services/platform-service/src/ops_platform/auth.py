@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Required, TypedDict, cast
@@ -39,6 +40,10 @@ STEP_UP_TYPE = "step_up"
 
 def _iso(t: datetime) -> str:
     return t.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 def _hash(secret: str) -> str:
@@ -174,6 +179,10 @@ class Auth:
     step_up_ttl_s: int = STEP_UP_TTL_S
     # The workspace's security team for the token; unset in tests that build Auth by hand.
     workspace: WorkspaceStore | None = None
+    # Seconds the previous refresh token stays accepted after a rotation; 0 accepts none. The app passes the setting.
+    refresh_grace_s: int = 0
+    # Where every session time comes from; a test moves it to pass the window with no sleep.
+    clock: Callable[[], datetime] = utc_now
 
     async def sign_in(self, email: str, password: str, *, request_id: str, source: str | None = None) -> Issued:
         """`source` is the caller's address behind the install's proxies; its wrong passwords are counted beside the
@@ -208,7 +217,7 @@ class Auth:
                 raise _refused()
             case _:
                 pass
-        now = datetime.now(UTC)
+        now = self.clock()
         session_id, secret = new_id("ses"), secrets.token_urlsafe(32)
         await self.store.open_session(
             user,
@@ -230,10 +239,18 @@ class Auth:
         # An assistant's renewal is made at /oauth/token, never here, and is left untouched (not rotated, not revoked).
         if await self.store.grant(ref) is not None:
             raise _refused()
-        now = datetime.now(UTC)
+        now = self.clock()
         fresh = secrets.token_urlsafe(32)
+        # Only hashes are stored, so a retry inside the window gets a new token. The one from the lost reply is then
+        # neither the current nor the previous token: presenting it ends the session like any other copy.
+        grace_since = _iso(now - timedelta(seconds=self.refresh_grace_s)) if self.refresh_grace_s > 0 else None
         rotated = await self.store.rotate(
-            ref, presented=_hash(secret), replacement=_hash(fresh), at=_iso(now), request_id=request_id
+            ref,
+            presented=_hash(secret),
+            replacement=_hash(fresh),
+            at=_iso(now),
+            request_id=request_id,
+            grace_since=grace_since,
         )
         user = await self.store.user(ref.tenant_id, ref.user_id) if rotated else None
         method = await self.store.method(ref) if user else None
@@ -245,21 +262,21 @@ class Auth:
         """The live session behind a token this service issued; a signed-out session is refused at once. `seen`
         records the moment as the session's last seen; a read request passes False and writes nothing."""
         try:
-            claims = cast(Claims, verify(token, self.signer.verifier(AUDIENCE)))
+            claims = cast(Claims, verify(token, self.signer.verifier(AUDIENCE), now=self.clock().timestamp()))
         except TokenError as e:
             raise _refused() from e
         # A step-up names the same session but is not one: only a person's token opens the session behind it.
         if claims.get("kind", "person") != "person":
             raise _refused()
         ref = SessionRef(str(claims.get("tenant_id")), str(claims.get("sub")), str(claims.get("sid")))
-        at = _iso(datetime.now(UTC))
+        at = _iso(self.clock())
         if not await (self.store.touch(ref, at=at) if seen else self.store.live(ref, at=at)):
             raise _refused()
         return ref, claims
 
     async def sign_out(self, token: str, *, request_id: str) -> None:
         ref, _ = await self.session_of(token)
-        await self.store.sign_out(ref, at=_iso(datetime.now(UTC)), request_id=request_id)
+        await self.store.sign_out(ref, at=_iso(self.clock()), request_id=request_id)
 
     async def step_up(self, token: str, password: str, *, request_id: str) -> StepUpIssued:
         """A short-lived proof that the signed-in person re-entered their password. A wrong password is told apart from
@@ -280,7 +297,7 @@ class Auth:
         """Refuses unless `step_up` is this service's unexpired step-up for the session `ref`: the same person and the
         same session, so a step-up taken in another session or by someone else proves nothing here."""
         try:
-            claims = verify(step_up, self.signer.verifier(AUDIENCE))
+            claims = verify(step_up, self.signer.verifier(AUDIENCE), now=self.clock().timestamp())
         except TokenError as e:
             raise Unauthorized("Confirm it is you first.", code="step_up_required") from e
         if (claims.get("typ"), claims.get("sub"), claims.get("sid")) != (STEP_UP_TYPE, ref.user_id, ref.id):
@@ -290,7 +307,7 @@ class Auth:
         """Signed with the same key as the session token, so every service verifies it through the published key
         set. It names the person by `sub` and `email` and carries the session's `aud`; a service compares the subject
         to the person deciding."""
-        now = datetime.now(UTC)
+        now = self.clock()
         claims = {
             "sub": user.id,
             "sid": ref.id,

@@ -304,7 +304,7 @@ _SCALARS = {"string": "text", "number": "number", "integer": "number"}
 def from_json_schema(schema: JsonValue) -> tuple[list[JsonValue], list[str]]:
     """A type's fields made from a JSON Schema object, and every keyword refused, as `<pointer>/<keyword>`. An object
     becomes a group, an array of objects a list, an array of scalars a list of one `value` column; `format: date` or
-    `date-time` makes a date, `enum` an enum with its options, a boolean an enum of true and false; `title` is the
+    `date-time` makes a date, `enum` an enum with its options, a boolean a true-or-false field; `title` is the
     label and `required` marks the field. `$ref` reads only the schema's own `$defs` or `definitions`."""
     problems: list[str] = []
     root = schema if isinstance(schema, dict) else {}
@@ -374,7 +374,7 @@ def from_json_schema(schema: JsonValue) -> tuple[list[JsonValue], list[str]]:
             column = field("value", items, f"{at}/items")
             return None if column is None else {**out, "type": LIST, "fields": [column]}
         if kind == "boolean":
-            return {**out, "type": "enum", "options": ["true", "false"]}
+            return {**out, "type": "boolean"}
         if kind == "string" and node.get("format") in ("date", "date-time"):
             return {**out, "type": "date"}
         if isinstance(kind, str) and kind in _SCALARS:

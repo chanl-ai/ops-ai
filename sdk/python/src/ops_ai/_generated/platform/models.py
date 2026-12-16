@@ -123,6 +123,14 @@ class BusinessLine(TypedDict, closed=True):
     projects: int
 
 
+class BusinessLineIn(TypedDict, closed=True):
+    name: str
+
+
+class BusinessLinesOut(TypedDict, closed=True):
+    data: list[str]
+
+
 class CategoryMix(TypedDict, closed=True):
     high: int
     low: int
@@ -206,6 +214,11 @@ class DraftRisk(TypedDict, closed=True):
 
 class EnvelopeAuditEventOut(TypedDict, closed=True):
     data: AuditEventOut
+    success: Literal[True]
+
+
+class EnvelopeBusinessLinesOut(TypedDict, closed=True):
+    data: BusinessLinesOut
     success: Literal[True]
 
 
@@ -925,6 +938,18 @@ class SubjectIn(TypedDict, closed=True):
     kind: Literal["agent", "workflow"]
 
 
+class SubjectOption(TypedDict, closed=True):
+    disabled: NotRequired[str | None]
+    hint: str
+    id: str
+    label: str
+
+
+class SubjectOptions(TypedDict, closed=True):
+    data: list[SubjectOption]
+    nextCursor: str | None
+
+
 class TeamDeleteCheckOut(TypedDict, closed=True):
     canDelete: bool
     daysLeft: int | None
@@ -1229,6 +1254,11 @@ class EnvelopeSsoStarted(TypedDict, closed=True):
 
 class EnvelopeStepUpOut(TypedDict, closed=True):
     data: StepUpOut
+    success: Literal[True]
+
+
+class EnvelopeSubjectOptions(TypedDict, closed=True):
+    data: SubjectOptions
     success: Literal[True]
 
 

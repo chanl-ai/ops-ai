@@ -9,6 +9,12 @@ export const GIVES_BACK = {
   chunks: { label: 'Passages only', hint: 'No answer is withheld; the agent or workflow answers from the passages.' },
 } as const;
 
+/** The Table rows switch of a source's and a base's Passages settings, named once for both screens. */
+export const TABLE_ROWS = {
+  label: 'Table rows',
+  hint: 'Each table row is its own passage, so a fee, price or other table value is cited with its whole row.',
+} as const;
+
 /**
  * What each starting point fills, as kb-service's PRESETS and DEFAULT_SETTINGS (services/kb-service/src/ops_kb/service.py)
  * hold them; that file is the one source, and these lines say it back. Each is named by what the person gets, with
