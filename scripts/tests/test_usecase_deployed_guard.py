@@ -245,6 +245,28 @@ def test_deployed_report_fails_on_a_row_marked_safe_that_is_not(tmp_path: Path) 
     assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr
 
 
+def test_deployed_report_never_calls_a_script_that_makes_the_model_answer_safe(tmp_path: Path) -> None:
+    """A script that posts a chat message was reported safe, though the harness refuses it on a deployed host."""
+    area = tmp_path / "docs/usecases/area/scripts"
+    area.mkdir(parents=True)
+    (tmp_path / "docs/usecases/README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | agents-service | t | api | passing | safe |\n"
+    )
+    (area / "test-uc-901-api.py").write_text(
+        "from usecase_harness import client, scratch\n"
+        "with scratch() as run, client('agents', 'builder', run) as api:\n"
+        "    api.post(f\"/chat/threads/{run.prefix}/messages\", json={'content': 'hi'})\n"
+    )
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_usecases.py"), "--root", str(tmp_path), "--deployed"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr
+
+
 # The staging host behind the sweep: rows per team (the X-Team-Id a call carries); each delete is kept with its team.
 SWEEP_SCRIPT = """
 import json, sys
