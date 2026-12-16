@@ -121,6 +121,25 @@ def readers(
     return out
 
 
+def ocr_pages(read_by: JsonValue) -> list[int]:
+    """The pages a `readers` list says OCR read, in page order. Read from the list, not from the reading's OCR set: the
+    extraction clears that set once its Markdown replaces the text, and the list is what the result keeps."""
+    found: list[int] = []
+    for entry in read_by if isinstance(read_by, list) else []:
+        if isinstance(entry, dict) and entry.get("reader") == "ocr":
+            page = entry.get("page")
+            if isinstance(page, int):
+                found.append(page)
+    return sorted(found)
+
+
+def ocr_warnings(read_by: JsonValue) -> list[str]:
+    """One sentence per page OCR read, for a read's `warnings`: OCR misreads characters a text layer does not, so a
+    person checking the read knows which pages to look at first. The console reads the page numbers back from these
+    sentences (apps/console/src/lib/ocr-pages.ts), so the wording "Page N was read by OCR" stays."""
+    return [f"Page {n} was read by OCR, so its text may hold misread characters." for n in ocr_pages(read_by)]
+
+
 async def vision_page(
     ask: Callable[[], Awaitable[Any]], page: int, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 ) -> tuple[str | None, str | None]:

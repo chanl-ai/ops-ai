@@ -267,6 +267,9 @@ class Extraction(Out):
     reading_tier: ReadingTierUsed | None = None
     # Counts per status, checks failed and rows per list; null on answers stored before it.
     summary: ExtractionSummary | None = None
+    # What a person should know about how the read was made, one sentence each: "Page N was read by OCR, ..." for each
+    # page OCR read, which may hold misread characters. Left out when there is none.
+    warnings: list[str] | None = None
 
 
 class ClassifyIn(In):

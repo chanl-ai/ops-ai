@@ -1562,7 +1562,7 @@ class Extractor:
             if not fields:
                 out: Json = {
                     "fileId": row.file_id, "proposal": proposal, "fields": {}, "needsReview": [], **limited,
-                    "readingTier": tier,
+                    "readingTier": tier, **_ocr_warnings(tier),
                 }  # fmt: skip
                 _recorded(out, usage)
                 tokens = (usage.input_tokens, usage.output_tokens)
@@ -1620,6 +1620,7 @@ class Extractor:
             out = boxes.with_boxes(out, pages.layout)
         out["path"] = PATH_MODEL
         out["readingTier"] = tier
+        out |= _ocr_warnings(tier)
         if reads:
             # A cell keeps its reads only when they disagreed (F7); the type was for the judge's prompt.
             out["reads"] = {
@@ -1744,7 +1745,7 @@ class Extractor:
         said = e.last.refusal if e.last.code == DECLINED else None
         out["reason"] = {
             "code": INCOMPLETE,
-            "message": _unfinished_words(e),
+            "message": _unfinished_words(e, markdown.ocr_pages(tier.get("pages"))),
             "cause": e.last.code or "model_unavailable",
             "tries": e.tries,
             # The model's own words for a declined reply, masked unless the team turned masking off; the same words
@@ -1752,6 +1753,7 @@ class Extractor:
             "details": [mask(said) if await self.masks(who) else said] if said else None,
         }
         out["readingTier"] = tier
+        out |= _ocr_warnings(tier)
         _recorded(out, usage)
         out |= limited
         async with isolation.request_transaction():
@@ -1879,6 +1881,7 @@ class Extractor:
                 return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage), None
             out = boxes.with_boxes(out, pages.layout) | {"path": PATH_TEMPLATE, "templateId": found.template_id}
             out["readingTier"] = tier
+            out |= _ocr_warnings(tier)
             out |= limited
             _recorded(out, usage)
             if usage.input_tokens or usage.output_tokens:
@@ -2155,8 +2158,16 @@ def _page_lost(ended: str) -> tuple[str, str]:
     return REFUSALS.get(ended, ("model_unavailable", "The model could not answer. Try again."))
 
 
-def _unfinished_words(e: NoAnswer) -> str:
-    """What a person reads on a read that no reply answered, by how its first ask ended."""
+def _ocr_warnings(tier: Json) -> Json:
+    """The result's `warnings`: one sentence per page OCR read, left out when no page was. Taken from the tier's page
+    list: `_markdown` clears the OCR set of the pages it returns."""
+    said = markdown.ocr_warnings(tier.get("pages"))
+    return {"warnings": [*said]} if said else {}
+
+
+def _unfinished_words(e: NoAnswer, ocr: list[int]) -> str:
+    """What a person reads on a read that no reply answered, by how its first ask ended, and the pages OCR read, whose
+    text may be why the model could not answer."""
     ask = {
         DECLINED: "The model declined to read this file.",
         FILTERED: "The provider's content filter stopped the model's reply.",
@@ -2164,7 +2175,9 @@ def _unfinished_words(e: NoAnswer) -> str:
     if ask is None:
         again = ", even after trying again" if e.tries > 1 else ""
         ask = f"The model did not finish reading this file{again}."
-    return f"{ask} Type the required fields yourself."
+    named = ", ".join(str(n) for n in ocr)
+    where = f" Page {named} was read by OCR." if len(ocr) == 1 else f" Pages {named} were read by OCR." if ocr else ""
+    return f"{ask}{where} Type the required fields yourself."
 
 
 def _failure_of(cause: BaseException) -> tuple[str, str]:
