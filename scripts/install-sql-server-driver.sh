@@ -16,6 +16,14 @@ set -euo pipefail
 MSODBCSQL_VERSION=18.7.2.1-1
 cache=${OPS_MSSQL_DEB_CACHE:-}
 
+# A runner image that already ships msodbcsql18 keeps it: a newer one makes the pinned install a downgrade, which
+# apt -y refuses, and any 18.x opens the store's connections.
+if installed=$(dpkg-query -W -f='${Status} ${Version}' msodbcsql18 2>/dev/null) \
+  && [[ $installed == "install ok installed "* ]]; then
+  echo "SQL Server driver ${installed##* } is already on the runner image; kept"
+  exit 0
+fi
+
 if [ -n "$cache" ] && compgen -G "$cache/msodbcsql18_${MSODBCSQL_VERSION}_*.deb" >/dev/null; then
   if sudo ACCEPT_EULA=Y dpkg -i "$cache"/*.deb; then
     echo "SQL Server driver $MSODBCSQL_VERSION installed from the saved copy"

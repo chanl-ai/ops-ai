@@ -29,7 +29,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/mssql-driver
-        key: mssql-driver-${{ runner.os }}-${{ hashFiles('scripts/install-sql-server-driver.sh') }}
+        key: mssql-driver-${{ runner.os }}-${{ env.ImageVersion }}-${{ hashFiles('scripts/install-sql-server-driver.sh') }}
     - if: inputs.mssql_driver == 'true'
       shell: bash
       run: echo "OPS_MSSQL_DEB_CACHE=$(realpath -m ~/.cache/mssql-driver)" >> "$GITHUB_ENV"
