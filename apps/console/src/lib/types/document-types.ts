@@ -14,7 +14,7 @@ type Body<K extends keyof Documents> = NonNullable<NonNullable<Parameters<Docume
 export type ExpectedRecord = Record<string, string | number | null>;
 type Cell = string | number | null;
 
-export type DocumentFieldType = 'text' | 'number' | 'money' | 'date' | 'enum';
+export type DocumentFieldType = 'text' | 'number' | 'money' | 'date' | 'boolean' | 'enum';
 
 /** documents-service types a version's fields as free-form objects; this is the shape the console reads and writes in them. */
 export interface DocumentField {
