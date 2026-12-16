@@ -1784,7 +1784,8 @@ class ConnectionService:
         elif not path.startswith("/") and plugin_of(conn.app_id) and str(conn.auth_kind) == "none":
             # An app that needs no sign-in has no account to read, and its card reads connected from that kind alone
             # (records.account_state): the test records that pass and sends nothing, where "sign in first" would name
-            # a sign-in the app does not have.
+            # a sign-in the app does not have. One that has a public address worth checking keeps a test address on
+            # its account, which this branch is skipped for; without one the test passes unread.
             passed: Json = {
                 "account": "team",
                 "at": _iso(self.clock()),
