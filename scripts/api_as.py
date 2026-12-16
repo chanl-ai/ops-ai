@@ -56,38 +56,69 @@ def roles() -> dict[str, str]:
     return {k: v for k, v in json.loads((SEED / "dev-roles.json").read_text()).items() if not k.startswith("_")}
 
 
+def roster() -> dict[str, Any]:
+    # OPS_ROSTER_FILE points at another roster, for the tests.
+    return json.loads(Path(os.environ.get("OPS_ROSTER_FILE") or SEED / "people.json").read_text())
+
+
 def people() -> list[dict[str, Any]]:
-    return json.loads((SEED / "people.json").read_text())["people"]
+    return roster()["people"]
+
+
+def is_role(who: str) -> bool:
+    """An old role name: dev-roles.json's, or a staging role account's (team-admin, chat_user)."""
+    return who in roles() or who in {"team-admin", "chat_user"}
+
+
+def person_for(who: str) -> dict[str, Any]:
+    """The one roster person `who` names: `<org>/<role>` (the holder of the role in the organisation's home team, its
+    first team), or a full name, first name, email name or email. An email nobody holds stands for itself (local
+    only: staging has no account for it). None found, or two, is refused with one line."""
+    data = roster()
+    if "/" in who:
+        key, _, role = who.partition("/")
+        orgs = {str(o["key"]): o for o in data.get("organisations") or []}
+        org = orgs.get(key.strip().lower())
+        if org is None:
+            raise Refused(f"api: AS={who} names no organisation; use one of {', '.join(orgs)}")
+        home = org["teams"][0]
+        hits = [p for p in data["people"] if p["teams"].get(home) == role]
+        if not hits:
+            held = sorted({str(p["teams"][home]) for p in data["people"] if home in p["teams"]})
+            raise Refused(
+                f"api: AS={who}: nobody holds {role} in {org['name']}'s home team; use one of {', '.join(held)}"
+            )
+    else:
+        wanted = who.strip().lower()
+        hits = [
+            p
+            for p in data["people"]
+            if wanted
+            in (p["email"].lower(), p["name"].lower(), p["name"].split()[0].lower(), p["email"].split("@")[0].lower())
+        ]
+        if not hits and "@" in who:
+            return {"email": who}
+        if not hits:
+            names = ", ".join(f"{p['name'].split()[0].lower()} ({p['email']})" for p in data["people"])
+            raise Refused(
+                f"api: AS={who} is not a dev role or a seeded person; use a role ({', '.join(roles())}), "
+                f"<org>/<role> ({', '.join(str(o['key']) for o in data.get('organisations') or [])}), an email, "
+                f"or one of {names}"
+            )
+    if len(hits) > 1:
+        raise Refused(f"api: AS={who} names {len(hits)} people; use the email: {', '.join(p['email'] for p in hits)}")
+    return hits[0]
 
 
 def email_for(who: str) -> str:
-    """The email `who` names: a dev role, an email, or a seeded person's full name, first name or email name."""
-    known = roles()
-    if who in known:
-        return known[who]
-    if "@" in who:
-        return who
-    wanted = who.strip().lower()
-    hits = [
-        p["email"]
-        for p in people()
-        if wanted in (p["name"].lower(), p["name"].split()[0].lower(), p["email"].split("@")[0].lower())
-    ]
-    if len(hits) == 1:
-        return hits[0]
-    names = ", ".join(f"{p['name'].split()[0].lower()} ({p['email']})" for p in people())
-    if hits:
-        raise Refused(f"api: AS={who} names {len(hits)} people; use the email: {', '.join(hits)}")
-    raise Refused(
-        f"api: AS={who} is not a dev role or a seeded person; use a role ({', '.join(known)}), an email, "
-        f"or one of {names}"
-    )
+    """The email `who` names: a dev role's, or the roster person's (person_for)."""
+    return roles()[who] if who in roles() else str(person_for(who)["email"])
 
 
 def cache_name(env: str, who: str) -> str:
     """The session file's name: the role as before, else the email with anything but [a-z0-9._-] dropped."""
-    # A staging role names an account in staging-roles.env, not a seeded person.
-    key = who if env == "staging" or who in roles() else email_for(who)
+    # A role names its account (on staging, a line in staging-roles.env), so it keeps its own file.
+    key = who if is_role(who) else email_for(who)
     return f"{env}-{re.sub(r'[^a-z0-9._-]', '_', key.lower())}.json"
 
 
@@ -122,6 +153,20 @@ def credentials(env: str, role: str) -> tuple[str, str]:
         if role == "admin":
             admin = _staging_file("staging-admin.env")
             return admin["OPS_BOOTSTRAP_ADMIN_EMAIL"], admin["OPS_BOOTSTRAP_ADMIN_PASSWORD"]
+        if not is_role(role):
+            # A roster person has an account only once make seed-roles made it on a machine that keeps the file;
+            # the address is the roster's, the password the file's.
+            person = person_for(role)
+            key = str(person.get("id") or "").removeprefix("usr_").upper()
+            kept = _staging_file("staging-roles.env") if key else {}
+            email, password = kept.get(f"STG_PERSON_{key}_EMAIL"), kept.get(f"STG_PERSON_{key}_PASSWORD")
+            if not key or not email or not password:
+                raise Refused(
+                    f"api: AS={role} has no account on staging; run make seed-roles ENV=staging on a machine that "
+                    "keeps staging-roles.env, then update the STAGING_ROLES_ENV secret (the first organisation's "
+                    "people sign in by role there: AS=builder)"
+                )
+            return email, password
         # Staging runs outside dev mode, so the seeded dev people do not exist there; each member role has its own
         # account in staging-roles.env (deploy/fly/role_accounts.py). AS=team-admin is that file's admin.
         key = "ADMIN" if role == "team-admin" else role.upper().replace("-", "_")

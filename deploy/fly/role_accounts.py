@@ -100,6 +100,40 @@ def roles_file() -> Path:
     return Path(os.environ.get("OPS_STAGING_CONFIG") or Path.home() / ".config" / "ops-ai") / FILE
 
 
+def roster_file() -> Path:
+    # OPS_ROSTER_FILE points at another roster, for the tests.
+    return Path(os.environ.get("OPS_ROSTER_FILE") or SEED_DIR / "people.json")
+
+
+@dataclass(frozen=True)
+class RosterPerson:
+    """A roster person (people.json) in an organisation's teams, as they exist on a deployed install."""
+
+    id: str
+    email: str
+    # Staging team name -> role. A team outside every organisation (the dev seed's Platform) is left out.
+    teams: dict[str, str]
+
+    @property
+    def key(self) -> str:
+        return f"STG_PERSON_{self.id.removeprefix('usr_').upper()}_"
+
+
+def roster_people() -> list[RosterPerson]:
+    """Every roster person who belongs to an organisation's team. On a deployed install each organisation team is
+    made under '<organisation> - <team>', so it never meets a team the install already holds."""
+    data = json.loads(roster_file().read_text())
+    names = {str(t["id"]): str(t["name"]) for t in data["teams"]}
+    # The first organisation is the install's own (the dev seed's bank): on staging its people are the role accounts.
+    staged = {t: f"{o['name']} - {names[t]}" for o in (data.get("organisations") or [])[1:] for t in o["teams"]}
+    people = []
+    for person in data["people"]:
+        teams = {staged[t]: str(role) for t, role in person["teams"].items() if t in staged}
+        if teams:
+            people.append(RosterPerson(str(person["id"]), str(person["email"]), teams))
+    return people
+
+
 def read_env(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
@@ -208,6 +242,28 @@ def check(platform: str, *, dev: bool) -> int:
                 f"FAIL role {role}{named}: {problem}" if problem else f"ok role {role}{named} signs in and holds it",
                 flush=True,
             )
+    if not dev:
+        failed += _check_roster(platform, values)
+    return failed
+
+
+def _check_roster(platform: str, values: dict[str, str]) -> int:
+    """Each roster person with lines signs in and holds their role in each of their organisation teams, by name."""
+    failed = 0
+    for person in roster_people():
+        email, password = values.get(f"{person.key}EMAIL", ""), values.get(f"{person.key}PASSWORD", "")
+        if not email or not password:
+            print(f"SKIP person {person.id}: no {person.key}* in {roles_file()}; fix: {SEED_FIX}", flush=True)
+            continue
+        status, session = _call(platform, "/v1/auth/sign-in", {"email": email, "password": password})
+        me = _call(platform, "/v1/me", token=session["token"])[1] if status == 200 and session else None
+        held = {str(t.get("name")): t.get("role") for t in (me or {}).get("teams") or []}
+        wrong = [f"{name} ({held.get(name) or 'no role'}, not {role})" for name, role in person.teams.items()
+                 if held.get(name) != role]  # fmt: skip
+        problem = f"sign-in answered {status}" if me is None else ", ".join(wrong)
+        failed += bool(problem)
+        said = f"FAIL person {person.id}: {problem}; fix: {SEED_FIX}" if problem else f"ok person {person.id}"
+        print(said, flush=True)
     return failed
 
 
@@ -271,6 +327,15 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
         made, lost = _seed_team(sample_team, admin, values, n, admin_email.rpartition("@")[2], generate=generate)
         new_lines += made
         failed += lost
+    made, lost = _seed_roster(
+        sample_team,
+        admin,
+        values,
+        generate=generate,
+        again=lambda: sample_team.sign_in(urls, admin_email, admin_values["OPS_BOOTSTRAP_ADMIN_PASSWORD"], team),
+    )
+    new_lines += made
+    failed += lost
     if new_lines:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a") as f:
@@ -344,6 +409,57 @@ def _seed_team(
             print(f"FAIL role {role}{named}: no invitation was made for it", flush=True)
             continue
         print(f"{state} role {role}{named}", flush=True)
+    return new_lines, failed
+
+
+def _seed_roster(
+    sample_team: Any, admin: Any, values: dict[str, str], *, generate: bool, again: Any
+) -> tuple[list[str], int]:
+    """Each roster person's account invited into their organisation teams; returns the file lines it made and how many
+    people failed. A person with no lines is made only with --generate; a runner prints SKIP, so a deploy stays
+    green."""
+    path = roles_file()
+    todo: list[tuple[RosterPerson, str, bool]] = []
+    for person in roster_people():
+        password = values.get(f"{person.key}PASSWORD", "")
+        if values.get(f"{person.key}EMAIL") and password:
+            todo.append((person, password, False))
+        elif generate:
+            todo.append((person, secrets.token_urlsafe(18), True))
+        else:
+            print(f"SKIP person {person.id}: no {person.key}* in {path}; {SEED_FIX} on a machine that keeps the file")
+    if not todo:
+        return [], 0
+    failed = 0
+    try:
+        names = sorted({t for p, _, _ in todo for t in p.teams})
+        ids = {name: sample_team.ensure_team(admin, {"name": name}) for name in names}
+    except sample_team.Refused as refused:
+        print(f"FAIL roster: an organisation team could not be made ({refused.code or refused.status}); nobody invited")
+        return [], len(todo)
+    # A token names its teams when it is issued, so invitations into a team made above need a fresh one.
+    admin = again()
+    new_lines: list[str] = []
+    for person, password, made in todo:
+        problem = None
+        for name, role in person.teams.items():
+            try:
+                # ensure_members prints the address; a deploy log is public, so its lines are kept out of it.
+                with contextlib.redirect_stdout(io.StringIO()) as said:
+                    sample_team.ensure_members(admin, ids[name], [(person.email, role)], password)
+            except sample_team.Refused as refused:
+                problem = f"the invitation into {name} was refused ({refused.code or refused.status})"
+                break
+            if said.getvalue().startswith("FAIL"):
+                problem = f"no invitation was made into {name}"
+                break
+        if problem:
+            failed += 1
+            print(f"FAIL person {person.id}: {problem}", flush=True)
+            continue
+        if made:
+            new_lines += [f"{person.key}EMAIL={person.email}", f"{person.key}PASSWORD={password}"]
+        print(f"{'MADE' if made else 'FOUND'} person {person.id}", flush=True)
     return new_lines, failed
 
 
