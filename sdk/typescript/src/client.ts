@@ -454,11 +454,11 @@ export class OpsAI {
    * and the rest; no credential comes from them. A profile marked `anonymous: true` holds no credential and sends only its
    * team, for a local dev-auth stack; every address it reaches must be this machine's. Node only; a browser has no login file. */
   static fromLogin(profile?: string, options: Omit<Partial<Config>, 'apiKey' | 'accessToken' | 'session'> = {}): OpsAI {
-    const { anonymous, ...saved } = savedOptions(profile);
+    const { anonymous, found: exists, ...saved } = savedOptions(profile);
     if (!(saved.apiKey || saved.accessToken || anonymous)) {
       // A profile that exists but holds no key or token (an address and team only) is a different fix from a missing one.
       const named = profile ? `profile ${profile}` : 'the current profile';
-      const found = saved.baseUrl || saved.team
+      const found = exists
         ? `${named} holds no API key or token. Run \`opsai login\`, or on a local dev stack add "anonymous": true to it`
         : `No saved login for ${named}: run \`opsai login\``;
       throw new MissingCredential(`${found}, or pass apiKey to new OpsAI().`);

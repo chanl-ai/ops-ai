@@ -71,6 +71,11 @@ an API key, the token is sent and the key is not, as in the TypeScript SDK. On a
 pass `services={"agents": "<address>", ...}` with each area's own address. Calls time out after 30 seconds, and
 `timeout=` and `max_retries=` change that.
 
+`OpsAI.anonymous(base_url)` sends no credential and no team, for the routes that need none, such as sign-in. On a local
+dev stack, a saved profile marked `"anonymous": true` holds no key or token and sends only its team. `from_login`
+refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
+no mark raises `MissingCredential`, which names both fixes.
+
 To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
 on its own, and `ops.with_team("team_lending")` returns a client for the same credential in another team.
 

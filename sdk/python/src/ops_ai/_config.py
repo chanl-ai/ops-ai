@@ -210,7 +210,7 @@ def login_config(
         found = (
             f"Profile {name} in {config_path()} holds no API key or token. Run `opsai login`, or on a local dev stack "
             'add "anonymous": true to it'
-            if saved
+            if name in (_saved().get("profiles") or {})
             else f"No saved login for profile {name} in {config_path()}: run `opsai login`"
         )
         raise MissingCredential(f"{found}, or pass api_key= to OpsAI().")
