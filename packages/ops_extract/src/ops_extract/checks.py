@@ -91,22 +91,20 @@ _NUMBER_SIGN = re.compile(r"\.?\s*#?\s*\d|\.\s+of\b")
 _TICKS = {"checked": True, "ticked": True, "unchecked": False, "unticked": False}
 
 
-def _boolean_meanings(quote: str) -> list[bool]:
-    """The values a quote says for a true-or-false field, one per meaning word: yes and true, no and false, a tick word
-    (`_TICKS`) with the negation before it read as false. Whole words only, so "Policy No. 4471" says nothing and
-    "Box not checked" says false."""
+def _boolean_meanings(quote: str) -> set[bool]:
+    """The values a quote says for a true-or-false field: yes, true and a tick word (`_TICKS`) say true, no and false
+    say false, and a "not" right before the word turns it round. Whole words only, so "Policy No. 4471" says nothing,
+    "Box not checked" and "Not true" say false. A quote that says both ("Yes, no changes") returns both."""
     text = re.sub(r"n't\b", " not", fold(quote))
     words = list(_WORD.finditer(text))
-    said: list[bool] = []
+    said: set[bool] = set()
     for i, found in enumerate(words):
         word = found.group()
-        if word in _TICKS:
-            negated = i > 0 and words[i - 1].group() == "not"
-            said.append(_TICKS[word] != negated)
-        elif word == "no" and _NUMBER_SIGN.match(text, found.end()):
+        if word == "no" and _NUMBER_SIGN.match(text, found.end()):
             continue
-        elif (meant := BOOLEAN_WORDS.get(word)) is not None:
-            said.append(meant)
+        meant = _TICKS.get(word, BOOLEAN_WORDS.get(word))
+        if meant is not None:
+            said.add(meant != (i > 0 and words[i - 1].group() == "not"))
     return said
 
 
@@ -118,8 +116,9 @@ def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> boo
         return False
     kind = str(field.get("type") or "text")
     if kind == "boolean":
-        # The value is read in its canonical form, so the word it was printed as ("No" for false) is not in it.
-        return any(said is value for said in _boolean_meanings(quote))
+        # The value is read in its canonical form, so the word it was printed as ("No" for false) is not in it. A quote
+        # that says both meanings backs neither: whichever the model answered is a guess.
+        return isinstance(value, bool) and _boolean_meanings(quote) == {value}
     if kind in ("number", "money"):
         if not isinstance(value, int | float | str):
             raise Malformed(f"{kind} value {value!r} is not a number")
