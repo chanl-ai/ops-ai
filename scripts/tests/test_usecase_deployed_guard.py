@@ -347,10 +347,17 @@ import json, sys
 sys.path.insert(0, {lib!r})
 import httpx
 sent = []
+# The agents staging holds, by id: a name with a run's prefix is that run's own.
+names = {{"a1": "uc", "left1": "uc0001beef-a", "x1": "uc0003beef-x", "other1": "someone-else"}}
 def handle(req):
     sent.append([req.method, str(req.url)])
     if req.method == "POST" and req.url.path.endswith("/v1/agents"):
         return httpx.Response(201, json={{"data": {{"id": "a1"}}}})
+    if req.method == "GET" and "/v1/agents/" in req.url.path:
+        item = req.url.path.rsplit("/", 1)[1]
+        if item not in names:
+            return httpx.Response(404, json={{"error": "not_found"}})
+        return httpx.Response(200, json={{"data": {{"id": item, "name": names[item]}}}})
     return httpx.Response(204 if req.method == "DELETE" else 200, json={{"data": {{}}}})
 real = httpx.Client.__init__
 def init(self, *a, **kw):
@@ -361,6 +368,7 @@ httpx.get = lambda *a, **k: type("R", (), {{"status_code": 200}})()
 import usecase_harness as h
 h.USECASES = h.Path({case_dir!r})
 h._role_headers = lambda role, roles_team=1: {{"X-Team-Id": "team_a"}}
+h.target_team = lambda roles_team=1: f"team_{{roles_team}}"
 act = sys.argv[1]
 try:
     if act == "local-service":
@@ -376,6 +384,16 @@ try:
     elif act == "fresh-run":
         with h.scratch() as run:
             print("PREFIX", run.prefix)
+    elif act == "stream":
+        with h.client("agents") as c, c.stream("POST", "/v1/chat/threads/t1/messages", json={{"text": "hi"}}):
+            pass
+    elif act == "core-bank":
+        with h.core_bank() as bank:
+            print("bank", bank)
+    elif act == "acting-team":
+        with h.scratch() as run, h.client("agents", run=run, acts_in=2) as c:
+            c.post("/v1/agents", json={{"name": run.name("a")}})
+            print("LEDGER", run.ledger.read_text().replace("\\n", "|"))
 finally:
     print("SENT", json.dumps(sent))
 """
@@ -430,8 +448,54 @@ def test_a_run_that_fails_part_way_deletes_what_it_made_and_leaves_an_empty_ledg
 def test_a_new_run_first_deletes_what_a_killed_run_left_in_its_ledger(tmp_path: Path) -> None:
     left = tmp_path / "evidence/901/scratch/uc0001beef.txt"
     left.parent.mkdir(parents=True)
-    left.write_text(f"{STAGING}/api/agents/v1/agents/left1\n")
+    left.write_text(f"# pid 9999999\n{STAGING}/api/agents/v1/agents/left1\t1\n")
     code, out, sent = _staging_run(tmp_path, "fresh-run")
     assert code == 0, out
     assert ["DELETE", f"{STAGING}/api/agents/v1/agents/left1"] in sent, sent
     assert not left.exists() or not left.read_text().strip(), left.read_text()
+
+
+def _leave(tmp: Path, prefix: str, text: str) -> Path:
+    left = tmp / f"evidence/901/scratch/{prefix}.txt"
+    left.parent.mkdir(parents=True, exist_ok=True)
+    left.write_text(text)
+    return left
+
+
+def test_the_sweep_deletes_nothing_a_forged_ledger_line_names(tmp_path: Path) -> None:
+    """The ledger's team picked the admin the sweep signed in as, and any path under /api/ was deleted: a line naming
+    roles team 3 (the Security team) or an item without the ledger's run prefix must not be deleted."""
+    other_team = _leave(tmp_path, "uc0003beef", f"# pid 9999999\n{STAGING}/api/agents/v1/agents/x1\t3\n")
+    not_ours = _leave(tmp_path, "uc0004beef", f"# pid 9999999\n{STAGING}/api/agents/v1/agents/other1\t1\n")
+    code, out, sent = _staging_run(tmp_path, "fresh-run")
+    assert code == 0 and "PREFIX" in out, out
+    assert not [s for s in sent if s[0] == "DELETE"], sent
+    assert "not swept" in out and other_team.exists() and not_ours.exists(), out
+
+
+def test_a_corrupt_ledger_is_skipped_and_named_and_the_run_goes_on(tmp_path: Path) -> None:
+    _leave(tmp_path, "uc0005beef", "# pid not-a-pid\n")
+    _leave(tmp_path, "uc0006beef", f"# pid 9999999\n{STAGING}/api/agents/v1/agents/left1\tnot-a-team\n")
+    _leave(tmp_path, "not-a-prefix", f"# pid 9999999\n{STAGING}/api/agents/v1/agents/left1\t1\n")
+    code, out, sent = _staging_run(tmp_path, "fresh-run")
+    assert code == 0 and "PREFIX" in out, out
+    assert out.count("not swept") >= 3 and not [s for s in sent if s[0] == "DELETE"], (out, sent)
+
+
+def test_an_item_made_while_acting_in_another_team_is_recorded_with_that_team(tmp_path: Path) -> None:
+    """The sweep signed in as the admin of the sign-in team, so an item made acting in team 2 was unseen, its 404
+    counted as deleted and its line dropped."""
+    code, out, _ = _staging_run(tmp_path, "acting-team")
+    line = next((x for x in out.splitlines() if x.startswith("LEDGER ")), "")
+    assert code == 0 and "/v1/agents/a1\t2" in line, out
+
+
+def test_a_streamed_model_call_on_staging_is_refused_before_it_is_sent(tmp_path: Path) -> None:
+    code, out, sent = _staging_run(tmp_path, "stream")
+    assert code != 0 and "deployed-host guard" in out and "model" in out, out
+    assert not any("/messages" in url for _, url in sent), sent
+
+
+def test_a_local_fake_on_staging_is_refused_before_it_starts(tmp_path: Path) -> None:
+    code, out, _ = _staging_run(tmp_path, "core-bank")
+    assert code != 0 and "deployed-host guard" in out and "local process" in out and "bank " not in out, out
