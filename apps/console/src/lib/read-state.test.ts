@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { correctedRecords, readBadge, waitReason } from './read-state.ts';
+import { citationSource, correctedRecords, readBadge, waitReason } from './read-state.ts';
 import type { DocumentRead } from './types/domain.ts';
 import type { Extraction } from './types/extractions.ts';
 
@@ -60,4 +60,11 @@ test('a true-or-false field typed with a word that is neither is not turned into
 
 test('a text field corrected to the word false stays the text false', () => {
   assert.deepEqual(corrections('string', ['false', 'No']), ['false', 'No']);
+});
+
+test('a value typed into a form names its form field, and a value read from a page keeps its quote', () => {
+  assert.equal(citationSource({ page: 1, quote: null, kind: 'form_field', name: 'Full name' }), 'Form field: Full name');
+  assert.equal(citationSource({ page: 2, quote: 'PL-90385217' }), 'PL-90385217');
+  assert.equal(citationSource({ page: 1, quote: null }), null);
+  assert.equal(citationSource(null), null);
 });
