@@ -28,7 +28,7 @@ on Enter.
 | 4 | He clicks the Save button | "Saved as version" |
 | 5 | Sam opens Settings (Members), where nothing is served by a service | a Preview badge in the header, and on the Settings row of the app sidebar when read from a page outside Settings (Settings has its own sidebar); Files and Access carry none, since files-service and platform-service serve them |
 | 6 | He opens Egress, which tools-service serves | no badge in the header |
-| 7 | He opens Wiki and Model inventory, then Guardrails | Wiki and Model inventory carry the badge (no service URL serves them); Guardrails does not (agents-service) |
+| 7 | He opens Wiki, then Guardrails | Wiki carries the badge (no service URL serves it); Guardrails does not (agents-service). Model inventory, also unserved, exists only while `sample_settings` is on |
 
 ## Acceptance layers
 
@@ -42,4 +42,4 @@ Run with `tabIndex={0}` put back on the row: steps 1 and 2 went red (25 rows wit
 54 before the pagination). Run with `isPreviewPath` returning false: step 5 went red. Step 3: with the Storage settings
 wrapped in a `<form>` whose Save button is `type="submit"` and no `holdEnter`, step 3 went red
 (`["PUT /v1/settings/storage"]`); the Storage page has no form, so the check can only fail when one is added. Step 7 went red with
-`isPreviewPath` returning false (Wiki and Model inventory showed no badge).
+`isPreviewPath` returning false (Wiki showed no badge).

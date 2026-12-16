@@ -1,0 +1,789 @@
+"""Table rows as the default split of a file source, by failure mode: items built before they recorded their settings
+that are never rebuilt once the default gains `table_rows`, a base that saved the old default pinning new sources to it,
+the switch back to the old split, and the knowledge schedule that moves existing sources over: one that never upgrades
+a source saved with the old steps, starts a run on every pass for an item that cannot be rebuilt, starts every rebuild
+at once, or leaves a document card naming the pieces the rows replaced; and one that cannot tell a person's choice of
+steps from the old default, so a rollback or a choice is undone on the next pass. The schedule is driven as its
+background process runs it (`keep_syncing`), one pass at a time, over a real store."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+from datetime import datetime
+from pathlib import Path
+from tempfile import mkdtemp
+from typing import Any
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_identity.fastapi import DEV_TEAM
+from ops_kb import schedule
+from ops_kb.agents import StaticAgents
+from ops_kb.files import KnowledgeFiles
+from ops_kb.search import HybridRetriever
+from ops_kb.service import KnowledgeService, Who
+from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import CardWrite, ChunkRow, kb_bases, kb_items, kb_sources, outbox_relay
+from ops_kb.store.vectors import PgVectorStore
+from ops_service_kit.http import JsonValue
+from ops_service_kit.narrow import json_object
+from ops_service_kit.settings import Settings
+from ops_store import isolation
+from ops_store.team_scope import acting_as
+
+from .conftest import kb_client
+from .pdfs import HARDSHIP
+from .readings_fake import LocalReadings
+from .test_bases_and_sources import data
+from .test_rebuild import finished
+from .test_settings_audit import AuditLog
+from .test_sync import file_source, upload
+from .test_sync_settings import base, texts
+from .vectors_fake import ConceptEmbedder
+
+SWITCH = "OPS_KB_TABLE_ROWS_DEFAULT"
+LEGACY = ["structure", "context_headers"]
+WITH_ROWS = ["structure", "context_headers", "table_rows"]
+# Two rows that differ by a number: a table kept whole in its text puts both fees in one piece.
+FEES = (
+    "Fees by currency.\n\n| Currency | Fee | Settles |\n|---|---|---|\n"
+    "| Swiss franc 1 | fee 21 dollars | in 1 days |\n"
+    "| Swiss franc 4 | fee 51 dollars | in 2 days |\n"
+    "| Euro 2 | fee 32 dollars | in 3 days |"
+)
+ASK = "what is the fee for Swiss franc 4"
+
+
+@pytest.fixture(autouse=True)
+def rows_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most of this file is about the move to rows, which the code no longer makes by itself: the switch is set on
+    here, and a test that needs it off or unset says so."""
+    monkeypatch.setenv(SWITCH, "true")
+
+
+async def _written(engine: AsyncEngine, tenant: str, reason: str, *updates: sa.Update) -> None:
+    """Runs updates the API cannot make, in the tenant's scope as the store's own writes run, and checks that each one
+    matched a row. SQL Server's row filter hides every row from a connection that carries no session context, so an
+    update on `engine.begin()` there matches nothing and raises nothing, so a test starts from the wrong state."""
+    with isolation.tenant_wide(reason, tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as c:
+            for update in updates:
+                done = await c.execute(update)
+                assert done.rowcount > 0, f"{reason}: no row matched"
+
+
+async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> None:
+    """The source and its item as they were before settings were saved and items recorded what they were built with."""
+    await _written(
+        engine,
+        tenant,
+        "test: a source and item from before settings were saved",
+        sa.update(kb_sources)
+        .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
+        .values(settings=None),
+        sa.update(kb_items)
+        .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
+        .values(indexed_with=None),
+    )
+
+
+async def _as_saved_before_table_rows(engine: AsyncEngine, tenant: str, kb_id: str) -> None:
+    """The base as every one was stored before table rows: its source defaults hold the old default steps and nothing
+    says a person chose them. A create that names the steps is a choice, so this cannot be made over the API."""
+    await _written(
+        engine,
+        tenant,
+        "test: a base saved before table rows",
+        sa.update(kb_bases)
+        .where(kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id)
+        .values(settings={"sourceDefaults": {"strategies": LEGACY, "size": 400, "overlap": 40, "childSize": 120}}),
+    )
+
+
+async def _read_under_other_ocr(engine: AsyncEngine, tenant: str, source_id: str) -> None:
+    """The source's items as they were read when the environment's OCR mode was another one."""
+    await _written(
+        engine,
+        tenant,
+        "test: an item read under another OCR mode",
+        sa.update(kb_items)
+        .where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id)
+        .values(read_with="reading-1:off:eng"),
+    )
+
+
+async def _without_file(engine: AsyncEngine, tenant: str, source_id: str) -> None:
+    """The item as an app connection's fetch made it before fetched content was kept as a file."""
+    await _written(
+        engine,
+        tenant,
+        "test: an item that kept no file",
+        sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.source_id == source_id).values(file_id=""),
+    )
+
+
+async def fee_source(client: httpx.AsyncClient, kb_id: str, name: str = "Fee pages") -> dict[str, Any]:
+    """A text source read by the base, with the fee table written into it as one item."""
+    src = data(await client.post("/v1/sources", json={"type": "text", "name": name, "kbIds": [kb_id]}), 201)
+    item = {"name": "wire-fees", "title": "Wire fees", "text": FEES}
+    data(await client.post(f"/v1/sources/{src['id']}/items", json=item))
+    return src
+
+
+class OneTenantStore(KnowledgeStore):
+    """The store the schedule visits one tenant of. A pass visits every tenant holding a source, and the sources other
+    tests left in the database are stale too: the cap of two rebuilds would hand them out before the test's own."""
+
+    def __init__(self, engine: AsyncEngine, tenant: str) -> None:
+        super().__init__(engine)
+        self.only = tenant
+
+    async def tenants(self) -> list[str]:
+        return [self.only]
+
+
+def beat_service(
+    engine: AsyncEngine,
+    tenant: str,
+    intake: KnowledgeFiles,
+    readings: LocalReadings | None = None,
+    embedder: ConceptEmbedder | None = None,
+) -> KnowledgeService:
+    """The service the knowledge schedule runs on, with the environment's switch as it is when this is called. With an
+    `embedder` its rebuilds embed the pieces they write, as the running service's do."""
+    return KnowledgeService(
+        OneTenantStore(engine, tenant),
+        intake,
+        HybridRetriever(engine, embedder),
+        StaticAgents(),
+        readings=readings or LocalReadings(intake),
+        embedder=embedder,
+        vectors=PgVectorStore(engine) if embedder is not None else None,
+    )
+
+
+async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One pass of the knowledge schedule as its background process runs it, over the service's tenant. The process ends
+    itself after the last step of the pass, so a test sees exactly one and the rebuilds it started keep running."""
+    stop = asyncio.Event()
+    last = schedule.purge_scores
+
+    async def then_stop(svc: KnowledgeService, now: datetime) -> int:
+        try:
+            return await last(svc, now)
+        finally:
+            stop.set()
+
+    monkeypatch.setattr(schedule, "purge_scores", then_stop)
+    try:
+        await asyncio.wait_for(schedule.keep_syncing(service, stop), timeout=20)
+    finally:
+        monkeypatch.setattr(schedule, "purge_scores", last)
+
+
+async def settled(service: KnowledgeService) -> None:
+    """The rebuilds a pass started, and any they started in turn, run to their end; one that raised left its run."""
+    while service.rebuilds:
+        await asyncio.gather(*list(service.rebuilds), return_exceptions=True)
+
+
+async def settings_runs(client: httpx.AsyncClient, source_id: str) -> list[dict[str, Any]]:
+    runs = data(await client.get(f"/v1/sources/{source_id}/runs"))["data"]
+    return [r for r in runs if r["trigger"] == "settings"]
+
+
+async def test_items_with_no_recorded_settings_are_rebuilt_once_the_default_gains_table_rows(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such an item was split with the defaults of its day; read against today's it looks up to date and never
+    rebuilds, so its tables stay in one piece."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as before:
+        src = await file_source(before)
+        await upload(before, src["id"], "hardship.pdf", HARDSHIP)
+        data(await before.post(f"/v1/sources/{src['id']}/sync"))
+        await _as_first_built(engine, tenant, src["id"])
+        assert data(await before.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
+    monkeypatch.setenv(SWITCH, "true")
+    async with kb_client(engine, tenant, files=intake) as after:
+        assert data(await after.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is True
+        data(await after.post(f"/v1/sources/{src['id']}/sync"))
+        assert data(await after.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
+
+
+async def test_a_base_that_saved_the_old_default_does_not_pin_new_sources_to_it(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
+) -> None:
+    """Every base saved the default steps with its settings, so each one held the old list; read as a choice, it would
+    keep every new source of an existing base off table rows. The base is planted in the database: the same steps sent
+    over the API are a person's choice (the test below), and this one pinned them as the old default."""
+    kb_id = await base(client, "Fee schedules")
+    await _as_saved_before_table_rows(engine, tenant, kb_id)
+    shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
+    src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}), 201)
+    assert shown["sourceDefaults"]["strategies"] == WITH_ROWS
+    assert src["ingest"]["strategies"] == [*WITH_ROWS, "card"]
+
+
+async def test_switching_the_default_off_gives_a_new_source_the_old_split(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The way back if row pieces answer worse in production: a setting, with no code change."""
+    steps: dict[str, list[str]] = {}
+    for flag in ("true", "false"):
+        monkeypatch.setenv(SWITCH, flag)
+        async with kb_client(engine, tenant) as client:
+            made = data(await client.post("/v1/sources", json={"type": "push", "name": f"Fees {flag}"}), 201)
+            steps[flag] = made["ingest"]["strategies"]
+    assert steps == {"true": [*WITH_ROWS, "card"], "false": [*LEGACY, "card"]}
+
+
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
+async def test_the_schedule_moves_a_source_saved_with_the_old_steps_to_table_rows_and_back_with_the_switch(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A preset change re-indexes nothing: a source saved with the old steps keeps them, and its table keeps both
+    fees in one piece, until the schedule saves the new steps and rebuilds it, in the audit log as the schedule's
+    change. Turned off, the same pass puts it back at once, though the last rebuild was moments ago."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        src = await fee_source(old, kb_id)
+        assert src["ingest"]["strategies"] == [*LEGACY, "card"]
+        whole = (await texts(old, kb_id, ASK))[0]
+    assert "fee 21 dollars" in whole and "fee 51 dollars" in whole, whole
+
+    monkeypatch.setenv(SWITCH, "true")
+    service = beat_service(engine, tenant, intake)
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as new:
+        shown = data(await new.get(f"/v1/sources/{src['id']}"))
+        row = (await texts(new, kb_id, ASK))[0]
+        runs = await settings_runs(new, src["id"])
+    assert shown["ingest"]["strategies"] == [*WITH_ROWS, "card"], shown["ingest"]
+    assert (shown["ingest"]["preset"], shown["reindexNeeded"]) == ("documents", False), shown
+    assert "fee 51 dollars" in row and "fee 21 dollars" not in row, row
+    assert len(runs) == 1, f"the second pass started another run: {runs}"
+
+    monkeypatch.setenv(SWITCH, "false")
+    service = beat_service(engine, tenant, intake)
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as back:
+        shown = data(await back.get(f"/v1/sources/{src['id']}"))
+        again = (await texts(back, kb_id, ASK))[0]
+    # With the switch off the old steps are the default, so they read as Documents and not as Email templates.
+    assert (shown["ingest"]["strategies"], shown["ingest"]["preset"], shown["reindexNeeded"]) == (
+        [*LEGACY, "card"],
+        "documents",
+        False,
+    ), shown
+    assert "fee 21 dollars" in again and "fee 51 dollars" in again, again
+
+    log = AuditLog()
+    relay = outbox_relay(engine, {"platform": log.client()})
+    while await relay.once():
+        pass
+    moved = [e for e in log.about(src["id"]) if e["payload"]["action"] == "knowledge.source.settings"]
+    assert [e["actor"] for e in moved] == ["knowledge schedule", "knowledge schedule"], moved
+
+
+class BrokenReadings(LocalReadings):
+    """Fails to read the files named in `broken`, as a document the split cannot take does."""
+
+    broken: frozenset[str] = frozenset()
+
+    async def reading(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, Any]:
+        if file_id in self.broken:
+            raise RuntimeError("the reading cannot be split")
+        return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+
+
+async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passes_after(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An item that fails to rebuild, or has no stored file to rebuild from, stays built under the old settings, so
+    each pass would find it again and start a run: one a minute for ever. The one with no file still gets its steps."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        failing = await fee_source(old, kb_id, "Fee pages")
+        no_file = await fee_source(old, kb_id, "Fee pages from an app")
+        file_id = data(await old.get(f"/v1/sources/{failing['id']}/items"))["data"][0]["fileId"]
+    await _as_first_built(engine, tenant, failing["id"])
+    await _without_file(engine, tenant, no_file["id"])
+
+    monkeypatch.setenv(SWITCH, "true")
+    readings = BrokenReadings(intake)
+    readings.broken = frozenset({file_id})
+    service = beat_service(engine, tenant, intake, readings)
+    for _ in range(3):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        failing_runs = await settings_runs(client, failing["id"])
+        no_file_runs = await settings_runs(client, no_file["id"])
+        no_file_steps = data(await client.get(f"/v1/sources/{no_file['id']}"))["ingest"]["strategies"]
+    assert len(failing_runs) == 1, f"a run on every pass: {failing_runs}"
+    assert no_file_runs == [] and no_file_steps == [*WITH_ROWS, "card"], (no_file_runs, no_file_steps)
+
+
+async def test_the_schedule_never_runs_more_than_two_rebuilds_at_once(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every source of every tenant is stale after a deploy, and each rebuild splits and embeds its documents: started
+    together they would hold a process's database connections and the model's calls. The rest wait for a later pass."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        kb_id = await base(client, "Wire fees")
+        mine = [await fee_source(client, kb_id, f"Fee pages {n}") for n in range(3)]
+        for src in mine:
+            await _as_first_built(engine, tenant, src["id"])
+        gate = asyncio.Event()
+        embed_now = KnowledgeService.embed_now
+
+        async def held_embed(self: KnowledgeService, tenant_id: str) -> int:
+            if tenant_id == tenant:
+                await gate.wait()
+            return await embed_now(self, tenant_id)
+
+        monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
+        service = beat_service(engine, tenant, intake)
+        running: list[int] = []
+        for _ in range(2):
+            await one_pass(service, monkeypatch)
+            running.append(len(service.rebuilds))
+        stale = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
+        gate.set()
+        await settled(service)
+        for _ in range(3):
+            await one_pass(service, monkeypatch)
+            running.append(len(service.rebuilds))
+            await settled(service)
+        left = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
+    assert running[:2] == [2, 2] and len(stale) >= 1 and max(running) <= 2, (running, stale)
+    assert left == [], "the rebuilds that waited were started by a later pass"
+
+
+async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_replaced_the_table(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card is kept while the document's text is the same, and a split does not change the text; its claims name the
+    pieces of the old split, and the piece that held the table is withdrawn for its rows. A claim quoting two cells of
+    a row has no piece that holds it whole, so it is dropped, and the rebuild's log counts the cards that lost one."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        src = await fee_source(old, kb_id)
+        approved = data(await old.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        await finished(old, approved["rebuild"]["id"])
+        item_id = data(await old.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+        with acting_as(DEV_TEAM):
+            item = (await store.items(tenant, item_id=item_id))[0]
+            table_piece = (await store.chunks(tenant, item_id))[0].id
+            claim: dict[str, JsonValue] = {
+                "text": "Swiss franc 4 costs 51 dollars.",
+                "pieceId": table_piece,
+                "page": None,
+                "quote": "fee 51 dollars",
+            }
+            across_cells: dict[str, JsonValue] = {
+                "text": "Swiss franc 4 costs 51 dollars and settles in 2 days.",
+                "pieceId": table_piece,
+                "page": None,
+                "quote": "fee 51 dollars | in 2 days",
+            }
+            card = CardWrite(
+                type="Fee list", author="", doc_date="", summary="Wire fees.", claims=[claim, across_cells]
+            )
+            await store.put_card(
+                tenant, item.team_id, item_id, version=item.version, digest=item.content_digest, card=card
+            )
+    monkeypatch.setenv(SWITCH, "true")
+    async with kb_client(engine, tenant, files=intake) as new:
+        saved = data(await new.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": [*WITH_ROWS, "card"]}}))
+        run = await finished(new, saved["rebuild"]["id"])
+    with acting_as(DEV_TEAM):
+        live = {c.id for c in await store.chunks(tenant, item_id)}
+        kept = await store.card(tenant, item_id)
+    assert kept is not None and kept.claims, kept
+    assert [json_object(c)["pieceId"] in live for c in kept.claims] == [True], (kept.claims, live)
+    assert [json_object(c)["quote"] for c in kept.claims] == ["fee 51 dollars"], kept.claims
+    assert any(line.startswith("Kept cards that dropped a claim") and line.endswith(": 1.") for line in run["log"]), (
+        run["log"]
+    )
+
+
+async def steps_of(client: httpx.AsyncClient, source_id: str) -> list[str]:
+    return list(data(await client.get(f"/v1/sources/{source_id}"))["ingest"]["strategies"])
+
+
+async def chosen(client: httpx.AsyncClient, source_id: str, steps: list[str]) -> None:
+    """A person's save of the source's split steps, with the rebuild it starts run to its end."""
+    saved = data(await client.patch(f"/v1/sources/{source_id}", json={"ingest": {"strategies": steps}}))
+    if saved["rebuild"]:
+        await finished(client, saved["rebuild"]["id"])
+
+
+async def moved_by_the_schedule(engine: AsyncEngine, source_id: str) -> int:
+    """How many settings changes the schedule made on the source, as the audit log received them."""
+    log = AuditLog()
+    relay = outbox_relay(engine, {"platform": log.client()})
+    while await relay.once():
+        pass
+    return len([e for e in log.about(source_id) if e["actor"] == "knowledge schedule"])
+
+
+async def test_a_source_a_person_set_back_to_the_old_steps_is_not_upgraded_again_but_one_never_upgraded_is(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The schedule cannot tell a person's choice of the old steps from the old default, so the per-source rollback
+    (Table rows off) was saved to table rows again within a minute while the switch is on. The upgrade is one step per
+    source: a source it already moved stays where the person put it, and another with the old steps is still moved."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        first = await fee_source(old, kb_id, "Fee pages")
+    monkeypatch.setenv(SWITCH, "true")
+    service = beat_service(engine, tenant, intake)
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        assert await steps_of(client, first["id"]) == [*WITH_ROWS, "card"], "the first pass upgrades it"
+        await chosen(client, first["id"], [*LEGACY, "card"])
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        second = await fee_source(old, kb_id, "Fee pages 2")
+    monkeypatch.setenv(SWITCH, "true")
+    service = beat_service(engine, tenant, intake)
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        now = {"first": await steps_of(client, first["id"]), "second": await steps_of(client, second["id"])}
+    assert now == {"first": [*LEGACY, "card"], "second": [*WITH_ROWS, "card"]}, now
+
+
+async def test_a_process_with_the_switch_on_and_one_with_it_off_do_not_undo_each_other_every_pass(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """During a deploy or a rollback two processes hold different switches: each pass of one flipped the source the
+    other had just flipped, a rebuild a minute for ever. Each direction runs once per source."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    off = beat_service(engine, tenant, intake)
+    monkeypatch.setenv(SWITCH, "true")
+    on = beat_service(engine, tenant, intake)
+    for service in (on, off, on, off, on, off):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        steps = await steps_of(client, src["id"])
+    assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*LEGACY, "card"], 2)
+
+
+async def test_a_source_made_after_the_change_and_left_on_the_old_steps_by_choice_stays_there(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source made while the switch is on already follows the default, so the old steps on it are a person's
+    choice, not the old default the schedule moves."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        await chosen(client, src["id"], [*LEGACY, "card"])
+    service = beat_service(engine, tenant, intake)
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        steps = await steps_of(client, src["id"])
+    assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*LEGACY, "card"], 0)
+
+
+async def test_table_rows_a_person_chose_after_the_schedule_reverted_a_source_stay_while_the_switch_is_off(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The way back (switch off) reverts a source once; the person who then turns Table rows on for it is not
+    reverted on the next pass."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    off = beat_service(engine, tenant, intake)
+    monkeypatch.setenv(SWITCH, "true")
+    on = beat_service(engine, tenant, intake)
+    for service in (on, off):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        assert await steps_of(client, src["id"]) == [*LEGACY, "card"], "the way back reverted it"
+        await chosen(client, src["id"], [*WITH_ROWS, "card"])
+    for _ in range(2):
+        await one_pass(off, monkeypatch)
+        await settled(off)
+    async with kb_client(engine, tenant, files=intake) as client:
+        steps = await steps_of(client, src["id"])
+    assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*WITH_ROWS, "card"], 2)
+
+
+async def test_table_rows_turned_off_in_a_base_stay_off_after_a_reload_and_a_new_source_gets_the_old_steps(
+    client: httpx.AsyncClient,
+) -> None:
+    """The console saves the old steps for the switch off, which is also what every base held before table rows, so the
+    read took them for the old default and the base read back on: it could not be turned off, and its new sources still
+    got rows. Turned on again, it reads on."""
+    kb_id = await base(client, "Fee schedules")
+    data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": LEGACY}}))
+    shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
+    src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}), 201)
+    assert shown["sourceDefaults"]["strategies"] == LEGACY, shown["sourceDefaults"]
+    assert "table_rows" not in src["ingest"]["strategies"], src["ingest"]
+    data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+    assert data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"] == WITH_ROWS
+
+
+async def test_a_source_the_schedule_left_alone_is_not_moved_when_a_person_later_saves_the_old_steps(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a move wrote the mark, so a source on other steps (or on rows) carried none, and the old steps a person
+    saved on it afterwards were taken for the old default and moved to rows within a minute."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        kb_id = await base(old, "Wire fees")
+        made = {"type": "text", "name": "Fee pages", "kbIds": [kb_id], "ingest": {"strategies": ["fixed"]}}
+        src = data(await old.post("/v1/sources", json=made), 201)
+    monkeypatch.setenv(SWITCH, "true")
+    service = beat_service(engine, tenant, intake)
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        await chosen(client, src["id"], [*LEGACY, "card"])
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        steps = await steps_of(client, src["id"])
+    assert (steps, await moved_by_the_schedule(engine, src["id"])) == ([*LEGACY, "card"], 0)
+
+
+async def test_the_schedule_leaves_a_source_a_run_holds_and_moves_it_once_the_run_ends(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pass saved a source's config with no lease, so a tool source's running sync, which saves the config it read
+    before whole, erased the mark and the person's rollback was undone. A source a run holds waits for the next pass."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    monkeypatch.setenv(SWITCH, "true")
+    service = beat_service(engine, tenant, intake)
+    held = await service.take_lease(tenant, src["id"])
+    assert held is not None
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        while_held = await steps_of(client, src["id"])
+    await held.release()
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        after = await steps_of(client, src["id"])
+    assert (while_held, after) == ([*LEGACY, "card"], [*WITH_ROWS, "card"])
+
+
+async def test_a_mark_is_saved_on_the_source_as_it_is_under_the_lease_not_as_the_pass_listed_it(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass lists every source and then visits them one by one, so a sync can save its place in a source's config
+    after the list was read and before the pass takes the lease. The mark is built from the row read under the lease:
+    built from the listed row it wrote that save away. The listed row is handed to `upgrade_split` after the save."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    monkeypatch.setenv(SWITCH, "true")
+    service = beat_service(engine, tenant, intake)
+    with acting_as(DEV_TEAM):
+        [listed] = await service.store.sources(tenant, [src["id"]])
+    with isolation.scope(tenant, str(listed.team_id)):
+        await service.store.update_source(tenant, src["id"], {"config": {**(listed.config or {}), "cursor": "page-7"}})
+        await service.upgrade_split(Who(tenant, "knowledge schedule", str(listed.team_id)), listed, rebuild=False)
+    with acting_as(DEV_TEAM):
+        [after] = await service.store.sources(tenant, [src["id"]])
+    assert after.config is not None and "tableRowsMoved" in after.config, after.config
+    assert after.config.get("cursor") == "page-7", after.config
+
+
+@pytest.mark.parametrize("path", ["deploy/fly/fly.toml", "deploy/fly/staging/kb.toml", "deploy/fly/staging/apps.py"])
+def test_a_fresh_deploy_reads_the_switch_off(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Row pieces reach a deploy only once the table eval shows they score no lower, so each deploy file names the
+    switch off and kb-service reads it so. The value is read from the file as the process would receive it."""
+    text = (Path(__file__).resolve().parents[3] / path).read_text()
+    [value] = re.findall(rf'{SWITCH}"?\s*[=:]\s*"([^"]*)"', text)
+    monkeypatch.setenv(SWITCH, value)
+    assert Settings().kb_table_rows_default is False, (path, value)
+
+
+def test_an_install_with_no_deploy_file_reads_the_switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The code default is off as the deploy files are, so a stack started without them (a local one, a new install)
+    keeps the old split too: a new source made there gets rows only where the variable says true."""
+    monkeypatch.delenv(SWITCH)
+    assert Settings().kb_table_rows_default is False
+
+
+async def test_a_change_of_the_ocr_mode_starts_no_rebuild_from_the_schedule(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An item read under another OCR mode is stale by the rule that shows Re-index needed, so the pass started a run
+    for it: one OPS_KB_OCR change re-read every file of every tenant. It stays for a save or a sync, as it was."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        await _read_under_other_ocr(engine, tenant, src["id"])
+        service = beat_service(engine, tenant, intake)
+        for _ in range(2):
+            await one_pass(service, monkeypatch)
+            await settled(service)
+        runs = await settings_runs(client, src["id"])
+        shown = data(await client.get(f"/v1/sources/{src['id']}"))
+    assert runs == [] and shown["reindexNeeded"] is True, (runs, shown["reindexNeeded"])
+
+
+async def test_a_base_made_while_the_switch_is_off_shows_the_old_steps_as_its_source_defaults(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The base's source defaults were fixed text with table rows in it, so the base page and Add source showed rows
+    while the kill switch gave every new source the old steps."""
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Wire fees")
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
+    assert shown["sourceDefaults"]["strategies"] == LEGACY, shown["sourceDefaults"]
+
+
+async def test_a_source_the_schedule_moved_carries_its_mark_and_a_second_pass_starts_no_run(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The moved-once guarantee on stored state alone, with no search, so it also runs on SQL Server: the mark is in the
+    source's config and the pass after it finds nothing to rebuild."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        src = await fee_source(old, await base(old, "Wire fees"))
+    monkeypatch.setenv(SWITCH, "true")
+    service = beat_service(engine, tenant, intake)
+    for _ in range(2):
+        await one_pass(service, monkeypatch)
+        await settled(service)
+    with acting_as(DEV_TEAM):
+        [row] = await KnowledgeStore(engine).sources(tenant, [src["id"]])
+    async with kb_client(engine, tenant, files=intake) as client:
+        runs = await settings_runs(client, src["id"])
+        steps = await steps_of(client, src["id"])
+    assert row.config is not None and "tableRowsMoved" in row.config, row.config
+    assert (steps, len(runs)) == ([*WITH_ROWS, "card"], 1), (steps, runs)
+
+
+def shape(chunks: list[ChunkRow]) -> list[tuple[int, str, int | None, str, dict[str, JsonValue] | None]]:
+    return [(c.position, c.section, c.page, c.text, c.metadata) for c in chunks]
+
+
+async def test_the_pieces_a_rebuild_writes_are_those_a_new_source_writes(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source moved to table rows is split again from its stored reading, and a new one from the file read: if the two
+    paths differed in a piece's text, section, kind or order, a base would answer differently for the same document
+    depending on when its source was made."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    store = KnowledgeStore(engine)
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake) as old:
+        moved = await fee_source(old, await base(old, "Wire fees"))
+    monkeypatch.setenv(SWITCH, "true")
+    service = beat_service(engine, tenant, intake)
+    await one_pass(service, monkeypatch)
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
+        fresh = await fee_source(client, await base(client, "Wire fees again"))
+        assert await steps_of(client, moved["id"]) == await steps_of(client, fresh["id"])
+        ids = [data(await client.get(f"/v1/sources/{s['id']}/items"))["data"][0]["id"] for s in (moved, fresh)]
+    with acting_as(DEV_TEAM):
+        upgraded, new = [shape(await store.chunks(tenant, item_id)) for item_id in ids]
+    assert not any("fee 21 dollars" in c[3] and "fee 51 dollars" in c[3] for c in new), "a row is a piece of its own"
+    assert upgraded == new, (upgraded, new)
+
+
+@pytest.mark.postgresql_only("asks the keyword and meaning lanes, which SQL Server does not have")
+async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_answered_by_the_row(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild withdraws the table's piece and writes its rows, and the rows are embedded after the run ends. In
+    between the rows have no meaning vector, so the keyword lane has to answer, and never with the withdrawn piece;
+    afterwards every unit of the base is embedded."""
+    with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
+        has_vectors = await PgVectorStore(engine).ready()
+    if not has_vectors:
+        if os.environ.get("CI"):
+            pytest.fail("The test database has no kb_unit_vectors: its PostgreSQL lacks pgvector.")
+        pytest.skip("This PostgreSQL has no pgvector; make db-move-image moves the local stack onto it.")
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    embedder = ConceptEmbedder()
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant, files=intake, embedder=embedder) as old:
+        kb_id = await base(old, "Wire fees")
+        src = await fee_source(old, kb_id)
+    monkeypatch.setenv(SWITCH, "true")
+    gate = asyncio.Event()
+    embed_now = KnowledgeService.embed_now
+
+    async def held_embed(self: KnowledgeService, tenant_id: str) -> int:
+        if tenant_id == tenant:
+            await gate.wait()
+        return await embed_now(self, tenant_id)
+
+    monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
+    service = beat_service(engine, tenant, intake, embedder=embedder)
+    await one_pass(service, monkeypatch)
+    try:
+        async with kb_client(engine, tenant, files=intake, embedder=embedder) as client:
+            for _ in range(200):
+                runs = await settings_runs(client, src["id"])
+                if runs and runs[0]["status"] != "running":
+                    break
+                await asyncio.sleep(0.02)
+            else:
+                raise AssertionError("the rebuild never reached its embedding")
+            assert service.rebuilds, "the rebuild is held before the rows are embedded"
+            body = {"kbIds": [kb_id], "question": ASK}
+            found = data(await client.post("/v1/knowledge-bases/search", json=body))
+            waiting = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
+            gate.set()
+            await settled(service)
+            done = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
+    finally:
+        # A failed check above must not leave the held rebuild holding the source's lease.
+        gate.set()
+    assert "keyword" in found["lanes"]["ran"], found["lanes"]
+    shown = [p["text"] for p in found["passages"]]
+    assert any("fee 51 dollars" in t for t in shown), shown
+    assert not any("fee 21 dollars" in t and "fee 51 dollars" in t for t in shown), "the withdrawn table piece answered"
+    assert waiting["embedded"] < waiting["units"], waiting
+    assert done["embedded"] == done["units"] > 0, done

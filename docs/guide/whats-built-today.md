@@ -131,7 +131,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | A publish review for every definition, with a team policy for which publishes need one | Built |
 | The audit log and the security audits | Built |
 | A tamper-evident audit chain, retention settings and export to WORM storage | Planned |
-| Settings pages for usage and cost, notifications, webhooks, gate policies and a person's own security | Partial: the pages show sample data, so they are hidden unless an install turns on the `sample_settings` feature flag |
+| Settings pages for usage and cost, notifications, webhooks, gate policies and a person's own security, and the Model inventory under Evals | Partial: the pages show sample data, so they are hidden unless an install turns on the `sample_settings` feature flag |
 | An AI Risk area: a portfolio of risk projects, each project's hub and an assessment draft | Partial: an install turns it on with the `risk_area` feature flag, and it shows fictional sample data marked as such until a stored source replaces it; only people who can manage access in the team can read it, until the area has a permission of its own |
 
 ## Deployment and operations

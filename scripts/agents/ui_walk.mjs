@@ -234,9 +234,11 @@ export function sharedChecks(opts) {
     }
   }
   // The member pass: a person who may not write is offered no create, delete, publish or invite (uc-099, uc-123).
+  // A tab trigger (role=tab) only switches what is shown, so a tab named "Publish checks" is not an offered write.
   if (opts.member && !shell) {
     const write = /^(new|create|add|delete|remove|publish|invite|import|run|start run|save)\b/i;
-    const offered = [...document.querySelectorAll('main button, main a[role=button], [data-testid="page-header"] button, [data-testid="page-header"] a[role=button]')].filter((el) => visible(el) && el.matches(':enabled') && write.test(nameOf(el)));
+    const isTab = (el) => el.matches('[role=tab]');
+    const offered = [...document.querySelectorAll('main button, main a[role=button], [data-testid="page-header"] button, [data-testid="page-header"] a[role=button]')].filter((el) => visible(el) && el.matches(':enabled') && !isTab(el) && write.test(nameOf(el)));
     if (offered.length) add('member-write', 'uc-099', `offered ${[...new Set(offered.map((el) => nameOf(el).slice(0, 24)))].slice(0, 4).join(', ')}`);
   }
   // The phone pass: tab labels stay in their tabs and the strip scrolls, and a list drops its Id column (uc-562, uc-127, uc-781).
@@ -514,6 +516,8 @@ async function selfTest() {
   const strip = (fade) => `<div class="relative"><div role="tablist" style="width:120px;overflow-x:auto;white-space:nowrap"><span style="display:inline-block;width:400px">Draft tab</span></div>${fade ? '<div data-testid="tabs-edge-fade" aria-hidden="true" style="opacity:1"></div>' : ''}</div>`;
   const layoutPage = (gap) => `<!doctype html><title>layout</title><nav data-sidebar="sidebar"><a href="/layout" data-active="true">Layout</a></nav><main><div data-testid="page-header"><h1>Layout</h1></div>${strip(gap > 0)}<div data-testid="page-content"><section style="border:1px solid #888;height:60px;width:300px">One</section><section style="border:1px solid #888;height:60px;width:300px;margin-top:${gap}px">Default: ${gap ? 'Not set' : '[object Object]'}</section></div></main>`;
   const clean = '<!doctype html><title>clean</title><nav data-sidebar="sidebar"><a href="/clean" data-active="true">Clean</a></nav><main><div data-testid="page-header"><h1>Clean</h1></div><button>Details</button></main>';
+  // A viewer page with a tab named like a write and a real write button in a tab strip: only the button is offered.
+  const tabs = '<!doctype html><title>tabs</title><nav data-sidebar="sidebar"><a href="/tabs" data-active="true">Tabs</a></nav><main><div data-testid="page-header"><h1>Agent</h1></div><div role="tablist"><button role="tab" aria-selected="true">Overview</button><button role="tab">Publish checks <span>3</span></button></div><div role="tablist"><button>Run now</button></div></main>';
   // A dialog portals outside main: its loose text field is the only breach on this page.
   const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
   // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
@@ -527,6 +531,11 @@ async function selfTest() {
     if (req.url === '/dialog') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(dialog);
+      return;
+    }
+    if (req.url === '/tabs') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(tabs);
       return;
     }
     if (req.url === '/gone' || req.url === '/gone-extra') {
@@ -569,6 +578,7 @@ async function selfTest() {
   const layoutRuled = await inspect(page, `${origin}/layout`, { settleMs: 100, layout: true });
   const layoutOff = await inspect(page, `${origin}/layout`, { settleMs: 100 });
   const spaced = await inspect(page, `${origin}/spaced`, { settleMs: 100, layout: true });
+  const tabbed = await inspect(page, `${origin}/tabs`, { settleMs: 100, member: true });
   const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
   const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
   await browser.close();
@@ -600,6 +610,7 @@ async function selfTest() {
     ['--layout finds nothing on sections 16px apart', !(spaced.shared ?? []).some((f) => ['card-gap', 'raw-value', 'tabs-clipped'].includes(f.check))],
     ['form-enter names a text field that sits in a dialog outside main', (dialogRuled.shared ?? []).some((f) => f.check === 'form-enter')],
     ['a page that follows every shared rule has no shared finding at the member and phone passes', tidy.ok && (tidy.shared ?? []).length === 0],
+    ['a tab named like a write (Publish checks with a count) is no member-write finding, and a plain Run now button in a tab strip still is', (tabbed.shared ?? []).some((f) => f.check === 'member-write' && f.detail.includes('Run now') && !f.detail.includes('Publish'))],
     ['the origin follows the stack offset on localhost', originOf(undefined, { OPS_PORT_OFFSET: '100' }, 'http://localhost:3016') === 'http://localhost:3116'],
     ['a local 127.0.0.1 origin is walked as localhost', originOf('http://127.0.0.1:3216', {}, 'x') === 'http://localhost:3216'],
     ['a walk prints only the failing page and one summary line, exits 1, and still writes the full report', quiet.code === 1 && quietLines.length === 2 && quietLines[0].startsWith('FAIL / admin 390 | ') && quietLines[1] === 'walk: 2 pages, 1 failed' && report.includes('/clean')],

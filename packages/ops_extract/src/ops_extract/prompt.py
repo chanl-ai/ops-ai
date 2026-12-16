@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import jsonschema
 
+from ops_contracts.field_values import FIELD_TYPES
 from ops_extract.checks import answer_schema, records_schema
 from ops_extract.shapes import CONTAINERS, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
@@ -38,7 +39,7 @@ PROPOSAL_SCHEMA: Json = {
                 "properties": {
                     "key": {"type": "string"},
                     "label": {"type": "string"},
-                    "type": {"type": "string", "enum": ["text", "number", "money", "date", "enum"]},
+                    "type": {"type": "string", "enum": [*FIELD_TYPES]},
                     "description": {"type": "string"},
                     "options": {"type": "array", "items": {"type": "string"}},
                 },
