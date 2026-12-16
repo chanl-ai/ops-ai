@@ -317,3 +317,99 @@ def test_the_sweep_deletes_the_runs_rows_in_each_roles_team_and_nothing_in_any_o
         ["team_b", "uc1234abcd-b"],
         ["team_b", "uc1234abcd-b.txt"],
     ], done.stdout + done.stderr
+
+
+# An opted-in use case on the staging host, every call answered by a stub that records it. `act` picks the step.
+RUN_SCRIPT = """
+import json, sys
+sys.path.insert(0, {lib!r})
+import httpx
+sent = []
+def handle(req):
+    sent.append([req.method, str(req.url)])
+    if req.method == "POST" and req.url.path.endswith("/v1/agents"):
+        return httpx.Response(201, json={{"data": {{"id": "a1"}}}})
+    return httpx.Response(204 if req.method == "DELETE" else 200, json={{"data": {{}}}})
+real = httpx.Client.__init__
+def init(self, *a, **kw):
+    kw["transport"] = httpx.MockTransport(handle)
+    real(self, *a, **kw)
+httpx.Client.__init__ = init
+httpx.get = lambda *a, **k: type("R", (), {{"status_code": 200}})()
+import usecase_harness as h
+h.USECASES = h.Path({case_dir!r})
+h._role_headers = lambda role, roles_team=1: {{"X-Team-Id": "team_a"}}
+act = sys.argv[1]
+try:
+    if act == "local-service":
+        with h._serve("proxy", ["false"], h.free_port(), {{}}) as base:
+            print("base", base)
+    elif act == "model":
+        with h.client("agents") as c:
+            c.post("/v1/chat/threads/t1/messages", json={{"text": "hi"}})
+    elif act == "fail-part-way":
+        with h.scratch() as run, h.client("agents", run=run) as c:
+            c.post("/v1/agents", json={{"name": run.name("a")}})
+            raise RuntimeError("step 2 failed")
+    elif act == "fresh-run":
+        with h.scratch() as run:
+            print("PREFIX", run.prefix)
+finally:
+    print("SENT", json.dumps(sent))
+"""
+
+
+def _staging_run(tmp: Path, act: str) -> tuple[int, str, list[list[str]]]:
+    case = tmp / "usecases"
+    case.mkdir(exist_ok=True)
+    (case / "README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | agents-service | t | api | passing | safe |\n"
+    )
+    script = tmp / "test-uc-901-api.py"
+    script.write_text(textwrap.dedent(RUN_SCRIPT).format(lib=str(LIB), case_dir=str(case)))
+    done = subprocess.run(
+        [sys.executable, str(script), act],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "",
+            "OPS_ENV": "staging",
+            "OPS_USECASE_BASE_URL": STAGING,
+            "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev",
+            "OPS_EVIDENCE_DIR": str(tmp / "evidence"),
+        },
+        check=False,
+    )
+    out = done.stdout + done.stderr
+    sent = next((json.loads(line[5:]) for line in done.stdout.splitlines() if line.startswith("SENT ")), [])
+    return done.returncode, out, sent
+
+
+def test_an_opted_in_case_that_starts_a_local_service_on_staging_is_refused_naming_the_rule(tmp_path: Path) -> None:
+    code, out, _ = _staging_run(tmp_path, "local-service")
+    assert code != 0 and "deployed-host guard" in out and "local service" in out and "base " not in out, out
+
+
+def test_a_model_call_on_staging_is_refused_before_it_is_sent(tmp_path: Path) -> None:
+    code, out, sent = _staging_run(tmp_path, "model")
+    assert code != 0 and "deployed-host guard" in out and "model" in out, out
+    assert not any("/messages" in url for _, url in sent), sent
+
+
+def test_a_run_that_fails_part_way_deletes_what_it_made_and_leaves_an_empty_ledger(tmp_path: Path) -> None:
+    code, out, sent = _staging_run(tmp_path, "fail-part-way")
+    assert code != 0 and "step 2 failed" in out, out
+    assert ["DELETE", f"{STAGING}/api/agents/v1/agents/a1"] in sent, sent
+    ledgers = list((tmp_path / "evidence/901/scratch").glob("*.txt"))
+    assert all(not p.read_text().strip() for p in ledgers), [p.read_text() for p in ledgers]
+
+
+def test_a_new_run_first_deletes_what_a_killed_run_left_in_its_ledger(tmp_path: Path) -> None:
+    left = tmp_path / "evidence/901/scratch/uc0001beef.txt"
+    left.parent.mkdir(parents=True)
+    left.write_text(f"{STAGING}/api/agents/v1/agents/left1\n")
+    code, out, sent = _staging_run(tmp_path, "fresh-run")
+    assert code == 0, out
+    assert ["DELETE", f"{STAGING}/api/agents/v1/agents/left1"] in sent, sent
+    assert not left.exists() or not left.read_text().strip(), left.read_text()
