@@ -23,7 +23,13 @@ export function RiskAreaGate({ children }: { children: ReactNode }) {
   if (view === 'forbidden')
     return (
       <PageLayout icon={Gauge} title="AI Risk">
-        <NoAccess what="AI Risk" needs={{ area: 'access', action: 'manage' }} />
+        {/* Risk documents stay readable in Knowledge for members (decided 2026-12-14), so the refusal says where. */}
+        <NoAccess
+          what="AI Risk"
+          needs={{ area: 'access', action: 'manage' }}
+          also="The risk documents are readable in Knowledge."
+          back={{ label: 'Open Knowledge', href: '/data/knowledge' }}
+        />
       </PageLayout>
     );
   return <>{children}</>;

@@ -142,7 +142,7 @@ export function ListEmpty({
  * The person's roles do not open `what`: shown by a page that checks the cell before asking, so no refused request is
  * made, and by QueryError when a service refuses one anyway. One wording for both.
  */
-export function NoAccess({ what, back, needs }: { what: string; back?: { label: string; href: string }; needs?: { area: string; action: string } }) {
+export function NoAccess({ what, back, needs, also }: { what: string; back?: { label: string; href: string }; needs?: { area: string; action: string }; also?: string }) {
   // Who holds the cell, from the roles grid (never a role name written here); empty when the person may not read it.
   const holders = useHolders(needs?.area ?? '', needs?.action ?? '', !!needs);
   const roles = (holders.data?.roles ?? []).map((r) => r.name);
@@ -150,7 +150,7 @@ export function NoAccess({ what, back, needs }: { what: string; back?: { label: 
   // The permission the page needs, in the roles page's words ("Manage on Connections"), when the page names one.
   const named = needs ? ` It needs ${actionLabel(needs.action)} on ${areaLabel(needs.area)}${roles.length ? `, which the ${list(roles)} ${roles.length === 1 ? 'role has' : 'roles have'}` : ''}.` : '';
   const ask = people.length ? ` Ask ${list(people)} to give you ${roles.length > 1 ? 'one of them' : 'it'}.` : ' A team admin can change that.';
-  return <EmptyState icon={ShieldOff} title="You don’t have access here" description={`Your role in this team doesn’t let you see ${what}.${named}${ask}`} action={back} testId="query-forbidden" />;
+  return <EmptyState icon={ShieldOff} title="You don’t have access here" description={`Your role in this team doesn’t let you see ${what}.${named}${ask}${also ? ` ${also}` : ''}`} action={back} testId="query-forbidden" />;
 }
 
 /** "a", "a and b", "a, b and c". */
