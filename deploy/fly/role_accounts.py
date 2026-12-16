@@ -480,7 +480,7 @@ def _seed_roster(sample_team: Any, admin: Any, values: dict[str, str], *, genera
             todo.append((person, secrets.token_urlsafe(18), True))
         else:
             print(
-                f"SKIP person {person.id}: no {person.key}* in {path}; {ROSTER_FIX} on a machine that keeps the file",
+                f"SKIP person {person.id}: no {person.key}* in {path}; {SEED_FIX} on a machine that keeps the file",
                 flush=True,
             )
     if not todo:
