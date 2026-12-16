@@ -195,10 +195,10 @@ export function sharedChecks(opts) {
     add('sidebar-lit', 'uc-723', `the sidebar lists ${owns[0].getAttribute('href')} but lights no row for ${path}`);
   }
   // The member pass: a person who may not write is offered no create, delete, publish or invite (uc-099, uc-123).
-  // A tab trigger only switches what is shown, so a tab named "Publish checks" or "Run history" is not an offered write.
+  // A tab trigger (role=tab) only switches what is shown, so a tab named "Publish checks" is not an offered write.
   if (opts.member && !shell) {
     const write = /^(new|create|add|delete|remove|publish|invite|import|run|start run|save)\b/i;
-    const isTab = (el) => el.matches('[role=tab], [data-slot="tabs-trigger"]') || !!el.closest('[role=tablist], [data-slot="tabs-list"]');
+    const isTab = (el) => el.matches('[role=tab]');
     const offered = [...document.querySelectorAll('main button, main a[role=button], [data-testid="page-header"] button, [data-testid="page-header"] a[role=button]')].filter((el) => visible(el) && el.matches(':enabled') && !isTab(el) && write.test(nameOf(el)));
     if (offered.length) add('member-write', 'uc-099', `offered ${[...new Set(offered.map((el) => nameOf(el).slice(0, 24)))].slice(0, 4).join(', ')}`);
   }
