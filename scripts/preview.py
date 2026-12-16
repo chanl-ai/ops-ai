@@ -415,6 +415,41 @@ def offset_volume(off: int) -> str:
     return f"ops-runtime-{off}_ops-runtime-pgvector"
 
 
+class UnknownOwners(Exception):
+    """The container list failed, so a stack another checkout runs at the offset cannot be ruled out."""
+
+
+def other_trees(run_dir: Path, off: int, own: Path) -> set[str]:
+    """Checkouts other than `own` whose stack runs at `off`: a live service's `<tree> <sha>` stamp (scripts/stack.sh
+    stampfile) or a running compose container's project folder. Every checkout shares one run folder per offset.
+    Raises UnknownOwners when docker ps errors or hangs: stopping then could drop another stack's database."""
+    found: set[str] = set()
+    for stamp in run_dir.glob("*.rev"):
+        with contextlib.suppress(OSError, ValueError):
+            tree = stamp.read_text().split()[0]
+            pid = int((run_dir / f"{stamp.stem}.pid").read_text().strip())
+            if alive(pid) and Path(tree).resolve() != own:
+                found.add(tree)
+    wait = float(os.environ.get("PREVIEW_DOCKER_TIMEOUT", "30"))
+    try:
+        ps = subprocess.run(
+            ["docker", "ps", "--filter", f"label=com.docker.compose.project=ops-runtime-{off}", "--format",
+             '{{.Label "com.docker.compose.project.working_dir"}}'],
+            capture_output=True, text=True, timeout=wait, check=False,
+        )  # fmt: skip
+    except subprocess.TimeoutExpired as err:
+        raise UnknownOwners(f"docker ps timed out after {wait:g}s") from err
+    except OSError as err:
+        raise UnknownOwners(f"docker ps could not start: {err}") from err
+    if ps.returncode != 0:
+        raise UnknownOwners(f"docker ps exited {ps.returncode}: {(ps.stderr or ps.stdout).strip()[:200]}")
+    for line in ps.stdout.split():
+        tree = Path(line).parents[1]  # <tree>/deploy/compose
+        if tree.resolve() != own:
+            found.add(str(tree))
+    return found
+
+
 def stop(p: Previews, a: argparse.Namespace) -> int:
     mine = [e for e in p.entries() if e["branch"] == a.branch]
     if not mine:
@@ -423,6 +458,24 @@ def stop(p: Previews, a: argparse.Namespace) -> int:
     e = mine[0]
     off = int(e["offset"])
     volume = offset_volume(off)
+    # make down and the volume drop act on the whole offset, so a stack another checkout started there would lose its
+    # services and its database.
+    try:
+        others = other_trees(p.run_root / f"offset-{off}", off, Path(e["dir"]).resolve())
+    except UnknownOwners as err:
+        print(
+            f"refused: cannot tell which checkouts run at offset {off} ({err}); nothing was stopped or dropped. "
+            "Fix docker and run make wt-stop again.",
+            file=sys.stderr,
+        )
+        return 1
+    if others:
+        print(
+            f"refused: offset {off} also runs a stack from {', '.join(sorted(others))}; stopping {a.branch} would stop "
+            f"it and drop its database. Stop that stack from its own checkout first.",
+            file=sys.stderr,
+        )
+        return 1
     if a.dry_run:
         print(f"would stop {a.branch} (offset {off}) and drop the volume {volume}")
         return 0
