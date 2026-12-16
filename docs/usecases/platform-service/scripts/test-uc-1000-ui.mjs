@@ -279,6 +279,17 @@ await run(
         check('11 a member without the AI Risk permission is refused its settings', refused && cards === 0, { refused, cards });
       }, page);
 
+      await step('11b a member refused AI Risk is told the risk documents are readable in Knowledge', async () => {
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
+        await member.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const refusal = member.getByTestId('query-forbidden');
+        const refused = await refusal.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const says = refused && /readable in Knowledge/.test(await refusal.innerText());
+        const link = refused ? await refusal.locator('a[href="/data/knowledge"]').count() : 0;
+        await member.close();
+        check('11b a member refused AI Risk is told the risk documents are readable in Knowledge', refused && says && link === 1, { refused, says, link });
+      }, page);
+
       await step('12 risk pages use one word for each thing and name what each Ask searches', async () => {
         // Old words: the store's name for the library, Knowledge's internal noun, the rating's old names, a raw project id.
         const OLD = /\bcorpus\b|knowledge base|residual|\btier\b|\brp_[a-z0-9]+/i;
