@@ -456,7 +456,12 @@ export class OpsAI {
   static fromLogin(profile?: string, options: Omit<Partial<Config>, 'apiKey' | 'accessToken' | 'session'> = {}): OpsAI {
     const { anonymous, ...saved } = savedOptions(profile);
     if (!(saved.apiKey || saved.accessToken || anonymous)) {
-      throw new MissingCredential(`No saved login${profile ? ` for profile ${profile}` : ''}: run \`opsai login\`, or pass apiKey to new OpsAI().`);
+      // A profile that exists but holds no key or token (an address and team only) is a different fix from a missing one.
+      const named = profile ? `profile ${profile}` : 'the current profile';
+      const found = saved.baseUrl || saved.team
+        ? `${named} holds no API key or token. Run \`opsai login\`, or on a local dev stack add "anonymous": true to it`
+        : `No saved login for ${named}: run \`opsai login\``;
+      throw new MissingCredential(`${found}, or pass apiKey to new OpsAI().`);
     }
     const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as typeof options;
     const services = { ...saved.services, ...given.services };

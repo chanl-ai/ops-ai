@@ -206,9 +206,14 @@ def login_config(
     token, key = saved.get("accessToken"), saved.get("apiKey")
     anonymous = saved.get("anonymous") is True and not (token or key)
     if not (token or key or anonymous):
-        raise MissingCredential(
-            f"No saved login for profile {name} in {config_path()}: run `opsai login`, or pass api_key= to OpsAI()."
+        # A profile holding only an address and team needs a different fix from a missing one.
+        found = (
+            f"Profile {name} in {config_path()} holds no API key or token. Run `opsai login`, or on a local dev stack "
+            'add "anonymous": true to it'
+            if saved
+            else f"No saved login for profile {name} in {config_path()}: run `opsai login`"
         )
+        raise MissingCredential(f"{found}, or pass api_key= to OpsAI().")
     services = {**(saved.get("services") or {}), **(services or {})}
     base_url = base_url or saved.get("baseUrl")
     if anonymous:
