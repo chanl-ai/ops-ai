@@ -53,7 +53,7 @@ export interface CaseClock {
 export interface CaseTypedField {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'money' | 'date' | 'enum' | 'file' | 'link' | (string & {});
+  type: 'text' | 'number' | 'money' | 'date' | 'boolean' | 'enum' | 'file' | 'link' | (string & {});
   display: string;
   raw: unknown;
   fileId: string | null;

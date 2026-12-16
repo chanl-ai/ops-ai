@@ -5,7 +5,7 @@ import { FileSearch, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ProposedRead } from '@/components/files/proposed-read';
-import { correctedRecords, DocumentReadSection, hasCorrections, type ReadEdits } from '@/components/reviews/document-read';
+import { DocumentReadSection, hasCorrections, type ReadEdits } from '@/components/reviews/document-read';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FieldRow } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useCorrectFields } from '@/hooks/extraction-queries';
 import { plural } from '@/lib/format';
+import { correctedRecords } from '@/lib/read-state';
 import type { DocumentRead } from '@/lib/types/domain';
 import type { Extraction } from '@/lib/types/extractions';
 import { cn } from '@/lib/utils';
