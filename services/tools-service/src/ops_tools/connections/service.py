@@ -1781,6 +1781,18 @@ class ConnectionService:
             # An MCP server is tested as its tools use it: it lists them to the account's token. Its address keeps
             # its path, so a test address appended to it would read somewhere else.
             path = ""
+        elif not path.startswith("/") and plugin_of(conn.app_id) and str(conn.auth_kind) == "none":
+            # An app that needs no sign-in has no account to read, and its card reads connected from that kind alone
+            # (records.account_state): the test records that pass and sends nothing, where "sign in first" would name
+            # a sign-in the app does not have.
+            passed: Json = {
+                "account": "team",
+                "at": _iso(self.clock()),
+                "by": who.name,
+                "status": "ok",
+                "message": f"{conn.name} needs no sign-in, so there was nothing to read.",
+            }
+            return await self._store_test(who, conn, connection_id, passed, own=False)
         elif not path.startswith("/") and plugin_of(conn.app_id):
             # A plugin's test address comes with its sign-in, which names the instance: nobody types one.
             raise ValidationFailed(
@@ -1876,6 +1888,12 @@ class ConnectionService:
                 if res.status_code == 401 and person is not None and prepared is not None and prepared.person:
                     # The person's own key, refused: marked on their row as a call's refusal is.
                     await self.auth.refused(probe, prepared, person, message)
+        return await self._store_test(who, conn, connection_id, health, own=own, refused_sign_in=refused_sign_in)
+
+    async def _store_test(
+        self, who: Caller, conn: Account, connection_id: str, health: Json, *, own: bool, refused_sign_in: bool = False
+    ) -> AccountView:
+        """Keeps a test's `health` on the connection, on the tested account's own row and in its history."""
         status: tuple[str, str | None] | None = None
         if not own and conn.status != "revoked":
             # A sign-in the system refused was marked needs_reconnect by Authenticator.prepare, after `conn` was read.
