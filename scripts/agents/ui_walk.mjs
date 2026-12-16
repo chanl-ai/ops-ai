@@ -274,10 +274,12 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
       let text = (document.querySelector('main') ?? document.body).innerText;
       for (const el of notFound) text = text.replace(el.innerText, ' ');
       text = text.replace(/\s+/g, ' ');
-      // A not-found screen can arrive with a 200 (a client render or a fallback page), so its title and text fail the page
-      // unless a data-not-found state says the missing record is expected.
-      const screenTitle = !notFound.length && /(\b404\b|not found|could not be found)/i.test(document.title) ? `title: ${document.title}` : '';
-      const errorText = text.match(/(something went wrong|failed to load|could not load|try again|unexpected error|not found|could not be found)/i)?.[0] ?? screenTitle;
+      // A not-found screen can arrive with a 200 (a client render or a fallback page). Its title or Next's error heading
+      // fails the page unless a data-not-found state says the missing record is expected; page text alone does not,
+      // since a chat reply or document may say "could not be found".
+      const screen = !notFound.length && (/(\b404\b|not found|could not be found)/i.test(document.title) || document.querySelector('h1.next-error-h1'));
+      const screenTitle = screen ? `not-found screen: ${document.title}` : '';
+      const errorText = text.match(/(something went wrong|failed to load|could not load|try again|unexpected error|not found)/i)?.[0] ?? screenTitle;
       const unnamed = [...document.querySelectorAll('button, a[href], input, select, textarea, [role=button]')].filter((el) => {
         const name = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title') || (el.labels && el.labels.length) || el.textContent.trim() || el.getAttribute('placeholder');
         return !name && el.getClientRects().length;
