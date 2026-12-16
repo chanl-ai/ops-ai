@@ -390,6 +390,9 @@ try:
     elif act == "core-bank":
         with h.core_bank() as bank:
             print("bank", bank)
+    elif act == "proxy":
+        with h.proxy() as origin:
+            print("origin", origin)
     elif act == "acting-team":
         with h.scratch() as run, h.client("agents", run=run, acts_in=2) as c:
             c.post("/v1/agents", json={{"name": run.name("a")}})
@@ -496,6 +499,8 @@ def test_a_streamed_model_call_on_staging_is_refused_before_it_is_sent(tmp_path:
     assert not any("/messages" in url for _, url in sent), sent
 
 
-def test_a_local_fake_on_staging_is_refused_before_it_starts(tmp_path: Path) -> None:
-    code, out, _ = _staging_run(tmp_path, "core-bank")
-    assert code != 0 and "deployed-host guard" in out and "local process" in out and "bank " not in out, out
+@pytest.mark.parametrize("act", ["core-bank", "proxy"])
+def test_a_local_fake_or_container_on_staging_is_refused_before_it_starts(tmp_path: Path, act: str) -> None:
+    code, out, _ = _staging_run(tmp_path, act)
+    assert code != 0 and "deployed-host guard" in out and "local process" in out, out
+    assert "bank " not in out and "origin " not in out, out
