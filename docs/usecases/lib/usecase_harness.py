@@ -792,6 +792,13 @@ def proxy() -> Generator[str]:
     (Caddy waits for an upstream that is not up yet). Needs docker."""
     from ops_service_kit import harness_containers
 
+    # A container is a local process too; _start's refusal does not see it, because docker starts it.
+    if BASE_URL:
+        _deployed_guard()
+        raise SystemExit(
+            "FAIL refused by the deployed-host guard: proxy() would start a local process (a Caddy container) on "
+            "this machine; a run against a deployed host starts none"
+        )
     if not _port_free(PROXY_PORT):
         raise SystemExit(f"FAIL port {PROXY_PORT} is already in use; stop that process or set OPS_USECASE_PROXY_PORT")
     host = "host.docker.internal"
