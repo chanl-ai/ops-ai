@@ -16,10 +16,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 TEAM = "team_demo"
+# North Valley Clinics in the roster fixture: role, name, address. The builder is also in the Billing team.
+NORTH = (
+    ("admin", "Ada Okoro", "a.okoro@clinic.example"),
+    ("builder", "Bo Lindqvist", "b.lindqvist@clinic.example"),
+    ("approver", "Cy Dahl", "c.dahl@clinic.example"),
+    ("viewer", "Di Fernandes", "d.fernandes@clinic.example"),
+    ("chat_user", "Eli Grant", "e.grant@clinic.example"),
+)
 
 
 def load(name: str, path: Path) -> Any:
@@ -129,6 +138,40 @@ def roles_file(tmp: Path, monkeypatch: pytest.MonkeyPatch, roles: dict[str, str]
     monkeypatch.setenv("OPS_STAGING_CONFIG", str(tmp))
 
 
+def north_roster(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """A people.json with the install's own bank first (as in the repo's roster) and North Valley Clinics second:
+    Patient Services (home) holds one person per role and Billing holds the builder too. Returns North's people.
+    OPS_ROSTER_FILE points the seed and `AS=` at it instead of the repo's roster."""
+    people = [
+        {"id": f"usr_north_{role}", "name": name, "email": mail, "teams": {"team_pat": role}}
+        for role, name, mail in NORTH
+    ]
+    people[1]["teams"]["team_bill"] = "builder"
+    bank = {"id": "usr_admin", "name": "Priya Shah", "email": "p.shah@bank.example", "teams": {"team_ops": "admin"}}
+    roster = {
+        "tenant": {"id": "local", "name": "Fixture", "allowedDomains": []},
+        "owner": "usr_admin",
+        "organisations": [
+            {"key": "harbor", "name": "Harbor & Pine Bank", "industry": "Banking", "teams": ["team_ops"]},
+            {
+                "key": "north",
+                "name": "North Valley Clinics",
+                "industry": "Healthcare",
+                "teams": ["team_pat", "team_bill"],
+            },
+        ],
+        "teams": [
+            {"id": "team_ops", "name": "Operations", "ownerGroups": [], "scope": "all"},
+            {"id": "team_pat", "name": "Patient Services", "ownerGroups": [], "scope": "all"},
+            {"id": "team_bill", "name": "Billing", "ownerGroups": [], "scope": "all"},
+        ],
+        "people": [bank, *people],
+    }
+    (tmp / "roster.json").write_text(json.dumps(roster))
+    monkeypatch.setenv("OPS_ROSTER_FILE", str(tmp / "roster.json"))
+    return people
+
+
 def test_refused_missing_and_wrong_role_accounts_each_fail_with_their_fix(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -156,18 +199,53 @@ def test_refused_missing_and_wrong_role_accounts_each_fail_with_their_fix(
 
 
 def test_api_as_on_staging_uses_the_role_account_and_names_the_fix_for_a_missing_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     sys.path.insert(0, str(ROOT / "scripts"))
     import api_as  # noqa: PLC0415
 
-    roles_file(tmp_path, monkeypatch, {"builder": "pw", "admin": "pw2"})
+    # The viewer role account exists, so a roster viewer with no lines of their own must not fall back to it.
+    roles_file(tmp_path, monkeypatch, {"builder": "pw", "admin": "pw2", "viewer": "viewer-pw"})
+    north = north_roster(tmp_path, monkeypatch)
+    ada = north[0]
+    with (tmp_path / "staging-roles.env").open("a") as f:
+        f.write(f"STG_PERSON_NORTH_ADMIN_EMAIL={ada['email']}\nSTG_PERSON_NORTH_ADMIN_PASSWORD=north-admin-pw\n")
+    (tmp_path / "staging-admin.env").write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=pw0\n")
 
+    # The old names keep their accounts, and the roster's admin is another account than the roles team's admin.
     assert api_as.credentials("staging", "builder") == ("builder@x", "pw")
     assert api_as.credentials("staging", "team-admin") == ("admin@x", "pw2")
+    assert api_as.credentials("staging", "admin") == ("first@x", "pw0")
+    assert api_as.credentials("staging", "north/admin") == (ada["email"], "north-admin-pw")
     with pytest.raises(api_as.Refused) as refused:
         api_as.credentials("staging", "chat_user")
     assert "make seed-roles ENV=staging" in refused.value.message
+
+    # A roster person with no lines is refused naming the seed; nothing is signed in or written, and no password is
+    # printed. The session cache is a fresh folder, so a file in it would be a sign-in.
+    sent: list[str] = []
+
+    def stub(method: str, url: str, **_: Any) -> httpx.Response:
+        sent.append(f"{method} {url}")
+        return httpx.Response(401, json={}, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(api_as.httpx, "post", lambda url, **kw: stub("POST", url, **kw))
+    monkeypatch.setattr(api_as.httpx, "request", stub)
+    monkeypatch.setattr(api_as, "CACHE", tmp_path / "tokens")
+    monkeypatch.setenv("STG_APP", "stub")
+    kept = (tmp_path / "staging-roles.env").read_bytes()
+    capsys.readouterr()
+
+    assert (
+        api_as.main(["api", "GET", "/v1/me", "--as", "north/viewer", "--env", "staging", "--service", "platform"]) == 2
+    )
+
+    said = capsys.readouterr()
+    assert said.out == "" and len(said.err.strip().splitlines()) == 1, said
+    assert said.err.startswith("api: AS=north/viewer") and "make seed-roles ENV=staging" in said.err, said.err
+    assert "viewer-pw" not in said.err and "north-admin-pw" not in said.err
+    assert sent == [] and not (tmp_path / "tokens").exists()
+    assert (tmp_path / "staging-roles.env").read_bytes() == kept
 
 
 def test_seed_invites_only_the_missing_account_and_never_invents_or_prints_one(
@@ -201,6 +279,7 @@ def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_wa
 ) -> None:
     install = Install({"first@x": ("admin-pw", "admin")})
     roles_file(tmp_path, monkeypatch, {})
+    north = north_roster(tmp_path, monkeypatch)
     admin_env = tmp_path / "admin.env"
     admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
     path = tmp_path / "staging-roles.env"
@@ -210,7 +289,13 @@ def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_wa
     values = role_accounts.read_env(path)
     second = values["STG_ROLES_TEAM_2"]
     made = list(install.invited)
-    assert install.team_posts == ["Roles team 2"] and second != TEAM
+    posts = list(install.team_posts)
+    assert second != TEAM
+    # Roles team 2 and each of North's teams are made once. A deployed install may prefix the organisation to a team's
+    # name, so a team counts when its name contains the roster's. The Install fake answers 403 team_forbidden for a
+    # team made after the token was issued, so a seed that does not sign in again after making them fails below.
+    for part in ("Roles team 2", "Patient Services", "Billing"):
+        assert len([name for name in posts if part in name]) == 1, posts
     # Each team has its own account per role, with its own address: one person in both teams would make every
     # cross-team check pass for nothing.
     by_team = {t: sorted(m["role"] for m in install.members if m["team"] == t) for t in (TEAM, second)}
@@ -218,6 +303,16 @@ def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_wa
     assert {values[f"STG_ROLE2_{r.upper()}_EMAIL"] for r in role_accounts.ROLES}.isdisjoint(
         values[f"STG_ROLE_{r.upper()}_EMAIL"] for r in role_accounts.ROLES
     )
+    # North's people are invited with their roles: one per role in Patient Services, the builder also in Billing, no
+    # one twice in a team. Their lines are STG_PERSON_<id without usr_>_*, with the roster's own address.
+    ids = {part: next(t["id"] for t in install.teams if part in t["name"]) for part in ("Patient Services", "Billing")}
+    held = {part: sorted(m["role"] for m in install.members if m["team"] == tid) for part, tid in ids.items()}
+    assert held == {"Patient Services": sorted(role_accounts.ROLES), "Billing": ["builder"]}
+    rows = [(m["email"], m["team"]) for m in install.members]
+    assert len(rows) == len(set(rows))
+    for person in north:
+        key = person["id"].removeprefix("usr_").upper()
+        assert values[f"STG_PERSON_{key}_EMAIL"] == person["email"] and values[f"STG_PERSON_{key}_PASSWORD"]
     # The addresses and passwords go only to the roles file, mode 600, never to the (public) deploy log.
     out = capsys.readouterr().out
     assert path.stat().st_mode & 0o777 == 0o600
@@ -225,8 +320,22 @@ def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_wa
 
     assert role_accounts.seed(install.origin, admin_env, generate=True) == 0
 
-    assert install.team_posts == ["Roles team 2"] and install.invited == made
+    assert install.team_posts == posts and install.invited == made
     assert path.read_bytes() == written
+
+    # A runner's file is the roles lines without the roster's, and a runner never generates: the roster's people, who
+    # are on the install already, print SKIP, the seed stays green, and nothing is invited, made or written.
+    runner = "".join(line for line in written.decode().splitlines(keepends=True) if "STG_PERSON_" not in line)
+    path.write_text(runner)
+    capsys.readouterr()
+
+    assert role_accounts.seed(install.origin, admin_env, generate=False) == 0
+
+    said = capsys.readouterr().out
+    assert "FAIL" not in said
+    assert [s for s in said.splitlines() if s.startswith("SKIP") and not s.startswith("SKIP team 3")], said
+    assert install.team_posts == posts and install.invited == made
+    assert path.read_text() == runner
 
 
 def test_staging_calls_verify_with_certifi_unless_ssl_cert_file_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
