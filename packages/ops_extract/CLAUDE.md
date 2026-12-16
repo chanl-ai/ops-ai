@@ -52,7 +52,8 @@ runs when the package changes.
 
 ## Known traps
 
-- A quote that backs a true-or-false value by any word it holds ("Policy No. 4471" for false, "Box not checked" for true) => read it through `_boolean_meanings` in `checks.py` (whole words, "No" before a number skipped, a negation before checked or ticked reads false); the second read's doubts use `in_quote` too, never a text search for the value
+- A quote that backs a true-or-false value by any word it holds ("Policy No. 4471" for false, "Box not checked" for true) => read it through `_boolean_meanings` in `checks.py` (whole words, "No" before a number skipped, a "not" before a meaning word turns it round, a quote saying both yes and no backs neither value); the second read's doubts use `in_quote` too, never a text search for the value
+- A money or number cell in a list row given as text that `as_number` cannot read (a note, "see attached") passes the schema and the row reads as empty with nobody asked => `checks.NUMBER_TEXT` is the cell's `pattern`; keep it no stricter than `as_number`, since a row it refuses gets the one repair ask and a second refusal fails the read
 - A rule agents-service or the engine needs from a read (what counts as a filled field) => put it in `ops_contracts.field_values`; importing `ops_extract` there fails `test_no_cross_service_imports.py`, and agents-service does not depend on this package
 
 ## Reference docs
