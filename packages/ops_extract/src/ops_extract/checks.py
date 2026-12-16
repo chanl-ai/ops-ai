@@ -84,6 +84,32 @@ def unstruck(value: str, page: str) -> tuple[str, list[str]]:
     return " ".join(kept), dropped
 
 
+_WORD = re.compile(r"[^\W\d_]+")
+# "No" before a number or "of" abbreviates "number" ("Policy No. 4471", "No. of dependents"); it answers nothing.
+_NUMBER_SIGN = re.compile(r"\.?\s*#?\s*\d|\.\s+of\b")
+# "checked" and "ticked" say true on their own and false after a negation; "unchecked" and "unticked" say false.
+_TICKS = {"checked": True, "ticked": True, "unchecked": False, "unticked": False}
+
+
+def _boolean_meanings(quote: str) -> list[bool]:
+    """The values a quote says for a true-or-false field, one per meaning word: yes and true, no and false, a tick word
+    (`_TICKS`) with the negation before it read as false. Whole words only, so "Policy No. 4471" says nothing and
+    "Box not checked" says false."""
+    text = re.sub(r"n't\b", " not", fold(quote))
+    words = list(_WORD.finditer(text))
+    said: list[bool] = []
+    for i, found in enumerate(words):
+        word = found.group()
+        if word in _TICKS:
+            negated = i > 0 and words[i - 1].group() == "not"
+            said.append(_TICKS[word] != negated)
+        elif word == "no" and _NUMBER_SIGN.match(text, found.end()):
+            continue
+        elif (meant := BOOLEAN_WORDS.get(word)) is not None:
+            said.append(meant)
+    return said
+
+
 def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> bool:
     """Whether the value is what the quote says, so a true quote cannot carry an invented value: a number or money
     amount is one of the quote's numbers, a date is one of its dates, a true or false has a word in the quote that
@@ -93,7 +119,7 @@ def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> boo
     kind = str(field.get("type") or "text")
     if kind == "boolean":
         # The value is read in its canonical form, so the word it was printed as ("No" for false) is not in it.
-        return any(BOOLEAN_WORDS.get(w) is value for w in re.findall(r"[^\W\d_]+", fold(quote)))
+        return any(said is value for said in _boolean_meanings(quote))
     if kind in ("number", "money"):
         if not isinstance(value, int | float | str):
             raise Malformed(f"{kind} value {value!r} is not a number")

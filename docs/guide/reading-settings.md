@@ -204,7 +204,7 @@ Checks do not run on a document type that reads many records from one file.
 | `rows_sum` | A column of rows does not add up to `equals` |
 | `running_balance` | A row's `balance` is not the one before it (`opening` for the first row) plus its `amount` (or `credit` less `debit`), or the last is not `closing` |
 | `format` | A value, or any cell of a column, does not match `pattern` |
-| `required_if` | `field` is empty while `when` has a value |
+| `required_if` | `field` is empty while `when` has a value; a true-or-false `when` that reads false has none, and a true-or-false `field` that reads false is filled |
 | `ordered` | A column is not in ascending order |
 
 `onFail` says what a failing check does. Put it on the check next to `kind`, as in
