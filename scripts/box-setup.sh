@@ -107,7 +107,14 @@ done_step
 
 step "browser"
 # Chromium for the ui use cases; kept in ~/.cache, so the base checkpoint carries it. The system libraries go in once.
-if ! ls "$HOME"/.cache/ms-playwright/chromium-* >/dev/null 2>&1; then
+# The install is skipped only when every folder this Playwright's own dry run names is there: a Chromium of an older
+# revision in the cache does not satisfy a newer Playwright, which then fails at launch.
+browsers_missing=
+for place in $(pnpm --filter @ops-ai/usecase-runner exec playwright install --dry-run chromium 2>/dev/null \
+  | sed -n 's/^ *Install location: *//p'); do
+  [ -d "$place" ] || browsers_missing=1
+done
+if [ -n "$browsers_missing" ] || ! ls "$HOME"/.cache/ms-playwright/chromium-* >/dev/null 2>&1; then
   pnpm --filter @ops-ai/usecase-runner exec playwright install --with-deps chromium >"$BOX/browser.log" 2>&1 \
     || { tail -10 "$BOX/browser.log" >&2; die "chromium install failed (log $BOX/browser.log)"; }
 fi
