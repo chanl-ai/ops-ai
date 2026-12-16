@@ -55,7 +55,7 @@ from ops_documents.store import ExtractionRow, ExtractionsStore
 from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, RevisionChangedError, file_read
 from ops_documents.store.jobs import EXTRACTION, Held, holding, jobs_for
-from ops_extract import boxes, classify, page_images, prompt, result, rules, shapes, templates
+from ops_extract import boxes, classify, forms_map, page_images, prompt, result, rules, shapes, templates
 from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, in_quote, threshold
 from ops_extract.floor import FloorUnreadError, PlatformFloor
 from ops_extract.layout import layout_of, page_text
@@ -204,6 +204,8 @@ IMAGES_REFUSED = "Page images are not allowed in this team, so an accurate read 
 # How a read was made: from a layout template's zones or by the model.
 PATH_TEMPLATE = "template"
 PATH_MODEL = "model"
+# Every field filled from the values typed into a fillable form: no model was asked.
+PATH_FORM = "form"
 
 # Reported when a person corrects a field (documents-service owns extraction.* events).
 CORRECTED_EVENT = "extraction.corrected"
@@ -1488,7 +1490,8 @@ class Extractor:
     async def _pages(self, who: Who, file: FileInfo, request: Json) -> Pages:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
         own, and each OCR'd word's confidence."""
-        return page_text(layout_of(await self._reading(who, file, request)))
+        reading = await self._reading(who, file, request)
+        return replace(page_text(layout_of(reading)), forms=tuple(reading.form_fields))
 
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
         settings = ocr_of(request.get("ocr"))
@@ -1515,9 +1518,16 @@ class Extractor:
         tier = await self._tier(who, _asked(request))
         tier["pages"] = markdown.readers(pages.texts, pages.ocr, vision=False)
         pictures = self._pictures(row, file, pages.layout, accurate=tier["used"] == ACCURATE)
+        # Values typed into a fillable form are in no page's text, so the fields they fill are never asked of a model.
+        filled: Json = {}
+        if read != "propose" and not many and fields and pages.forms:
+            filled = forms_map.mapped(fields, [*pages.forms], file_id=row.file_id)
+            if len(filled) == len(fields):
+                return await self._by_form(row, fields, filled, pages, pictures, tier=tier, limited=limited)
         layouts = entries(request.get("templates"))
         miss: Json | None = None
-        if layouts and not many and pages.layout is not None and pages.texts:
+        # A template reads the printed page, so it would drop the values the form already filled.
+        if layouts and not many and not filled and pages.layout is not None and pages.texts:
             read, miss = await self._by_template(row, layouts, pages, pictures, tier=tier, limited=limited)
             if read is not None:
                 return read
@@ -1571,9 +1581,11 @@ class Extractor:
                         eid, status="done", outcome="ok", result=out, at=self.clock(), tokens=tokens
                     )
                     return await self._row(tenant, eid)
-        schema = prompt.schema_for(fields, many=many)
+        # Only the fields the form left empty are asked, so a value typed into the form is never read again from text.
+        asking = [f for f in fields if f["key"] not in filled]
+        schema = prompt.schema_for(asking, many=many)
         user = prompt.user_prompt(
-            fields, pages.texts, many=many, examples=await self._examples(row, fields), instructions=told(row)
+            asking, pages.texts, many=many, examples=await self._examples(row, asking), instructions=told(row)
         )
         try:
             # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
@@ -1586,7 +1598,7 @@ class Extractor:
             took: set[str] = set()
             if not many and self.second_opinion:
                 answer, reads, took = await self._second_opinion(
-                    row, file, fields, an_object(answer, "the answer"), pages, pictures=pictures, usage=usage
+                    row, file, asking, an_object(answer, "the answer"), pages, pictures=pictures, usage=usage
                 )
             floor = await self.floors.floor(tenant, row.team) if self.floors is not None else DEFAULT_FLOOR
         except FloorUnreadError as e:
@@ -1595,12 +1607,12 @@ class Extractor:
             return await self._fail(row, "schema_error", e.said, {"details": e.errors}, usage=usage)
         except NoAnswer as e:
             return await self._unfinished(
-                row, e, fields, pages, many=many, usage=usage, tier=tier, limited=limited, who=who
+                row, e, fields, pages, many=many, usage=usage, tier=tier, limited=limited, who=who, filled=filled
             )
         except ModelCallError as e:
             return await self._refused(row, e, usage, as_job=as_job)
         outcome, out = result.scored(
-            fields,
+            asking,
             answer,
             pages.texts,
             pages.ocr,
@@ -1610,6 +1622,8 @@ class Extractor:
             floor=floor,
             word_confidence=pages.confidence,
         )
+        if filled:
+            forms_map.merged(fields, out, filled)
         if not many:
             try:
                 outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures, took=took)
@@ -1714,13 +1728,13 @@ class Extractor:
 
     async def _unfinished(
         self, row: ExtractionRow, e: NoAnswer, fields: list[FieldDefinition], pages: Pages, *, many: bool,
-        usage: Usage, tier: Json, limited: Json, who: Who,
+        usage: Usage, tier: Json, limited: Json, who: Who, filled: Json,
     ) -> ExtractionRow:  # fmt: skip
         """A read no model reply answered. Failed with the first ending's code when the team chose fail, and always for
         a read of several records, which has no record to draw. Otherwise it is done with outcome review: every field
-        empty and each required one flagged, so a person types them in the review that already exists. It saves no
-        tokens (a read that holds nothing would pull the test estimate down) and no `extraction.read` event (the file
-        must not take a read of nulls as its data)."""
+        the form did not fill empty and each required one flagged, so a person types them in the review that already
+        exists. It saves no tokens (a read that holds nothing would pull the test estimate down) and no
+        `extraction.read` event (the file must not take a read of nulls as its data)."""
         if many or e.after == "fail":
             return await self._refused(row, e.first, usage)
         request = row.request
@@ -1732,6 +1746,8 @@ class Extractor:
             fields, {}, pages.texts, pages.ocr, file_id=row.file_id, many=False, review_below=review_below(request),
             floor=floor,
         )  # fmt: skip
+        # What the form filled stays on the read, so a person types only the fields the model could not answer.
+        forms_map.merged(fields, out, filled)
         result.marked(out, set(), {})
         said = e.last.refusal if e.last.code == DECLINED else None
         out["reason"] = {
@@ -1819,6 +1835,41 @@ class Extractor:
             return first, reads, set()
         answer, took = second_read.settled(fields, first, said, reads)
         return answer, reads, took
+
+    async def _by_form(
+        self, row: ExtractionRow, fields: list[FieldDefinition], filled: Json, pages: Pages, pictures: Pictures | None,
+        *, tier: Json, limited: Json,
+    ) -> ExtractionRow:  # fmt: skip
+        """The read of a fillable form whose typed values fill every field, with no model call. Its checks run as for
+        any read: a field a check fails is asked again alone, which is the only call the read can make."""
+        try:
+            floor = await self.floors.floor(row.tenant_id, row.team) if self.floors is not None else DEFAULT_FLOOR
+        except FloorUnreadError as err:
+            return await self._fail(row, "floor_unread", str(err))
+        _, out = result.scored(
+            [], {}, pages.texts, pages.ocr, file_id=row.file_id, many=False, review_below=review_below(row.request),
+            floor=floor,
+        )  # fmt: skip
+        forms_map.merged(fields, out, filled)
+        usage = Usage()
+        try:
+            _, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
+        except CheckRejected as e:
+            return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage)
+        outcome = result.marked(out, set(), {})
+        if pages.layout is not None:
+            out = boxes.with_boxes(out, pages.layout)
+        out["path"] = PATH_FORM
+        out["readingTier"] = tier
+        out |= limited
+        _recorded(out, usage)
+        if usage.input_tokens or usage.output_tokens:
+            # A field a check sent back to the model spent tokens; kept out of the columns the test estimate averages,
+            # which price a whole model read.
+            out["rereadTokens"] = {"input": usage.input_tokens, "output": usage.output_tokens}
+        async with isolation.request_transaction():
+            await self.store.finish(row.id, status="done", outcome=outcome, result=out, at=self.clock())
+            return await self._row(row.tenant_id, row.id)
 
     async def _by_template(
         self,
@@ -2194,8 +2245,10 @@ def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     texts = {n: pages.texts[n] for n in keep}
     confidence = {n: c for n, c in pages.confidence.items() if n in texts}
     layout = pages.layout if wanted is None or pages.layout is None else _layout_within(pages.layout, wanted)
+    # A form field on a page the read may not send never fills a field: a segment's read would take its neighbour's.
+    forms = tuple(f for f in pages.forms if f.page in texts)
     limited = replace(
-        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout
+        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout, forms=forms
     )
     return limited, answer
 
