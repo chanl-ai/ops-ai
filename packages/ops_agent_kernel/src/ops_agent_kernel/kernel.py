@@ -60,6 +60,7 @@ from .events import (
 from .ports import BudgetReachedError, KernelPorts, KnowledgeUnavailableError
 from .structured import BUDGET_CODES, refusal_code
 from .types import (
+    TOOL_SEARCH_ABOVE,
     ApprovedCall,
     BaseAnswer,
     CitationRef,
@@ -1464,14 +1465,15 @@ def _schema_tokens(grants: list[ToolGrant]) -> int:
     return len(json.dumps(sent)) // 4
 
 
-def _pins_offered(grants: list[ToolGrant], pinned: frozenset[str], budget: int | None) -> set[str]:
+def _pins_offered(grants: list[ToolGrant], pinned: frozenset[str], budget: int | None, limit: int) -> set[str]:
     """The pinned tools sent on every step while tools are searched: in name order, each one that still fits the token
-    budget with search_knowledge's schema and the pins already taken. A pin that does not fit is found by search_tools
-    like any other tool, so a long pin list cannot fill the prompt. No budget offers every pin."""
+    budget and keeps the offered tools (search_knowledge included) at or under `limit`. A pin past either is found by
+    search_tools like any other tool, so a long pin list cannot fill the prompt or pass the provider's cap on tools
+    in one request. No budget leaves the tokens unbounded."""
     by_name = {g.name: g for g in grants}
     taken = [by_name[SEARCH_KNOWLEDGE]] if SEARCH_KNOWLEDGE in by_name else []
     for name in sorted(pinned & (by_name.keys() - {SEARCH_KNOWLEDGE})):
-        if budget is None or _schema_tokens([*taken, by_name[name]]) <= budget:
+        if len(taken) < limit and (budget is None or _schema_tokens([*taken, by_name[name]]) <= budget):
             taken.append(by_name[name])
     return {g.name for g in taken}
 
@@ -1503,8 +1505,12 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     )
     # search_knowledge is never deferred: search_tools does not return it, so a hidden one would leave the agent's
     # bases unreachable and its answer uncited once it has more tools than the threshold. A pinned tool is the
-    # builder's choice to offer on every step, so it is not deferred either, while the pins fit the token budget.
-    kept = {SEARCH_KNOWLEDGE, *_pins_offered(req.tools, req.settings.pinned_tools, budget)}
+    # builder's choice to offer on every step, so it is not deferred either, while the pins fit the token budget and the
+    # hide point's count. A hide point of 0 (always search) still lets the default count of pins through.
+    kept = {
+        SEARCH_KNOWLEDGE,
+        *_pins_offered(req.tools, req.settings.pinned_tools, budget, above or TOOL_SEARCH_ABOVE),
+    }
     tools = [
         _tool(state, ports, g, deferred=searching and g.name not in kept)
         for g in sorted(req.tools, key=lambda t: t.name)

@@ -478,7 +478,8 @@ def pins_following_grants(
     """The pins whose tool is still granted: a pin follows its grant, so one whose tool is no longer in `tool_ids`
     offers nothing and is left out. With `held` (the grants of the version being saved over) only a pin whose tool
     `held` had and `tool_ids` lacks is left out, so a pin on a tool that was never granted stays for
-    `pin_not_granted` to refuse. Every reader and writer of a spec's pins goes through here."""
+    `pin_not_granted` to refuse. The readers and writers that keep pins in step with grants go through here;
+    `_tool_use_problems` builds its own granted set because it refuses pins instead of filtering them."""
     granted = {str(t) for t in tool_ids}
     taken = None if held is None else {str(t) for t in held} - granted
     return [str(p) for p in pins if (str(p) in granted if taken is None else str(p) not in taken)]
