@@ -1834,7 +1834,8 @@
               {
                 "enum": [
                   "template",
-                  "model"
+                  "model",
+                  "form"
                 ],
                 "type": "string"
               },
@@ -4115,7 +4116,8 @@
               {
                 "enum": [
                   "template",
-                  "model"
+                  "model",
+                  "form"
                 ],
                 "type": "string"
               },

@@ -1,4 +1,4 @@
-import type { DocumentRead, ReadField } from './types/domain';
+import type { DocumentRead, FieldRead, ReadField } from './types/domain';
 import type { Extraction } from './types/extractions';
 import type { FileData } from './types/files';
 
@@ -23,6 +23,19 @@ export function requiredFieldsBlock(read: DocumentRead | null | undefined, edits
   if (!read?.reason) return undefined;
   const labels = read.schema.filter((f) => f.required && read.records.some((r, i) => !hasValue(edits[i]?.[f.key] ?? r.values[f.key]))).map((f) => f.label);
   return labels.length ? `Fill ${labels.length === 1 ? '1 required field' : `${labels.length} required fields`} first: ${labels.join(', ')}.` : undefined;
+}
+
+/** The `kind` of a citation whose value was typed into a fillable form, not read from a page (documents-service's `forms_map`). */
+export const FORM_FIELD = 'form_field';
+
+/**
+ * What a field's citation says it came from, in words: "Form field: Full name" for a value typed into a fillable form,
+ * the quote for a value read from the page. Null when the citation names neither, so no source line is drawn.
+ */
+export function citationSource(citation: FieldRead['citation'] | undefined): string | null {
+  if (!citation) return null;
+  if (citation.kind === FORM_FIELD) return citation.name?.trim() ? `Form field: ${citation.name.trim()}` : 'Form field';
+  return citation.quote?.trim() ? citation.quote : null;
 }
 
 /** The words a true-or-false field reads as true and as false: the server's `BOOLEAN_WORDS` (ops_contracts.field_values). */

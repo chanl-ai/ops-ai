@@ -16,7 +16,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pct } from '@/lib/format';
-import { requiredFieldsBlock } from '@/lib/read-state';
+import { citationSource, FORM_FIELD, requiredFieldsBlock } from '@/lib/read-state';
 import type { DocumentRead, FieldRead, ReadField, ReplyPreview } from '@/lib/types/domain';
 import { cn } from '@/lib/utils';
 
@@ -77,13 +77,14 @@ export function hasCorrections(read: DocumentRead, edits: ReadEdits): boolean {
   return read.records.some((r, i) => Object.entries(edits[i] ?? {}).some(([k, text]) => text !== asText(byKey.get(k), r.values[k])));
 }
 
-/** Where a field came from: its page and quote. `onOpen` is the slot for opening the document at that spot; without it the source is text. */
+/** Where a field came from: its page and quote, or the form field it was typed into. `onOpen` is the slot for opening the document at that spot; without it the source is text. */
 function SourceCell({ citation, onOpen }: { citation: FieldRead['citation']; onOpen?: () => void }) {
-  if (!citation || (citation.page == null && !citation.quote)) return <span className="text-xs text-muted-foreground">—</span>;
+  const source = citationSource(citation);
+  if (!citation || (citation.page == null && !source)) return <span className="text-xs text-muted-foreground">—</span>;
   const text = (
     <>
       {citation.page != null && <span className="shrink-0 tabular-nums">p. {citation.page}</span>}
-      {citation.quote && <span className="min-w-0 break-words italic">“{citation.quote}”</span>}
+      {source && (citation.kind === FORM_FIELD ? <span className="min-w-0 break-words">{source}</span> : <span className="min-w-0 break-words italic">“{source}”</span>)}
     </>
   );
   return onOpen ? (
@@ -91,7 +92,7 @@ function SourceCell({ citation, onOpen }: { citation: FieldRead['citation']; onO
       {text}
     </button>
   ) : (
-    <span className="flex max-w-full items-baseline gap-1.5 text-xs text-muted-foreground" title={citation.quote ?? undefined}>
+    <span className="flex max-w-full items-baseline gap-1.5 text-xs text-muted-foreground" title={source ?? undefined}>
       {text}
     </span>
   );

@@ -56,7 +56,7 @@ export function MetadataMappingEditor({ value, onChange, model, required = [], d
               </Badge>
             )}
             {!disabled && (
-              <Button variant="ghost" size="icon" className="size-8" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`Remove ${m.key || 'mapping'}`}>
+              <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`Remove ${m.key || 'mapping'}`}>
                 <Trash2 className="size-3.5" />
               </Button>
             )}
@@ -69,7 +69,7 @@ export function MetadataMappingEditor({ value, onChange, model, required = [], d
         </p>
       )}
       {!disabled && (
-        <Button variant="outline" size="sm" className="w-fit" onClick={() => onChange([...value, { key: '', from: 'static:' }])}>
+        <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => onChange([...value, { key: '', from: 'static:' }])}>
           <Plus className="size-3.5" /> Add mapping
         </Button>
       )}
