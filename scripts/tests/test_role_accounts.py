@@ -7,8 +7,10 @@ The install is a stub at the HTTP edge; the real one is checked by `make roles-c
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
+import socket
 import ssl
 import sys
 import threading
@@ -56,6 +58,10 @@ class Install:
         self.teams: list[dict[str, str]] = []
         self.team_posts: list[str] = []
         self.pending: dict[str, tuple[str, str]] = {}
+        # An invitation to these addresses never gets an answer (the network or the install dies mid-call), and one to
+        # these (address, team name) pairs is refused with a 400.
+        self.drop: set[str] = set()
+        self.refuse: set[tuple[str, str]] = set()
         install = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -87,6 +93,12 @@ class Install:
                     )
                     return self.reply(201, install.teams[-1])
                 if self.path == "/v1/settings/members/invite":
+                    if sent["emails"][0] in install.drop:
+                        self.connection.shutdown(socket.SHUT_RDWR)
+                        return None
+                    team = next((t["name"] for t in install.teams if t["id"] == self.headers.get("X-Team-Id")), "")
+                    if (sent["emails"][0], team) in install.refuse:
+                        return self.reply(400, None)
                     install.invited.append((sent["emails"][0], sent["role"]))
                     install.pending[sent["emails"][0]] = (self.headers.get("X-Team-Id") or TEAM, sent["role"])
                     return self.reply(200, {"invites": [{"token": sent["emails"][0]}]})
@@ -138,9 +150,13 @@ def roles_file(tmp: Path, monkeypatch: pytest.MonkeyPatch, roles: dict[str, str]
     monkeypatch.setenv("OPS_STAGING_CONFIG", str(tmp))
 
 
-def north_roster(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """A people.json with the install's own bank first (as in the repo's roster) and North Valley Clinics second:
-    Patient Services (home) holds one person per role and Billing holds the builder too. Returns North's people.
+def north_roster(
+    tmp: Path, monkeypatch: pytest.MonkeyPatch, *, four_organisations: bool = False
+) -> list[dict[str, Any]]:
+    """A people.json with the install's own bank (the organisation the tenant is named for) first, as in the repo's
+    roster, and North Valley Clinics second: Patient Services (home) holds one person per role and Billing holds the
+    builder too. With `four_organisations`, Meridian Mutual and Atlas Freight follow and the bank is listed after North,
+    so only its name, not its place in the list, marks it as the install's own. Returns North's people.
     OPS_ROSTER_FILE points the seed and `AS=` at it instead of the repo's roster."""
     people = [
         {"id": f"usr_north_{role}", "name": name, "email": mail, "teams": {"team_pat": role}}
@@ -148,18 +164,17 @@ def north_roster(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, A
     ]
     people[1]["teams"]["team_bill"] = "builder"
     bank = {"id": "usr_admin", "name": "Priya Shah", "email": "p.shah@bank.example", "teams": {"team_ops": "admin"}}
-    roster = {
-        "tenant": {"id": "local", "name": "Fixture", "allowedDomains": []},
+    harbor = {"key": "harbor", "name": "Harbor & Pine Bank", "industry": "Banking", "teams": ["team_ops"]}
+    north = {
+        "key": "north",
+        "name": "North Valley Clinics",
+        "industry": "Healthcare",
+        "teams": ["team_pat", "team_bill"],
+    }
+    roster: dict[str, Any] = {
+        "tenant": {"id": "local", "name": "Harbor & Pine Bank", "allowedDomains": []},
         "owner": "usr_admin",
-        "organisations": [
-            {"key": "harbor", "name": "Harbor & Pine Bank", "industry": "Banking", "teams": ["team_ops"]},
-            {
-                "key": "north",
-                "name": "North Valley Clinics",
-                "industry": "Healthcare",
-                "teams": ["team_pat", "team_bill"],
-            },
-        ],
+        "organisations": [harbor, north],
         "teams": [
             {"id": "team_ops", "name": "Operations", "ownerGroups": [], "scope": "all"},
             {"id": "team_pat", "name": "Patient Services", "ownerGroups": [], "scope": "all"},
@@ -167,6 +182,23 @@ def north_roster(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, A
         ],
         "people": [bank, *people],
     }
+    if four_organisations:
+        roster["organisations"] = [
+            north,
+            harbor,
+            {"key": "meridian", "name": "Meridian Mutual", "industry": "Insurance", "teams": ["team_claims"]},
+            {"key": "atlas", "name": "Atlas Freight", "industry": "Logistics", "teams": ["team_care"]},
+        ]
+        roster["teams"] += [
+            {"id": "team_claims", "name": "Claims Intake", "ownerGroups": [], "scope": "all"},
+            {"id": "team_care", "name": "Customer Care", "ownerGroups": [], "scope": "all"},
+        ]
+        roster["people"] += [
+            {"id": "usr_meridian_admin", "name": "Fay Moreau", "email": "f.moreau@mutual.example",
+             "teams": {"team_claims": "admin"}},
+            {"id": "usr_atlas_admin", "name": "Gus Haddad", "email": "g.haddad@freight.example",
+             "teams": {"team_care": "admin"}},
+        ]  # fmt: skip
     (tmp / "roster.json").write_text(json.dumps(roster))
     monkeypatch.setenv("OPS_ROSTER_FILE", str(tmp / "roster.json"))
     return people
@@ -248,6 +280,55 @@ def test_api_as_on_staging_uses_the_role_account_and_names_the_fix_for_a_missing
     assert (tmp_path / "staging-roles.env").read_bytes() == kept
 
 
+def test_api_as_a_person_in_two_teams_acts_in_the_organisations_home_team_unless_team_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The sign-in names a default team only for a person in one team (identity/auth.py), so Bo, the builder of North's
+    # Patient Services and Billing, would act in whichever team his token lists first: Billing here.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import api_as  # noqa: PLC0415
+
+    roles_file(tmp_path, monkeypatch, {})
+    bo = north_roster(tmp_path, monkeypatch)[1]
+    with (tmp_path / "staging-roles.env").open("a") as f:
+        f.write(f"STG_PERSON_NORTH_BUILDER_EMAIL={bo['email']}\nSTG_PERSON_NORTH_BUILDER_PASSWORD=bo-pw\n")
+    # Staging ids are the install's own; the team's name ('<organisation> - <team>') is how /v1/me tells them apart.
+    teams = {"local": ("team_pat", "team_bill"), "staging": ("team_stg_pat", "team_stg_bill")}
+    me = {
+        "teams": [
+            {"id": "team_stg_bill", "name": "North Valley Clinics - Billing", "role": "builder"},
+            {"id": "team_stg_pat", "name": "North Valley Clinics - Patient Services", "role": "builder"},
+        ]
+    }
+    acted: list[dict[str, str]] = []
+
+    def stub(method: str, url: str, **kw: Any) -> httpx.Response:
+        if url.endswith("/v1/auth/sign-in"):
+            home, billing = teams["staging" if "stub.fly.dev" in url else "local"]
+            principal = {"teamIds": [billing, home]}
+            body: dict[str, Any] = {"token": "t", "expiresAt": "2099-01-01T00:00:00Z", "principal": principal}
+        else:
+            acted.append(kw.get("headers") or {})
+            body = me
+        return httpx.Response(200, json={"data": body}, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(api_as.httpx, "post", lambda url, **kw: stub("POST", url, **kw))
+    monkeypatch.setattr(api_as.httpx, "get", lambda url, **kw: stub("GET", url, **kw))
+    monkeypatch.setattr(api_as.httpx, "request", stub)
+    monkeypatch.setattr(api_as, "CACHE", tmp_path / "tokens")
+    monkeypatch.setenv("STG_APP", "stub")
+
+    def acts_in(env: str, *extra: str) -> str | None:
+        acted.clear()
+        argv = ["api", "GET", "/v1/me", "--as", "north/builder", "--env", env, "--service", "platform", *extra]
+        assert api_as.main(argv) == 0, capsys.readouterr().err
+        return acted[-1].get("X-Team-Id")
+
+    for env, (patients, billing) in teams.items():
+        assert acts_in(env) == patients, f"ENV={env}: AS=north/builder did not act in North's home team"
+        assert acts_in(env, "--team", billing) == billing, f"ENV={env}: TEAM= did not override the home team"
+
+
 def test_seed_invites_only_the_missing_account_and_never_invents_or_prints_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -279,7 +360,7 @@ def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_wa
 ) -> None:
     install = Install({"first@x": ("admin-pw", "admin")})
     roles_file(tmp_path, monkeypatch, {})
-    north = north_roster(tmp_path, monkeypatch)
+    north = north_roster(tmp_path, monkeypatch, four_organisations=True)
     admin_env = tmp_path / "admin.env"
     admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
     path = tmp_path / "staging-roles.env"
@@ -291,11 +372,17 @@ def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_wa
     made = list(install.invited)
     posts = list(install.team_posts)
     assert second != TEAM
-    # Roles team 2 and each of North's teams are made once. A deployed install may prefix the organisation to a team's
-    # name, so a team counts when its name contains the roster's. The Install fake answers 403 team_forbidden for a
-    # team made after the token was issued, so a seed that does not sign in again after making them fails below.
-    for part in ("Roles team 2", "Patient Services", "Billing"):
-        assert len([name for name in posts if part in name]) == 1, posts
+    # Roles team 2 and the four organisation teams, each '<organisation> - <team>', are made once, and none for the
+    # install's own bank (Harbor & Pine Bank), which the roster lists after North: it is the organisation the tenant
+    # is named for, not the first one listed. The Install fake answers 403 team_forbidden for a team made after the
+    # token was issued, so a seed that does not sign in again after making them fails below.
+    assert sorted(posts) == [
+        "Atlas Freight - Customer Care",
+        "Meridian Mutual - Claims Intake",
+        "North Valley Clinics - Billing",
+        "North Valley Clinics - Patient Services",
+        "Roles team 2",
+    ], posts
     # Each team has its own account per role, with its own address: one person in both teams would make every
     # cross-team check pass for nothing.
     by_team = {t: sorted(m["role"] for m in install.members if m["team"] == t) for t in (TEAM, second)}
@@ -336,6 +423,78 @@ def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_wa
     assert [s for s in said.splitlines() if s.startswith("SKIP") and not s.startswith("SKIP team 3")], said
     assert install.team_posts == posts and install.invited == made
     assert path.read_text() == runner
+
+
+def person_lines(values: dict[str, str], person: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The roster person's address and password lines in a roles file's values."""
+    key = person["id"].removeprefix("usr_").upper()
+    return values.get(f"STG_PERSON_{key}_EMAIL"), values.get(f"STG_PERSON_{key}_PASSWORD")
+
+
+def test_a_seed_that_stops_part_way_has_written_the_lines_of_every_person_whose_account_it_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An account's password is set when its invitation is accepted and is shown nowhere else, so a person the seed made
+    # before it stopped has no way back in unless their lines are on disk already. The run stops in two ways: Bo's
+    # second team refuses after his account was made in the first, and Di's call gets no answer (a crash).
+    install = Install({"first@x": ("admin-pw", "admin")})
+    roles_file(tmp_path, monkeypatch, {})
+    ada, bo, cy, di, _ = north_roster(tmp_path, monkeypatch)
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+    path = tmp_path / "staging-roles.env"
+    install.refuse = {(bo["email"], "North Valley Clinics - Billing")}
+    install.drop = {di["email"]}
+
+    with contextlib.suppress(Exception):
+        role_accounts.seed(install.origin, admin_env, generate=True)
+
+    set_by_accept = dict(install.accepted)
+    assert di["email"] not in set_by_accept, "Di's invitation went through, so the seed did not stop there"
+    values = role_accounts.read_env(path)
+    for person in (ada, bo, cy):
+        on_disk = person_lines(values, person) == (person["email"], set_by_accept[person["email"]])
+        assert on_disk, f"{person['id']} has an account on the install and no lines, or other ones, in the roles file"
+    assert path.stat().st_mode & 0o777 == 0o600
+
+    # A rerun makes none of them again, and the password each account has is still the one the file holds.
+    install.drop.clear()
+    install.refuse.clear()
+    before = len(install.invited)
+
+    role_accounts.seed(install.origin, admin_env, generate=True)
+
+    assert {email for email, _ in install.invited[before:]}.isdisjoint({ada["email"], cy["email"]})
+    for person in (ada, bo, cy):
+        held = {pw for email, pw in install.accepted if email == person["email"]}
+        assert held == {person_lines(values, person)[1]}, f"{person['id']} was given another password on the rerun"
+
+
+def test_a_generated_password_for_an_account_already_in_the_team_is_never_written_and_the_person_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # An active member's account has a password the seed did not set: ensure_members leaves it as it is (FOUND), so the
+    # password the seed generated would be written for an account that does not accept it, and the next sign-in 401s.
+    install = Install({"first@x": ("admin-pw", "admin")})
+    roles_file(tmp_path, monkeypatch, {})
+    ada = north_roster(tmp_path, monkeypatch)[0]
+    install.teams = [{"id": "team_before", "name": "North Valley Clinics - Patient Services", "status": "active"}]
+    install.members = [
+        {"id": ada["email"], "email": ada["email"], "role": "admin", "status": "active", "team": "team_before"}
+    ]
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+
+    failed = role_accounts.seed(install.origin, admin_env, generate=True)
+
+    out = capsys.readouterr().out
+    line = next((s for s in out.splitlines() if s.startswith("FAIL person usr_north_admin")), "")
+    assert "reset" in line and "console" in line, out
+    assert failed == 1, out
+    values = role_accounts.read_env(tmp_path / "staging-roles.env")
+    assert person_lines(values, ada) == (None, None)
+    # The others are made as ever: the refusal is for the one account whose password nobody here knows.
+    assert person_lines(values, {"id": "usr_north_builder"})[1], values.keys()
 
 
 def test_staging_calls_verify_with_certifi_unless_ssl_cert_file_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
