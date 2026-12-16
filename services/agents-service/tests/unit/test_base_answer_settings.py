@@ -19,6 +19,7 @@ from ops_agent_kernel.types import (
     KnowledgeFound,
     Passage,
     PromptFragment,
+    TranscriptMessage,
     TurnRequest,
     TurnResult,
 )
@@ -79,6 +80,12 @@ async def test_a_cited_answer_from_a_withholding_base_is_kept() -> None:
     assert result.text == "An outgoing wire costs 25.00 [1]."
 
 
+async def test_a_question_back_to_the_person_is_kept_but_an_uncited_claim_before_one_is_not() -> None:
+    asked = "Which account is the wire from, and is it going abroad?"
+    assert (await turn(asked, WITHHOLDS, [FEES])).text == asked
+    assert (await turn("A wire costs about 30.00. Anything else?", WITHHOLDS, [FEES])).text == MESSAGE
+
+
 async def test_a_base_that_gives_back_pieces_only_never_withholds() -> None:
     result = await turn("A wire costs about 30.00, I think.", PIECES_ONLY, [FEES])
     assert result.text == "A wire costs about 30.00, I think."
@@ -94,3 +101,34 @@ async def test_an_answer_from_a_file_attached_in_the_turn_is_kept_when_the_bases
     result = await turn("2 pages.", WITHHOLDS, [], attached=pages)
     assert result.text == "2 pages."
     assert not result.no_answer
+
+
+async def searched_for(agent_said: str, person_says: str) -> str:
+    asked: list[str] = []
+
+    class Recording(Knowledge):
+        async def search(self, query: str, kb_ids: list[str]) -> list[Passage]:
+            asked.append(query)
+            return self.found
+
+    req = TurnRequest(
+        "t1",
+        "th1",
+        SETTINGS,
+        [],
+        transcript=[TranscriptMessage("user", "What does a wire cost?"), TranscriptMessage("assistant", agent_said)],
+        user_turn=person_says,
+        kb_ids=["kb_fees"],
+    )
+    ports = KernelPorts(model=writer("About 25.00 [1]."), tools=Tools(), knowledge=Recording([FEES], WITHHOLDS))
+    _ = [e async for e in run_turn(req, ports)]
+    return asked[0]
+
+
+async def test_an_answer_to_the_agents_question_searches_with_the_ask_it_answers_and_a_new_topic_alone() -> None:
+    """A reply to the agent's own question ("Okafor, their annual review") names no topic the bases know, so the
+    search also carries the person's earlier ask; after a full answer, a new question searches by itself."""
+    answered = await searched_for("Which account is it from?", "The savings one.")
+    assert "wire cost" in answered
+    assert "savings" in answered
+    assert await searched_for("A wire costs 25.00 [1].", "How do I close a card?") == "How do I close a card?"
