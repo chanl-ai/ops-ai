@@ -13,7 +13,7 @@ from typing import Any
 
 from ops_ai import OpsAI
 from ops_ai._io import load_data
-from ops_ai.errors import NotFound, OpsError
+from ops_ai.errors import MissingCredential, NotFound, OpsError
 
 BINDINGS = ".bindings.json"
 HANDBOOK_NAMES = frozenset({"account-opening", "account opening handbook"})
@@ -92,7 +92,16 @@ def ops_client() -> OpsAI:
     email = os.environ.get("OPS_EXAMPLE_EMAIL") or SAMPLE_EMAIL
     if password:
         return _with_sample_team(OpsAI.sign_in(email, password, **_conn()))
-    return _with_sample_team(OpsAI.from_login())
+    try:
+        return _with_sample_team(OpsAI.from_login())
+    except MissingCredential:
+        conn = _conn()
+        if "services" not in conn:
+            raise
+    # A local dev-auth stack names the person by the team header alone, so a clean machine with no saved login works.
+    local = OpsAI.anonymous(**conn)
+    wanted_id, _ = _wanted_team()
+    return _with_sample_team(local.with_team(wanted_id) if wanted_id else local)
 
 
 def ops_as(email: str) -> OpsAI:

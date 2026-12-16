@@ -35,7 +35,19 @@ const SAMPLE_FILE = /^(docs\/.+\.(md|mdx|html)|examples\/.+\.(md|py|ts|mjs)|sdk\
 const OLD_FORMS_ON_PURPOSE = /^(docs\/sdk\/(upgrading|changelog)\.md|(.+\/)?CHANGELOG\.md)$/;
 const CREDENTIAL = /api_key|access_token|apiKey|accessToken|\bsession\b|\bfetch\b/;
 
+// A use case page quarantined as a whole (config/quarantine.json, an id with no layer) is skipped by the sample check:
+// it does not pass while it sits there, and its owner rewrites its samples when it leaves. $OPS_QUARANTINE_FILE points
+// the check at another list, for its test.
+const QUARANTINE_FILE = process.env.OPS_QUARANTINE_FILE || 'config/quarantine.json';
+const QUARANTINED = new Set(
+  existsSync(QUARANTINE_FILE)
+    ? (JSON.parse(readFileSync(QUARANTINE_FILE, 'utf8')).entries ?? []).map((e) => String(e.id)).filter((id) => !id.includes(':'))
+    : [],
+);
+const pageId = (text) => text.match(/^\|\s*Id\s*\|\s*`(uc-[a-z0-9-]+)`/m)?.[1];
+
 function staleClientSamples(text) {
+  if (QUARANTINED.has(pageId(text))) return [];
   const found = [];
   const lineOf = (index) => text.slice(0, index).split('\n').length;
   for (const m of text.matchAll(/(?<!\w)(?:Async)?OpsAI\(/g)) {
