@@ -8,6 +8,8 @@ export interface NewProjectValues {
   businessLine: string;
   residual: 'unrated' | 'high' | 'medium' | 'low';
   usesAi: boolean;
+  /** A teammate picked as owner, by user id; null leaves the creator as owner. */
+  owner?: { id: string; label: string } | null;
 }
 
 /**

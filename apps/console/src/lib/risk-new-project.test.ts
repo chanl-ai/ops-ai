@@ -5,7 +5,18 @@ import { idSpent, newProjectBody, placeRefusal, type NewProjectValues } from './
 import { refuseBusinessLine } from './risk-business-lines.ts';
 import { projectLine, subjectWords } from './risk-project-words.ts';
 
-const base: NewProjectValues = { name: '  Returns review ', kind: 'model', subject: null, businessLine: '', residual: 'unrated', usesAi: true };
+const base: NewProjectValues = { name: '  Returns review ', kind: 'model', subject: null, businessLine: '', residual: 'unrated', usesAi: true, owner: null };
+
+// The server makes the creator the owner when none is sent; a picked teammate goes by user id.
+test('a picked owner is sent by user id, and no pick leaves the creator as owner', () => {
+  assert.equal(newProjectBody('rp_a1', { ...base, owner: { id: 'usr_7', label: 'Maya Chen' } }).ownerUserId, 'usr_7');
+  assert.equal(newProjectBody('rp_a1', base).ownerUserId, null);
+});
+
+test('an owner the server refuses is shown at the Owner field', () => {
+  const shown = placeRefusal({ status: 400, message: 'ownerUserId: choose someone in this team as the owner.', details: { field: 'ownerUserId' } });
+  assert.deepEqual(shown, { field: 'owner', message: 'choose someone in this team as the owner.' });
+});
 
 // The route refuses a subject on a kind that is not agent or workflow, and a built-here project without one.
 test('a project built here sends the picked subject and takes its kind; every other kind sends none', () => {
