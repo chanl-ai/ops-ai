@@ -15,7 +15,7 @@ import unicodedata
 import regex
 
 # The value types and their canonical forms are shared with case types (ops_contracts.field_values).
-from ops_contracts.field_values import DEFAULT_DATE_ORDER, as_date, as_number, normalise
+from ops_contracts.field_values import BOOLEAN_WORDS, DEFAULT_DATE_ORDER, as_date, as_number, normalise
 from ops_extract.shapes import GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import Malformed, entries
@@ -86,10 +86,14 @@ def unstruck(value: str, page: str) -> tuple[str, list[str]]:
 
 def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> bool:
     """Whether the value is what the quote says, so a true quote cannot carry an invented value: a number or money
-    amount is one of the quote's numbers, a date is one of its dates, text and enum values appear in it."""
+    amount is one of the quote's numbers, a date is one of its dates, a true or false has a word in the quote that
+    means it (yes, no, checked), text and enum values appear in it."""
     if not quote or value is None:
         return False
     kind = str(field.get("type") or "text")
+    if kind == "boolean":
+        # The value is read in its canonical form, so the word it was printed as ("No" for false) is not in it.
+        return any(BOOLEAN_WORDS.get(w) is value for w in re.findall(r"[^\W\d_]+", fold(quote)))
     if kind in ("number", "money"):
         if not isinstance(value, int | float | str):
             raise Malformed(f"{kind} value {value!r} is not a number")
@@ -251,6 +255,9 @@ _LEAF: Json = {
 }
 # A cell answers its printed value alone; its row carries the quote and page.
 _CELL: Json = {"type": ["string", "number", "null"]}
+# A true-or-false field may answer a JSON true or false as well as the word printed; every other type keeps its schema.
+_FLAG: Json = {"type": ["boolean", "string", "null"]}
+_FLAG_LEAF: Json = {**_LEAF, "properties": {"value": _FLAG, "quote": _QUOTE, "page": _PAGE}}
 
 
 def _strict(properties: Json) -> Json:
@@ -267,6 +274,8 @@ def _node(field: FieldDefinition, in_row: bool) -> Json:
         cells = _strict({str(c["key"]): _node(c, True) for c in children(field)})
         one = _strict({"quote": _QUOTE, "page": _PAGE, "cells": cells})
         return _strict({"rows": {"type": "array", "items": one}})
+    if kind == "boolean":
+        return _FLAG if in_row else _FLAG_LEAF
     return _CELL if in_row else _LEAF
 
 
