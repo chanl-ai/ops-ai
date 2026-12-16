@@ -627,7 +627,8 @@ export interface FieldRead {
   /** From the engine's checks on the quote, page and value, never the model's own; null when not scored. */
   confidence: number | null;
   needsReview: boolean;
-  citation: { page: number | null; quote: string | null } | null;
+  /** Where the value came from: a quote on a page, or (`kind` form_field) the fillable-form field it was typed into, named by `name`. */
+  citation: { page: number | null; quote: string | null; kind?: string | null; name?: string | null } | null;
   /** The type rule the model's answer broke; `value` is then null and `extractedValue` holds what it said. */
   rejected?: string | null;
   /** A person corrected it; `value` is theirs and `extractedValue` what was read. */
