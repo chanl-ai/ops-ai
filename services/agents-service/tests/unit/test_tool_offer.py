@@ -89,6 +89,19 @@ async def test_pins_past_the_schema_budget_are_deferred_and_the_rest_still_offer
     assert 0 < len(sent) < len(names) and tokens <= 12000, (len(sent), tokens)
 
 
+async def test_pins_are_capped_by_tool_count_as_well_as_tokens() -> None:
+    # Fails when pins skip the count cap: 200 tiny tools fit the token budget, so all of them are sent on every step and
+    # the direct OpenAI path refuses a request with more than 128 tools.
+    schema: Json = {"type": "object", "properties": {"id": {"type": "string"}}}
+    grants = [ToolGrant(f"short_tool_{n:03d}", "desk", "A short tool.", "read", schema) for n in range(200)]
+    names = [g.name for g in grants]
+    settings = CATALOG.settings_for(_defined({"pinned": [*names]}, toolIds=names), "m")
+    model = Model([say("Done.")])
+    await turn(model, Tools(), grants, user_turn="Look up the record.", settings=settings)
+    pins, above = [t for t in model.offered[0] if t in names], cast(int, SETTINGS.tool_search_above)
+    assert 0 < len(pins) <= above and len(model.offered[0]) < 128, (len(pins), len(model.offered[0]), above)
+
+
 async def test_the_agent_discovery_cap_stops_searches_and_the_trace_names_it() -> None:
     # Fails when discoveryCap does not reach the turn (the default 6 lets all 3 searches run), or when a turn that hit
     # the cap and still answered leaves no mark the run trace can show.
