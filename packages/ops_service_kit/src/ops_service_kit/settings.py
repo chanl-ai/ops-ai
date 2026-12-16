@@ -397,6 +397,13 @@ class Settings(BaseSettings):
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
     kb_ocr: Literal["off", "auto", "always"] = "auto"
+    # Whether a file source splits a lookup table into one piece per row by default (the `documents` steps). False is
+    # the old split, which every install starts on until row pieces are shown to answer no worse: new and settings-less
+    # sources split as they did before rows became pieces, and it is the way back if they answer worse. Only
+    # kb-service reads it, to choose the defaults it gives a source. It is false in the code and in the deploy files,
+    # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
+    # `true` here turns them on as the default for every source.
+    kb_table_rows_default: bool = False
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is
@@ -610,6 +617,11 @@ class Settings(BaseSettings):
     # How long a platform token lives; a session renews it with its refresh token. Use cases shorten it to watch one
     # expire.
     platform_token_ttl_seconds: int = Field(default=900, ge=1, le=3600)
+    # How long after a console refresh token rotates the previous one is still accepted: a renewal's reply can be lost
+    # to a page that unloads before it is stored, and the next page then presents the spent token. Past the window a
+    # rotated token is a copy and ends the session. 0 accepts no previous token. A minute is the most: a copied token
+    # works for as long as the window lasts.
+    platform_refresh_grace_seconds: int = Field(default=30, ge=0, le=60)
     # Service tokens (I13): each service signs the tokens it sends to another's internal routes with its own Ed25519
     # key (base64url private text, kid e.g. "svc-agents-1"). Unset in dev, a key derived from a public seed is used
     # under kid "svc-dev"; outside dev an unset key refuses to start.

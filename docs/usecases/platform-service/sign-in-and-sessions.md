@@ -21,8 +21,8 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 | 2 | Read the session with the token | James, builder on `team_ops` |
 | 3 | Read it again after the token's TTL | 401 |
 | 4 | Refresh | A fresh token that resolves |
-| 5 | Refresh again with the first, rotated refresh token | 401 |
-| 6 | Read the session with the fresh token | 401: the reuse ended the session |
+| 5 | Refresh once more, then refresh with the first refresh token, now two rotations back (the one just spent would still renew for the refresh grace window) | 200, then 401 |
+| 6 | Read the session with the newest token | 401: the reuse ended the session |
 | 7 | Sign in again, sign out, read the session | 204, then 401 |
 | 8 | Refresh with the signed-out session's refresh token | 401 |
 | 9 | (console) A Platform admin invites James to Platform; he accepts and signs in afresh | The switcher reads Operations, his own team, and every call to agents-service names team_ops |
@@ -36,5 +36,5 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 
 ## Non-vacuous check
 
-`the reuse ended the session for its current token too`: with the revocation on reuse removed, the fresh token
+`the reuse ended the session for its current token too`: with the revocation on reuse removed, the newest token
 still resolves (200) and the check fails.
