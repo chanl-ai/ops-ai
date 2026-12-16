@@ -94,6 +94,22 @@ def test_an_anonymous_login_on_a_local_stack_names_the_team_and_sends_no_credent
     assert not set(sent) & {"authorization", "x-api-key"}, sent
 
 
+def test_a_missing_profile_and_a_profile_with_no_credential_name_different_fixes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # `dev` is in the file but holds a team only, so the fix is a credential; `ghost` is not in the file at all.
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"current": "dev", "profiles": {"dev": {"team": "t1"}}}))
+    monkeypatch.setenv("OPS_CONFIG", str(config))
+    with pytest.raises(MissingCredential, match=r"^No saved login") as missing:
+        OpsAI.from_login("ghost")
+    assert "holds no API key or token" not in str(missing.value)
+    with pytest.raises(MissingCredential, match="holds no API key or token") as bare:
+        OpsAI.from_login("dev")
+    assert "anonymous" in str(bare.value)
+    assert "No saved login" not in str(bare.value)
+
+
 @pytest.mark.parametrize(
     "login",
     [

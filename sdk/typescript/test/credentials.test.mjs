@@ -70,6 +70,47 @@ test('an anonymous login on a local stack sends the team header and no credentia
   }
 });
 
+// A profile named in the file but holding no credential needs a credential added; a profile the file does not name
+// needs a login. The two messages must not be swapped.
+function savedProfiles(profiles) {
+  const dir = mkdtempSync(join(tmpdir(), 'ops-login-'));
+  const file = join(dir, 'config.json');
+  writeFileSync(file, JSON.stringify({ current: 'dev', profiles }));
+  process.env.OPS_CONFIG = file;
+}
+
+function refusal(make) {
+  try {
+    make();
+  } catch (error) {
+    return error;
+  } finally {
+    delete process.env.OPS_CONFIG;
+  }
+  return assert.fail('expected MissingCredential, but the client was made');
+}
+
+test('a profile the file does not hold says there is no saved login', () => {
+  savedProfiles({ dev: { team: 't1' } });
+  const error = refusal(() => OpsAI.fromLogin('ghost'));
+  assert.ok(error instanceof MissingCredential, String(error));
+  assert.match(error.message, /^No saved login/);
+});
+
+for (const [name, entry] of [
+  ['a team only', { team: 't1' }],
+  ['nothing', {}],
+]) {
+  test(`a profile holding ${name} and no credential says it holds no API key or token`, () => {
+    savedProfiles({ dev: entry });
+    const error = refusal(() => OpsAI.fromLogin('dev'));
+    assert.ok(error instanceof MissingCredential, String(error));
+    assert.match(error.message, /holds no API key or token/);
+    assert.match(error.message, /anonymous/);
+    assert.doesNotMatch(error.message, /No saved login/);
+  });
+}
+
 for (const [name, profile] of [
   ['base address', { baseUrl: 'https://ops.example.com', services: { kb: 'http://127.0.0.1:8740' } }],
   ['service address', { baseUrl: 'http://127.0.0.1', services: { kb: 'https://kb.ops.example.com' } }],
