@@ -22,7 +22,7 @@ export default function RunsPage() {
   return (
     <PageLayout icon={Play} title="Runs" switcher description="Runs across every workflow: what is open, what waits on a person, and what the agent did">
       {run && !current && (
-        <Alert className="mb-4" data-testid="run-no-longer-available">
+        <Alert data-testid="run-no-longer-available">
           <History />
           <AlertDescription>That run belongs to an earlier kind of workflow and is no longer available here. Every current run is listed below.</AlertDescription>
         </Alert>
