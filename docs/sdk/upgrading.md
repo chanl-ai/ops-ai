@@ -1,6 +1,6 @@
 # Upgrading
 
-Status: current. The Python snippets on this page run in the SDK's own tests.
+Status: current. The Python snippets under Upgrade to 1.0.0 run in the SDK's own tests.
 
 Each release section lists the version you upgrade from, the required actions, the upgrade steps and deprecations.
 What each release adds is in the [changelog](changelog.md).
@@ -12,6 +12,133 @@ What each release adds is in the [changelog](changelog.md).
 2. **Upgrade the install.** Follow [Upgrade to a new release](../deploy/upgrade.md): the script, or your DBA's scripts.
 3. **Install the same SDK version.** Python `ops-ai` or TypeScript `@chanl-ai/ops-ai`.
 4. **Make the required actions** for each release between yours and the new one.
+
+## Upgrade to 2.0.0
+
+Upgrade from 1.0.0 or later. This is the next major version and is not released yet. The steps apply when you move the SDKs to it.
+
+A script that builds `OpsAI()` and counts on `OPS_API_KEY` in the environment, or on the sign-in `opsai login` saved, stops with `MissingCredential`. In 1.x the client filled in the address and the credential from `OPS_*` variables and the saved sign-in whenever you left them out, so a script could act as a person or a key you did not mean. From 2.0.0 both SDKs use only what you pass, and read the saved sign-in only when you ask for it. The full guides are [Python](python.md#connect-to-your-install) and [TypeScript](typescript.md#connect-to-your-install).
+
+**Required actions**
+
+- SDK callers: pass the credential and the address to the client, or ask for the saved sign-in with `OpsAI.from_login()` in Python or `OpsAI.fromLogin()` in TypeScript. `OpsAI()` and `new OpsAI()` raise `MissingCredential`.
+- SDK callers that kept the key in the environment: read it yourself and pass it. No SDK reads `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TOKEN`, `OPS_TEAM` or `OPS_PROFILE` to build a client. `OPS_CONFIG` still says where the sign-in file is.
+- SDK callers that named a profile: use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`. The `profile` argument is gone from both constructors.
+- TypeScript callers that give a client a person's token and an API key: calls now act as the person, as they already do in Python.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none. The old forms are removed.
+
+<!-- site: before-after caption="Building a client with no credential before 2.0.0 and from it, when a script acts as whoever the environment names" -->
+- **Before 2.0.0**: `OpsAI()` found a key, an address and a team on its own.
+  - It read `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TEAM` and, in Python, `OPS_TOKEN`, then the saved sign-in
+  - A script on a machine where someone had run `opsai login` acted as that person
+- **From 2.0.0**: `OpsAI()` raises `MissingCredential`.
+  - The client uses the key, token and address you pass
+  - It reads the saved sign-in only through `from_login` or `fromLogin`
+
+The `opsai` command line is unchanged. It still reads `OPS_API_KEY`, `OPS_TOKEN`, `OPS_BASE_URL`, `OPS_TEAM` and `OPS_PROFILE`, falls back to the saved sign-in, and passes what it finds to the client as arguments.
+
+### Pass the credential and the address
+
+Python:
+
+```python
+# 1.x: the key and address came from OPS_API_KEY and OPS_BASE_URL, or from the saved sign-in
+ops = OpsAI()
+
+# 2.0: read them yourself and pass them
+ops = OpsAI(api_key=os.environ["OPS_API_KEY"], base_url=os.environ["OPS_BASE_URL"])
+
+# 2.0: or ask for the sign-in that `opsai login` saved
+ops = OpsAI.from_login()
+```
+
+TypeScript:
+
+```ts
+// 1.x: the key and address came from OPS_API_KEY and OPS_BASE_URL, or from the saved sign-in
+let ops = new OpsAI();
+
+// 2.0: read them yourself and pass them
+ops = new OpsAI({ apiKey: process.env.OPS_API_KEY, baseUrl: process.env.OPS_BASE_URL });
+
+// 2.0: or ask for the sign-in that `opsai login` saved (Node only)
+ops = OpsAI.fromLogin();
+```
+
+### Name a saved sign-in with from_login
+
+`profile` is no longer an argument. The name goes to `from_login` or `fromLogin`, which also take a `base_url` or `team` that wins over the saved one.
+
+Python:
+
+```python
+# 1.x
+ops = OpsAI(profile="reviewer")
+
+# 2.0
+ops = OpsAI.from_login("reviewer")
+```
+
+TypeScript:
+
+```ts
+// 1.x
+let ops = new OpsAI({ profile: 'reviewer' });
+
+// 2.0
+ops = OpsAI.fromLogin('reviewer', { team: 'team_lending' });
+```
+
+### Handle MissingCredential
+
+A client with no credential raises `MissingCredential` when it is made, before any call. A client with a credential and no address raises `ValueError` in Python and `TypeError` in TypeScript. In TypeScript a `fetch` option counts as a credential, because a caller that brings its own `fetch` carries the credential there.
+
+Python:
+
+```python
+# 1.x: a script with no key and no saved sign-in failed on its first call, with a 401
+ops = OpsAI(base_url="https://ops.example.com")
+
+# 2.0: it fails here, and the error says what to pass
+from ops_ai import MissingCredential
+
+try:
+    ops = OpsAI(base_url="https://ops.example.com")
+except MissingCredential as missing:
+    print(missing)
+```
+
+TypeScript:
+
+```ts
+// 1.x: a script with no key and no saved sign-in failed on its first call, with a 401
+let ops = new OpsAI({ baseUrl: 'https://ops.example.com' });
+
+// 2.0: it fails here, and the error says what to pass
+try {
+  ops = new OpsAI({ baseUrl: 'https://ops.example.com' });
+} catch (error) {
+  if (error instanceof MissingCredential) console.error(error.message);
+  else throw error;
+}
+```
+
+### A person's token goes ahead of a key in TypeScript
+
+When a TypeScript client holds a person's token and an API key, 1.x sent the key, so calls acted as the key and could not make a change that belongs to a person, such as editing a workflow. From 2.0.0 it sends the token and not the key, as the Python client always has. If you relied on the key, build the client with the key alone.
+
+TypeScript:
+
+```ts
+// 1.x: the key was sent, so calls acted as the key
+let ops = new OpsAI({ apiKey, accessToken, baseUrl });
+
+// 2.0: the token is sent, so calls act as the person; to act as the key, leave the token out
+ops = new OpsAI({ apiKey, baseUrl });
+```
 
 ## Upgrade to 1.3.0
 
