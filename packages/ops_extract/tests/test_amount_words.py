@@ -1,7 +1,8 @@
-"""A word a document prints in a list row's amount column, by failure mode: Free, Included, Waived or TBD refused as a
-row error, so the one repair ask sends back a right row and a second answer that repeats it fails the read; the same
-word saved as no amount, flagged as a wrong type, where the row should hold a zero amount and keep the word. Text with
-no amount meaning in it, such as "see attached note", stays a row error."""
+"""A word a document prints where an amount goes, by failure mode: Free, Included, Waived or TBD refused as a row error,
+so the one repair ask sends back a right row and a second answer that repeats it fails the read; Free, Included and
+Waived saved as no amount flagged as the wrong type, where the row should hold a zero amount and keep the word; TBD,
+which means the price is not set yet, saved as 0, which reads as free; the same words in a field outside a list saved
+as 0 at full confidence. Text with no amount meaning in it, such as "see attached note", stays a row error."""
 
 from __future__ import annotations
 
@@ -18,7 +19,8 @@ LINES: FieldDefinition = {
     "type": "list",
     "fields": [{"key": "description", "type": "text"}, {"key": "amount", "type": "money"}],
 }
-WORDS = ("Free", "Included", "Waived", "TBD")
+ZERO_WORDS = ("Free", "Included", "Waived")
+WORDS = (*ZERO_WORDS, "TBD")
 
 
 def answer_of(*amounts: str) -> dict[str, Any]:
@@ -38,14 +40,34 @@ def test_a_word_in_the_amount_column_is_not_a_row_error_but_text_with_no_amount_
     assert any("amount" in e for e in errors), errors
 
 
-def test_a_word_in_the_amount_column_is_saved_as_a_zero_amount_with_the_word_kept() -> None:
-    """The row keeps its place in the list with an amount of 0 and the word as printed, not as no amount marked as the
-    wrong type."""
+def test_free_included_and_waived_save_as_zero_with_the_word_kept_and_tbd_as_no_amount_for_review() -> None:
+    """Every word keeps its row and the word as printed. The three that mean nothing is charged hold 0; TBD means the
+    price is not set, so its cell holds no value and a person checks it."""
     texts = {1: "\n".join(f"Item {n}  {word}" for n, word in enumerate(WORDS, 1))}
     _, out = scored([LINES], answer_of(*WORDS), texts, set(), file_id="f_1", many=False, review_below=None, floor=0.8)
     saved: Any = cast(Any, out)["fields"]["lines"]
     cells = [r["cells"]["amount"] for r in saved["rows"]]
-    assert [c["value"] for c in cells] == [0, 0, 0, 0], cells
     assert [c["extractedValue"] for c in cells] == list(WORDS), cells
-    assert not any("rejected" in c for c in cells), cells
-    assert [v["amount"] for v in saved["value"]] == [0, 0, 0, 0], saved["value"]
+    assert [c["value"] for c in cells] == [0, 0, 0, None], cells
+    assert not any("rejected" in c for c in cells[: len(ZERO_WORDS)]), cells
+    assert cells[-1]["needsReview"] is True, cells[-1]
+    assert [v["amount"] for v in saved["value"]] == [0, 0, 0, None], saved["value"]
+
+
+def test_an_amount_word_in_a_field_outside_a_list_has_no_value_and_goes_to_review() -> None:
+    """A field that reads Free or TBD is not a priced line; nothing marks it as an amount of 0, so it is kept as said,
+    with no value, for a person to settle."""
+    fields: list[FieldDefinition] = [
+        {"key": "amount_due", "type": "money"},
+        {"key": "setup_fee", "type": "money"},
+    ]
+    answer: Any = {
+        "amount_due": {"value": "TBD", "quote": "Amount due: TBD", "page": 1},
+        "setup_fee": {"value": "Free", "quote": "Setup fee: Free", "page": 1},
+    }
+    texts = {1: "Amount due: TBD\nSetup fee: Free"}
+    _, out = scored(fields, answer, texts, set(), file_id="f_1", many=False, review_below=None, floor=0.8)
+    results: Any = cast(Any, out)["fields"]
+    assert [results[k]["value"] for k in ("amount_due", "setup_fee")] == [None, None], results
+    assert [results[k]["needsReview"] for k in ("amount_due", "setup_fee")] == [True, True], results
+    assert [results[k]["extractedValue"] for k in ("amount_due", "setup_fee")] == ["TBD", "Free"], results
