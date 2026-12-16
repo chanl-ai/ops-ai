@@ -28,7 +28,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from deployed_guard import STAGING_HOST_VAR, host_refusal, script_refusal
+from deployed_guard import MODEL_ROUTE, STAGING_HOST_VAR, host_refusal, script_refusal
 
 from ops_service_kit.opa_server import opa_server
 from ops_signin.fake_idp import self_signed
@@ -1429,7 +1429,7 @@ def turn_citations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _LOCAL_TEAM = "team_ops"
 _USED_MODEL_CALLS = {"count": 0}
-_MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)")
+_MODEL_ROUTE = MODEL_ROUTE
 
 
 def target_team(roles_team: int = 1) -> str:
