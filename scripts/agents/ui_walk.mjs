@@ -473,7 +473,14 @@ async function selfTest() {
   const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
   // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
   const gone = (extra) => `<!doctype html><title>gone</title><nav data-sidebar="sidebar"><a href="/gone" data-active="true">Gone</a></nav><main><div data-testid="page-header"><h1>Document</h1></div><p role="alert" data-not-found="/v1/items/x">This document was not found.</p><script>fetch('/v1/items/x');${extra ? "fetch('/v1/items/x/text');" : ''}</script></main>`;
+  // Next's default not-found screen, served with status 200: no <main>, no data-not-found marker.
+  const lostHtml = '<!doctype html><html><head><title>404: This page could not be found.</title></head><body><div><h1>404</h1><div><h2>This page could not be found.</h2></div></div></body></html>';
   const server = createServer((req, res) => {
+    if (req.url === '/lost') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(lostHtml);
+      return;
+    }
     if (req.url === '/dialog') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(dialog);
@@ -524,6 +531,7 @@ async function selfTest() {
   const tabbed = await inspect(page, `${origin}/tabs`, { settleMs: 100, member: true });
   const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
   const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
+  const lost = await inspect(page, `${origin}/lost`, { settleMs: 100 });
   await browser.close();
   // The walk itself, as a subprocess (the server above lives in this process), against the page set above.
   const dir = mkdtempSync(join(tmpdir(), 'ui-walk-test-'));
@@ -555,6 +563,7 @@ async function selfTest() {
     ['--verbose prints every page and the report path', verbose.code === 0 && /^OK {3}\/clean admin 390$/m.test(verbose.stdout) && verbose.stdout.includes('report: ') && verbose.stdout.includes('walk: 1 pages, 0 failed')],
     ['a 404 on the fetch a shown not-found state names is no finding', notFound.ok],
     ['a 404 on any other fetch beside a not-found state is still a finding', !notFoundExtra.ok && notFoundExtra.failed.includes('404 /v1/items/x/text')],
+    ['a page showing the not-found screen with a 200 status is a finding', !lost.ok],
     ['a spilled cell is named by its column header', (ruled.shared ?? []).some((f) => f.check === 'cell-overflow' && f.detail.includes('column "Name"'))],
     ["React's development timing error is no finding, and the page's own error still is", bad.errors.length === 1 && bad.errors[0].includes('probe error')],
     ['a walk that cannot start says why in one line and exits 2', unready.code === 2 && unready.stdout === '' && unready.stderr.trim().split('\n').length === 1 && unready.stderr.startsWith('ui_walk: ')],
