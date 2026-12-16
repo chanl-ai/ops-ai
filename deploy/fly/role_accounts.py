@@ -105,6 +105,10 @@ def roster_file() -> Path:
     return Path(os.environ.get("OPS_ROSTER_FILE") or SEED_DIR / "people.json")
 
 
+class RosterRefused(Exception):
+    """The roster cannot tell the install's own organisation from the test ones; nobody is seeded or checked."""
+
+
 @dataclass(frozen=True)
 class RosterPerson:
     """A roster person (people.json) in an organisation's teams, as they exist on a deployed install."""
@@ -127,7 +131,11 @@ def roster_people() -> list[RosterPerson]:
     # The organisation the tenant is named for is the install's own (the dev seed's bank): on staging its people are
     # the role accounts, so it is never seeded. Keyed on the name, so reordering the list cannot seed it.
     own = str((data.get("tenant") or {}).get("name") or "")
-    orgs = [o for o in data.get("organisations") or [] if o["name"] != own]
+    every = data.get("organisations") or []
+    if every and not any(o["name"] == own for o in every):
+        # Failing closed: without the match the bank's people would be seeded as new test accounts.
+        raise RosterRefused(f"no organisation in {roster_file()} is named for the tenant ({own or 'no name'})")
+    orgs = [o for o in every if o["name"] != own]
     staged = {t: f"{o['name']} - {names[t]}" for o in orgs for t in o["teams"]}
     people = []
     for person in data["people"]:
@@ -253,7 +261,12 @@ def check(platform: str, *, dev: bool) -> int:
 def _check_roster(platform: str, values: dict[str, str]) -> int:
     """Each roster person with lines signs in and holds their role in each of their organisation teams, by name."""
     failed = 0
-    for person in roster_people():
+    try:
+        people = roster_people()
+    except RosterRefused as refused:
+        print(f"FAIL roster: {refused}", flush=True)
+        return 1
+    for person in people:
         email, password = values.get(f"{person.key}EMAIL", ""), values.get(f"{person.key}PASSWORD", "")
         if not email or not password:
             print(f"SKIP person {person.id}: no {person.key}* in {roles_file()}; fix: {SEED_FIX}", flush=True)
@@ -427,7 +440,12 @@ def _seed_roster(sample_team: Any, admin: Any, values: dict[str, str], *, genera
     lose it."""
     path = roles_file()
     todo: list[tuple[RosterPerson, str, bool]] = []
-    for person in roster_people():
+    try:
+        people = roster_people()
+    except RosterRefused as refused:
+        print(f"FAIL roster: {refused}; nobody invited", flush=True)
+        return 1
+    for person in people:
         password = values.get(f"{person.key}PASSWORD", "")
         if values.get(f"{person.key}EMAIL") and password:
             todo.append((person, password, False))
@@ -461,8 +479,9 @@ def _seed_roster(sample_team: Any, admin: Any, values: dict[str, str], *, genera
             if state == "FAIL":
                 problem = f"no invitation was made into {name}"
                 break
-            if not kept and state == "FOUND":
-                # An active member keeps the password they have, so the generated one would never sign in.
+            # An active member keeps the password they have (FOUND, or MADE with only a role change), so the generated
+            # one would never sign in.
+            if not kept and (state == "FOUND" or " -> " in said.getvalue()):
                 problem = (
                     f"the account already exists in {name} with a password the seed did not set; reset it in the "
                     f"console (Settings, People) and put {person.key}EMAIL and {person.key}PASSWORD in {roles_file()}"
