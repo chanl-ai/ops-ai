@@ -34,6 +34,8 @@ export type Extraction = Omit<Reply<'documents_get_extraction'>, 'schema' | 'fie
   pages?: number | ExtractionPage[] | null;
   /** A proposed read: the fields the model proposed, in the document type's shape, and a suggested name. */
   proposal?: ExtractionProposal | null;
+  /** What a person should know about how the read was made: "Page N was read by OCR, ..." for each page OCR read. */
+  warnings?: string[] | null;
 };
 
 export interface ExtractionInput {

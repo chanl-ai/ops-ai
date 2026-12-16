@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -66,7 +67,7 @@ const copy = async (text: string, what: string) => {
  * A file's full text, every page in order in its own block ("Page N of M"), each word read with low confidence marked
  * with its confidence. Copy page and Copy all copy the text as read; Go to page scrolls to a page.
  */
-export function FileTextPages({ layout, limit }: { layout: DocumentLayout; /** Show only the first pages. */ limit?: number }) {
+export function FileTextPages({ layout, limit, ocr = [] }: { layout: DocumentLayout; /** Show only the first pages. */ limit?: number; /** The pages the file's latest read says OCR read, marked on their headers. */ ocr?: readonly number[] }) {
   const all = React.useMemo(() => pagesOf(layout), [layout]);
   const [every, setEvery] = React.useState(false);
   const cut = !every && limit !== undefined && limit < all.length;
@@ -81,6 +82,7 @@ export function FileTextPages({ layout, limit }: { layout: DocumentLayout; /** S
         <p className="text-xs text-muted-foreground" data-testid="file-text-count">
           {cut ? `Pages 1 to ${pages.length} of ${total}` : plural(total, 'page')}
           {lowCount ? ` · ${plural(lowCount, 'word')} read with low confidence marked` : ''}
+          {ocr.length ? ` · ${plural(ocr.length, 'page')} read by OCR marked` : ''}
           {cut && (
             <Button variant="link" size="sm" className="h-auto px-1 py-0 text-xs" onClick={() => setEvery(true)} data-testid="file-text-show-all">
               Show every page
@@ -116,8 +118,13 @@ export function FileTextPages({ layout, limit }: { layout: DocumentLayout; /** S
             data-page={p.number}
           >
             <header className="flex items-center justify-between gap-2 border-b px-4 py-2">
-              <h2 className="text-sm font-medium">
+              <h2 className="flex items-center gap-2 text-sm font-medium">
                 Page {p.number} of {total}
+                {ocr.includes(p.number) && (
+                  <Badge variant="outline" title="OCR can misread characters; check this page against the file." data-testid="file-text-page-ocr">
+                    Read by OCR
+                  </Badge>
+                )}
               </h2>
               <Button variant="ghost" size="sm" onClick={() => void copy(p.text, `page ${p.number}`)} disabled={!p.text} data-testid="file-text-copy-page">
                 <Copy className="size-4" /> Copy page
