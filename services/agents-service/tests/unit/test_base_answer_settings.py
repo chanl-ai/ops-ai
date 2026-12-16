@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import pytest
+
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.events import TurnFinished
 from ops_agent_kernel.kernel import run_turn
@@ -86,6 +88,25 @@ async def test_a_question_back_to_the_person_is_kept_but_an_uncited_claim_before
     assert (await turn("A wire costs about 30.00. Anything else?", WITHHOLDS, [FEES])).text == MESSAGE
 
 
+async def test_facts_listed_on_lines_without_full_stops_before_a_question_are_withheld() -> None:
+    """A list line ends without a full stop, so splitting on full stops leaves the lines and the closing question
+    as one sentence that ends in "?": the question must not carry the uncited figures above it."""
+    listed = "- Wire fee: 30.00\n- Card fee: 5.00\nWhich one do you need?"
+    assert (await turn(listed, WITHHOLDS, [FEES])).text == MESSAGE
+
+
+@pytest.mark.parametrize("said", ["A wire costs 30.00, does that help?", "Did you know a wire costs 30.00?"])
+async def test_a_figure_stated_inside_a_question_is_withheld(said: str) -> None:
+    assert (await turn(said, WITHHOLDS, [FEES])).text == MESSAGE
+
+
+async def test_a_kept_question_back_is_not_a_no_answer_when_the_search_found_nothing() -> None:
+    asked = "Which account is the wire from?"
+    result = await turn(asked, WITHHOLDS, [])
+    assert result.text == asked
+    assert not result.no_answer
+
+
 async def test_a_base_that_gives_back_pieces_only_never_withholds() -> None:
     result = await turn("A wire costs about 30.00, I think.", PIECES_ONLY, [FEES])
     assert result.text == "A wire costs about 30.00, I think."
@@ -103,7 +124,7 @@ async def test_an_answer_from_a_file_attached_in_the_turn_is_kept_when_the_bases
     assert not result.no_answer
 
 
-async def searched_for(agent_said: str, person_says: str) -> str:
+async def searched_for(agent_said: str, person_says: str, earlier: str = "What does a wire cost?") -> str:
     asked: list[str] = []
 
     class Recording(Knowledge):
@@ -116,7 +137,7 @@ async def searched_for(agent_said: str, person_says: str) -> str:
         "th1",
         SETTINGS,
         [],
-        transcript=[TranscriptMessage("user", "What does a wire cost?"), TranscriptMessage("assistant", agent_said)],
+        transcript=[TranscriptMessage("user", earlier), TranscriptMessage("assistant", agent_said)],
         user_turn=person_says,
         kb_ids=["kb_fees"],
     )
@@ -132,3 +153,14 @@ async def test_an_answer_to_the_agents_question_searches_with_the_ask_it_answers
     assert "wire cost" in answered
     assert "savings" in answered
     assert await searched_for("A wire costs 25.00 [1].", "How do I close a card?") == "How do I close a card?"
+
+
+async def test_the_earlier_ask_joined_into_the_search_is_capped_to_its_last_500_characters() -> None:
+    """A long paste as the person's earlier message would crowd their answer out of the search text."""
+    paste = "HEADMARK " + "filler line about fees. " * 100 + "the wire cost TAILMARK"
+    says = "The savings one."
+    query = await searched_for("Which account is it from?", says, earlier=paste)
+    assert "HEADMARK" not in query
+    assert "TAILMARK" in query
+    assert says in query
+    assert len(query) <= 500 + len(says) + 2
