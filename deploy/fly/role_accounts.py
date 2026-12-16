@@ -59,6 +59,8 @@ TEAM_KEY = "STG_ROLES_TEAM"
 SEED_FIX = "make seed-roles ENV=staging"
 # The roles-file line that opts the test organisations' people into the seed.
 ROSTER_KEY = "STG_ROSTER"
+# A roster person's account is made only by a seed whose roles file carries the opt-in line.
+ROSTER_FIX = f"put {ROSTER_KEY}=1 in the roles file and {SEED_FIX}"
 
 
 @dataclass(frozen=True)
@@ -122,7 +124,12 @@ class RosterPerson:
 
     @property
     def key(self) -> str:
-        return f"STG_PERSON_{self.id.removeprefix('usr_').upper()}_"
+        return person_key(self.id)
+
+
+def person_key(person_id: str) -> str:
+    """The prefix of a roster person's lines in the roles file; `make api AS=` reads them by the same prefix."""
+    return f"STG_PERSON_{person_id.removeprefix('usr_').upper()}_"
 
 
 def roster_people() -> list[RosterPerson]:
@@ -271,7 +278,7 @@ def _check_roster(platform: str, values: dict[str, str]) -> int:
     for person in people:
         email, password = values.get(f"{person.key}EMAIL", ""), values.get(f"{person.key}PASSWORD", "")
         if not email or not password:
-            print(f"SKIP person {person.id}: no {person.key}* in {roles_file()}; fix: {SEED_FIX}", flush=True)
+            print(f"SKIP person {person.id}: no {person.key}* in {roles_file()}; fix: {ROSTER_FIX}", flush=True)
             continue
         status, session = _call(platform, "/v1/auth/sign-in", {"email": email, "password": password})
         me = _call(platform, "/v1/me", token=session["token"])[1] if status == 200 and session else None
@@ -283,7 +290,7 @@ def _check_roster(platform: str, values: dict[str, str]) -> int:
         fix = (
             f"reset the password in the console (Settings, People) and put it in {person.key}PASSWORD in {roles_file()}"
             if me is None
-            else SEED_FIX
+            else ROSTER_FIX
         )
         problem = f"sign-in answered {status}" if me is None else ", ".join(wrong)
         failed += bool(problem)
@@ -467,7 +474,10 @@ def _seed_roster(sample_team: Any, admin: Any, values: dict[str, str], *, genera
         elif generate:
             todo.append((person, secrets.token_urlsafe(18), True))
         else:
-            print(f"SKIP person {person.id}: no {person.key}* in {path}; {SEED_FIX} on a machine that keeps the file")
+            print(
+                f"SKIP person {person.id}: no {person.key}* in {path}; {ROSTER_FIX} on a machine that keeps the file",
+                flush=True,
+            )
     if not todo:
         return 0
     failed = 0

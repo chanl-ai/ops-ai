@@ -29,6 +29,10 @@ import httpx
 from ops_service_kit.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
+# The roles file's roster lines and the roster file have one owner, the staging seed.
+sys.path.insert(0, str(ROOT / "deploy" / "fly"))
+import role_accounts  # noqa: E402
+
 SEED = ROOT / "services" / "platform-service" / "seed"
 # OPS_API_TOKENS moves the cache, so a use case keeps its tokens apart from the developer's.
 CACHE = Path(os.environ.get("OPS_API_TOKENS") or ROOT / ".run" / "api-tokens")
@@ -57,8 +61,7 @@ def roles() -> dict[str, str]:
 
 
 def roster() -> dict[str, Any]:
-    # OPS_ROSTER_FILE points at another roster, for the tests.
-    return json.loads(Path(os.environ.get("OPS_ROSTER_FILE") or SEED / "people.json").read_text())
+    return json.loads(role_accounts.roster_file().read_text())
 
 
 def people() -> list[dict[str, Any]]:
@@ -185,14 +188,15 @@ def credentials(env: str, role: str) -> tuple[str, str]:
             # A roster person has an account only once make seed-roles made it on a machine that keeps the file;
             # the address is the roster's, the password the file's.
             person = person_for(role)
-            key = str(person.get("id") or "").removeprefix("usr_").upper()
-            kept = _staging_file("staging-roles.env") if key else {}
-            email, password = kept.get(f"STG_PERSON_{key}_EMAIL"), kept.get(f"STG_PERSON_{key}_PASSWORD")
-            if not key or not email or not password:
+            pid = str(person.get("id") or "")
+            key = role_accounts.person_key(pid)
+            kept = _staging_file("staging-roles.env") if pid else {}
+            email, password = kept.get(f"{key}EMAIL"), kept.get(f"{key}PASSWORD")
+            if not pid or not email or not password:
                 raise Refused(
-                    f"api: AS={role} has no account on staging; run make seed-roles ENV=staging on a machine that "
-                    "keeps staging-roles.env, then update the STAGING_ROLES_ENV secret (the first organisation's "
-                    "people sign in by role there: AS=builder)"
+                    f"api: AS={role} has no account on staging; add the line STG_ROSTER=1 to staging-roles.env and run "
+                    "make seed-roles ENV=staging on a machine that keeps it, then update the STAGING_ROLES_ENV secret "
+                    "(the people of the organisation named for the tenant sign in by role there: AS=builder)"
                 )
             return email, password
         # Staging runs outside dev mode, so the seeded dev people do not exist there; each member role has its own
