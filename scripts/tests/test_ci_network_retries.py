@@ -62,7 +62,7 @@ def stand_ins(tmp_path: Path) -> tuple[dict[str, str], Path, Path]:
         bin_dir,
         "sudo",
         'while [ $# -gt 0 ]; do case "$1" in *=*) shift ;; *) break ;; esac; done\n'
-        'if [ "$1" = apt-get ]; then exec "$@"; fi\n'
+        'case "$1" in apt-get|dpkg|rm|chown) exec "$@" ;; esac\n'
         "cat > /dev/null\n",
     )
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
@@ -113,6 +113,83 @@ def test_a_403_that_never_clears_stops_after_all_tries_with_one_line_that_names_
     last = out.stdout.strip().splitlines()[-1]
     assert last.startswith("::error::") and "SQL Server driver install" in last, last
     assert "6 tries" in last and "HTTP 403 Forbidden" in last, last
+
+
+DRIVER_VERSION = "18.7.2.1-1"
+SAVED_COPY_ENV = "OPS_MSSQL_DEB_CACHE"
+
+
+def fake_dpkg(bin_dir: Path, tmp_path: Path, fails: bool) -> None:
+    stand_in(bin_dir, "dpkg", f'echo "$*" >> "{tmp_path}/dpkg-calls"\nexit {1 if fails else 0}\n')
+
+
+def saved_copy(tmp_path: Path) -> Path:
+    cache = tmp_path / "driver-cache"
+    cache.mkdir()
+    for deb in (f"msodbcsql18_{DRIVER_VERSION}_amd64.deb", "unixodbc_2.3.12-1ubuntu0.24.04.1_amd64.deb"):
+        (cache / deb).write_text("deb")
+    return cache
+
+
+def test_a_saved_copy_of_the_driver_installs_with_no_download_while_microsoft_answers_403(tmp_path: Path) -> None:
+    """17:30Z: store-mssql platform-service got 403 on all six tries and #666 left the merge queue, though nothing in
+    it had changed. A saved copy of the same version needs no answer from packages.microsoft.com."""
+    env, bin_dir, _ = stand_ins(tmp_path)
+    fake_apt(bin_dir, tmp_path, update_fails=99, install_fails=99)
+    fake_dpkg(bin_dir, tmp_path, fails=False)
+    cache = saved_copy(tmp_path)
+
+    out = run_driver({**env, SAVED_COPY_ENV: str(cache)})
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert not (tmp_path / "apt-calls").exists(), (tmp_path / "apt-calls").read_text()
+    dpkg = (tmp_path / "dpkg-calls").read_text()
+    assert "-i" in dpkg and f"msodbcsql18_{DRIVER_VERSION}_amd64.deb" in dpkg, dpkg
+
+
+def test_with_no_saved_copy_the_pinned_version_is_downloaded_into_the_folder_ci_saves(tmp_path: Path) -> None:
+    """The saved copy is keyed on the version, so the download must be that version and land where the cache step
+    picks it up; an unpinned install would save whatever Microsoft published that day under the old key."""
+    env, bin_dir, _ = stand_ins(tmp_path)
+    fake_apt(bin_dir, tmp_path, update_fails=0, install_fails=0)
+    cache = tmp_path / "empty-cache"
+
+    out = run_driver({**env, SAVED_COPY_ENV: str(cache)})
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    install = next(c for c in (tmp_path / "apt-calls").read_text().splitlines() if " install " in f" {c} ")
+    assert f"msodbcsql18={DRIVER_VERSION}" in install, install
+    assert f"Dir::Cache::archives={cache}" in install, install
+
+
+def test_a_saved_copy_that_will_not_install_falls_back_to_the_download(tmp_path: Path) -> None:
+    """A newer runner image can need a package the saved copy lacks; the job then downloads, as it did before."""
+    env, bin_dir, _ = stand_ins(tmp_path)
+    fake_apt(bin_dir, tmp_path, update_fails=0, install_fails=0)
+    fake_dpkg(bin_dir, tmp_path, fails=True)
+    cache = saved_copy(tmp_path)
+
+    out = run_driver({**env, SAVED_COPY_ENV: str(cache)})
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert (tmp_path / "dpkg-calls").exists(), "the saved copy was never tried"
+    assert (tmp_path / "installs").read_text().count("x") == 1, "the download did not run after the saved copy failed"
+
+
+def test_ci_restores_and_saves_the_driver_copy_keyed_on_the_driver_script() -> None:
+    """The key moves when the pinned version in the script moves, and the folder is the one the script installs from."""
+    setup = yaml.safe_load(SETUP_ACTION.read_text())
+    steps = setup["runs"]["steps"]
+    cached = [s for s in steps if "actions/cache" in s.get("uses", "") and "mssql" in str(s.get("with", {}))]
+    assert len(cached) == 1, "no driver cache step in the setup action"
+    key, path = cached[0]["with"]["key"], cached[0]["with"]["path"]
+    assert "hashFiles('scripts/install-sql-server-driver.sh')" in key, key
+    exported = [s.get("run", "") for s in steps if SAVED_COPY_ENV in s.get("run", "")]
+    assert exported and path in exported[0], "the folder the cache saves is not the one the script is told to use"
+    assert "mssql_driver" in setup["inputs"], "the setup action has no input to turn the driver copy on"
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    setup_use = next(s for s in ci["jobs"]["store-mssql"]["steps"] if s.get("uses") == "./.github/actions/setup")
+    assert setup_use["with"].get("mssql_driver") == "true", setup_use
 
 
 def test_the_compose_pull_of_the_test_servers_is_retried_before_they_start(tmp_path: Path) -> None:
