@@ -328,6 +328,12 @@ def _serve(
             raise SystemExit(f"FAIL {url}{health} is not healthy")
         yield url
         return
+    if BASE_URL:
+        _deployed_guard()
+        raise SystemExit(
+            f"FAIL refused by the deployed-host guard: {name} would start a local service on this machine; "
+            "a run against a deployed host starts none"
+        )
     if not _port_free(port):
         raise SystemExit(f"FAIL port {port} is already in use; stop that process or set OPS_USECASE_*_PORT")
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -1481,23 +1487,49 @@ def run_prefix() -> str:
     return f"uc{os.getpid() % 10000:04d}{os.urandom(2).hex()}"
 
 
+_GONE = (200, 202, 204, 404)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 class Scratch:
     """The data one run makes: names carry the run's prefix, every create the client sees is recorded as it happens
-    (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first."""
+    (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first.
+    The ledger holds `# pid <pid>` then one `<url>\\t<roles team>` line per item still on the target; it is removed
+    once nothing is left."""
 
     def __init__(self) -> None:
         self.prefix = run_prefix()
         self.made: list[tuple[httpx.Client, str, dict[str, str]]] = []
+        self.left: list[str] = []
         self.ledger = evidence_dir(_case_id(), "scratch") / f"{self.prefix}.txt"
 
     def name(self, base: str) -> str:
         return f"{self.prefix}-{base}"
 
+    @staticmethod
+    def _line(client: httpx.Client, path: str) -> str:
+        return f"{str(client.base_url).rstrip('/')}{path}\t{getattr(client, 'roles_team', 1)}"
+
+    def _write(self) -> None:
+        lines = self.left + [self._line(c, p) for c, p, _ in self.made]
+        if not lines:
+            self.ledger.unlink(missing_ok=True)
+            return
+        self.ledger.parent.mkdir(parents=True, exist_ok=True)
+        self.ledger.write_text(f"# pid {os.getpid()}\n" + "".join(f"{line}\n" for line in lines))
+
     def track(self, client: httpx.Client, path: str, headers: dict[str, str] | None = None) -> None:
         self.made.append((client, path, dict(headers or {})))
-        self.ledger.parent.mkdir(parents=True, exist_ok=True)
-        with self.ledger.open("a") as fh:
-            fh.write(f"{client.base_url}{path}\n")
+        self._write()
 
     def cleanup(self, only: httpx.Client | None = None) -> None:
         left: list[str] = []
@@ -1505,26 +1537,66 @@ class Scratch:
         self.made = [m for m in self.made if m not in mine]
         for client, path, headers in reversed(mine):
             try:
-                gone = client.delete(path, headers=headers).status_code in (200, 202, 204, 404)
+                gone = client.delete(path, headers=headers).status_code in _GONE
             except httpx.HTTPError:
                 gone = False
             if not gone:
                 left.append(path)
+                self.left.append(self._line(client, path))
         if mine:
+            self._write()
             check("everything the run made is deleted", not left, left)
+
+    def sweep_left(self) -> None:
+        """Deletes what earlier runs of this use case left on the deployed host: a killed run never reached cleanup,
+        so its ledger still lists its items. A ledger whose run is still alive is skipped, and a URL outside the
+        deployed origin is never called. Run as the admin of the item's roles team."""
+        _deployed_guard()
+        swept, kept_all = 0, []
+        for ledger in sorted(self.ledger.parent.glob("*.txt")):
+            lines = ledger.read_text().splitlines()
+            if lines and lines[0].startswith("# pid ") and _alive(int(lines[0][6:])):
+                continue
+            kept = []
+            for line in (raw for raw in lines if raw.strip() and not raw.startswith("#")):
+                url, _, team = line.partition("\t")
+                swept += 1
+                if not url.startswith(f"{BASE_URL}/api/") or not self._delete(url, int(team or 1)):
+                    kept.append(line)
+            if kept:
+                ledger.write_text("".join(f"{line}\n" for line in kept))
+                kept_all += kept
+            else:
+                ledger.unlink()
+        if swept:
+            check("what earlier runs left is deleted before this run starts", not kept_all, kept_all)
+
+    @staticmethod
+    def _delete(url: str, roles_team: int) -> bool:
+        try:
+            with httpx.Client(headers=_role_headers("admin", roles_team), timeout=30) as c:
+                return c.delete(url).status_code in _GONE
+        except httpx.HTTPError:
+            return False
 
 
 class _Client(httpx.Client):
     """A client that signs every call as its role and records what a call creates (201 with an id), for cleanup."""
 
     run: Scratch | None = None
+    roles_team = 1
 
     def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:
-        res = super().request(method, url, **kwargs)
-        # Requests that make the model answer: a chat message, a run or a test run. Reported per run, so a staging run's
-        # model spend is known (R-WALK-11).
+        # Requests that make the model answer: a chat message, a run or a test run. Refused on a deployed host before
+        # they are sent, so a staging run spends nothing; counted locally (R-WALK-11).
         if method == "POST" and _MODEL_ROUTE.search(str(url)):
+            if BASE_URL:
+                raise SystemExit(
+                    f"FAIL refused by the deployed-host guard: POST {str(url).split('?')[0]} makes the model answer; "
+                    "a run against a deployed host makes no model call"
+                )
             _USED_MODEL_CALLS["count"] += 1
+        res = super().request(method, url, **kwargs)
         if self.run is not None and method in ("POST", "PUT") and res.status_code == 201:
             try:
                 made = (res.json().get("data") or {}).get("id")
@@ -1542,6 +1614,8 @@ class _Client(httpx.Client):
 def scratch() -> Generator[Scratch]:
     """The run's own data: deleted on the way out, also when the script fails."""
     run = Scratch()
+    if BASE_URL:
+        run.sweep_left()
     try:
         yield run
     finally:
@@ -1560,6 +1634,7 @@ def client(
         headers["X-Team-Id"] = target_team(acts_in)
     with _Client(base_url=service_url(service), headers=headers, timeout=60) as c:
         c.run = run
+        c.roles_team = team
         try:
             yield c
         finally:
