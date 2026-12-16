@@ -1,5 +1,5 @@
 {
- "about": "kb-proof question set for the 48-document sample base (4 projects). Edited by hand and checked against the files by `proof.py --check`. q43 asks who owns a row only the service-levels sheet holds, because the earlier wording matched the meeting notes as well as the sheet.",
+ "about": "kb-proof question set for the 48-document sample base (4 projects). Edited by hand and checked against the files by `proof.py --check`. q43 asks who owns a row only the service-levels sheet holds, because the earlier wording matched the meeting notes as well as the sheet. The table subset (`--tables`) is the eight table questions of the full set plus sixteen more, q47 to q62, which sit in this file and carry `sets: [\"tables\"]` so the full run does not ask them; a question with no `sets` is in the full set. Each new one is answered by one row of a risk register or service levels sheet whose twin row differs only by a number (200 and 2000 items, zone 1 and zone 2).",
  "projects": {
   "false-declines": "false declines",
   "claims-intake": "claims intake",
@@ -243,6 +243,10 @@
    "id": "q11",
    "kind": "table_or_list",
    "project": "claims-intake",
+   "sets": [
+    "full",
+    "tables"
+   ],
    "question": "Who owns the risk that the photo upload success rate drops in the claims intake redesign?",
    "expected_answer": "Lena Okafor",
    "facts": [
@@ -267,6 +271,10 @@
    "id": "q12",
    "kind": "table_or_list",
    "project": "clinic-scheduling",
+   "sets": [
+    "full",
+    "tables"
+   ],
    "question": "Who owns the risk that the Scheduling service falls behind at peak in the clinic scheduling service?",
    "expected_answer": "Ade Bankole",
    "facts": [
@@ -291,6 +299,10 @@
    "id": "q13",
    "kind": "table_or_list",
    "project": "meter-data",
+   "sets": [
+    "full",
+    "tables"
+   ],
    "question": "Who owns the risk that the reads received on time drops on the meter data platform?",
    "expected_answer": "Tomas Varga",
    "facts": [
@@ -315,6 +327,10 @@
    "id": "q14",
    "kind": "table_or_list",
    "project": "sb-lending",
+   "sets": [
+    "full",
+    "tables"
+   ],
    "question": "Who owns the risk that the Credit decision engine falls behind at peak in the small business lending portal?",
    "expected_answer": "Marcus Bell",
    "facts": [
@@ -339,6 +355,10 @@
    "id": "q15",
    "kind": "table_or_list",
    "project": "sb-lending",
+   "sets": [
+    "full",
+    "tables"
+   ],
    "question": "Who owns the risk that the applications decided within two days drops in the small business lending portal?",
    "expected_answer": "Yuki Tanaka",
    "facts": [
@@ -971,6 +991,10 @@
    "id": "q41",
    "kind": "fact",
    "project": "claims-intake",
+   "sets": [
+    "full",
+    "tables"
+   ],
    "question": "Who owns the time to recover the Intake service for the claims intake redesign?",
    "expected_answer": "Omar Haddad",
    "facts": [
@@ -992,6 +1016,10 @@
    "id": "q42",
    "kind": "fact",
    "project": "meter-data",
+   "sets": [
+    "full",
+    "tables"
+   ],
    "question": "Who owns the reads received on time target of the meter data platform, and what is the target?",
    "expected_answer": "Tomas Varga owns it; the target is 99.5 percent.",
    "facts": [
@@ -1016,6 +1044,10 @@
    "id": "q43",
    "kind": "fact",
    "project": "sb-lending",
+   "sets": [
+    "full",
+    "tables"
+   ],
    "question": "Who owns the time to recover the Credit decision engine target for the small business lending portal?",
    "expected_answer": "Marcus Bell",
    "facts": [
@@ -1087,6 +1119,462 @@
     {
      "term": "reminder",
      "within": "clinic-scheduling"
+    }
+   ]
+  },
+  {
+   "id": "q47",
+   "kind": "table_or_list",
+   "project": "claims-intake",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the risk that the Mobile app retry backlog passes 200 items in the claims intake redesign?",
+   "expected_answer": "Dana Whitfield",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-risk-register.docx"
+     ],
+     "piece_has": "The Mobile app retry backlog passes 200 items | Dana Whitfield",
+     "answer_has": [
+      [
+       "Dana Whitfield"
+      ]
+     ],
+     "answer_lacks": [
+      "Lena Okafor"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q48",
+   "kind": "table_or_list",
+   "project": "claims-intake",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the risk that the Mobile app retry backlog passes 2000 items in the claims intake redesign?",
+   "expected_answer": "Lena Okafor",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-risk-register.docx"
+     ],
+     "piece_has": "The Mobile app retry backlog passes 2000 items | Lena Okafor",
+     "answer_has": [
+      [
+       "Lena Okafor"
+      ]
+     ],
+     "answer_lacks": [
+      "Dana Whitfield"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q49",
+   "kind": "table_or_list",
+   "project": "claims-intake",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the time to restore the Event queue in zone 1 for the claims intake redesign, and what is the target?",
+   "expected_answer": "Lena Okafor owns it; the target is 20 minutes.",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-service-levels.xlsx"
+     ],
+     "piece_has": "Time to restore the Event queue in zone 1 | 20 minutes | Lena Okafor",
+     "answer_has": [
+      [
+       "Lena Okafor"
+      ],
+      [
+       "20 minutes"
+      ]
+     ],
+     "answer_lacks": [
+      "45 minutes"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q50",
+   "kind": "table_or_list",
+   "project": "claims-intake",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the time to restore the Event queue in zone 2 for the claims intake redesign, and what is the target?",
+   "expected_answer": "Omar Haddad owns it; the target is 45 minutes.",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-service-levels.xlsx"
+     ],
+     "piece_has": "Time to restore the Event queue in zone 2 | 45 minutes | Omar Haddad",
+     "answer_has": [
+      [
+       "Omar Haddad"
+      ],
+      [
+       "45 minutes"
+      ]
+     ],
+     "answer_lacks": [
+      "20 minutes"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q51",
+   "kind": "table_or_list",
+   "project": "meter-data",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the risk that the Smart meters retry backlog passes 200 items in the meter data platform?",
+   "expected_answer": "Rafael Monteiro",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-risk-register.docx"
+     ],
+     "piece_has": "The Smart meters retry backlog passes 200 items | Rafael Monteiro",
+     "answer_has": [
+      [
+       "Rafael Monteiro"
+      ]
+     ],
+     "answer_lacks": [
+      "Tomas Varga"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q52",
+   "kind": "table_or_list",
+   "project": "meter-data",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the risk that the Smart meters retry backlog passes 2000 items in the meter data platform?",
+   "expected_answer": "Tomas Varga",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-risk-register.docx"
+     ],
+     "piece_has": "The Smart meters retry backlog passes 2000 items | Tomas Varga",
+     "answer_has": [
+      [
+       "Tomas Varga"
+      ]
+     ],
+     "answer_lacks": [
+      "Rafael Monteiro"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q53",
+   "kind": "table_or_list",
+   "project": "meter-data",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the time to restore the Billing store in zone 1 for the meter data platform, and what is the target?",
+   "expected_answer": "Tomas Varga owns it; the target is 20 minutes.",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-service-levels.xlsx"
+     ],
+     "piece_has": "Time to restore the Billing store in zone 1 | 20 minutes | Tomas Varga",
+     "answer_has": [
+      [
+       "Tomas Varga"
+      ],
+      [
+       "20 minutes"
+      ]
+     ],
+     "answer_lacks": [
+      "45 minutes"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q54",
+   "kind": "table_or_list",
+   "project": "meter-data",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the time to restore the Billing store in zone 2 for the meter data platform, and what is the target?",
+   "expected_answer": "Grace Lindqvist owns it; the target is 45 minutes.",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-service-levels.xlsx"
+     ],
+     "piece_has": "Time to restore the Billing store in zone 2 | 45 minutes | Grace Lindqvist",
+     "answer_has": [
+      [
+       "Grace Lindqvist"
+      ],
+      [
+       "45 minutes"
+      ]
+     ],
+     "answer_lacks": [
+      "20 minutes"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q55",
+   "kind": "table_or_list",
+   "project": "sb-lending",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the risk that the Applicant portal retry backlog passes 200 items in the small business lending portal?",
+   "expected_answer": "Priya Raman",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-risk-register.docx"
+     ],
+     "piece_has": "The Applicant portal retry backlog passes 200 items | Priya Raman",
+     "answer_has": [
+      [
+       "Priya Raman"
+      ]
+     ],
+     "answer_lacks": [
+      "Yuki Tanaka"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q56",
+   "kind": "table_or_list",
+   "project": "sb-lending",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the risk that the Applicant portal retry backlog passes 2000 items in the small business lending portal?",
+   "expected_answer": "Yuki Tanaka",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-risk-register.docx"
+     ],
+     "piece_has": "The Applicant portal retry backlog passes 2000 items | Yuki Tanaka",
+     "answer_has": [
+      [
+       "Yuki Tanaka"
+      ]
+     ],
+     "answer_lacks": [
+      "Priya Raman"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q57",
+   "kind": "table_or_list",
+   "project": "sb-lending",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the time to restore the Loan servicing in zone 1 for the small business lending portal, and what is the target?",
+   "expected_answer": "Yuki Tanaka owns it; the target is 20 minutes.",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-service-levels.xlsx"
+     ],
+     "piece_has": "Time to restore the Loan servicing in zone 1 | 20 minutes | Yuki Tanaka",
+     "answer_has": [
+      [
+       "Yuki Tanaka"
+      ],
+      [
+       "20 minutes"
+      ]
+     ],
+     "answer_lacks": [
+      "45 minutes"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q58",
+   "kind": "table_or_list",
+   "project": "sb-lending",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the time to restore the Loan servicing in zone 2 for the small business lending portal, and what is the target?",
+   "expected_answer": "Marcus Bell owns it; the target is 45 minutes.",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-service-levels.xlsx"
+     ],
+     "piece_has": "Time to restore the Loan servicing in zone 2 | 45 minutes | Marcus Bell",
+     "answer_has": [
+      [
+       "Marcus Bell"
+      ],
+      [
+       "45 minutes"
+      ]
+     ],
+     "answer_lacks": [
+      "20 minutes"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q59",
+   "kind": "table_or_list",
+   "project": "clinic-scheduling",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the risk that the Patient app retry backlog passes 200 items in the clinic scheduling service?",
+   "expected_answer": "Hannah Brooks",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-risk-register.docx"
+     ],
+     "piece_has": "The Patient app retry backlog passes 200 items | Hannah Brooks",
+     "answer_has": [
+      [
+       "Hannah Brooks"
+      ]
+     ],
+     "answer_lacks": [
+      "Sofia Ruiz"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q60",
+   "kind": "table_or_list",
+   "project": "clinic-scheduling",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the risk that the Patient app retry backlog passes 2000 items in the clinic scheduling service?",
+   "expected_answer": "Sofia Ruiz",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-risk-register.docx"
+     ],
+     "piece_has": "The Patient app retry backlog passes 2000 items | Sofia Ruiz",
+     "answer_has": [
+      [
+       "Sofia Ruiz"
+      ]
+     ],
+     "answer_lacks": [
+      "Hannah Brooks"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q61",
+   "kind": "table_or_list",
+   "project": "clinic-scheduling",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the time to restore the Clinic calendar in zone 1 for the clinic scheduling service, and what is the target?",
+   "expected_answer": "Sofia Ruiz owns it; the target is 20 minutes.",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-service-levels.xlsx"
+     ],
+     "piece_has": "Time to restore the Clinic calendar in zone 1 | 20 minutes | Sofia Ruiz",
+     "answer_has": [
+      [
+       "Sofia Ruiz"
+      ],
+      [
+       "20 minutes"
+      ]
+     ],
+     "answer_lacks": [
+      "45 minutes"
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q62",
+   "kind": "table_or_list",
+   "project": "clinic-scheduling",
+   "sets": [
+    "tables"
+   ],
+   "question": "Who owns the time to restore the Clinic calendar in zone 2 for the clinic scheduling service, and what is the target?",
+   "expected_answer": "Ade Bankole owns it; the target is 45 minutes.",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-service-levels.xlsx"
+     ],
+     "piece_has": "Time to restore the Clinic calendar in zone 2 | 45 minutes | Ade Bankole",
+     "answer_has": [
+      [
+       "Ade Bankole"
+      ],
+      [
+       "45 minutes"
+      ]
+     ],
+     "answer_lacks": [
+      "20 minutes"
+     ],
+     "also_in_other_projects": []
     }
    ]
   },

@@ -330,6 +330,33 @@ The **Sync** section holds three settings:
 | Removed at its source | **Keep and flag it** leaves the last version searchable, marked Removed at source. **Remove it from search** takes it out |
 | Tell the owner when a sync fails | An email and a Human Tasks item go to the base's owner. Can be turned off |
 
+## Tables in a file
+
+A file source splits each lookup table into one passage per row, so an answer that cites a fee or a rate cites its
+whole row, down to the last cell. A lookup table has at least two columns, at least two rows with a cell filled and at
+most 500 rows. Any other table stays in the text of its section. The **Table rows** switch under **Passages**, on a base
+or on one source, turns this off.
+
+The knowledge schedule moves a source that was saved with the old default (headings and context headers only) to table
+rows, once. It rebuilds the source's items in the background from their stored readings and fetches nothing from where
+they came from. The new row passages are searched by keyword at once and by meaning once they are embedded. A source
+on any other steps, and a website's pages, are not moved, and a person who turns **Table rows** off on a moved source is
+not moved again. A document card keeps a claim only while one passage holds its quote whole, so a claim whose quote
+spans cells, in one row or in two, is dropped from its card, and the run's log counts the cards that lost one.
+
+Table rows are off for the whole install: `OPS_KB_TABLE_ROWS_DEFAULT` is `false` in kb-service's code and in the deploy
+files, so a fresh install, a local stack included, keeps the old split and moves nothing. There is no per-team switch.
+After the table eval shows row passages score no lower, **Table rows** is turned on for one source at a time, in that
+source's own **Passages** settings. Setting the variable to `true` and restarting kb-service turns rows on as the
+default for every source on the install, which starts the move below.
+
+| The switch is | What happens |
+|---|---|
+| Turned on | New file sources get the table rows steps, and the next pass of the schedule moves the sources still on the old steps, once each |
+| Turned off again | New file sources get the old steps, and the next pass moves back the sources the schedule moved, once each |
+| Turned on again after that | A source the schedule moved back stays on the old steps: it was decided both ways already. A person turns **Table rows** on for it |
+| Off, as a deploy ships it | A base cannot turn **Table rows** on: its source defaults read as the old steps whatever it saved. A single source can be set to table rows, and the schedule leaves that choice alone |
+
 ## Not built yet
 
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who

@@ -26,6 +26,7 @@ Policies stay on their current page until `GET` and `PUT /v1/policies` exist.
 | 7 | Ravi and Lena open Security › Egress | Ravi's lock gives the check's reason for secrets_egress.manage; Lena is told the page is not hers, and no request is refused |
 | 8 | Ravi and Lena open Agent instructions | Ravi's lock gives the check's reason for settings.manage; Lena is told the page is not hers, and no request is refused |
 | 9 | On an install without the `sample_settings` flag he looks for Usage, Notifications, Webhooks, Gate policies and My security | no link or Find result offers them, and each route answers not found |
+| 9b | On the same install Ravi opens Evals, then the Model inventory and one model's page | Evals opens on its suites with no Model inventory link; the inventory and the model's page answer not found and draw no model rows |
 
 ## Moved so far
 

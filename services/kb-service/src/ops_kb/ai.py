@@ -120,6 +120,9 @@ def models_clients(models: Endpoint, key: str) -> AiClients:
 class AiRun:
     client: AiClient | None
     notes: set[str] = field(default_factory=set[str])
+    # Kept cards that lost a claim to a new split, so the run's log says how many (a count in notes would be one line
+    # per card).
+    cards_cut: int = 0
 
     def spend(self) -> dict[str, int]:
         c = self.client
@@ -154,3 +157,15 @@ def spent_on(counts: dict[str, int], log: list[str]) -> None:
         return
     counts.update(run.spend())
     log.extend(sorted(run.notes))
+    if run.cards_cut:
+        log.append(
+            "Kept cards that dropped a claim whose quote no piece holds whole, as one across table cells does under "
+            f"table rows: {run.cards_cut}."
+        )
+
+
+def card_lost_claims() -> None:
+    """The current run kept a card that lost a claim to the split; a run with no current one has no log to say it in."""
+    run = CURRENT.get()
+    if run is not None:
+        run.cards_cut += 1

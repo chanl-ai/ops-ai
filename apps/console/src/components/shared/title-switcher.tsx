@@ -9,7 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useFlagState } from '@/hooks/flag-queries';
 import { useNavAllows } from '@/hooks/me-queries';
-import { sectionFor } from '@/lib/nav';
+import { pageOffered, sectionFor } from '@/lib/nav';
 
 /**
  * The page title as a menu of the other pages in its sidebar section (Brain: Knowledge bases, Sources, Changes,
@@ -21,7 +21,7 @@ function useSection() {
   const allows = useNavAllows();
   const found = sectionFor(pathname);
   // Only pages the person may open; a page whose answer is still loading waits for it rather than flashing in.
-  const section = found && { ...found, pages: found.pages.filter((p) => allows(p.needs) === true) };
+  const section = found && { ...found, pages: found.pages.filter((p) => pageOffered(allows, p)) };
   if (!section || section.pages.length < 2) return null;
   // The longest matching href wins, so /knowledge/changes is not also read as /knowledge.
   const current = [...section.pages].sort((a, b) => b.href.length - a.href.length).find((p) => pathname === p.href || pathname.startsWith(`${p.href}/`))?.href;

@@ -11,6 +11,7 @@ import { NextReviewDialog, RequestValidationDialog } from '@/components/model-ri
 import { TYPE_LABEL, VALIDATION_STATUS_LABEL, ValidationBadge } from '@/components/model-risk/model-risk-meta';
 import { PageLayout } from '@/components/page-layout';
 import { toastBulk } from '@/components/shared/bulk';
+import { FlagGate } from '@/components/shared/flag-gate';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { countLabel, SavedViewTabs } from '@/components/shared/saved-view-tabs';
@@ -22,6 +23,7 @@ import { useModelRisk, useRequestValidation, useSetNextReview } from '@/hooks/mo
 import { useSticky } from '@/hooks/use-sticky';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { dateOnly, pct, plural } from '@/lib/format';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import type { Risk } from '@/lib/types/domain';
 import type { ModelEntry, ModelRiskFilters, ModelRiskView } from '@/lib/types/model-risk';
 import { serverPagination } from '@/components/shared/server-pagination';
@@ -120,7 +122,16 @@ const columns: ColumnDef<Row>[] = [
   },
 ];
 
-export default function ModelRiskPage() {
+// The inventory is drawn from the console's mock for every model, so it exists only on an install showing sample data.
+export default function ModelRiskPageRoute() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <ModelRiskPage />
+    </FlagGate>
+  );
+}
+
+function ModelRiskPage() {
   const router = useRouter();
   const [view, setView] = React.useState<ModelRiskView>('all');
   const list = useListParams<ModelRiskFilters>('name');

@@ -236,6 +236,22 @@ await withUiStack(
       }
       check('9 the settings pages still on sample data are not offered and answer not found', offered.length === 0 && findHits.length === 0 && Object.values(notFound).every(Boolean), { offered, findHits, notFound });
 
+      // 9b The Model inventory draws only sample data, so with the flag off a person offered Evals (Ravi, a viewer, holds
+      // evals.view) opens Evals on its suites with no Model inventory tab or link, and the inventory and a model's page
+      // answer not found. Left with one page, Evals draws no tab strip, so the page's own header is asserted first: the
+      // step cannot pass on a page that drew nothing.
+      const ravi = (people[RAVI] ??= await signIn(browser, consoleUrl, RAVI));
+      await ravi.goto(`${consoleUrl}/govern/evals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const suites = await ravi.getByTestId('page-header').filter({ hasText: 'Evals' }).waitFor({ timeout: 120_000 }).then(() => true, () => false);
+      await ravi.waitForTimeout(1_000);
+      const modelLinks = await ravi.locator('a[href^="/govern/models"]').count();
+      const modelsGone = {};
+      for (const h of ['/govern/models', '/govern/models/mr_wf_wire']) {
+        await ravi.goto(`${consoleUrl}${h}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        modelsGone[h] = await ravi.getByText(/could not be found/i).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      }
+      check('9b Evals lists Suites and no Model inventory, and the inventory answers not found', suites && modelLinks === 0 && Object.values(modelsGone).every(Boolean), { suites, modelLinks, modelsGone });
+
       check('no page errors', (sam.errors ?? []).length === 0, sam.errors);
     } finally {
       await browser.close();
