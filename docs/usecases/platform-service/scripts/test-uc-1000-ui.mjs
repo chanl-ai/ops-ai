@@ -292,14 +292,22 @@ await run(
           return { refused, says, link };
         };
         seen.area = await pointer('/risk');
+        await member.screenshot({ path: join(SHOTS, 'member-refused-risk-1440.png') });
+        await member.setViewportSize({ width: 390, height: 844 });
+        await member.screenshot({ path: join(SHOTS, 'member-refused-risk-390.png') });
+        await member.setViewportSize({ width: 1440, height: 900 });
         seen.settings = await pointer('/settings/team/risk');
-        // Following it opens Knowledge, not a second refusal.
+        // Following it opens Knowledge, and the list it opens holds a risk document the sentence promised: waited for
+        // until the list has loaded, so a refusal that arrives late still fails.
         await member.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         await refusal.locator('a[href="/data/knowledge"]').click({ timeout: 30_000 }).catch(() => {});
         await member.waitForURL('**/data/knowledge', { timeout: 30_000 }).catch(() => {});
+        const riskRow = member.getByRole('link', { name: /^(Risk: .+|Policy library)$/ }).first();
+        const listed = await riskRow.waitFor({ timeout: 60_000 }).then(() => true, () => false);
         seen.opened = {
           url: new URL(member.url()).pathname,
           heading: await member.getByRole('heading', { name: 'Knowledge bases' }).count(),
+          listed,
           refused: await refusal.count(),
         };
         // The same member with knowledge.view taken out, in this browser only: Knowledge would refuse too, so no pointer.
@@ -316,7 +324,7 @@ await run(
         const ok =
           seen.area.refused && seen.area.says && seen.area.link === 1 &&
           seen.settings.refused && seen.settings.says && seen.settings.link === 1 &&
-          seen.opened.url === '/data/knowledge' && seen.opened.heading === 1 && seen.opened.refused === 0 &&
+          seen.opened.url === '/data/knowledge' && seen.opened.heading === 1 && seen.opened.listed && seen.opened.refused === 0 &&
           seen.noKnowledge.refused && !seen.noKnowledge.says && seen.noKnowledge.link === 0;
         check('11b a member refused AI Risk who reads Knowledge is pointed there, and one who cannot is not', ok, seen);
       }, page);
