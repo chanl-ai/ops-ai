@@ -175,7 +175,7 @@ export function AgentToolsByApp({
           </span>
         </span>
       }
-      description={`The only systems this agent may call. Tools marked review pause every call for a person.${pins ? ' Always offer sends a tool with every reply while the agent searches its tools, up to a limit on how many and how large; a pinned tool past it is found by search like the others.' : ''}`}
+      description={`The only systems this agent may call. Tools marked review pause every call for a person.${pins ? ' Always offer sends a tool with every reply while the agent searches its tools, within 30 tools and 12,000 tokens of tool descriptions by default; a pinned tool past that is found by search like the others.' : ''}`}
       actions={<AgentToolsPicker hidden={apps.isPending} disabled={!canEdit} agentId={agentId} agentName={agentName} open={pickerOpen} onOpenChange={setPickerOpen} onGrant={(ids) => onChange({ add: ids })} />}
     >
       {apps.isPending ? (

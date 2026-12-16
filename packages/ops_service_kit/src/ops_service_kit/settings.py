@@ -213,8 +213,10 @@ class Settings(BaseSettings):
     # The alias a chat reply reruns on when the person taps Think harder (OPS_THINK_HARDER_ALIAS); empty offers no chip.
     think_harder_alias: str = "thinking"
     # With the flag tool_search on, an agent with more granted tools than this searches for its tools instead
-    # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 30).
-    tool_search_above: int | None = Field(default=None, ge=0)
+    # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 30). The most is
+    # 120: the same number caps the pinned tools sent on every step, and a request to the model provider holds at most
+    # 128 tools, with the kernel's own built-in tools beside them.
+    tool_search_above: int | None = Field(default=None, ge=0, le=120)
     # With the same flag, fewer tools whose schemas pass this many estimated tokens are searched for too; None the
     # kernel's default (TOOL_SEARCH_TOKENS, 12000).
     tool_search_tokens: int | None = Field(default=None, ge=0)
