@@ -1,4 +1,4 @@
-import type { DocumentRead } from './types/domain';
+import type { DocumentRead, ReadField } from './types/domain';
 import type { Extraction } from './types/extractions';
 import type { FileData } from './types/files';
 
@@ -23,6 +23,35 @@ export function requiredFieldsBlock(read: DocumentRead | null | undefined, edits
   if (!read?.reason) return undefined;
   const labels = read.schema.filter((f) => f.required && read.records.some((r, i) => !hasValue(edits[i]?.[f.key] ?? r.values[f.key]))).map((f) => f.label);
   return labels.length ? `Fill ${labels.length === 1 ? '1 required field' : `${labels.length} required fields`} first: ${labels.join(', ')}.` : undefined;
+}
+
+/** The words a true-or-false field reads as true and as false: the server's `BOOLEAN_WORDS` (ops_contracts.field_values). */
+const TRUE_WORDS = ['true', 'yes', 'checked'];
+const FALSE_WORDS = ['false', 'no'];
+
+/** What a typed correction sends: numbers and money as numbers, a true-or-false field as a real true or false, an emptied field as null, everything else as text. */
+export function typed(field: ReadField | undefined, text: string): unknown {
+  if (!text.trim()) return null;
+  if (field && (field.type === 'number' || field.type === 'money')) {
+    const n = Number(text.replace(/[^\d.-]/g, ''));
+    return Number.isFinite(n) ? n : text;
+  }
+  if (field?.type === 'boolean') {
+    // Any other word goes as typed, so the server refuses it by name instead of the console guessing.
+    const word = text.trim().toLowerCase();
+    if (TRUE_WORDS.includes(word)) return true;
+    if (FALSE_WORDS.includes(word)) return false;
+  }
+  return text;
+}
+
+/** The whole records list Approve sends as `inputs.edited`: each record's values with the reviewer's changes; untouched values go back as read. */
+export function correctedRecords(read: DocumentRead, edits: Record<number, Record<string, string>>): { values: Record<string, unknown> }[] {
+  const byKey = new Map(read.schema.map((f) => [f.key, f]));
+  return read.records.map((r, i) => {
+    const changed = Object.fromEntries(Object.entries(edits[i] ?? {}).map(([k, text]) => [k, typed(byKey.get(k), text)]));
+    return { values: { ...r.values, ...changed } };
+  });
 }
 
 /**

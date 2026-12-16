@@ -2,7 +2,8 @@
 written from one table of facts per project so every question in questions.json has one known answer. Each
 project has the three shapes the design started from: a Word note written with bold lines instead of heading
 styles, a review PDF whose diagram page has no text layer (a picture), and a change log. All names,
-people and numbers are invented.
+people and numbers are invented. The risk register and the service levels sheet each hold two rows that differ only by
+a number, which the table subset of questions.json asks about; `wire_table()` is the table of the twin probe.
 
     uv run --directory services/kb-service python experiments/sample_base/make_base.py [OUT]
 
@@ -192,6 +193,10 @@ def documents(p: dict[str, Any]) -> dict[str, bytes]:
                 ["Measure", "Target", "Owner"],
                 [p["metric"], p["threshold"], p["analyst"]],
                 [f"Time to recover the {b}", "fifteen minutes", p["engineer"]],
+                # Two rows that differ only by a zone number, each with its own target and owner (the table eval's
+                # number twins, with the risk register's two below).
+                [f"Time to restore the {c} in zone 1", "20 minutes", p["analyst"]],
+                [f"Time to restore the {c} in zone 2", "45 minutes", p["engineer"]],
             ]
         ),
         f"{s}-kickoff-deck.pptx": _pptx(
@@ -266,6 +271,8 @@ def documents(p: dict[str, Any]) -> dict[str, bytes]:
                 ["Risk", "Owner"],
                 [f"The {b} falls behind at peak", p["engineer"]],
                 [f"The {p['metric']} drops", p["analyst"]],
+                [f"The {a} retry backlog passes 200 items", p["lead"]],
+                [f"The {a} retry backlog passes 2000 items", p["analyst"]],
             ],
         ),
         f"{s}-onboarding.pdf": _pdf(
@@ -297,6 +304,41 @@ FALSE_DECLINE_NOTES: dict[str, str] = {
         "# Money back guarantee\n\nA refund (money back) is paid within 14 days of the return.\n"
     ),
 }
+
+
+WIRE_CURRENCIES = [
+    "Canadian dollar",
+    "Euro",
+    "Pound sterling",
+    "Yen",
+    "Swiss franc",
+    "Rand",
+    "Peso",
+    "Krona",
+    "Dirham",
+    "Won",
+]
+WIRE_NOTE = (
+    "paid from the correspondent account once the desk has released the payment and the bank has confirmed the rate"
+)
+
+
+def wire_fee(i: int, n: int) -> str:
+    return f"fee {20 + i + 10 * (n - 1)} dollars"
+
+
+def wire_table() -> tuple[str, dict[str, str]]:
+    """The number-twin probe's table, the same table docs/usecases/kb-service uc-985 asks about: forty rows whose first
+    cell repeats each currency four times with a number (Swiss franc 1 to 4), each row with a fee of its own so the fee
+    in a passage names its row. Returns its Markdown and the twin rows asked about, each name with its fee."""
+    rows = [
+        f"| {c} {n} | cut-off {9 + i}:00 | settles in {1 + i % 3} days | {wire_fee(i, n)} | {WIRE_NOTE} |"
+        for n in range(1, 5)
+        for i, c in enumerate(WIRE_CURRENCIES)
+    ]
+    head = "## Wire cut-offs\n\n| Currency | Cut-off | Settles | Fee | Note |\n|---|---|---|---|---|\n"
+    asked = {f"Swiss franc {n}": wire_fee(WIRE_CURRENCIES.index("Swiss franc"), n) for n in (1, 2, 3, 4)}
+    return head + "\n".join(rows), asked
 
 
 def main(argv: list[str]) -> int:

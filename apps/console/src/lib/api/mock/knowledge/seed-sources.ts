@@ -1,5 +1,6 @@
 import type { ErrorClass, Item, Source, SyncRun } from "@/lib/types/knowledge"
 import type { IngestSettings, IngestStrategy, TableColumn } from "@/lib/types/knowledge-ingest"
+import { FILE_SOURCE_PRESET, FILE_SOURCE_STEPS } from "./file-source-defaults"
 import { DEFAULT_INGEST_MODEL, digestOf, docText, familyOf } from "./ingest"
 import { docByKey, FEATURED } from "./seed-documents"
 import { ago, daysAgo, inHours, inDays, seeded } from "./time"
@@ -246,7 +247,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
     scopeSummary: "9 files from Files/Lending",
     config: fileConfig(),
     parsing: { ...defaultParsing, tables: true },
-    ingest: ingest("custom", ["structure", "context_headers", "table_rows"], { columns: RATE_COLUMNS }),
+    ingest: ingest(FILE_SOURCE_PRESET, [...FILE_SOURCE_STEPS], { columns: RATE_COLUMNS }),
     rules: [],
     metadataMapping: [
       { key: "policy_area", from: "field:Filename prefix" },

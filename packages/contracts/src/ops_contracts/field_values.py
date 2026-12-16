@@ -16,8 +16,11 @@ from typing import Any, Protocol, cast
 
 from pydantic import JsonValue
 
-FIELD_TYPES = ("text", "number", "money", "date", "enum")
+FIELD_TYPES = ("text", "number", "money", "date", "boolean", "enum")
 VALID, NORMALISED = 1.0, 0.9
+# What a document prints for a true-or-false field, by the value it means: a word alone, never a number (1 and 0 may
+# be a count). A ticked-box glyph is not here: reading one is the checkbox work's.
+BOOLEAN_WORDS = {"true": True, "yes": True, "checked": True, "false": False, "no": False}
 _NAMED_FORMATS = ("%d %B %Y", "%d %b %Y", "%B %d, %Y", "%b %d, %Y", "%Y/%m/%d")
 # A numeric date's order is the document type's setting (`dateOrder`): 03/04/2026 is March 4 in a US levy and 3 April
 # in a day-first one. A field with no setting reads month first, as a document type with none does.
@@ -69,10 +72,25 @@ def as_date(raw: Any, order: str = DEFAULT_DATE_ORDER) -> tuple[str | None, floa
     return None, 0.0
 
 
+def as_boolean(raw: Any) -> tuple[bool | None, float]:
+    """True or false from a JSON boolean, or from one of `BOOLEAN_WORDS` (the words true and false as given score 1.0,
+    any other word or case 0.9); any other word, and any number, is not a value."""
+    if isinstance(raw, bool):
+        return raw, VALID
+    if not isinstance(raw, str):
+        return None, 0.0
+    value = BOOLEAN_WORDS.get(raw.strip().casefold())
+    if value is None:
+        return None, 0.0
+    return value, (VALID if raw == str(value).lower() else NORMALISED)
+
+
 def normalise(field: FieldSpec, raw: Any) -> tuple[Any, float]:
     """The value in its type's canonical form and how much it was changed to get there: as given (1.0), reformatted
-    (0.9: a date to ISO, a money string to a number, an enum's case), or not a valid value at all (None, 0)."""
+    (0.9: a date to ISO, a money string to a number, an enum's case, yes to true), or not a valid value (None, 0)."""
     kind = str(field.get("type") or "text")
+    if kind == "boolean":
+        return as_boolean(raw)
     if kind in ("number", "money"):
         value, signal = as_number(raw)
         if value is not None and kind == "money":
@@ -99,7 +117,8 @@ class Record(Protocol):
 
 def has_value(value: JsonValue) -> bool:
     """Whether a plain value holds something: not null and not blank text, and for a list or group (rows, an object)
-    at least one leaf under it that does. A row of nulls and blanks leaves its list empty."""
+    at least one leaf under it that does. A row of nulls and blanks leaves its list empty. A false is a value, so a
+    required checkbox read as unticked is filled."""
     if value is None:
         return False
     if isinstance(value, str):

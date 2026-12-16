@@ -25,6 +25,7 @@ import { Switch } from '@/components/ui/switch';
 import { useAiEstimate, useDecideAiSteps, useSourceKinds, useUpdateSource } from '@/hooks/knowledge-queries';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { count, dateTime, plural, relativeTime } from '@/lib/format';
+import { TABLE_ROWS } from '@/lib/knowledge-words';
 import type { CleaningSettings, OcrMode, Rule, Sensitivity, SourceDetail, SourcePatch, SyncRun } from '@/lib/types/knowledge';
 import type { IngestSettings, IngestStrategy } from '@/lib/types/knowledge-ingest';
 
@@ -248,25 +249,19 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
 
         <SettingsSection title="Splitting" description={`How items become passages. Preset: ${PRESET_LABEL[saved.ingest.preset] ?? saved.ingest.preset}.`}>
           <div className="flex flex-col gap-4">
-            <FormField id="set-split" label="Split" hint={SPLITTERS.find((x) => x.value === splitter)?.hint ?? (has('table_rows') ? 'One passage per table row.' : undefined)}>
-              {has('table_rows') ? (
-                <p id="set-split" className="text-sm">
-                  Table rows
-                </p>
-              ) : (
-                <Select value={splitter} onValueChange={(v) => setSplitter(v as IngestStrategy)}>
-                  <SelectTrigger id="set-split" className="w-48 bg-background">
-                    <SelectValue placeholder="Choose" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SPLITTERS.map((x) => (
-                      <SelectItem key={x.value} value={x.value}>
-                        {x.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
+            <FormField id="set-split" label="Split" hint={SPLITTERS.find((x) => x.value === splitter)?.hint}>
+              <Select value={splitter} onValueChange={(v) => setSplitter(v as IngestStrategy)}>
+                <SelectTrigger id="set-split" className="w-48 bg-background">
+                  <SelectValue placeholder="Choose" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SPLITTERS.map((x) => (
+                    <SelectItem key={x.value} value={x.value}>
+                      {x.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField id="set-size" label="Passage size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
@@ -277,6 +272,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
               </FormField>
             </div>
             <SwitchRow id="set-headers" label="Context headers" hint="Each passage starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
+            <SwitchRow id="set-table-rows" label={TABLE_ROWS.label} hint={TABLE_ROWS.hint} checked={has('table_rows')} onChange={(v) => toggle('table_rows', v)} />
             {splitter !== 'fixed' && (
               <SwitchRow id="set-parent" label="Parent and child" hint="Small child passages are searched; a match returns and cites the whole parent passage." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
                 {has('parent_child') && (

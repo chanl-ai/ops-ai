@@ -136,6 +136,25 @@ def on_stored_pieces(claims: list[Claim], stored: list[tuple[str, int | None, st
     return out
 
 
+def repointed(claims: JsonList, stored: list[tuple[str, int | None, str]]) -> JsonList | None:
+    """A kept card's claims with each one whose piece is no longer among the item's stored pieces (id, page, text) tied
+    to the stored piece that holds its quote, or dropped when none does, as when a card is written. None when every
+    claim still names a stored piece. A claim kept from before quotes were stored has nothing to find its piece by."""
+    live = {pid for pid, _, _ in stored}
+    out: JsonList = []
+    changed = False
+    for raw in claims:
+        claim = json_object(raw)
+        quote = str(claim.get("quote") or "")
+        if str(claim.get("pieceId")) in live or not quote:
+            out.append(claim)
+            continue
+        changed = True
+        if home := on_stored_pieces([Claim(text="", piece_id="", page=None, quote=quote)], stored):
+            out.append({**claim, "pieceId": home[0].piece_id, "page": home[0].page})
+    return out if changed else None
+
+
 def shown_claims(claims: JsonList, shown: list[tuple[int | None, str]]) -> JsonList:
     """The claims whose quoted words are in text the document view shows, each at the page that shows them. A card is
     written from the pieces, which can run across a page break or hold text the view drops (headers, repeats), so a

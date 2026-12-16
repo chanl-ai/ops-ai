@@ -66,25 +66,6 @@ function asText(field: ReadField | undefined, v: unknown): string {
   return shown(v);
 }
 
-/** What a typed correction sends: numbers and money as numbers, an emptied field as null, everything else as text. */
-function typed(field: ReadField | undefined, text: string): unknown {
-  if (!text.trim()) return null;
-  if (field && (field.type === 'number' || field.type === 'money')) {
-    const n = Number(text.replace(/[^\d.-]/g, ''));
-    return Number.isFinite(n) ? n : text;
-  }
-  return text;
-}
-
-/** The whole records list Approve sends as `inputs.edited`: each record's values with the reviewer's changes; untouched values go back as read. */
-export function correctedRecords(read: DocumentRead, edits: ReadEdits): { values: Record<string, unknown> }[] {
-  const byKey = new Map(read.schema.map((f) => [f.key, f]));
-  return read.records.map((r, i) => {
-    const changed = Object.fromEntries(Object.entries(edits[i] ?? {}).map(([k, text]) => [k, typed(byKey.get(k), text)]));
-    return { values: { ...r.values, ...changed } };
-  });
-}
-
 /** Everything Approve waits for: the required fields, then the key fields. */
 export function approveBlock(read: DocumentRead | null | undefined, confirmed: ReadConfirmed, edits: ReadEdits): string | undefined {
   return requiredFieldsBlock(read, edits) ?? keyFieldsBlock(read, confirmed);

@@ -1010,7 +1010,7 @@ export interface components {
             description?: string | null;
             /**
              * Fields
-             * @description Each field: key, label, type (text, number, money, date, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
+             * @description Each field: key, label, type (text, number, money, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
              */
             fields?: {
                 [key: string]: unknown;
@@ -1145,7 +1145,7 @@ export interface components {
             dateOrder: "MDY" | "DMY";
             /**
              * Fields
-             * @description Each field: key, label, type (text, number, money, date, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
+             * @description Each field: key, label, type (text, number, money, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
              */
             fields?: {
                 [key: string]: unknown;

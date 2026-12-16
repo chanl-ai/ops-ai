@@ -66,6 +66,7 @@ async def serve(settings: Settings) -> None:
         sample_teams=settings.platform_sample_teams_dir if settings.environment == "dev" else None,
         cors_origins=settings.cors_origins,
         token_ttl_s=settings.platform_token_ttl_seconds,
+        refresh_grace_s=settings.platform_refresh_grace_seconds,
         signin=SignInOptions.from_settings(settings, mail=mail),
     )
     services = ServiceAuth(

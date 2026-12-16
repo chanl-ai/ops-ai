@@ -35,10 +35,15 @@ with platform(token_ttl_s=2) as (api, _):
     second = data(r) if r.status_code == 200 else {}
     fresh = api.get("/v1/auth/session", headers=bearer(second.get("token", "")))
     check("refresh returns a fresh token that resolves", fresh.status_code == 200, r.text[:200])
-    # Non-vacuous: the rotated refresh token presented again is theft, so the whole session ends.
+    # The token just spent would still renew for the refresh grace window, so rotate again: the first is then two
+    # rotations back, which no window accepts.
+    r = api.post("/v1/auth/refresh", json={"refreshToken": second.get("refreshToken")})
+    latest = data(r) if r.status_code == 200 else {}
+    check("a second refresh rotates again", r.status_code == 200 and latest.get("refreshToken") != second.get("refreshToken"), r.text[:200])
+    # Non-vacuous: a refresh token two rotations back presented again is theft, so the whole session ends.
     reused = api.post("/v1/auth/refresh", json={"refreshToken": first.get("refreshToken")})
-    check("reusing a rotated refresh token is 401", reused.status_code == 401, reused.status_code)
-    after = api.get("/v1/auth/session", headers=bearer(second.get("token", "")))
+    check("reusing a refresh token two rotations back is 401", reused.status_code == 401, reused.status_code)
+    after = api.get("/v1/auth/session", headers=bearer(latest.get("token", "")))
     check("the reuse ended the session for its current token too", after.status_code == 401, after.status_code)
 
     third = data(api.post("/v1/auth/sign-in", json=JAMES))
