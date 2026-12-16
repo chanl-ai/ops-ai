@@ -17,9 +17,22 @@ inputs:
   usecase_tools:
     description: Install ffmpeg, pandoc and Tesseract and clone the plugins repository, which some use cases call (sets OPS_PLUGINS_REPO)
     default: "false"
+  mssql_driver:
+    description: Keep a saved copy of the SQL Server driver packages, which scripts/install-sql-server-driver.sh installs from (sets OPS_MSSQL_DEB_CACHE)
+    default: "false"
 runs:
   using: composite
   steps:
+    # packages.microsoft.com has answered 403 for longer than the driver install's retries; with a saved copy the
+    # install makes no download. The key is the driver script, which pins the version.
+    - if: inputs.mssql_driver == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/mssql-driver
+        key: mssql-driver-${{ runner.os }}-${{ hashFiles('scripts/install-sql-server-driver.sh') }}
+    - if: inputs.mssql_driver == 'true'
+      shell: bash
+      run: echo "OPS_MSSQL_DEB_CACHE=$(realpath -m ~/.cache/mssql-driver)" >> "$GITHUB_ENV"
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: "3.12"

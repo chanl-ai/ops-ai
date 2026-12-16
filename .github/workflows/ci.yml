@@ -414,6 +414,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           infra: "true"
+          mssql_driver: "true"
       - name: SQL Server
         run: |
           # A password made for this run, masked before it is used; it never reaches a file or the log.
