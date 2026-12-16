@@ -7,6 +7,7 @@ text is what apt printed on a runner on 2026-12-11; the 500 and the timeout are 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -194,22 +195,62 @@ def test_a_driver_the_runner_image_already_has_is_kept_with_no_download_and_no_d
     assert "18.8.1.1-1" in out.stdout, out.stdout
 
 
-def test_the_driver_copy_key_moves_with_the_runner_image() -> None:
-    """A copy that will not install on a newer image is never replaced under the same key, since a cache hit saves
-    nothing; with the image version in the key the newer image downloads once and saves its own copy."""
+def _driver_copy_key(tmp_path: Path, image: str | None) -> str:
+    """The key as the cache step reads it: the runner's process variables (ImageVersion) never reach the env context,
+    so only what the action's earlier steps wrote to GITHUB_ENV fills an env.* part."""
     steps = yaml.safe_load(SETUP_ACTION.read_text())["runs"]["steps"]
     cached = next(s for s in steps if "actions/cache" in s.get("uses", "") and "mssql" in str(s.get("with", {})))
-    assert "ImageVersion" in cached["with"]["key"], cached["with"]["key"]
+    github_env = tmp_path / "github-env"
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GITHUB_ENV": str(github_env)}
+    if image is not None:
+        env["ImageVersion"] = image
+    for step in steps[: steps.index(cached)]:
+        if "mssql_driver" in str(step.get("if", "")) and "run" in step:
+            subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=ROOT, env=env, check=True
+            )
+    exported = dict(line.split("=", 1) for line in github_env.read_text().splitlines()) if github_env.exists() else {}
+    key = re.sub(r"\$\{\{\s*runner\.os\s*\}\}", "Linux", cached["with"]["key"])
+    return re.sub(r"\$\{\{\s*env\.(\w+)\s*\}\}", lambda m: exported.get(m.group(1), ""), key)
 
 
-def test_ci_restores_and_saves_the_driver_copy_keyed_on_the_driver_script() -> None:
-    """The key moves when the pinned version in the script moves, and the folder is the one the script installs from."""
+@pytest.mark.parametrize("image", ["20261214.1.0", None])
+def test_the_driver_copy_key_carries_the_runner_image_and_the_pinned_version(tmp_path: Path, image: str | None) -> None:
+    """A copy that will not install on a newer image is never replaced under the same key, since a cache hit saves
+    nothing; an empty part would let every image share one key. A runner with no ImageVersion still gets a named one."""
+    pinned = re.search(r"^MSODBCSQL_VERSION=(\S+)$", DRIVER.read_text(), re.M)
+    assert pinned, "the driver script pins no version"
+
+    key = _driver_copy_key(tmp_path, image)
+
+    assert pinned.group(1) in key, key
+    assert image is None or image in key, key
+    assert "--" not in key and not key.endswith("-") and "${{" not in key, key
+
+
+def test_the_driver_copy_is_saved_on_the_default_branch_where_queue_runs_can_restore_it() -> None:
+    """A merge-queue run restores caches from its own ref and the default branch only, so a copy saved by develop or a
+    queue run never reaches the next queue run; a scheduled job on the default branch saves the one they all read."""
+    seed = yaml.safe_load((ROOT / ".github" / "workflows" / "mssql-driver-seed.yml").read_text())
+    triggers = seed.get("on", seed.get(True))
+    assert "schedule" in triggers and "workflow_dispatch" in triggers, triggers
+    (job,) = seed["jobs"].values()
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    assert job["runs-on"] == ci["jobs"]["store-mssql"]["runs-on"], (
+        "a different image saves a key store-mssql never reads"
+    )
+    setup_use = next(s for s in job["steps"] if s.get("uses") == "./.github/actions/setup")
+    assert setup_use["with"].get("mssql_driver") == "true", setup_use
+    assert any("scripts/install-sql-server-driver.sh" in s.get("run", "") for s in job["steps"]), job["steps"]
+
+
+def test_ci_restores_and_saves_the_driver_copy() -> None:
+    """The folder the cache saves is the one the script installs from, and store-mssql turns the copy on."""
     setup = yaml.safe_load(SETUP_ACTION.read_text())
     steps = setup["runs"]["steps"]
     cached = [s for s in steps if "actions/cache" in s.get("uses", "") and "mssql" in str(s.get("with", {}))]
     assert len(cached) == 1, "no driver cache step in the setup action"
-    key, path = cached[0]["with"]["key"], cached[0]["with"]["path"]
-    assert "hashFiles('scripts/install-sql-server-driver.sh')" in key, key
+    path = cached[0]["with"]["path"]
     exported = [s.get("run", "") for s in steps if SAVED_COPY_ENV in s.get("run", "")]
     assert exported and path in exported[0], "the folder the cache saves is not the one the script is told to use"
     assert "mssql_driver" in setup["inputs"], "the setup action has no input to turn the driver copy on"
