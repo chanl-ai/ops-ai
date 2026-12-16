@@ -20,6 +20,7 @@ import { failureKindWords } from '@/lib/failure-words';
 import { codeOf } from '@chanl-ai/ops-ai';
 import { foldedLine, orderReply } from '@/lib/reply-order';
 import { teamLoginLines } from '@/lib/login-words';
+import { shownMasked } from '@/lib/masked-values';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
@@ -35,7 +36,7 @@ import { LayoutWidget } from './widget-layout';
 import { HandoffDivider, splitAtHandoffs, TurnBlocksView } from './turn-blocks';
 import { WidgetView } from './widget-view';
 import { ChatWidgetView } from './widgets';
-import { wasNotRun } from '@/lib/tool-calls';
+import { agentCallDrawnAlone, callsToDraw } from '@/lib/tool-calls';
 
 const FEEDBACK_REASONS = ['Wrong answer', 'Missing from the knowledge base', 'Cited the wrong document', 'Tool returned the wrong data', 'Not what I asked'];
 
@@ -111,7 +112,7 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
 }
 
 export function AssistantMessage({
-  message,
+  message: given,
   phaseLabel,
   streaming,
   readOnly,
@@ -125,6 +126,7 @@ export function AssistantMessage({
   onReply,
   onOpenTrace,
   runTraceHref,
+  replyLinks,
   budgetCard,
   byline,
   onOpenMemory,
@@ -154,6 +156,8 @@ export function AssistantMessage({
   onOpenTrace?: (trace: NonNullable<ChatMessage['trace']>) => void;
   /** This turn's run trace: every step it took, its time and its cost. */
   runTraceHref?: string;
+  /** More links for the row under a settled reply, beside Run trace (the agent Test panel's Show steps). */
+  replyLinks?: React.ReactNode;
   /** The conversation's budget card when this turn paused on it; the page decides who may answer. */
   budgetCard?: React.ReactNode;
   /** Names the agent that wrote this reply, shown once a conversation has had more than one agent. */
@@ -161,6 +165,8 @@ export function AssistantMessage({
   /** Opens What I remember from the line saying what this reply saved; absent in someone else's chat. */
   onOpenMemory?: () => void;
 }) {
+  // One place for the whole reply: its text, cards, widgets and tool inputs read a masked value as hidden in words.
+  const message = React.useMemo(() => shownMasked(given), [given]);
   const [feedbackOpen, setFeedbackOpen] = React.useState(false);
   const [reason, setReason] = React.useState(FEEDBACK_REASONS[0]);
   const [comment, setComment] = React.useState('');
@@ -184,8 +190,8 @@ export function AssistantMessage({
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
   const suggested = (message.remembered ?? []).filter((r) => r.status === 'suggested' && !!r.value);
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
-  const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c);
-  const ordered = orderReply((message.toolCalls ?? []).filter((c) => !wasNotRun(c)), message.parts ?? [], isCard);
+  const isCard = (c: ToolCall) => !!c.gated || agentCallDrawnAlone(c) || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c);
+  const ordered = orderReply(callsToDraw(message.toolCalls ?? [], message.turn?.helpers), message.parts ?? [], isCard);
   const renderPart = (p: MessagePart) =>
     isLayoutPart(p) ? <LayoutWidget key={p.id} part={p} onReply={readOnly ? undefined : onReply} /> : <WidgetView key={p.id} part={p} />;
 
@@ -198,7 +204,7 @@ export function AssistantMessage({
       )}
       {/* The plan first, the plain calls folded into one quiet line under it, then the cards, then the text. Calls the
           reply's limits stopped before they ran did nothing; the call log still lists them. */}
-      {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} />}
+      {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} calls={message.toolCalls} />}
       {ordered.plan && renderPart(ordered.plan)}
       {ordered.folded.length > 0 && <FoldedCalls calls={ordered.folded} />}
       {ordered.shown.map((c) => {
@@ -258,12 +264,6 @@ export function AssistantMessage({
           <ListTree className="size-3" /> How this was found · {message.trace.candidates.filter((c) => c.outcome === 'returned').length} of {message.trace.searched} passages
           {message.trace.precedence.length ? ` · ${message.trace.precedence.length} precedence ${message.trace.precedence.length === 1 ? 'decision' : 'decisions'}` : ''}
         </button>
-      )}
-
-      {settled && runTraceHref && (
-        <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
-          <ListTree className="size-3" /> Run trace
-        </Link>
       )}
 
       {settled && onReply && !readOnly && !!followUps?.length && (
@@ -358,7 +358,17 @@ export function AssistantMessage({
         </Alert>
       )}
 
-      {settled && !message.error && message.content && (
+      {/* One row under the reply: the trace links stay visible and the copy and rating buttons share the row, so
+          the buttons hidden until hover leave no empty line. An opened Show steps wraps to the full width below. */}
+      {settled && (runTraceHref || replyLinks || (!message.error && message.content)) && (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="reply-links">
+        {runTraceHref && (
+          <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
+            <ListTree className="size-3" /> Run trace
+          </Link>
+        )}
+        {replyLinks}
+        {!message.error && message.content && (
         <div className="flex flex-wrap items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
           <ChatAction label="Copy" onClick={() => onCopy(message.content.replace(/\s?\[\^?\d+\]/g, ''))}>
             <Copy className="size-3.5" />
@@ -383,6 +393,8 @@ export function AssistantMessage({
             </>
           )}
         </div>
+        )}
+      </div>
       )}
       {readOnly && message.feedback && (
         <p className="flex items-center gap-1 text-xs text-muted-foreground">

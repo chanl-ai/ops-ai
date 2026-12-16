@@ -135,9 +135,16 @@ def withholds(shape: str, withhold_uncited: bool) -> bool:
     return withhold_uncited and shape != "chunks"
 
 
+def only_asks(text: str) -> bool:
+    """Whether every sentence of `text` is a question. Such a reply states nothing, so it has nothing to cite: an
+    agent asking which account or client the person means is kept, and a claim followed by "Anything else?" is not."""
+    sentences = [s.rstrip("*_ ") for s in _sentences(text)]
+    return bool(sentences) and all(s.endswith("?") for s in sentences)
+
+
 def withheld(text: str, *, shape: str, withhold_uncited: bool, no_answer_message: str) -> str | None:
     """The base's no-answer message, said instead of `text` when the base withholds an uncited answer and `text` cites
-    no passage; None keeps `text`."""
-    if not withholds(shape, withhold_uncited) or not no_answer_message or cited_numbers(text):
+    no passage and is not only a question back to the person; None keeps `text`."""
+    if not withholds(shape, withhold_uncited) or not no_answer_message or cited_numbers(text) or only_asks(text):
         return None
     return no_answer_message

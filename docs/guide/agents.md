@@ -152,7 +152,7 @@ shown with the reason.
 | Checked answer | As automatic, and a model judges each answer against your rubric and sends it back when it falls short | Answers with a written quality bar |
 
 Fixed workflow, which starts a published workflow as the reply, and Long running, which works in the background, are
-listed on the Loop tab and cannot be chosen yet.
+not offered on the Loop tab yet.
 
 A helper is used in one of two ways, and the loop decides which. Automatic and Supervisor call a helper as a tool, and
 Hand-overs hands the chat to it. The other loops run without helpers. An agent names at most 12 helpers, and each
@@ -248,7 +248,7 @@ Sources for the headings (what each gave us):
 | Change a field | `opsai agents update <id> --instructions "..."` | A rename alone saves on the agent; any other field (`--role`, `--set collections='["kb_1"]'`) is written over its spec and saved as `apply` saves a file, listing each rule a refused spec breaks |
 | Read back | `opsai agents export <id>` | The agent as a file, the same shape `apply` takes; `--format json` and `--version N` |
 | Try the draft | `opsai agents test <id> --message "..."` | One test turn, as the Test panel runs it |
-| Check the cases | `opsai agents eval <id>` | Runs the agent's saved cases on the newest version. Exit 0 when nothing blocks a publish, 1 when a blocking step failed, 2 when the run could not happen. `--cases file.yaml` scores the cases in a file and keeps nothing |
+| Check the cases | `opsai agents eval <id>` | Runs the agent's saved cases on the newest version. Exit 0 when nothing blocks a publish, 1 when a blocking step failed, 2 when the run could not happen, which includes an agent with no saved cases (the message says so). `--cases file.yaml` scores the cases in a file and keeps nothing |
 | See what blocks | `opsai agents publish-check <id>` | What stops the newest draft from publishing, each with its field |
 | Publish | `opsai agents publish <id> --note "Ready"` | Runs the cases, then requests the publish. It prints `published`, or `waiting for review` when a second person must approve, and exits 3 with one line per problem when the cases or another rule block it. `--no-eval` requests the publish without running the cases |
 | Pause | `opsai agents pause <id>` | Stops the published agent from answering |
@@ -268,7 +268,7 @@ From Python:
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 draft = ops.agents.apply("agent.yaml")
 ops.agents.chat(draft["id"], "What documents open a business account?")
 ```

@@ -29,7 +29,7 @@ an API key from the console's Settings › Team › API keys in `X-Api-Key` and 
    ```python tab="Python"
    from ops_ai import OpsAI
 
-   ops = OpsAI()
+   ops = OpsAI.from_login()
    agent = ops.agents.apply({
        "name": "Servicing helper",
        "role": "Answer servicing questions from borrowers",
@@ -41,7 +41,7 @@ an API key from the console's Settings › Team › API keys in `X-Api-Key` and 
    ```ts tab="TypeScript"
    import { OpsAI } from '@chanl-ai/ops-ai';
 
-   const ops = new OpsAI();
+   const ops = OpsAI.fromLogin();
    // apply creates a new agent each time in TypeScript, so call it once and keep the id.
    const agent = await ops.agents.apply({
      name: 'Servicing helper',

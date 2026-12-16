@@ -1,4 +1,4 @@
-import { chosenTeamId, currentTeamId, setOwnTeam } from './team-context';
+import { chosenTeamId, currentTeamId, setOwnTeam } from './team-context.ts';
 
 /** A person signed in for real: the access token every service accepts, and the teams it names. */
 export interface SignedInIdentity {
@@ -10,6 +10,8 @@ interface IdentitySource {
   current(): SignedInIdentity | null;
   /** A fresh token after a 401 (expired while the tab slept); null when the session is over. */
   renew(): Promise<SignedInIdentity | null>;
+  /** Resolves when the token a call would carry has life left, renewing it first when it is about to lapse. */
+  ready(): Promise<void>;
 }
 
 let source: IdentitySource | null = null;
@@ -37,10 +39,23 @@ export function identityHeaders(): Record<string, string> {
 }
 
 /**
- * fetch with the identity headers; a 401 under a real sign-in renews the token once and retries. A call that went out
- * before another one renewed the token retries with the newer token instead of renewing again.
+ * The identity headers for a call made outside `fetchWithIdentity` (a direct upload): the same wait for a token that has
+ * life left, so the call does not leave with one the service has already stopped accepting.
+ */
+export async function freshIdentityHeaders(): Promise<Record<string, string>> {
+  await source?.ready();
+  return identityHeaders();
+}
+
+/**
+ * fetch with the identity headers. A token about to lapse is renewed before the call leaves, because the refresh timer
+ * runs late in a background tab or after sleep and the browser logs every 401 even when a retry succeeds. A 401 that
+ * still comes back (the service changed the person's permissions, or ended the session) renews the token once and
+ * retries once. A call that went out before another one renewed the token retries with the newer token instead of
+ * renewing again.
  */
 export async function fetchWithIdentity(url: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<Response> {
+  await source?.ready();
   const send = () => fetch(url, { ...init, headers: { ...init.headers, ...identityHeaders() } });
   const sentWith = source?.current()?.token;
   const res = await send();

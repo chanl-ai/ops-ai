@@ -154,6 +154,7 @@ SPEC_FIELDS = (
     "brief",
     "promptMode",
     "patterns",
+    "tools",
     "modelSettings",
 )
 # What a key a version was saved without reads as: a version from before `modelSettings` runs on the model's
@@ -210,6 +211,9 @@ def slugify(name: str) -> str:
     return kit_slugify(name, width=120, reserve=SLUG_SUFFIX, fallback="agent")
 
 
+NO_CHANGES = "No changes"
+
+
 def changes_between(old: Json | None, new: Json) -> list[str]:
     if old is None:
         return ["Created"]
@@ -223,6 +227,7 @@ def changes_between(old: Json | None, new: Json) -> list[str]:
         "widgets": "widget settings",
         "promptMode": "prompt mode",
         "patterns": "thinking and parallel reads",
+        "tools": "pinned tools, discovery cap and knowledge search",
         "modelSettings": "model settings",
     }
     out = [
@@ -240,7 +245,7 @@ def changes_between(old: Json | None, new: Json) -> list[str]:
         if before is not None and before.get("enabled", True) != p.get("enabled", True):
             state = "on" if p.get("enabled", True) else "off"
             out.append(f"Switched {p['name']} v{p['version']} {state}")
-    return out or ["No changes"]
+    return out or [NO_CHANGES]
 
 
 def _mine() -> sa.ColumnElement[bool]:
@@ -721,7 +726,12 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             asked = await publish_requested(c, "agent", agent_id, n, newest.saved_at)
             if newest.published_at is None and not asked:
                 # The draft keeps every change made to it, so its history entry reads as one change set.
-                changes = list(dict.fromkeys([*newest.changes, *changes_between(newest.spec, spec)]))
+                # The empty-save marker is only true for a list with nothing else in it, so it is dropped before the
+                # merge and put back when nothing real is left.
+                kept = [
+                    c for c in dict.fromkeys([*newest.changes, *changes_between(newest.spec, spec)]) if c != NO_CHANGES
+                ]
+                changes = kept or [NO_CHANGES]
                 await c.execute(
                     v.update()
                     .where(v.c.agent_id == agent_id, v.c.version == n)

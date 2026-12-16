@@ -28,6 +28,7 @@ include make/preview.mk
 include make/plugins.mk
 include make/box.mk
 include make/agents.mk
+include make/videos.mk
 
 ##@ General
 

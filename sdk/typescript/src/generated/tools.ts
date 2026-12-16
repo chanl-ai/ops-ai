@@ -5926,6 +5926,8 @@ export interface components {
         };
         /** SystemCard */
         SystemCard: {
+            /** Accountname */
+            accountName?: string | null;
             /**
              * Accountscount
              * @default 0

@@ -237,6 +237,29 @@ def memory_of(spec: Json) -> AgentMemory:
     return cast(AgentMemory, {"enabled": True, "kinds": ["fact", "preference", "episode"], **held})
 
 
+class ToolUse(TypedDict):
+    """How the agent uses its tools (the spec's `tools`): tools offered on every turn, its own per-turn cap on
+    search_tools, present and load_skill (None takes the install's), and whether it may search its knowledge (None is
+    on when it has bases)."""
+
+    pinned: list[str]
+    discoveryCap: int | None
+    knowledgeSearch: bool | None
+
+
+def tool_use_of(spec: Json) -> ToolUse:
+    """The stored `tools` settings, each unset value as None; a version saved before them has none. A pin whose
+    grant is gone (dropped as stale by a grant route) is left out: it offers nothing."""
+    held = json_object(spec.get("tools"))
+    cap, search = held.get("discoveryCap"), held.get("knowledgeSearch")
+    granted = {str(t) for t in json_list(spec.get("toolIds"))}
+    return {
+        "pinned": [str(t) for t in json_list(held.get("pinned")) if str(t) in granted],
+        "discoveryCap": cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
+        "knowledgeSearch": search if isinstance(search, bool) else None,
+    }
+
+
 def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
     """The catalogue definition the runtime serves for one version."""
     s = cast(AgentSpec, spec)
@@ -254,15 +277,23 @@ def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
     widget_settings = s.get("widgets") or {}
     caps = s.get("guardrails") or {}
     document = json_object(json_object(spec.get(DOCUMENT_KEY)).get("written"))
+    use = tool_use_of(spec)
+    granted = list(s.get("toolIds") or [])
+    knowledge_off = use["knowledgeSearch"] is False
     return AgentDefinition(
         id=agent_id,
         name=s["name"],
         role=s["role"],
         version=version,
         instructions=fragments,
-        tools=list(s.get("toolIds") or []),
-        default_kb_ids=list(s.get("collections") or []),
-        all_team_knowledge=bool(s.get("allTeamKnowledgeBases")),
+        tools=granted,
+        pinned_tools=use["pinned"],
+        max_builtin_calls=use["discoveryCap"],
+        knowledge_search=use["knowledgeSearch"],
+        # Knowledge search off is no knowledge at all: chat, test, engine and workflow turns all read the bases from
+        # here, so none of them searches a base or cites one. The stored collections are kept for the page.
+        default_kb_ids=[] if knowledge_off else list(s.get("collections") or []),
+        all_team_knowledge=not knowledge_off and bool(s.get("allTeamKnowledgeBases")),
         accounts={str(k): str(v) for k, v in dict(s.get("accounts") or {}).items()},
         suggestions=list(s.get("suggestions") or []),
         max_tool_calls=_cap(s, "maxToolCallsPerTurn", None),
@@ -273,7 +304,10 @@ def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
         guardrails=[GuardrailRule.model_validate(p) for p in s.get("guardrailPins") or []],
         skills=[SkillPinRule.model_validate(p) for p in s.get("skillPins") or []],
         model_alias=s.get("model") or None,
-        limits=limits_of(spec),
+        # Off also leaves a chat nothing to pick or override into: a thread's bases must be among these.
+        limits=limits_of(spec).model_copy(update={"allowed_knowledge_base_ids": []})
+        if knowledge_off
+        else limits_of(spec),
         widgets=[WidgetPinRule.model_validate(p) for p in s.get("widgetPins") or []],
         compose=bool(widget_settings.get("compose", False)),
         widgets_per_turn=widget_settings.get("perTurn"),
@@ -641,6 +675,8 @@ class AgentView(TypedDict):
     brief: Json | None
     promptMode: str | None
     patterns: Json
+    # tool_use_of's settings; the agents route adds `discoveryCapDefault`, the install's cap, on every reply.
+    tools: Json
     modelSettings: dict[str, float | int | str]
     uses: agent_brief.Uses
     controls: Json
@@ -712,6 +748,7 @@ def agent_view(row: Mapping[str, JsonValue], spec: Json, tasks: int) -> AgentVie
             "brief": s.get("brief"),
             "promptMode": agent_brief.mode_of(spec),
             "patterns": agent_brief.patterns_of(spec).model_dump(by_alias=True),
+            "tools": cast(Json, tool_use_of(spec)),
             "modelSettings": model_settings_of(spec),
             "uses": agent_brief.uses_of(spec),
             "controls": CONTROLS,

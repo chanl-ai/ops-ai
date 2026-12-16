@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "tag": "new",
+  "title": "Pin an agent's tools and set how much it searches",
+  "description": "Pinned tools are always offered, an agent can have its own limit on tool searches a reply, and knowledge search can be switched off."
+}

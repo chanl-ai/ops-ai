@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add tools picker</title>
+<style>
+:root { --bg: #fbfbfa; --fg: #1c1d1f; --muted: #62656b; --line: #dedfe2; --card: #ffffff; --accent: #15803d; --warn: #9a5b00; --bad: #b42318; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #141517; --fg: #e9eaec; --muted: #a2a5ab; --line: #34363b; --card: #1c1d20; --accent: #4ade80; --warn: #f5b454; --bad: #f97066; } }
+:root[data-theme="dark"] { --bg: #141517; --fg: #e9eaec; --muted: #a2a5ab; --line: #34363b; --card: #1c1d20; --accent: #4ade80; --warn: #f5b454; --bad: #f97066; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 28px; line-height: 1.2; margin: 8px 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: 20px; margin: 40px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 16px; margin: 24px 0 6px; }
+p, li { max-width: 78ch; }
+.muted { color: var(--muted); }
+.status { font-size: 13px; color: var(--muted); }
+code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; word-break: break-word; }
+.table { overflow-x: auto; margin: 8px 0 16px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 6px 10px 6px 0; }
+th { font-weight: 600; white-space: nowrap; }
+.pick { color: var(--accent); font-weight: 600; }
+.sev-1 { color: var(--bad); font-weight: 600; } .sev-2 { color: var(--warn); font-weight: 600; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+figure img { width: 100%; height: auto; display: block; border-radius: 4px; }
+figcaption { font-size: 13px; color: var(--muted); padding-top: 6px; }
+.box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 12px 0; }
+iframe { width: 100%; height: 900px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+nav.toc a { margin-right: 14px; font-size: 14px; color: inherit; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+<p class="status">Status: decided 2026-12-13, built. The two-step flow stays (Alternative C); the apps-left, tools-right dialog is not built. A click on a search result ticks the tool and one Add adds everything ticked; ticks stay across apps and searches. Apps the team has not set up are listed with who to ask, and people who manage the team's apps get Set up. Area: agents, console. Branch read: <code>fix/console-and-sdk-demo-gaps</code>. Mock: <a href="agent-tool-picker-mock.html">agent-tool-picker-mock.html</a>.</p>
+<h1>Add tools picker</h1>
+<p>The Add tools dialog on an agent's Tools tab makes a builder pick an app from a wall of cards, then tick that app's tools, then start again for the next app. It also lists a platform test module in every team, names apps by the vendor instead of the account the team named, offers an agent to itself, adds a tool on one click from search with no confirm, and shows the wrong words when access changes mid-pick. This page reproduces today's flow, ranks the problems, compares how seven rivals do it, and recommends one dialog: a rail of apps on the left, every tool on the right, ticks kept across apps and searches, and one Add.</p>
+<nav class="toc"><a href="#pitch">Pitch</a><a href="#decide">Owner decisions</a><a href="#today">Today</a><a href="#problems">Problems</a><a href="#owners">Existing parts</a><a href="#rivals">Rivals</a><a href="#design">Design</a><a href="#layers">Changes per layer</a><a href="#access">Access and settings</a><a href="#accept">Acceptance</a><a href="#open">Open questions</a></nav>
+
+<h2 id="pitch">Pitch</h2>
+<div class="table"><table>
+<tr><th>Problem</th><td>Giving an agent the tools for one job (a meeting brief needs calendar, CRM and portfolio tools) takes a trip into each app and back, every trip starts with no context, and the dialog shows things the builder cannot use (a test module, apps nobody set up, the agent itself) while hiding what they need to know (which account a tool runs as, which tools change data).</td></tr>
+<tr><th>Who</th><td>A builder or admin of a team, on the agent page. Sample teams on this page: Wealth Advisory (the walk), Order Desk in retail, Claims Intake in insurance.</td></tr>
+<tr><th>Journey</th><td>1. Open Add tools. 2. Type what the agent needs ("meeting"), or pick an app on the left. 3. Tick tools from any number of apps; the count in the footer grows. 4. See, before adding, which tools change data, which pause for review, and which app each person must sign in to. 5. Add once; the Tools section lists them by account.</td></tr>
+<tr><th>Thinnest solution</th><td>Keep the dialog, its search, its server routes and its tool rows. Replace the card wall and the two steps with a rail plus one tool list, move the selection and footer to every view, and fix five data faults in the services (demo module, account name, self-call, person-facing descriptions, the chat login line).</td></tr>
+<tr><th>Out of scope</th><td>Connecting a new app from scratch (the connect dialog stays as it is and opens on top); a Request button that notifies an admin (wishlist W7); per-tool review settings (they stay on the app's Tools tab); the Tools section's own layout (unchanged apart from account names).</td></tr>
+</table></div>
+
+<h2 id="decide">Owner decisions</h2>
+<p>Three choices change what a builder sees. Everything else is decided under <a href="#decided">Decided by the designer</a>.</p>
+<div class="table"><table>
+<tr><th>#</th><th>Question</th><th>Choices and cost</th><th>Pick</th></tr>
+<tr><td>1</td><td>How should the dialog be laid out?</td><td>(a) Apps on the left, every tool on the right, tick across apps, one Add: about 3 days of console work plus one new list route. (b) One long list grouped by app with no left list: about 2 days; gets slow past 8 apps. (c) Keep app cards then tools, fix the faults only: about 1 day; still one app per trip.</td><td class="pick">(a): one trip for a job that spans apps, and room to say what each app needs.</td></tr>
+<tr><td>2</td><td>Apps the team has not set up: show them or hide them?</td><td>Show them under "Needs an admin" with who to ask (what Copilot Studio and ChatGPT do), or hide them (what Glean does). Showing costs one notice; hiding leaves the builder wondering where the app went.</td><td class="pick">Show, with who to ask, and a Set up button for people who manage the team's apps.</td></tr>
+<tr><td>3</td><td>When search finds a tool, does one click add it?</td><td>Today one click adds it at once, with no confirm and no undo in the dialog. The pick: the click ticks it, and it is added with the rest by Add.</td><td class="pick">Tick, then one Add: the same rule in every view, and nothing changes the agent by accident.</td></tr>
+</table></div>
+
+<h2 id="today">Today's flow, reproduced</h2>
+<p>Walked headless on the branch console (<code>localhost:3017</code>) on 2026-12-13 as a Builder of Wealth Advisory (who cannot manage the team's apps, so the dialog showed Ask an admin), at 1440 and 390 wide, in a separate browser context with every write blocked in the browser, so nothing was saved. A video was being recorded in the same team: the first agent walked (Client Meeting Prep) was deleted and recreated twice during the walk, which is how problem P9 was seen, so the screenshots below are of Ops Assistant. Loading was captured by delaying the list call; the refusals by answering calls with a 401 <code>permissions_changed</code>. The apps-manager view (Connect inside the dialog) and the error state are read from code, not walked.</p>
+<div class="shots">
+<figure><img src="agent-tool-picker/today-tools-section-1440.png" alt="Tools section on the agent page with three apps and Add tools"><figcaption>Tools section of Ops Assistant: four apps, each titled by the app. Add tools opens the dialog (<code>agent-tools-by-app.tsx:116</code>).</figcaption></figure>
+<figure><img src="agent-tool-picker/today-loading-1440.png" alt="Dialog opening with card skeletons"><figcaption>Loading: six card skeletons (<code>agent-tools-picker.tsx:52</code>).</figcaption></figure>
+<figure><img src="agent-tool-picker/today-apps-1440.png" alt="Grid of app cards: Connected and Not connected"><figcaption>Step one: 15 cards. "Runtime demo tools" under Connected; Connected chips on some connected apps only; "SharePoint and OneDriv" clipped; four apps with 0 tools; the same words in two badge colours.</figcaption></figure>
+<figure><img src="agent-tool-picker/today-no-match-1440.png" alt="No app or tool matches zzqx"><figcaption>No match: says what was searched and who to ask; no Clear search.</figcaption></figure>
+<figure><img src="agent-tool-picker/today-search-1440.png" alt="Search results under app cards with plus buttons"><figcaption>Search "client": tools listed under cards. A click on a plus adds at once (<code>agent-tools-picker.tsx:82</code>). Agents shows 2 tools: the other agent and Ops Assistant itself (opened for Client Meeting Prep, the group listed Client Meeting Prep too). The dialog moves as its height changes.</figcaption></figure>
+<figure><img src="agent-tool-picker/today-salesforce-1440.png" alt="Add Salesforce tools with 15 checkboxes"><figcaption>Step two, Salesforce: titled by the vendor, not the team's account "Harbor Pine Salesforce". Nothing says whether you have signed in. Reads and writes look alike.</figcaption></figure>
+<figure><img src="agent-tool-picker/today-needs-admin-1440.png" alt="Confluence needing a connection, ask an admin"><figcaption>An app that needs an admin: "0 tools" on the card, "4 more tools not turned on" inside, and an empty list with Add tools still in the footer.</figcaption></figure>
+<figure><img src="agent-tool-picker/today-workspace-1440.png" alt="Workspace tools step"><figcaption>Every tool held: Select all still active. Workflow and agent tools read as model prompts ("Customer summary: Customer summary: ... Starts the workflow and returns its outcome").</figcaption></figure>
+<figure><img src="agent-tool-picker/today-refused-1440.png" alt="Sign in again inside the dialog"><figcaption>A call refused with <code>permissions_changed</code> after one renewal: "Your session ended" (it did not) and Add 1 tool still on.</figcaption></figure>
+<figure><img src="agent-tool-picker/today-apps-390.png" alt="Phone: three cards per screen"><figcaption>390: three cards per screen, the placeholder cut at "e.g. refund".</figcaption></figure>
+<figure><img src="agent-tool-picker/today-salesforce-390.png" alt="Phone: Salesforce tools"><figcaption>390, step two: works; the dialog does not use the screen's height.</figcaption></figure>
+<figure><img src="agent-tool-picker/today-needs-admin-390.png" alt="Phone: Confluence needs an admin"><figcaption>390, needs an admin.</figcaption></figure>
+</div>
+
+<h3>Where today's behaviour stops</h3>
+<div class="table"><table>
+<tr><th>Step</th><th>What happens</th><th>Source</th></tr>
+<tr><td>Open</td><td>Dialog size xl, step one lists apps from <code>GET /v1/agents/{id}/tool-apps?limit=24</code>, connected first</td><td><code>agent-tools-picker.tsx:98-134</code>, <code>tool_apps.py:173-198</code></td></tr>
+<tr><td>Search</td><td>Server matches app names and tool text; up to 5 matches per app under its card; click grants</td><td><code>tool_apps.py:53</code>, <code>agent-tools-picker.tsx:75-92</code>, <code>:330</code></td></tr>
+<tr><td>Open an app</td><td>Search, step and ticks reset; the footer (Cancel, Add n) exists only here</td><td><code>agent-tools-picker.tsx:272-276</code>, <code>:306-316</code></td></tr>
+<tr><td>Add</td><td><code>onGrant</code> saves the stored tool list and closes</td><td><code>agent-tools-picker.tsx:277-280</code>, <code>agent-tools-by-app.tsx:116</code></td></tr>
+<tr><td>Token renewal</td><td>One 401 renews the token once and retries; a second 401 reaches the query as an error</td><td><code>request-identity.ts:43-50</code>, <code>platform.ts:228-231</code></td></tr>
+<tr><td>Permission version</td><td>Any role or permission change in the tenant makes every older token answer 401 <code>permissions_changed</code></td><td><code>packages/ops_identity/src/ops_identity/resolve.py:196-217</code></td></tr>
+</table></div>
+
+<h2 id="problems">Problems, ranked</h2>
+<div class="table"><table>
+<tr><th>#</th><th>Problem</th><th>Who it hurts</th><th>Cause</th><th>Rank</th></tr>
+<tr><td>P1</td><td>"Runtime demo tools", a platform test module, shows under Connected in every team, and its one tool ("Open case") can be added to any agent</td><td>Every builder; a demo can reach a real agent</td><td><code>runtime_module</code> takes a <code>team_id</code> and the dev seed writes it as a workspace-level module (<code>tools-service/.../modules/seed.py:377-391</code>; the test <code>tools-service/tests/test_grantable_teams.py:21</code> names it "the seed's module with no team"). Workspace-level modules are offered to every team on purpose (<code>test_grantable_teams.py:42</code>, merged with the grantable team-scope fix), so the fault is that the demo is one. With no app card it also draws under Connected (<code>tool_apps.py:142-145</code>), as Calendar and Mail and Wealth Portfolios do</td><td class="sev-1">1</td></tr>
+<tr><td>P2</td><td>One app per trip: a job that needs tools from three apps takes three trips; opening an app clears search and ticks</td><td>Builders setting up any real agent</td><td>Two-step dialog (<code>agent-tools-picker.tsx:272-276</code>)</td><td class="sev-1">1</td></tr>
+<tr><td>P3</td><td>A click on a search match adds the tool at once, while the app step needs tick then Add: two rules in one dialog, no undo inside it</td><td>Builders; agents gain tools by accident</td><td><code>agent-tools-picker.tsx:82</code>, <code>:330</code></td><td class="sev-1">1</td></tr>
+<tr><td>P4</td><td>The app shows as "Salesforce" when the team named its account "Harbor Pine Salesforce"; with two accounts of one vendor the builder cannot tell them apart</td><td>Teams with named or several accounts</td><td>Group name is the card name, the vendor (<code>tool_apps.py:105</code>, <code>:154</code>); the card does not carry the default account's name (<code>tools-service/.../apps.py:1141-1160</code>)</td><td class="sev-1">1</td></tr>
+<tr><td>P5</td><td>A team change mid-session closed the picker on the next click (reported). In the walk, one stubbed <code>permissions_changed</code> renewed the token and retried silently: the dialog stayed open with its tick. A refusal that persisted after the renewal showed "Your session ended… Sign in again" with Add still on</td><td>Anyone whose role changes while picking</td><td>Cause of the close unconfirmed: not reproduced with stubbed refusals. The wrong words come from the session-ended state the query error falls into. Kept as acceptance checks F6 and F7, with a probe (open question 1)</td><td class="sev-1">1</td></tr>
+<tr><td>P6</td><td>Chat says "Runs in Calendar and Mail as Calendar and Mail (team login)": the app name twice, in a sentence an advisor cannot act on</td><td>Chat users of agents whose apps use the team's login</td><td><code>lib/login-words.ts:34</code> prints <code>signedIn.login</code>, set from the gateway's <code>SIGNED_AS</code> (<code>gateway_calls.py:752</code>). That it holds the account's name, falling back to the connection's name, is inferred from <code>connections/service.py:1979</code> (<code>t.account_name or t.connection_name</code>); unverified for this call path</td><td class="sev-2">2</td></tr>
+<tr><td>P7</td><td>The agent is offered as a tool to itself; agent tools read "Ask Client Meeting Prep, the Prepares advisors…"</td><td>Builders</td><td><code>tool_catalog.py:174</code> writes <code>Ask {name}, the {role}.</code> with a sentence as role, and lists every agent of the team</td><td class="sev-2">2</td></tr>
+<tr><td>P8</td><td>Workflow tools show the model's prompt as their description ("Customer summary: Customer summary: … Starts the workflow and returns its outcome")</td><td>Builders</td><td><code>child_runs.py:241-250</code>: one description serves the model and the person</td><td class="sev-2">2</td></tr>
+<tr><td>P9</td><td>When the agent is deleted while the dialog is open, every app shows "Not found, or in another team" with Switch team, and Add tools stays in the footer</td><td>Anyone sharing a team</td><td>The 404 for the agent falls to the generic not-found state</td><td class="sev-2">2</td></tr>
+<tr><td>P10</td><td>Apps nobody set up show "0 tools" on the card but "4 more tools not turned on" inside; same words in two badge colours</td><td>Members</td><td><code>tool_apps.py:147-165</code> counts offered tools for the card and the total inside; badge by state</td><td class="sev-2">2</td></tr>
+<tr><td>P11</td><td>Connected chips show on some connected apps and not others; reads and writes look the same; nothing says whether you have signed in to an each-person app</td><td>Builders</td><td><code>AppStateChip</code> returns nothing for a group with no card (<code>agent-tools-picker.tsx:46-50</code>); <code>ownSignIn</code> is on the card but not passed (<code>tool_apps.py:147-170</code>)</td><td class="sev-2">2</td></tr>
+<tr><td>P12</td><td>The dialog jumps in height between steps and as search narrows; names clip ("SharePoint and OneDriv"); Select all stays on when every tool is held</td><td>Everyone</td><td>No fixed body height; <code>truncate</code> on card titles; Select all ignores held state</td><td>3</td></tr>
+</table></div>
+
+<h2 id="owners">Parts that already do this job</h2>
+<p>One owner per fact: the design extends these and adds no second picker, store or route family.</p>
+<div class="table"><table>
+<tr><th>Job</th><th>Owner today</th><th>Used how</th></tr>
+<tr><td>Apps and tools an agent may be granted, searched and paged</td><td><code>services/agents-service/src/ops_agents/api/routers/tool_apps.py</code></td><td>Extended: account name, match counts, state group, a cross-app tool list</td></tr>
+<tr><td>App state, sign-in setting, own sign-in, default account</td><td>tools-service app cards (<code>ops_tools/apps.py:1115-1160</code>)</td><td>Extended with the default account's name; no second source</td></tr>
+<tr><td>The team's grantable tools</td><td><code>team_tools</code> in <code>tool_catalog.py</code></td><td>Unchanged; the demo module is fixed at its seed</td></tr>
+<tr><td>Picker dialog, its memory across remounts, Select all, Show more</td><td><code>apps/console/src/components/agents/agent-tools-picker.tsx</code></td><td>Rewritten in place; memory map (<code>:338</code>) and Select all (<code>:230</code>) kept</td></tr>
+<tr><td>Dialog geometry</td><td><code>components/shared/dialog-shell.tsx</code></td><td>Size lg, body fixed height</td></tr>
+<tr><td>Searchable library dialog</td><td><code>components/shared/search-add-dialog.tsx</code> (one row chosen, then Add)</td><td>Not reused: it picks one row; this picks many across groups. Named here so the next picker reuses the new one</td></tr>
+<tr><td>Grouped one-pick list</td><td><code>components/shared/grouped-picker.tsx</code></td><td>Not reused: short in-memory lists only</td></tr>
+<tr><td>Sign-in words</td><td><code>lib/login-words.ts</code></td><td>Extended; the chat line fix lands here</td></tr>
+<tr><td>Who to ask, connect an app</td><td><code>connections/ask-an-admin.tsx</code>, <code>ConnectAppButton</code> (<code>agent-tools-picker.tsx:145</code>), <code>connect-system-dialog.tsx</code></td><td>Reused inside the notices</td></tr>
+<tr><td>Token renewal on 401</td><td><code>lib/api/request-identity.ts:43</code></td><td>Unchanged; the picker stops treating a second refusal as a session end</td></tr>
+<tr><td>Earlier design</td><td>The earlier low-fidelity mock "Agent tools by app" (app catalogue, then app page), kept outside this repository</td><td>Conflict named: that design chose the two-step card catalogue this page replaces, because it forces one app per trip (P2). Its grouped Tools section and inline connect are kept</td></tr>
+</table></div>
+
+<h2 id="rivals">What rivals do</h2>
+<p>Read from each vendor's public docs on 2026-12-13. The team's vendor research dossiers cover Azure Document Intelligence, LlamaIndex, n8n, Reducto and Slite; none covers a tool picker, so every row below cites the vendor's docs directly. The rows come from one research pass over those pages; the links were not re-opened for this page. "Unconfirmed" means no fetched page says it.</p>
+<div class="table"><table>
+<tr><th>Rival</th><th>Shape</th><th>Search</th><th>Sign-in</th><th>App an admin must enable</th><th>Add</th><th>Account shown</th></tr>
+<tr><td>OpenAI GPT builder Actions (<a href="https://help.openai.com/en/articles/9442513">help</a>), ChatGPT apps (<a href="https://help.openai.com/en/articles/11487775">help</a>)</td><td>Actions: paste an OpenAPI schema, no catalogue. Apps: a list in settings</td><td>None described</td><td>Builder sets none, key or OAuth; apps: Connect</td><td>"Disabled by admin"; ask an admin</td><td>One at a time</td><td>Not named</td></tr>
+<tr><td>Claude connectors (<a href="https://claude.com/docs/connectors/getting-started">docs</a>, <a href="https://claude.com/docs/connectors/directory.md">directory</a>)</td><td>Directory with categories and search, then a connector page; per-tool allow, ask, block</td><td>Connectors by name; single tools unconfirmed</td><td>Connect goes to the service's sign-in; custom can sign in later</td><td>Shown with Request (Team plan), then Requested</td><td>One connector at a time</td><td>Each member signs in; named account unconfirmed</td></tr>
+<tr><td>Microsoft Copilot Studio (<a href="https://learn.microsoft.com/en-us/microsoft-copilot-studio/add-tools-custom-agent">add tools</a>, <a href="https://learn.microsoft.com/en-us/microsoft-copilot-studio/configure-enduser-authentication">auth</a>)</td><td>Add a tool, then type, then service, then that service's tools</td><td>Services, then a tool list</td><td>Inline "Create new connection"; Connect card in chat for end users</td><td>Shown unavailable with the blocking policy; contact your administrator</td><td>One tool at a time; MCP: Allow all, then per-tool toggles</td><td>End user or maker credentials, per tool</td></tr>
+<tr><td>Zapier Agents (<a href="https://help.zapier.com/hc/en-us/articles/26028298697485">help</a>, <a href="https://docs.zapier.com/mcp/overview/how-tools-work">MCP</a>)</td><td>Add tool, search app, then action (find data, take action tabs)</td><td>App, then actions</td><td>Pick or create a connection in the same dialog</td><td>Unconfirmed</td><td>One at a time</td><td>Account field per action; one default per app</td></tr>
+<tr><td>Composio (<a href="https://docs.composio.dev/docs/sessions/tool-access.md">tool access</a>, <a href="https://docs.composio.dev/docs/authentication.md">auth</a>)</td><td>Toolkits, each with tool enable or disable and read-only or destructive tags</td><td>Dashboard search unconfirmed</td><td>Deferred: a connect link when a tool first needs an account</td><td>No org policy documented</td><td>Allow-lists of toolkits and tools</td><td>Several accounts per toolkit per user</td></tr>
+<tr><td>Retool Agents (<a href="https://docs.retool.com/agents/concepts/tools">tools</a>, <a href="https://docs.retool.com/agents/guides/tools/use-core-tools">core tools</a>)</td><td>Configuration, Add tool, six routes</td><td>Not described</td><td>Resource dropdown after adding</td><td>Needs Edit on the resource</td><td>Core tools: several then Add tools; others one at a time</td><td>Resource dropdown</td></tr>
+<tr><td>Glean agents (<a href="https://docs.glean.com/agents/concepts/agent-builder">builder</a>, <a href="https://docs.glean.com/administration/tools/managing-tools/tool-visibility-scoping">visibility</a>)</td><td>Admin enables packs and tools; builders add a tool as a step</td><td>Unconfirmed</td><td>Invoking user's identity by default</td><td>Hidden from builders outside the audience; dimmed with "contact an admin" in chat</td><td>Step by step</td><td>Invoking user, or an admin's service credentials</td></tr>
+</table></div>
+<div class="box">
+<p><strong>Common pattern.</strong> App first, then its tools; sign-in separate from picking except Copilot Studio; tools added one at a time, applied at once; the account chosen next to the tool; reads and writes marked, with ask-before-run.</p>
+<p><strong>Where they disagree.</strong> Admin-gated apps are hidden (Glean), shown disabled with the reason (Copilot Studio, ChatGPT) or shown with Request (Claude). Accounts are per user (Claude, ChatGPT), maker or user (Copilot Studio), or user or service credential (Glean). None of the builder pickers confirmed a search that finds single tools across apps; Ops AI already has one on the server (<code>tool_apps.py:53</code>), so the design keeps it.</p>
+<p><strong>What the design copies.</strong> Copilot Studio's disabled-with-reason for admin apps (decision 2) and its maker-or-user account words; Zapier's account next to the tool; Claude's per-tool read and write marks; Retool's several-then-Add for multi-select. It departs from "one at a time": the walk's job (a meeting brief) needs tools from three apps, and one Add for all of them is the change the owner asked for.</p>
+</div>
+<p>shadcn registry: <code>sidebar-13</code> ("a sidebar in a dialog") is the only block with a source rail in a dialog, and hides the rail below <code>md</code>; <code>command-dialog</code> is the searchable list. The console has both primitives (<code>components/ui/sidebar.tsx</code>, <code>components/ui/command.tsx</code>). The console's dialog rules ("Two-pane dialogs") say a rail earns its width only past about four rows, and to promote a Select below <code>md</code>; Wealth Advisory has 14 apps, so the rail stays at 1440 and becomes a Select at 390.</p>
+
+<h2 id="design">Recommended design and two alternatives</h2>
+<p>Every state is drawn in the mock at 1440 and 390 with sample teams from wealth, retail and insurance; each region names its component outside the frame.</p>
+<iframe src="agent-tool-picker-mock.html" title="Add tools picker mock"></iframe>
+<div class="table"><table>
+<tr><th>State</th><th>What the person sees</th><th>Mock</th></tr>
+<tr><td>Default</td><td>All tools grouped by account; held tools ticked, greyed, Added; footer "2 selected · Clear", Cancel, Add 2 tools</td><td><a href="agent-tool-picker-mock.html#default">default</a></td></tr>
+<tr><td>Loading</td><td>Rail and rows as skeletons; footer present, Add off</td><td><a href="agent-tool-picker-mock.html#loading">loading</a></td></tr>
+<tr><td>Empty</td><td>"No tools to add yet"; a member sees who to ask, an apps manager sees Connect an app</td><td><a href="agent-tool-picker-mock.html#empty">empty</a></td></tr>
+<tr><td>Search, no match</td><td>"No tool matches "wire transfer"", Clear search, who to ask; earlier ticks kept</td><td><a href="agent-tool-picker-mock.html#no-match">no-match</a></td></tr>
+<tr><td>Search across apps</td><td>Matches from every app, rail counts from the server; a click ticks</td><td><a href="agent-tool-picker-mock.html#search">search</a></td></tr>
+<tr><td>App needing sign-in</td><td>Notice: tools can be added now; chat asks each person to sign in on first use; Sign in to Salesforce for your own tests</td><td><a href="agent-tool-picker-mock.html#sign-in">sign-in</a></td></tr>
+<tr><td>App needing an admin</td><td>Notice with who to ask; rows disabled; Set up Confluence for an apps manager</td><td><a href="agent-tool-picker-mock.html#admin">admin</a></td></tr>
+<tr><td>Many tools</td><td>64-tool app: Show more, Select all 64 from the server, review and change-data badges</td><td><a href="agent-tool-picker-mock.html#many">many</a></td></tr>
+<tr><td>Access changed</td><td>Silent renew; if the right is really gone, a refusal naming the role, ticks kept, Add off, Copy my choices</td><td><a href="agent-tool-picker-mock.html#refused">refused</a></td></tr>
+<tr><td>Error</td><td>"Could not load the tools", Try again keeps search and ticks</td><td><a href="agent-tool-picker-mock.html#error">error</a></td></tr>
+<tr><td>Alternative B</td><td>One list, app headings, no rail</td><td><a href="agent-tool-picker-mock.html#alt-b">alt-b</a></td></tr>
+<tr><td>Alternative C</td><td>Today's two steps with the faults fixed</td><td><a href="agent-tool-picker-mock.html#alt-c">alt-c</a></td></tr>
+</table></div>
+
+<h3>Behaviour rules</h3>
+<ol>
+<li>Nothing changes the agent until Add. A tick anywhere (All tools, one app, a search result) is the same tick.</li>
+<li>Ticks survive switching the rail, searching, clearing the search, a token renewal and a remount of the page under the dialog.</li>
+<li>Search runs on the server over every tool's label and summary, across apps; rail counts come back with the answer.</li>
+<li>A group is titled by the account the team named, with the app and how calls sign in under it ("Harbor Pine Salesforce · Salesforce · each person signs in"). An unnamed account shows the app's name once.</li>
+<li>Tools of an each-person app can be added before anyone signs in; the notice says chat will ask each person on first use.</li>
+<li>Tools of an app the team has not set up cannot be ticked; the notice names who can set it up; an apps manager sees Set up.</li>
+<li>An agent is never offered as a tool to itself. Platform modules no team turned on are never offered.</li>
+<li>The dialog never closes on its own. A refused Add keeps the dialog and the ticks and says why.</li>
+<li>The body height is fixed; loading, empty and list states do not move the dialog.</li>
+<li>App and tool names wrap; they are never cut off at 390 or 1440.</li>
+</ol>
+
+<h3>Wording</h3>
+<p>Written to the console's wording guide and the Copy rules in <code>apps/console/CLAUDE.md</code>. Each refusal names a role; the grid cell is beside it.</p>
+<div class="table"><table>
+<tr><th>Place</th><th>Words</th><th>Cell underneath</th></tr>
+<tr><td>Title, description</td><td>Add tools to {agent} · Tick the tools this agent may call, then add them.</td><td><code>agents:edit</code> to open</td></tr>
+<tr><td>Search placeholder</td><td>Search tools, e.g. meeting</td><td></td></tr>
+<tr><td>Primary button</td><td>Add tools (none ticked, off) · Add 1 tool · Add 9 tools</td><td><code>agents:edit</code></td></tr>
+<tr><td>Rail sections</td><td>All tools · Ready · Needs an admin</td><td></td></tr>
+<tr><td>Each-person notice</td><td>Each person signs in to {app} / You can add these tools now. The first time the agent calls {app} for someone, chat asks them to sign in. · Sign in to {app}</td><td></td></tr>
+<tr><td>Admin notice</td><td>{app} is not set up for {team} / Only someone who manages the team’s apps can set it up. Ask {name}. · Set up {app}</td><td><code>connections:manage</code></td></tr>
+<tr><td>Empty</td><td>No tools to add yet / {team} has no apps connected. Only someone who manages the team’s apps can connect one. · Connect an app</td><td><code>connections:manage</code></td></tr>
+<tr><td>No match</td><td>No tool matches “{q}” / No app the team connected offers it. · Clear search</td><td></td></tr>
+<tr><td>Refused</td><td>You can no longer add tools to this agent / Your role in {team} changed while you were choosing. Only a Builder or an Admin (cell <code>agents:edit</code>) can add tools. Ask {name}. · Copy my choices</td><td><code>agents:edit</code></td></tr>
+<tr><td>Agent deleted</td><td>This agent was deleted / Someone deleted {agent} while you were choosing. Nothing was added. · Close</td><td></td></tr>
+<tr><td>Error</td><td>Could not load the tools / The tools service did not answer. Try again in a moment. · Try again</td><td></td></tr>
+<tr><td>Success toast</td><td>Added 3 tools to {agent}</td><td></td></tr>
+<tr><td>Group heading</td><td>{account name} · {app} · Everyone uses the team’s login, or Each person signs in (the existing words of <code>signInChoiceWords</code>; no new term)</td><td></td></tr>
+<tr><td>Chat line (P6)</td><td>Used the team’s login for {app}, {account name}. You are recorded as the person who asked. With an unnamed account: Used the team’s login for {app}. You are recorded as the person who asked.</td><td></td></tr>
+</table></div>
+
+<h3 id="decided">Decided by the designer</h3>
+<div class="table"><table>
+<tr><th>Decision</th><th>Options</th><th>Taken, and why</th></tr>
+<tr><td>Dialog size</td><td>xl (today), lg</td><td>lg (896px): opened from the agent page, and xl covers the app rail at laptop widths (the console's dialog sizing rules)</td></tr>
+<tr><td>Rail at 390</td><td>Hidden (sidebar-13), Select, Sheet</td><td>Select: the rule's own fallback; one control, no nested overlay</td></tr>
+<tr><td>Demo module</td><td>Filter in the console, filter in tool-apps, fix the seed</td><td>Fix the seed: the demo stops being a workspace-level module. Workspace-level modules stay offered to every team, as the merged team-scope fix decided, and groups with no card (Calendar and Mail, Wealth Portfolios) stay connected</td></tr>
+<tr><td>Account name source</td><td>Console joins accounts, service returns it</td><td>tools-service puts the default account's name on the card; tool-apps passes it on (no browser join)</td></tr>
+<tr><td>Person-facing text</td><td>Trim the model text in the console, a separate field</td><td>A separate <code>summary</code> from the service; the model keeps its own description</td></tr>
+<tr><td>Sign-in inside the picker</td><td>Block until signed in, inline sign-in, notice</td><td>Notice plus Sign in in its own window: adding is allowed, chat asks on first use (what Claude and Composio do)</td></tr>
+<tr><td>Who-to-ask name</td><td>Role only, a person</td><td>Both: the role in the sentence, the team's admin by name from AskAnAdmin</td></tr>
+</table></div>
+
+<h3>Wishlist, sized</h3>
+<p>Everything the change could include. A separate reviewer cuts.</p>
+<div class="table"><table>
+<tr><th>#</th><th>Item</th><th>Size</th><th>Impact</th></tr>
+<tr><td>W1</td><td>Demo module no longer seeded as a workspace-level module (P1)</td><td>S</td><td>High</td></tr>
+<tr><td>W2</td><td>Account name on the card and on tool-apps; group titles and the Tools section use it (P4)</td><td>S</td><td>High</td></tr>
+<tr><td>W3</td><td>Rail plus one tool list, ticks kept, one Add, fixed height, lg (P2, P3, P12)</td><td>M</td><td>High</td></tr>
+<tr><td>W4</td><td>Cross-app tool list route with summary, access, review, selectable and reason (P2, P8)</td><td>M</td><td>High</td></tr>
+<tr><td>W5</td><td>No self-call; agent tool summary from the agent's description (P7)</td><td>S</td><td>Medium</td></tr>
+<tr><td>W6</td><td>Refusal and deleted-agent states; never close on its own (P5, P9)</td><td>S</td><td>High</td></tr>
+<tr><td>W7</td><td>Request button that notifies whoever manages the team's apps (Claude's Request)</td><td>M</td><td>Medium</td></tr>
+<tr><td>W8</td><td>Chat team-account line names the account once (P6)</td><td>S</td><td>Medium</td></tr>
+<tr><td>W9</td><td>Own sign-in state on each-person apps, with Sign in in the notice (P11)</td><td>S</td><td>Medium</td></tr>
+<tr><td>W10</td><td>Reads, Changes data and Review each call badges on every row (P11)</td><td>S</td><td>Medium</td></tr>
+<tr><td>W11</td><td>Pick the account per app inside the picker when a team has several (Zapier's account field)</td><td>M</td><td>Medium</td></tr>
+<tr><td>W12</td><td>Suggested tools from the agent's instructions ("this agent mentions meetings")</td><td>L</td><td>Medium</td></tr>
+<tr><td>W13</td><td>Keyboard: arrow keys move rows, space ticks, enter adds (Command primitive)</td><td>S</td><td>Low</td></tr>
+</table></div>
+
+<h2 id="layers">Changes per layer</h2>
+<div class="table"><table>
+<tr><th>Layer</th><th>File</th><th>Change</th><th>Phase</th></tr>
+<tr><td>tools-service seed</td><td><code>services/tools-service/src/ops_tools/modules/seed.py</code> (<code>runtime_module</code>, <code>:378</code>, and the start-up write at <code>:965</code>)</td><td>The dev seed passes the sample team to <code>runtime_module</code> instead of none; a stored copy with no team is deleted when unedited, as <code>:965-969</code> already does for a seed without the catalogue. <code>tests/test_grantable_teams.py:21,42</code> uses this module as its workspace-level fixture and needs another one, so the test keeps proving workspace modules reach every team</td><td>1</td></tr>
+<tr><td>tools-service cards</td><td><code>services/tools-service/src/ops_tools/apps.py</code> (<code>:1141-1160</code>)</td><td>Card gains <code>accountName</code>: the default account's <code>account_name</code>, null when unnamed</td><td>1</td></tr>
+<tr><td>tools-service calls</td><td><code>services/tools-service/src/ops_tools/gateway_calls.py</code>, <code>app.py:256</code></td><td><code>signedIn</code> gains <code>account</code> (the display name) beside <code>login</code></td><td>1</td></tr>
+<tr><td>agents-service</td><td><code>services/agents-service/src/ops_agents/api/routers/tool_apps.py</code></td><td>App gains <code>accountName</code>, <code>ownSignIn</code>, <code>matchCount</code>, <code>section</code> (ready, needs_admin); new <code>GET /v1/agents/{id}/tool-apps/tools</code> (all apps, <code>app</code> filter, search, cursor) returning rows with <code>appId</code>, <code>group</code>, <code>label</code>, <code>summary</code>, <code>access</code>, <code>requiresApproval</code>, <code>granted</code>, <code>selectable</code>, <code>reason</code>; the per-app route stays and answers the same rows</td><td>1</td></tr>
+<tr><td>agents-service</td><td><code>.../routers/tool_catalog.py:174</code>, <code>.../api/child_runs.py:241-250</code></td><td>Agents group leaves out the agent asked about; agent and workflow tools carry a person-facing <code>summary</code> (the record's own description), the model keeps its description</td><td>1</td></tr>
+<tr><td>OpenAPI and SDKs</td><td><code>services/agents-service/openapi.json</code>, <code>sdk/typescript</code>, <code>sdk/python</code></td><td><code>make openapi</code>, <code>make sdk-verify</code>; new operation and fields</td><td>1</td></tr>
+<tr><td>Console types and hooks</td><td><code>lib/types/agent-tool-apps.ts</code>, <code>hooks/agent-tool-apps-queries.ts</code></td><td>Type for the tool rows; <code>useAgentToolRows(agentId, {app, search})</code> infinite query</td><td>1</td></tr>
+<tr><td>Console picker</td><td><code>components/agents/agent-tools-picker.tsx</code></td><td>PickerDialog rewritten: rail (Sidebar collapsible none) or Select below md, grouped Checkbox rows, notices, footer on every view, fixed body height, size lg; refusal and deleted-agent states; ticks in the existing memory map</td><td>1</td></tr>
+<tr><td>Console Tools section</td><td><code>components/agents/agent-tools-by-app.tsx</code></td><td>Row title from <code>accountName</code>; nothing else</td><td>1</td></tr>
+<tr><td>Console words</td><td><code>lib/login-words.ts</code> (<code>teamLoginLines</code>), its test</td><td>Line names the account once; app and sign-in words for group headings</td><td>1</td></tr>
+<tr><td>Use cases</td><td><code>docs/usecases/lib/tools_picker.mjs</code>, imported by <code>lib/workflow_ui.mjs</code> and the ui scripts of uc-018, uc-086, uc-113, uc-581 and uc-764; <code>test-uc-agents-1-ui.mjs</code> and <code>test-uc-agents-5-ui.mjs</code> use the picker's test ids directly</td><td>The helper's exported names stay (<code>openToolsPicker</code>, <code>findMatchedTool</code>, <code>searchMatchedTool</code>, <code>chooseMatchedTool</code>, <code>addMatchedTool</code>, <code>addFirstToolOfFirstApp</code>); their bodies tick then press Add, so no importer changes. One new ui use case for ticks across two apps and the refusal</td><td>1</td></tr>
+<tr><td>What's new</td><td><code>changelog/agent-tool-picker.json</code></td><td>"Add tools from several apps at once"</td><td>1</td></tr>
+<tr><td>Docs</td><td><code>docs/console/page-plan.md</code> (agent Tools tab); <code>docs/architecture/app-accounts.md</code> (account name shown in the picker and chat). No new cell or team setting, so <code>roles-and-permissions.md</code> is unchanged</td><td>Same change</td><td>1</td></tr>
+</table></div>
+<h3>Test ids</h3>
+<div class="table"><table>
+<tr><th>Kept</th><th>Retired</th><th>New</th></tr>
+<tr><td><code>agent-tools-picker</code>, <code>tools-picker-dialog</code>, <code>tools-picker-search</code>, <code>tools-picker-loading</code>, <code>tools-picker-error</code>, <code>tools-picker-empty</code>, <code>tools-app-add</code>, <code>tools-app-select-all</code>, <code>tools-app-clear</code>, <code>tools-app-selected</code>, <code>tools-app-tool-{toolId}</code></td><td><code>tools-match-{toolId}</code>, <code>tools-card-{appId}</code>, <code>tools-app-{appId}</code> (card button), <code>tools-picker-back</code>, <code>tools-picker-apps</code></td><td><code>tools-rail-{appId}</code>, <code>tools-rail-all</code>, <code>tools-app-select</code> (390), <code>tools-notice-{kind}</code>, <code>tools-picker-refused</code>, <code>tools-picker-gone</code></td></tr>
+</table></div>
+
+<h2 id="access">Access and settings</h2>
+<div class="table"><table>
+<tr><th>Who may</th><th>Grid cell (checked through <code>can()</code>)</th><th>Default holders</th></tr>
+<tr><td>Open Add tools and add tools to an agent</td><td><code>agents:edit</code></td><td>Admin, Builder</td></tr>
+<tr><td>See an app's tools in the picker</td><td><code>tools:view</code> (route dependency, <code>tool_apps.py:44</code>)</td><td>Admin, Builder, Reviewer, Viewer</td></tr>
+<tr><td>Set up an app or connect an account from the picker</td><td><code>connections:manage</code></td><td>Admin</td></tr>
+<tr><td>Turn on more of an app's tools (link to its Tools tab)</td><td><code>tools:manage</code> (from the grid; the Tools tab's own check was not read, unverified)</td><td>Admin, Builder</td></tr>
+</table></div>
+<p>The add itself is the agent page's save of the stored tool list (<code>agent-tools-by-app.tsx:116</code>); that its route checks <code>agents:edit</code> is read from the grid, not from the route, and is unverified. No new cell. The two-person rule does not apply: adding a tool saves the agent's draft, and publishing stays the reviewed step it is today.</p>
+<h3>Settings</h3>
+<div class="table"><table>
+<tr><th>Setting</th><th>Default</th><th>Who may change it</th><th>Screen line stating the default</th></tr>
+<tr><td>Who signs in to an app (existing)</td><td>Everyone uses the team's login</td><td><code>connections:manage</code>, app page</td><td>Group heading: "Everyone uses the team’s login" or "Each person signs in"</td></tr>
+<tr><td>Account an agent's calls use (existing)</td><td>Each app's default</td><td><code>agents:edit</code>, Tools tab</td><td>"Account: Each app’s default"</td></tr>
+<tr><td>Name of the team's account (existing)</td><td>Unnamed: the app's name is shown</td><td><code>connections:manage</code>, app page, Accounts tab</td><td>Group heading shows the app's name once</td></tr>
+<tr><td>Page size of the tool list</td><td>50</td><td>Install setting (settings class), not per team</td><td>Show {n} more</td></tr>
+</table></div>
+
+<h2 id="accept">Acceptance criteria, as failure modes</h2>
+<p>Each must be able to fail; the revert column says what to undo to watch it go red.</p>
+<div class="table"><table>
+<tr><th>#</th><th>Failure mode</th><th>Check</th><th>Revert to see it fail</th></tr>
+<tr><td>F1</td><td>The demo module shows in, or can be granted from, a team other than the sample team</td><td>api: tool-apps for Wealth Advisory lists no "Runtime demo tools"; a workspace-level fixture module still shows in every team</td><td>Seed the demo with no team</td></tr>
+<tr><td>F2</td><td>A group is titled by the vendor when the team named its account</td><td>api: <code>accountName</code> = "Harbor Pine Salesforce"; ui: group heading text</td><td>Drop <code>accountName</code> from the card</td></tr>
+<tr><td>F3</td><td>An agent is offered to itself</td><td>api: Agents group for agent A has no A</td><td>Remove the self filter</td></tr>
+<tr><td>F4</td><td>A tick, from any view or a search result, changes the agent before Add</td><td>ui: no spec write between first tick and Add; one write on Add with every ticked id</td><td>Restore the click-to-grant match row</td></tr>
+<tr><td>F5</td><td>Ticks are lost when the rail switches, the search changes or is cleared</td><td>ui: tick in app A, switch to B, search, clear; footer still says 2 selected and Add sends both</td><td>Reset <code>picked</code> on app change</td></tr>
+<tr><td>F6</td><td>The dialog closes, or the ticks reset, after a <code>permissions_changed</code> that a renewal fixes</td><td>ui: stub one 401 then pass; dialog open, ticks kept, no notice</td><td>Close on a 401 in the picker</td></tr>
+<tr><td>F7</td><td>After a real loss of <code>agents:edit</code>, the dialog closes, says the session ended, or leaves Add on</td><td>ui: role changed to Viewer mid-pick; refusal names the role, Add off, ticks visible</td><td>Fall back to the session-ended state</td></tr>
+<tr><td>F8</td><td>The agent is deleted mid-pick and the dialog offers Switch team or Add</td><td>ui: 404 for the agent shows "This agent was deleted", Close only</td><td>Generic not-found state</td></tr>
+<tr><td>F9</td><td>A member can tick tools of an app the team has not set up, or sees no one to ask</td><td>ui as member: rows disabled, notice with the ask line; as admin: Set up button</td><td>Drop <code>selectable</code></td></tr>
+<tr><td>F10</td><td>Tools of an each-person app cannot be added before sign-in</td><td>ui: tick a Salesforce tool with no own sign-in; Add sends it</td><td>Make unsigned apps unselectable</td></tr>
+<tr><td>F11</td><td>Select all on a 64-tool app ticks only drawn rows</td><td>ui: Select all 64 then Add sends 64 ids minus held</td><td>Tick only rendered rows</td></tr>
+<tr><td>F12</td><td>Rail counts or match counts are computed in the browser</td><td>check-standards rule 23 plus api: <code>matchCount</code> present</td><td>Count rows in a component</td></tr>
+<tr><td>F13</td><td>The dialog changes height between loading, empty, no match and list</td><td>ui: dialog box height equal in four states at 1440 and 390</td><td>Remove the fixed body height</td></tr>
+<tr><td>F14</td><td>An app or tool name is cut off at 390 or 1440</td><td>ui: no element in the dialog with scrollWidth over clientWidth</td><td>Put <code>truncate</code> back on names</td></tr>
+<tr><td>F15</td><td>Chat prints the app name twice in the team-account line</td><td>unit on <code>teamLoginLines</code>: unnamed account gives "Used the team’s login for Calendar and Mail." with the app once</td><td>Old template</td></tr>
+<tr><td>F16</td><td>Workflow or agent tools show the model's prompt to people</td><td>api: <code>summary</code> has no "Starts the workflow" and no repeated name</td><td>Serve the model description as summary</td></tr>
+</table></div>
+<p>Budget: medium change, at most 10 new tests; F12 and F14 ride existing checks.</p>
+
+<h2>Non-functional</h2>
+<p>Teams with up to 50 apps and 2,000 grantable tools: the tool list pages 50 at a time and the rail comes from one tool-apps call (today it reads every card and the tool directory per request, <code>tool_apps.py:80-99</code>; the new route reuses that read). Target: first rows under 500 ms at p95 on the local stack; search debounced 250 ms.</p>
+
+<h2 id="open">Open questions</h2>
+<ol>
+<li>The reported close after a team change was not reproduced: a single stubbed refusal was renewed silently with the dialog and tick kept, and a persisting one left the dialog open with the wrong words. A probe on the next occurrence: log, in the picker, the status and code of the failing call and whether the page under it remounted (<code>usePickerOpen</code> initial state). Fix when it recurs, per the cause-first rule.</li>
+<li>Should "Copy my choices" also offer "Ask an admin to add them" once W7 (Request) exists?</li>
+<li>When a team has two accounts of one app, does the picker group by account (two groups) or by app with an account choice (W11)? This page groups by the default account; W11 decides the rest.</li>
+</ol>
+</main>
+</body>
+</html>

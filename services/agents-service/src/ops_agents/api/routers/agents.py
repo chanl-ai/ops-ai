@@ -38,6 +38,7 @@ from ...app.skill_content import Problem, blocker_of
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.graphs import StoredThread
 from ...store.template_copies import TemplateCopies
+from ...store.widget_deployments import WidgetDeployments
 from .. import eval_gate, publish_reviews
 from ..account_names import require_team_accounts
 from ..agent_registry import (
@@ -179,6 +180,7 @@ class AgentPatch(In):
     brief: JsonValue = None
     prompt_mode: JsonValue = None
     patterns: JsonValue = None
+    tools: JsonValue = None
     model_settings: JsonValue = None
 
 
@@ -361,6 +363,8 @@ async def _view(rt: Runtime, agent_id: str, *, directory: ToolRows | Literal["as
     # The reply is built from the same keys a listed page row carries (`_decorated` reads both).
     listed = {**row.model_dump(), "spec": spec, "tasks_24h": tasks}
     view = _decorated(listed, await _offered(rt, directory), (await used_in_all(rt)).get(agent_id, []))
+    # The install's cap, shown while the agent sets none of its own; read only, never part of a save.
+    view["tools"]["discoveryCapDefault"] = rt.catalog.max_builtin_calls
     # What a save names with `version` as the copy it was made on; computed as the registry compares it.
     view["digest"] = digest_of(spec)
     return view
@@ -581,19 +585,44 @@ async def agent_users(rt: Runtime, agent_id: str) -> list[dict[str, str]]:
     return out
 
 
+async def agent_embeds(rt: Runtime, agent_id: str) -> list[dict[str, str]]:
+    """The chat embeds that answer from the agent, each `{kind: "embed", id, name}`. A paused embed counts, since it
+    can be resumed; a retired one answers no page again, so it does not."""
+    rows = await WidgetDeployments(rt.db).for_team(None)
+    return [
+        {"kind": "embed", "id": str(r["id"]), "name": str(r["name"])}
+        for r in rows
+        if r["agent_id"] == agent_id and not r.get("retired_at")
+    ]
+
+
+def _in_use_message(workflows: list[dict[str, str]], embeds: list[dict[str, str]]) -> str:
+    parts: list[str] = []
+    if workflows:
+        names = ", ".join(u["name"] for u in workflows)
+        parts.append(
+            f"{names} {'runs' if len(workflows) == 1 else 'run'} this agent. Change or remove "
+            f"{'it' if len(workflows) == 1 else 'them'} first."
+        )
+    if embeds:
+        names = ", ".join(u["name"] for u in embeds)
+        one = len(embeds) == 1
+        parts.append(
+            f"The chat {'embed' if one else 'embeds'} {names} {'answers' if one else 'answer'} from this agent. "
+            f"Retire {'it' if one else 'them'} on Channels first."
+        )
+    return " ".join(parts)
+
+
 @router.delete("/{agent_id}", name="delete", tags=["agents"], status_code=204, response_model=None)
 async def delete_agent(rt: Rt, me: Cl, _: Tx, agent_id: str) -> Response:
-    """Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the
-    person changes or removes those first."""
+    """Deletes the agent. 409 `in_use` while a workflow of the team runs it or an unretired chat embed answers from
+    it, naming each in `details.usedBy` (kind `workflow` or `embed`), so the person changes, removes or retires those
+    first."""
     await changeable(rt, me, agent_id, "delete")
-    if users := await agent_users(rt, agent_id):
-        names = ", ".join(u["name"] for u in users)
-        raise Conflict(
-            f"{names} {'runs' if len(users) == 1 else 'run'} this agent. Change or remove "
-            f"{'it' if len(users) == 1 else 'them'} first.",
-            code="in_use",
-            details={"usedBy": users},
-        )
+    workflows, embeds = await agent_users(rt, agent_id), await agent_embeds(rt, agent_id)
+    if workflows or embeds:
+        raise Conflict(_in_use_message(workflows, embeds), code="in_use", details={"usedBy": [*workflows, *embeds]})
     await registry(rt).delete(agent_id)
     await TemplateCopies(rt.db).removed_record("agent", agent_id)
     # Out of the catalogue once both writes stand, so a failed delete leaves the agent serving as before.

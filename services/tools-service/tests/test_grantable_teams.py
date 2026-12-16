@@ -18,7 +18,7 @@ from .conftest import Api
 # The seed's Equifax module belongs to Lending Ops and is granted to no other team.
 LENDING, CARDS = "team_lending", "team_cards"
 LENDING_TOOL = "run_credit_check"
-WORKSPACE_MODULE = "mod_runtime_demo"  # the seed's module with no team
+WORKSPACE_MODULE = "mod_platform_tools"  # the module every team has, which no team owns
 
 
 def asking(tenant: str, team: str | None) -> dict[str, str]:

@@ -3,7 +3,7 @@ import { ApiError } from './contract';
 import { putToStorage } from './files-http';
 import { createTransport } from './http';
 import { optionsQs } from './options';
-import { fetchWithIdentity, identityHeaders } from './request-identity';
+import { fetchWithIdentity, freshIdentityHeaders } from './request-identity';
 
 const unavailable = (what: string) => () => Promise.reject(new ApiError(`${what} is not on files-service yet.`, 501));
 
@@ -22,7 +22,7 @@ export function createFilesServiceHttp(
   return {
     createUpload: (i) => send('POST', '/files/uploads', i),
     // A local backend's upload link is files-service's own content route, which needs the person's token.
-    transfer: (ticket, body, onProgress) => putToStorage(ticket, body, onProgress, new URL(ticket.uploadUrl, filesHost).origin === filesHost ? identityHeaders() : {}),
+    transfer: async (ticket, body, onProgress) => putToStorage(ticket, body, onProgress, new URL(ticket.uploadUrl, filesHost).origin === filesHost ? await freshIdentityHeaders() : {}),
     completeUpload: (id) => send('POST', `/files/uploads/${id}/complete`),
     options: (p) => get(`/files/options?${optionsQs(p)}`),
     // The purpose limits the upload component checks a file against before asking for a ticket.

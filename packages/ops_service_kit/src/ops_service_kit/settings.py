@@ -213,8 +213,14 @@ class Settings(BaseSettings):
     # The alias a chat reply reruns on when the person taps Think harder (OPS_THINK_HARDER_ALIAS); empty offers no chip.
     think_harder_alias: str = "thinking"
     # With the flag tool_search on, an agent with more granted tools than this searches for its tools instead
-    # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 20).
+    # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 30).
     tool_search_above: int | None = Field(default=None, ge=0)
+    # With the same flag, fewer tools whose schemas pass this many estimated tokens are searched for too; None the
+    # kernel's default (TOOL_SEARCH_TOKENS, 12000).
+    tool_search_tokens: int | None = Field(default=None, ge=0)
+    # Calls to present, search_tools and load_skill in one turn for an agent that sets none; None the kernel's
+    # default (MAX_BUILTIN_CALLS, 6).
+    max_builtin_calls: int | None = Field(default=None, ge=0)
     # The most tokens a document read may ask the model to write (OPS_EXTRACT_OUTPUT_TOKENS), sent on every read.
     # 8,000 is about 50 line items of five fields; the sample reads need under 1,500. Writing 8,000 inside
     # models-service's wait for a provider (PROVIDER_WAIT_S, 60 seconds) needs about 133 tokens a second, so on a

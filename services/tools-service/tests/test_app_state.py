@@ -15,6 +15,7 @@ from ops_service_kit.http import Json
 
 from .test_app_accounts import (
     ID,
+    OTHER,
     World,
     admin,
     connected,
@@ -126,3 +127,18 @@ async def test_a_service_asking_for_a_person_reads_that_persons_own_sign_in(worl
     maya = await card(world, tenant, acting_for(tenant, "usr_maya"))
     assert (james["appState"], james["signIn"], james["appGroup"]) == ("connected", "person", "on"), james
     assert (maya["appState"], maya["appGroup"]) == ("needs_sign_in", "needs_you"), maya
+
+
+async def test_a_card_carries_the_account_name_the_team_gave_and_none_when_it_is_the_apps_own(
+    world: World,  # noqa: F811
+    tenant: str,
+) -> None:
+    # The picker titles a card by its account ("Billing desk") with the app under it; an account that took the app's
+    # title says nothing the app's name does not.
+    named = await world.client.put(
+        f"/v1/apps/{APP}/team", json={"enabled": True, "accountName": "Billing desk"}, headers=admin(tenant)
+    )
+    assert named.status_code == 200, named.text
+    await connected(world, tenant, OTHER)
+    assert (await card(world, tenant))["accountName"] == "Billing desk"
+    assert (await card(world, tenant, admin(tenant, OTHER)))["accountName"] is None

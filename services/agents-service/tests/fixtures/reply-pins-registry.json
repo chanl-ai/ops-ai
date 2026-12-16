@@ -81,6 +81,12 @@
         "teamId": "team_ops",
         "templateId": null,
         "toolIds": [],
+        "tools": {
+          "discoveryCap": null,
+          "discoveryCapDefault": 6,
+          "knowledgeSearch": null,
+          "pinned": []
+        },
         "updatedAt": "<timeZ>",
         "usedIn": [],
         "uses": {
@@ -224,6 +230,11 @@
               "lookup_customer",
               "request_document"
             ],
+            "tools": {
+              "discoveryCap": null,
+              "knowledgeSearch": null,
+              "pinned": []
+            },
             "updatedAt": "<timeZ>",
             "usedIn": [
               {
@@ -341,6 +352,11 @@
               "request_document",
               "workflow:dispute_email"
             ],
+            "tools": {
+              "discoveryCap": null,
+              "knowledgeSearch": null,
+              "pinned": []
+            },
             "updatedAt": "<timeZ>",
             "usedIn": [
               {
@@ -458,6 +474,11 @@
               "lookup_account",
               "place_wire_hold"
             ],
+            "tools": {
+              "discoveryCap": null,
+              "knowledgeSearch": null,
+              "pinned": []
+            },
             "updatedAt": "<timeZ>",
             "usedIn": [
               {
@@ -736,6 +757,12 @@
           "lookup_account",
           "place_wire_hold"
         ],
+        "tools": {
+          "discoveryCap": null,
+          "discoveryCapDefault": 6,
+          "knowledgeSearch": null,
+          "pinned": []
+        },
         "updatedAt": "<timeZ>",
         "usedIn": [
           {
@@ -860,6 +887,12 @@
         "teamName": null,
         "templateId": null,
         "toolIds": [],
+        "tools": {
+          "discoveryCap": null,
+          "discoveryCapDefault": 6,
+          "knowledgeSearch": null,
+          "pinned": []
+        },
         "updatedAt": "<timeZ>",
         "usedIn": [
           {
@@ -976,6 +1009,12 @@
         "teamName": null,
         "templateId": null,
         "toolIds": [],
+        "tools": {
+          "discoveryCap": null,
+          "discoveryCapDefault": 6,
+          "knowledgeSearch": null,
+          "pinned": []
+        },
         "updatedAt": "<timeZ>",
         "usedIn": [],
         "uses": {
@@ -1971,7 +2010,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Ask Branch Concierge, the Books appointments and answers product questions.",
+            "description": "Books appointments and answers product questions",
             "id": "agent:ag_branch",
             "inputSchema": {
               "properties": {
@@ -2001,7 +2040,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Ask Branch Desk, the Answers branch hours.",
+            "description": "Answers branch hours",
             "id": "agent:<ag>",
             "inputSchema": {
               "properties": {

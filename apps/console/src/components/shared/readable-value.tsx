@@ -9,6 +9,7 @@ import { JsonBlock } from '@/components/shared/json-block';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { count, fieldValue, plural } from '@/lib/format';
+import { shownMasked } from '@/lib/masked-values';
 
 /** A key as a label: `caseNo` and `case_no` both read "Case no". */
 export const labelOf = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
@@ -86,8 +87,9 @@ function Readable({ value, depth }: { value: unknown; depth: number }) {
  * Any JSON value as labelled fields a person reads, with the JSON one click away under Raw. Built from the value's
  * shape alone, so a workflow's input, output or result reads the same whatever the workflow.
  */
-export function ReadableValue({ value, testId, rawOnly }: { value: unknown; testId?: string; /** Another view on the page tells it already: only the Raw toggle shows. */ rawOnly?: boolean }) {
+export function ReadableValue({ value: given, testId, rawOnly }: { value: unknown; testId?: string; /** Another view on the page tells it already: only the Raw toggle shows. */ rawOnly?: boolean }) {
   const [raw, setRaw] = React.useState(false);
+  const value = React.useMemo(() => shownMasked(given), [given]);
   return (
     <Collapsible open={raw} onOpenChange={setRaw} className="flex min-w-0 flex-col gap-2" data-testid={testId}>
       {!raw && !rawOnly && <Readable value={value} depth={0} />}

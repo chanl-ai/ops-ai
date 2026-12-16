@@ -91,8 +91,8 @@ import pytest
 from ops_ai import OpsAI
 from ops_ai.errors import Forbidden
 
-james = OpsAI(profile="builder")
-maya = OpsAI(profile="approver")
+james = OpsAI.from_login("builder")
+maya = OpsAI.from_login("approver")
 ```
 
 ```ts tab="TypeScript"
@@ -101,8 +101,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { Forbidden, OpsAI } from '@chanl-ai/ops-ai';
 
-const james = new OpsAI({ profile: 'builder' });
-const maya = new OpsAI({ profile: 'approver' });
+const james = OpsAI.fromLogin('builder');
+const maya = OpsAI.fromLogin('approver');
 ```
 
 ```bash tab="CLI"

@@ -87,10 +87,12 @@ function toSession(s: Stored): Session {
  * cross-tab lock and first re-reads storage: when another tab already refreshed, this tab takes its tokens instead.
  * Only a 401 signs out; a network error or a 5xx keeps the session and retries.
  */
-export function createPlatformProvider(baseUrl: string): AuthProvider & { identity(): SignedInIdentity | null; renew(): Promise<SignedInIdentity | null> } {
+export function createPlatformProvider(baseUrl: string): AuthProvider & { identity(): SignedInIdentity | null; renew(): Promise<SignedInIdentity | null>; ready(): Promise<void> } {
   let stored: Stored | null | undefined;
   let refreshing: Promise<Stored | null> | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Until this time no call starts a renewal of its own: the last one failed for a reason other than a refusal. */
+  let heldUntil = 0;
   let checked = false;
   const listeners = new Set<(s: Session | null) => void>();
 
@@ -178,6 +180,7 @@ export function createPlatformProvider(baseUrl: string): AuthProvider & { identi
         return null;
       }
       // Offline or a service restarting: keep the session and try again shortly.
+      heldUntil = Date.now() + RETRY_MS;
       clearTimeout(timer);
       schedule(latest, RETRY_MS);
       return latest;
@@ -196,6 +199,16 @@ export function createPlatformProvider(baseUrl: string): AuthProvider & { identi
       });
     }
     return refreshing;
+  }
+
+  /**
+   * Renews a token that has less than the refresh lead left. The timer does this ahead of time, but a background tab, a
+   * sleeping laptop or a busy page runs it late, so whatever is about to use the token asks here as well. Calls made
+   * together share the one refresh in flight; after a failed refresh they go on with the token they have until the hold ends.
+   */
+  async function ensureFresh(): Promise<void> {
+    const current = read();
+    if (current && new Date(current.expiresAt).getTime() - Date.now() < REFRESH_LEAD_MS && Date.now() >= heldUntil) await refresh();
   }
 
   const unsupported = async (): Promise<never> => {
@@ -229,10 +242,11 @@ export function createPlatformProvider(baseUrl: string): AuthProvider & { identi
       const s = await refresh();
       return s ? { token: s.token, teamIds: s.principal.teamIds } : null;
     },
+    ready: ensureFresh,
     async getSession() {
-      let current = read();
-      if (!current) return null;
-      if (new Date(current.expiresAt).getTime() - Date.now() < REFRESH_LEAD_MS) current = await refresh();
+      if (!read()) return null;
+      await ensureFresh();
+      const current = read();
       // Once per page load, confirm the session was not ended elsewhere (sign-out answers 401 before the token expires).
       if (current && !checked) {
         checked = true;

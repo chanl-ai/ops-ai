@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "Account numbers under any id field stay hidden", "description": "Only Salesforce record ids and case-style numbers are shown as they are, so a beneficiary or member id holding an account number is masked.", "tag": "fix"}

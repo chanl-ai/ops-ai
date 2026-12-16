@@ -23,18 +23,18 @@ interface SignedCall {
 const INTERNAL = new Set(['workflows', 'Workflows', 'ops', 'kernel']);
 
 /**
- * One line per app whose team login acted in a reply: who acted, and that the person is recorded as the one who asked.
- * Calls signed with the person's own login say nothing; they act as the person.
+ * One line under a reply naming the apps the team's login was used for. Calls signed with the person's own login say
+ * nothing; they act as the person. The login's own name is left out: an account is named after its app unless an admin
+ * renames it, so naming it would repeat the app.
  */
 export function teamLoginLines(calls: SignedCall[]): string[] {
-  const seen = new Map<string, string>();
+  const apps = new Set<string>();
   for (const c of calls) {
     if (c.signedIn?.whose !== 'team') continue;
-    const app = c.server && !INTERNAL.has(c.server) ? c.server : c.signedIn.app;
-    const line = `Runs in ${app} as ${c.signedIn.login} (team login). You are recorded as the person who asked.`;
-    if (!seen.has(app)) seen.set(app, line);
+    apps.add(c.server && !INTERNAL.has(c.server) ? c.server : c.signedIn.app);
   }
-  return [...seen.values()];
+  if (apps.size === 0) return [];
+  return [`Used the team’s login for ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...apps])}`];
 }
 
 /**

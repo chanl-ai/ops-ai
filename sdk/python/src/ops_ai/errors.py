@@ -46,6 +46,21 @@ def kind_of_status(status: int) -> Kind:
     return status_row(status)["kind"]
 
 
+class MissingCredential(ValueError):
+    """A client was made with no credential. Nothing is read from OPS_* variables or the saved login unless the caller
+    asks: pass `api_key=` or `access_token=`, or build the client with `OpsAI.from_login()`."""
+
+
+class AmbiguousName(ValueError):
+    """More than one agent has the name, so none is picked. `matches` holds each one (its id and name); pass the id."""
+
+    def __init__(self, name: str, matches: list[dict[str, Any]]) -> None:
+        self.name = name
+        self.matches = matches
+        ids = ", ".join(str(m.get("id")) for m in matches)
+        super().__init__(f'{len(matches)} agents are named "{name}": {ids}. Pass the id of the one you mean.')
+
+
 class RunFailed(Exception):
     """A run that failed, raised by `runs.wait(check=True)`: the run's `failure` in the one error model. `message` is
     for the builder, `user_message` is safe to show an end user, `retryable` says whether trying again can help."""

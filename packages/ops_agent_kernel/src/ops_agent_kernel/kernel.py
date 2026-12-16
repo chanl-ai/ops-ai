@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers, refusal_only, states_no_answer
+from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
@@ -86,6 +86,12 @@ SEARCH_KNOWLEDGE = "search_knowledge"
 # The search_knowledge argument that asks for every base of the team; set by the kernel only (_own_knowledge).
 ALL_TEAM = "allTeamKnowledgeBases"
 NO_OWN_KNOWLEDGE = "This agent has no knowledge bases to search; answer from the other tools, or say it is not known."
+# Added to search_knowledge's description: the knowledge block was already searched with the person's message, which on
+# a follow-up ("The second one.") names no topic, so the tool is only worth calling with the topic's own words.
+OWN_WORDS = (
+    "Passages found with the person's message, if any, are already given. Search with the words the topic is written "
+    "in (a policy's name, the situation, the step), never the message as written."
+)
 
 
 # The server a call to a name outside the agent's grants is recorded under: it reached none.
@@ -1061,7 +1067,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
 
     return contract.LoopTool(
         grant.name,
-        grant.description,
+        f"{grant.description} {OWN_WORDS}" if grant.name == SEARCH_KNOWLEDGE else grant.description,
         grant.input_schema,
         call,
         offered,
@@ -1122,12 +1128,24 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
 async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> list[Passage]:
     """The knowledge block: the bases' own retrieval settings decide how many passages return (kb-service), and
     their answer settings are kept for the end of the turn."""
-    query = (req.search_text or req.user_turn or "").strip()
+    query = (req.search_text or _with_previous_ask(req)).strip()
     if not req.kb_ids or not query:
         return []
     found = await ports.knowledge.search(query, req.kb_ids)
     state.kb_answers.update(getattr(found, "answers", None) or {})
     return list(found)
+
+
+def _with_previous_ask(req: TurnRequest) -> str:
+    """The person's message, and their previous one when the agent's last reply only asked them a question: the
+    answer to it ("Okafor, their annual review") rarely names what the bases cover. Any other turn searches alone, so
+    a new topic does not bring back passages of the old one."""
+    now = req.user_turn or ""
+    last = req.transcript[-1] if req.transcript else None
+    if not now or last is None or last.role != "assistant" or not only_asks(last.content):
+        return now
+    before = next((m.content for m in reversed(req.transcript) if m.role == "user"), "")
+    return f"{before}\n{now}" if before else now
 
 
 def _own_knowledge(req: TurnRequest, arguments: Json) -> Json | None:
@@ -1452,15 +1470,26 @@ async def run_turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[Kernel
             yield event
 
 
+def _schema_tokens(grants: list[ToolGrant]) -> int:
+    """The granted tools' schemas as the model would be sent them, estimated at 4 characters of JSON a token."""
+    sent = [{"name": g.name, "description": g.description, "parameters": g.input_schema} for g in grants]
+    return len(json.dumps(sent)) // 4
+
+
 async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEvent]:
     """One turn's events as the model's loop produces them."""
     # Every turn may present a shaped answer (a comparison table) without a tool behind it. A structured
     # call with no tools (memory extraction, a workflow's AI step) answers with its schema's JSON only, so it is offered
     # nothing to call.
     builtins = bool(req.tools) or req.output_schema is None
-    # Many tools: each is deferred and the kernel's deferred `search_tools` reveals the ones the model finds.
-    above = req.settings.tool_search_above
-    searching = builtins and above is not None and len(req.tools) > above
+    # Many tools, or schemas long enough to fill the prompt: each is deferred and the kernel's deferred `search_tools`
+    # reveals the ones the model finds.
+    above, budget = req.settings.tool_search_above, req.settings.tool_search_tokens
+    searching = (
+        builtins
+        and above is not None
+        and (len(req.tools) > above or (budget is not None and _schema_tokens(req.tools) > budget))
+    )
     plans = builtins and loop_kinds.has_plan(req.loop)
     state = _TurnState(
         req=req,
@@ -1472,7 +1501,14 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         },
         modes=modes.Modes(fixed=req.loop.kind != "auto"),
     )
-    tools = [_tool(state, ports, g, deferred=searching) for g in sorted(req.tools, key=lambda t: t.name)] + (
+    # search_knowledge is never deferred: search_tools does not return it, so a hidden one would leave the agent's
+    # bases unreachable and its answer uncited once it has more tools than the threshold. A pinned tool is the
+    # builder's choice to offer on every step, so it is never deferred either.
+    kept = {SEARCH_KNOWLEDGE, *req.settings.pinned_tools}
+    tools = [
+        _tool(state, ports, g, deferred=searching and g.name not in kept)
+        for g in sorted(req.tools, key=lambda t: t.name)
+    ] + (
         [
             _present(state),
             *([_plan(state)] if plans else []),
@@ -1615,6 +1651,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 run=state.run.model_copy(deep=True) if state.tracks else None,
                 modes=list(state.modes.steps),
                 plan_required=state.plan_required,
+                discovery_cap_reached=req.settings.max_builtin_calls if state.builtins_refused is not None else None,
                 **extra,
             )
         )

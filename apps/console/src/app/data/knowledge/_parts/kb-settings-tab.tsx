@@ -185,7 +185,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   const err = (path: string) => path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], formState.errors) as { message?: string } | undefined;
   const ownerSource = React.useMemo(() => heldPersonOptions({ value: kb.owner, name: kb.ownerName }), [kb.owner, kb.ownerName]);
   const sources = kb.attached.map((a) => ({ id: a.sourceId, name: a.source.name }));
-  const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
+  const sourceName =(id: string) => sources.find((s) => s.id === id)?.name ?? id;
   const collections = Array.from(new Set([...kb.collections, ...kb.attached.map((a) => a.source.collection).filter((c): c is string => !!c)]));
 
   const save = handleSubmit(async (values) => {

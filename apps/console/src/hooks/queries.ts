@@ -25,6 +25,7 @@ import type {
 } from '@/lib/types/domain';
 import type { AgentFilters, DeploymentFilters, ListParams, ListResult, PolicyFilters, ReviewListParams, RunFilters, ToolFilters, WorkflowFilters } from '@/lib/types/query';
 import { knowledgeChange, toolChange } from '@/lib/agent-tools';
+import { invalidateAfterPublish } from '@/lib/publish-refetch';
 import { baseOf, staleSave } from '@/lib/save-base';
 import { teamKey, useTeamQuery } from './team-query';
 
@@ -168,9 +169,17 @@ export const useAgentVersions = (id: string) => useTeamQuery({ queryKey: qk.agen
 export const useAgentRuns = (id: string) => useTeamQuery({ queryKey: qk.agentRuns(id), queryFn: () => api.agents.runs(id) });
 export const useDiscardAgentDraft = (id: string) => useWrite(() => api.agents.discardDraft(id), ['agents', 'agent']);
 export const useRestoreAgent = (id: string) => useWrite((v: number) => api.agents.restore(id, v), ['agents', 'agent']);
-/** Opens an `agent_publish` review, so Reviews, Overview and Assurance refresh too. */
-export const useRequestAgentPublish = (id: string) =>
-  useWrite(({ version, note, follows }: { version: number; note: string; follows?: string }) => api.agents.requestPublish(id, version, note, follows), ['agents', 'agent', 'reviews', 'overview', 'assurance', 'notifications']);
+/**
+ * Opens an `agent_publish` review, so Reviews, Overview and Assurance refresh too. The publish dialog's check and
+ * preview are left alone: the service refuses both once the version is published (lib/publish-refetch.ts).
+ */
+export function useRequestAgentPublish(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ version, note, follows }: { version: number; note: string; follows?: string }) => api.agents.requestPublish(id, version, note, follows),
+    onSuccess: () => invalidateAfterPublish(qc, ['agents', 'agent', 'reviews', 'overview', 'assurance', 'notifications']),
+  });
+}
 /** Asked when the publish dialog opens, so it says whether the publish waits for review before anyone presses it. */
 export const useAgentPublishPreview = (id: string, version: number, enabled: boolean) =>
   useTeamQuery({ queryKey: ['agent', id, 'publish-preview', version], queryFn: () => api.agents.publishPreview(id, version), enabled, staleTime: 0 });

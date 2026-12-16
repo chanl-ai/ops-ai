@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "A version no longer lists No changes beside a change", "description": "An agent draft's What changed list drops No changes once a real change is saved, and shows it only when nothing changed.", "tag": "fix"}

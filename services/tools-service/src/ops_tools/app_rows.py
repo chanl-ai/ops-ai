@@ -121,6 +121,8 @@ class AppCard(CardDraft):
     appStateReason: str | None
     appGroup: AppGroup
     credential: CardCredentialRow | None
+    # The name the team gave the default account when it is not the app's own title; none otherwise.
+    accountName: str | None
     signIn: str | None
     ownSignIn: Literal["connected", "expired", "none"] | None
 

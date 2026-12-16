@@ -55,16 +55,27 @@ on `wait`, a failed run comes back as an ordinary object, and code that only che
 
 ## Connect to your install
 
-The options `baseUrl`, `apiKey` and `team` fall back to `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`. On an install with
-no proxy in front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls time out after 30
-seconds, and `timeoutMs` and `maxRetries` change that.
+A client is made from the options you pass and reads nothing from the environment, so a service acts as the credential
+it names and nobody else. A client with no credential throws `MissingCredential`, and one with no `baseUrl` throws
+`TypeError`.
 
-`new OpsAI({ profile: 'builder' })` reads the sign-in `opsai login` saved under that name, and without `profile` it reads
-the current one. Options you pass win over `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`, which win over the saved
-profile. When you pass an `apiKey`, it is sent ahead of a saved sign-in's token. The Python SDK does the opposite.
+| To act as | Make the client with |
+|---|---|
+| An API key | `new OpsAI({ apiKey: 'ok_...', baseUrl: 'https://ops.example.com', team: 'team_claims' })` |
+| A person whose token you hold | `new OpsAI({ accessToken, baseUrl, team })` |
+| A person, from their password | `await OpsAI.signIn(email, password, { baseUrl, team })`: the session renews on its own |
+| The person `opsai login` saved | `OpsAI.fromLogin('builder')`: the profile named, or the file's current one without a name |
+| No one, for routes that need no credential such as sign-in | `OpsAI.anonymous(baseUrl)` |
+| A browser page that sends its own cookies | `new OpsAI({ baseUrl, fetch })`: a `fetch` of your own counts as the credential |
 
-To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
-session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.
+`fromLogin` is the one constructor that reads a file: `~/.config/ops-ai/config.json`, or the file `OPS_CONFIG` names, in
+Node only. A service that wants its settings from the environment reads them and passes them in, as in
+`new OpsAI({ apiKey: process.env.OPS_API_KEY, baseUrl: process.env.OPS_BASE_URL })`. Pass one credential. A client
+given both an API key and a person's token sends the key here and the token in the Python SDK.
+
+On an install with no proxy in front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls
+time out after 30 seconds, and `timeoutMs` and `maxRetries` change that. `ops.withTeam('team_lending')` returns a client
+for the same credential in another team.
 
 ## What the client offers
 
@@ -79,9 +90,27 @@ that Python takes as keywords go in an object.
 | Tool setup | `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`, `tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)` |
 | Team setup | `secrets.create(name, value)`, `egress.allowHost(host)`, `policies.set(key, value)` |
 | Watched folders | `files.watches.add(name, { plugin, source, values })`, `files.watches.check(id, { wait })`, `files.watches.events(id, { after })` |
-| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
+| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec, { note, id })` (a name two agents share throws `AmbiguousName`), `agents.find(name)` (every agent with that name), `agents.delete(id)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
 | Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
 | Files | `files.upload(name, content, { mime, purpose })` |
+
+### Talk to one agent
+
+`ops.agent(id)` is a handle on one agent. Calling it asks the published agent and keeps the conversation, so the next
+call goes to the same thread.
+
+```ts
+const agent = ops.agent('ag_dispute_desk');
+console.log(String(await agent('What is the dispute window for card charges?')));
+const reply = await agent('And for a charge abroad?'); // the same thread
+console.log(reply.threadId, reply.toolCalls);          // a Reply is the text, with the rest of the turn beside it
+agent.reset();                                         // the next question starts a new thread
+```
+
+The handle also holds `chat(message, { threadId })`, `spec()`, `export()`, `update(fields)`, `applySpec(spec, note)` (saves
+on this agent whatever name the spec gives), `diff(spec)`, `publish(note)` and `delete()`. `ops.agents.find(name)`
+returns every agent with that exact name as an array, empty when there is none, because a name is not unique; choose by
+id. `applySpec` takes an object, with no YAML parser in this package, and the Python SDK also takes a file.
 
 The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, no `apps.giveAssistant`
 and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`, and `agents` has no `resume`,

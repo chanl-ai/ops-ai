@@ -29,7 +29,7 @@ path once, in the order you will meet it, including the publish request and the 
    uses a saved profile named `reviewer`: another person in the same team with the Reviewer role. Your team admin gives
    a person that role (see [Teams and access](../teams-and-access.md#default-roles)), and that person
    signs in once with `opsai login --profile reviewer --email <their email>`. The code then uses
-   `OpsAI(profile="reviewer")` or `new OpsAI({ profile: 'reviewer' })`, and the command line uses `--profile reviewer`.
+   `OpsAI.from_login("reviewer")` or `OpsAI.fromLogin('reviewer')`, and the command line uses `--profile reviewer`.
    If your team has not turned on the two-person rule, the person who asked may also decide, and the examples still run
    with one profile.
 
@@ -38,13 +38,13 @@ Every example starts from a connected client, which acts as one person in one te
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()  # reads your saved sign-in, or OPS_BASE_URL, OPS_API_KEY and OPS_TEAM
+ops = OpsAI.from_login()  # the person `opsai login` saved; nothing is read from the environment
 ```
 
 ```ts
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI();
+const ops = OpsAI.fromLogin();
 ```
 
 ```bash

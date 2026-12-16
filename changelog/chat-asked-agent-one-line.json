@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "title": "One line when a chat asks another agent",
+  "description": "A question to another agent shows one line that changes from Asking to Asked, instead of both.",
+  "tag": "fix"
+}

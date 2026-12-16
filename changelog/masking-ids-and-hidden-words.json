@@ -1,0 +1,1 @@
+{"date": "2026-12-13", "title": "Case numbers and record ids are no longer masked", "description": "Cards and tool calls keep a case's number and record ids, and a masked phone or email reads as hidden instead of a bracket.", "tag": "fix"}

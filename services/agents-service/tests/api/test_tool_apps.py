@@ -18,6 +18,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.activities.tool_directory import OperationRef, ToolsUnavailable
+from ops_agents.api.routers import tool_catalog
 from tests.engine.test_lifecycle_rights import (  # noqa: F401  # a fixture
     BUILDER,
     person,
@@ -316,3 +317,64 @@ async def test_select_all_names_every_matching_tool_the_agent_lacks_past_the_fir
         assert sorted(every) == [f"wide_{i:02d}" for i in range(60) if i != 1], "every tool past one page, none held"
         reads = _data(await c.get(url, params={"search": "reads"}))["ids"]
         assert sorted(reads) == [f"wide_{i:02d}" for i in range(3, 60, 2)], "only the tools the search matches"
+
+
+async def _live_agent(c: AsyncClient, who: dict[str, str], name: str, role: str) -> str:
+    """An agent published by an admin, so its team's pickers offer it."""
+    made = (await c.post("/v1/agents", json={"name": name, "role": role}, headers=who)).json()["data"]
+    sent = {"version": made["version"], "note": "first"}
+    published = await c.post(f"/v1/agents/{made['id']}/publish-requests", json=sent, headers=who)
+    assert published.status_code == 201, published.text
+    return str(made["id"])
+
+
+async def test_an_agent_is_not_offered_to_itself_as_a_tool(
+    stack: tuple[AsyncClient, AsyncEngine],  # noqa: F811
+) -> None:
+    c, _ = stack
+    lender = person("lars", "team_lending", "admin")
+    loan = await _live_agent(c, lender, "Loan desk", "Reads loans")
+    rates = await _live_agent(c, lender, "Rates desk", "Quotes rates")
+    group = await c.get(f"/v1/agents/{loan}/tool-apps/agents/tools", params={"limit": 100}, headers=lender)
+    offered = [t["id"] for t in group.json()["data"]["data"]]
+    assert f"agent:{rates}" in offered, "a colleague agent of the same team stays offered"
+    assert f"agent:{loan}" not in offered, "the agent offered to itself"
+
+
+async def test_workflow_and_agent_tools_read_in_their_own_words_not_the_models_prompt(
+    stack: tuple[AsyncClient, AsyncEngine],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c, _ = stack
+    lender = person("lars", "team_lending", "admin")
+    loan = await _live_agent(c, lender, "Loan desk", "Reads loans")
+    rates = await _live_agent(c, lender, "Rates desk", "Quotes rates")
+    flows: list[dict[str, Any]] = [
+        {"id": "loan_review", "name": "Loan review", "team_id": "team_lending", "description": "Checks a new loan."}
+    ]
+
+    async def published(_rt: Any) -> list[dict[str, Any]]:
+        return flows
+
+    monkeypatch.setattr(tool_catalog, "published_workflows", published)
+    path = f"/v1/agents/{loan}/tool-apps"
+    said: dict[str, str] = {}
+    for group in ("workflows", "agents"):
+        rows = (await c.get(f"{path}/{group}/tools", params={"limit": 100}, headers=lender)).json()["data"]["data"]
+        said |= {r["id"]: r["description"] for r in rows}
+    assert said["workflow:loan_review"] == "Checks a new loan."
+    assert said[f"agent:{rates}"] == "Quotes rates"
+
+
+async def test_an_app_carries_the_account_name_tools_service_gives_its_card(tmp_path: Path) -> None:
+    named = {
+        "id": "plugin:opsai.hubspot", "kind": "plugin", "name": "HubSpot", "appState": "connected", "appGroup": "on",
+        "signIn": "team", "toolsCount": 4, "toolsAdded": 4, "moduleIds": ["mod_hs"],
+        "accountName": "Harbor Pine HubSpot",
+    }  # fmt: skip
+    async with _app(tmp_path) as (c, app):
+        app.state.runtime.tool_directory, app.state.runtime.app_states = Directory(OPERATIONS), Cards(more=[named])
+        apps = _data(await c.get(f"/v1/agents/{FRAUD}/tool-apps", params={"limit": 100}))["data"]
+        by_id = {a["id"]: a for a in apps}
+        assert by_id["plugin:opsai.hubspot"]["accountName"] == "Harbor Pine HubSpot"
+        assert by_id[SALESFORCE]["accountName"] is None, "a card with no account name of its own says none"

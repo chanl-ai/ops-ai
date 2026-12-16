@@ -23,6 +23,7 @@ import { useCan } from '@/hooks/me-queries';
 import { useSystemCard, type AppState } from '@/hooks/systems-queries';
 import { appPageHref } from '@/lib/app-links';
 import { plural } from '@/lib/format';
+import { accessWords, appCardLines, pickerReducer } from '@/lib/tool-picker';
 import { cn } from '@/lib/utils';
 import type { AgentToolApp, AppTool } from '@/lib/types/agent-tool-apps';
 
@@ -57,45 +58,55 @@ const CardsSkeleton = () => (
   </div>
 );
 
-/** One app as the Apps page draws it; a search that matched its tools lists them under the card, each added by a click. */
-function AppTile({ app, onOpen, onAddTool }: { app: AgentToolApp; onOpen: () => void; onAddTool: (id: string) => void }) {
+/**
+ * One app as the Apps page draws it: the team's name for the account with the app's own name under it, and for an app
+ * the team has not set up, who to ask or (for whoever manages the team's apps) a Set up button. A search that matched
+ * its tools lists them under the card; a click ticks one, and the footer's Add adds it with the rest.
+ */
+function AppTile({ agentId, app, picked, onOpen, onToggleTool }: { agentId: string; app: AgentToolApp; picked: ReadonlySet<string>; onOpen: () => void; onToggleTool: (id: string) => void }) {
+  const lines = appCardLines(app);
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <AppCard
         testId={`tools-card-${app.id}`}
         linkTestId={`tools-app-${app.id}`}
         state={app.appState ?? undefined}
-        name={app.name}
-        subtitle={app.signIn}
+        name={lines.title}
+        subtitle={lines.subtitle}
         onOpen={onOpen}
         footState={<AppStateChip app={app} />}
+        action={app.appGroup === 'needs_admin' ? <ConnectAppButton agentId={agentId} app={app} testId={`tools-card-set-up-${app.id}`} /> : undefined}
       >
         <p className="text-xs text-muted-foreground tabular-nums">{app.toolsGranted > 0 ? `${toolsOnWords(app)} on` : plural(app.toolsOffered, 'tool')}</p>
       </AppCard>
       {app.matches.length > 0 && (
-        <ul className="flex flex-col rounded-lg border bg-card py-1" aria-label={`Matching ${app.name} tools`}>
-          {app.matches.map((m) => (
-            <li key={m.id}>
-              <button
-                type="button"
-                disabled={m.granted}
-                onClick={() => onAddTool(m.id)}
-                data-testid={`tools-match-${m.id}`}
-                className="flex w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent/50 disabled:cursor-default disabled:opacity-70 disabled:hover:bg-transparent"
-              >
-                {m.granted ? <Check className="size-3.5 shrink-0 text-success-text" aria-hidden /> : <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
-                <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                <span className="shrink-0 text-xs capitalize text-muted-foreground">{m.granted ? 'Added' : m.access}</span>
-              </button>
-            </li>
-          ))}
+        <ul className="flex flex-col rounded-lg border bg-card py-1" aria-label={`Matching ${lines.title} tools`}>
+          {app.matches.map((m) => {
+            const ticked = picked.has(m.id);
+            return (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  disabled={m.granted}
+                  aria-pressed={m.granted ? undefined : ticked}
+                  onClick={() => onToggleTool(m.id)}
+                  data-testid={`tools-match-${m.id}`}
+                  className="flex w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent/50 disabled:cursor-default disabled:opacity-70 disabled:hover:bg-transparent"
+                >
+                  {m.granted || ticked ? <Check className={cn('size-3.5 shrink-0', m.granted ? 'text-success-text' : 'text-primary')} aria-hidden /> : <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+                  <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{m.granted ? 'Added' : ticked ? 'Selected' : accessWords(m.access)}</span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
   );
 }
 
-function AppsStep({ agentId, search, onOpen, onAddTool }: { agentId: string; search: string; onOpen: (a: AgentToolApp) => void; onAddTool: (id: string) => void }) {
+function AppsStep({ agentId, search, picked, onOpen, onToggleTool }: { agentId: string; search: string; picked: ReadonlySet<string>; onOpen: (a: AgentToolApp) => void; onToggleTool: (id: string) => void }) {
   const apps = useAgentToolApps(agentId, { search });
   const rows = (apps.data?.pages ?? []).flatMap((p) => p.data);
   if (apps.isPending) return <CardsSkeleton />;
@@ -119,7 +130,7 @@ function AppsStep({ agentId, search, onOpen, onAddTool }: { agentId: string; sea
           <h3 className="text-xs font-medium text-muted-foreground">{heading}</h3>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
             {list.map((a) => (
-              <AppTile key={a.id} app={a} onOpen={() => onOpen(a)} onAddTool={onAddTool} />
+              <AppTile key={a.id} agentId={agentId} app={a} picked={picked} onOpen={() => onOpen(a)} onToggleTool={onToggleTool} />
             ))}
           </div>
         </section>
@@ -138,45 +149,60 @@ function MissingApp() {
   return <AskAnAdmin testId="tools-picker-ask-admin" lead="An app missing?" />;
 }
 
-/**
- * Connect an app that is not connected: the app's own connect dialog for a person who manages the team's apps, Ask an
- * admin for anyone else. Pseudo-apps (Workflows, Agents) are always connected and never reach it.
- */
-export function ConnectAppButton({ agentId, app, onConnected, testId }: { agentId: string; app: AgentToolApp; onConnected?: () => void; testId?: string }) {
-  const [connecting, setConnecting] = React.useState(false);
+/** The app's own connect dialog, once its card is read (the read waits for the click, so a list of apps reads none). */
+function ConnectAppDialog({ agentId, app, onClose, onConnected }: { agentId: string; app: AgentToolApp; onClose: () => void; onConnected?: () => void }) {
   const card = useSystemCard(app.id);
   const refresh = useRefreshAgentToolApps(agentId);
   const target: ConnectTarget | null = card.data ? (card.data.kind === 'plugin' && card.data.plugin ? { kind: 'plugin', card: card.data } : { kind: 'module', moduleId: card.data.moduleIds[0] ?? '', name: card.data.name }) : null;
-  if (card.isPending) return <Skeleton className="h-8 w-28" />;
-  if (!card.data?.mayManage || !target) return <AskAnAdmin testId={testId ? `${testId}-ask-admin` : 'tools-app-ask-admin'} />;
+  const refused = !card.isPending && (!card.data?.mayManage || !target);
+  React.useEffect(() => {
+    if (refused) onClose();
+  }, [refused, onClose]);
+  if (!target || refused) return null;
+  return (
+    <ConnectSystemDialog
+      target={target}
+      mode="connect"
+      open
+      onOpenChange={(o) => !o && onClose()}
+      onConnected={() => {
+        onConnected?.();
+        void refresh();
+      }}
+    />
+  );
+}
+
+/**
+ * Set up an app the team has not set up (or connect one that needs a connection): the app's own connect dialog for a
+ * person who manages the team's apps (`connections:manage`), who to ask for anyone else. Pseudo-apps (Workflows,
+ * Agents) are always connected and never reach it.
+ */
+export function ConnectAppButton({ agentId, app, onConnected, testId }: { agentId: string; app: AgentToolApp; onConnected?: () => void; testId?: string }) {
+  const manages = useCan('connections', 'manage') === true;
+  const [connecting, setConnecting] = React.useState(false);
+  const close = React.useCallback(() => setConnecting(false), []);
+  if (!manages) return <AskAnAdmin testId={testId ? `${testId}-ask-admin` : 'tools-app-ask-admin'} />;
   return (
     <>
       <Button type="button" size="sm" onClick={() => setConnecting(true)} data-testid={testId ?? 'tools-app-connect'}>
-        Connect {app.name}
+        {app.appGroup === 'needs_admin' ? 'Set up' : 'Connect'} {app.name}
       </Button>
-      {connecting && (
-        <ConnectSystemDialog
-          target={target}
-          mode="connect"
-          open
-          onOpenChange={(o) => !o && setConnecting(false)}
-          onConnected={() => {
-            onConnected?.();
-            void refresh();
-          }}
-        />
-      )}
+      {connecting && <ConnectAppDialog agentId={agentId} app={app} onClose={close} onConnected={onConnected} />}
     </>
   );
 }
 
 function ConnectStrip({ agentId, app, onConnected }: { agentId: string; app: AgentToolApp; onConnected: () => void }) {
+  const lines = appCardLines(app);
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2.5" data-testid="tools-app-connection">
       <AppLogo name={app.name} className="size-8" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{app.name}</p>
-        <p className="text-xs text-muted-foreground">{app.connected ? (app.signIn ?? 'Connected') : 'Needs a connection before the agent can call it'}</p>
+      <div className="min-w-40 flex-1">
+        <p className="break-words text-sm font-medium">{lines.title}</p>
+        <p className="text-xs text-muted-foreground">
+          {app.connected ? (lines.subtitle ?? 'Connected') : app.appGroup === 'needs_admin' ? `${app.name} is not set up for this team yet` : 'Needs a connection before the agent can call it'}
+        </p>
       </div>
       {!app.connected && <ConnectAppButton agentId={agentId} app={app} onConnected={onConnected} />}
     </div>
@@ -196,14 +222,14 @@ function ToolRow({ tool, picked, onToggle }: { tool: AppTool; picked: boolean; o
       </Label>
       <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 text-xs text-muted-foreground">
         {tool.granted && <span>Added</span>}
-        <span className="capitalize">{tool.access}</span>
+        <span>{accessWords(tool.access)}</span>
         {tool.requiresApproval && <Badge variant="outline">Review: {tool.approval ?? 'every call'}</Badge>}
       </span>
     </li>
   );
 }
 
-function ToolsStep({ agentId, app, search, tools, picked, setPicked }: { agentId: string; app: AgentToolApp; search: string; tools: ToolsQuery; picked: Set<string>; setPicked: (s: Set<string>) => void }) {
+function ToolsStep({ agentId, app, search, tools, picked, onToggle, onTick }: { agentId: string; app: AgentToolApp; search: string; tools: ToolsQuery; picked: ReadonlySet<string>; onToggle: (id: string) => void; onTick: (ids: string[]) => void }) {
   const ids = useAgentToolAppToolIds();
   const rows = (tools.data?.pages ?? []).flatMap((p) => p.data);
   if (tools.isPending)
@@ -221,33 +247,22 @@ function ToolsStep({ agentId, app, search, tools, picked, setPicked }: { agentId
         {search.trim() ? `No ${app.name} tool matches “${search.trim()}”.` : `No ${app.name} tools are added yet.`}
       </p>
     );
-  const toggle = (id: string) => {
-    const next = new Set(picked);
-    if (!next.delete(id)) next.add(id);
-    setPicked(next);
-  };
   // The server names every matching tool the agent lacks, so Select all also ticks tools on pages not drawn yet.
   const selectAll = async () => {
     const all = await ids.mutateAsync({ agentId, appId: app.id, search });
-    setPicked(new Set([...picked, ...all.ids]));
+    onTick(all.ids);
   };
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="flex-1 text-sm tabular-nums text-muted-foreground" data-testid="tools-app-selected">
-          {picked.size} selected
-        </span>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <LoadingButton type="button" variant="ghost" size="sm" isLoading={ids.isPending} loadingText="Selecting…" onClick={() => void selectAll()} data-testid="tools-app-select-all">
           {search.trim() ? 'Select all matching' : 'Select all'}
         </LoadingButton>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setPicked(new Set())} disabled={!picked.size} data-testid="tools-app-clear">
-          Clear
-        </Button>
       </div>
       {ids.isError && <QueryError what={`${app.name} tools to select`} error={ids.error} onRetry={() => void selectAll()} retrying={ids.isPending} testId="tools-app-select-error" />}
       <ul className="divide-y rounded-lg border bg-card" data-testid="tools-app-list">
         {rows.map((t) => (
-          <ToolRow key={t.id} tool={t} picked={picked.has(t.id)} onToggle={() => toggle(t.id)} />
+          <ToolRow key={t.id} tool={t} picked={picked.has(t.id)} onToggle={() => onToggle(t.id)} />
         ))}
       </ul>
       {tools.hasNextPage && (
@@ -262,50 +277,55 @@ function ToolsStep({ agentId, app, search, tools, picked, setPicked }: { agentId
 function PickerDialog({ agentId, agentName, onGrant, onClose }: { agentId: string; agentName: string; onGrant: (ids: string[]) => void; onClose: () => void }) {
   // Kept past a remount (a resize can rebuild the page around the dialog), so the step and the selection survive it.
   const kept = memory.get(agentId);
-  const [app, setApp] = React.useState<AgentToolApp | null>(kept?.app ?? null);
-  const [search, setSearch] = React.useState(kept?.search ?? '');
-  const [picked, setPicked] = React.useState<Set<string>>(new Set(kept?.picked ?? []));
+  const [state, dispatch] = React.useReducer(pickerReducer<AgentToolApp>, { app: kept?.app ?? null, search: kept?.search ?? '', picked: kept?.picked ?? [] });
+  const { app, search } = state;
+  const picked = React.useMemo(() => new Set(state.picked), [state.picked]);
   React.useEffect(() => {
-    memory.set(agentId, { open: true, app, search, picked: [...picked] });
-  }, [agentId, app, search, picked]);
+    memory.set(agentId, { open: true, ...state });
+  }, [agentId, state]);
   const tools = useAgentToolAppTools(agentId, app?.id ?? null, { search });
-  const open = (a: AgentToolApp | null) => {
-    setApp(a);
-    setSearch('');
-    setPicked(new Set());
-  };
+  const toggle = (id: string) => dispatch({ type: 'toggle', id });
   const add = () => {
-    onGrant([...picked]);
+    onGrant(state.picked);
     onClose();
   };
+  const title = app ? appCardLines(app).title : '';
   return (
     <DialogShell
       open
       onOpenChange={(o) => !o && onClose()}
       size="xl"
-      title={app ? `Add ${app.name} tools` : `Add tools to ${agentName}`}
-      description={app ? 'Choose the tools this agent may call.' : 'Choose an app, then the tools of it the agent may call.'}
+      title={app ? `Add ${title} tools` : `Add tools to ${agentName}`}
+      description={app ? 'Tick the tools this agent may call, then add them.' : 'Choose an app, or search for a tool. Tick the tools this agent may call, then add them.'}
       data-testid="tools-picker-dialog"
       headerExtra={
         <div className="flex items-center gap-2 pt-2">
           {app && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => open(null)} data-testid="tools-picker-back">
+            <Button type="button" variant="ghost" size="sm" onClick={() => dispatch({ type: 'open', app: null })} data-testid="tools-picker-back">
               <ArrowLeft className="size-4" /> All apps
             </Button>
           )}
           <Input
             data-testid="tools-picker-search"
-            aria-label={app ? `Search ${app.name} tools` : 'Search apps and tools'}
+            aria-label={app ? `Search ${title} tools` : 'Search apps and tools'}
             placeholder={app ? 'Search tools…' : 'Search apps and tools, e.g. refund'}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => dispatch({ type: 'search', search: e.target.value })}
             className="min-w-0 flex-1 bg-card"
           />
         </div>
       }
       footer={
-        app ? (
-          <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1 text-sm tabular-nums text-muted-foreground">
+            <span data-testid="tools-app-selected">{picked.size} selected</span>
+            {picked.size > 0 && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => dispatch({ type: 'clear' })} data-testid="tools-app-clear">
+                Clear
+              </Button>
+            )}
+          </span>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
@@ -313,22 +333,17 @@ function PickerDialog({ agentId, agentName, onGrant, onClose }: { agentId: strin
               {picked.size === 0 ? 'Add tools' : `Add ${plural(picked.size, 'tool')}`}
             </Button>
           </div>
-        ) : undefined
+        </div>
       }
     >
       {app ? (
         <div className="flex flex-col gap-3">
-          <ConnectStrip agentId={agentId} app={app} onConnected={() => setApp({ ...app, connected: true })} />
+          <ConnectStrip agentId={agentId} app={app} onConnected={() => dispatch({ type: 'open', app: { ...app, connected: true } })} />
           <NotAddedLine app={app} />
-          <ToolsStep agentId={agentId} app={app} search={search} tools={tools} picked={picked} setPicked={setPicked} />
+          <ToolsStep agentId={agentId} app={app} search={search} tools={tools} picked={picked} onToggle={toggle} onTick={(ids) => dispatch({ type: 'tick', ids })} />
         </div>
       ) : (
-        <AppsStep
-          agentId={agentId}
-          search={search}
-          onOpen={(a) => open(a)}
-          onAddTool={(id) => onGrant([id])}
-        />
+        <AppsStep agentId={agentId} search={search} picked={picked} onOpen={(a) => dispatch({ type: 'open', app: a })} onToggleTool={toggle} />
       )}
     </DialogShell>
   );

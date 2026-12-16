@@ -116,6 +116,7 @@ runs per machine, on ports 3016, 3017, 3020, 8700 to 8770, 8799, 8181, 5477, 302
 ```bash
 git clone https://github.com/chanl-ai/ops-ai.git && cd ops-ai
 make install        # pnpm install and uv sync, once per clone
+make install-cli    # the opsai command on your PATH; if opsai is not found afterwards, run uv tool update-shell and open a new shell
 make up             # database, migrations, every service, the console, and a sample team on a new database
 make health         # each service with its port and state
 ```
@@ -150,20 +151,20 @@ The `opsai` command then validates the workflow file, saves it and starts a test
 ```bash
 uv run python examples/workflows/01-normalize-a-request/setup.py
 cd examples/workflows/01-normalize-a-request
-OPS_CONFIG=.ops-profile.json uv run opsai workflows validate resources/workflow.yaml
-OPS_CONFIG=.ops-profile.json uv run opsai workflows apply resources/workflow.yaml
-OPS_CONFIG=.ops-profile.json uv run opsai workflows run normalize_support_request --input fixtures/valid.json --test --wait
+OPS_CONFIG=.ops-profile.json opsai workflows validate resources/workflow.yaml
+OPS_CONFIG=.ops-profile.json opsai workflows apply resources/workflow.yaml
+OPS_CONFIG=.ops-profile.json opsai workflows run normalize_support_request --input fixtures/valid.json --test --wait
 cd ../../..
 ```
 
 **3. Call the API from Python.** The profile from step 2 holds the service addresses, the team and a sign-in, so the
-client needs no arguments. If the sign-in has expired, run `setup.py` again. In your own install, you pass
+`OpsAI.from_login()` needs no arguments. If the sign-in has expired, run `setup.py` again. In your own install, you pass
 `base_url`, `api_key` and `team` instead ([Python SDK](docs/sdk/python.md), [TypeScript SDK](docs/sdk/typescript.md)).
 
 ```bash
 OPS_CONFIG=$PWD/examples/workflows/01-normalize-a-request/.ops-profile.json uv run python -c "
 from ops_ai import OpsAI
-ops = OpsAI()
+ops = OpsAI.from_login()
 run = ops.workflows.run('normalize_support_request', mode='test', wait=True,
     input={'customerEmail': 'ada@example.test', 'subject': 'Card', 'message': 'Where is my refund?'})
 print(run['status'], run.get('outcome'))

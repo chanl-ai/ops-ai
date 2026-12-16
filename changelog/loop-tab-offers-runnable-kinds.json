@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "The Loop tab lists only loops that can run", "description": "Fixed workflow and Long running are no longer listed greyed out. An agent that already holds one of them keeps its card.", "tag": "fix"}

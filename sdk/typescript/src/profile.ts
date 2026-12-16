@@ -11,6 +11,7 @@ interface SavedProfile {
   refreshToken?: string;
   team?: string;
   services?: Config['services'];
+  anonymous?: boolean;
 }
 interface SavedFile {
   current?: string;
@@ -44,19 +45,23 @@ function configPath(n: NonNullable<ReturnType<typeof node>>): string {
   return n.m.path.join(base, 'ops-ai', 'config.json');
 }
 
-/** The named profile (else $OPS_PROFILE, else the file's current one, else `default`) as client options. */
-export function savedOptions(name?: string): Partial<Config> {
+/** The named profile (else the file's current one, else `default`) as client options. Only the login file is read: its
+ * location may come from $OPS_CONFIG or $XDG_CONFIG_HOME, but no credential, address or profile name comes from the
+ * environment. */
+export function savedOptions(name?: string): Partial<Config> & { anonymous?: true } {
   const n = node();
   if (!n) return {};
   const file = configPath(n);
   if (!n.m.fs.existsSync(file)) return {};
   const saved = JSON.parse(n.m.fs.readFileSync(file, 'utf8')) as SavedFile;
-  const chosen = name ?? n.env.OPS_PROFILE ?? saved.current ?? 'default';
+  const chosen = name ?? saved.current ?? 'default';
   const p = saved.profiles?.[chosen];
   if (!p) return {};
-  const out: Partial<Config> = { baseUrl: p.baseUrl, apiKey: p.apiKey, team: p.team, services: p.services };
-  // A saved person's token: used unless OPS_TOKEN or an option gives another credential, as in the Python SDK.
-  if (p.accessToken && !n.env.OPS_TOKEN) {
+  const out: Partial<Config> & { anonymous?: true } = { baseUrl: p.baseUrl, apiKey: p.apiKey, team: p.team, services: p.services };
+  // A profile that holds no credential and says so: a dev-auth stack names the person by the team header alone.
+  if (p.anonymous === true && !(p.apiKey || p.accessToken)) out.anonymous = true;
+  // A saved person's token, renewed on a 401 with its refresh token and written back, as in the Python SDK.
+  if (p.accessToken) {
     out.accessToken = p.accessToken;
     if (p.refreshToken) {
       out.session = {

@@ -23,7 +23,7 @@ from ops_service_kit.settings import Settings
 from ops_store import isolation
 from ops_store.team_scope import acting_as
 from ops_tools.modules.seed import aggregates, blank, load
-from ops_tools.store.modules import ModuleStore, RetiredAccessError, StaleModuleError
+from ops_tools.store.modules import Module, ModuleStore, RetiredAccessError, StaleModuleError, operation_defaults
 
 SERVICE = Path(__file__).parents[1]
 REGISTRY = {"tool_modules", "module_operations", "module_versions", "module_approvals"}
@@ -78,8 +78,9 @@ async def test_migration_applies_and_reverts() -> None:
 
 async def test_seed_loads_the_console_modules_once(store: ModuleStore, seed: dict[str, Any], tenant: str) -> None:
     now = datetime.now(UTC)
-    # The mock adds one blank draft; every tenant has the Runtime module, which holds the platform's own tools.
-    expected = len(seed["modules"]) + 2
+    # The mock adds one blank draft; with no agents catalogue the seed writes no Runtime module (the platform's own
+    # tools belong to the Platform tools module that ensure_platform_tools gives every team).
+    expected = len(seed["modules"]) + 1
     assert await load(store, seed, tenant_id=tenant, now=now) == expected
     assert await load(store, seed, tenant_id=tenant, now=now) == 0, "a second load adds nothing"
     assert await store.count(tenant) == expected
@@ -95,7 +96,7 @@ async def test_seed_loads_the_console_modules_once(store: ModuleStore, seed: dic
 async def test_two_teams_in_one_tenant_each_own_a_module_of_the_same_name(store: ModuleStore, tenant: str) -> None:
     now = datetime.now(UTC)
 
-    def module(team: str, module_id: str) -> dict[str, Any]:
+    def module(team: str, module_id: str) -> Module:
         row = blank(
             module_id=module_id,
             tenant_id=tenant,
@@ -107,6 +108,7 @@ async def test_two_teams_in_one_tenant_each_own_a_module_of_the_same_name(store:
         )
         row["operations"] = [
             {
+                **operation_defaults(),
                 "id": f"{module_id}_op1",
                 "tool_id": "tl_search",
                 "name": "search_customers",
@@ -153,7 +155,7 @@ async def test_the_seed_has_only_read_and_write_and_two_approver_writes_need_app
 
 
 async def test_a_stale_write_is_refused(store: ModuleStore, seed: dict[str, Any], tenant: str) -> None:
-    agg: dict[str, Any] = {**aggregates(seed, tenant_id=tenant, now=datetime.now(UTC))[0], "egress_hosts": []}
+    agg: Module = {**aggregates(seed, tenant_id=tenant, now=datetime.now(UTC))[0], "egress_hosts": []}
     first = await store.put(agg, expected_revision=None)
     mine = await store.put({**first, "description": "edited by A"}, expected_revision=first["revision"])
     with pytest.raises(StaleModuleError):
@@ -192,7 +194,7 @@ async def test_a_retired_access_class_is_refused_when_read_and_its_database_rebu
         # set back to money_movement, and the tools chain recorded at tools_0011.
         _alembic(target, "upgrade", "head")
         engine = create_async_engine(target)
-        agg: dict[str, Any] = {**aggregates(seed, tenant_id="t", now=datetime.now(UTC))[0], "egress_hosts": []}
+        agg: Module = {**aggregates(seed, tenant_id="t", now=datetime.now(UTC))[0], "egress_hosts": []}
         with isolation.tenant_wide("TESTS", tenant_id="t"):
             await ModuleStore(engine).put(agg, expected_revision=None)
         async with engine.begin() as c:

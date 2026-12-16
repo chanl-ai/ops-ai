@@ -2,7 +2,6 @@
 
 import { BookOpen, ChevronDown, Gauge, ShieldCheck, Sparkles, UserCheck, Wrench } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader, ChainOfThoughtStep } from '@/components/ai-elements/chain-of-thought';
 import { knowledgeBaseOptions, useOptionLabels } from '@/hooks/options-queries';
@@ -125,16 +124,18 @@ export function TestWhy({ message, held }: { message: ChatMessage; held: HeldToo
   );
 }
 
-/** Under a test reply: closed it is one line; open it is what the agent did to answer. */
+/** In the row under a test reply, beside Run trace: closed it is one link; open, what the agent did to answer wraps
+ *  to the row's full width below (the root is `contents`, so trigger and panel are items of that wrapping row). */
 export function ShowSteps({ message, held }: { message: ChatMessage; held: HeldTool[] }) {
   return (
-    <Collapsible className="px-1 pb-2" data-testid="show-steps">
+    <Collapsible className="contents" data-testid="show-steps">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" className="group text-muted-foreground" data-testid="show-steps-toggle">
-          <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" aria-hidden /> Show steps
-        </Button>
+        {/* Styled as the Run trace link beside it, so the two read as one row of links. */}
+        <button type="button" className="group flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="show-steps-toggle">
+          <ChevronDown className="size-3 transition-transform group-data-[state=open]:rotate-180" aria-hidden /> Show steps
+        </button>
       </CollapsibleTrigger>
-      <CollapsibleContent className="pt-1">
+      <CollapsibleContent className="order-last basis-full pt-1">
         <TestWhy message={message} held={held} />
       </CollapsibleContent>
     </Collapsible>

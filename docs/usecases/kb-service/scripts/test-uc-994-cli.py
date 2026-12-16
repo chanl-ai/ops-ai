@@ -23,7 +23,8 @@ _api.loader.exec_module(api)
 def main() -> None:
     with api.stack() as (k, item, _before, _card), tempfile.TemporaryDirectory(prefix="uc-994-cli-") as tmp:
         config = Path(tmp) / "ops-config.json"
-        profile = {"baseUrl": "http://127.0.0.1", "team": "team_ops", "services": {"kb": str(k.base_url).rstrip("/")}}
+        kb_url = str(k.base_url).rstrip("/")
+        profile = {"baseUrl": "http://127.0.0.1", "team": "team_ops", "anonymous": True, "services": {"kb": kb_url}}
         config.write_text(json.dumps({"profiles": {"local": profile}, "current": "local"}))
         env = {**os.environ, "OPS_CONFIG": str(config)}
         env.pop("VIRTUAL_ENV", None)

@@ -237,7 +237,7 @@ function createAuthProvider(): AuthProvider {
     if (!platformUrl) throw new Error('NEXT_PUBLIC_AUTH_PROVIDER=platform needs NEXT_PUBLIC_OPS_PLATFORM_API_URL, the platform-service URL.');
     const platform = createPlatformProvider(platformUrl);
     // Every service call then carries the signed-in person's access token and one of their teams.
-    setIdentitySource({ current: platform.identity, renew: platform.renew });
+    setIdentitySource({ current: platform.identity, renew: platform.renew, ready: platform.ready });
     // A team picked by the last person in this tab is not the next person's.
     platform.onSessionChange((s) => s === null && clearChosenTeam());
     return platform;

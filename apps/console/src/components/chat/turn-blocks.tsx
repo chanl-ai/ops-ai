@@ -7,6 +7,7 @@ import { Route } from 'lucide-react';
 import { ChatToolCall } from '@/components/shared/chat-blocks';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { askedLabel, helpersToDraw } from '@/lib/tool-calls';
 import type { TurnBlocks, TurnHandoff, TurnHelper, TurnMode } from '@/lib/types/chat';
 import type { KindNode } from '@/lib/types/widgets';
 
@@ -43,7 +44,7 @@ function helperSteps(h: TurnHelper): React.ReactNode {
 }
 
 /** How the turn worked, above its reply: the mode and why (not for a direct answer), the plan, and each helper asked. */
-export function TurnBlocksView({ turn, stopped }: { turn: TurnBlocks; stopped: boolean }) {
+export function TurnBlocksView({ turn, stopped, calls }: { turn: TurnBlocks; stopped: boolean; calls?: { id: string; status?: string }[] }) {
   return (
     <>
       {turn.mode && turn.mode.mode !== 'direct' && (
@@ -55,10 +56,10 @@ export function TurnBlocksView({ turn, stopped }: { turn: TurnBlocks; stopped: b
         </div>
       )}
       {turn.plan && <KindView node={planNode(turn.plan, stopped)} />}
-      {turn.helpers?.map((h) => (
+      {helpersToDraw(turn.helpers ?? [], calls).map((h) => (
         <ChatToolCall
           key={h.callId}
-          name={`Asked ${h.agentName}`}
+          name={askedLabel(h.agentName, h.status === 'finished')}
           state={h.status === 'finished' ? 'success' : 'running'}
           input={h.question}
           output={h.summary}

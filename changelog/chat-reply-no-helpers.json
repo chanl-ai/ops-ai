@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "title": "Chat replies no longer crash",
+  "description": "A reply that asked no other agent, or made no tool call, now shows instead of breaking the chat page.",
+  "tag": "fix"
+}

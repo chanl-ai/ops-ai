@@ -38,7 +38,7 @@ console with the same plugins and a scripted model.
 | 2 | Priya reads the call's row (`GET /v1/executions/{id}`) | `runAs` `{kind: team, login, askedBy: j.richardson@…}`, `actingFor` James |
 | 3 | Priya turns the person key desk (`test.person-key`) on as Each person signs in; James's call; James gives his key; two more calls | The first is refused `CONNECTION_NOT_LINKED` (the sign-in card); the next two run as him (`signedIn.whose` person) |
 | 4 | James (builder) changes the header key desk's sign-in; Priya reads it | 403; it still reads `team` |
-| 5 | Lena (chat user) asks the assistant for a record on the header key desk | The reply shows "Runs in Header key desk as … (team login). You are recorded as the person who asked." and no sign-in card |
+| 5 | Lena (chat user) asks the assistant for a record on the header key desk | The reply shows "Used the team’s login for Header key desk" and no sign-in card |
 | 6 | Lena asks for a record on the person key desk, gives her key in the card, then asks again | One card titled "Sign in to Person key desk to continue"; after her key the chat carries on with the record; the second ask shows no card; no text offers the team login |
 | 7 | Priya opens Person desk's Settings (it allows both answers) and an agent's tools | "Who signs in" reads Everyone uses the team's login and Each person signs in; the tools row names the app's answer |
 | 8 | Priya saves a workflow a schedule starts whose step reads the person key desk, then opens it in the editor | The save answers a warning naming Person key desk and the two ways on; the editor's problems list shows it |
