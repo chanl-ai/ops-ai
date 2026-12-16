@@ -5,6 +5,7 @@ turn's do, with the install flag tool_search on."""
 
 from __future__ import annotations
 
+import json
 from typing import Any, cast
 
 from ops_agent_kernel.types import ToolGrant
@@ -70,6 +71,22 @@ async def test_a_pinned_tool_is_offered_above_the_hide_point() -> None:
     settings = CATALOG.settings_for(agent, "m")
     await turn(model, Tools(), [*FILLER[:30], BALANCE], user_turn="What is Priya's balance?", settings=settings)
     assert model.offered[0] == ["get_account_balance", *BUILTINS_ONLY], model.offered[0]
+
+
+async def test_pins_past_the_schema_budget_are_deferred_and_the_rest_still_offered() -> None:
+    # Fails when pins skip the 12,000-token schema budget: 40 pinned order tools of about 2,000 tokens each send every
+    # schema on every step and the provider refuses the turn. Fails too when no pin is offered at all.
+    fields: Json = {f"field_{n}": {"type": "string", "description": "x" * 60} for n in range(70)}
+    schema: Json = {"type": "object", "properties": fields}
+    grants = [ToolGrant(f"orders_tool_{n:02d}", "orders", "An order tool.", "read", schema) for n in range(40)]
+    names = [g.name for g in grants]
+    settings = CATALOG.settings_for(_defined({"pinned": [*names]}, toolIds=names), "m")
+    model = Model([say("Booked.")])
+    await turn(model, Tools(), grants, user_turn="Book the order.", settings=settings)
+    offered = [g for g in grants if g.name in model.offered[0]]
+    sent = [{"name": g.name, "description": g.description, "parameters": g.input_schema} for g in offered]
+    tokens = len(json.dumps(sent)) // 4
+    assert 0 < len(sent) < len(names) and tokens <= 12000, (len(sent), tokens)
 
 
 async def test_the_agent_discovery_cap_stops_searches_and_the_trace_names_it() -> None:
