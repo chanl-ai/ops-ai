@@ -2010,7 +2010,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Books appointments and answers product questions",
+            "description": "Ask Branch Concierge, the Books appointments and answers product questions.",
             "id": "agent:ag_branch",
             "inputSchema": {
               "properties": {
@@ -2040,7 +2040,7 @@
             "access": "read",
             "app": null,
             "approval": null,
-            "description": "Answers branch hours",
+            "description": "Ask Branch Desk, the Answers branch hours.",
             "id": "agent:<ag>",
             "inputSchema": {
               "properties": {
