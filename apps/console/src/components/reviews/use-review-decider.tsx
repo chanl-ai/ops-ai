@@ -5,8 +5,9 @@ import { toast } from 'sonner';
 
 import { StepUpCancelled, useStepUpGate } from '@/components/auth/reauth-dialog';
 import { decisionToast } from '@/components/reviews/decision-toast';
-import { correctedRecords, hasCorrections, type ReadConfirmed, type ReadEdits } from '@/components/reviews/document-read';
+import { hasCorrections, type ReadConfirmed, type ReadEdits } from '@/components/reviews/document-read';
 import { useDecideReview } from '@/hooks/queries';
+import { correctedRecords } from '@/lib/read-state';
 import type { PublishBlocker } from '@/lib/types/references';
 import type { ConditionInput } from '@/lib/types/model-risk';
 import type { Review, ReviewDecision, ReviewOption } from '@/lib/types/domain';
