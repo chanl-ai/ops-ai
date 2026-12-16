@@ -24,14 +24,14 @@ In this example we will have a clinic group's operations admin invite a schedule
 from ops_ai import OpsAI
 from ops_ai.errors import Unauthorized
 
-admin = OpsAI.from_login("admin")
+admin = OpsAI(profile="admin")
 ```
 
 ```ts tab="TypeScript"
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const admin = OpsAI.fromLogin('admin');
+const admin = new OpsAI({ profile: 'admin' });
 ```
 
 ```bash tab="CLI"
