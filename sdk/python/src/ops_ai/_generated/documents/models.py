@@ -798,6 +798,7 @@ class Extraction(TypedDict, closed=True):
     templateId: NotRequired[str | None]
     templateMiss: NotRequired[TemplateMiss | None]
     text: NotRequired[str | None]
+    warnings: NotRequired[list[str] | None]
 
 
 class FileReading(TypedDict, closed=True):
