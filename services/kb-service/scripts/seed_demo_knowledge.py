@@ -39,6 +39,9 @@ from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
 SEED = Path(__file__).resolve().parents[1] / "seed"
 PDFS = SEED / "pdfs"
 JAMES, PRIYA = "j.richardson@harborpine.example", "p.shah@harborpine.example"
+# The operations team's approver: decides the publish requests the wiring files, since a change to what an agent may
+# call waits for a reviewer other than the person who asked.
+MAYA = "m.okafor@harborpine.example"
 DOCUMENTS = {
     "retail-product-sheet": "Retail Product Sheet",
     "branch-operations-manual": "Branch Operations Manual",
@@ -261,8 +264,10 @@ async def ask(kb_for: dict[str, httpx.AsyncClient], seeded: Seeded) -> list[dict
     return out
 
 
-async def wire_agents(agents: httpx.AsyncClient, seeded: Seeded) -> None:
-    """The seeded agents name their bases by id: ag_advisor the Retail products base, ag_policy Branch operations."""
+async def wire_agents(agents: httpx.AsyncClient, seeded: Seeded, approver: httpx.AsyncClient | None = None) -> None:
+    """The seeded agents name their bases by id: ag_advisor the Retail products base, ag_policy Branch operations. A
+    request the team's publish policy holds for a reviewer is approved by `approver`, so the agent's tools are live
+    when the seed ends; without one it stays waiting and the live agent keeps the tools it had."""
     # search_customers finds a customer an advisor names without an id ("What does Priya Natarajan have with us?").
     reads = ["search_customers", "get_customer", "list_accounts", "list_transactions"]
     # The seeded agents belong to the operations team (agent_registry.SEED_TEAM); the caller acts in it.
@@ -278,7 +283,16 @@ async def wire_agents(agents: httpx.AsyncClient, seeded: Seeded) -> None:
             json={"version": patched["version"], "note": "demo knowledge bases"},
             headers=team,
         )
-        print(f"{agent_id}: collections {kb_ids}, publish request {r.status_code}")
+        review: dict[str, Any] = data(r)
+        decided = ""
+        if review.get("status") == "pending" and approver is not None:
+            done = await approver.post(f"/v1/publish-requests/{review['id']}/decision", json={"decision": "approved"})
+            if done.status_code != 200:
+                sys.exit(
+                    f"{MAYA} could not approve {review['id']} for {agent_id}: {done.status_code} {done.text[:200]}"
+                )
+            decided = f", approved by {MAYA}"
+        print(f"{agent_id}: collections {kb_ids}, publish request {r.status_code}{decided}")
 
 
 def owner_headers(*, token: str | None = None, dev: bool = False) -> dict[str, dict[str, str]]:
@@ -313,6 +327,21 @@ async def seed_from(
     ):
         seeded = await seed({JAMES: james, PRIYA: priya}, files_store(files_url), pdfs)
         return seeded, await ask({JAMES: james, PRIYA: priya}, seeded)
+
+
+def approver_headers(args: argparse.Namespace) -> dict[str, str] | None:
+    """Headers of the person who approves what the wiring files, in the operations team. None under one shared
+    `--token`, which names a single person, and a person cannot decide their own request."""
+    if args.token:
+        return None
+    if args.dev:
+        return {"X-Dev-User": MAYA, "X-Team-Id": "team_ops"}
+    try:
+        return sign_in(args.platform, MAYA, args.password) | {"X-Team-Id": "team_ops"}
+    except SystemExit as gone:
+        # A platform without the demo people has no Maya; the wiring then waits for whoever reviews there.
+        print(f"no approver for the wiring publishes: {gone}")
+        return None
 
 
 def sign_in(platform: str, email: str, password: str) -> dict[str, str]:
@@ -372,8 +401,13 @@ async def run(args: argparse.Namespace, headers: dict[str, dict[str, str]], pdfs
             who = headers.get(args.email) or (
                 {"X-Dev-User": args.email} if args.dev else sign_in(args.platform, args.email, args.password)
             )
+            second = approver_headers(args)
             async with httpx.AsyncClient(base_url=args.agents, headers=who, timeout=60) as agents:
-                await wire_agents(agents, seeded)
+                if second is None:
+                    await wire_agents(agents, seeded)
+                else:
+                    async with httpx.AsyncClient(base_url=args.agents, headers=second, timeout=60) as approver:
+                        await wire_agents(agents, seeded, approver)
 
 
 if __name__ == "__main__":

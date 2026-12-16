@@ -18,7 +18,7 @@ needed and no real model is called.
 | # | Step | Expected |
 |---|---|---|
 | 1 | `GET /v1/tools` | `workflow:customer_summary`, the seeded v2 workflow, is listed with its input schema (`customer`) |
-| 2 | Chat with `ag_advisor`: "Run the customer summary workflow for Priya Natarajan." | The agent calls `search_tools`, which returns `workflow__customer_summary` |
+| 2 | Chat with `ag_advisor`: "Run the customer summary workflow for Priya Natarajan." | The agent calls `search_tools`, which returns `workflow__customer_summary`; the chat shows a plan card whose one step is the workflow (the run trace names the search) |
 | 3 | The agent calls `workflow__customer_summary` | The tool output carries `runId`, `workflow`, `status: finished` and `outcome {customerId: CUS-1002, summary}`; the reply quotes the summary |
 | 4 | `GET /v1/runs/{runId}` | The run first finds the customer by name (`find`, search_customers, then `found`) and reads their record (`read`, get_customer); the `summarise` step (ops.ai.agent, ag_advisor with the output schema) shows that record in its input and the schema's output through the ok port; the run's outcome is `summarised` |
 | 5 | `PATCH /v1/agents/ag_advisor` without the grant (published), then the same chat | `search_tools` does not return the workflow |
@@ -29,7 +29,7 @@ needed and no real model is called.
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-084-api.py` | passing |
-| ui | `agents-service/scripts/test-uc-084-ui.mjs` | passing |
+| ui | `agents-service/scripts/test-uc-084-ui.mjs` | failing: 1 of 3 checks passes. The chat draws the turn as a plan card (a workflow changes data), whose step still reads In progress beside the Done summary, and the card has no link to the workflow run |
 
 ## Non-vacuous check
 

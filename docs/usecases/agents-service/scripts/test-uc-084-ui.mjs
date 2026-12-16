@@ -10,7 +10,7 @@ const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 const PASSWORD = 'northfield-demo';
 const AGENT = 'ag_advisor';
-// The demo seed's names (seed/engine_workflows.json); the v2 workflow tool answers with `runId`, which the card links.
+// The demo seed's names (seed/engine_workflows.json); the v2 workflow tool answers with `runId`, which the plan card is meant to link.
 const WORKFLOW = 'customer_summary';
 const AGENT_NODE = 'summarise';
 const ASK = 'Run the customer summary workflow for Priya Natarajan.';
@@ -19,18 +19,6 @@ const UNGRANTED = process.env.UC084_UNGRANTED === '1';
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 const as = (token) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
 const armed = (p) => (p.catch(() => undefined), p);
-// A tool card may re-mount (closed) when the reply finishes, and highlights its input and output after it opens; keep
-// it open and read it once the text sought is there, or after 15 s.
-const textWhen = async (card, pattern) => {
-  const trigger = card.getByRole('button').first();
-  let text = '';
-  for (let i = 0; i < 30 && !pattern.test(text); i++) {
-    if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
-    text = await card.innerText();
-    if (!pattern.test(text)) await new Promise((r) => setTimeout(r, 500));
-  }
-  return text;
-};
 
 await withUiStack(
   async (consoleUrl, stack) => {
@@ -72,23 +60,32 @@ await withUiStack(
       const res = await sent;
       await replyDone(res, 120_000);
 
-      const cards = page.getByTestId('chat-tool-call');
-      await cards.first().waitFor({ timeout: 60_000 }).catch(() => {});
-      const search = cards.filter({ hasText: 'search_tools' });
-      // The open search card's result also names the workflow, so the run's card is the one that is not search_tools.
-      const run = cards.filter({ hasText: `workflow__${WORKFLOW}` }).filter({ hasNotText: 'search_tools' });
-      const searched = (await search.count()) > 0;
-      const searchText = searched ? await textWhen(search.first(), new RegExp(`workflow__${WORKFLOW}`)) : '';
-      check('the agent searches its tools and the workflow is among the results', searched && searchText.includes(`workflow__${WORKFLOW}`), { searched, cards: await cards.count(), searchText: searchText.slice(0, 400) });
+      // The turn starts a workflow, which changes data, so the chat draws it as a plan: one card whose step is the workflow.
+      const plan = page.locator('[data-kind="plan"]').first();
+      await plan.waitFor({ timeout: 60_000 }).catch(() => {});
+      const planText = (await plan.count()) ? await plan.innerText() : '';
+      // The search shows in the run trace, not on the card: the trace names it before the workflow's own step.
+      const traceHref = await page.getByTestId('run-trace').first().getAttribute('href', { timeout: 15_000 }).catch(() => null);
+      const [, , threadId, , traceRunId] = traceHref?.split('/') ?? [];
+      const trace = traceHref ? (await (await fetch(`${agents}/v1/threads/${threadId}/runs/${traceRunId}/trace`, { headers: J })).json()).data : null;
+      const tools = (trace?.steps ?? []).filter((s) => s.kind === 'tool').map((s) => s.title);
+      check('the agent searches its tools and its plan card shows the workflow as the step', planText.includes(`workflow__${WORKFLOW}`) && tools.indexOf('search_tools') >= 0 && tools.indexOf('search_tools') < tools.indexOf(`workflow__${WORKFLOW}`), { planText: planText.slice(0, 300), tools });
 
-      const ran = (await run.count()) > 0;
-      const runText = ran ? await textWhen(run.first(), /customerId[\s\S]*summary|summary[\s\S]*customerId/) : '';
-      const state = ran ? await run.first().getAttribute('data-state') : null;
-      check('the agent starts the workflow and its outcome comes back with the customer and a summary', ran && state === 'success' && /customerId/.test(runText) && /summary/.test(runText) && /Priya|CUS-/.test(runText), { ran, state, runText: runText.slice(0, 600) });
+      // The step finishes and the reply gives the customer and the summary. Every plan status the reply shows must read
+      // Done: the saved turn keeps its top card as first accepted, so it reads In progress beside the Done summary
+      // below it.
+      let words = [];
+      for (let i = 0; i < 60 && !(words.length && words.every((w) => w === 'Done')); i++) {
+        words = (await page.locator('[data-kind="plan"]').getByTestId('plan-step-status').allInnerTexts()).map((w) => w.trim());
+        if (!words.every((w) => w === 'Done')) await new Promise((r) => setTimeout(r, 500));
+      }
+      const reply = await page.getByText(/customer summary workflow finished/i).first().innerText().catch(() => '');
+      check('every plan status of the reply reads Done and the reply gives the customer and a summary', words.length > 0 && words.every((w) => w === 'Done') && /Priya/.test(reply) && /summary workflow finished: .+/i.test(reply), { words, reply: reply.slice(0, 300) });
 
-      // The run, opened from the chat: the agent step's input and output in the journal.
-      const open = run.first().getByRole('link', { name: 'Open run' });
-      const href = ran ? await open.getAttribute('href', { timeout: 15_000 }).catch(() => null) : null;
+      // The run, opened from the finished plan card: the agent step's input and output in the journal. The card has no
+      // link to the run today, so this check is red until it does.
+      const open = plan.getByRole('link', { name: /open run/i }).first();
+      const href = await open.getAttribute('href', { timeout: 15_000 }).catch(() => null);
       if (href) await open.click();
       const runId = href?.split('/').pop() ?? '';
       const onRun = href ? await page.waitForURL(`**/workflows/runs/${runId}`, { timeout: 60_000 }).then(() => true, () => false) : false;
@@ -97,7 +94,7 @@ await withUiStack(
       if (onRun) await step.click({ timeout: 60_000 }).catch(() => {});
       const sheet = page.getByTestId('run-step-sheet');
       const sheetText = onRun ? await sheet.innerText({ timeout: 30_000 }).catch(() => '') : '';
-      check('the run opens from the chat and shows the agent step with its input and its output by schema', onRun && /succeeded/i.test(status) && /customerId/.test(sheetText) && /summary/.test(sheetText) && /Priya|CUS-/.test(sheetText), { href, onRun, status, sheet: sheetText.slice(0, 600) });
+      check('the run opens from the finished plan card and shows the agent step with its input and its output by schema', onRun && /succeeded/i.test(status) && /customerId/.test(sheetText) && /summary/.test(sheetText) && /Priya|CUS-/.test(sheetText), { href, onRun, status, sheet: sheetText.slice(0, 600) });
 
       // Ungranted, the agent never sees the workflow, so the checks above fail by construction; these two show the
       // grant is really gone and that no run started, so the red above is for that reason.
