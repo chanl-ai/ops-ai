@@ -80,6 +80,8 @@ erDiagram
     string id PK
     string user_id FK
     string refresh_hash UK
+    string prev_refresh_hash
+    string rotated_at
     string expires_at
     string revoked_at
   }
@@ -101,7 +103,7 @@ erDiagram
 | `users` | A person in a tenant | built |
 | `members` | A person's role in one team; also holds pending invites. An invitation to an email that already has an account is accepted only by that person, signed in as themselves; the check runs inside the same transaction as the acceptance, and the unique email per organisation refuses a second account made at the same moment | built |
 | `api_keys` | A team's key for system access, stored as a hash with read or write scope | built |
-| `sessions` | A signed-in browser session and its refresh token hash | built |
+| `sessions` | A signed-in browser session, its refresh token hash and the one it replaced (accepted for a short window after the rotation) | built |
 | `audit_entries` | Who did what, to which record, with the request id | built |
 
 ## Agents and runs

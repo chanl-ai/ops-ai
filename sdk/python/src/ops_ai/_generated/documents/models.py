@@ -345,7 +345,7 @@ class SampleResult(TypedDict, closed=True):
     extractionId: str | None
     fields: dict[str, list[SampleComparison]]
     name: str
-    path: NotRequired[Literal["template", "model"] | None]
+    path: NotRequired[Literal["template", "model", "form"] | None]
     sampleId: str
     status: str | None
     templateId: NotRequired[str | None]
@@ -783,7 +783,7 @@ class Extraction(TypedDict, closed=True):
     pages: NotRequired[int | list[dict[str, JsonValue]] | None]
     pagesRead: NotRequired[list[int] | None]
     partial: NotRequired[bool | None]
-    path: NotRequired[Literal["template", "model"] | None]
+    path: NotRequired[Literal["template", "model", "form"] | None]
     proposal: NotRequired[dict[str, JsonValue] | None]
     readPages: NotRequired[int | None]
     readingTier: NotRequired[ReadingTierUsed | None]

@@ -1431,7 +1431,7 @@ export interface components {
             /** Partial */
             partial?: boolean | null;
             /** Path */
-            path?: ("template" | "model") | null;
+            path?: ("template" | "model" | "form") | null;
             /** Proposal */
             proposal?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -2214,7 +2214,7 @@ export interface components {
             /** Name */
             name: string;
             /** Path */
-            path?: ("template" | "model") | null;
+            path?: ("template" | "model" | "form") | null;
             /** Sampleid */
             sampleId: string;
             /** Status */

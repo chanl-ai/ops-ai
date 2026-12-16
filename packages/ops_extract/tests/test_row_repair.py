@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from ops_extract.checks import answer_schema
-from ops_extract.prompt import Place, bad_rows, reask, repaired, schema_errors
+from ops_extract.checks import Place, answer_schema
+from ops_extract.prompt import bad_rows, reask, repaired, schema_errors
 from ops_extract.shapes import FieldDefinition
 
 FIELDS: list[FieldDefinition] = [

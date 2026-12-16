@@ -146,6 +146,49 @@ await withUiStack(
         check('3b the Overview and the source page tell the same story about the failed document', passages && degraded, { tile, degraded, url: page.url() });
       });
 
+      // 3c. The source's Settings tab is one form: Enter saves a changed, valid page once and does nothing when it is
+      // unchanged or invalid, and the add buttons inside it never save it. The name is put back at the end.
+      await step('3c the source Settings save on Enter, once, and only a changed valid page', async () => {
+        await page.goto(`${page.url().split('?')[0]}?tab=settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const name = page.locator('#set-name');
+        await name.waitFor({ timeout: 60_000 });
+        const before = await name.inputValue();
+        const patches = [];
+        const onRequest = (r) => r.method() === 'PATCH' && /\/v1\/sources\//.test(r.url()) && patches.push(r.postData() ?? '');
+        page.on('request', onRequest);
+        try {
+          const settle = () => page.waitForTimeout(1000);
+          await name.press('Enter');
+          await settle();
+          const unchanged = patches.length;
+          await name.fill(`${before} renamed`);
+          await page.getByRole('button', { name: 'Add rule', exact: true }).click();
+          await page.getByRole('button', { name: 'Add mapping', exact: true }).click();
+          await settle();
+          const adds = patches.length;
+          await page.getByRole('button', { name: 'Discard' }).click();
+          await name.fill('a');
+          await name.press('Enter');
+          await settle();
+          const invalid = patches.length;
+          await name.fill(`${before} renamed`);
+          const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/v1\/sources\//.test(r.url()), { timeout: 60_000 }));
+          await name.press('Enter');
+          const res = await saved;
+          await settle();
+          const sent = patches.length;
+          const body = patches[0] ?? '';
+          check('3c the source Settings save on Enter, once, and only a changed valid page', unchanged === 0 && adds === 0 && invalid === 0 && res?.status() === 200 && sent === 1 && body.includes(`${before} renamed`), { unchanged, adds, invalid, status: res?.status(), sent });
+          // Put the name back for the steps after this, by the same route.
+          await name.fill(before);
+          const restored = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/v1\/sources\//.test(r.url()), { timeout: 60_000 }));
+          await name.press('Enter');
+          await restored;
+        } finally {
+          page.off('request', onRequest);
+        }
+      });
+
       // 4. Add a page: a titled text written in the console, indexed like a file.
       clipStart = Date.now();
       await step('4 James writes a page in the console and it indexes', async () => {

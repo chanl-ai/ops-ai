@@ -119,6 +119,7 @@ target docs/usecases/agents-service/scripts/test-uc-964-api.py: not on the runne
 target docs/usecases/agents-service/scripts/test-uc-968-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-966-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-agents-2-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/agents-service/scripts/test-uc-agents-3-api.py: posts a chat message, so the model answers; local only until a deployed run can skip that step
 target docs/usecases/agents-service/scripts/test-uc-workflows-1-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-workflows-2-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-058-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -133,6 +134,8 @@ target docs/usecases/console/scripts/test-uc-607-api.py: not on the runner's tar
 target docs/usecases/console/scripts/test-uc-722-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/documents-service/scripts/test-uc-250-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/documents-service/scripts/test-uc-672-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/documents-service/scripts/test-uc-1002-api.py: needs its own scripted model and models-service's call log, which the runner's target does not offer yet (client and scratch); moves in its section's batch
+target docs/usecases/documents-service/scripts/test-uc-998-api.py: starts a run, so the model answers; local only until a deployed run can skip that step
 target docs/usecases/documents-service/scripts/test-uc-999-api.py: not on the runner's target yet (client and scratch); it starts its own models-service with a fake model whose reply ends early, which the target stack has no rule for; moves when the target's fake model can end a reply
 target docs/usecases/files-service/scripts/test-uc-093-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-094-api.py: not on the runner's target yet (client and scratch); moves in its section's batch

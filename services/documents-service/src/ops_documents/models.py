@@ -250,9 +250,10 @@ class Extraction(Out):
     corrections: list[ExtractionCorrection] | None = None
     document_type: DocumentTypeRef | None = None
     classification: Classification | None = None
-    # How the read was made: from a layout template's zones, with its id, or by the model, with the best
-    # template's score and missing anchors when the type version has templates and none matched.
-    path: Literal["template", "model"] | None = None
+    # How the read was made: from a layout template's zones, with its id, from the values typed into a fillable form
+    # (every field filled, no model asked), or by the model, with the best template's score and missing anchors when
+    # the type version has templates and none matched.
+    path: Literal["template", "model", "form"] | None = None
     template_id: str | None = None
     template_miss: TemplateMiss | None = None
     # Per field, both readers' values, the judge's and why it was doubted (ops_documents.second_read).
@@ -570,7 +571,7 @@ class SampleResult(Out):
     name: str
     extraction_id: str | None
     status: str | None
-    path: Literal["template", "model"] | None = None
+    path: Literal["template", "model", "form"] | None = None
     template_id: str | None = None
     fields: dict[str, list[SampleComparison]]
 
