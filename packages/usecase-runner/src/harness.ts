@@ -1115,6 +1115,8 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
         OPS_CORS_ORIGINS: JSON.stringify([consoleUrl]),
         // What still runs in a team, read before a team is deleted or the workspace closed.
         OPS_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
+        // The risk area's projects and Policy library are knowledge bases; platform-service refuses to start without it.
+        OPS_KB_URL: `http://127.0.0.1:${KB_PORT}`,
         ...(stack.mailDir
           ? {
               OPS_PLATFORM_PUBLIC_URL: `http://127.0.0.1:${PLATFORM_PORT}`,
