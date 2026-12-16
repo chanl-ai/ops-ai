@@ -19,9 +19,11 @@ def browser_step() -> str:
     return SETUP[start : SETUP.index("done_step", start)]
 
 
-def run_step(tmp_path: Path, cached: tuple[str, ...]) -> list[str]:
-    """Runs the step with `cached` folders in the Playwright cache and a pnpm that reports WANTED from a dry run and
-    logs an install; returns the installs it was asked for."""
+def run_script(
+    tmp_path: Path, cached: tuple[str, ...], dry_run_error: str | None = None
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Runs the step with `cached` folders in the Playwright cache and a pnpm that reports WANTED from a dry run, or
+    fails it with `dry_run_error`, and logs an install; returns the run and the installs it was asked for."""
     home, bin_dir, calls = tmp_path / "home", tmp_path / "bin", tmp_path / "calls"
     cache = home / ".cache" / "ms-playwright"
     for name in cached:
@@ -31,10 +33,11 @@ def run_step(tmp_path: Path, cached: tuple[str, ...]) -> list[str]:
         f'echo "Tool"; echo "  Install location:    {cache}/{name}"; echo "  Download url: x"\n' for name in WANTED
     )
     pnpm = bin_dir / "pnpm"
+    dry_run = f'echo "{dry_run_error}" >&2; exit 1' if dry_run_error else locations
     pnpm.write_text(
         "#!/bin/sh\n"
         'case "$*" in\n'
-        f"  *--dry-run*) {locations} ;;\n"
+        f"  *--dry-run*) {dry_run} ;;\n"
         f'  *"install --with-deps"*) echo install >> "{calls}" ;;\n'
         "esac\n"
     )
@@ -53,8 +56,13 @@ def run_step(tmp_path: Path, cached: tuple[str, ...]) -> list[str]:
         text=True,
         check=False,
     )
+    return done, calls.read_text().split() if calls.exists() else []
+
+
+def run_step(tmp_path: Path, cached: tuple[str, ...]) -> list[str]:
+    done, installs = run_script(tmp_path, cached)
     assert done.returncode == 0, done.stderr
-    return calls.read_text().split() if calls.exists() else []
+    return installs
 
 
 def test_an_older_chromium_in_the_cache_does_not_count(tmp_path: Path) -> None:
@@ -65,3 +73,10 @@ def test_an_older_chromium_in_the_cache_does_not_count(tmp_path: Path) -> None:
 
 def test_the_browsers_playwright_asks_for_are_not_installed_again(tmp_path: Path) -> None:
     assert run_step(tmp_path, WANTED) == []
+
+
+def test_a_failed_dry_run_stops_the_step_with_its_own_message(tmp_path: Path) -> None:
+    """The dry run's error went to /dev/null, so a Playwright that could not run looked like a cache with nothing
+    missing, and the box went on to a walk with no browser."""
+    done, installs = run_script(tmp_path, WANTED, dry_run_error="playwright: cannot find module")
+    assert done.returncode == 9 and "playwright: cannot find module" in done.stderr and installs == []
