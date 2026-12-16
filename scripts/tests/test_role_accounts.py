@@ -92,6 +92,11 @@ class Install:
                         {"id": f"team_{len(install.teams) + 2}", "name": sent["name"], "status": "active"}
                     )
                     return self.reply(201, install.teams[-1])
+                if self.path == "/v1/settings/members/role":
+                    for member in install.members:
+                        if member["id"] in sent["ids"]:
+                            member["role"] = sent["role"]
+                    return self.reply(200, {})
                 if self.path == "/v1/settings/members/invite":
                     if sent["emails"][0] in install.drop:
                         self.connection.shutdown(socket.SHUT_RDWR)
@@ -425,6 +430,43 @@ def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_wa
     assert path.read_text() == runner
 
 
+def test_a_roster_with_no_organisation_named_for_the_tenant_seeds_none_of_it_and_the_repos_roster_seeds_fifteen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The install's own organisation is the one named for the tenant. A tenant renamed, or with no name, leaves nothing
+    # to skip, and a seed that then took every organisation would make the bank's team and people as if they were new.
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+    for tenant in ({"id": "local", "name": "Renamed Bank"}, {"id": "local"}):
+        install = Install({"first@x": ("admin-pw", "admin")})
+        roles_file(tmp_path, monkeypatch, {})
+        north_roster(tmp_path, monkeypatch)
+        roster = json.loads((tmp_path / "roster.json").read_text())
+        roster["tenant"] = tenant
+        (tmp_path / "roster.json").write_text(json.dumps(roster))
+        capsys.readouterr()
+
+        try:
+            failed: int | None = role_accounts.seed(install.origin, admin_env, generate=True)
+        except SystemExit:
+            failed = None
+
+        out = capsys.readouterr().out
+        said = f"tenant {tenant.get('name')!r}"
+        assert set(install.team_posts) <= {"Roles team 2"}, f"{said}: the seed made {install.team_posts}"
+        assert {email for email, _ in install.invited}.isdisjoint({p["email"] for p in roster["people"]}), said
+        assert failed is None or (failed >= 1 and "FAIL" in out), f"{said}: the seed refused nothing and said nothing"
+
+    # The repo's roster: the bank's own people are never seeded, and the other three organisations' fifteen are.
+    monkeypatch.delenv("OPS_ROSTER_FILE")
+    real = json.loads((ROOT / "services" / "platform-service" / "seed" / "people.json").read_text())
+    own = next(o for o in real["organisations"] if o["name"] == real["tenant"]["name"])
+    bank = {p["id"] for p in real["people"] if set(p["teams"]) <= set(own["teams"])}
+    seeded = {p.id for p in role_accounts.roster_people()}
+    assert bank and seeded.isdisjoint(bank)
+    assert len(seeded) == 15
+
+
 def person_lines(values: dict[str, str], person: dict[str, Any]) -> tuple[str | None, str | None]:
     """The roster person's address and password lines in a roles file's values."""
     key = person["id"].removeprefix("usr_").upper()
@@ -470,17 +512,20 @@ def test_a_seed_that_stops_part_way_has_written_the_lines_of_every_person_whose_
         assert held == {person_lines(values, person)[1]}, f"{person['id']} was given another password on the rerun"
 
 
+@pytest.mark.parametrize("held", ["admin", "viewer"], ids=["roster's role", "another role"])
 def test_a_generated_password_for_an_account_already_in_the_team_is_never_written_and_the_person_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], held: str
 ) -> None:
-    # An active member's account has a password the seed did not set: ensure_members leaves it as it is (FOUND), so the
-    # password the seed generated would be written for an account that does not accept it, and the next sign-in 401s.
+    # An active member's account has a password the seed did not set: ensure_members leaves it as it is, whether it
+    # answers FOUND (the roster's role) or changes the role to the roster's ("MADE member ... role viewer -> admin").
+    # The password the seed generated would be written for an account that does not accept it, and the next sign-in
+    # 401s.
     install = Install({"first@x": ("admin-pw", "admin")})
     roles_file(tmp_path, monkeypatch, {})
     ada = north_roster(tmp_path, monkeypatch)[0]
     install.teams = [{"id": "team_before", "name": "North Valley Clinics - Patient Services", "status": "active"}]
     install.members = [
-        {"id": ada["email"], "email": ada["email"], "role": "admin", "status": "active", "team": "team_before"}
+        {"id": ada["email"], "email": ada["email"], "role": held, "status": "active", "team": "team_before"}
     ]
     admin_env = tmp_path / "admin.env"
     admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
