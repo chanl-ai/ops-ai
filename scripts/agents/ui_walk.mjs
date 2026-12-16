@@ -194,6 +194,45 @@ export function sharedChecks(opts) {
   if (owns.length && !owns.some((a) => a.closest('[data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]')?.getAttribute('data-active') === 'true' || a.getAttribute('data-active') === 'true' || a.getAttribute('aria-current') === 'page')) {
     add('sidebar-lit', 'uc-723', `the sidebar lists ${owns[0].getAttribute('href')} but lights no row for ${path}`);
   }
+  // Spacing and raw values (--layout): sections stacked in the page's content slot do not touch, and no
+  // "[object Object]", "undefined", "NaN" or "null" prints as text. Off by default: a page not yet fixed would fail every walk.
+  if (opts.layout && !shell && !isError) {
+    const slot = document.querySelector('[data-testid="page-content"]');
+    const rect = (el) => el.getBoundingClientRect();
+    const label = (el) => `${el.tagName.toLowerCase()}${el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : ''} "${nameOf(el).slice(0, 24)}"`;
+    const boxed = (el) => {
+      const cs = getComputedStyle(el);
+      const bordered = ['Top', 'Right', 'Bottom', 'Left'].some((side) => parseFloat(cs[`border${side}Width`]) > 0);
+      return bordered || (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent');
+    };
+    const kids = slot ? [...slot.children].filter((k) => visible(k) && rect(k).height >= 24 && rect(k).width >= 120) : [];
+    for (let i = 0; i < kids.length - 1; i++) {
+      const up = rect(kids[i]);
+      const down = rect(kids[i + 1]);
+      const gap = down.top - up.bottom;
+      const sideBySide = Math.min(up.right, down.right) - Math.max(up.left, down.left) > 0.5 * Math.min(up.width, down.width);
+      if (gap < 4 && gap > -up.height * 0.5 && sideBySide && (boxed(kids[i]) || boxed(kids[i + 1]))) {
+        add('card-gap', '', `stacked sections touch (gap ${Math.round(gap)}px): ${label(kids[i])} / ${label(kids[i + 1])}`);
+      }
+    }
+    // A tab strip that scrolls sideways shows a fade over its edge, so a cut label ("Dra") says more tabs sit past it.
+    for (const strip of document.querySelectorAll('[role="tablist"], .page-tabs-row')) {
+      if (!visible(strip) || strip.scrollWidth <= strip.clientWidth + 1) continue;
+      const host = strip.closest('.relative') ?? strip.parentElement;
+      const faded = strip.closest('.scroll-edge-x, .page-tabs-row') || [...(host?.querySelectorAll('[data-testid$="edge-fade"], [aria-hidden="true"].pointer-events-none') ?? [])].some((f) => parseFloat(getComputedStyle(f).opacity) > 0.5);
+      if (!faded) add('tabs-clipped', '', `tab strip runs past its edge with no fade: ${label(strip)}`);
+    }
+    const raw = /(\[object Object\]|\bundefined\b|\bNaN\b|\bnull\b(?!\w))/;
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const seen = new Set();
+    for (let n = texts.nextNode(); n && seen.size < 5; n = texts.nextNode()) {
+      const el = n.parentElement;
+      const m = n.textContent && n.textContent.match(raw);
+      if (!m || !el || el.closest('script, style, noscript, textarea, input, pre, code, nextjs-portal, [data-sidebar="sidebar"]') || !visible(el) || seen.has(m[0])) continue;
+      seen.add(m[0]);
+      add('raw-value', '', `"${m[0]}" shown as text in ${label(el)}`);
+    }
+  }
   // The member pass: a person who may not write is offered no create, delete, publish or invite (uc-099, uc-123).
   if (opts.member && !shell) {
     const write = /^(new|create|add|delete|remove|publish|invite|import|run|start run|save)\b/i;
@@ -215,7 +254,7 @@ export function sharedChecks(opts) {
 }
 
 /** Opens one route on `page` and returns what a reviewer needs to know about it. */
-export async function inspect(page, url, { settleMs = 800, member = false, narrow = false, loading = false } = {}) {
+export async function inspect(page, url, { settleMs = 800, member = false, narrow = false, loading = false, layout = false } = {}) {
   const errors = [];
   const consoleErrors = [];
   const failed = [];
@@ -280,7 +319,7 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
       return { scrollsSideways: root.scrollWidth > innerWidth + 1, overflowing, errorText, headings: document.querySelectorAll('h1').length, unnamedControls: unnamed, title: document.title, notFound: notFound.map((el) => el.getAttribute('data-not-found')) };
     })
     .catch((e) => ({ scrollsSideways: false, overflowing: [], errorText: `evaluate: ${e.message}`, headings: 0, unnamedControls: 0, title: '', notFound: [] }));
-  const shared = await page.evaluate(sharedChecks, { member, narrow, loading }).catch((e) => [{ check: 'shared', uc: '', detail: `evaluate: ${e.message}` }]);
+  const shared = await page.evaluate(sharedChecks, { member, narrow, loading, layout }).catch((e) => [{ check: 'shared', uc: '', detail: `evaluate: ${e.message}` }]);
   page.off('pageerror', onErr);
   page.off('console', onConsole);
   page.off('response', onResp);
@@ -374,7 +413,14 @@ async function walk() {
   try {
     for (const role of s.roles) {
       for (const width of s.widths) {
-        const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce', deviceScaleFactor: 1 });
+        const theme = flag('theme') === 'dark' ? 'dark' : 'light';
+        const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce', deviceScaleFactor: 1, colorScheme: theme });
+        // The console reads its theme from localStorage before it follows the browser's setting.
+        await ctx.addInitScript((t) => {
+          try {
+            localStorage.setItem('theme', t);
+          } catch {}
+        }, theme);
         // A box's public address admits only a browser holding its gate cookie (scripts/box-setup.sh), and its console
         // calls the API on that address, so a walk on the box goes through the gate rather than localhost.
         if (process.env.BOX_KEY) await ctx.request.get(`${s.origin}/__box?key=${process.env.BOX_KEY}`, { maxRedirects: 0 });
@@ -404,7 +450,7 @@ async function walk() {
           for (const state of variants) {
             const join_ = route.includes('?') ? '&' : '?';
             const url = `${s.origin}${route}${state ? `${join_}mock=${state}` : ''}`;
-            const r = await inspect(page, url, { settleMs: state === 'slow' ? 300 : 800, member: ['member', 'viewer', 'chat_user'].includes(role.role), narrow: width <= 430, loading: state === 'slow' });
+            const r = await inspect(page, url, { settleMs: state === 'slow' ? 300 : 800, member: ['member', 'viewer', 'chat_user'].includes(role.role), narrow: width <= 430, loading: state === 'slow', layout: Boolean(flag('layout')) });
             const name = `${route.replace(/^\//, '').replace(/[^a-z0-9]+/gi, '-') || 'home'}-${role.role.replace(/\s+/g, '-')}-${width}${state ? `-${state}` : ''}`;
             await page.screenshot({ path: join(out, `${name}.png`), fullPage: true }).catch(() => {});
             Object.assign(r, { role: role.role, width, route, state, screenshot: `${name}.png` });
@@ -464,12 +510,20 @@ async function selfTest() {
   <div data-slot="skeleton" style="height:10px;width:10px"></div>
   <div data-slot="tabs-list" style="width:120px;overflow:visible"><span data-slot="tabs-trigger" style="display:inline-block;width:40px;overflow:hidden;white-space:nowrap">Long tab label here</span></div>
   <fieldset data-testid="sample-data-gate"><button>Save</button></fieldset></main></body></html>`;
+  // --layout: two boxed sections touch in the content slot and a raw object prints as text; /spaced keeps 16px between its sections.
+  const strip = (fade) => `<div class="relative"><div role="tablist" style="width:120px;overflow-x:auto;white-space:nowrap"><span style="display:inline-block;width:400px">Draft tab</span></div>${fade ? '<div data-testid="tabs-edge-fade" aria-hidden="true" style="opacity:1"></div>' : ''}</div>`;
+  const layoutPage = (gap) => `<!doctype html><title>layout</title><nav data-sidebar="sidebar"><a href="/layout" data-active="true">Layout</a></nav><main><div data-testid="page-header"><h1>Layout</h1></div>${strip(gap > 0)}<div data-testid="page-content"><section style="border:1px solid #888;height:60px;width:300px">One</section><section style="border:1px solid #888;height:60px;width:300px;margin-top:${gap}px">Default: ${gap ? 'Not set' : '[object Object]'}</section></div></main>`;
   const clean = '<!doctype html><title>clean</title><nav data-sidebar="sidebar"><a href="/clean" data-active="true">Clean</a></nav><main><div data-testid="page-header"><h1>Clean</h1></div><button>Details</button></main>';
   // A dialog portals outside main: its loose text field is the only breach on this page.
   const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
   // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
   const gone = (extra) => `<!doctype html><title>gone</title><nav data-sidebar="sidebar"><a href="/gone" data-active="true">Gone</a></nav><main><div data-testid="page-header"><h1>Document</h1></div><p role="alert" data-not-found="/v1/items/x">This document was not found.</p><script>fetch('/v1/items/x');${extra ? "fetch('/v1/items/x/text');" : ''}</script></main>`;
   const server = createServer((req, res) => {
+    if (req.url === '/layout' || req.url === '/spaced') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(layoutPage(req.url === '/spaced' ? 16 : 0));
+      return;
+    }
     if (req.url === '/dialog') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(dialog);
@@ -512,6 +566,9 @@ async function selfTest() {
   const ruled = await inspect(page, `${origin}/broken`, { settleMs: 100, member: true, narrow: true });
   const tidy = await inspect(page, `${origin}/clean`, { settleMs: 100, member: true, narrow: true });
   const dialogRuled = await inspect(page, `${origin}/dialog`, { settleMs: 100, member: true, narrow: true });
+  const layoutRuled = await inspect(page, `${origin}/layout`, { settleMs: 100, layout: true });
+  const layoutOff = await inspect(page, `${origin}/layout`, { settleMs: 100 });
+  const spaced = await inspect(page, `${origin}/spaced`, { settleMs: 100, layout: true });
   const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
   const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
   await browser.close();
@@ -536,6 +593,11 @@ async function selfTest() {
     ['a control with no accessible name is counted', bad.unnamedControls === 1],
     ['a clean page is OK with nothing listed', good.ok && !good.errors.length && !good.failed.length && !good.scrollsSideways],
     ...['header', 'cell-overflow', 'number-align', 'field-contrast', 'row-tab-stops', 'pager', 'form-enter', 'sample-data', 'stuck-loading', 'sidebar-lit', 'member-write', 'phone-tabs', 'phone-list'].map((c) => [`the shared ${c} check names a page that breaks it`, hit(c)]),
+    ['--layout names two boxed sections that touch in the content slot', (layoutRuled.shared ?? []).some((f) => f.check === 'card-gap')],
+    ['--layout names a tab strip that scrolls with no fade over its edge', (layoutRuled.shared ?? []).some((f) => f.check === 'tabs-clipped')],
+    ['--layout names a raw object printed as text', (layoutRuled.shared ?? []).some((f) => f.check === 'raw-value' && f.detail.includes('[object Object]'))],
+    ['without --layout neither spacing nor raw values are checked', !(layoutOff.shared ?? []).some((f) => ['card-gap', 'raw-value', 'tabs-clipped'].includes(f.check))],
+    ['--layout finds nothing on sections 16px apart', !(spaced.shared ?? []).some((f) => ['card-gap', 'raw-value', 'tabs-clipped'].includes(f.check))],
     ['form-enter names a text field that sits in a dialog outside main', (dialogRuled.shared ?? []).some((f) => f.check === 'form-enter')],
     ['a page that follows every shared rule has no shared finding at the member and phone passes', tidy.ok && (tidy.shared ?? []).length === 0],
     ['the origin follows the stack offset on localhost', originOf(undefined, { OPS_PORT_OFFSET: '100' }, 'http://localhost:3016') === 'http://localhost:3116'],
@@ -553,7 +615,7 @@ async function selfTest() {
 }
 
 if (args.includes('--help') || args.includes('-h')) {
-  console.log('usage: node scripts/agents/ui_walk.mjs --routes /a /b [--as admin,member] [--widths 1440,390] [--states] [--origin URL] [--roles-env FILE] [--out DIR] [--verbose] | --self-test');
+  console.log('usage: node scripts/agents/ui_walk.mjs --routes /a /b [--as admin,member] [--widths 1440,390] [--states] [--layout] [--theme light|dark] [--origin URL] [--roles-env FILE] [--out DIR] [--verbose] | --self-test');
   process.exit(0);
 }
 const testing = args.includes('--self-test');
