@@ -97,7 +97,7 @@ async def defined_turn(
     if rt.ports is None:
         raise ServiceUnavailable(rt.model_error or "No model is configured.", code="model_unavailable")
     ports = rt.ports if tools is None else replace(rt.ports, tools=tools)
-    granted = await grants_for(rt.directory(), list(defn.tools))
+    granted = await grants_for(rt.directory(), defn.granted_tools())
     h: Handovers | None = None
     if targets:
         h = Handovers(max_handoffs=1)

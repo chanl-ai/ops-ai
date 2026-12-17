@@ -92,7 +92,7 @@ async def needs_step_up(deps: GraphDeps, tool: str) -> bool:
 
 async def agent_grants(deps: GraphDeps, agent: AgentDefinition) -> list[ToolGrant]:
     """The registry's grants for the tools `agent` holds, with each one's description and input schema."""
-    return await grants_for(deps.tools or CatalogTools(deps.catalog), list(agent.tools))
+    return await grants_for(deps.tools or CatalogTools(deps.catalog), agent.granted_tools())
 
 
 class WorkflowRunner(Protocol):
@@ -422,39 +422,42 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                             node,
                             {"guardrail": r.guardrail, "stopReason": r.stop_reason, "text": text},
                         )
-                emit(
-                    "turn",
-                    node,
-                    {
-                        "model": r.model_name,
-                        "status": r.status,
-                        # Why the turn ended (TurnResult.stop_reason); the run trace shows it.
-                        "stopReason": r.stop_reason,
-                        "noAnswer": r.no_answer,
-                        "error": r.error,
-                        "errorCode": r.error_code,
-                        # Which guardrails this turn checked and which the builder switched off.
-                        "guardrails": {"checked": r.guardrails_checked, "off": r.guardrails_off},
-                        "modes": [{"mode": m.mode, "reason": m.reason, "fixed": m.fixed} for m in r.modes],
-                        # The loop, version and spend the run trace's header and model step show.
-                        "loop": req.loop.kind,
-                        "agentVersion": req.settings.version,
-                        "usage": {
-                            "calls": r.usage.requests,
-                            "inputTokens": r.usage.input_tokens,
-                            "outputTokens": r.usage.output_tokens,
-                        },
-                        **({"barMet": r.bar_met} if r.bar_met is not None else {}),
-                        # The streamed text is replaced by the checked one when a guardrail rewrote the answer.
-                        **({"guardrail": r.guardrail, "text": r.text} if r.guardrail else {}),
-                    },
-                )
+                emit("turn", node, turn_event(r, loop=req.loop.kind, version=req.settings.version))
             case _:
                 pass
     assert result is not None, "run_turn always ends with TurnFinished"
     u = result.usage
     report_usage(Usage(u.input_tokens, u.output_tokens, max(u.requests, 1)))
     return result
+
+
+def turn_event(r: TurnResult, *, loop: str, version: int | None) -> Json:
+    """The `turn` event a finished turn is journalled as; the run trace reads it back (api/run_trace.py)."""
+    return {
+        "model": r.model_name,
+        "status": r.status,
+        # Why the turn ended (TurnResult.stop_reason); the run trace shows it.
+        "stopReason": r.stop_reason,
+        "noAnswer": r.no_answer,
+        "error": r.error,
+        "errorCode": r.error_code,
+        # Which guardrails this turn checked and which the builder switched off.
+        "guardrails": cast(JsonValue, {"checked": r.guardrails_checked, "off": r.guardrails_off}),
+        "modes": [{"mode": m.mode, "reason": m.reason, "fixed": m.fixed} for m in r.modes],
+        # The loop, version and spend the run trace's header and model step show.
+        "loop": loop,
+        "agentVersion": version,
+        "usage": {
+            "calls": r.usage.requests,
+            "inputTokens": r.usage.input_tokens,
+            "outputTokens": r.usage.output_tokens,
+        },
+        **({"barMet": r.bar_met} if r.bar_met is not None else {}),
+        # The discovery cap a call reached; the turn may still have answered, so the stop reason alone does not say.
+        **({"discoveryCapReached": r.discovery_cap_reached} if r.discovery_cap_reached is not None else {}),
+        # The streamed text is replaced by the checked one when a guardrail rewrote the answer.
+        **({"guardrail": cast(JsonValue, r.guardrail), "text": r.text} if r.guardrail else {}),
+    }
 
 
 class PendingApproval(TypedDict):

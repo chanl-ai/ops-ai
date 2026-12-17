@@ -14,6 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useCardAppPage } from '@/hooks/systems-queries';
 import { titleWithoutCount } from '@/lib/format';
+import { inputShown } from '@/lib/masked-values';
 import { consolePath } from '@/lib/safe-href';
 import type { Cell, KindAction, KindNode, KindStatus, Tone } from '@/lib/types/widgets';
 import { cn } from '@/lib/utils';
@@ -306,6 +307,8 @@ export function FormKind({
                 </label>
               );
             const invalid = f.error ? true : undefined;
+            // A masked prefill draws as "Hidden" while the state keeps its token, so a submit still says it was masked.
+            const typed = inputShown(String(values[f.name] ?? ''));
             return (
               <FormField key={f.name} id={id} label={f.label} optional={!f.required} error={f.error} className={cn(f.type === 'textarea' && 'sm:col-span-2')}>
                 {f.type === 'select' ? (
@@ -322,14 +325,14 @@ export function FormKind({
                     </SelectContent>
                   </Select>
                 ) : f.type === 'textarea' ? (
-                  <Textarea id={id} rows={3} placeholder={f.placeholder} value={String(values[f.name] ?? '')} disabled={disabled} aria-invalid={invalid} onChange={(e) => set(f.name, e.target.value)} />
+                  <Textarea id={id} rows={3} placeholder={typed.placeholder ?? f.placeholder} value={typed.value} disabled={disabled} aria-invalid={invalid} onChange={(e) => set(f.name, e.target.value)} />
                 ) : (
                   <Input
                     id={id}
                     type={f.type === 'date' ? 'date' : 'text'}
                     inputMode={f.type === 'number' ? 'decimal' : undefined}
-                    placeholder={f.placeholder}
-                    value={String(values[f.name] ?? '')}
+                    placeholder={typed.placeholder ?? f.placeholder}
+                    value={typed.value}
                     disabled={disabled}
                     aria-invalid={invalid}
                     onChange={(e) => set(f.name, f.type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)}

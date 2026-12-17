@@ -1472,6 +1472,8 @@ export interface components {
             templateMiss?: components["schemas"]["TemplateMiss"] | null;
             /** Text */
             text?: string | null;
+            /** Warnings */
+            warnings?: string[] | null;
         };
         /**
          * ExtractionCorrection

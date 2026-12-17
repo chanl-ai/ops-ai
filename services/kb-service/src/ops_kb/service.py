@@ -53,7 +53,7 @@ from ops_store.schedule import last_slot, next_run
 from .agents import AgentDirectory, Usage
 from .ai import CARD_STEP, AiClients, ai_run, card_lost_claims, on_step, spent_on
 from .cards import on_stored_pieces, repointed, shown_claims, write_card
-from .embedding import Embedder, EmbedFailed, embed_pending
+from .embedding import Embedder, EmbedFailed, current_model, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
 from .people import FORMER_MEMBER, PeopleDirectory, is_person_key
@@ -3007,9 +3007,9 @@ class KnowledgeService:
         """How many of the base's units have a vector of the environment's model; None without one."""
         if self.embedder is None or self.vectors is None or not await self.vectors.ready():
             return None
-        # Read with no model call: the model last heard from, else the one the stored vectors were made by.
+        # Read with no model call: the model last heard from for this account, else the one its vectors were made by.
         width = self.embedder.width
-        model = self.embedder.model or await self.vectors.stored_model(who.tenant_id, width=width)
+        model = await current_model(self.vectors, self.embedder, who.tenant_id)
         embedded, total = await self.vectors.coverage(who.tenant_id, [kb_id], model=model, width=width)
         refusal = self.embedder.refused.get(who.tenant_id)
         return {"model": model, "width": width, "embedded": embedded, "units": total, "refusal": refusal}

@@ -330,11 +330,12 @@ def self_test() -> int:
             ("docs", "skipped"),
         ]
     ]
-    # A shard exits red when a use case fails that config/quarantine.json does not cover (ci_usecases.classify), so its
-    # job conclusion follows that list: the nightly's red uc-040 and uc-390 are covered, a new red uc-999 is not.
-    held = quarantine.active(quarantine.load(), dt.date(2026, 12, 4))
-    own = {"uc-723"}  # a pull request's own use case, held by the nightly list too
-    assert "uc-723" in held, "the nightly list no longer holds uc-723"
+    # A shard exits red when a use case fails that the quarantine does not cover (ci_usecases.classify), so its job
+    # conclusion follows that list: uc-040 and uc-390 are covered, a new red uc-999 is not. The list is a fixture, not
+    # config/quarantine.json: unparking a use case there must not change what this self-test proves.
+    fixture = {"entries": [{"id": uid, "expires": "2026-12-26"} for uid in ("uc-040", "uc-390", "uc-723")]}
+    held = quarantine.active(fixture, dt.date(2026, 12, 4))
+    own = {"uc-723"}  # a pull request's own use case, held by the quarantine list too
     own_red = any(
         r["status"] == "failed"
         for r in ci_usecases.classify([{"id": "uc-723", "code": 1}], ci_usecases.without_own(held, list(own)))
