@@ -43,6 +43,7 @@ from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
 from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProjects
+from .teams import Members
 
 log = get_logger(__name__)
 
@@ -141,6 +142,7 @@ class ProjectCreate:
     store: RiskProjects
     policies: PolicyStore
     lines: BusinessLines
+    people: Members
     stored: bool
 
     async def create(
@@ -251,7 +253,7 @@ class ProjectCreate:
         # Checked before a line is added or a base made, so a refused owner leaves nothing behind. Only a picked owner
         # is checked: with none picked the creator owns it. This is team membership, not access; the owner gets none.
         picked = body.owner_user_id
-        if picked is not None and not await self.lines.people.is_active_member(actor, picked):
+        if picked is not None and not await self.people.is_active_member(actor, picked):
             raise ValidationFailed(
                 "ownerUserId: choose someone in this team as the owner.", details={"field": "ownerUserId"}
             )
@@ -263,7 +265,7 @@ class ProjectCreate:
         if known is not None:
             return known, None
         try:
-            await self.lines.people.require_admin(actor, "team", "manage", in_team=True)
+            await self.people.require_admin(actor, "team", "manage", in_team=True)
         except Forbidden:
             raise ValidationFailed(
                 "businessLine: choose one of this team's business lines. Only a team admin adds a new one.",
