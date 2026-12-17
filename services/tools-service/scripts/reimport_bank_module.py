@@ -32,7 +32,6 @@ WEBHOOK = "notify_webhook"
 FIELD_KEYS = ("name", "type", "required", "description", "format", "enum", "example", "default")
 # Maya Okafor's team in platform-service's directory and the tools seed (services/tools-service/seed/tool_modules.json).
 HOLD_TEAM = "team_ops"
-STORED_SETTINGS = ("BANK_API_KEY", "LEVY_WEBHOOK_SECRET")
 # The fake bank's own values on a local stack (fake_bank's defaults); a deployed stack's come from its environment.
 DEV_BANK_KEY = "dev-bank-key"
 DEV_WEBHOOK_SECRET = "dev-webhook-secret"
@@ -203,20 +202,26 @@ async def ensure_bank_module(
     bank_key: str,
     webhook_secret: str,
     team: str | None = None,
+    module_id: str | None = None,
     report: Callable[[str], object] | None = None,
 ) -> dict[str, Any]:
     """The bank module set up on a stack, from nothing or from where an earlier run left it: the two settings it reads
     (written through `secrets`, a Security admin's client, into `team`, or the caller's own team when none is given),
-    the module itself and its reimport. `report` gets one line per step. Returns the module detail. Idempotent."""
+    the module itself (`module_id` when the caller names it, else found or imported by its host) and its reimport.
+    `report` gets one line per step. Returns the module detail. Idempotent."""
 
     def say(line: str) -> None:
         if report is not None:
             report(line)
 
-    for name, value in zip(STORED_SETTINGS, (bank_key, webhook_secret), strict=True):
-        say(f"{name}: {await ensure_secret(secrets, name, value, team)}")
-    module_id, created = await ensure_module(api, host)
-    say(f"bank module {module_id}: {'imported' if created else 'found'} from https://{host}/openapi.json")
+    # Each line is built here from the setting's name and whether it was created; no value reaches a report.
+    bank_made = await ensure_secret(secrets, "BANK_API_KEY", bank_key, team) == "created"
+    say("BANK_API_KEY: " + ("created" if bank_made else "exists"))
+    hook_made = await ensure_secret(secrets, "LEVY_WEBHOOK_SECRET", webhook_secret, team) == "created"
+    say("LEVY_WEBHOOK_SECRET: " + ("created" if hook_made else "exists"))
+    if module_id is None:
+        module_id, created = await ensure_module(api, host)
+        say(f"bank module {module_id}: {'imported' if created else 'found'} from https://{host}/openapi.json")
     return await reimport(api, module_id, host=host, hold_team=hold_team, approver=approver)
 
 
@@ -284,25 +289,19 @@ async def main() -> None:
         httpx.AsyncClient(base_url=args.agents, headers=security or {}, timeout=60) as approver,
         httpx.AsyncClient(base_url=args.tools, headers=keeper, timeout=60) as secrets,
     ):
-        decider = approver if security else None
-        if args.module:
-            for name, value in zip(STORED_SETTINGS, (args.bank_key, args.webhook_secret), strict=True):
-                print(f"{name}: {await ensure_secret(secrets, name, value, builder.get('X-Team-Id'))}")
-            module_id = args.module
-            module = await reimport(api, module_id, host=args.host, hold_team=args.team, approver=decider)
-        else:
-            module = await ensure_bank_module(
-                api,
-                secrets,
-                decider,
-                host=args.host,
-                hold_team=args.team,
-                bank_key=args.bank_key,
-                webhook_secret=args.webhook_secret,
-                team=builder.get("X-Team-Id"),
-                report=print,
-            )
-            module_id = str(module["id"])
+        module = await ensure_bank_module(
+            api,
+            secrets,
+            approver if security else None,
+            host=args.host,
+            hold_team=args.team,
+            bank_key=args.bank_key,
+            webhook_secret=args.webhook_secret,
+            team=builder.get("X-Team-Id"),
+            module_id=args.module,
+            report=print,
+        )
+        module_id = str(module["id"])
         names = sorted(o["name"] for o in module["operations"])
         hold = next(o for o in module["operations"] if o["name"] == HOLD)
         print(f"module {module_id} ({module['displayName']}): {len(names)} operations: {', '.join(names)}")
