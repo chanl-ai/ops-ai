@@ -241,12 +241,10 @@ class ProjectCreate:
                 "subject: name the agent or workflow for a project of that kind, and only for one.",
                 details={"field": "subject"},
             )
-        # Checked before a line is added or a base made, so a refused owner leaves nothing behind.
-        owner = body.owner(actor)
-        if (
-            owner != actor.user_id
-            and await self.lines.people.store.role_in(actor.tenant_id, actor.team_id, owner) is None
-        ):
+        # Checked before a line is added or a base made, so a refused owner leaves nothing behind. Only a picked owner
+        # is checked: with none picked the creator owns it. This is team membership, not access; the owner gets none.
+        picked = body.owner_user_id
+        if picked is not None and await self.lines.people.store.role_in(actor.tenant_id, actor.team_id, picked) is None:
             raise ValidationFailed(
                 "ownerUserId: choose someone in this team as the owner.", details={"field": "ownerUserId"}
             )
