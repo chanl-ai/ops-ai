@@ -48,13 +48,13 @@ await withUiStack(
       const raviWhy = await ravi.getByTestId('read-only-why').innerText({ timeout: 120_000 });
       const sam = await signIn(browser, consoleUrl, 's.adeyemi@harborpine.example', errors);
       await sam.goto(`${consoleUrl}/build/agents/${AGENT}/channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await sam.getByText('Embeds on other sites').waitFor({ timeout: 120_000 });
+      // Teams are isolated: an admin of Security only does not see Operations' agent, so the page says it is not found.
+      const samGone = await sam.getByTestId('query-not-found').waitFor({ timeout: 120_000 }).then(() => true, () => false);
       const samButton = await sam.getByTestId('widget-embed-open').count();
-      await sam.goto(`${consoleUrl}/build/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const samWhy = await sam.getByTestId('read-only-why').innerText({ timeout: 120_000 });
+      const samWhy = samGone ? await sam.getByTestId('query-not-found').innerText() : '';
       check(
-        '3 whoever may not change the agent is offered no Embed on a page, and the notice names the owning team and never the reader',
-        raviButton === 0 && samButton === 0 && !raviWhy.includes('Ravi Menon') && /Operations/.test(samWhy) && !samWhy.includes('Sam Adeyemi'),
+        '3 a viewer of the team is offered no Embed on a page and the notice never names its reader; an admin of another team finds nothing',
+        raviButton === 0 && samButton === 0 && !raviWhy.includes('Ravi Menon') && samGone && !samWhy.includes('Sam Adeyemi'),
         { raviButton, samButton, raviWhy, samWhy },
       );
       const james = await signIn(browser, consoleUrl, 'j.richardson@harborpine.example', errors);
