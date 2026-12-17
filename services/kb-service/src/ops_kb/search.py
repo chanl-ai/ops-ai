@@ -67,7 +67,7 @@ class HybridRetriever:
             return f"embedding_unavailable: {e.code}", [], 0
         except TimeoutError:
             return "embedding_unavailable: timeout", [], 0
-        served = embedder.model_for(tenant)
+        served = embedder.model_of_account(tenant)
         if served != before:
             # The alias now serves this tenant another model: its vectors of the old one are never compared with the
             # question.

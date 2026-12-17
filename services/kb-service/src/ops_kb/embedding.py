@@ -45,7 +45,7 @@ class Embedder(Protocol):
     # reason search and the base's page give while nothing is embedded, rather than that nothing is embedded yet.
     refused: dict[str, str]
 
-    def model_for(self, tenant: str) -> str:
+    def model_of_account(self, tenant: str) -> str:
         """The model that served the tenant's last answered call; "" until one has. Read it through `current_model`,
         which falls back to the model of the tenant's stored vectors."""
         ...
@@ -74,15 +74,8 @@ class ModelsEmbedder:
     width: int
     served: dict[str, str] = field(default_factory=dict[str, str])
     refused: dict[str, str] = field(default_factory=dict[str, str])
-    last_served: str = ""
 
-    @property
-    def model(self) -> str:
-        """The model of the last reply to any account, for logs and checks. Nothing that picks which vectors to
-        compare reads it: another account's reply sets it, and that account can be served by another model."""
-        return self.last_served
-
-    def model_for(self, tenant: str) -> str:
+    def model_of_account(self, tenant: str) -> str:
         return self.served.get(tenant, "")
 
     async def embed(self, texts: list[str], *, tenant: str) -> tuple[list[list[float]], int]:
@@ -92,13 +85,13 @@ class ModelsEmbedder:
             self.refused[tenant] = e.code
             raise EmbedFailed(e.code, str(e)) from e
         self.refused.pop(tenant, None)
-        self.served[tenant] = self.last_served = done.model
+        self.served[tenant] = done.model
         return done.vectors, done.input_tokens
 
 
 async def current_model(vectors: PgVectorStore, embedder: Embedder, tenant: str) -> str:
     """The model that last answered for this tenant, else the model of one of its stored vectors ("" with none)."""
-    return embedder.model_for(tenant) or await vectors.stored_model(tenant, width=embedder.width)
+    return embedder.model_of_account(tenant) or await vectors.stored_model(tenant, width=embedder.width)
 
 
 def unit_text(heading: str | None, text: str) -> str:
@@ -120,7 +113,7 @@ async def embed_pending(vectors: PgVectorStore, embedder: Embedder, tenant: str,
         # A reply from another model than the one the units were listed for is stored under the model it names; the
         # next listing then holds every unit that model has not embedded.
         found, _ = await embedder.embed([unit_text(u["heading"], u["text"]) for u in units], tenant=tenant)
-        model = embedder.model_for(tenant)
+        model = embedder.model_of_account(tenant)
         rows = [
             UnitVector(unit_id=u["id"], chunk_id=u["chunk_id"], item_id=u["item_id"], vector=v)
             for u, v in zip(units, found, strict=True)
