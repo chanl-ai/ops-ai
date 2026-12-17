@@ -25,8 +25,12 @@ async function read(page, consoleUrl, task, assisted) {
     const shown = (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 500);
     throw new Error(`no decide pane on ${page.url()} for ${task.url}: ${e.message.split('\n')[0]}; the page shows: ${shown}`);
   });
-  // A pending assist shows "Writing a summary…" and the page reads it again until it lands.
-  if (assisted) await decide.getByText('Summary').first().waitFor({ timeout: 90_000 }).catch(() => undefined);
+  // A pending assist shows "Writing a summary and a suggestion…" and the page reads it again until it lands. The words
+  // "a summary" also match the pending text, so the wait is for that text to go, after the AI assist card is there.
+  if (assisted) {
+    await decide.getByText('AI assist').first().waitFor({ timeout: 90_000 }).catch(() => undefined);
+    await decide.getByText(/Writing a summary/).waitFor({ state: 'detached', timeout: 90_000 }).catch(() => undefined);
+  }
   return {
     text: (await decide.innerText()).replace(/\s+/g, ' '),
     // The decision's options (option-<action>); the assist's pick carries a Suggested badge and is never chosen for the person.
