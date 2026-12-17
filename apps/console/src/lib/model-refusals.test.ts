@@ -40,3 +40,15 @@ test('a code the console does not word is answered in plain words, never the ser
   assert.equal(r.code, 'something_new');
   assert.equal(modelRefusal(undefined, false), undefined, 'an error with no code is not a refusal');
 });
+
+test('before permissions load, a refusal worded by role waits instead of telling an admin to ask an admin', () => {
+  // useCan answers undefined until permissions load; the casts keep this test independent of the parameter's type.
+  const unknownRole = undefined as unknown as boolean;
+  const pending = (x: object) => (x as { pending?: boolean }).pending;
+  const r = modelRefusal('provider_auth_failed', unknownRole)!;
+  assert.equal(pending(r), true);
+  assert.equal(r.fixAt, undefined);
+  const same = modelRefusal('provider_timeout', unknownRole)!;
+  assert.equal(pending(same), undefined, 'a sentence that reads the same for everyone does not wait');
+  assert.equal(same.text, modelRefusal('provider_timeout', false)!.text);
+});
