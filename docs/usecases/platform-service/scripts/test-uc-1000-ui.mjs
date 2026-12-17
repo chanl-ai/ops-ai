@@ -283,10 +283,17 @@ await run(
         const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
         const refusal = member.getByTestId('query-forbidden');
         const seen = {};
-        // The pointer, on the area and on its settings page: the sentence and one link to Knowledge.
-        const pointer = async (path) => {
+        // The pointer, on the area and on its settings page: the sentence and one link to Knowledge. The sentence shows
+        // once the check for a risk base answers, so a person who reads Knowledge is read after that answer; one who
+        // cannot read it sends no check.
+        const pointer = async (path, checks = true) => {
+          const answered = checks
+            ? member.waitForResponse((r) => /\/v1\/knowledge-bases\?/.test(r.url()) && new URL(r.url()).searchParams.has('search'), { timeout: 60_000 }).then(() => true, () => false)
+            : Promise.resolve(false);
           await member.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
           const refused = await refusal.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+          // After the answer the link draws on the next render; a stack with no risk base never draws it.
+          if (refused && (await answered)) await refusal.locator('a[href="/data/knowledge"]').waitFor({ timeout: 5000 }).catch(() => {});
           const says = refused && /readable in Knowledge/.test(await refusal.innerText());
           const link = refused ? await refusal.locator('a[href="/data/knowledge"]').count() : 0;
           return { refused, says, link };
@@ -318,7 +325,7 @@ await run(
           const real = await route.fetch();
           await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
         });
-        seen.noKnowledge = await pointer('/risk');
+        seen.noKnowledge = await pointer('/risk', false);
         await member.unroute(ME);
         await member.close();
         const ok =

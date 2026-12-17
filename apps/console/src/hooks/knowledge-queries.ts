@@ -20,6 +20,7 @@ import type {
   SyncOptions,
   WrittenItemInput,
 } from '@/lib/types/knowledge';
+import { isRiskBaseName } from '@/lib/risk-base-name';
 import type { ListParams } from '@/lib/types/query';
 import { useCan } from './me-queries';
 import { useServerList } from './server-list';
@@ -199,7 +200,8 @@ export const useKnowledgeBaseNames = (ids: string[]) => {
 
 /**
  * Whether the person's Knowledge list holds a risk base: a project's own ("Risk: <name>") or the team's Policy library.
- * Asked of the server one base at a time, so a sample install, which makes neither, answers false.
+ * The server's search also matches descriptions and owners, so each page found is checked by name; a sample install,
+ * which makes neither, answers false.
  */
 export const useSeesRiskBase = (enabled: boolean) =>
   useTeamQuery({
@@ -207,8 +209,8 @@ export const useSeesRiskBase = (enabled: boolean) =>
     enabled,
     queryFn: async (): Promise<boolean> => {
       for (const search of ['Risk: ', 'Policy library']) {
-        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { search, pageSize: 1 } }));
-        if (res.data.length > 0) return true;
+        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { search, pageSize: 50 } }));
+        if (res.data.some((k) => isRiskBaseName(k.name))) return true;
       }
       return false;
     },
