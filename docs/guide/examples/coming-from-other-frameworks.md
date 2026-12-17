@@ -301,8 +301,8 @@ read tools as test runs.
 Workflows are durable without extra setup. Every step is recorded, a write is made once, and a run that waits for a
 person holds no worker. An agent's reply is saved when it pauses for an approval, and it continues after the decision.
 A reply sent through chat, in the console or with `ops.chat`, is picked up by a worker if the platform restarts
-partway. A failed workflow run can be sent again from the step that failed with `ops.runs.redrive` or
-`opsai runs redrive`, and the steps that finished are not run again.
+partway. A failed workflow run can be sent again from the step that failed with the console's **Retry** button or
+`ops.runs.redrive` in TypeScript, and the steps that finished are not run again.
 
 A reply started with `ops.agents.run` still runs inside the request, and a background run from Python is lost if the
 calling program exits first. Replaying a workflow run, or starting again from a step you choose, is upcoming:

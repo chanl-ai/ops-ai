@@ -100,6 +100,10 @@ check enforces it. Edited only through a reviewed pull request, never by this ag
 ## Fixes
 Fixes follow the ops-fix-the-class skill (`docs/guide/skills/ops-fix-the-class.md`): sweep for the same fault, fix every place once in the layer that owns the job, and end the commit with a `Siblings:` trailer.
 
+## Local first
+
+Before any push run `make local-verify ROUTES="/a /b"` on the committed branch: it runs the affected UI use cases and walks the changed routes at 1440 and 390 wide on the local stack, and prints every overflowing element's edges at once. A push needs the card's approved plan and architecture review (`scripts/lane.sh --card <id> <lane> <branch>` links the branch to its card). The cloud box starts only for a sha with that green, 2 runs per pull request; a third needs a `box-runs: 3` comment on the card from the orchestrator. Never use the box to find a layout fault.
+
 ## Finish
 The last step of every hand-back, when you made the worktree (ops-handback skill, `docs/guide/skills/ops-handback.md`).
 A specialist working in another agent's worktree leaves it to that agent.

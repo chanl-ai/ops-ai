@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Test sheet opens only on Back",
+  "description": "The knowledge base Test sheet reopens after a followed citation or a browser Back, and no longer covers the settings page on a later visit."
+}

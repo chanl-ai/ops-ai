@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-05",
+  "tag": "fix",
+  "title": "Knowledge answers wait longer",
+  "description": "The Playground gives a slow model fifteen seconds to write an answer and says so when it is still working."
+}

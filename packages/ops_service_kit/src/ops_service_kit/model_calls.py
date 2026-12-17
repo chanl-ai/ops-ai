@@ -62,6 +62,8 @@ class ModelCallError(Exception):
         self.alias = alias
         # The model's own words when it declined (`reply_declined`), cut to REFUSAL_CHARS.
         self.refusal = refusal
+        # Seconds models-service's Retry-After asked a busy caller (429) to wait; None when it named none.
+        self.retry_after: float | None = None
 
 
 def _unreached(e: httpx.HTTPError) -> ModelCallError:
@@ -186,7 +188,20 @@ def refusal(r: httpx.Response) -> ModelCallError:
         error = _Error()
     code = str(error.get("code") or f"http_{r.status_code}")
     message = str(error.get("message") or r.text[:300])
-    return ModelCallError(f"models-service answered {r.status_code} {code}: {message}", code=code, status=r.status_code)
+    said = f"models-service answered {r.status_code} {code}: {message}"
+    refused = ModelCallError(said, code=code, status=r.status_code)
+    try:
+        refused.retry_after = max(0.0, float(r.headers.get("Retry-After", "")))
+    except ValueError:
+        refused.retry_after = None  # absent, or an HTTP date: the caller picks its own wait
+    return refused
+
+
+class _ChatOptions(TypedDict, total=False):
+    """The optional fields of a structured chat request."""
+
+    max_completion_tokens: int
+    temperature: float
 
 
 def _chat_body(alias: str, messages: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
@@ -256,25 +271,32 @@ class ModelCalls:
         parts: Sequence[dict[str, Any]] = (),
         usage: Usage | None = None,
         max_tokens: int | None = None,
+        temperature: float | None = None,
+        replay_key: str | None = None,
     ) -> Any:
         """The answer's arguments; {} when the model answered with something unreadable, which fails the caller's own
         schema check rather than raising. `parts` go after the user text in its message (a page image's
         `image_url`), `run` is the X-Run-Id the call is logged and capped under, and `usage` is added to once the call
-        is answered."""
+        is answered. `replay_key` (X-Replay-Key) names the call so models-service answers a repeat of it from the
+        recorded answer without charging again (a background job retaken after its worker was lost)."""
         content: str | list[dict[str, Any]] = [{"type": "text", "text": user}, *parts] if parts else user
         messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
         tools = [{"type": "function", "function": {"name": "final_result", "parameters": schema}}]
         headers = {**_headers(self.key, tenant, step, sensitivity), **({"X-Run-Id": run} if run else {})}
-        limit = {"max_completion_tokens": max_tokens} if max_tokens is not None else {}
+        if replay_key:
+            headers["X-Replay-Key"] = replay_key
+        limit = _ChatOptions(max_completion_tokens=max_tokens) if max_tokens is not None else _ChatOptions()
+        pinned = _ChatOptions(limit)
+        if temperature is not None:
+            pinned["temperature"] = temperature
         for name in dict.fromkeys((self.alias, FALLBACK_ALIAS)):
-            try:
-                r = await self.http.post(
-                    CHAT_ROUTE,
-                    headers=headers,
-                    json=_chat_body(name, messages, tools=tools, tool_choice="required", **limit),
-                )
-            except httpx.HTTPError as e:
-                raise _unreached(e) from e
+            # A pinned temperature makes a scoring call repeatable; a model that takes none (400 naming it) is asked
+            # again without it.
+            body = _chat_body(name, messages, tools=tools, tool_choice="required", **pinned)
+            r = await self._post_chat(headers, body)
+            if temperature is not None and r.status_code == 400 and "temperature" in r.text:
+                body = _chat_body(name, messages, tools=tools, tool_choice="required", **limit)
+                r = await self._post_chat(headers, body)
             if r.status_code == 404 and "alias_not_found" in r.text and name != FALLBACK_ALIAS:
                 continue
             if r.status_code >= 400:
@@ -283,6 +305,13 @@ class ModelCalls:
                 raise refused
             return _structured_answer(r, name, usage)
         raise ModelCallError(f"models-service has neither {self.alias} nor {FALLBACK_ALIAS}", code="alias_not_found")
+
+    async def _post_chat(self, headers: dict[str, str], body: object) -> httpx.Response:
+        """One structured chat request, its body built by _chat_body."""
+        try:
+            return await self.http.post(CHAT_ROUTE, headers=headers, json=body)
+        except httpx.HTTPError as e:
+            raise _unreached(e) from e
 
     async def embed(
         self,
@@ -329,11 +358,12 @@ class IngestModel:
     input_tokens: int = 0
     output_tokens: int = 0
 
-    def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
+    def complete(self, prompt: str, *, alias: str, max_tokens: int, step: str | None = None) -> str:
         """The reply's text from `alias`, else from FALLBACK_ALIAS while models-service has no alias of that name, as
-        `structured` does: a source's step names a model only some installs define."""
+        `structured` does: a source's step names a model only some installs define. `step` bills one call under
+        another step of the same run."""
         headers = {
-            **_headers(self.key, self.tenant, self.step, self.sensitivity),
+            **_headers(self.key, self.tenant, step or self.step, self.sensitivity),
             **({"X-Run-Id": self.run_id} if self.run_id else {}),
             **({"X-Run-Spend-Cap": self.run_cap} if self.run_id and self.run_cap else {}),
         }

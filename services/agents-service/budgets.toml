@@ -118,8 +118,9 @@ queries = 7
 query = { version = "1" }
 
 ["GET /v1/agents/{agent_id}/spec"]
-# The row, the version, and the skills, guardrails and widget it pins, each read once.
-queries = 5
+# The row, the version, and the skills, guardrails and widget it pins, each read once, and the workspace's section
+# list, whose labels head a brief section stored without a name.
+queries = 6
 
 ["GET /v1/agents/{agent_id}/helpers"]
 # The row, its newest version, and every helper with its served version in one join.

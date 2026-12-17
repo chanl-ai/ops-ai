@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Card claims keep pointing at live pieces",
+  "description": "Card claims follow their piece after a new version, unscored pieces are not cached, and not-found answers are always declined."
+}

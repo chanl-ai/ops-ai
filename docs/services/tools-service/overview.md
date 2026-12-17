@@ -2,7 +2,7 @@
 
 Status: current, checked against the code on 2026-11-18. Built: the registry, imports from OpenAPI and MCP, app accounts and sign-in, secrets, the egress allow-list, the gateway, mock answers, the MCP server and the call log. Not built: spec upload by file, MCP over stdio, a key management service.
 
-The tools service is the one way out for tool calls. It keeps the registry behind the console's Tools and Apps pages:
+The tools service is the one way out for tool calls. It keeps the registry behind the console's Tools and Connected apps pages:
 each tool is an operation of a tool module, with who owns it, how the system is reached and signed in to, its
 versions, its security reviews and which workflows may call it until when. Every call, from an agent, a workflow, the
 test console or an outside assistant, is checked here against the operation's schema, limits and policy, signed in

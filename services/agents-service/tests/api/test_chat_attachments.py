@@ -16,6 +16,7 @@ from ops_agents.api.chat_attachments import ChatAttachmentReader
 from ops_agents.api.chat_threads import chat_row
 from ops_agents.api.deps import Runtime
 from ops_documents_client.testing import FakeDocumentsService
+from ops_files_client import Purpose
 from ops_files_client.testing import FakeFilesService
 from tests.api.test_chat import new_thread, send
 from tests.api.test_chat_on_graph import stack  # noqa: F401  # pyright: ignore[reportUnusedImport] - fixture
@@ -37,10 +38,18 @@ class Rig:
         assert row is not None
         return str(row.team_id)
 
-    async def put(self, team: str, name: str, pages: list[str] | None, *, tenant: str = "local") -> dict[str, Any]:
+    async def put(
+        self,
+        team: str,
+        name: str,
+        pages: list[str] | None,
+        *,
+        tenant: str = "local",
+        purpose: Purpose = "chat_attachment",
+    ) -> dict[str, Any]:
         writer = self.files.client(service="kb", scopes=["files:view", "files:create"])
         stored = await writer.write(
-            tenant, team, name.encode() + b"\n", name=name, mime="application/pdf", purpose="chat_attachment",
+            tenant, team, name.encode() + b"\n", name=name, mime="application/pdf", purpose=purpose,
             uploaded_by="james",
         )  # fmt: skip
         self.files.files[stored.file.id]["scan"] = {"status": "clean"}

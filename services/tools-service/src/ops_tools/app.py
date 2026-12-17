@@ -498,12 +498,13 @@ def create_gateway_app(
         """This service's background processes and their state; counts and error types only, no record's data."""
         return {"processes": background_report(await LOCAL_BEATS.read(), "tools", time.time())}
 
-    def team_view(caller: Principal) -> Sees | None:
-        """The modules a run of the caller's team may reach: its own, workspace-level ones, and those approved
-        for one of its workflows, a grant that covers the team's agents too. None for a token naming no team, which
-        acts for the whole tenant."""
+    def team_view(caller: Principal) -> Sees:
+        """The modules a request of the caller's team may list, read and run: its own, workspace-level ones, and those
+        approved for one of its workflows, a grant that covers the team's agents too. A token naming no team reaches
+        only the modules with no team, so a request outside a team never lists, reads, runs or approves another
+        team's module or grant."""
         if not caller.team_id:
-            return None
+            return lambda m, operation=None: m.get("team_id") is None
         team = (directory or Directory(teams=())).team(caller.team_id)
         return lambda m, operation=None: (directory or Directory(teams=())).sees_module(team, m, operation)
 
@@ -580,7 +581,9 @@ def create_gateway_app(
         on. The review service asks here how many approvers a call needs instead of reading the registry itself. Read
         under `tools:view`, as the grantable operations are; a tool of another team answers 404."""
         can(caller, "tools", "view", what="the tool's access")
-        access, policy, output, deadline = await registry.described(name, caller.tenant_id, caller.team_id)
+        access, policy, output, deadline = await registry.described(
+            name, caller.tenant_id, caller.team_id, team_view(caller)
+        )
         if access == "unknown":
             return as_response(Refused("", 404, "not_found", [f"tool {name} is not registered with the gateway"]))
         approval = (
@@ -706,7 +709,7 @@ def create_gateway_app(
         no_person = x_acting_for == ACTING_FOR_NO_PERSON
         named = x_acting_for if x_acting_for and not no_person else None
         acting = await resolved_auth.identity.acting_for(named, caller) if named else None
-        minted = await minter.mint(caller, body, acting, no_person=no_person)
+        minted = await minter.mint(caller, body, acting, no_person=no_person, sees=team_view(caller))
         return ok(minted.model_dump(by_alias=True))
 
     @app.post("/v1/code-runs/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())

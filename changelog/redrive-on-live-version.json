@@ -1,0 +1,1 @@
+{"date": "2026-12-02", "title": "Run a failed item again on the fixed workflow", "description": "A failed run can now run again on the workflow's live version, from the step that failed, without repeating the steps before it.", "tag": "improved"}

@@ -32,7 +32,8 @@ await withUiStack(
       const select = james.getByTestId('default-agent-select');
       await select.waitFor({ timeout: 120_000 });
       const off = await select.isDisabled();
-      const hint = await james.getByText('A team admin changes this.').isVisible().catch(() => false);
+      // The lock beside the control names the permission it needs (team.manage), from the permission check.
+      const hint = await james.locator('[data-testid="setting-lock"][data-cell="team.manage"]').isVisible().catch(() => false);
       const put = await fetch(`${agents}/v1/default-agent`, { method: 'PUT', headers: as(await tokenFor(JAMES)), body: JSON.stringify({ agentId: 'ag_branch' }) });
       check('1 a builder cannot change the default: the control is off and his PUT is 403', off && hint && put.status === 403, { off, hint, status: put.status });
 

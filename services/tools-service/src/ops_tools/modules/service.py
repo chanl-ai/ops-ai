@@ -6,8 +6,11 @@ workflow approvals with expiry that the requester never decides, the refusal of 
 console's deny reasons. A method reads the module aggregate, changes it, and writes it back against the revision it
 read, so two concurrent edits cannot overwrite each other.
 
-Not here yet: discovery and import from OpenAPI or MCP, auditing to platform-service, and granting approved
-operations to a workflow's agent (agents-service owns grants).
+A tool made to ask first applies at once and is written to the account's audit log (ops_store.audit), since no
+version records it; every other change waits for publish.
+
+Not here yet: discovery and import from OpenAPI or MCP, auditing other edits to platform-service, and granting
+approved operations to a workflow's agent (agents-service owns grants).
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NotRequired, TypedDict, cast
@@ -25,7 +29,7 @@ import httpx
 import yaml
 from pydantic import JsonValue
 
-from ops_access import ANY_TEAM, Access, require_provisioner
+from ops_access import ANY_TEAM, Access, EffectiveAnswer, require_provisioner
 from ops_identity import Principal
 from ops_service_kit import narrow
 from ops_service_kit.errors import (
@@ -42,6 +46,7 @@ from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
 from ops_service_kit.names import slugify
 from ops_store import isolation
+from ops_store.audit import entry as audit_entry
 from ops_store.listing import ListPage
 
 from .. import mcp, transform
@@ -92,6 +97,7 @@ from ..store.modules import (
     StoredOperation,
     TitleOf,
     Version,
+    asks_first,
     grant_views,
     operation_defaults,
     restored_operation,
@@ -104,7 +110,17 @@ from . import openapi
 from .directory import Directory, Team, owns_module
 from .discovered import Discovered, DiscoveredOperation, DiscoverySummary, PublicDiscovered, PublicOperation
 from .executions import CallRowJson, DayJson, ModuleActivityJson, call_row
-from .policy import PublishPolicy, RequesterMayDecide, ToolsMode, WriteApprovals, own_request_refusal, tool_mode
+from .policy import (
+    PublishPolicy,
+    RequesterMayDecide,
+    ToolsMode,
+    WorkspacePeople,
+    WriteApprovals,
+    asks_less,
+    own_request_refusal,
+    stricter_answer,
+    tool_mode,
+)
 from .review_events import ACCESS_REQUESTED, access_event, policy_changed_event
 from .reviews import ReviewOpener
 from .schemas import (
@@ -413,6 +429,55 @@ class ModuleDetail(ModuleRow):
     runContexts: list[RunContext]
     canDelete: NotRequired[bool]
     canPublish: NotRequired[bool]
+    # Set only on a save during a review that applied its stricter approval and refused the rest.
+    notSaved: NotRequired[NotSavedView]
+
+
+class NotSavedView(TypedDict):
+    """The fields a save left unsaved, as the patch names them, and one sentence that says why."""
+
+    fields: list[str]
+    message: str
+
+
+# The approval fields a save during a review may still apply; every other field it sends is refused then.
+_APPROVAL_KEYS = frozenset({"approvalMode", "approvers", "requiresApproval"})
+# The wording guide's curly apostrophe, written as an escape so the linter does not read it as a stray quote.
+NOT_SAVED_WHILE_REVIEWED = "Not saved until Security\u2019s review ends"
+# Each patch key as a person reads it, kept short so the not-saved sentence the console, CLI and SDK print as sent stays
+# under 20 words for as many fields as a save is likely to send.
+_FIELD_WORDS: dict[str, str] = {
+    "method": "method",
+    "path": "path",
+    "headers": "headers",
+    "body": "body",
+    "bodyEncoding": "body encoding",
+    "responseTransform": "response transform",
+    "timeoutMs": "timeout",
+    "enabled": "on/off switch",
+    "reviewerRole": "reviewer role",
+    "rateLimitPerMin": "rate limit",
+    "binding": "record binding",
+    "amountMax": "amount limit",
+    "description": "description",
+    "approverTeam": "approver team",
+    "stepUp": "step-up",
+    "needsPerson": "person check",
+    "scopes": "scopes",
+    "access": "access",
+    "input": "inputs",
+    "stub": "mock response",
+    "code": "function",
+}
+
+
+def _not_saved(fields: set[str]) -> NotSavedView:
+    """What a save during a review refused: every key the patch sent other than the approval fields, by the name the
+    caller sent it, whether or not its value differed (none of them was saved), and one sentence naming them."""
+    sent = {OperationPatchIn.model_fields[f].alias or f if f in OperationPatchIn.model_fields else f for f in fields}
+    refused = sorted(sent - _APPROVAL_KEYS)
+    named = ", ".join(_FIELD_WORDS.get(f, f) for f in refused) or "the rest"
+    return {"fields": refused, "message": f"{NOT_SAVED_WHILE_REVIEWED}: {named}."}
 
 
 class SecretSetting(TypedDict):
@@ -426,6 +491,9 @@ class AnswerView(TypedDict, total=False):
     answerSource: str
     answerRole: str | None
     waits: bool
+    # What calls run right now; differs from the above while a looser answer waits for Security.
+    liveAnswer: str
+    liveApprovers: int
 
 
 class OperationView(AnswerView):
@@ -752,21 +820,118 @@ _MODE_WORDS: dict[str | None, str] = {
 }
 
 
-def _differs_from_published(m: Aggregate) -> bool:
-    """Whether the operations about to go live differ from the published ones (the baseline) in anything Security
-    reviews. Publish decides major from this, never from the edit history alone, so a change reaches calls without
-    review by no route: an edit, an import, or a declined version's edits left in place."""
+def _code_added(o: Operation, before: StoredOperation) -> list[str]:
+    """The tools and secrets a code operation may now use that its published copy could not, the major part of a code
+    edit (_code_changes); a source or limits edit alone is minor."""
+    code = o.get("code")
+    if not code:
+        return []
+    had = before.get("code") or {"bindings": [], "secrets": []}
+    tools = set(code["bindings"]) - set(had.get("bindings") or [])
+    return sorted(tools | (set(code["secrets"]) - set(had.get("secrets") or [])))
+
+
+# Each reviewed field in the words a change line uses, and the staged lines that already name it: a staged line's
+# field, else its kind (a call or input edit is one schema_changed line; an access change resets the approval fields).
+_REVIEWED_WORDS: dict[str, tuple[str, frozenset[str]]] = {
+    "method": ("Call", frozenset({"schema_changed"})),
+    "path": ("Call", frozenset({"schema_changed"})),
+    "body": ("Call body", frozenset({"schema_changed"})),
+    "body_encoding": ("Call body", frozenset({"schema_changed"})),
+    "input": ("Input", frozenset({"schema_changed"})),
+    "access": ("Access", frozenset({"access"})),
+    "requires_approval": ("Approval", frozenset({"approvalMode", "access"})),
+    "approval_mode": ("Approval", frozenset({"approvalMode", "access"})),
+    "reviewer_role": ("Reviewer role", frozenset({"reviewerRole", "approvalMode"})),
+    "enabled": ("Exposure to workflows", frozenset({"enabled"})),
+    "binding": ("Record binding", frozenset({"binding"})),
+    "amount_max": ("Amount limit", frozenset({"amountMax", "access"})),
+    "needs_person": ("Needs a person", frozenset({"needsPerson"})),
+    "approvers": ("Approver count", frozenset({"approvers"})),
+    "approver_team": ("Approver team", frozenset({"approverTeam"})),
+    "step_up": ("Step-up", frozenset({"stepUp"})),
+}
+
+
+def _differs_from_published(m: Aggregate) -> list[Change]:
+    """The major changes between the operations about to go live and the published ones (the baseline): anything
+    Security reviews, a code operation's new tool or secret included; empty when there is none. Publish decides major
+    from this, never from the edit history alone, so a change reaches calls without review by no route: an edit, an
+    import, or a declined or returned version's edits left in place, whatever minor edit is staged on top of them. The
+    lines are what the reviewer reads for changes no staged line names (_unnamed)."""
     baseline = m["baseline"]
     if baseline is None:
-        return False
+        return []
     published = {o.get("id"): o for o in published_operations(baseline)}
+    out: list[Change] = []
     for o in m["operations"]:
+        name = o["name"]
         before = published.get(o["id"])
         if before is None:
-            return True
-        if any(_reviewed(o, k) != _reviewed(before, k) for k in REVIEWED if k in before):
-            return True
-    return False
+            out.append({"operation": name, "kind": "added", "detail": f"New {o['access']} operation", "major": True})
+            continue
+        said: set[str] = set()
+        for k in REVIEWED:
+            if k in before and _reviewed(o, k) != _reviewed(before, k):
+                words, _ = _REVIEWED_WORDS.get(k, (k, frozenset()))
+                if words not in said:
+                    said.add(words)
+                    out.append(
+                        {"operation": name, "kind": "settings", "detail": f"{words} changed", "major": True, "field": k}
+                    )
+        if added := _code_added(o, before):
+            detail = f"May now use {', '.join(added)}"
+            out.append({"operation": name, "kind": "binding_changed", "detail": detail, "major": True, "field": "code"})
+    return out
+
+
+def _unnamed(found: list[Change], staged: list[Change]) -> list[Change]:
+    """The major changes found against the published copy that no staged line names, so a version sent to Security
+    lists every one: a returned version's secret is not hidden behind the minor edit saved after it."""
+    names: dict[str, set[str]] = {}
+    for c in staged:
+        names.setdefault(c["operation"], set()).update({c["kind"], c.get("field") or c["kind"]})
+    out: list[Change] = []
+    for c in found:
+        k = c.get("field") or ""
+        if k == "code":
+            # A staged code line names the tools and secrets it added to the row; the same words name the same ones.
+            named = any(s["operation"] == c["operation"] and s["detail"] == c["detail"] for s in staged)
+        else:
+            covers = frozenset({"added"}) if c["kind"] == "added" else _REVIEWED_WORDS.get(k, ("", frozenset()))[1]
+            named = bool(covers & names.get(c["operation"], set()))
+        if not named:
+            out.append(c)
+    return out
+
+
+def _unpublished_fields(m: Aggregate) -> set[str]:
+    """The operation fields that differ from the baseline copy calls run ("operation" when one was added or removed);
+    empty when there is no baseline. Every field counts, headers, timeout and transform too: those are minor for
+    Security but still wait for a publish. Both sides go through restored_operation, since the copy is JSON and holds
+    its numbers as text."""
+    baseline = m["baseline"]
+    if baseline is None:
+        return set()
+    published = {o.get("id"): o for o in published_operations(baseline)}
+    if set(published) != {o["id"] for o in m["operations"]}:
+        return {"operation"}
+    differ: set[str] = set()
+    for o in m["operations"]:
+        row = restored_operation(json.loads(json.dumps(o, default=str)))
+        copy = restored_operation(published[o["id"]])
+        differ |= {k for k in row if row.get(k) != copy.get(k)}
+    return differ
+
+
+def _runs_as_published(m: Aggregate) -> bool:
+    """Whether every operation is exactly its baseline copy, so dropping the baseline changes nothing calls run."""
+    return not _unpublished_fields(m)
+
+
+# What a returned version may hold and still publish again without a review: the call settings a publish lists as minor
+# (_shape_changes). A code edit, a new secret or binding, or any reviewed field sends it to Security again.
+_MINOR_LEFTOVERS = frozenset({"headers", "timeout_ms", "response_transform"})
 
 
 def _refuse_during_review(m: Aggregate, what: str) -> None:
@@ -774,6 +939,75 @@ def _refuse_during_review(m: Aggregate, what: str) -> None:
     or another version on top would ride along unreviewed or leave the approval deciding nothing."""
     if any(v["status"] == "in_review" for v in m["versions"]):
         raise Conflict(f"A version is waiting for Security's review; {what} once it is decided.")
+
+
+class Tightened(TypedDict, total=False):
+    """The approval fields a save applies at once, as the operation row names them."""
+
+    approval_mode: str | None
+    requires_approval: bool | None
+    approvers: int
+
+
+def _count(v: JsonValue) -> int:
+    """An approver count as a baseline copy holds it (JSON, so maybe text); one when unset."""
+    return int(v) if isinstance(v, int | float | str) and str(v).strip() else 1
+
+
+def _tighten_baseline(
+    baseline: list[dict[str, JsonValue]], op_id: str, tightened: Tightened, *, keep_stricter: bool = True
+) -> None:
+    """Writes an at-once tightening into the baseline copy of the operation, which calls run while a change waits for
+    Security. Where a looser answer is already staged, the copy keeps the stricter of its answer and the new one, so a
+    tightening on top of a staged loosening never loosens what calls see. A copy without the field (written before it
+    existed) is left alone: calls read that field from the operation itself, which holds the new answer.
+    `keep_stricter` false (a one-person workspace, where a looser answer applies at once too) writes the new answer."""
+    for copy in baseline:
+        if copy.get("id") != op_id:
+            continue
+        if not keep_stricter:
+            if "approval_mode" in tightened and "approval_mode" in copy:
+                copy["approval_mode"] = tightened["approval_mode"]
+            if "requires_approval" in tightened and "requires_approval" in copy:
+                copy["requires_approval"] = tightened["requires_approval"]
+            if "approvers" in tightened and "approvers" in copy:
+                copy["approvers"] = tightened["approvers"]
+            continue
+        if "approval_mode" in tightened and "approval_mode" in copy:
+            kept = copy["approval_mode"]
+            copy["approval_mode"] = stricter_answer(kept if isinstance(kept, str) else None, tightened["approval_mode"])
+            took = copy["approval_mode"] == tightened["approval_mode"]
+            if took and "requires_approval" in tightened and "requires_approval" in copy:
+                copy["requires_approval"] = tightened["requires_approval"]
+        if "approvers" in tightened and "approvers" in copy:
+            copy["approvers"] = max(_count(copy["approvers"]), tightened["approvers"])
+
+
+class LiveAnswer(TypedDict):
+    approvalMode: str | None
+    approvers: int
+
+
+def _answer_of(o: Operation) -> LiveAnswer:
+    return {"approvalMode": o.get("approval_mode"), "approvers": int(o.get("approvers") or 1)}
+
+
+def _as_json(a: LiveAnswer) -> dict[str, JsonValue]:
+    return {"approvalMode": a["approvalMode"], "approvers": a["approvers"]}
+
+
+def _live_answer(baseline: list[dict[str, JsonValue]], o: Operation) -> LiveAnswer:
+    """The answer calls run for operation `o`: its copy in `baseline` (the published operations calls keep while a
+    change waits for Security), field by field, falling back to the row for a field the copy lacks or a copy that is
+    missing (an operation added since publishing)."""
+    row = _answer_of(o)
+    copy = next((b for b in published_operations(baseline) if b.get("id") == o["id"]), None)
+    if copy is None:
+        return row
+    return {
+        "approvalMode": copy.get("approval_mode") if "approval_mode" in copy else row["approvalMode"],
+        "approvers": int(copy.get("approvers") or 1) if "approvers" in copy else row["approvers"],
+    }
 
 
 def refuse(problems: list[str]) -> None:
@@ -821,6 +1055,9 @@ class ModuleService:
     # when the same call from chat would. Left as is, the settings cannot be read and every write without its own
     # answer waits.
     approvals: WriteApprovals = WriteApprovals()
+    # How many people the workspace has and whether an admin keeps security steps on, set where the app is built. Left
+    # as is it reads nothing and counts two people, so every looser change waits for Security.
+    people: WorkspacePeople = WorkspacePeople(None)
 
     def __init__(
         self,
@@ -1047,7 +1284,7 @@ class ModuleService:
             "maskedOutput": o["masked_output"],
             "binding": o["binding"],
             "rateLimitPerMin": o["rate_limit_per_min"],
-            "requiresApproval": o["requires_approval"],
+            "requiresApproval": asks_first(o),
             "approvalMode": o.get("approval_mode"),
             "reviewerRole": o.get("reviewer_role"),
             "approvers": policy["approvers"],
@@ -1171,23 +1408,39 @@ class ModuleService:
         tenant = str(m["tenant_id"])
         levels = levels or await self.approvals.levels(tenant, team.id)
         by_name = {str(o["name"]): o for o in m["operations"]}
+        baseline = m["baseline"]
         out: list[OperationView] = []
         for row in shown:
             o = by_name[str(row["name"])]
             if o["access"] not in WRITES:
                 out.append(row)
                 continue
-            ans = await self.approvals.answer(
-                tenant,
-                team.id,
-                m,
-                access=o["access"],
-                setting=tool_mode(o),
-                reviewer_role=o.get("reviewer_role"),
-                approvers=approval_policy(m, o)["approvers"],
-                levels=levels,
-                test_account=bool(m.get("sandbox")),
-                tool=str(o["name"]),
+
+            async def answer_for(op: Operation) -> EffectiveAnswer:
+                return await self.approvals.answer(
+                    tenant,
+                    team.id,
+                    m,
+                    access=op["access"],
+                    setting=tool_mode(op),
+                    reviewer_role=op.get("reviewer_role"),
+                    approvers=approval_policy(m, op)["approvers"],
+                    levels=levels,
+                    test_account=bool(m.get("sandbox")),
+                    tool=str(op["name"]),
+                )
+
+            ans = await answer_for(o)
+            # What calls run right now: while a change waits for Security they run the baseline copy, so the page shows
+            # that next to the staged row instead of the row's answer.
+            live = _live_answer(baseline, o) if baseline is not None else _answer_of(o)
+            row_now = _answer_of(o)
+            live_ans = (
+                ans
+                if live == row_now
+                else await answer_for(
+                    cast(Operation, {**o, "approval_mode": live["approvalMode"], "approvers": live["approvers"]})
+                )
             )
             out.append(
                 {
@@ -1196,6 +1449,8 @@ class ModuleService:
                     "answerSource": ans["source"],
                     "answerRole": ans["reviewerRole"],
                     "waits": ans["waits"],
+                    "liveAnswer": live_ans["answer"],
+                    "liveApprovers": live["approvers"],
                 }
             )
         return out
@@ -1901,9 +2156,10 @@ class ModuleService:
     def _stage(self, m: Aggregate, changes: list[Change]) -> None:
         pending: list[Change] = list(m["pending"])
         for c in changes:
-            i = next(
-                (n for n, p in enumerate(pending) if p["operation"] == c["operation"] and p["kind"] == c["kind"]), -1
-            )
+            # Keyed by field as well: an approval change and a header edit are both "settings", and one must not
+            # replace the other, or the header edit leaves the list while it still waits.
+            key = (c["operation"], c["kind"], c.get("field"))
+            i = next((n for n, p in enumerate(pending) if (p["operation"], p["kind"], p.get("field")) == key), -1)
             if i >= 0:
                 pending[i] = c
             else:
@@ -1911,13 +2167,33 @@ class ModuleService:
         m["pending"] = pending
 
     @staticmethod
-    def _take_baseline(m: Aggregate) -> None:
+    def _drop_undone(m: Aggregate, o: Operation) -> None:
+        """Drops this operation's staged answer or approver count once the row is back at what calls run (a tightening
+        that undoes a staged loosening), and the baseline with it only when no operation differs from it in any field,
+        so Security is not asked to review a change that changes nothing and no other staged edit (a header, a timeout,
+        a returned version's edits) reaches calls without a publish."""
+        live = _live_answer(m["baseline"] or [], o)
+        row = _answer_of(o)
+        same = {
+            "approvalMode": live["approvalMode"] == row["approvalMode"],
+            "approvers": live["approvers"] == row["approvers"],
+        }
+        m["pending"] = [
+            p for p in m["pending"] if not (p["operation"] == o["name"] and same.get(str(p.get("field")), False))
+        ]
+        if not m["pending"] and _runs_as_published(m):
+            m["baseline"] = None
+
+    @staticmethod
+    def _ever_published(m: Aggregate) -> bool:
+        """Whether any call has run this module's operations: a module never published runs none."""
+        return m["status"] == "published" or any(v["status"] in ("published", "deprecated") for v in m["versions"])
+
+    @classmethod
+    def _take_baseline(cls, m: Aggregate) -> None:
         """Keeps the published operations as the baseline calls run while edits wait for review. A module never
         published runs no call, so its edits apply as made and the first review approves them."""
-        ever_published = m["status"] == "published" or any(
-            v["status"] in ("published", "deprecated") for v in m["versions"]
-        )
-        if m["baseline"] is None and ever_published:
+        if m["baseline"] is None and cls._ever_published(m):
             m["baseline"] = json.loads(json.dumps(m["operations"], default=str))
 
     async def _append(self, who: Caller, m: Aggregate, ops_in: list[DiscoveredOperation]) -> None:
@@ -2034,7 +2310,11 @@ class ModuleService:
         o = next((x for x in m["operations"] if x["id"] == op_id), None)
         if o is None:
             raise NotFound("Operation")
-        _refuse_during_review(m, "edit operations")
+        # While a version waits for Security only a stricter answer is saved (below); anything else is refused then.
+        reviewing = any(v["status"] == "in_review" for v in m["versions"])
+        # The row before this save: a save during a review that also carries a refused edit goes back to it and keeps
+        # only its stricter answer.
+        original = deepcopy(o)
         # Read through the dump: the attribute is deprecated, and reading it warns on every edit.
         flag = patch.model_dump(include={"requires_approval"})["requires_approval"]
         two = int(o.get("approvers") or 1) > 1 and patch.approvers != 1
@@ -2095,7 +2375,20 @@ class ModuleService:
             )
         access = patch.access
         answer_before = o.get("approval_mode")
-        self._take_baseline(m)
+        approvers_before = int(o.get("approvers") or 1)
+        # What calls run while a change waits for Security, copied before this edit touches the row; kept as the
+        # baseline only when something here is staged, so a save that only makes the tool stricter leaves none.
+        published_copy = json.loads(json.dumps(m["operations"], default=str))
+        # A published module's stricter answer reaches calls at once: Security reviews only a change that asks less.
+        # A module never published runs no call, so its edits are staged for the first version as before.
+        live = self._ever_published(m)
+        # A one-person workspace meets no security step (R-ACCESS-4): there a looser answer applies at once as well,
+        # since nobody else could review it. Read only for a published module; a failed read keeps the review.
+        lone = live and not await self.people.security_steps(who.tenant_id)
+        loosened = False
+        # The at-once part of this save: what it said, and the fields the baseline takes too.
+        applied: list[str] = []
+        tightened: Tightened = {}
         changes: list[Change] = self._shape_changes(o, shape)
         name = o["name"]
         if new_input is not None:
@@ -2105,7 +2398,16 @@ class ModuleService:
             # Either way the agent-facing contract changes: a read that writes needs an approval, a write made a read
             # loses it. Security reviews both.
             detail = f"Access {o['access']} → {access}"
-            changes.append({"operation": name, "kind": "access_widened", "detail": detail, "major": True})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "access_widened",
+                    "detail": detail,
+                    "major": True,
+                    "field": "access",
+                    "staged": access,
+                }
+            )
             o["access"] = access
             # A read never waits; a read made a write has no approval setting of its own yet, so the team default
             # decides. A requiresApproval in the same patch applies after this.
@@ -2122,90 +2424,233 @@ class ModuleService:
                 )
             )
             if patch.enabled:
-                changes.append({"operation": name, "kind": "added", "detail": "Exposed to workflows", "major": True})
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "added",
+                        "detail": "Exposed to workflows",
+                        "major": True,
+                        "field": "enabled",
+                        "staged": True,
+                    }
+                )
             elif users:
                 verb = "calls" if len(users) == 1 else "call"
                 detail = f"Hidden from workflows; breaks {', '.join(users)}, which {verb} it"
-                changes.append({"operation": name, "kind": "removed", "detail": detail, "major": True})
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "removed",
+                        "detail": detail,
+                        "major": True,
+                        "field": "enabled",
+                        "staged": False,
+                    }
+                )
             else:
                 detail = "Hidden from workflows; no workflow is approved for it"
-                changes.append({"operation": name, "kind": "removed", "detail": detail, "major": False})
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "removed",
+                        "detail": detail,
+                        "major": False,
+                        "field": "enabled",
+                        "staged": False,
+                    }
+                )
             o["enabled"] = patch.enabled
-        flag_changed = flag is not None and flag != o.get("requires_approval")
-        if flag is not None:
-            # Kept as sent for older readers; the approval_mode change below is what is logged and enforced.
+        flag_changed = flag is not None and flag != asks_first(o)
+        if flag is not None and "approval_mode" not in fields:
+            # A read's flag, kept as sent; on a write the flag became approval_mode above.
             o["requires_approval"] = flag
         if "approval_mode" in fields and mode != o.get("approval_mode"):
+            # The answer is now a person's. A stored requires_approval true says its seed declared the wait, which a
+            # workspace with makers' asks off drops (maker_asks), so it is cleared; older readers get the flag back
+            # from approval_mode (asks_first).
+            o["requires_approval"] = None
             before_mode = o.get("approval_mode")
-            # Asking less than the app and team do, or handing the answer back to them, widens what runs unattended:
-            # Security reviews it. Asking a reviewer is stricter and publishes as a minor change.
+            # Asking less, or handing the answer back to an app that may ask less in some team, widens what runs
+            # unattended: Security reviews it. A stricter answer applies at once (asks_less holds the rule).
             detail = f"Approval {_MODE_WORDS[before_mode]} → {_MODE_WORDS[mode]}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": mode != "reviewer"})
+            looser = asks_less(before_mode, mode)
+            if live and (not looser or lone):
+                loosened = loosened or looser
+                applied.append(detail)
+                tightened.update({"approval_mode": mode, "requires_approval": None})
+            else:
+                changes.append(
+                    {
+                        "operation": name,
+                        "kind": "settings",
+                        "detail": detail,
+                        "major": looser,
+                        "field": "approvalMode",
+                        "staged": mode,
+                    }
+                )
             o["approval_mode"] = mode
         elif flag_changed:
             # The stored flag moved but the answer did not (a tool already following its app, told false): still an
             # edit, so a script that re-sends it is not refused as "Nothing changed". No effect on calls, so minor.
+            # A true is not stored, so it never reads as a seed's declared wait (maker_asks); asks_first gives it back.
+            if "approval_mode" in fields:
+                o["requires_approval"] = None if flag else False
             detail = f"Approval {_MODE_WORDS[o.get('approval_mode')]}"
             changes.append({"operation": name, "kind": "settings", "detail": detail, "major": False})
         if "reviewer_role" in fields and patch.reviewer_role != o.get("reviewer_role"):
             role = patch.reviewer_role
             anyone = "anyone who can approve"
             detail = f"Reviewer role {o.get('reviewer_role') or anyone} → {role or anyone}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": role is None})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": role is None,
+                    "field": "reviewerRole",
+                    "staged": role,
+                }
+            )
             o["reviewer_role"] = role
         if rate is not None and rate != o["rate_limit_per_min"]:
             detail = f"Rate limit {o['rate_limit_per_min']} → {rate} a minute"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": False})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": False,
+                    "field": "rateLimitPerMin",
+                    "staged": rate,
+                }
+            )
             o["rate_limit_per_min"] = rate
         before = float(o["amount_max"]) if o["amount_max"] is not None else None
         if amount is not None and amount != before:
             detail = f"Amount limit ${before or 0:g} → ${amount:g}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": amount > (before or 0)})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": amount > (before or 0),
+                    "field": "amountMax",
+                    "staged": amount,
+                }
+            )
             o["amount_max"] = amount
-        # Fewer approvers, another approving team or the asker approving their own call loosens the policy, so each
-        # is a major change that Security reviews; tightening is minor.
-        if approvers is not None and approvers != int(o.get("approvers") or 1):
-            detail = f"Approvers {o.get('approvers') or 1} → {approvers}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": approvers < 2})
-            o["approvers"] = approvers
-            if approvers > 1 and o.get("approval_mode") != "reviewer":
-                # Asking for two approvers makes the tool ask a reviewer: a write two people approve always waits for
-                # them, even one switched to run at once.
+        # Fewer approvers loosens the policy, so it is a major change that Security reviews; a second approver applies
+        # at once.
+        if approvers is not None and approvers != approvers_before:
+            detail = f"Approvers {approvers_before} → {approvers}"
+            if live and (approvers > approvers_before or lone):
+                loosened = loosened or approvers < approvers_before
+                applied.append(detail)
+                tightened["approvers"] = approvers
+            else:
+                major = approvers < approvers_before
                 changes.append(
                     {
                         "operation": name,
                         "kind": "settings",
-                        "detail": "Every call waits for an approval",
-                        "major": False,
+                        "detail": detail,
+                        "major": major,
+                        "field": "approvers",
+                        "staged": approvers,
                     }
                 )
-                o["requires_approval"] = True
+            o["approvers"] = approvers
+            if approvers > 1 and o.get("approval_mode") != "reviewer":
+                # Asking for two approvers makes the tool ask a reviewer: a write two people approve always waits for
+                # them, even one switched to run at once.
+                waits = "Every call waits for an approval"
+                if live:
+                    applied.append(waits)
+                    tightened.update({"approval_mode": "reviewer", "requires_approval": None})
+                else:
+                    changes.append(
+                        {
+                            "operation": name,
+                            "kind": "settings",
+                            "detail": waits,
+                            "major": False,
+                            "field": "approvalMode",
+                            "staged": "reviewer",
+                        }
+                    )
+                # A person's answer, so no declared wait is left for maker_asks to drop.
+                o["requires_approval"] = None
                 o["approval_mode"] = "reviewer"
         if team is not None and team != o.get("approver_team"):
             detail = f"Approved by {team}"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": True})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": True,
+                    "field": "approverTeam",
+                    "staged": team,
+                }
+            )
             o["approver_team"] = team
         # Part of the approval policy, which Security reviews either way (publish compares it with the baseline).
         step_up = patch.step_up
         if step_up is not None and step_up != bool(o.get("step_up")):
             detail = "Approving asks for a step-up" if step_up else "Approving no longer asks for a step-up"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": True})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": True,
+                    "field": "stepUp",
+                    "staged": step_up,
+                }
+            )
             o["step_up"] = step_up
         # Off lets a run with nobody behind it sign in with the team's backup account, so Security reviews it.
         needs_person = patch.needs_person
         if needs_person is not None and needs_person != bool(o.get("needs_person")):
             detail = "Signs in as a person only" if needs_person else "No longer signs in as a person only"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": not needs_person})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": not needs_person,
+                    "field": "needsPerson",
+                    "staged": needs_person,
+                }
+            )
             o["needs_person"] = needs_person
         # Not reviewed: a scope only asks the person for more consent, and the system decides what a token may do.
         scopes = patch.scopes
         if scopes is not None and list(dict.fromkeys(scopes)) != list(o.get("scopes") or []):
             scopes = list(dict.fromkeys(scopes))
             detail = f"Needs the scopes {', '.join(scopes)}" if scopes else "Needs no scopes beyond the connection's"
-            changes.append({"operation": name, "kind": "settings", "detail": detail, "major": False})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": detail,
+                    "major": False,
+                    "field": "scopes",
+                    "staged": scopes,
+                }
+            )
             o["scopes"] = scopes
         if patch.description is not None and patch.description.strip() != o["description"]:
-            changes.append({"operation": name, "kind": "settings", "detail": "Description edited", "major": False})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "settings",
+                    "detail": "Description edited",
+                    "major": False,
+                    "field": "description",
+                }
+            )
             o["description"] = patch.description.strip()
         if "binding" in fields and binding != o["binding"]:
             old = o["binding"]
@@ -2222,7 +2667,15 @@ class ModuleService:
                 detail = f"{binding['arg']} {rel} {binding['bindTo']}{optional}"
             else:
                 detail = "No record binding"
-            changes.append({"operation": name, "kind": "binding_changed", "detail": detail, "major": widened})
+            changes.append(
+                {
+                    "operation": name,
+                    "kind": "binding_changed",
+                    "detail": detail,
+                    "major": widened,
+                    "field": "binding",
+                }
+            )
             o["binding"] = binding
         # Writes the operation's example mock under its old name, while the console still sends it; removed in D3c/D3d,
         # when the console writes the example through the mock routes.
@@ -2238,17 +2691,75 @@ class ModuleService:
                 o["stub"] = stub
         if "code" in fields and patch.code is not None:
             changes.extend(self._code_changes(o, _code_settings(patch.code)))
-        if not changes:
+        not_saved: NotSavedView | None = None
+        if reviewing and (changes or not applied):
+            # Names the setting the person tried to save: the first change that carries one, else the first key sent.
+            refused = next((f for c in changes if (f := c.get("field"))), None) or next(iter(sorted(fields)), "")
+            # A stricter answer still applies while a version waits, so the refusal says so and names the field.
+            refusal = (
+                "Only a stricter approval can be saved until a Security reviewer decides the version in review."
+                f"\nNot saved: {refused}."
+            )
+            # An approval answer on a tool made a write in the same save rests on the refused access change.
+            if not applied or any(c.get("field") == "access" for c in changes):
+                raise Conflict(refusal)
+            # The stricter part of a mixed save applies at once and the rest is refused: the row goes back to what it
+            # was and takes only the tightened fields, so nothing refused rides along when the waiting version is
+            # decided.
+            row: Operation = {**original, **tightened}
+            m["operations"] = [row if x is o else x for x in m["operations"]]
+            o = row
+            not_saved = _not_saved(fields)
+            changes = []
+        if not changes and not applied:
             raise ValidationFailed("Nothing changed.")
+        # What calls ran before this save: the baseline while a change waits for Security, else the row as published.
+        live_before = _live_answer(m["baseline"] if m["baseline"] is not None else published_copy, o)
+        if changes and m["baseline"] is None and live:
+            m["baseline"] = published_copy
+        if applied and m["baseline"] is not None:
+            # Calls run the baseline while a change waits for Security, so the stricter answer goes there too.
+            _tighten_baseline(m["baseline"], o["id"], tightened, keep_stricter=not lone)
         answer_changed = o.get("approval_mode") != answer_before
-        self._stage(m, changes)
+        if changes:
+            self._stage(m, changes)
+        if not reviewing and m["baseline"] is not None:
+            self._drop_undone(m, o)
+        live_after = _live_answer(m["baseline"], o) if m["baseline"] is not None else _answer_of(o)
         # A tool's own answer reaches agents' kept tool lists only when told: one event with the save.
-        told = (
+        told: list[ServiceEvent] = (
             [policy_changed_event(m, o, who.team.id, who.principal.email if who.principal else None)]
-            if answer_changed
+            if answer_changed or applied
             else []
         )
-        return await self._detail(await self._save(m, events=told), who.team, who, levels=levels)
+        if applied:
+            # No version records a change that applied at once, so the account's audit log does.
+            told.append(
+                cast(
+                    ServiceEvent,
+                    audit_entry(
+                        tenant_id=who.tenant_id,
+                        team_id=who.team.id,
+                        actor=_person(who),
+                        action="tool.approval.changed" if loosened else "tool.approval.tightened",
+                        target_kind="tool",
+                        target_id=f"{m['id']}/{name}",
+                        summary=f"{name} in {m['display_name']}: {'; '.join(applied)}. Applies now.",
+                        detail={
+                            "moduleId": m["id"],
+                            "tool": name,
+                            "before": _as_json(live_before),
+                            "after": _as_json(live_after),
+                        },
+                    ),
+                )
+            )
+        # A mixed save during a review answers 200 with the row as saved and `notSaved` naming what was refused: a
+        # request runs in one transaction, so raising the refusal here would roll the tightening back with it.
+        detail = await self._detail(await self._save(m, events=told), who.team, who, levels=levels)
+        if not_saved is not None:
+            detail["notSaved"] = not_saved
+        return detail
 
     @staticmethod
     def _code_changes(o: Operation, code: CodeSettings) -> list[Change]:
@@ -2521,9 +3032,16 @@ class ModuleService:
         _can(who, "tools", "publish", what="tools")
         m = await self._owned(who, module_id)
         _not_a_plugin(m)
-        reviewed_change = _differs_from_published(m)
-        if not m["pending"] and not reviewed_change:
-            raise ValidationFailed("There are no changes to publish.")
+        # Edits a returned version left in place: anything beyond a header, timeout or transform edit (a reviewed field,
+        # code, a new secret) goes to Security again; those three alone publish as minor, since calls keep the
+        # baseline until they are published.
+        found = _differs_from_published(m)
+        reviewed_change = bool(found)
+        if not m["pending"]:
+            leftover = _unpublished_fields(m)
+            if not leftover:
+                raise ValidationFailed("There are no changes to publish.")
+            reviewed_change = reviewed_change or bool(leftover - _MINOR_LEFTOVERS)
         if not note.strip():
             raise ValidationFailed("Say what changed.")
         _refuse_during_review(m, "publish another version")
@@ -2539,8 +3057,16 @@ class ModuleService:
         if not m["pending"]:
             # Edits a declined version left in place: sent to Security again as they stand.
             m["pending"] = [
-                {"operation": "*", "kind": "settings", "detail": "Changes Security declined, sent again", "major": True}
+                {
+                    "operation": "*",
+                    "kind": "settings",
+                    "detail": "Changes Security declined, sent again",
+                    "major": reviewed_change,
+                }
             ]
+        # The reviewer reads the version's change list, so it names every major change since the published copy, not
+        # only the lines staged since the last return.
+        m["pending"] = [*m["pending"], *_unnamed(found, m["pending"])]
         a, b = (int(x) for x in m["version"].split(".")[:2])
         version = f"{a + 1}.0.0" if major else f"{a}.{b + 1}.0"
         now = self.clock()

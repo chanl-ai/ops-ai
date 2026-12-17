@@ -9,6 +9,7 @@ const TONE: Record<string, string> = {
   waiting: 'border-warning/40 bg-warning/10 text-warning-text',
   stuck: 'border-warning/40 bg-warning/10 text-warning-text',
   cancelled: 'border-border bg-muted text-muted-foreground',
+  withdrawn: 'border-border bg-muted text-muted-foreground',
 };
 
 /** A run's or a step's status as the runner reports it; unknown statuses show as they come. */

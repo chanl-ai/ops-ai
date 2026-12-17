@@ -80,9 +80,10 @@ def _with_id(id: str, saved: Any) -> Any:
     return {**saved, "id": id} if isinstance(saved, dict) and "id" not in saved else saved
 
 
-def _brief_sections(brief: dict[str, Any]) -> dict[str, Any]:
+def _brief_sections(brief: dict[str, Any], labels: dict[str, str] | None = None) -> dict[str, Any]:
     """An agent's brief (one field per heading, lists one item a line) as the spec's sections, as the service converts
-    a stored brief (agent_spec.py `spec_brief`)."""
+    a stored brief (agent_spec.py `spec_brief`). A section with no name is headed by its label in the workspace's list
+    (`labels`, id to label), as the brief editor heads it."""
     sections: list[dict[str, Any]] = []
     for field_name, kind, heading in BRIEF_SECTIONS:
         value = brief.get(field_name)
@@ -91,11 +92,24 @@ def _brief_sections(brief: dict[str, Any]) -> dict[str, Any]:
             sections.append({"kind": kind, "heading": heading, "text": text})
     for added in brief.get("sections") or []:
         kind = str(added.get("kind") or "custom")
-        sections.append({"kind": kind, "heading": str(added.get("name") or kind), "text": str(added.get("text") or "")})
+        heading = added.get("name") or (labels or {}).get(kind) or kind
+        sections.append({"kind": kind, "heading": str(heading), "text": str(added.get("text") or "")})
     return {"sections": sections}
 
 
-def _spec_change(fields: dict[str, Any]) -> dict[str, Any] | None:
+def _unnamed_sections(fields: dict[str, Any]) -> bool:
+    """Whether `fields` holds a brief with a section saved without a name, whose heading needs the workspace's list."""
+    brief = fields.get("brief")
+    if not isinstance(brief, dict):
+        return False
+    return any(not s.get("name") and s.get("kind") not in (None, "custom") for s in brief.get("sections") or [])
+
+
+def _labels(listing: dict[str, Any]) -> dict[str, str]:
+    return {str(s["id"]): str(s["label"]) for s in listing.get("sections") or [] if s.get("id") and s.get("label")}
+
+
+def _spec_change(fields: dict[str, Any], labels: dict[str, str] | None = None) -> dict[str, Any] | None:
     """The spec keys `fields` sets, or None when PATCH can save them all. The old agent fields keep their names in the
     spec (role, instructions, model, collections...), so they are written over the spec as read; a brief is written
     as the spec's sections."""
@@ -104,7 +118,7 @@ def _spec_change(fields: dict[str, Any]) -> dict[str, Any] | None:
         return None
     brief = moved.get("brief")
     if isinstance(brief, dict) and any(f in brief for f, _, _ in BRIEF_SECTIONS):
-        moved["brief"] = _brief_sections(cast(dict[str, Any], brief))
+        moved["brief"] = _brief_sections(cast(dict[str, Any], brief), labels)
     if reshaped := sorted(k for k in RESHAPED_KEYS if k in moved):
         raise ValueError(
             f"{', '.join(reshaped)} take a different shape in the spec: export the agent, edit the file and apply it."
@@ -200,7 +214,7 @@ class Agents:
         view. `base` is the agent as last read, naming the copy the change was made on; left out, the agent is read
         first. A save from an older copy is refused with `stale_base`."""
         read = base if _read(base) else self.get(id)
-        change = _spec_change(fields)
+        change = _spec_change(fields, _labels(self.instruction_sections()) if _unnamed_sections(fields) else None)
         if change is None:
             return self._raw.agents.agents_update(id, based(fields, read))
         spec = {**self.spec(id)["spec"], **change}
@@ -484,7 +498,8 @@ class AsyncAgents:
 
     async def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         read = base if _read(base) else await self.get(id)
-        change = _spec_change(fields)
+        labels = _labels(await self.instruction_sections()) if _unnamed_sections(fields) else None
+        change = _spec_change(fields, labels)
         if change is None:
             return await self._raw.agents.agents_update(id, based(fields, read))
         spec = {**(await self.spec(id))["spec"], **change}

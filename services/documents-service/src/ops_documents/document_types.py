@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -25,6 +25,7 @@ from ops_documents.errors import CreateNotAllowedError, DocumentTypeMissingError
 from ops_documents.extraction import (
     ALIAS,
     FIELD,
+    PATH_FORM,
     PATH_TEMPLATE,
     TEMPLATE,
     Extractor,
@@ -51,7 +52,7 @@ from ops_documents.store.document_types import (
     VersionRow,
 )
 from ops_documents.store.extractions import ExtractionRow
-from ops_extract import boxes, rules, templates
+from ops_extract import boxes, rules, shapes, templates
 from ops_extract.checks import fold
 from ops_extract.shapes import FieldDefinition, Template
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
@@ -71,6 +72,10 @@ MAX_TEST_SAMPLES = 20
 TOKENS_IN_PER_CALL = 4000
 TOKENS_OUT_PER_CALL = 600
 _ID = re.compile(r"[a-z][a-z0-9_]{2,63}")
+# A failed test run keeps one of these codes, never the exception's text: that text can quote the page or the model's
+# reply, which a person who lost the file may not read. The words come from the code, so every viewer reads the same.
+TEST_FAILED = "failed"
+TEST_FAILURES: dict[str, str] = {TEST_FAILED: "The test run did not finish. Try it again."}
 
 __all__ = ["MAX_TEST_SAMPLES", "DocumentTypes", "ModelsPrices", "NameTakenError", "Prices"]
 
@@ -126,8 +131,29 @@ def carried(template: Json, keys: set[str]) -> Json:
 
 
 def dated(fields: list[Json], order: str | None) -> list[Json]:
-    """The version's fields with its date order on each date field, so reading and scoring agree on 03/04/2026."""
-    return [{**f, "dateOrder": order or DEFAULT_DATE_ORDER} if f.get("type") == "date" else f for f in fields]
+    """The version's fields with its date order on each date field, inside groups and lists too, so reading and
+    scoring agree on 03/04/2026."""
+    out: list[Json] = []
+    for f in fields:
+        one: Json = dict(f)
+        if f.get("type") == "date":
+            one["dateOrder"] = order or DEFAULT_DATE_ORDER
+        elif f.get("type") in shapes.CONTAINERS and isinstance(inner := f.get("fields"), list):
+            one["fields"] = [*dated([json_object(c) for c in inner if isinstance(c, dict)], order)]
+        out.append(one)
+    return out
+
+
+def from_schema(body: Json) -> Json:
+    """The body with `fieldsFrom.jsonSchema` made into fields (`shapes.from_json_schema`), every refused keyword named
+    by its JSON Pointer in one refusal; a body with fields is as it was."""
+    given = body.get("fieldsFrom")
+    if not isinstance(given, dict):
+        return body
+    fields, problems = shapes.from_json_schema(given.get("jsonSchema"))
+    if problems:
+        raise InvalidRequestError("the JSON Schema cannot be read as fields: " + "; ".join(problems))
+    return {**{k: v for k, v in body.items() if k != "fieldsFrom"}, "fields": fields}
 
 
 class TypeSummary(TypedDict):
@@ -163,6 +189,28 @@ class TypePage(TypedDict):
     canCreate: bool
 
 
+def may_show_pages(who: Who, *, asked: bool) -> None:
+    """The one refusal for page images, which leave for the model provider: asking for them, on a read or a type
+    version, needs documents.manage (`manages`, from can())."""
+    if asked and not who.manages:
+        raise CreateNotAllowedError("Showing the model page images needs someone who manages the team's documents.")
+
+
+def tier_of(page_images: bool | None) -> str | None:
+    """A version's reading tier from its column: true accurate, false fast, null the team's default."""
+    return None if page_images is None else ("accurate" if page_images else "fast")
+
+
+def tier_column(body: Json) -> bool | None:
+    """The column a version's asked tier is kept in: readingTier, else its deprecated alias pageImages (true means
+    accurate), else null, which reads the team's default."""
+    tier = body.get("readingTier")
+    if tier is not None:
+        return tier == "accurate"
+    shown = body.get("pageImages")
+    return None if shown is None else bool(shown)
+
+
 def _version_view(v: VersionRow) -> Json:
     return {
         "version": v.version,
@@ -172,7 +220,10 @@ def _version_view(v: VersionRow) -> Json:
         "dateOrder": v.date_order or DEFAULT_DATE_ORDER,
         "templates": [*(v.templates or [])],
         "checks": [*(v.checks or [])],
+        # The deprecated alias of readingTier: true when the version reads accurate.
         "pageImages": bool(v.page_images),
+        "readingTier": tier_of(v.page_images),
+        "instructions": v.instructions,
         "offerAt": v.offer_at or DEFAULT_OFFER_AT,
         "note": v.note,
         "createdBy": v.created_by,
@@ -200,11 +251,17 @@ def _test_view(t: TestRow) -> Json:
         "samples": t.samples,
         "askedBy": t.asked_by,
         "askedAt": t.asked_at.isoformat(),
+        # The results left out of result.samples because their file is one the caller may not read (get_test).
+        "hiddenSamples": 0,
     }
     if t.result is not None:
         out["result"] = t.result
     if t.error:
-        out["error"] = t.error
+        # A run an older release stored kept the exception's text, so a value that is not a known code reads as the
+        # generic one: the stored text is never shown.
+        code = t.error if t.error in TEST_FAILURES else TEST_FAILED
+        out["error"] = code
+        out["errorMessage"] = TEST_FAILURES[code]
     return out
 
 
@@ -265,7 +322,7 @@ class DocumentTypes:
         name = str(body.get("name") or "").strip()
         if not name:
             raise InvalidRequestError("a document type has a name")
-        version = self._checked(body)
+        version = self._checked(from_schema(body))
         self._may_show_pages(who, version, held=False)
         now = self.clock()
         await self.store.create(
@@ -313,8 +370,12 @@ class DocumentTypes:
             raise InvalidRequestError("; ".join(found[:5]))
         held_checks: JsonValue = body.get("checks") or []
         checks: JsonList = json_list(held_checks)
-        types = {f["key"]: str(f.get("type") or "text") for f in asked}
-        if found := rules.problems(held_checks, keys, types):
+        # A check names leaves by path, a list's rows as `[*]`; a running balance names the list itself.
+        leaves = shapes.leaves(asked)
+        types = {p: str(f.get("type") or "text") for p, f in leaves}
+        lists = {p[: i + 3] for p in types for i in range(len(p)) if p.startswith("[*]", i)}
+        paths = {*types, *lists}
+        if found := rules.problems(held_checks, paths, types):
             raise InvalidRequestError("; ".join(found[:5]))
         return {
             "fields": a_list(request["fields"], "fields"),
@@ -323,7 +384,8 @@ class DocumentTypes:
             "date_order": order,
             "templates": layouts,
             "checks": checks,
-            "page_images": bool(body.get("pageImages")),
+            "page_images": tier_column(body),
+            "instructions": note if isinstance(note := body.get("instructions"), str) and note.strip() else None,
             "offer_at": offer_at,
             "note": body.get("note"),
         }
@@ -332,14 +394,14 @@ class DocumentTypes:
     def _may_show_pages(who: Who, version: VersionOptions, *, held: bool) -> None:
         """Page images leave for the model provider: turning them on needs documents.manage; a version keeping
         what the one before held, or turning them off, needs only documents.edit."""
-        if version["page_images"] and not held and not who.manages:
-            raise CreateNotAllowedError("Turning on page images needs someone who manages the team's documents.")
+        may_show_pages(who, asked=bool(version["page_images"]) and not held)
 
     async def add_version(self, who: Who, type_id: str, body: Json) -> Json | None:
         self._may_write(who)
         if await self._own(who, type_id) is None:
             return None
         latest = await self.resolve(who, type_id, None)
+        body = from_schema(body)
         keys = {str(an_object(f, "a field")["key"]) for f in entries(body.get("fields"))}
         carried_forward = body.get("templates") is None
         if carried_forward:
@@ -350,9 +412,12 @@ class DocumentTypes:
         if body.get("checks") is None:
             # Checks carry forward too; one naming a field the new version lacks is dropped, since it cannot run.
             held = latest["checks"]
-            body = {**body, "checks": [c for c in held if set(rules.named(c)) <= keys]}
-        if body.get("pageImages") is None:
-            body = {**body, "pageImages": latest["pageImages"]}
+            body = {**body, "checks": [c for c in held if rules.roots(c) <= keys]}
+        if body.get("readingTier") is None and body.get("pageImages") is None:
+            # Left out, the latest version's tier carries forward, a team default (null) included.
+            body = {**body, "readingTier": latest["readingTier"]}
+        if body.get("instructions") is None:
+            body = {**body, "instructions": latest["instructions"]}
         if body.get("offerAt") is None:
             body = {**body, "offerAt": latest["offerAt"]}
         version = self._checked(body, carried_forward=carried_forward)
@@ -394,8 +459,22 @@ class DocumentTypes:
             "createdAt": row.created_at.isoformat(),
             "versions": [_version_view(v) for v in versions],
             "samples": [_sample_view(s) for s in samples],
+            "hiddenSamples": 0,
             "canEdit": who.edits,
         }
+
+    async def shown(self, who: Who, type_id: str) -> Json | None:
+        """The type as `who` sees it: each sample from a file they may not read left out whole (its file name, id and
+        expected values come from that file) and counted in hiddenSamples. The rows are read in one transaction,
+        closed before Files is asked."""
+        async with isolation.request_transaction():
+            found = await self.get(who, type_id)
+        if found is None:
+            return None
+        samples = [an_object(s, "a sample") for s in a_list(found["samples"], "samples")]
+        hidden = await self.files.unreadable(who, (str(s["fileId"]) for s in samples))
+        kept: list[JsonValue] = [s for s in samples if s["fileId"] not in hidden]
+        return {**found, "samples": kept, "hiddenSamples": len(samples) - len(kept)}
 
     async def list(self, who: Who) -> list[TypeSummary]:
         return [
@@ -439,6 +518,8 @@ class DocumentTypes:
             "allTemplates": found.templates or [],
             "checks": found.checks or [],
             "pageImages": bool(found.page_images),
+            "readingTier": tier_of(found.page_images),
+            "instructions": found.instructions,
             "offerAt": found.offer_at or DEFAULT_OFFER_AT,
         }
 
@@ -480,6 +561,12 @@ class DocumentTypes:
                 raise InvalidRequestError(f"extractionIds lists 1 to {MAX_SUGGEST_READS} reads")
             rows = [await self.extractor.store.get(i) for i in ids]
             version = await self.resolve(who, type_id, None)
+        # Another team's read is not found before anything else is told; then each read's file is asked of Files as
+        # reading it by id asks (403 or 404 from Files), so a read of a file the caller lost lends no value or check.
+        for r, i in zip(rows, ids, strict=True):
+            if r is None or r.team != who.team:
+                raise DocumentTypeMissingError(f"extraction {i}")
+        await self.files.readable_all(who, (r.file_id for r in rows if r is not None))
         reads = [await self._read_of(who, type_id, r, i) for r, i in zip(rows, ids, strict=True)]
         tid = f"tpl_{uuid.uuid4().hex[:10]}"
         draft = templates.suggest(reads, template_id=tid)
@@ -507,19 +594,29 @@ class DocumentTypes:
 
     async def template_offers(self, who: Who, type_id: str) -> list[TemplateOffer] | None:
         """Groups of at least the version's offerAt checked model reads of the type that share a layout and that no
-        template of the latest version reads: where suggesting a template pays."""
+        template of the latest version reads: where suggesting a template pays. A read of a file `who` may not read is
+        left out before any layout is read, as a type's samples and examples are, so a group lends no read id or count
+        from such a file and a lost file never refuses the whole route."""
         store = self.extractor.store
-        # The type, its version and its reads in one transaction, closed before a layout is read from files-service.
+        # The type, its version and its reads in one transaction, closed before Files is asked.
         async with isolation.request_transaction():
             if await self._own(who, type_id) is None:
                 return None
             version = await self.resolve(who, type_id, None)
             recent = await store.recent_reads(who.team, type_id, last=TEMPLATE_OFFER_READS)
         current = version["templates"]
+        # A form read took its values from the typed form, which a template never reads, so it is no model read.
+        checked = [
+            r
+            for r in recent
+            if (r.result or {}).get("path") not in (PATH_TEMPLATE, PATH_FORM)
+            and not (r.result or {}).get("needsReview")
+            and "records" not in (r.result or {})
+        ]
+        hidden = await self.files.unreadable(who, (r.file_id for r in checked))
         groups: dict[str, list[ExtractionRow]] = {}
-        for row in recent:
-            result = row.result or {}
-            if result.get("path") == PATH_TEMPLATE or result.get("needsReview") or "records" in result:
+        for row in checked:
+            if row.file_id in hidden:
                 continue
             fp = row.layout_fingerprint
             if fp is None:
@@ -601,16 +698,23 @@ class DocumentTypes:
         )
         return [example_view(e) for e in found]
 
-    async def list_examples(self, who: Who, type_id: str) -> list[Json] | None:
+    async def list_examples(self, who: Who, type_id: str) -> tuple[list[Json], int] | None:
         """The type's examples in the caller's team, newest first, each printed line masked as the team masks personal
-        data in what people see, and its corrected value too; the stored example, which reads are given, stays real."""
+        data in what people see, and its corrected value too; the stored example, which reads are given, stays real.
+        An example from a read of a file `who` may not read (or whose read is gone with its file) is left out, as the
+        line and value are that file's, and counted: (examples, hidden). The rows are read in one transaction, closed
+        before Files is asked."""
         async with isolation.request_transaction():
             if await self._own(who, type_id) is None:
                 return None
-            rows = [example_view(e) for e in await self.store.examples(who.team, type_id)]
+            found = await self.store.examples(who.team, type_id)
+            files = await self.extractor.store.files_of(who.team, [e.extraction_id for e in found])
+        hidden = await self.files.unreadable(who, files.values())
+        kept = [e for e in found if e.extraction_id in files and files[e.extraction_id] not in hidden]
+        rows = [example_view(e) for e in kept]
         if await self.extractor.masks(who):
             rows = [{**r, "line": masked(r["line"]), "value": masked(r["value"])} for r in rows]
-        return rows
+        return rows, len(found) - len(kept)
 
     async def remove_example(self, who: Who, type_id: str, example_id: str) -> bool:
         self._may_write(who)
@@ -680,10 +784,35 @@ class DocumentTypes:
         return _test_view(test)
 
     async def get_test(self, who: Who, type_id: str, test_id: str) -> Json | None:
-        if await self._own(who, type_id) is None:
-            return None
-        found = await self.store.test(test_id)
-        return _test_view(found) if found is not None and found.type_id == type_id else None
+        """The test run as `who` sees it: each sample's result from a file they may not read (its name and the values
+        read from it) left out whole and counted in hiddenSamples. A sample's file is the sample's own, or, for a
+        sample removed since the run, its extraction's; one whose file is unknown is hidden. The rows are read in one
+        transaction, closed before Files is asked. The run's figures (`result.fields`, `result.accuracy`) are scored
+        over the samples left in, so they never say how a hidden sample read. A failed run holds a code and its fixed
+        words, no text from a file or a reply, so they are shown to everyone who may see the run."""
+        async with isolation.request_transaction():
+            if await self._own(who, type_id) is None:
+                return None
+            found = await self.store.test(test_id)
+            if found is None or found.type_id != type_id:
+                return None
+            listed = (found.result or {}).get("samples") or []
+            results = [an_object(r, "a sample's result") for r in a_list(listed, "a test's samples")]
+            if not results:
+                return _test_view(found)
+            of_sample = {s.id: s.file_id for s in await self.store.samples(type_id)}
+            gone = [r.get("extractionId") for r in results if r.get("sampleId") not in of_sample]
+            of_read = await self.extractor.store.files_of(who.team, [str(g) for g in gone if g])
+        file_of = [of_sample.get(str(r.get("sampleId"))) or of_read.get(str(r.get("extractionId"))) for r in results]
+        out = _test_view(found)
+        hidden = await self.files.unreadable(who, (f for f in file_of if f is not None))
+        rows = [r for r, f in zip(results, file_of, strict=True) if f is not None and f not in hidden]
+        stored = an_object(out["result"], "a test's result")
+        per, accuracy = figures(an_object(stored.get("fields") or {}, "a test's fields"), rows)
+        kept: list[JsonValue] = [*rows]
+        out["result"] = {**stored, "samples": kept, "fields": cast(JsonValue, per), "accuracy": accuracy}
+        out["hiddenSamples"] = len(results) - len(rows)
+        return out
 
     async def resume(self) -> int:
         pending = await self.store.pending_tests()
@@ -731,8 +860,13 @@ class DocumentTypes:
                 test_id, {"status": "done", "result": self._summary(fields, rows), "finished_at": self.clock()}
             )
         except Exception as e:
-            log.warning("document type test failed", extra={"test": test_id, "error": str(e)})
-            await self.store.set_test(test_id, {"status": "failed", "error": str(e), "finished_at": self.clock()})
+            # The text stays in this log, cut to 300 characters; the row keeps the code (TEST_FAILURES), which is all a
+            # reply can show.
+            log.warning(
+                "document type test failed",
+                extra={"test": test_id, "code": TEST_FAILED, "error": f"{type(e).__name__}: {e}"[:300]},
+            )
+            await self.store.set_test(test_id, {"status": "failed", "error": TEST_FAILED, "finished_at": self.clock()})
 
     @staticmethod
     def _compare(fields: list[FieldDefinition], many: bool, sample: SampleRow, answer: Json) -> SampleCompared:
@@ -774,19 +908,27 @@ class DocumentTypes:
 
     @staticmethod
     def _summary(fields: list[FieldDefinition], rows: list[SampleCompared]) -> TestResult:
-        per: dict[str, FieldScore] = {}
-        for f in fields:
-            key = f["key"]
-            seen = [c for r in rows for c in r.get("fields", {}).get(key, [])]
-            hit = sum(1 for c in seen if c["match"])
-            per[key] = {
-                "matches": hit,
-                "misses": len(seen) - hit,
-                "accuracy": round(hit / len(seen), 4) if seen else None,
-            }
-        total = sum(p["matches"] + p["misses"] for p in per.values())
-        hits = sum(p["matches"] for p in per.values())
-        return {"samples": rows, "fields": per, "accuracy": round(hits / total, 4) if total else None}
+        per, accuracy = figures([f["key"] for f in fields], rows)
+        return {"samples": rows, "fields": per, "accuracy": accuracy}
+
+
+def figures(keys: Iterable[str], rows: Iterable[object]) -> tuple[dict[str, FieldScore], float | None]:
+    """Each field's matches, misses and accuracy over the compared `rows` (a `SampleCompared`, or the same read back
+    from a stored result), and the accuracy over all of them. The one place the figures are made: a run's result is
+    scored over every sample, and a person's view of it over the rows they may read (`get_test`)."""
+    compared = [json_object(json_object(r).get("fields")) for r in rows]
+    per: dict[str, FieldScore] = {}
+    for key in keys:
+        seen = [json_object(c) for fields in compared for c in json_list(fields.get(key))]
+        hit = sum(1 for c in seen if c.get("match"))
+        per[key] = {
+            "matches": hit,
+            "misses": len(seen) - hit,
+            "accuracy": round(hit / len(seen), 4) if seen else None,
+        }
+    total = sum(p["matches"] + p["misses"] for p in per.values())
+    hits = sum(p["matches"] for p in per.values())
+    return per, round(hits / total, 4) if total else None
 
 
 def masked(value: JsonValue) -> JsonValue:

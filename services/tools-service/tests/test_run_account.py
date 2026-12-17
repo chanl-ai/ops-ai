@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -58,7 +58,7 @@ async def _module_on(engine: AsyncEngine, tenant: str, suffix: str, accounts: tu
         if "live" in accounts and "sandbox" in accounts:
             other: NewAccount = {**row, "id": f"{row['id']}_sbx", "sandbox": True, "account_name": "Sandbox"}
             await ConnectionStore(engine).create(other, actor="test", at=now)
-    await ModuleStore(engine).put({**module, "connection_id": row["id"]}, expected_revision=None)
+    await ModuleStore(engine).put(cast(Any, {**module, "connection_id": row["id"]}), expected_revision=None)
 
 
 Call = Any
@@ -92,7 +92,11 @@ def gateway_on(engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_t
                         "key": step,
                         "runContext": {"thread": "t-run", "step": step, "act": "test", "environment": run},
                     }
-                    return await c.post("/v1/calls", json=body, headers=service_headers(tenant))
+                    return await c.post(
+                        "/v1/calls",
+                        json=body,
+                        headers=service_headers(tenant, team=bank_module(tenant, suffix)["team_id"]),
+                    )
 
                 yield call
 

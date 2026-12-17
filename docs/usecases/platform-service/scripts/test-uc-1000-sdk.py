@@ -1,0 +1,48 @@
+"""uc-1000, sdk layer (test-uc-1000-api.py is the api layer, test-uc-1000-ui.mjs the screens): the AI Risk calls a
+script makes with the Python SDK, as the team's admin. Business lines: the team's list is read, a line is added once
+whatever its case, and the list is put back as it was. On a running stack with risk_area on
+(`make up OPS_FLAGS=risk_area`, `OPS_PORT_OFFSET` for a lane)."""
+
+from __future__ import annotations
+
+import secrets
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+import api_as  # noqa: E402
+from ops_ai import OpsAI  # noqa: E402
+
+failures: list[str] = []
+
+
+def check(label: str, ok: bool, seen: Any = "") -> None:
+    print(f"{'PASS' if ok else 'FAIL'} {label}" + ("" if ok else f": {str(seen)[:300]}"))
+    if not ok:
+        failures.append(label)
+
+
+def main() -> int:
+    urls = api_as.addresses("local")
+    session = api_as.token("local", "admin", urls)
+    line = f"Use case line {secrets.token_hex(2)}"
+    with OpsAI(base_url=urls["platform"], services=urls, access_token=session["token"], team=session.get("team")) as ops:
+        risk = ops.raw.platform
+        before = risk.risk_business_lines()["data"]
+        try:
+            added = risk.risk_add_business_line({"name": line})["data"]
+            check("1 a business line added through the SDK is in the team's list", added == [*before, line], added)
+            again = risk.risk_add_business_line({"name": line.upper()})["data"]
+            check("2 adding it again in another case keeps one", again == added, again)
+            check("3 the list read back is the list the add answered", risk.risk_business_lines()["data"] == added)
+        finally:
+            risk.policies_set_policy("riskBusinessLines", {"value": before})
+    print(f"uc-1000 sdk: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

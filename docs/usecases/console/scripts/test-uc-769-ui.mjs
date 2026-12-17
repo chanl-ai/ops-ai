@@ -1,6 +1,6 @@
-// uc-769 My apps is a page of its own, the same for an admin and a member, ui layer:
+// uc-769 My connections is a page of its own, the same for an admin and a member, ui layer:
 // docs/usecases/console/my-apps-page.md. Demo stack signed in through platform-service as Priya (admin) and James
-// (builder): the old address lands on /work/apps, no switch, a card opens its own page, Connect for the person's own
+// (builder): the old address lands on /work/connections, no switch, a card opens its own page, Connect for the person's own
 // sign-in, and nothing overflows at 390.
 import { check, chromium, consoleSignIn, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD } from '@ops-ai/usecase-runner/steps';
@@ -30,24 +30,24 @@ await withUiStack(
         page.setDefaultTimeout(30_000);
         const label = (n, t) => `${who} ${n} ${t}`;
 
-        await step(label(1, 'the old address lands on My apps with no switch'), async () => {
+        await step(label(1, 'the old address lands on My connections with no switch'), async () => {
           await page.goto(`${consoleUrl}/settings/account/connectors`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await page.getByTestId('connectors').or(page.getByTestId('connectors-empty')).first().waitFor({ timeout: 60_000 });
           const title = (await page.getByTestId('page-title').first().innerText()).trim();
           const body = await page.locator('main').innerText();
-          check(label(1, 'the old address lands on My apps with no switch'), new URL(page.url()).pathname === '/work/apps' && title === 'My apps' && (await page.getByTestId('title-switcher').count()) === 0 && !/Team setup|connectors/i.test(body), { url: page.url(), title });
+          check(label(1, 'the old address lands on My connections with no switch'), new URL(page.url()).pathname === '/work/connections' && title === 'My connections' && (await page.getByTestId('title-switcher').count()) === 0 && !/Team setup|connectors/i.test(body), { url: page.url(), title });
         });
 
-        await step(label(2, 'Work runs Overview, New chat, then the rest, with My apps last'), async () => {
+        await step(label(2, 'Work runs Overview, New chat, then the rest, with My connections last'), async () => {
           await page.setViewportSize({ width: 1440, height: 1000 });
-          // The sidebar's rows render after the page body; read them only once My apps is drawn.
-          await page.locator('[data-sidebar=content] a[href="/work/apps"]').first().waitFor({ timeout: 30_000 });
+          // The sidebar's rows render after the page body; read them only once My connections is drawn.
+          await page.locator('[data-sidebar=content] a[href="/work/connections"]').first().waitFor({ timeout: 30_000 });
           const hrefs = await page.locator('[data-sidebar=header] a, [data-sidebar=content] a').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
-          const at = hrefs.indexOf('/work/apps');
-          const work = hrefs.filter((h) => h === '/work/apps' || h.startsWith('/work/') || h === '/overview' || h === '/chat');
+          const at = hrefs.indexOf('/work/connections');
+          const work = hrefs.filter((h) => h === '/work/connections' || h.startsWith('/work/') || h === '/overview' || h === '/chat');
           // New chat sits inside Work's list, not in the sidebar header, right after Overview.
           const inWork = (await page.locator('[data-sidebar=content] [data-testid=sidebar-new-chat]').count()) === 1;
-          check(label(2, 'Work runs Overview, New chat, then the rest, with My apps last'), at >= 0 && work[work.length - 1] === '/work/apps' && work[0] === '/overview' && work[1] === '/chat' && inWork, { work, inWork });
+          check(label(2, 'Work runs Overview, New chat, then the rest, with My connections last'), at >= 0 && work[work.length - 1] === '/work/connections' && work[0] === '/overview' && work[1] === '/chat' && inWork, { work, inWork });
           // At 390 the sidebar is a sheet; open it so the picture shows the Work rows.
           await shootBothWidths(page, 'console', `uc-769-${who.toLowerCase()}-work-sidebar`, async () => {
             // The picture has to show the row labels: open the phone sheet, or expand a desktop rail a person collapsed.
@@ -77,7 +77,7 @@ await withUiStack(
           const first = page.locator('[data-testid^="connector-open-"]').first();
           const name = (await first.innerText()).trim();
           await first.click();
-          await page.waitForURL((u) => /^\/work\/apps\/[^/]+$/.test(u.pathname), { timeout: 30_000 });
+          await page.waitForURL((u) => /^\/work\/connections\/[^/]+$/.test(u.pathname), { timeout: 30_000 });
           await page.getByTestId('my-app').waitFor({ timeout: 60_000 });
           const title = (await page.getByTestId('page-title').first().innerText()).trim();
           check(label(3, 'a card opens the app’s own page'), title === name && (await page.getByTestId('connector-accounts').count()) === 1, { url: page.url(), name, title });
@@ -87,7 +87,7 @@ await withUiStack(
           await page.setViewportSize({ width: 390, height: 844 });
           const app = await overflows(page);
           await shootBothWidths(page, 'console', `uc-769-${who.toLowerCase()}-app`, async () => page.waitForTimeout(300));
-          await page.goto(`${consoleUrl}/work/apps`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await page.goto(`${consoleUrl}/work/connections`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await page.getByTestId('connectors').or(page.getByTestId('connectors-empty')).first().waitFor({ timeout: 60_000 });
           const list = await overflows(page);
           await shootBothWidths(page, 'console', `uc-769-${who.toLowerCase()}-list`, async () => page.waitForTimeout(300));

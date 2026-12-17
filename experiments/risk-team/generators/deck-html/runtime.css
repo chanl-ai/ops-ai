@@ -1,0 +1,12 @@
+/* What the Slides artifact runtime supplies around deck.css. Not part of the deck's own CSS. */
+html, body { margin: 0; padding: 0; background: #7a7a7a; }
+h1, h2, h3, p { margin: 0; }
+ul, ol { margin: 0; padding: 0; }
+img { display: block; }
+.stage { width: 1920px; height: 1080px; position: relative; overflow: hidden; margin-bottom: 40px; }
+section { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+aside { display: none; }
+/* The artifact prints the slide number with a CSS counter. Slides here carry the number as text. */
+.pnum::after { content: none; }
+/* <x-shape kind="ellipse"> */
+.x-ellipse { border-radius: 50%; }

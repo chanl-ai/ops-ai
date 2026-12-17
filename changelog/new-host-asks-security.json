@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-02",
-  "title": "A new address asks Security for you",
-  "description": "Importing an API or adding an MCP server on an address not yet allowed now sends Security a request in Human Tasks and says so.",
-  "tag": "fix"
-}

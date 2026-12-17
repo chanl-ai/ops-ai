@@ -23,7 +23,7 @@ import type { DefinitionValidation, DefinitionView, EngineNodeType, OutdatedCopy
 
 const layout = {
   // The canvas fills what is left of the window under the header, so the page itself does not scroll.
-  className: 'min-h-0 py-4 lg:py-4',
+  className: 'min-h-0 pb-4',
   contentClassName: 'flex min-h-0 flex-col gap-3',
 };
 

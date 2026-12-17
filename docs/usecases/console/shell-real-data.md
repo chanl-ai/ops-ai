@@ -18,4 +18,4 @@ under the team, the header does not repeat either, and the Tools page's workflow
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-232-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `sample-data` check (`scripts/agents/ui_walk.mjs`); not carried over: the workspace-name steps |

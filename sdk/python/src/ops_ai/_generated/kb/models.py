@@ -23,9 +23,15 @@ class AiApprovalIn(TypedDict, closed=True):
 
 
 class AnswerSettings(TypedDict, closed=True):
+    declineOtherSubjects: NotRequired[bool]
     noAnswerMessage: str
     shape: Literal["answer_with_citations", "chunks"]
     withholdUncited: bool
+
+
+class AnswersIn(TypedDict, closed=True):
+    kbIds: list[str]
+    question: str
 
 
 class AttachIn(TypedDict, closed=True):
@@ -46,6 +52,25 @@ class BackgroundProcessOut(TypedDict, closed=True):
     state: Literal["running", "late", "stopped", "not_reported"]
     title: str
     waiting: int | None
+
+
+class BasesCitation(TypedDict, closed=True):
+    documentId: str
+    kbId: str
+    n: int
+    page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
+    section: str
+    snippet: str
+    title: str
+    version: str
+
+
+class CardClaim(TypedDict, closed=True):
+    page: int | None
+    pieceId: str
+    quote: NotRequired[str]
+    text: str
 
 
 class ChangeCitation(TypedDict, closed=True):
@@ -209,6 +234,7 @@ class Item(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -225,6 +251,17 @@ class Item(TypedDict, closed=True):
     version: str
     versionStatus: str
     warning: NotRequired[str | None]
+
+
+class ItemCard(TypedDict, closed=True):
+    author: str
+    claims: list[CardClaim]
+    date: str
+    itemId: str
+    reason: str | None
+    status: Literal["done", "none"]
+    summary: str
+    type: str
 
 
 class ItemRevision(TypedDict, closed=True):
@@ -373,6 +410,7 @@ class PlaygroundChunk(TypedDict, closed=True):
     documentTitle: str
     lanes: dict[str, float]
     location: str
+    readBy: NotRequired[str | None]
     rejected: bool
     score: float
     sourceName: str
@@ -385,6 +423,7 @@ class PlaygroundCitation(TypedDict, closed=True):
     n: int
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
+    readBy: NotRequired[str | None]
     section: str
     snippet: str
     title: str
@@ -796,6 +835,19 @@ class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
 
 
+class BasesAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: NotRequired[str | None]
+    citations: list[BasesCitation]
+    id: str
+    noAnswer: NotRequired[bool | None]
+    question: str
+    read: list[str]
+    retrievalMs: int
+    shape: str
+    synthesisMs: int
+
+
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
     chunkCount: int
@@ -817,6 +869,7 @@ class DocumentRow(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -846,8 +899,18 @@ class EnvelopeAiEstimate(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeBasesAnswer(TypedDict, closed=True):
+    data: BasesAnswer
+    success: Literal[True]
+
+
 class EnvelopeEventOut(TypedDict, closed=True):
     data: EventOut
+    success: Literal[True]
+
+
+class EnvelopeItemCard(TypedDict, closed=True):
+    data: ItemCard
     success: Literal[True]
 
 
@@ -974,6 +1037,7 @@ class KnowledgeBase(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
@@ -1006,6 +1070,7 @@ class KnowledgeBaseRow(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
@@ -1383,6 +1448,7 @@ class ItemWithDetail(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -1441,6 +1507,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings

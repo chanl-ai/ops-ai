@@ -58,7 +58,7 @@ export function SourceItemsTab({ source, onSync }: { source: SourceDetail; onSyn
         enableHiding: false,
       },
       { accessorKey: 'status', header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />, cell: ({ row }) => <ItemStatusBadge status={row.original.status} />, filterFn: facetFilterFn },
-      { accessorKey: 'chunkCount', header: ({ column }) => <DataTableColumnHeader column={column} title="Chunks" />, cell: ({ row }) => (row.original.status === 'held' ? <span className="text-muted-foreground">Not indexed</span> : <span className="tabular-nums">{count(row.original.chunkCount)}</span>) },
+      { accessorKey: 'chunkCount', header: ({ column }) => <DataTableColumnHeader column={column} title="Passages" />, cell: ({ row }) => (row.original.status === 'held' ? <span className="text-muted-foreground">Not indexed</span> : <span className="tabular-nums">{count(row.original.chunkCount)}</span>), meta: { label: 'Passages' } },
       { accessorKey: 'sizeBytes', header: ({ column }) => <DataTableColumnHeader column={column} title="Size" />, cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{bytes(row.original.sizeBytes)}</span> },
       { accessorKey: 'modifiedAt', header: ({ column }) => <DataTableColumnHeader column={column} title="Modified at source" />, cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{shortDate(row.original.modifiedAt)}</span> },
       { id: 'processedAt', accessorFn: (r) => r.processedAt ?? '', header: ({ column }) => <DataTableColumnHeader column={column} title="Last processed" />, cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{relativeTime(row.original.processedAt)}</span> },

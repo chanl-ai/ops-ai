@@ -7,6 +7,7 @@ workflow's event."""
 from __future__ import annotations
 
 import asyncio
+import re
 
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.logging import get_logger
@@ -15,8 +16,10 @@ from ..store.review_handoffs import ReviewHandoffs
 from .review_events import AccessModule, AccessRequest, access_event
 
 log = get_logger("ops_tools.review_handoff")
-# The id the seed gives a version waiting for review until Reviews opens it and names its own.
-SEEDED = "TMP-"
+# The id the seed gives a version waiting for review until Reviews opens it and names its own (seed.py:
+# `TMP-<module>_rev<major>`). Reviews names a tool module request `TMP-<number>` with the same prefix, so a prefix
+# match would take a person's open review for a seeded one and open a second request for the same version.
+SEEDED = re.compile(r"TMP-.+_rev\d+")
 
 
 async def hand_over(store: ReviewHandoffs, agents: ServiceClient) -> int:
@@ -26,7 +29,7 @@ async def hand_over(store: ReviewHandoffs, agents: ServiceClient) -> int:
     modules, waiting = await store.pending()
     for v in waiting:
         m = modules.get((v.tenant_id, v.module_id))
-        if m is None or not v.review_id.startswith(SEEDED):
+        if m is None or not SEEDED.fullmatch(v.review_id):
             continue
         body = {
             "kind": "tool_module",

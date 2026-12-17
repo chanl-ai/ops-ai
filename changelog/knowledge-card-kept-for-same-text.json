@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "improved",
+  "title": "A document keeps its card while its text is unchanged",
+  "description": "A new version with the same words shows the card it had, and no model call writes it again."
+}

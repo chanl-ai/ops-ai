@@ -82,6 +82,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "items_get_card": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/items/{item_id}/card",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_get_text": {
         "body": None,
         "headers": [],
@@ -133,6 +142,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/knowledge-bases/{kb_id}/pages",
         "pathParams": ["kb_id"],
+        "query": [],
+        "stream": False,
+    },
+    "knowledge_bases_answer": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/knowledge-bases/answers",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -505,6 +523,10 @@ class Operations:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["items_delete"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def items_get_card(self, item_id: str) -> ItemCard:
+        "Get Card"
+        return self._t.call(SERVICE, OPERATIONS["items_get_card"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def items_list_chunks(
         self,
         item_id: str,
@@ -575,6 +597,10 @@ class Operations:
     def knowledge_bases_create(self, body: KnowledgeBaseIn) -> KnowledgeBase:
         "Create"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def knowledge_bases_answer(self, body: AnswersIn) -> BasesAnswer:
+        "Answer"
+        return self._t.call(SERVICE, OPERATIONS["knowledge_bases_answer"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def knowledge_bases_options(
         self,
@@ -898,6 +924,10 @@ class AsyncOperations:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["items_delete"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def items_get_card(self, item_id: str) -> ItemCard:
+        "Get Card"
+        return await self._t.call(SERVICE, OPERATIONS["items_get_card"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def items_list_chunks(
         self,
         item_id: str,
@@ -968,6 +998,10 @@ class AsyncOperations:
     async def knowledge_bases_create(self, body: KnowledgeBaseIn) -> KnowledgeBase:
         "Create"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def knowledge_bases_answer(self, body: AnswersIn) -> BasesAnswer:
+        "Answer"
+        return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_answer"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def knowledge_bases_options(
         self,

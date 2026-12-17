@@ -20,6 +20,7 @@ from ._cli.memories import main as memories_main
 from ._cli.people import models_main, people_main
 from ._cli.records import cases_main, documents_main, files_main
 from ._cli.resources import main as resources_main
+from ._cli.risk import main as risk_main
 from ._cli.runs import runs_main, tasks_main
 from ._cli.secrets import egress_main, policies_main, secrets_main
 from ._cli.skills import main as skills_main
@@ -76,6 +77,7 @@ AREAS: dict[str, tuple[Area, str]] = {
     "people": (people_main, "members, invites (printed unless --send), roles, me"),
     "models": (models_main, "model aliases, providers, keys, and a test turn (--confirm)"),
     "memories": (memories_main, "your memories: list, forget, forget-agent, export"),
+    "risk": (risk_main, "AI Risk: business lines (lines list, lines add)"),
     "test-data": (testdata_main, "list what test runs made ([test] prefix); clean --confirm removes it"),
 }
 

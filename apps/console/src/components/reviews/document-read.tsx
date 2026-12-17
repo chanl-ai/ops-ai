@@ -7,6 +7,7 @@ import { Check, ChevronRight, FileText } from 'lucide-react';
 import { EmailPreview } from '@/components/shared/email-preview';
 import { Row, Rows } from '@/components/shared/surface';
 import { ConfidenceBadge } from '@/components/status-badges';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -15,6 +16,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pct } from '@/lib/format';
+import { citationSource, FORM_FIELD, requiredFieldsBlock } from '@/lib/read-state';
 import type { DocumentRead, FieldRead, ReadField, ReplyPreview } from '@/lib/types/domain';
 import { cn } from '@/lib/utils';
 
@@ -64,23 +66,9 @@ function asText(field: ReadField | undefined, v: unknown): string {
   return shown(v);
 }
 
-/** What a typed correction sends: numbers and money as numbers, an emptied field as null, everything else as text. */
-function typed(field: ReadField | undefined, text: string): unknown {
-  if (!text.trim()) return null;
-  if (field && (field.type === 'number' || field.type === 'money')) {
-    const n = Number(text.replace(/[^\d.-]/g, ''));
-    return Number.isFinite(n) ? n : text;
-  }
-  return text;
-}
-
-/** The whole records list Approve sends as `inputs.edited`: each record's values with the reviewer's changes; untouched values go back as read. */
-export function correctedRecords(read: DocumentRead, edits: ReadEdits): { values: Record<string, unknown> }[] {
-  const byKey = new Map(read.schema.map((f) => [f.key, f]));
-  return read.records.map((r, i) => {
-    const changed = Object.fromEntries(Object.entries(edits[i] ?? {}).map(([k, text]) => [k, typed(byKey.get(k), text)]));
-    return { values: { ...r.values, ...changed } };
-  });
+/** Everything Approve waits for: the required fields, then the key fields. */
+export function approveBlock(read: DocumentRead | null | undefined, confirmed: ReadConfirmed, edits: ReadEdits): string | undefined {
+  return requiredFieldsBlock(read, edits) ?? keyFieldsBlock(read, confirmed);
 }
 
 /** True when any typed value differs from what was read. */
@@ -89,13 +77,14 @@ export function hasCorrections(read: DocumentRead, edits: ReadEdits): boolean {
   return read.records.some((r, i) => Object.entries(edits[i] ?? {}).some(([k, text]) => text !== asText(byKey.get(k), r.values[k])));
 }
 
-/** Where a field came from: its page and quote. `onOpen` is the slot for opening the document at that spot; without it the source is text. */
+/** Where a field came from: its page and quote, or the form field it was typed into. `onOpen` is the slot for opening the document at that spot; without it the source is text. */
 function SourceCell({ citation, onOpen }: { citation: FieldRead['citation']; onOpen?: () => void }) {
-  if (!citation || (citation.page == null && !citation.quote)) return <span className="text-xs text-muted-foreground">—</span>;
+  const source = citationSource(citation);
+  if (!citation || (citation.page == null && !source)) return <span className="text-xs text-muted-foreground">—</span>;
   const text = (
     <>
       {citation.page != null && <span className="shrink-0 tabular-nums">p. {citation.page}</span>}
-      {citation.quote && <span className="min-w-0 break-words italic">“{citation.quote}”</span>}
+      {source && (citation.kind === FORM_FIELD ? <span className="min-w-0 break-words">{source}</span> : <span className="min-w-0 break-words italic">“{source}”</span>)}
     </>
   );
   return onOpen ? (
@@ -103,7 +92,7 @@ function SourceCell({ citation, onOpen }: { citation: FieldRead['citation']; onO
       {text}
     </button>
   ) : (
-    <span className="flex max-w-full items-baseline gap-1.5 text-xs text-muted-foreground" title={citation.quote ?? undefined}>
+    <span className="flex max-w-full items-baseline gap-1.5 text-xs text-muted-foreground" title={source ?? undefined}>
       {text}
     </span>
   );
@@ -159,6 +148,12 @@ function RecordTable({
                     <span className="text-muted-foreground">{f.label}</span>
                     <span className="flex flex-wrap items-center gap-1.5">
                       {!missing && !scored?.corrected && <ConfidenceBadge value={scored?.confidence} />}
+                      {/* A read no model reply answered: the fields a person must type say so. */}
+                      {read.reason && f.required && (
+                        <Badge variant="outline" className="w-fit" data-testid={`read-required-${index}-${f.key}`}>
+                          Required
+                        </Badge>
+                      )}
                       {check && (
                         <Badge variant="outline" className="w-fit border-warning/50 text-warning-text">
                           Check
@@ -187,7 +182,7 @@ function RecordTable({
                       <Input value={text} onChange={(e) => onEdit(f.key, e.target.value)} inputMode={isMoney(f) ? 'decimal' : undefined} aria-label={`${f.label} for ${title}`} className={cn('h-8 min-w-36', isMoney(f) && 'tabular-nums')} data-testid={`read-input-${index}-${f.key}`} />
                     )
                   ) : (
-                    <span className="text-sm break-words">{fixed ? asText(f, corrected?.[f.key]) : asRead || <span className="text-muted-foreground">{scored?.rejected ? `Read but rejected: ${shown(scored.extractedValue)}` : 'Not on the page'}</span>}</span>
+                    <span className="text-sm break-words">{fixed ? asText(f, corrected?.[f.key]) : asRead || <span className="text-muted-foreground">{scored?.rejected ? `Read but rejected: ${shown(scored.extractedValue)}` : read.reason ? 'Not read' : 'Not on the page'}</span>}</span>
                   )}
                   {fixed && (
                     <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid={`read-corrected-${index}-${f.key}`}>
@@ -362,6 +357,12 @@ export function DocumentReadSection({
           {doubtful ? ` · ${doubtful === 1 ? '1 field' : `${doubtful} fields`} to check` : ''}
         </span>
       </div>
+      {read.reason && (
+        // Drawn here, once, so the review and the file's Fields tab both say why nothing was read.
+        <Alert data-testid="read-reason">
+          <AlertDescription className="block">{read.reason.message}</AlertDescription>
+        </Alert>
+      )}
       {read.floor != null && <p className="text-xs text-muted-foreground">Fields under {pct(read.floor)} need a check{editing ? '. Correct a value before approving; the case opens on what you approve.' : '.'}</p>}
       {read.records.length > 1 ? (
         // One record at a time: a tab per person the document names, each with its own key fields.

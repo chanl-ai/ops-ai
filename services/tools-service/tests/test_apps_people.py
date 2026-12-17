@@ -1,8 +1,8 @@
 """Apps > People and End sign-in, by failure mode: someone who may not manage the team's apps reads every person's
 sign-ins, or is told "people" is not an app; the list counts a person's sign-ins in the wrong state or pages people
-apart; an admin's End leaves the person's next call signed, their My apps card silent about who ended it, no audit
-row, or a second row on a second End; and a call never marks when the sign-in was last used, or writes it on every
-call. Rig: test_personal_sign_in's connections, tokens and HTTP client."""
+apart; an admin's End leaves the person's next call signed, their My connections card silent about who ended it,
+no audit row, or a second row on a second End; and a call never marks when the sign-in was last used, or writes it
+on every call. Rig: test_personal_sign_in's connections, tokens and HTTP client."""
 
 from __future__ import annotations
 

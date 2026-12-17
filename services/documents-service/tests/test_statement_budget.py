@@ -138,6 +138,9 @@ def seed_team(service: Service, client: Caller, notice: list[str]) -> SeedTeam:
             made = data(await c.post(f"/v1/resources/{SOURCE}:case-letter/copies", json={}, headers=OPS), 201)
             image = await service.stored(_png(), name="page.png", mime="image/png")
             ids.update(file_id=image, number="1", resource=f"{SOURCE}:case-letter", copy=made["copy"]["recordId"])
+            # A split's GET reads the split and its segments whatever state it is in.
+            split = data(await c.post("/v1/documents/splits", json={"fileId": notice[0]}, headers=OPS), 202)
+            ids.update(split_id=split["id"])
         for i in range(n):
             tag = f"{n}_{i}"
             body = {"id": f"t_{tag}", "name": f"Type {tag}", "fields": TYPE["fields"]}

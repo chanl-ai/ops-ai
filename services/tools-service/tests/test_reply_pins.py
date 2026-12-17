@@ -121,7 +121,9 @@ async def test_gateway_route_replies(bank: Bank) -> None:
     pins = Pins("gateway", api.tenant)
     h = _service(api.tenant)
     pins.reply("health", await api.client.get("/health"))
-    pins.reply("grantable", await api.client.get("/v1/grantable-operations", headers=h))
+    # agents-service lists for a run's team; a request with no team is offered only workspace-level tools.
+    team_h = service_headers(api.tenant, team=await api.team_of("mod_core_banking"))
+    pins.reply("grantable", await api.client.get("/v1/grantable-operations", headers=team_h))
     pins.reply("grantable without tools:view", await api.client.get("/v1/grantable-operations", headers=_scopes(api)))
     for name, body in (
         ("fence", {"thread": "thr_pin", "generation": 2}),

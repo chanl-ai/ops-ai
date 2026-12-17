@@ -23,6 +23,7 @@ from ops_service_kit.http import Json
 from ops_service_kit.logging import configure_logging, get_logger
 from ops_service_kit.model_calls import ModelCalls
 from ops_service_kit.settings import Settings, require_keys
+from ops_store.audit import AUDIT_SCOPE
 from ops_store.background import run_sweep
 from ops_store.database import open_database
 from ops_store.outbox import run_relay
@@ -52,7 +53,7 @@ from .mcp_links import mcp_links_router
 from .mcp_server import platform_tools
 from .mock_routes import mocks_router
 from .modules.directory import Directory
-from .modules.policy import CheckBeforeSend, PublishPolicy, RequesterMayDecide, WriteApprovals
+from .modules.policy import CheckBeforeSend, PublishPolicy, RequesterMayDecide, WorkspacePeople, WriteApprovals
 from .modules.review_handoff import keep_handing_over
 from .modules.reviews import Reviews
 from .modules.routes import executions_router, modules_router
@@ -242,6 +243,10 @@ def main() -> None:
         client("platform", settings.platform_url, ["settings:view"]) if settings.platform_url else None
     )
     apps.write_approvals = write_approvals
+    # A one-person workspace meets no security step until a second person joins or an admin opts in (R-ACCESS-4).
+    modules.people = WorkspacePeople(
+        client("platform", settings.platform_url, ["settings:view"]) if settings.platform_url else None
+    )
     registry = ToolRegistry(catalog, store, plugins, connection_store)
     mcp_links = McpLinks(engine)
     app = create_gateway_app(
@@ -303,9 +308,22 @@ def main() -> None:
         cors_origins=tuple(settings.cors_origins),
         background=(
             lambda: keep_handing_over(ReviewHandoffs(engine), client("agents", agents_url, ["tools:publish"])),
-            # Tool access requests and module reviews start their system workflows through these events.
+            # Tool access requests and module reviews start their system workflows through these events; a tool made
+            # to ask first at once is written to the account's audit log on platform-service's internal port.
             lambda: run_relay(
-                tools_relay(engine, client("agents", agents_url, ["events:emit", "agents:create"])),
+                tools_relay(
+                    engine,
+                    client("agents", agents_url, ["events:emit", "agents:create"]),
+                    ServiceClient.for_settings(
+                        settings,
+                        service="tools",
+                        audience="platform",
+                        scopes=[AUDIT_SCOPE],
+                        endpoint="platform_internal",
+                    )
+                    if settings.platform_internal is not None
+                    else None,
+                ),
                 key=RELAY_KEY,
                 stop=asyncio.Event(),
             ),

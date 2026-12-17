@@ -1,5 +1,6 @@
 import type { ErrorClass, Item, Source, SyncRun } from "@/lib/types/knowledge"
 import type { IngestSettings, IngestStrategy, TableColumn } from "@/lib/types/knowledge-ingest"
+import { FILE_SOURCE_PRESET, FILE_SOURCE_STEPS } from "./file-source-defaults"
 import { DEFAULT_INGEST_MODEL, digestOf, docText, familyOf } from "./ingest"
 import { docByKey, FEATURED } from "./seed-documents"
 import { ago, daysAgo, inHours, inDays, seeded } from "./time"
@@ -246,7 +247,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
     scopeSummary: "9 files from Files/Lending",
     config: fileConfig(),
     parsing: { ...defaultParsing, tables: true },
-    ingest: ingest("custom", ["structure", "context_headers", "table_rows"], { columns: RATE_COLUMNS }),
+    ingest: ingest(FILE_SOURCE_PRESET, [...FILE_SOURCE_STEPS], { columns: RATE_COLUMNS }),
     rules: [],
     metadataMapping: [
       { key: "policy_area", from: "field:Filename prefix" },
@@ -462,6 +463,7 @@ function mk(
 ): Item {
   const modifiedDays = Math.floor(rnd() * 400)
   const own = owners[src.id]
+  const owner = own[i % own.length]
   const version = `v${1 + Math.floor(rnd() * 6)}.${Math.floor(rnd() * 4)}`
   const stale = modifiedDays > src.staleAfterDays
   return {
@@ -481,7 +483,9 @@ function mk(
     tags: [...src.tags],
     metadata: {},
     acl: src.permissions.mode === "workspace" ? ["workspace:*"] : src.permissions.mode === "selected" ? src.permissions.principals : [`group:${src.collection}`, "group:All staff"],
-    owner: own[i % own.length],
+    owner,
+    // These owners are team names, which the service shows as written.
+    ownerName: owner,
     version,
     effectiveDate: daysAgo(modifiedDays).slice(0, 10),
     supersedes: rnd() > 0.7 ? `${title.replace(/\s*\(20\d\d\)/, "")} (${2024 + Math.floor(rnd() * 2)})` : undefined,
@@ -694,7 +698,8 @@ export function buildItems(): Item[] {
   // Branch FAQ: 1
   {
     const src = bySrc.src_branch_faq
-    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58 })
+    // Typed by a person: the stored owner is the user id kb-service keeps, the name is what the service reads for it.
+    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair" })
     it.modifiedAt = daysAgo(6)
     out.push(it)
   }
@@ -744,7 +749,7 @@ export const runs: SyncRun[] = [
       "02:01:31 fetch: 46 files (61.2 MB)",
       "02:01:40 fetch: FAILED Sanctions screening procedure — Alberta addendum (2025) (72 MB > 50 MB)",
       "02:04:51 parse: 44 ok, 2 failed (encrypted)",
-      "02:05:32 chunk: 1,893 chunks (structure aware, 512/50)",
+      "02:05:32 chunk: 1,893 passages (structure aware, 512/50)",
       "02:06:51 embed: 1,893 vectors",
       "02:07:03 upsert: 46 documents, 3 failed",
       "02:07:03 done: partial",
@@ -880,7 +885,7 @@ export const runs: SyncRun[] = [
     counts: { listed: 9, unchanged: 7, upserted: 2, deleted: 0, failed: 0, skipped: 0 },
     phases: [doneP("list", 200), doneP("fetch", 1000), doneP("parse", 20000), doneP("chunk", 8000), doneP("embed", 12000), doneP("upsert", 2000)],
     errors: [],
-    log: ["parse: 3 spreadsheets → 412 row chunks", "done: success"],
+    log: ["parse: 3 spreadsheets → 412 row passages", "done: success"],
   },
   {
     id: "run_notion_1",
@@ -904,6 +909,6 @@ export const runs: SyncRun[] = [
     counts: { listed: 1, unchanged: 0, upserted: 1, deleted: 0, failed: 0, skipped: 0 },
     phases: [doneP("list", 10), doneP("fetch", 10), doneP("parse", 500), doneP("chunk", 6000), doneP("embed", 2000), doneP("upsert", 300)],
     errors: [],
-    log: ["chunk: FAQ optimised → 58 question/answer chunks", "done: success"],
+    log: ["chunk: FAQ optimised → 58 question/answer passages", "done: success"],
   },
 ]

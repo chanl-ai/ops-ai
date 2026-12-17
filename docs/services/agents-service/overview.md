@@ -119,6 +119,17 @@ package, which agents-service will host.
 | `POST /reviews/{id}/decision` | Records the decision (keyed by the interrupt id), then resumes the thread under a run id derived from it. A failed resume leaves the decision standing and a repeat retries it once. A step with options takes `decision: <option>` and `inputs`, validated against the option's declaration, and is recorded as approved with `option`. A step-up token is needed when the chosen call's policy asks for one (`stepUp`, which two approvers imply); `returned` is refused |
 | `POST /reviews/bulk-decision`, `POST /reviews/assign` | Bulk decide per id; assignment reports every id skipped until `ops_hitl` owns it |
 
+A read no model reply answered pauses a review whose read carries `reason` (`{code, message, cause, tries}`) with every
+value empty. `POST /reviews/{id}/decision` Approve of such a step answers 400 `required_fields_empty` with
+`details.fields` until each required field has a value, checked on the reviewer's `edited` records, else on the paused
+read. For a read the model did answer, Approve is held only when the team set the `confirmNeedsRequired` policy to
+`every`. The same check applies to a typed action that declares `requires: required_fields_filled`, which holds every
+read whatever the team chose. An action has one `requires`, so `document_check` (`key_fields_confirmed`) holds a failed
+read through this check and a key-field read through the confirmations; a type that names `required_fields_filled`
+instead drops the confirmations, and no seeded type does. Mark exception, Reject and the other options are never held. A bulk decision lists such an id under `skipped` with the message.
+`ops_contracts.field_values.has_value` decides what counts as a value (`ops_agents/api/engine_reviews.py`,
+`tests/engine/test_required_fields_empty.py`, `tests/unit/test_review_document_read.py`).
+
 Building a row reads each thread's state and journal, so a list costs a few queries per thread. That is fine at
 demo volume and is the first thing to replace with stored columns.
 
@@ -365,6 +376,7 @@ attachment, and the message carries its `fil_` id. agents-service keeps no copy 
 | The agent is told each file's name and id in an `<attachments>` data block, and the text it could read arrives as passages it cites by page, within 24,000 characters a turn (`activities/attachments.TURN_TEXT_CHARS`) | `ops_agent_kernel.context.attachments_block`, `graphs/agent_wrapper.py` |
 | A file named on the message that the team does not hold is 404. A file no longer in Files, not cleared by the scan, with no text, or still being read after 20 seconds is told to the agent with the reason; for a file on this message the reply also ends with that reason in words, and with "Only part of ... was read" when the text was cut | `api/chat_attachments.py` |
 | An agent searches only its own knowledge bases (decision D19): grounding reads the thread's bases, and the kernel narrows every `search_knowledge` call to them (the bases the model named among them, else all of them; none, and the call is answered without reaching the tool) and drops any `allTeamKnowledgeBases` the model sends. The agent's `allTeamKnowledgeBases` option, off by default and on for the Ops Assistant, makes the kernel set that flag itself. The tool refuses a call that names no base and does not ask for the whole team's, so a workflow step names its bases or asks on purpose. An eval case's `context.collections` is cut to the bases the agent's limits allow (`api/agent_test.py`), so a case never searches a base the agent was not given. How many passages return is each base's own setting (`chunkLimit`), not the caller's | `ops_agent_kernel/kernel.py` (`_own_knowledge`), `activities/knowledge.py` |
+| Only a knowledge reader chooses a chat's bases: `kbIds` on `POST /v1/chat/threads` (a non-empty list) and on `PATCH /v1/chat/threads/{id}` needs `knowledge.view` in the person's team, else 403 `role_required` before any base is looked up, so the refusal names none. A chat user chats on the agent's own bases, and `GET /v1/chat/agents` gives them no `kbs` or `defaultKbIds` | `api/routers/chat.py` (`_require_choosing_kbs`, `agents`) |
 | A citation of an attached file carries `fileId`, so the console opens it in Files; a knowledge passage's citation opens its knowledge item | `graphs/common.py`, `components/chat/citation-popover.tsx` |
 | The conversation records no reference on the file, so the person can delete it in Files; the message keeps its name, and a later turn tells the agent it is no longer in Files | `api/chat_attachments.py` |
 | Without files-service and documents-service configured, a message with attachments is 503 rather than answered without them | `routers/chat.py` |

@@ -33,6 +33,8 @@ def main(argv: list[str]) -> int:
     text = sub.add_parser("text", parents=common, help="what was read from an item's file, by section")
     text.add_argument("item")
     text.add_argument("--page", type=int, help="only this page of a paged file (default: every page)")
+    card = sub.add_parser("card", parents=common, help="what a document is and the claims it makes, each with its page")
+    card.add_argument("item")
     create = sub.add_parser("create", parents=common, help="a knowledge base")
     create.add_argument("name")
     create.add_argument("--owner", help="the person who answers for it")
@@ -52,6 +54,10 @@ def main(argv: list[str]) -> int:
     scopes.add_argument("--parent", help="list what this picked value holds, e.g. a site's libraries")
     delete = sub.add_parser("delete", parents=common, help="retire a knowledge base")
     delete.add_argument("kb")
+    delete_doc = sub.add_parser(
+        "delete-document", parents=common, help="delete one document from its source; no base it feeds cites it again"
+    )
+    delete_doc.add_argument("item", help="the document's id, as `opsai kb documents` lists it")
     set_ = sub.add_parser("set", parents=common, help="a base's retrieval settings, as its Retrieval tab sets them")
     set_.add_argument("kb")
     set_.add_argument("--rerank", choices=["on", "off"])
@@ -112,6 +118,9 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
             rest = [ops.knowledge.text(ns.item, page=n) for n in range(2, len(found.get("pages", [])) + 1)]
             found["sections"] = [s for t in (found, *rest) for s in t.get("sections", [])]
         return emit(ns, found, text=_text(found))
+    if ns.verb == "card":
+        card = ops.knowledge.card(ns.item)
+        return emit(ns, card, text=_card(card))
     if ns.verb == "create":
         return emit(ns, ops.knowledge.add_base(ns.name, owner=ns.owner))
     if ns.verb == "add-source":
@@ -123,6 +132,9 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "delete":
         kb.knowledge_bases_remove(ns.kb)
         return emit(ns, {"id": ns.kb, "deleted": True})
+    if ns.verb == "delete-document":
+        kb.items_delete(ns.item)
+        return emit(ns, {"id": ns.item, "deleted": True})
     if ns.verb == "set":
         return emit(ns, kb.knowledge_bases_update(ns.kb, {"retrieval": _retrieval(ns)}))
     if ns.verb == "push":
@@ -159,6 +171,15 @@ def _text(found: Any) -> str:
             at = f"p{block['page']} " if block.get("page") else ""
             out.append(f"  [{at}{block.get('readBy', 'text')}] {block.get('text', '')}")
     return "\n".join([*out, *found.get("notes", [])]) or found.get("status", "")
+
+
+def _card(card: Any) -> str:
+    """The card's facts on one line, its summary, then each claim with the page that states it."""
+    if card.get("status") != "done":
+        return str(card.get("reason") or "no card")
+    facts = ", ".join(str(card[k]) for k in ("type", "author", "date") if card.get(k))
+    claims = [f"  - {c['text']}" + (f" (page {c['page']})" if c.get("page") else "") for c in card.get("claims", [])]
+    return "\n".join([facts, str(card.get("summary", "")), *claims])
 
 
 def _rows_of(found: Any, key: str) -> list[Any]:
@@ -208,8 +229,13 @@ def _answer(answer: Any) -> str:
     if not isinstance(answer, dict):
         return short(answer, 400)
     lines = [str(answer.get("answer") or answer.get("text") or "").strip() or "(no answer)"]
-    for hit in answer.get("chunks") or answer.get("results") or answer.get("citations") or []:
+    # `passages` carry each piece's number and place, as --json prints them and the pieces tab shows them; `chunks` and
+    # `citations` carry only one of the two, so they are read when a reply has no passages.
+    for hit in answer.get("passages") or answer.get("chunks") or answer.get("results") or answer.get("citations") or []:
         if isinstance(hit, dict):
             title = hit.get("title") or hit.get("documentTitle") or hit.get("itemId")
-            lines.append(f"  {hit.get('score', '')} {title}: {short(hit.get('text') or hit.get('snippet') or '', 120)}")
+            number = f"#{hit['pieceNumber']}" if hit.get("pieceNumber") else ""
+            where = " ".join(part for part in (number, hit.get("location") or "") if part)
+            head = " ".join(str(part) for part in (hit.get("score", ""), title, where) if part not in ("", None))
+            lines.append(f"  {head}: {short(hit.get('text') or hit.get('snippet') or '', 120)}")
     return "\n".join(lines)

@@ -410,10 +410,11 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         }
         save={readOnly ? undefined : save && { ...save, testId: 'definition-save' }}
         // Starting any run is a builder's or admin's step (runs/start); the server refuses the rest, so the button shows only to them.
+        // It names no mode: the dialog chooses it, on Test for a person who may test.
         test={
           !readOnly && (
             <Button type="button" variant="outline" onClick={() => setRunOpen(true)} data-testid="definition-start-run">
-              <Play /> {lifecycle.liveVersion !== null && !lifecycle.paused ? 'Start run' : 'Test run'}
+              <Play /> Start run
             </Button>
           )
         }
@@ -434,8 +435,11 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
       ref={canvasRef}
       tabIndex={-1}
       onMouseDown={(e) => {
-        // A click on the canvas gives it focus, so its keys work; a click on a control inside keeps the control's.
-        if (!(e.target as HTMLElement).closest('input, textarea, select, button, a, [contenteditable="true"]')) canvasRef.current?.focus({ preventScroll: true });
+        // A click on the canvas gives it focus, so its keys work; a click on a control inside keeps the control's. React
+        // also bubbles a mousedown from a portaled panel (the step picker) to this handler; focusing the canvas then
+        // closes the panel before the click lands, so only a target inside the canvas's own DOM counts.
+        const target = e.target as HTMLElement;
+        if (canvasRef.current?.contains(target) && !target.closest('input, textarea, select, button, a, [contenteditable="true"]')) canvasRef.current.focus({ preventScroll: true });
       }}
       className={cn('relative min-h-[28rem] min-w-0 flex-1 overflow-hidden rounded-xl border bg-muted/30', fullscreen && 'fixed inset-0 z-40 min-h-0 rounded-none border-0 bg-background')}
       data-testid="definition-canvas"

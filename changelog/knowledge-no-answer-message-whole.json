@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-08",
+  "tag": "fix",
+  "title": "A knowledge base's no-answer message is said in full",
+  "description": "When a base withholds an uncited answer, the agent says the base's whole no-answer message, including any follow-up sentence its owner wrote."
+}

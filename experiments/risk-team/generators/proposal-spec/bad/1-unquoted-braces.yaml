@@ -1,0 +1,18 @@
+spec: proposal/1
+brand: forest
+data:
+  customer: ../data/customer.json
+  policy: ../data/policy.yaml
+outputs: [letter]
+blocks:
+  - type: cover
+    title: {{ facility.amount | money }} term loan
+    text: Prepared for {{ borrower.name }}
+  - type: text
+    title: Why this fits
+    text: {{ borrower.name }} has traded for {{ borrower.years_in_business }} years.
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"

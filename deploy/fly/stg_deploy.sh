@@ -1,11 +1,15 @@
 #!/bin/sh
 # make stg-deploy: staging from one image on one Fly app (deploy/fly/fly.toml), in one command. From `git archive REF`
-# (default HEAD), so other builders' uncommitted files never reach the image:
+# (default HEAD), so other builders' uncommitted files never reach the image. Before the build it refuses a REF whose
+# migrations develop lacks, an app without the OPENAI_API_KEY secret, and an app that lacks any other variable
+# processes.toml names (check_staging_env.py, names only):
 #   1 build   the runtime image on Fly's remote builder, pushed as registry.fly.io/<app>:<sha>
 #   2 deploy  the release command migrates every chain as the superuser, then the machine is replaced in place
 #   3 grants  grants.sql from `make db-ddl` at REF (a throwaway local PostgreSQL), applied through `fly proxy`, so a table
 #             the migrations just added reaches its service's runtime login
-#   4 health  every process the host runs (ops_host.py --check on the machine), then OCR (check_ocr.py)
+#   4 health  every process the host runs (ops_host.py --check on the machine), then OCR (check_ocr.py), the plugins, and that
+#             models-service knows each OPS_MODELS_KEY_* secret (stg_model_keys.sh check; repair: make stg-model-keys).
+#             STG_SKIP_MODEL_KEY_CHECK=1 leaves out only that check; stg_db_reset.sh sets it for its own deploy and nothing else should
 #   5 signed in  the first admin signs in and lists agents through the public origin (platform issues, agents verifies)
 #   5b roles    role_accounts.py invites the member-role accounts the install lacks (staging-roles.env), then each
 #             signs in and must hold its role
@@ -24,6 +28,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 # App names come from staging.env (stg_env.sh), which also refuses an app outside STG_APP_PREFIX.
 . "$root/deploy/fly/stg_env.sh"
+. "$root/deploy/fly/stg_db.sh"
 app=$STG_APP
 ref=${REF:-HEAD}
 rollback=${STG_ROLLBACK:-0}
@@ -31,10 +36,13 @@ conf=$stg_conf
 sha=$(git -C "$root" rev-parse --short=8 "$ref")
 # An open release PR pins staging to its build so it can be tested and rolled back to before merge.
 # repo.sh snapshot writes the pin and repo.sh merge clears it; STG_UNPIN=1 deploys another build anyway.
-pin=$(cat "$conf/staging-pin" 2>/dev/null || true)
+stg_read_pin
 if [ -n "$pin" ] && [ "$pin" != "$sha" ] && [ "${STG_UNPIN:-0}" != 1 ]; then
   echo "stg-deploy: staging is pinned to $pin for an open release PR; merge it first or set STG_UNPIN=1"; exit 2
 fi
+# The grants step reaches the database with psql after the machine was replaced, and refuses a PG* variable then; refuse
+# it before the build instead. A rollback runs no psql.
+[ "$rollback" = 1 ] || stg_refuse_pg_env
 origin="https://$app.fly.dev"
 image="registry.fly.io/$app:$sha"
 work=$(mktemp -d)
@@ -48,15 +56,66 @@ cleanup() {
 trap cleanup EXIT INT TERM
 step() { now=$(date +%s); echo "stg-deploy: $1 took $((now - started))s"; started=$now; }
 
+# Staging has one database. A commit that carries a migration develop, main and the release branches lack (a lab or
+# feature branch) would stamp it with a revision no later develop image can find, and every develop deploy would then
+# fail its migrate step with "Can't locate revision". Refused before the build; a rollback runs no migration.
+# STG_ALLOW_NEW_MIGRATIONS=1 is for the owner, for a migration that is about to merge.
+if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" != 1 ]; then
+  extra=$(stg_new_migrations "$sha") || { echo "stg-deploy: origin/develop not found to compare migrations with; run git fetch origin" >&2; exit 2; }
+  if [ -n "$extra" ]; then
+    echo "stg-deploy: $sha has migrations that develop, main and release/* do not, and staging's database is shared:" >&2
+    echo "$extra" >&2
+    echo "stg-deploy: merge them to develop first, or give this deploy its own database (a lab or preview app)" >&2
+    exit 2
+  fi
+fi
+
+# Chat calls a real model through the Fly secret OPENAI_API_KEY (fly.toml, OPS_PROVIDER_KEY_ENV); without it models-service
+# stops at start-up, so refuse here, before the build, and never fall back to the fake. A rollback keeps the machine's secrets.
+if [ "$rollback" != 1 ]; then
+  # The table flyctl prints has box-drawing columns, so read the Name field from --json; flyctl's own error (no login,
+  # no such app) stops the script here with its message, not a misleading "not set".
+  names=$(fly secrets list -a "$app" --json)
+  if ! printf '%s' "$names" | python3 -c 'import json,sys; sys.exit(0 if any((s.get("Name") or s.get("name")) == "OPENAI_API_KEY" for s in json.load(sys.stdin)) else 1)'; then
+    echo "stg-deploy: the Fly secret OPENAI_API_KEY is not set on $app, so chat has no model; the owner sets it with: fly secrets set OPENAI_API_KEY=... -a $app" >&2
+    exit 2
+  fi
+  # The host refuses to start while a ${NAME} in processes.toml is unset; name each one now, from the same secret list,
+  # instead of after the build. The three files are REF's, read by the host's own reader (check_staging_env.py).
+  mkdir -p "$work/envcheck"
+  git -C "$root" archive "$sha" deploy/fly/processes.toml deploy/fly/fly.toml deploy/fly/env.sh | tar -x -C "$work/envcheck"
+  printf '%s' "$names" | python3 "$root/deploy/fly/check_staging_env.py" --root "$work/envcheck" --fly-secrets - --config-dir "$conf" \
+    || { echo "stg-deploy: refused, nothing built" >&2; exit 2; }
+fi
+
+# A head with new migrations is about to change the shared database: keep a copy first (make stg-db-restore). After the
+# secret check, so a deploy that is refused takes no copy.
+if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" = 1 ]; then
+  open_db_proxy
+  snapshot_take
+  [ -z "$proxy" ] || kill "$proxy" 2>/dev/null || true
+  proxy=""
+fi
+
 mkdir -p "$work/src"
 git -C "$root" archive "$sha" | tar -x -C "$work/src"
+# Pages baked by experiments/bake-plans.sh are ignored by git, so they join the build context here.
+[ ! -d "$root/experiments/plans" ] || [ ! -d "$work/src/experiments" ] || cp -R "$root/experiments/plans" "$work/src/experiments/plans"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.
 sed -i.bak "s/<your-app>/$app/g" "$work/src/deploy/fly/fly.toml" && rm -f "$work/src/deploy/fly/fly.toml.bak"
+# A prototype app (stg_prototype.sh) is deployed with the time it expires, which fly writes onto its machine as metadata
+# for `make stg-prototype-down EXPIRED=1` to read. fly.toml holds no [metadata] table of its own, so one is added.
+if [ -n "${STG_PROTO_EXPIRES:-}" ]; then
+  ! grep -q '^\[metadata\]' "$work/src/deploy/fly/fly.toml" || { echo "stg-deploy: fly.toml already has a [metadata] table" >&2; exit 2; }
+  printf '\n[metadata]\n  proto_expires = "%s"\n' "$STG_PROTO_EXPIRES" >> "$work/src/deploy/fly/fly.toml"
+fi
 echo "stg-deploy: $app at $sha"
 started=$(date +%s)
 begin=$started
 
 if [ "${SKIP_BUILD:-0}" != 1 ] && [ "$rollback" != 1 ]; then
+  # A Caddyfile Caddy refuses stops the proxy on the new machine, and every route with it; refuse before building.
+  bash "$root/deploy/fly/check_caddyfile.sh" "$work/src/deploy/fly/Caddyfile" || { echo "stg-deploy: refused, nothing built"; exit 2; }
   # What's new shows the release tag on a tagged commit, else the commit (next.config.ts); the archive has no .git.
   tag=$(git -C "$root" describe --tags --exact-match --match 'v*' "$sha" 2>/dev/null || true)
   fly deploy "$work/src" -c "$work/src/deploy/fly/fly.toml" -a "$app" --remote-only --build-only --push \
@@ -89,12 +148,7 @@ if [ "$rollback" != 1 ]; then
   until docker exec "$ddl_db" pg_isready -U postgres -q 2>/dev/null; do sleep 1; done
   make -s -C "$root" db-ddl SERVER="postgresql://postgres:ddl@127.0.0.1:$ddl_port/postgres" REF="$sha" OUT="$work/ddl" \
     >"$work/ddl.log" 2>&1 || { tail -20 "$work/ddl.log"; exit 1; }
-  proxy_port=${STG_PROXY_PORT:-15433}
-  fly proxy "$proxy_port:5432" -a "$STG_DB_APP" >/dev/null 2>&1 &
-  proxy=$!
-  for _ in $(seq 30); do nc -z 127.0.0.1 "$proxy_port" 2>/dev/null && break; sleep 1; done
-  # The attach's URL with the proxy's address; read from the file, never echoed.
-  superuser=$(sed -E "s#@[^/]+/#@127.0.0.1:$proxy_port/#; s#\?.*##" "$conf/staging-db-url.txt")
+  open_db_proxy
   psql -q -v ON_ERROR_STOP=1 "$superuser" -f "$work/ddl/grants.sql" >"$work/grants.log" 2>&1 \
     || { tail -20 "$work/grants.log"; exit 1; }
   kill "$proxy" 2>/dev/null || true
@@ -123,6 +177,11 @@ fi
 fly ssh console -a "$app" -C "python3 /app/deploy/fly/check_ocr.py" >"$work/ocr.txt" 2>&1 || { cat "$work/ocr.txt"; exit 1; }
 grep -E '^(ok|FAIL) ocr' "$work/ocr.txt"
 step "OCR available"
+# The page converter runs as its own account with no machine secrets and no way into /data (processes.toml, entrypoint.sh);
+# read from the live process, so a deploy that lost any of it fails here and not only in a test of the files.
+fly ssh console -a "$app" -C "python3 /app/deploy/fly/check_converter_lockdown.py" >"$work/lockdown.txt" 2>&1 || { cat "$work/lockdown.txt"; exit 1; }
+cat "$work/lockdown.txt"
+step "converter locked down"
 # A 200 for /login proves nothing if the page is a cached copy from the previous build: check that a script it names exists.
 python3 - "$origin" <<'PY' || { echo "stg-deploy: /login references scripts this build does not serve"; exit 1; }
 import re, sys, urllib.request
@@ -141,6 +200,18 @@ fly ssh console -a "$app" -C "sh -c '/app/.venv/bin/python /app/deploy/images/ba
   >"$work/plugins.txt" 2>&1 || { cat "$work/plugins.txt"; echo "stg-deploy: the app's plugins differ from deploy/plugins.json"; exit 1; }
 grep -E '^ok plugins' "$work/plugins.txt"
 step "plugins match deploy/plugins.json"
+
+# Every model key the services present must be one models-service knows. A rebuilt models database loses them while the
+# secrets stay: every process is then up, and chat, knowledge embedding and document reads answer 401 invalid_key. One
+# call per key that spends nothing (check_model_keys.py), so the smoke check never starts on a key that cannot work.
+# STG_SKIP_MODEL_KEY_CHECK=1, exactly, leaves the check out: only stg_db_reset.sh sets it, for its own deploy, because the
+# drop it just made took every key's hash and it issues the keys right after. Any other value runs the check.
+if [ "${STG_SKIP_MODEL_KEY_CHECK:-}" = 1 ]; then
+  echo "stg-deploy: model key check skipped (STG_SKIP_MODEL_KEY_CHECK=1); the caller issues and checks the keys"
+else
+  sh "$root/deploy/fly/stg_model_keys.sh" check
+fi
+step "model keys known to models-service"
 
 pair() { grep "^$1=" "$conf/staging-admin.env" | cut -d= -f2-; }
 # The smoke check acts as the roles team's admin, not the workspace admin: least privilege, in a test team.
@@ -167,7 +238,7 @@ step "signed-in request"
 # through the public origin and must hold its role, so a role walk can run on every deploy. Before the SKIP_WALK exit.
 platform="$origin/api/platform"
 uv run --quiet --project "$root" python "$root/deploy/fly/role_accounts.py" seed --platform "$platform" \
-  --admin-env "$conf/staging-admin.env" \
+  --admin-env "$conf/staging-admin.env" ${STG_SEED_GENERATE:+--generate} \
   || { echo "stg-deploy: role accounts are not ready (fix lines above; docs/deploy/fly-staging.md, Role accounts)"; exit 1; }
 step "role accounts seeded and signed in"
 
@@ -195,8 +266,10 @@ else
   # The smoke walk renews its session through the SDK's transport, which runs from its build.
   pnpm -C "$root/sdk/typescript" build >"$work/sdk-build.log" 2>&1 || { tail -20 "$work/sdk-build.log"; exit 1; }
   # Counted from its last line, like the walk: a crash before that line is a FAIL line of its own.
+  # The risk lab's user and key come from their own file (staging-risk-lab.env.example), the one the Fly secrets are set from.
+  labconf() { sed -n "s/^$1=//p" "$conf/staging-risk-lab.env" 2>/dev/null | head -1; }
   {
-    OPS_SMOKE_EMAIL=$(rpair STG_ROLE_ADMIN_EMAIL) OPS_SMOKE_PASSWORD=$(rpair STG_ROLE_ADMIN_PASSWORD) \
+    OPS_RISK_LAB_USER="$(labconf OPS_RISK_LAB_USER)" OPS_RISK_LAB_KEY="$(labconf OPS_RISK_LAB_KEY)" OPS_SMOKE_EMAIL=$(rpair STG_ROLE_ADMIN_EMAIL) OPS_SMOKE_PASSWORD=$(rpair STG_ROLE_ADMIN_PASSWORD) \
       OPS_SMOKE_TEAM="${OPS_SMOKE_TEAM:-$(rpair STG_ROLES_TEAM)}" node "$root/deploy/fly/smoke.mjs" "$origin" || echo "FAIL smoke exited $?"
   } | tee "$work/smoke.txt"
   if grep -q '^smoke: [0-9]* passed, 0 failed' "$work/smoke.txt" && ! grep -q '^FAIL smoke exited' "$work/smoke.txt"; then smoke_ok=1; fi

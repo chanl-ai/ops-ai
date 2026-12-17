@@ -133,7 +133,7 @@ def main() -> None:
         top = (fee.get("citations") or [{}])[0]
         check(
             "8 the answer cites the scanned page, the item says OCR read it, and the form's policy number is found",
-            top.get("title") == scan_item.get("title") and top.get("page") == 1 and "read by OCR" in (scan_item.get("warning") or "")
+            top.get("title") == scan_item.get("title") and top.get("page") == 1 and "read from the page picture" in (scan_item.get("warning") or "")
             and any("PL-90385217" in c.get("snippet", "") for c in policy.get("citations") or []),
             {"cited": top, "warning": scan_item.get("warning"), "policy": [c.get("snippet", "")[:80] for c in policy.get("citations") or []]},
         )  # fmt: skip

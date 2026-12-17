@@ -135,7 +135,7 @@ uv run opsai plugin test ../ticketdesk
 `validate` prints `OK acme.ticketdesk 0.1.0: 1 tools, 0 knowledge sources, 0 templates` and `test` prints `1 passed`.
 The test runner sends the key as a bearer token whatever `connection.api_key` names, so assert the key's header on a
 local stack ([Try a plugin on a local stack](#try-a-plugin-locally)), not in the test. To see it in the console, install it ([Install a plugin](plugins-install.md#install-a-plugin))
-and connect it from Apps. Salesforce and GitHub in the plugins repository are the fuller examples: OAuth sign-in,
+and connect it from Connected apps. Salesforce and GitHub in the plugins repository are the fuller examples: OAuth sign-in,
 paging, knowledge sources and templates.
 
 ## The manifest

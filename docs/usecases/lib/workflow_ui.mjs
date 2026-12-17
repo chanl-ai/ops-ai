@@ -253,10 +253,11 @@ export async function openHeldChatWrite(page, consoleUrl, thread) {
 }
 
 /**
- * Makes the next version from what the editor on `page` saved: waits for its working copy to read "Saved", makes the
- * version through `POST …/versions` as a builder would by publishing, and reloads the page so it edits on top of that
- * version. The editor saves itself and has no Save version button. Returns the version made (`created` false when the
- * copy equals a stored version).
+ * Makes the next version, a draft, from what the editor on `page` saved: waits for its working copy to read "Saved",
+ * stores that copy through `POST …/definitions` (as `opsai workflows apply` does), moves the copy onto the new version
+ * and reloads the page so it edits on top of it. The editor saves itself and only its Publish makes a version, which
+ * also opens a review, so a use case that needs a draft version goes through the API. Returns the version made
+ * (`created` false when the copy equals a stored version).
  */
 export async function versionFromEditor(page, workflowId, headers) {
   const state = page.getByTestId('save-state');
@@ -264,12 +265,24 @@ export async function versionFromEditor(page, workflowId, headers) {
     throw new Error(`the working copy did not save: the header reads "${await state.innerText().catch(() => 'nothing')}" (${e.message.split('\n')[0]})`);
   });
   const path = `${agents}/v1/workflows/definitions/${encodeURIComponent(workflowId)}`;
-  const base = (await (await fetch(path, { headers })).json()).data.saveBase;
-  const made = await (await fetch(`${path}/versions`, { method: 'POST', headers, body: JSON.stringify({ baseVersion: base.version, baseDigest: base.digest }) })).json();
+  const send = async (url, init, what) => {
+    const r = await fetch(url, { headers, ...init });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`${what}: ${r.status} ${JSON.stringify(body.error ?? body).slice(0, 300)}`);
+    return body.data;
+  };
+  const copy = (await send(path, {}, 'reading the workflow')).workingCopy;
+  if (!copy) throw new Error(`${workflowId} has no working copy to make a version from`);
+  const made = await send(`${agents}/v1/workflows/definitions`, { method: 'POST', body: JSON.stringify({ definition: copy.definition }) }, 'storing the working copy as a version');
+  // A new version leaves the copy outdated, which the editor shows read only, so the copy is saved again on that version.
+  const view = await send(path, {}, 'reading the new version');
+  if (!view.workingCopy) {
+    await send(`${path}/working-copy`, { method: 'PUT', body: JSON.stringify({ definition: copy.definition, baseVersion: view.version, baseDigest: view.digest }) }, 'moving the working copy onto the new version');
+  }
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
   // The canvas fits itself once its steps are measured; a canvas key pressed before then is lost.
   await page.waitForFunction(() => document.querySelector('[data-testid="definition-node"]')?.getBoundingClientRect().width > 0, null, { timeout: 30_000 });
   await page.waitForTimeout(1_000);
-  return made.data;
+  return made;
 }

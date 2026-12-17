@@ -401,6 +401,8 @@ class Change(TypedDict):
     kind: str
     detail: str
     major: bool
+    field: NotRequired[str]
+    staged: NotRequired[Any]
 
 
 class Reachability(TypedDict):
@@ -796,6 +798,19 @@ Aggregate = Module
 _listed_hosts = sa.table("egress_hosts", sa.column("tenant_id"), sa.column("host"))
 
 
+def asks_first(o: Operation) -> bool | None:
+    """The older requiresApproval flag as readers see it. A stored value is what the operation's seed or manifest
+    declared; a person who sets the answer clears it, so the flag then follows the answer they set. None is "not set":
+    the tool follows its app and team."""
+    stored = o.get("requires_approval")
+    if stored is not None:
+        return bool(stored)
+    mode = o.get("approval_mode")
+    if o.get("access") != "write" or mode is None:
+        return None
+    return mode == "reviewer"
+
+
 def served_operations(agg: Module) -> list[Operation]:
     """The module's operations as calls see them. While edits are staged (a baseline exists), that is the published
     operations: an operation added since is not served, and every reviewed field (and the call shape) comes from the
@@ -864,7 +879,7 @@ def catalog_of(agg: Aggregate, *, deleted: bool = False, titles: TitleOf | None 
                 title=titles(agg, str(o["name"])) if titles is not None else None,
                 description=_cut(o.get("description")),
                 access=str(o["access"]),
-                requires_approval=bool(o.get("requires_approval")),
+                requires_approval=bool(asks_first(o)),
                 enabled=bool(o.get("enabled", True)),
             )
             for o in ops

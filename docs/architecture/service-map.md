@@ -50,7 +50,7 @@ Every call goes through a typed client with a service token and the caller's tea
 | documents-service | platform-service | Reads the workspace floor and the team's `pageImages` policy live on each read; an unreadable policy counts as off | service token | `settings:view` |
 | `file_deleted_purge` on `file.deleted` | documents-service | Retention and legal-hold deletes remove the derived layout, extractions and samples. files-service emits the event and calls nobody | service event | `documents:delete` |
 | any service | agents-service | Reports a service event; the tenant's handler for it runs (below) | `POST /v1/events`, through the `ops_store.outbox` relay | `events:emit` |
-| kb-service, files-service, agents-service (and any service with changes to audit) | platform-service | Delivers the audit entry it wrote with a settings change to the account's one audit log | `POST /v1/audit-events` on the internal port, through the `ops_store.audit` outbox relay | `audit:create` |
+| kb-service, files-service, agents-service, models-service, tools-service (and any service with changes to audit) | platform-service | Delivers the audit entry it wrote with a settings change to the account's one audit log (tools-service: a tool made to ask first, which applies at once) | `POST /v1/audit-events` on the internal port, through the `ops_store.audit` outbox relay | `audit:create` |
 | kb-service | files-service | Knowledge uploads are stored as files | `ops_files_client` | `files:write` |
 | files-service (`files_watch_checks`) | tools-service | A watched folder's check lists and fetches the source's changed files with the team's sign-in, as knowledge does. When tools-service is down the check ends refused, its place kept, and the outcome shows on the watch | `POST /v1/calls` through `ops_sources.ToolReader` | `tools:view`, `tools:run` |
 | agents-service (Files changed trigger) | files-service | Reads a watch's events after its place and the watches a trigger's picker offers | `GET /v1/watches/options`, `GET /v1/watches/{id}/events` | `files:view` |
@@ -62,6 +62,10 @@ Every call goes through a typed client with a service token and the caller's tea
 | outside assistants (Claude Code, Cursor) | tools-service | The team's read tools over MCP at `/mcp/{team}` through the same call path as `POST /v1/calls` | MCP streamable HTTP | an API key or a person's token of that team holding `tools.run` |
 | an agent, an outside caller | agents-service | One workflow AI step's answer (Classify, Summarise, Extract from text, Draft) as a step would give it, under the team's `aiSteps` | `POST /v1/ai-steps/{step}` | `workflows.run` in the team |
 | platform-service | agents-service | Before a team is deleted or its workspace closed: the team's runs in progress and the names of its live workflows, `GET /v1/teams/usage` for the token's team only. No answer refuses the delete or close (503 `usage_unavailable`) | service token naming the team | `workflows:view` |
+| platform-service | kb-service | Creating a saved AI Risk project: makes its knowledge base `kb_<project id>`, reads it to repair an interrupted create, and deletes it once when the create fails after it. As the person: their sign-in and the acting team are forwarded, so kb-service decides by their cells. No answer refuses the create with 503 `knowledge_unavailable` and nothing left | `ops_platform.as_person.PersonCalls` | the person's `knowledge.create`, `knowledge.delete` |
+| platform-service | kb-service | The team's AI Risk Policy library (the corpus): `POST /v1/risk/corpus` makes one base named "Policy library" (`kb_<requestId>`), reads it to repair an interrupted create or show its document count, and deletes it once when the setting write fails after it. As the person, no transaction open. No answer refuses the create with 503 `knowledge_unavailable` and nothing left | `ops_platform.as_person.PersonCalls` | the person's `knowledge.create`, `knowledge.view`, `knowledge.delete` |
+| platform-service | kb-service | An AI Risk Ask: one `POST /v1/knowledge-bases/answers` over the project's base then the Policy library (a project's Ask), or the corpus alone (the portfolio Ask), as the person, no transaction open, waiting `OPS_RISK_ANSWER_TIMEOUT_S` (35 seconds), one attempt (a write is never retried). No answer is 503 `knowledge_unavailable`; a deleted project base is 409 `project_base_deleted`, an unreadable corpus on the portfolio Ask 409 `corpus_missing` | `ops_platform.as_person.PersonCalls` | the person's `knowledge.view` |
+| platform-service | agents-service | A saved AI Risk project's agent or workflow: checked to be the team's on create, and named on the project hub with no transaction open, one attempt, `risk_subject_read_timeout_s` (1 second). No answer on the hub shows "Name could not be loaded", never removed | `ops_platform.as_person.PersonCalls` | the person's agents or workflows view |
 | every service | platform-service | Identity tokens checked locally against its public keys | `ops_identity` | none |
 
 ### Service events
@@ -82,11 +86,13 @@ event nobody handles is recorded `unhandled`.
 | `extraction.corrected` | documents-service | `extraction_corrected_save`: save the corrected read on its file, so the files list's Read as and to-check count follow it; sent only for the file's newest read | built |
 | `extraction.read` | documents-service, when a read of a document type ends with fields | `extraction_read_save`: save what the file was read as, so a read by any workflow, agent or API call shows in Files | built |
 | `reading.finished`, `reading.failed` | documents-service, when a file's shared reading ends, keyed by `ops_contracts.readings.event_key` | none, and not kept: each only wakes an Extract from file step parked on its Full text read (`reading.failed` wakes a step parked on `reading.finished` with the same key), which reads the reading as it is with GET, so a failed one takes the error port with its code and is not read again; kb-service hears them too | built |
+| `split.finished` | documents-service, when a split of a file into its documents ends, done or failed, keyed by the split id, with `{splitId, fileId, status, documents, errorCode}` | none: no handler is shipped, so it starts no run; it wakes a Wait for step parked on it and is otherwise recorded `unhandled` | built |
 | `task.requested` | agents-service itself, from `POST /v1/tasks` (`api/routers/tasks.py:41`), with a new key per post | `api_task`: a Human Review step on the posted task type; the task id is the run id | built |
 
 A service reports only the events this catalogue gives it (`EVENT_OWNERS` in agents-service `api/service_events.py`:
-tools-service `tool_access.`, `tool_module.` and `module_review.`; files-service `file.` and `watch.`; documents-service
-`extraction.` and `reading.`; agents-service `task.`; 403 `event_not_owned` otherwise), for the team its token names (403
+tools-service `tool_access.`, `tool_module.`, `module_review.`, `app_account.`, `tool.module.` and `tool.team_state.`;
+files-service `file.` and `watch.`; documents-service `extraction.`, `reading.` and `split.`; kb-service `kb.` and
+`knowledge.`; agents-service `task.`; 403 `event_not_owned` otherwise), for the team its token names (403
 `team_mismatch`).
 
 Subsystems compose through workflows, not through each other (rulebook `service-boundaries.md`). Documents reads
@@ -119,7 +125,7 @@ its own tables and only reading the other services' `/health/background`; a team
 | `models-service` | Aliases, completions, refusals | Budget per team, keys from Secrets | Per-key ledger, failover |
 | `kb-service` | Sources, ingestion, retrieval with citations | Freshness | Wiki |
 | `files-service` | Storage, dedupe, holds, type from bytes, OCR for scans | Purge to documents on delete | Retention jobs, resumable uploads, virus scan |
-| `documents-service` | Reading each file once (scans, half-scanned pages, images, filled forms; OCR auto) for knowledge, chat attachments and document types; extraction and document types, on :8760 with its own chain | layout, cited boxes, templates, classify, file page, proof on the restraining-notice samples | Tables, split, accuracy from corrections |
+| `documents-service` | Reading each file once (scans, half-scanned pages, images, filled forms; OCR auto) for knowledge, chat attachments and document types; extraction and document types, on :8760 with its own chain | layout, cited boxes, templates, classify, file page, proof on the restraining-notice samples | Tables, accuracy from corrections |
 | `runner-service` | Python functions on WASM, `ops.call` to bound tools, secret handles | none | TypeScript, curated packages, gVisor and Firecracker backends, test cases at publish |
 | `ops-host` | `deploy/host`: starts the processes a TOML file lists from one image, `OPS_ENABLED_SERVICES` picks which | none | Several services inside one process |
 

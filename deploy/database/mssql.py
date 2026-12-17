@@ -149,6 +149,12 @@ SYSTEM_USERS: dict[str, tuple[str, Grants]] = {
             "extractions": (("SELECT",), ()),
             "document_type_tests": (("SELECT",), ()),
             "documents_readings": (("SELECT",), ()),
+            # The restart's queued splits and the segments whose read was asked (documents_0025).
+            "file_splits": (("SELECT",), ()),
+            "split_segments": (("SELECT",), ()),
+            # A worker claims, renews and gives back every tenant's jobs (documents_0026).
+            "documents_jobs": (("SELECT", "UPDATE"), ()),
+            "documents_heartbeats": (("SELECT", "INSERT", "UPDATE", "DELETE"), ()),
         },
     ),
 }
@@ -228,14 +234,15 @@ RUNTIME_GRANTS: dict[str, Grants] = {
         "widget_mint_key_audit": (_SI, ()),
         "widget_mint_keys": (_SIU, ()),
     },
-    "documents": {"documents_template_copies": (_SIU, ())},
+    "documents": {"documents_template_copies": (_SIU, ()), "documents_heartbeats": ((), ())},
     "models": {
         "model_call_log": (_SI, ()),
         "model_key_tenants": (_SIU, ()),
         # The shared scope's audit entries, written in the change's transaction; the system user relays them.
         "models_outbox": (("INSERT",), ()),
     },
-    "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ())},
+    # The tenant role may not delete a risk project (platform 20261213_2000).
+    "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ()), "risk_projects": (_SIU, ())},
     "tools": {"connection_audit": (_SI, ()), "secret_audit": (_SI, ()), "service_outbox": (_SI, ())},
 }
 

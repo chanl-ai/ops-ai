@@ -13,6 +13,7 @@ import statistics
 import struct
 import time
 import warnings
+from collections import Counter
 
 from PIL import Image, UnidentifiedImageError
 
@@ -142,6 +143,7 @@ def ocr_page(number: int, picture: Image.Image, engine: WordOcr, *, width: float
         blocks=blocks,
         words=as_words(words),
         ocr=quality(words),
+        turn=Counter(w.turn for w, _ in words).most_common(1)[0][0],
     )
 
 

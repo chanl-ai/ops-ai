@@ -25,10 +25,11 @@ import { auditSink } from '../governance';
 import { bulk, id, list, notFound, respond } from '../runtime';
 import { guardTeam, inTeam } from '../teams';
 import { itemDetail } from './detail';
+import { FILE_SOURCE_PRESET, FILE_SOURCE_STEPS } from './file-source-defaults';
 import { aiApproved, aiSteps, applyMapping, chunkCountFor, DEFAULT_INGEST_MODEL, govern, listSamples, previewSplit, settingsDigest, snakeKey, validateIngest } from './ingest';
 
 /** What a new mock source splits with when the request names no ingest settings, as kb-service's file default. */
-const MOCK_INGEST: IngestSettings = { preset: 'email_templates', strategies: ['structure', 'context_headers'], size: 400, overlap: 40, childSize: 120, questionsPerSection: 3, columns: [], model: DEFAULT_INGEST_MODEL, approval: { status: 'not_needed', approvedSteps: [] } };
+const MOCK_INGEST: IngestSettings = { preset: FILE_SOURCE_PRESET, strategies: [...FILE_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120, questionsPerSection: 3, columns: [], model: DEFAULT_INGEST_MODEL, approval: { status: 'not_needed', approvedSteps: [] } };
 import { createRetrieval, type IndexSnapshot } from './retrieve';
 import { defaultAnswer, defaultRetrieval, defaultSourceDefaults, defaultSync, kbs as SEED_KBS, retrievalPresets, suggestedQuestions } from './seed-kbs';
 import { buildItems, runs as SEED_RUNS, sources as SEED_SOURCES } from './seed-sources';
@@ -137,6 +138,8 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
   const kbOwners = (k: KnowledgeBase) => [...k.sources.map((l) => sources.find((s) => s.id === l.sourceId)?.owner), ...deps.agentOwners(k.name)];
   const runningRun = (sid: string) => runs.find((r) => r.sourceId === sid && r.status === 'running');
 
+  /** What a source adds to a base's `stats.documents`: its indexed and its failed documents, since the count is of every document the Documents tab lists (`itemsContributed` stays the indexed ones, as kb-service sends it). */
+  const documentsOf = (s: Source) => s.itemsIndexed + s.itemsFailed;
   /** Documents, chunks, stale and failed counts are sums over the documents the knowledge base reads, so the overview and the Documents tab agree. */
   const deriveStats = (k: KnowledgeBase) => {
     const ids = new Set(k.sources.map((l) => l.sourceId));
@@ -339,7 +342,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
     const src = sourceOr404(sid);
     if (k.sources.some((l) => l.sourceId === sid)) return;
     k.sources.push({ sourceId: sid, itemsContributed: src.itemsIndexed, rules: [] });
-    k.stats.documents += src.itemsIndexed;
+    k.stats.documents += documentsOf(src);
     src.usedByKbIds = Array.from(new Set([...src.usedByKbIds, k.id]));
   }
 
@@ -375,12 +378,13 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
         run(() => {
           if (kbs.some((k) => k.name.trim().toLowerCase() === input.name.trim().toLowerCase())) throw new ApiError('A knowledge base with this name already exists.', 409);
           const srcs = sources.filter((s) => input.sourceIds.includes(s.id));
-          const documents = srcs.reduce((n, s) => n + s.itemsIndexed, 0);
+          const documents = srcs.reduce((n, x) => n + documentsOf(x), 0);
           const slug = snake(input.name);
           const k: KnowledgeBase = {
             id: id('kb'),
             name: input.name,
             owner: input.owner,
+            ownerName: input.owner,
             answer: defaultAnswer,
             sync: defaultSync,
             sourceDefaults: defaultSourceDefaults,
@@ -420,6 +424,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           if (rest.name && kbs.some((x) => x.id !== kid && x.name.toLowerCase() === rest.name!.toLowerCase())) throw new ApiError('A knowledge base with this name already exists.', 409);
           if (rest.metadataProfile) rest.metadataProfile = { required: Array.from(new Set(rest.metadataProfile.required.map(snakeKey).filter(Boolean))) };
           Object.assign(k, rest);
+          if (rest.owner) k.ownerName = rest.owner;
           if (retrieval) k.retrieval = { ...k.retrieval, ...retrieval };
           if (rest.metadataProfile) regovern();
           return k;
@@ -496,8 +501,8 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           if (!link) notFound('Attached source');
           if (k.sources.length === 1 && k.access.publicLink.enabled) throw new ApiError('A knowledge base with a public link must keep at least one source.', 409);
           k.sources = k.sources.filter((l) => l.sourceId !== sid);
-          k.stats.documents = Math.max(0, k.stats.documents - link!.itemsContributed);
           const src = sources.find((s) => s.id === sid);
+          k.stats.documents = Math.max(0, k.stats.documents - (src ? documentsOf(src) : link!.itemsContributed));
           if (src) src.usedByKbIds = src.usedByKbIds.filter((x) => x !== kid);
           regovern();
           return k;
@@ -748,7 +753,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           const steps = aiSteps(s.ingest, s.metadataMapping);
           const total = items.filter((i) => i.sourceId === sid).length;
           const calls = items.filter((i) => i.sourceId === sid).reduce((n, i) => n + i.chunkCount, 0);
-          return { steps, model: s.ingest.model, sampledItems: Math.min(total, 20), totalItems: total, calls, inputTokens: calls * 250, outputTokens: { low: calls * 60, high: calls * 120 }, basis: `A split of ${Math.min(total, 20)} of ${total} indexed items, scaled to all; one call per piece.` };
+          return { steps, model: s.ingest.model, sampledItems: Math.min(total, 20), totalItems: total, calls, inputTokens: calls * 250, outputTokens: { low: calls * 60, high: calls * 120 }, basis: `A split of ${Math.min(total, 20)} of ${total} indexed items, scaled to all; one call per passage.` };
         }),
       decideAiSteps: (sid, decision) =>
         run(() => {
@@ -841,6 +846,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
         run(() => {
           const it = itemOr404(iid);
           it.owner = owner;
+          it.ownerName = owner;
           return it;
         }),
       remove: (iid) =>
@@ -865,8 +871,10 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             const v = raw.trim();
             if (!v) continue;
             const key = snakeKey(k);
-            if (key === 'owner') it.owner = v;
-            else if (key === 'effective_date') {
+            if (key === 'owner') {
+              it.owner = v;
+              it.ownerName = v;
+            } else if (key === 'effective_date') {
               if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ApiError('Effective date is a date such as 2026-07-01.', 422);
               it.effectiveDate = v;
             } else it.metadata = { ...it.metadata, [key]: v };

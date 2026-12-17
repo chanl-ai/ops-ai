@@ -1,18 +1,18 @@
 # The local stack: compose (PostgreSQL, OPA), migrations, then the agents service, tools service and console in the
 # background. scripts/stack.sh is the process manager: logs in .logs/<svc>.log, pids in .run/<svc>.pid.
-.PHONY: offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
+.PHONY: stack-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
 
 ##@ Stack (one per machine)
 
 # With no OPENAI_API_KEY there is no real model to reach, so the stack stays on the fake one.
-DEMO_MODEL ?= $(if $(OPENAI_API_KEY),gpt-5-mini,fake)
+DEMO_MODEL ?= $(if $(OPENAI_API_KEY),gpt-5.4-mini,fake)
 # The guardrail checks and memory extraction: a non-reasoning model, so a check takes about a second rather than five
 # and a reply's end does not wait on a slow extraction.
-# The chat alias the agents name stays on gpt-5-nano: gpt-4.1-mini answered without calling load_skill, so an agent's
-# skill was never read (seed-walk check a). DEMO_MODEL stays on `default`, which reads documents. The three share one
-# provider connection, so DEMO_MODEL=fake puts all of them on the fake.
+# The chat alias the agents name stays on a reasoning model, gpt-5.4-nano: gpt-4.1-mini answered without calling
+# load_skill, so an agent's skill was never read (seed-walk check a). DEMO_MODEL stays on `default`, which reads
+# documents. The three share one provider connection, so DEMO_MODEL=fake puts all of them on the fake.
 DEMO_FAST_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-4.1-mini)
-DEMO_CHAT_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-5-nano)
+DEMO_CHAT_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-5.4-nano)
 
 # The converter worker (deploy/fly/Dockerfile target converter): one container per stack, named by the offset, image
 # built once. It sits on an internal network with no route out; a relay from the same image, on that network and the
@@ -22,8 +22,11 @@ CONVERTER_NAME := ops-converter-$(OPS_PORT_OFFSET)
 CONVERTER_NET := ops-converter-net-$(OPS_PORT_OFFSET)
 CONVERTER_LOCKDOWN := --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 --pids-limit 256
 
-converter-up: ## Build the converter image once and run it with no network out, reached on 127.0.0.1:OPS_CONVERTER_PORT (8780 + offset) through a relay; make up CONVERTER=1 then gives documents-service pages for Word files and decks
-	@docker image inspect $(CONVERTER_IMAGE) >/dev/null 2>&1 || python3 $(ROOT)/scripts/at-most.py 1 heavy -- docker build --target converter -t $(CONVERTER_IMAGE) -f $(ROOT)/deploy/fly/Dockerfile $(ROOT)
+# The image carries the hash of the server it was built from, so a changed server.py is built again and not kept.
+CONVERTER_SRC := $(shell git -C $(ROOT) hash-object deploy/images/converter/server.py 2>/dev/null)
+
+converter-up: ## Build the converter image when its server changed and run it with no network out, reached on 127.0.0.1:OPS_CONVERTER_PORT (8780 + offset) through a relay; make up CONVERTER=1 then gives documents-service pages for Word files and decks
+	@[ "$$(docker image inspect -f '{{index .Config.Labels "ops.converter.src"}}' $(CONVERTER_IMAGE) 2>/dev/null)" = "$(CONVERTER_SRC)" ] || python3 $(ROOT)/scripts/at-most.py 1 heavy -- docker build --target converter --label ops.converter.src=$(CONVERTER_SRC) -t $(CONVERTER_IMAGE) -f $(ROOT)/deploy/fly/Dockerfile $(ROOT)
 	@docker stop $(CONVERTER_NAME) $(CONVERTER_NAME)-relay >/dev/null 2>&1 || true
 	@docker network inspect $(CONVERTER_NET) >/dev/null 2>&1 || docker network create --internal $(CONVERTER_NET) >/dev/null
 	@docker run -d --rm --name $(CONVERTER_NAME) --network $(CONVERTER_NET) $(CONVERTER_LOCKDOWN) --memory 1g \
@@ -38,7 +41,7 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 	@docker network rm $(CONVERTER_NET) >/dev/null 2>&1 || true
 	@echo "converter down"
 
-up: offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
 	@$(STACK) stop-stale
 	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout
@@ -52,11 +55,16 @@ up: offset-guard db-up ## Compose, migrate every chain in place, then the servic
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_admin.py
 	@# A migration that just landed makes every process started before it stale: stopped here, started below.
 	@$(STACK) stop-stale
-	@$(STACK) up
+	@$(STACK) up --no-worker
 	@$(MAKE) -s plugins-check
 	@# The dev mail and bank fakes answer at this machine's private address, which moves with the network; the
 	@# egress list is brought up to date with it so mail and bank calls are not refused after a move.
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_egress.py
+	@# Each seeded mailbox's password secret, for its team: without it tools-service refuses every read of the mailbox.
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_mailbox_secrets.py
+	@# The worker keeps a mailbox tools-service refused (no secret, or a mail host not yet on the egress list) aside until
+	@# the record changes, so it starts only now, after both seeds.
+	@$(STACK) start worker
 	@# The stack's agents and workflow reads run on a real OpenAI model (DEMO_MODEL picks it, DEMO_MODEL=fake keeps
 	@# the fake). Use cases and tests start their own services and keep the fake. An alias an admin pointed at their
 	@# own model in the console is left there (KEEP_ADMIN_CHOICE).
@@ -136,6 +144,16 @@ demo-walk: ## Walk the sample team: chat, guardrail, bank reads, a write a perso
 
 demo: sample-team demo-walk ## Install the sample team, then walk it
 
+demo-risk: ## The AI Risk demo on a fresh or running stack: Risk and saved projects on, answers on a real model (needs OPENAI_API_KEY), then as Priya the business lines, the Team corpus and three projects; safe to run again. ENV=staging: the same seed on staging as its roles admin, a dry run until CONFIRM=<that email>
+ifeq ($(ENV),staging)
+	@DEMO_ENV=staging CONFIRM=$(CONFIRM) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk.py
+else
+	@[ -n "$(OPENAI_API_KEY)" ] || { echo "make demo-risk: no OPENAI_API_KEY (environment or the main checkout's .env); the demo's answers need a real model, so nothing was started" >&2; exit 2; }
+	@$(MAKE) -s up OPS_FLAGS=$(if $(filter risk_area,$(subst $(comma), ,$(OPS_FLAGS))),$(OPS_FLAGS),$(if $(OPS_FLAGS),$(OPS_FLAGS)$(comma))risk_area) OPS_RISK_SOURCE=stored
+	@$(MAKE) -s demo-model ALIAS=bank-standard MODEL=gpt-5.4-mini
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk.py
+endif
+
 demo-salesforce: ## The Salesforce plugin demo on the stack: plugin installed, fake Salesforce (SF=real: the owner's org), model alias, account switch; RESET=1 starts the team admin's steps again
 	@SF=$(SF) RESET=$(RESET) PLUGIN_REF=$(PLUGIN_REF) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_salesforce.py
 
@@ -146,16 +164,26 @@ demo-salesforce-templates: ## Story 3 of the Salesforce demo: the team admin add
 demo-salesforce-walk: ## Walk the Salesforce demo's five stories in a browser on the stack's console; screenshots in .logs/demo-salesforce (SF=real stops at the owner's Allow)
 	@SF=$(SF) node $(ROOT)/scripts/demo-salesforce/walk.mjs
 
-demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5-nano), or back at the fake (MODEL=fake); the drafter needs ALIAS=builder MODEL=gpt-5-mini or stronger
-	@MODEL=$(MODEL) uv run python scripts/demo_model.py
+demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5.4-nano), or back at the fake (MODEL=fake); VIA=staging uses staging's model gateway with the key make model-key-create saved; the drafter needs ALIAS=builder MODEL=gpt-5.4-mini or stronger
+	@MODEL=$(MODEL) VIA=$(VIA) uv run python scripts/demo_model.py
 
 docs-accuracy: ## Measure extraction on a generated 200-page faxed loan packet through the stack's API, per document type and field (AS=admin, SMALL=1 one page per document, ALLOW_FAKE=1 runs on the scripted model); JSON in .logs/docs-accuracy
 	@uv run --quiet python services/documents-service/scripts/measure_loan_packet.py --as $(AS) \
 		$(if $(SMALL),--small) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
 
-docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network
+docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; MODEL_AS=platform reads a shared-connection model as the install's Owner; SET=<dir> measures a generated set (set.json and truth files) instead; RECORD=<file> keeps its replies, REPLAY=<file> scores them again with no model or key
 	@uv run --quiet python services/documents-service/scripts/measure_extraction_set.py --as $(AS) \
-		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
+		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT)) \
+		$(if $(MODEL_AS),--model-as $(MODEL_AS)) $(if $(SET),--set $(SET)) $(if $(RECORD),--record $(RECORD)) $(if $(REPLAY),--replay $(REPLAY))
+
+docs-load: ## Load the documents job queue and report whether each page was read once: FILES picture PDFs (default 20; FILES=300 for the release run) of PAGES pages; DOCUMENTS=url,url asks two processes in turn; FAKE=<url> points extract at the slow fake first (a host with no path gets /v1; SETUP_AS=platform is the account that sets it up, as the install's Owner); KILL=<pid> KILL_OWNER=<worker> stops one process mid-reading and prints the page its reading resumed from; PG=<dsn> reads the counts, and the run fails when it cannot
+	@uv run --quiet python services/documents-service/scripts/measure_job_load.py --as $(or $(AS),admin) \
+		--files $(or $(FILES),20) --pages $(or $(PAGES),3) $(if $(DOCUMENTS),--documents $(DOCUMENTS)) \
+		$(if $(FAKE),--fake $(FAKE)) $(if $(SETUP_AS),--setup-as $(SETUP_AS)) \
+		$(if $(KILL),--kill $(KILL) --kill-owner $(KILL_OWNER)) $(if $(PG),--pg $(PG))
+
+docs-load-fake: ## The slow fake model docs-load points extract at (DELAY seconds per call, default 2; FAKE_PORT default 8747); runs until stopped
+	@SLOWFAKE_DELAY=$(or $(DELAY),2) SLOWFAKE_PORT=$(or $(FAKE_PORT),8747) uv run --quiet python services/documents-service/scripts/slow_fake_model.py
 
 ports: ## Print the ports this stack uses
 	@printf '  offset %s, compose project %s, state in %s\n' "$(OPS_PORT_OFFSET)" "$(OPS_COMPOSE_PROJECT)" "$(OPS_RUN_DIR)"
@@ -164,6 +192,9 @@ ports: ## Print the ports this stack uses
 
 port-list: ## Print NAME=port for every port this stack binds at OPS_PORT_OFFSET (what the preview picker and the offset guard read)
 	@$(foreach v,$(sort $(filter OPS_%_PORT,$(.VARIABLES))),printf '%s=%s\n' $(v) '$($(v))';)
+
+stack-guard:
+	@python3 $(ROOT)/scripts/stack_guard.py check --tree $(ROOT) --run-dir $(OPS_RUN_DIR)
 
 offset-guard:
 	@[ "$(OPS_PORT_OFFSET)" = 0 ] || python3 $(ROOT)/scripts/preview.py check-offset --offset $(OPS_PORT_OFFSET) --root $(ROOT) --run-root $(STACK_HOME)/.run --data-root $(STACK_HOME)/.data

@@ -101,6 +101,9 @@ export function createMockApi(): OpsApi {
   // One agent is written as a brief; the others are legacy text, as agents saved before briefs are.
   const briefAgent = agents.find((a) => a.id === 'ag_dispute');
   if (briefAgent) Object.assign(briefAgent, { brief: SEED_BRIEF, promptMode: 'brief' as const, role: SEED_BRIEF.purpose, instructions: composeBrief(briefAgent.name, SEED_BRIEF, defaultSectionList().sections) });
+  // One agent still keeps its prompt as plain text, with Markdown in it, as agents saved before briefs do.
+  const plainAgent = agents.find((a) => a.id === 'ag_kyb');
+  if (plainAgent) Object.assign(plainAgent, { promptMode: 'full' as const, instructions: `${plainAgent.instructions}\n\n## Hand off\n\n- if the business is on a watch list:\n  - stop and ask a person\n- otherwise:\n  - continue the check` });
   // Which agent version is published; graph pins and agent rows read it, the agent publish flow writes it.
   const agentStore = createAgentVersionStore(agents);
   // Agent wrapper workflows and console chat deployments; assigned once the stores they read exist, read at request time.
@@ -914,6 +917,22 @@ export function createMockApi(): OpsApi {
           a.updatedAt = new Date().toISOString();
           pushVersion(list, a.version, `Restored v${version}`, [`Restored the configuration from v${version}`], me);
           snapAgent(a);
+          return agentRow(a);
+        }),
+      discardDraft: (aid) =>
+        respond(() => {
+          const a = agentOr404(aid);
+          const live = agentStore.publishedOf(aid);
+          if (live === null) throw new ApiError(`${a.name} was never published, so there is no live version to go back to.`, 409);
+          if (a.version <= live) throw new ApiError(`${a.name} has no draft to discard.`, 409);
+          const kept = versionsOf(aid, a.version, 'agent').filter((v) => v.version <= live);
+          kept.forEach((v) => (v.current = v.version === live));
+          versions[aid] = kept;
+          const snaps = agentSnapshots[aid] ?? {};
+          if (snaps[live]) Object.assign(a, structuredClone(snaps[live]));
+          Object.keys(snaps).filter((n) => Number(n) > live).forEach((n) => delete snaps[Number(n)]);
+          a.version = live;
+          a.updatedAt = new Date().toISOString();
           return agentRow(a);
         }),
       setPaused: (aid, paused) =>

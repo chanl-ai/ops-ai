@@ -2,18 +2,25 @@
 form. A value is read in its type's form and scored by how much it had to change: as given (1.0), reformatted (0.9:
 a date to ISO, a money string to a number, an enum's case), or not a valid value (None, 0). Extraction scores fields
 with it (ops_extract.checks); a case shows and checks its fields with it (agents-service case_fields), without
-importing extraction.
+importing extraction. What counts as a value (`has_value`) and which required fields have none (`required_empty`)
+is decided here too, so Confirm of a read (documents-service) and Approve of its review (agents-service) agree.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, cast
 
-FIELD_TYPES = ("text", "number", "money", "date", "enum")
+from pydantic import JsonValue
+
+FIELD_TYPES = ("text", "number", "money", "date", "boolean", "enum")
 VALID, NORMALISED = 1.0, 0.9
+# What a document prints for a true-or-false field, by the value it means: a word alone, never a number (1 and 0 may
+# be a count). A ticked-box glyph is not here: reading one is the checkbox work's.
+BOOLEAN_WORDS = {"true": True, "yes": True, "checked": True, "false": False, "no": False}
 _NAMED_FORMATS = ("%d %B %Y", "%d %b %Y", "%B %d, %Y", "%b %d, %Y", "%Y/%m/%d")
 # A numeric date's order is the document type's setting (`dateOrder`): 03/04/2026 is March 4 in a US levy and 3 April
 # in a day-first one. A field with no setting reads month first, as a document type with none does.
@@ -65,10 +72,25 @@ def as_date(raw: Any, order: str = DEFAULT_DATE_ORDER) -> tuple[str | None, floa
     return None, 0.0
 
 
+def as_boolean(raw: Any) -> tuple[bool | None, float]:
+    """True or false from a JSON boolean, or from one of `BOOLEAN_WORDS` (the words true and false as given score 1.0,
+    any other word or case 0.9); any other word, and any number, is not a value."""
+    if isinstance(raw, bool):
+        return raw, VALID
+    if not isinstance(raw, str):
+        return None, 0.0
+    value = BOOLEAN_WORDS.get(raw.strip().casefold())
+    if value is None:
+        return None, 0.0
+    return value, (VALID if raw == str(value).lower() else NORMALISED)
+
+
 def normalise(field: FieldSpec, raw: Any) -> tuple[Any, float]:
     """The value in its type's canonical form and how much it was changed to get there: as given (1.0), reformatted
-    (0.9: a date to ISO, a money string to a number, an enum's case), or not a valid value at all (None, 0)."""
+    (0.9: a date to ISO, a money string to a number, an enum's case, yes to true), or not a valid value (None, 0)."""
     kind = str(field.get("type") or "text")
+    if kind == "boolean":
+        return as_boolean(raw)
     if kind in ("number", "money"):
         value, signal = as_number(raw)
         if value is not None and kind == "money":
@@ -85,3 +107,31 @@ def normalise(field: FieldSpec, raw: Any) -> tuple[Any, float]:
     if isinstance(raw, str | int | float) and not isinstance(raw, bool) and str(raw).strip():
         return str(raw).strip(), VALID
     return None, 0.0
+
+
+class Record(Protocol):
+    """A record's plain values by field key (a read's `values`, or what `rules.plain` returns), read only."""
+
+    def get(self, key: str, /) -> JsonValue: ...
+
+
+def has_value(value: JsonValue) -> bool:
+    """Whether a plain value holds something: not null and not blank text, and for a list or group (rows, an object)
+    at least one leaf under it that does. A row of nulls and blanks leaves its list empty. A false is a value, so a
+    required checkbox read as unticked is filled."""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, list):
+        return any(has_value(v) for v in value)
+    if isinstance(value, dict):
+        return any(has_value(v) for v in value.values())
+    return True
+
+
+def required_empty(fields: Sequence[FieldSpec], values: Record) -> list[str]:
+    """The keys, in the fields' order, of the required fields with no value in `values`. The one rule Confirm of a
+    read and Approve of its review both apply, so what counts as filled is the same on both."""
+    keys = [str(f.get("key")) for f in fields if f.get("required")]
+    return [k for k in keys if not has_value(values.get(k))]

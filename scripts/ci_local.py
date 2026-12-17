@@ -11,11 +11,11 @@ in .github/workflows/ci.yml is evaluated against it, and a matrix job takes its 
 substituted; every other job runs the local twins listed in scripts/ci_steps.json (which `ci_steps.py --check` keeps in
 step with ci.yml). A job with no twin (SQL Server, release proof, the maintainer review) is listed as skipped, with why.
 
-`--out` writes the result as JSON (per job: status, seconds, failing test ids, log, the last lines of a red one), so a
-caller reads that file and never the logs. `--job` takes job names or table labels, `--rerun` takes the red jobs of an
-earlier report (the others are carried over into the new one), `--shard I --shards N` runs every Nth planned job, and
-`--uc` adds `make usecase-test` runs as jobs of their own, so the branch tester, the epic driver and the release
-script share this one runner.
+`--out` writes the result as JSON (per job: status, seconds, failing test ids, log, the last lines of a red one, led by
+the message of a Node process that ran out of heap), so a caller reads that file and never the logs. `--job` takes job
+names or table labels, `--rerun` takes the red jobs of an earlier report (the others are carried over into the new
+one), `--shard I --shards N` runs every Nth planned job, and `--uc` adds `make usecase-test` runs as jobs of their own,
+so the branch tester, the epic driver and the release script share this one runner.
 
 Each job gets its own test database (OPS_TEST_DATABASE_URL plus a suffix, made from the migrated template by
 scripts/test_db.py) and its own service ports (the stack's ports plus 100 per job slot), so two jobs never share rows,
@@ -41,6 +41,7 @@ from typing import Any
 
 import atomic_json
 import ci_steps
+import impacted_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 # Jobs that are not checks of the change: the plan itself, the joins (ready reads GitHub), the bot's commit of the
@@ -168,6 +169,28 @@ def build_jobs(
     return sorted(jobs, key=lambda j: (not any(h in j.label for h in HEAVY), j.skipped != ""))
 
 
+def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list[Job], str]:
+    """Swap the whole-service and whole-package test jobs for the tests the change touches (`make test-impacted`).
+
+    The merge queue and the nightly run the full set; `--full` does here. A shared build file can affect everything,
+    so the planned jobs stay. When nothing is picked the test jobs go and the policy checks, console and docs remain.
+    """
+    if any(f in impacted_tests.BUILD_FILES or f.startswith("make/") or impacted_tests.needs_full(f) for f in changed):
+        return (
+            jobs,
+            "ci-local: a shared build, contract, SDK or workflow file changed, so every planned job runs",
+        )
+    py, node, notes = impacted_tests.pick(changed)
+    kept = [j for j in jobs if j.name not in ("service", "package")]
+    # The pick's notes carry its reasons, the unsure ones above all; they are printed, never swallowed.
+    tail = "".join(f"\nci-local: {n}" for n in notes)
+    if not (py or node):
+        return kept, "ci-local: no test is affected by this change; policy checks only" + tail
+    members = sorted({impacted_tests.member_of(t) or "scripts/tests" for t in py} | {cwd for cwd, _ in node})
+    kept.append(Job("impacted", "impacted tests", commands=[f"make -s test-impacted BASE={base}"]))
+    return kept, f"ci-local: impacted tests only, in {', '.join(members)}" + tail
+
+
 def mssql_files() -> dict[str, list[str]]:
     """Per service, the store test files ci.yml's store-mssql job runs (scripts/mssql-store-tests.json)."""
     return json.loads((ROOT / "scripts/mssql-store-tests.json").read_text(encoding="utf-8"))["services"]
@@ -249,9 +272,24 @@ def run_job(
     shown = str(log.relative_to(ROOT) if log.is_relative_to(ROOT) else log)
     result = Result(job, "passed" if code == 0 else "failed", time.monotonic() - started, shown)
     if code != 0:
-        result.failing = failing_tests(log.read_text(errors="replace"))
-        result.tail = "\n".join(log.read_text(errors="replace").splitlines()[-15:])
+        text = log.read_text(errors="replace")
+        result.failing = failing_tests(text)
+        result.tail = red_lines(text)
     return result
+
+
+def red_lines(text: str, n: int = 15) -> str:
+    """The last `n` lines of a red job's log. A Node process that runs out of heap prints V8's own account (the heap
+    sizes of its `Last few GCs`, then the `FATAL ERROR` line) hundreds of lines above the native stack that ends the
+    log, and the stack does not say which limit applied, so that account leads."""
+    rows = text.splitlines()
+    fatal = next((i for i, row in enumerate(rows) if "FATAL ERROR:" in row), None)
+    if fatal is None:
+        return "\n".join(rows[-n:])
+    start = next((i for i in range(fatal, max(fatal - 40, 0) - 1, -1) if "Last few GCs" in rows[i]), fatal)
+    if fatal >= len(rows) - n:
+        return "\n".join(rows[max(min(start, len(rows) - n), 0) :])
+    return "\n".join([*rows[start : fatal + 1], "...", *rows[-n:]])
 
 
 # pytest's short summary (`FAILED path::test - why`, `ERROR path` for a collection error), vitest's `FAIL  file > name`.
@@ -344,13 +382,6 @@ def carried(entry: dict[str, Any]) -> Result:
     return Result(job, entry["status"], entry.get("seconds", 0), entry.get("log", ""), carried=True)
 
 
-def tail(path: str, n: int = 15) -> str:
-    try:
-        return "\n".join((ROOT / path).read_text(errors="replace").splitlines()[-n:])
-    except OSError:
-        return ""
-
-
 def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         return self_test()
@@ -388,6 +419,9 @@ def main(argv: list[str]) -> int:
     changed = subprocess.run(
         ["git", "diff", "--name-only", base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
     ).stdout.split()
+    if not (args.full or args.rerun or only):
+        jobs, note = apply_impacted(jobs, changed, args.base)
+        print(note)
     store = mssql_job(changed)
     if store and not args.rerun and (not only or store.name in only or store.label in only):
         jobs.append(store)
@@ -411,7 +445,7 @@ def main(argv: list[str]) -> int:
         atomic_json.write_json(args.out, report(everything, base, head.stdout.strip(), wall, plan))
     for r in results:
         if r.status == "failed":
-            print(f"\n--- {r.job.label}: last lines of {r.log}\n{tail(r.log)}")
+            print(f"\n--- {r.job.label}: last lines of {r.log}\n{r.tail}")
     return 1 if any(r.status == "failed" for r in results) else 0
 
 
@@ -425,6 +459,7 @@ def self_test() -> int:
         "console": "false",
         "docs": "false",
         "mssql": "false",
+        "store": "false",
         "heavy": "true",
         "repo_jobs": "[]",
         "repo_pool": "",
@@ -476,6 +511,23 @@ def self_test() -> int:
         by = {r.job.label: r.status for r in results}
         print(table(results, 0).splitlines()[-1], by)
         ok.append(by == {"x: green": "passed", "x: red": "failed"})
+
+        # A Node process that runs out of heap prints V8's own account far above the native stack that ends its log, so
+        # the lines kept for a red job lead with it; a log with no abort keeps only its last lines.
+        def abort(frames: int) -> str:
+            return (
+                "echo '<--- Last few GCs --->'; echo '[1:0x1] 2599 ms: Mark-Compact 1021.4 (1041.0) -> 1020.9 MB';"
+                " echo 'FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed';"
+                f' for i in $(seq 1 {frames}); do echo "$i: 0x1 frame"; done; false'
+            )
+
+        long_log, short_log = (
+            run_all([Job("x", f"x: abort {n}", commands=[abort(n)])], 1, Path(tmp), "HEAD")[0].tail for n in (60, 6)
+        )
+        ok.append("Last few GCs" in long_log and "FATAL ERROR" in long_log and long_log.endswith("60: 0x1 frame"))
+        # A log shorter than the lines kept is shown whole: the block and every frame, each once.
+        ok.append(short_log.splitlines()[:1] == ["<--- Last few GCs --->"] and len(short_log.splitlines()) == 9)
+        ok.append(next(r.tail for r in results if r.job.label == "x: red") == "boom")
     # The shards of one suite share a long label prefix; each still needs its own database and ports.
     env = {"OPS_TEST_DATABASE_URL": "postgresql://x/ops_test_r1_ab", "OPS_AGENTS_PORT": "8700"}
     one, two = (job_env(Job("service", f"service: agents-service test {i}/6"), i, env, "HEAD") for i in (1, 2))

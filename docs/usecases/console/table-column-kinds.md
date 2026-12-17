@@ -30,4 +30,4 @@ stay pinned while the other columns scroll. Before and after screenshots: `.logs
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-257-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `number-align and cell-overflow` check (`scripts/agents/ui_walk.mjs`); not carried over: the pinned-name and View-column steps |

@@ -48,7 +48,8 @@ await withUiStack(
     try {
       const admin = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
       admin.setDefaultTimeout(30_000);
-      const card = admin.getByText('Shared default model', { exact: true }).first();
+      // The card's title also shows over its loading skeleton; the field list exists only once the read has answered.
+      const card = admin.getByTestId('shared-model');
 
       await step('5 an admin of an account with no model of its own sees the shared default in use, never its endpoint or key, and no setup card', async () => {
         await open(admin, consoleUrl, card);
@@ -71,6 +72,8 @@ await withUiStack(
         const pid = (await connection.json()).data?.id;
         const alias = await fetch(`${models}/v1/models/aliases`, { method: 'POST', headers: A, body: JSON.stringify({ name: 'default', providerId: pid, modelId: 'birch-model', clearedSensitivity: 'confidential', inputPerMillion: '1', outputPerMillion: '1' }) });
         await open(admin, consoleUrl, card);
+        // The status row answers after the field list; a miss falls through so the check below reports it.
+        await admin.getByText('Replaced by your own default').first().waitFor({ timeout: 60_000 }).catch(() => {});
         const replaced = await text(admin);
         await admin.screenshot({ path: join(SHOTS, 'admin-replaced-1440.png') });
         await admin.route('**/v1/models/providers/shared', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'boom' } }) }));
@@ -89,7 +92,7 @@ await withUiStack(
       const holder = await consoleSignIn(browser, consoleUrl, HOLDER, PASSWORD, errors);
       holder.setDefaultTimeout(30_000);
       await step('6 the install account\'s Owner alone sees the endpoint, region and key name, and a Change button', async () => {
-        await open(holder, consoleUrl, holder.getByText('Shared default model', { exact: true }).first());
+        await open(holder, consoleUrl, holder.getByTestId('shared-model'));
         const seen = await text(holder);
         await holder.screenshot({ path: join(SHOTS, 'holder-1440.png') });
         const change = await holder.getByRole('button', { name: 'Change' }).count();

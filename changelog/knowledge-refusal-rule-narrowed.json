@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Cited negative facts keep their citation",
+  "description": "Only an answer saying the knowledge lacks the answer loses its citation; a cited fact like a policy not covering floods keeps it."
+}

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-11",
+  "title": "Document fields follow file access",
+  "description": "A person who cannot open a file can no longer read or correct the fields read from it.",
+  "tag": "fix"
+}

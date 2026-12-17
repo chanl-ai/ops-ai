@@ -552,6 +552,19 @@ async def tasks_24h(rt: Runtime) -> dict[str, int]:
     return out
 
 
+def rejected_versions(requests: list[PublishRequestRow], versions: list[AgentVersionRow]) -> set[int]:
+    """The versions a reviewer turned down, counting only requests made since the copy was last saved. A discard keeps
+    the decided requests of the draft it drops, and the next draft takes that number again, so an older request is
+    not that draft's. The same cut `publish_requested` makes when a save decides between rewriting and opening the
+    next version."""
+    saved = {int(v.version): v.saved_at for v in versions}
+    return {
+        int(r.version)
+        for r in requests
+        if r.status == "rejected" and int(r.version) in saved and r.created_at >= saved[int(r.version)]
+    }
+
+
 def version_state(row: AgentRow, v: int, pending: PublishRequestRow | None, rejected: set[int]) -> str:
     if v in rejected:
         return "rejected"

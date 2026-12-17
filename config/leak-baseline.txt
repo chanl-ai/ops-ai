@@ -1,6 +1,6 @@
 # Lines per class in the tree (scripts/leak_scan.py). A count may only fall.
 home-path 0
-tracker-id 27
+tracker-id 23
 task-id 1
 card-trailer 0
 session-link 0

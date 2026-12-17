@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-11",
+  "title": "A failed document test run shows a fixed message",
+  "description": "A failed document type test now says the run did not finish and to try again. It no longer shows text from a document.",
+  "tag": "fix"
+}

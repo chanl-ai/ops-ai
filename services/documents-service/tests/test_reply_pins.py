@@ -111,6 +111,7 @@ async def test_a_version_saved_before_its_options_existed_reads_as_their_default
         "createdBy": "j.richardson@harborpine.example",
         "createdAt": "<time+00:00>",
         "samples": [],
+        "hiddenSamples": 0,
         "canEdit": True,
     }, got
     assert version == {
@@ -122,6 +123,8 @@ async def test_a_version_saved_before_its_options_existed_reads_as_their_default
         "templates": [],
         "checks": [],
         "pageImages": False,
+        "readingTier": None,
+        "instructions": None,
         "offerAt": 5,
         "note": None,
         "createdBy": "j.richardson@harborpine.example",

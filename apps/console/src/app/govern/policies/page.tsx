@@ -6,7 +6,9 @@ import { Lock } from 'lucide-react';
 
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
 import { EmptyState } from '@/components/shared/empty-state';
-import { QueryError } from '@/components/shared/query-states';
+import { cellOf } from '@/components/shared/locked-reason';
+import { NoAccess, QueryError } from '@/components/shared/query-states';
+import { useCan } from '@/hooks/me-queries';
 import { EntityPicker } from '@/components/shared/entity-picker';
 import { FormFieldGroup } from '@/components/shared/form-field';
 import { ChoiceCards } from '@/components/shared/setting/choice-cards';
@@ -24,7 +26,8 @@ import { useTeam } from '@/hooks/use-team';
 import { ApiError } from '@/lib/api/contract';
 import { listedOnPolicies } from '@/lib/approval-rules';
 import { relativeTime } from '@/lib/format';
-import type { PolicyKind, PolicyValue, WorkspacePolicy } from '@/lib/types/workspace-policies';
+import { isChoice, isMap, isTeamSwitch, kindOf, policyDefaultLabel, teamSwitchOn, UNITS } from '@/lib/policy-default-label';
+import type { PolicyValue, WorkspacePolicy } from '@/lib/types/workspace-policies';
 import { toast } from 'sonner';
 
 const FLOOR = [
@@ -38,29 +41,9 @@ const SWITCH = [
   { value: 'true', title: 'On', description: '' },
   { value: 'false', title: 'Off', description: '' },
 ];
-const isMap = (v: PolicyValue): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const asChoice = (v: PolicyValue) => (v === null ? 'none' : isMap(v) ? '' : String(v));
-// A choice policy (egressNewHosts) keeps its option's value as text, whatever it looks like.
-const isChoice = (p: WorkspacePolicy) => kindOf(p) === 'choice' && Boolean(p.choices?.length);
 const fromChoice = (c: string): PolicyValue => (c === 'none' ? null : c === 'true' ? true : c === 'false' ? false : Number(c));
-// A row from before kinds were served is read from its value's shape.
-const kindOf = (p: WorkspacePolicy): PolicyKind =>
-  p.kind ?? (isMap(p.default) ? 'publish_modes' : typeof p.default === 'boolean' ? 'bool' : p.key.endsWith('Days') ? 'days' : p.key.endsWith('Hours') ? 'hours' : 'floor');
-const UNITS: Partial<Record<PolicyKind, string>> = { days: 'days', hours: 'hours' };
 const titleOf = (p: WorkspacePolicy) => p.title ?? p.key;
-// A per-team switch: an on-off policy whose value is { team: bool }; a team that has not set it is off.
-const isTeamSwitch = (p: WorkspacePolicy) => kindOf(p) === 'bool' && isMap(p.default);
-const defaultLabel = (p: WorkspacePolicy) => {
-  const unit = UNITS[kindOf(p)];
-  if (isTeamSwitch(p)) return 'Off for every team';
-  if (kindOf(p) === 'names') return 'No app listed';
-  if (isChoice(p)) return p.choices?.find((c) => c.value === p.default)?.title ?? String(p.default);
-  if (isMap(p.default)) return 'Review major changes';
-  if (typeof p.default === 'boolean') return p.default ? 'On' : 'Off';
-  if (p.default === null || Array.isArray(p.default)) return unit ? 'No limit' : 'None';
-  if (typeof p.default === 'string') return p.default;
-  return unit ? `${p.default} ${unit}` : `${Math.round(p.default * 100)}%`;
-};
 
 function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy; cells: Record<string, string[]>; sample: boolean; teamId: string }) {
   const set = useSetWorkspacePolicy();
@@ -69,8 +52,8 @@ function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy
   // publishReview's value is { team: { area: mode } }; the card edits the acting team's part.
   const teamModes = React.useMemo(() => (isMap(policy.value) ? { ...((policy.value['*'] as Record<string, string> | undefined) ?? {}), ...((policy.value[teamId] as Record<string, string> | undefined) ?? {}) } : {}), [policy.value, teamId]);
   const teamSwitch = isTeamSwitch(policy);
-  // A per-team switch shows the acting team's own setting.
-  const current = teamSwitch ? String(isMap(policy.value) && policy.value[teamId] === true) : asChoice(policy.value);
+  // A per-team switch shows the acting team's own setting, or the policy's default for a team that set nothing.
+  const current = teamSwitch ? String(teamSwitchOn(policy, teamId)) : asChoice(policy.value);
   const [draft, setDraft] = React.useState(current);
   const [modes, setModes] = React.useState<Record<string, string>>(teamModes);
   React.useEffect(() => {
@@ -79,7 +62,7 @@ function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy
   }, [current, teamModes]);
   // Whether the person may change this one comes from the server's own grid: the cell the policy names.
   const roles = cells[policy.changedBy] ?? [];
-  const common = { id: `policy-${policy.key}`, title: titleOf(policy), description: policy.effect, help: `Default: ${defaultLabel(policy)}${roles.length ? ` · Changed by ${roles.join(', ')}` : ''}`, locked: !(policy.changedBy in cells) || sample, requiredRole: roles.join(' or ') || undefined };
+  const common = { id: `policy-${policy.key}`, title: titleOf(policy), description: policy.effect, help: `Default: ${policyDefaultLabel(policy)}${roles.length ? ` · Changed by ${roles.join(', ')}` : ''}`, locked: !(policy.changedBy in cells) || sample, cell: cellOf(policy.changedBy) };
   const per = kind === 'publish_modes';
   // A per-team list (appWritesNeedApproval): the acting team's names under its id; a team that set nothing lists none.
   const names = kind === 'names';
@@ -120,7 +103,7 @@ function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy
           onChange={setPicked}
           addLabel="Add app"
           searchPlaceholder="Search apps"
-          emptyText="No app matches. Apps your team connected are listed on Apps."
+          emptyText="No app matches. Apps your team connected are listed on Connected apps."
           disabled={common.locked}
           testId={`policy-${policy.key}-apps`}
         />
@@ -160,7 +143,7 @@ function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy
  * The team's sending policy: the plain words Check before sending reads a write against. Each save is a new
  * version; a run is checked against the newest one when its write is about to go out.
  */
-function SendPolicyCard({ locked }: { locked: boolean }) {
+function SendPolicyCard({ locked, changedBy }: { locked: boolean; changedBy: string }) {
   const policy = useSendPolicy();
   const save = useSaveSendPolicy();
   const saved = policy.data?.text ?? '';
@@ -184,6 +167,7 @@ function SendPolicyCard({ locked }: { locked: boolean }) {
       description="What Check before sending reads each write against, in plain words: what a reply or a record must never say or do."
       help={v ? `Version ${v.version}, saved by ${v.savedBy} ${relativeTime(v.savedAt)}` : policy.isPending ? 'Loading…' : 'Not written yet'}
       locked={locked}
+      cell={cellOf(changedBy)}
       onSave={submit}
       saving={save.isPending}
       dirty={text.trim() !== saved.trim() && Boolean(text.trim())}
@@ -211,12 +195,16 @@ export default function PoliciesPage() {
   const policies = useWorkspacePolicies();
   const editor = usePolicyEditor();
   const sample = usePoliciesAreSample();
+  // platform-service reads the policies only to access.view; the policies hook asks nothing without it.
+  const mayRead = useCan('access', 'view');
   // The resolved team: its id is what the server files a per-team policy under.
   const { team } = useTeam();
   return (
     <SettingsPageLayout section="Policies" description="Who may decide what, and which publishes need a review. Every default is open." sample={sample}>
       <Note title="Every default is open">A policy you have not set behaves as its default. A change applies to new requests; open ones keep the rule they were made under.</Note>
-      {policies.isPending || editor.isPending ? (
+      {mayRead === false ? (
+        <NoAccess what="the policies" needs={{ area: 'access', action: 'view' }} />
+      ) : policies.isPending || editor.isPending ? (
         <div className="flex flex-col gap-4" aria-busy="true">
           <Skeleton className="h-44 w-full" />
           <Skeleton className="h-44 w-full" />
@@ -230,11 +218,11 @@ export default function PoliciesPage() {
       ) : (
         <div className="flex flex-col gap-4" data-testid="policy-cards">
           {/* The install's plugins are switched through the API; they have no editor on this page yet. */}
-          {policies.data.filter((p) => listedOnPolicies(p.key)).map((p) => (
+          {policies.data.filter(listedOnPolicies).map((p) => (
             <React.Fragment key={p.key}>
               <PolicyCard policy={p} cells={editor.data?.cells ?? {}} sample={sample} teamId={team?.id ?? ''} />
               {/* The words Check before sending reads, right after the switch that turns it on. */}
-              {p.key === 'checkBeforeSend' && <SendPolicyCard locked={!(p.changedBy in (editor.data?.cells ?? {})) || sample} />}
+              {p.key === 'checkBeforeSend' && <SendPolicyCard locked={!(p.changedBy in (editor.data?.cells ?? {})) || sample} changedBy={p.changedBy} />}
             </React.Fragment>
           ))}
         </div>

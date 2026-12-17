@@ -103,6 +103,10 @@ class ConverterEndpoint(Endpoint):
     stops its own conversion at 90, so one call waits longer than that."""
 
     timeout_s: float = Field(default=120.0, gt=0)
+    # A file read as text because its drawing failed is drawn again on an ask once its last try is this old, at most
+    # this many times (OPS_DOCUMENTS_CONVERTER__REDRAW_AFTER_S, __REDRAW_TRIES).
+    redraw_after_s: float = Field(default=86400.0, gt=0)
+    redraw_tries: int = Field(default=3, ge=0)
 
 
 class RunnerWaits(BaseModel):
@@ -114,6 +118,17 @@ class RunnerWaits(BaseModel):
     grace_s: float = Field(default=2.0, gt=0)
     open_poll_s: float = Field(default=0.005, gt=0)
     read_poll_s: float = Field(default=0.01, gt=0)
+
+
+class CardLimits(BaseModel):
+    """What kb-service's model reads to write a document's card (OPS_KB_CARD__*): its first `pieces` pieces cut to
+    `chars` characters, at most `claims` claims kept, and `max_tokens` of room for a reasoning model's thinking as well
+    as the card (at 900 a model that thinks first is cut off and refused)."""
+
+    pieces: int = Field(default=12, ge=1)
+    chars: int = Field(default=6000, ge=500)
+    claims: int = Field(default=8, ge=1)
+    max_tokens: int = Field(default=4000, ge=500)
 
 
 class PoolSettings(BaseModel):
@@ -205,6 +220,9 @@ class Settings(BaseSettings):
     # models-service's wait for a provider (PROVIDER_WAIT_S, 60 seconds) needs about 133 tokens a second, so on a
     # slower model a long read ends as model_late, not reply_cut_off; lower this for such a model.
     extract_output_tokens: int = Field(default=8000, ge=256)
+    # The most tokens the ask after a cut-off reply may write (OPS_EXTRACT_RETRY_OUTPUT_TOKENS); the ask is made with
+    # at least one more than the first so a retry always has more room. The model's own ceiling still applies.
+    extract_retry_output_tokens: int = Field(default=16000, ge=256)
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY"))
     openai_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("OPENAI_API_KEY"))
     # Read here only so the agents kernel's direct path can refuse an Azure key; models-service reads and checks
@@ -371,10 +389,21 @@ class Settings(BaseSettings):
     documents_url: str | None = None
     # The converter worker that draws Word files and decks as PDF (deploy/images/converter); unset reads them as text.
     documents_converter_url: str | None = None
+    # How long pandoc may take on one Word, HTML or other text file, and Tesseract's orientation check on one page
+    # picture, before documents-service gives up on that file or page.
+    documents_pandoc_timeout_s: float = Field(default=60.0, gt=0)
+    documents_upright_timeout_s: float = Field(default=20.0, gt=0)
     # The OCR mode files are read with for a knowledge source and for a chat attachment or read_file: "auto" reads
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
     kb_ocr: Literal["off", "auto", "always"] = "auto"
+    # Whether a file source splits a lookup table into one piece per row by default (the `documents` steps). False is
+    # the old split, which every install starts on until row pieces are shown to answer no worse: new and settings-less
+    # sources split as they did before rows became pieces, and it is the way back if they answer worse. Only
+    # kb-service reads it, to choose the defaults it gives a source. It is false in the code and in the deploy files,
+    # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
+    # `true` here turns them on as the default for every source.
+    kb_table_rows_default: bool = False
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is
@@ -428,10 +457,24 @@ class Settings(BaseSettings):
     # How long kb-service waits for agents-service's "used by" on a knowledge base list or page, asked once: the page
     # answers without it (usage unknown) rather than hold the console for the agents endpoint's tries and timeout.
     kb_used_by_timeout_s: float = Field(default=5.0, gt=0)
+    # How long kb-service waits, once and with no retry, for platform-service to name the owners a knowledge page shows:
+    # past it the page shows the stored owners rather than wait on the directory.
+    kb_people_timeout_s: float = Field(default=2.0, gt=0)
     # The time one knowledge search's model steps share (rewrite, the question's embedding, rerank, in sequence); a
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
     kb_search_wait_s: float = Field(default=4.0, gt=0)
+    # The time the query route waits for a chat model to write an answer from the passages; past it the passages come
+    # back with the reason. Longer than the search wait because writing takes seconds; only the console's query route
+    # (the Playground) waits this long, never the search route that tools-service and agents-service call.
+    kb_answer_wait_s: float = Field(default=15.0, gt=0)
+    # The time the reranker has to score the fused pieces; past it the fused order stands and the answer says so.
+    kb_rerank_wait_s: float = Field(default=6.0, gt=0)
+    # Rerank scores less than this below the best are one fit, ordered by their fused score (ops_kb.service).
+    kb_rerank_tie: float = Field(default=0.5, ge=0)
+    # How many days a cached rerank score is kept before the knowledge schedule deletes it.
+    kb_scores_kept_days: int = Field(default=30, ge=1)
+    kb_card: CardLimits = CardLimits()
     embedding_width: int = 1536
     # The share of saved eval cases a version must pass before a publish check passes (0-1); the check blocks the
     # publish at the risk tiers whose steps are blocking (agents-service domain.evals).
@@ -456,6 +499,10 @@ class Settings(BaseSettings):
     models_replay_strip_fields: list[str] = Field(default_factory=list[str])
     # Life of a reservation whose call never settled.
     models_reservation_seconds: int = Field(default=300, ge=1)
+    # The most one model call may take before its answer starts, its retries and their waits included; below
+    # models_reservation_seconds, so the reservation outlives the call. A provider's Retry-After longer than the time
+    # left ends the call with the provider's refusal.
+    models_call_deadline_s: float = Field(default=240, gt=0)
     # Output tokens a reservation assumes when the request sets no max_tokens.
     models_reserve_output_tokens: int = Field(default=1024, ge=1)
     # Calls of purpose check or judge admitted past a spent budget, per replay key.
@@ -465,6 +512,12 @@ class Settings(BaseSettings):
     # Refuse a model key of kind agent, workflow or purpose that sends no X-Budget-Id (422 budget_required). Off
     # until every caller sends the budget headers.
     models_require_budget: bool = False
+    # How many times LiteLLM sends again an openai-compatible call the provider failed as passing (a 429, a 5xx, a
+    # timeout, a dropped connection).
+    models_litellm_retries: int = Field(default=2, ge=0, le=5)
+    # How long one LiteLLM attempt waits on the provider (to connect, and between the parts of its answer) before it is
+    # refused as provider_timeout; a stream that keeps sending runs past it.
+    models_provider_wait_s: float = Field(default=PROVIDER_WAIT_S, gt=0)
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.
     platform_url: str | None = None
@@ -486,8 +539,16 @@ class Settings(BaseSettings):
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
     # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
-    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
-    risk_source: Literal["sample"] = "sample"
+    # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
+    # (ops_platform.risk.source_for) and needs the kb and agents endpoints.
+    risk_source: Literal["sample", "stored"] = "sample"
+    # How long a risk project's hub waits, once, for agents-service to name the project's agent or workflow; past it
+    # the hub opens with the name unknown.
+    risk_subject_read_timeout_s: float = Field(default=1.0, gt=0)
+    # How long an Ask in AI Risk waits for kb-service's one answer over a project's base and the team corpus: a search
+    # and a rerank of each base, then the model's answer, which kb-service bounds at kb_search_wait_s + kb_rerank_wait_s
+    # + kb_answer_wait_s (4 + 6 + 15 s) with some room for the second base. Past it the Ask fails with 503.
+    risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
@@ -556,6 +617,11 @@ class Settings(BaseSettings):
     # How long a platform token lives; a session renews it with its refresh token. Use cases shorten it to watch one
     # expire.
     platform_token_ttl_seconds: int = Field(default=900, ge=1, le=3600)
+    # How long after a console refresh token rotates the previous one is still accepted: a renewal's reply can be lost
+    # to a page that unloads before it is stored, and the next page then presents the spent token. Past the window a
+    # rotated token is a copy and ends the session. 0 accepts no previous token. A minute is the most: a copied token
+    # works for as long as the window lasts.
+    platform_refresh_grace_seconds: int = Field(default=30, ge=0, le=60)
     # Service tokens (I13): each service signs the tokens it sends to another's internal routes with its own Ed25519
     # key (base64url private text, kid e.g. "svc-agents-1"). Unset in dev, a key derived from a public seed is used
     # under kid "svc-dev"; outside dev an unset key refuses to start.
@@ -575,6 +641,7 @@ class Settings(BaseSettings):
             # documents:view, documents:run: kb-service indexes each file of a source from its reading in
             # documents-service. audit:create: its relay writes its settings changes to the account's audit log.
             # knowledge:run: a source's sync reaches the addresses the source names (a crawled site) through tools.
+            # settings:view: a base shows its owner by name, which platform-service gives for an email or user id.
             "kb": [
                 "files:view",
                 "files:create",
@@ -584,6 +651,7 @@ class Settings(BaseSettings):
                 "documents:run",
                 "audit:create",
                 "knowledge:run",
+                "settings:view",
                 # events:emit: it reports a source that keeps failing as a service event.
                 "events:emit",
             ],
@@ -654,6 +722,8 @@ class Settings(BaseSettings):
                 "workflows:create",
                 "guardrails:create",
                 "workflows:run",
+                # audit:create: its relay writes a tool made to ask first at once to the account's audit log.
+                "audit:create",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source
@@ -851,6 +921,15 @@ class Settings(BaseSettings):
         return bool(self.plugin_folders) or _installed_plugins()
 
     @model_validator(mode="after")
+    def _call_inside_its_reservation(self) -> Settings:
+        if self.models_call_deadline_s >= self.models_reservation_seconds:
+            raise ValueError(
+                f"models_call_deadline_s ({self.models_call_deadline_s:g}) must be below models_reservation_seconds "
+                f"({self.models_reservation_seconds}): a reservation that lapses mid-call frees budget the call spends"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _signup_and_reserved_tenant(self) -> Settings:
         if self.public_signup and self.tenancy_mode == "single":
             raise ValueError("public_signup is on, but tenancy_mode is single: sign-up makes accounts, set multi")
@@ -885,6 +964,12 @@ def _package_of(folder: Path) -> str:
 def endpoint_env(name: str) -> str:
     """The environment name that sets an endpoint's address."""
     return f"OPS_{name.upper()}_URL"
+
+
+def named_env_value(name: str | None) -> str | None:
+    """The trimmed value of the environment variable another setting names (a secret whose name varies by deploy, as
+    OPS_PROVIDER_KEY_ENV names OPENAI_API_KEY); None when no name is given or the variable is unset or blank."""
+    return os.environ.get(name, "").strip() or None if name else None
 
 
 SESSION_TOKEN_KEY_MIN = 32
@@ -928,6 +1013,13 @@ def unanswered_endpoints(*names: str) -> None:
 
 # The live stack's database name; tests refuse it (testdb.refusal).
 LIVE_DATABASE = "ops_runtime"
+
+
+def litellm_import_switches() -> None:
+    """Set before LiteLLM is first imported, through the environment, which is where it reads them: its price map is
+    read from the copy it ships with, never fetched from GitHub, and it loads no `.env` file from the working folder."""
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
 
 
 def migration_test_urls() -> tuple[str | None, str | None]:

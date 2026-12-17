@@ -87,6 +87,19 @@ class SqlJournal:
         t = engine_steps
         async with self.tx.tenant_tx() as c:
             await self.tx.check_fence(c, row.run_id, row.generation)
+            finished_at = now_iso()
+            if status == "waiting":
+                # A step that began before a cancel can park after it, once cancel has withdrawn the steps already
+                # waiting. Read the run under the lock cancel takes (same order as begin: fence, run, step), so the
+                # step is either withdrawn by cancel or written withdrawn here.
+                run = engine_runs
+                run_status = (
+                    await c.execute(
+                        locked(sa.select(run.c.status).where(run.c.id == row.run_id, team_visible(run)), run)
+                    )
+                ).scalar()
+                if run_status == "cancelled":
+                    status = "withdrawn"
             await c.execute(
                 t.update()
                 .where(
@@ -95,5 +108,5 @@ class SqlJournal:
                     t.c.iteration == row.iteration,
                     t.c.attempt == row.attempt,
                 )
-                .values(status=status, port=port, output=output, error=error, finished_at=now_iso())
+                .values(status=status, port=port, output=output, error=error, finished_at=finished_at)
             )

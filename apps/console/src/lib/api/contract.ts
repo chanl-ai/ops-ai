@@ -123,6 +123,8 @@ export interface OpsApi {
     runs(id: string): Promise<AgentRun[]>;
     /** Copies a version into a new draft; nothing publishes. */
     restore(id: string, version: number): Promise<Agent>;
+    /** Drops the draft and returns the agent as its live version. 409 when nothing is live yet or there is no draft. */
+    discardDraft(id: string): Promise<Agent>;
     /**
      * Sends a draft version to Reviews as an `agent_publish` review. 409 when one is already open for the agent;
      * 422 when the version is not the newest draft. Approving it, by someone other than the requester and the

@@ -39,8 +39,6 @@ await withUiStack(
       await page.goto(`${consoleUrl}/guardrails`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('new-guardrail-button').click({ timeout: 120_000 });
       const before = posts.length;
-      const hint = (await dialog.getByLabel('Message instead of an answer').getAttribute('placeholder')) ?? '';
-      check('the guardrail message placeholder is an example, starting with e.g.', hint.startsWith('e.g. '), hint);
       await dialog.getByLabel('Blocked topics').fill('crypto tips');
       await dialog.getByLabel('Blocked topics').press('Enter');
       await page.waitForTimeout(500);

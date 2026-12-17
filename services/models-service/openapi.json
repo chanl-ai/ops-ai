@@ -1086,6 +1086,20 @@
         "additionalProperties": true,
         "description": "OpenAI's chat completion request. Fields this service does not read (temperature, tool_choice and the rest) are\nkept and forwarded to the provider.",
         "properties": {
+          "extra_body": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Body"
+          },
           "messages": {
             "items": {
               "additionalProperties": true,
@@ -5765,7 +5779,7 @@
                 }
               }
             },
-            "description": "The provider could not be reached (`provider_unreachable`), refused the account's key (`provider_auth_failed`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)"
+            "description": "The provider could not be reached (`provider_unreachable`), refused the account's key (`provider_auth_failed`), does not have the model (`model_not_found`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)"
           },
           "503": {
             "content": {
@@ -6016,7 +6030,7 @@
                 }
               }
             },
-            "description": "The provider could not be reached (`provider_unreachable`), refused the account's key (`provider_auth_failed`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)"
+            "description": "The provider could not be reached (`provider_unreachable`), refused the account's key (`provider_auth_failed`), does not have the model (`model_not_found`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)"
           },
           "503": {
             "content": {

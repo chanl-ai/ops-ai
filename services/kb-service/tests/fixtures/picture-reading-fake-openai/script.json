@@ -7,6 +7,10 @@
         "text": "Mobile app. Intake service. Event queue.",
         "description": "Three boxes joined left to right by arrows: the Mobile app sends work to the Intake service, which puts it on the Event queue."
       }
+    },
+    {
+      "when": "Document card",
+      "text": "{{\"type\": \"Project update\", \"author\": \"Claims intake team\", \"date\": \"2026-10-14\", \"summary\": \"The event queue went live in three regions.\", \"claims\": [{{\"text\": \"The event queue went live in three regions.\", \"quote\": \"The event queue went live in three regions on 14 October\"}}]}}"
     }
   ]
 }

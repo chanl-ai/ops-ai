@@ -5840,6 +5840,18 @@
     "temperature": true,
     "toolCall": true
    },
+   "gpt-4o": {
+    "context": 128000,
+    "images": true,
+    "inputPerMillion": 2.5,
+    "name": "GPT-4o",
+    "output": 16384,
+    "outputPerMillion": 10,
+    "reasoning": false,
+    "reasoningOptions": [],
+    "temperature": true,
+    "toolCall": true
+   },
    "gpt-4o-mini": {
     "context": 128000,
     "images": true,
@@ -5850,6 +5862,72 @@
     "reasoning": false,
     "reasoningOptions": [],
     "temperature": true,
+    "toolCall": true
+   },
+   "gpt-5": {
+    "context": 400000,
+    "images": true,
+    "inputPerMillion": 1.25,
+    "name": "GPT-5",
+    "output": 128000,
+    "outputPerMillion": 10,
+    "reasoning": true,
+    "reasoningOptions": [
+     {
+      "type": "effort",
+      "values": [
+       "minimal",
+       "low",
+       "medium",
+       "high"
+      ]
+     }
+    ],
+    "temperature": false,
+    "toolCall": true
+   },
+   "gpt-5-mini": {
+    "context": 400000,
+    "images": true,
+    "inputPerMillion": 0.25,
+    "name": "GPT-5 Mini",
+    "output": 128000,
+    "outputPerMillion": 2,
+    "reasoning": true,
+    "reasoningOptions": [
+     {
+      "type": "effort",
+      "values": [
+       "minimal",
+       "low",
+       "medium",
+       "high"
+      ]
+     }
+    ],
+    "temperature": false,
+    "toolCall": true
+   },
+   "gpt-5-nano": {
+    "context": 400000,
+    "images": true,
+    "inputPerMillion": 0.05,
+    "name": "GPT-5 Nano",
+    "output": 128000,
+    "outputPerMillion": 0.4,
+    "reasoning": true,
+    "reasoningOptions": [
+     {
+      "type": "effort",
+      "values": [
+       "minimal",
+       "low",
+       "medium",
+       "high"
+      ]
+     }
+    ],
+    "temperature": false,
     "toolCall": true
    },
    "gpt-5.2": {
@@ -6401,6 +6479,27 @@
        "high",
        "xhigh",
        "max"
+      ]
+     }
+    ],
+    "temperature": false,
+    "toolCall": true
+   },
+   "o3": {
+    "context": 200000,
+    "images": true,
+    "inputPerMillion": 2,
+    "name": "o3",
+    "output": 100000,
+    "outputPerMillion": 8,
+    "reasoning": true,
+    "reasoningOptions": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "medium",
+       "high"
       ]
      }
     ],

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "improved",
+  "title": "Knowledge search and card limits are settings",
+  "description": "The rerank tie band, how long rerank scores are kept and the document card's limits can now be set per environment."
+}

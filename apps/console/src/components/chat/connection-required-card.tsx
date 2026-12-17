@@ -177,7 +177,7 @@ export function ConnectionRequiredCard({ call, need, onReply }: { call: ToolCall
               </Button>
             </div>
           )}
-          {!keyed && !need.connectUrl && !connected && <p className="mt-1">Ask again in the chat for a new link, or sign in from My apps.</p>}
+          {!keyed && !need.connectUrl && !connected && <p className="mt-1">Ask again in the chat for a new link, or sign in from My connections.</p>}
         </AlertDescription>
       </Alert>
     </div>

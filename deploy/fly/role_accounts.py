@@ -13,6 +13,13 @@ Where the accounts come from depends on the install's mode:
   There are two roles teams, so a use case can check what one team's people may do in the other: team 1's id is set by
   hand (STG_ROLES_TEAM, STG_ROLE_<ROLE>_*), team 2 is made by name on first use (STG_ROLES_TEAM_2, STG_ROLE2_<ROLE>_*).
   A file with no STG_ROLES_TEAM_2 skips team 2 unless --generate is given, so a runner's older file still deploys.
+  Team 3 is the workspace's own Security team, which the seed never makes: it holds two accounts, an Admin and a
+  Builder (STG_ROLES_TEAM_3, STG_ROLE3_ADMIN_*, STG_ROLE3_BUILDER_*), so a use case can sign in as the Security admin
+  who decides module reviews and manages the allowed hosts, and as a member of the team who holds none of those cells.
+  Its id is typed into the file by a person (Settings,
+  Workspace names it), and that line is the opt-in: a file without it skips the team, with or without --generate, so
+  a routine seed or walk never invites anyone there. Seed and check fail when the id is not the Security team the
+  workspace names, and the seed leaves alone an address that already holds another role in the team.
 
 A deployed install seeds no people and accepts no shared password, so the dev people do not exist on it.
 
@@ -59,17 +66,26 @@ class RolesTeam:
     key: str
     role_key: str
     address: str
-    # The name team 2 is made and found by; team 1's id is typed into the file.
+    # The name a team is made and found by: team 2 always, team 1 only when its id is missing and --generate is given
+    # (after a database reset); otherwise team 1's id is typed into the file.
     name: str | None
     # The dev seed's team that stands in for it on a local stack (people.json).
     local: str
+    # The roles that have an account in the team.
+    roles: tuple[str, ...] = ROLES
+    # The workspace's Security team: its id is typed into the file (the seed never makes it, and a routine seed never
+    # opts in), it must be the team the workspace names, and the seed never changes a member's role there.
+    security: bool = False
 
 
 # Each team has its own addresses: an invitation to an address that has an account joins that person to the team, and
-# one person in both teams would make every cross-team check pass for nothing.
+# one person in two teams would make every cross-team check pass for nothing. The Security team holds an Admin, who is
+# a Security admin (decides module reviews, manages the allowed hosts: the cells the walks of those decisions need), and
+# a Builder, who may only ask for them.
 TEAMS = {
-    1: RolesTeam(TEAM_KEY, "STG_ROLE_", "walk-", None, "team_ops"),
+    1: RolesTeam(TEAM_KEY, "STG_ROLE_", "walk-", "Roles team 1", "team_ops"),
     2: RolesTeam("STG_ROLES_TEAM_2", "STG_ROLE2_", "walk2-", "Roles team 2", "team_security"),
+    3: RolesTeam("STG_ROLES_TEAM_3", "STG_ROLE3_", "walk3-", None, "team_security", ("admin", "builder"), True),
 }
 
 
@@ -92,8 +108,8 @@ def read_env(path: Path) -> dict[str, str]:
 
 
 def deployed_account(values: dict[str, str], role: str, team: int = 1) -> Account | None:
-    """The role's account in roles team `team` (1 or 2) from staging-roles.env, or None when the team, the email or
-    the password is missing."""
+    """The role's account in roles team `team` (a key of TEAMS) from staging-roles.env, or None when the team, the email
+    or the password is missing."""
     keys = TEAMS[team]
     email = values.get(f"{keys.role_key}{role.upper()}_EMAIL", "")
     password = values.get(f"{keys.role_key}{role.upper()}_PASSWORD", "")
@@ -103,12 +119,13 @@ def deployed_account(values: dict[str, str], role: str, team: int = 1) -> Accoun
 
 def dev_account(role: str, team: int = 1) -> Account | None:
     """The role's seeded dev person: in team 1 the one dev-roles.json names, else the first person who holds only that
-    role; in team 2 a person whose only team is team 2's stand-in, holding that role (the dev seed has its admin and
-    an approver). A workspace admin (`everyTeam`) acts in every team, so it never stands in for one team's person."""
+    role; in another team a person whose only team is that team's stand-in, holding that role (the dev seed has the
+    second team's admin and an approver). A workspace admin (`everyTeam`) acts in every team, so it never stands in for
+    one team's person."""
     named = json.loads((SEED_DIR / "dev-roles.json").read_text()).get(role) if team == 1 else None
     password = os.environ.get("OPS_PLATFORM_DEMO_PASSWORD") or "northfield-demo"
     for person in json.loads((SEED_DIR / "people.json").read_text())["people"]:
-        teams = [t for t, held in person["teams"].items() if held == role and (team == 1 or t == TEAMS[2].local)]
+        teams = [t for t, held in person["teams"].items() if held == role and (team == 1 or t == TEAMS[team].local)]
         alone = len(person["teams"]) == 1 and not person.get("everyTeam")
         if teams and (person["email"] == named or (named is None and alone)):
             return Account(person["email"], password, teams[0])
@@ -140,12 +157,15 @@ def _call(platform: str, path: str, body: dict[str, Any] | None = None, token: s
         return e.code, None
 
 
-def problem_with(platform: str, role: str, who: Account | None, *, dev: bool) -> str | None:
-    """None when the role's account signs in and holds the role in its team; else what is wrong and how to fix it."""
+def problem_with(
+    platform: str, role: str, who: Account | None, *, dev: bool, team_key: str = TEAM_KEY, security: bool = False
+) -> str | None:
+    """None when the role's account signs in and holds the role in its team (and, for `security`, the team is the one
+    the workspace names as its Security team); else what is wrong and how to fix it."""
     if who is None:
         if dev:
             return "no seeded person holds it in services/platform-service/seed/people.json"
-        return f"no account (or no {TEAM_KEY}) in {roles_file()}; fix: {SEED_FIX}"
+        return f"no account (or no {team_key}) in {roles_file()}; fix: {SEED_FIX}"
     status, session = _call(platform, "/v1/auth/sign-in", {"email": who.email, "password": who.password})
     if status != 200 or not session:
         if dev:
@@ -159,6 +179,11 @@ def problem_with(platform: str, role: str, who: Account | None, *, dev: bool) ->
     status, me = _call(platform, "/v1/me", token=session["token"])
     if status != 200 or not me:
         return f"signed in, but /v1/me answered {status}; the session platform issued is not accepted"
+    if security and me.get("securityTeamId") != who.team:
+        return (
+            f"{who.team} is not this workspace's Security team ({team_key} in {roles_file()}); "
+            "put the id that Settings, Workspace names there"
+        )
     held = next((t.get("role") for t in me.get("teams") or [] if t.get("id") == who.team), None)
     if held != role:
         fix = "make restart SVC=platform" if dev else SEED_FIX
@@ -169,15 +194,15 @@ def problem_with(platform: str, role: str, who: Account | None, *, dev: bool) ->
 def check(platform: str, *, dev: bool) -> int:
     values = {} if dev else read_env(roles_file())
     failed = 0
-    # A local stack's second team has only the dev seed's admin, so dev mode checks team 1's roles.
-    for n in (1,) if dev else (1, 2):
-        if n == 2 and not values.get(TEAMS[2].key):
-            print(f"SKIP team 2: no {TEAMS[2].key} in {roles_file()}; fix: {SEED_FIX}", flush=True)
+    # A local stack's other teams have only a few dev people, so dev mode checks team 1's roles.
+    for n, keys in {1: TEAMS[1]}.items() if dev else TEAMS.items():
+        if n != 1 and not values.get(keys.key):
+            print(f"SKIP team {n}: no {keys.key} in {roles_file()}; fix: {SEED_FIX}", flush=True)
             continue
-        named = "" if n == 1 else " (team 2)"
-        for role in ROLES:
+        named = "" if n == 1 else f" (team {n})"
+        for role in keys.roles:
             who = dev_account(role) if dev else deployed_account(values, role, n)
-            problem = problem_with(platform, role, who, dev=dev)
+            problem = problem_with(platform, role, who, dev=dev, team_key=keys.key, security=keys.security and not dev)
             failed += problem is not None
             print(
                 f"FAIL role {role}{named}: {problem}" if problem else f"ok role {role}{named} signs in and holds it",
@@ -198,6 +223,10 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
     path = roles_file()
     values = read_env(path)
     team = os.environ.get(TEAM_KEY) or values.get(TEAM_KEY, "")
+    if not team and generate:
+        # A reset database has no team 1; the first admin makes it by name (found again on a later run).
+        first = sample_team.sign_in({"platform": platform}, admin_email, admin_values["OPS_BOOTSTRAP_ADMIN_PASSWORD"])
+        team = sample_team.ensure_team(first, {"name": TEAMS[1].name})
     if not team:
         print(f"seed-roles: {TEAM_KEY} is not set in {path} (deploy/fly/staging-roles.env.example)", file=sys.stderr)
         return 1
@@ -207,13 +236,38 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
     values = values | {TEAM_KEY: team}
     failed = 0
     for n, keys in TEAMS.items():
-        if n == 2 and not values.get(keys.key):
+        if n != 1 and not values.get(keys.key):
+            if keys.name is None:
+                # The workspace's own team: only a typed id opts in, never --generate, which every routine seed and
+                # staging screen walk passes.
+                print(f"SKIP team {n}: no {keys.key} in {path}; type the Security team's id there to have it seeded")
+                continue
             if not generate:
-                print(f"SKIP team 2: no {keys.key} in {path}; {SEED_FIX} on a machine that keeps the file makes it")
+                print(f"SKIP team {n}: no {keys.key} in {path}; {SEED_FIX} on a machine that keeps the file makes it")
                 continue
             # Found by name on a run whose file lost the line, so a second team is never made twice.
             values[keys.key] = sample_team.ensure_team(admin, {"name": keys.name})
             new_lines.append(f"{keys.key}={values[keys.key]}")
+            # A token names its teams when it is issued; the one signed in above predates this team, so every
+            # invitation into it would answer 403 team_forbidden (ops_identity/resolve.py `_pick_team`).
+            admin = sample_team.sign_in(urls, admin_email, admin_values["OPS_BOOTSTRAP_ADMIN_PASSWORD"], team)
+        if keys.security:
+            try:
+                workspace_security = sample_team.data(admin("platform").get("/v1/me")).get("securityTeamId")
+            except sample_team.Refused as refused:
+                # A crash here would lose the accounts the earlier teams just had invited: their lines are written
+                # to the file only after every team is done.
+                failed += 1
+                why = refused.code or refused.status
+                print(f"FAIL team {n}: the workspace's Security team could not be read ({why})")
+                continue
+            if values[keys.key] != workspace_security:
+                failed += 1
+                print(
+                    f"FAIL team {n}: {keys.key} ({values[keys.key]}) in {path} is not this workspace's Security team; "
+                    "put the id that Settings, Workspace names there"
+                )
+                continue
         made, lost = _seed_team(sample_team, admin, values, n, admin_email.rpartition("@")[2], generate=generate)
         new_lines += made
         failed += lost
@@ -231,10 +285,10 @@ def _seed_team(
     """Team `n`'s missing accounts invited; returns the file lines it made and how many roles failed."""
     keys, path = TEAMS[n], roles_file()
     team = values[keys.key]
-    named = "" if n == 1 else " (team 2)"
+    named = "" if n == 1 else f" (team {n})"
     new_lines: list[str] = []
     failed = 0
-    for role in ROLES:
+    for role in keys.roles:
         who = deployed_account(values, role, n)
         made = who is None
         if who is None:
@@ -243,12 +297,37 @@ def _seed_team(
                 print(f"FAIL role {role}{named}: no account in {path}; fix: {SEED_FIX} on a machine that keeps it")
                 continue
             who = Account(f"{keys.address}{role.replace('_', '-')}@{domain}", secrets.token_urlsafe(18), team)
+        if keys.security:
+            try:
+                held = _role_held(sample_team, admin, team, who.email)
+            except sample_team.Refused as refused:
+                failed += 1
+                why = refused.code or refused.status
+                print(f"FAIL role {role}{named}: the team's members could not be read ({why}); nobody was invited")
+                continue
+            if held not in (None, role):
+                # ensure_members would set the file's role on an active member and delete a pending invitation; in
+                # the Security team that could demote an admin whose address the file names.
+                failed += 1
+                print(
+                    f"FAIL role {role}{named}: the account in {keys.role_key}{role.upper()}_EMAIL already holds {held} "
+                    "in this team, and the seed does not change a Security-team member's role; name another address "
+                    "in the file or change the role in the console"
+                )
+                continue
         try:
             # ensure_members prints the address; a deploy log is public, so its lines are kept out of it.
             with contextlib.redirect_stdout(io.StringIO()) as said:
                 sample_team.ensure_members(admin, team, [(who.email, role)], who.password)
         except sample_team.Refused as refused:
             failed += 1
+            if refused.code == "team_forbidden":
+                # The id in the file belongs to another database (a reset drops every team); no password is wrong.
+                print(
+                    f"FAIL role {role}{named}: team {team} ({keys.key} in {path}) is not a team of this install; "
+                    f"remove its line and {SEED_FIX} again, then update the STAGING_ROLES_ENV secret"
+                )
+                continue
             print(
                 f"FAIL role {role}{named}: the invitation was refused ({refused.code}); the address may have an "
                 f"account with another password: reset it in the console and put it in {path}"
@@ -266,6 +345,13 @@ def _seed_team(
             continue
         print(f"{state} role {role}{named}", flush=True)
     return new_lines, failed
+
+
+def _role_held(sample_team: Any, admin: Any, team: str, email: str) -> str | None:
+    """The role `email` holds, or is invited with, in `team`; None when the address has no row there."""
+    on_team = sample_team.Session(admin.urls, admin.token, admin.email, team)
+    rows = sample_team.every_row(on_team("platform"), "/v1/settings/members")
+    return next((str(m["role"]) for m in rows if str(m["email"]).lower() == email.lower()), None)
 
 
 def main() -> int:

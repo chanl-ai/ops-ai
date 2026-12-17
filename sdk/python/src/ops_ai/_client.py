@@ -453,6 +453,11 @@ class Knowledge(Resource):
         paragraph with its places on the page, and every page's summary."""
         return self._raw.kb.items_get_text(item_id, page=page)
 
+    def card(self, item_id: str) -> Any:
+        """A document's card: its type, author and date, a summary, and the claims it makes, each with the page that
+        states it. `status` is `none` with a `reason` when no card was written for the current version."""
+        return self._raw.kb.items_get_card(item_id)
+
 
 class AsyncKnowledge(AsyncResource):
     async def search(self, body: dict[str, Any]) -> Any:
@@ -472,6 +477,9 @@ class AsyncKnowledge(AsyncResource):
 
     async def text(self, item_id: str, *, page: int | None = None) -> Any:
         return await self._raw.kb.items_get_text(item_id, page=page)
+
+    async def card(self, item_id: str) -> Any:
+        return await self._raw.kb.items_get_card(item_id)
 
 
 class OpsAI:

@@ -627,7 +627,8 @@ export interface FieldRead {
   /** From the engine's checks on the quote, page and value, never the model's own; null when not scored. */
   confidence: number | null;
   needsReview: boolean;
-  citation: { page: number | null; quote: string | null } | null;
+  /** Where the value came from: a quote on a page, or (`kind` form_field) the fillable-form field it was typed into, named by `name`. */
+  citation: { page: number | null; quote: string | null; kind?: string | null; name?: string | null } | null;
   /** The type rule the model's answer broke; `value` is then null and `extractedValue` holds what it said. */
   rejected?: string | null;
   /** A person corrected it; `value` is theirs and `extractedValue` what was read. */
@@ -637,6 +638,16 @@ export interface FieldRead {
   /** Each source's value for the field and whether they disagree, when the read was combined with others. */
   bySource?: Record<string, unknown>;
   conflict?: boolean;
+}
+
+/** Why no model reply answered a read, so a person types its required fields (documents-service's `reason`, code `incomplete_reply`). */
+export interface ReadReason {
+  code: string;
+  message: string;
+  /** The code that ended the last ask: reply_cut_off, reply_empty, reply_declined, reply_filtered. */
+  cause?: string | null;
+  /** How many asks the read made before it went to a person. */
+  tries?: number | null;
 }
 
 export interface DocumentRead {
@@ -652,6 +663,8 @@ export interface DocumentRead {
   editable: boolean;
   /** The values a decided review was approved with when the reviewer corrected the read; null when none was sent. */
   corrected: Record<string, unknown>[] | null;
+  /** Set when no model reply answered the read: every value is empty and Approve waits for the required fields. */
+  reason?: ReadReason | null;
 }
 
 export interface ReplyPreview {

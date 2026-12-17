@@ -20,7 +20,7 @@ from ops_ingest import IngestSettings, InvalidIngestError, validate_settings
 from ops_ingest.metadata import MappingError, MetadataMapping, validate_mapping
 from ops_ingest.models import AI_STEPS, IngestStrategy
 from ops_ingest.rules import Rule
-from ops_ingest.split import preset_for
+from ops_ingest.split import DOCUMENTS_SPLIT, LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, preset_for
 from ops_service_kit.http import JsonValue
 from ops_store.schedule import InvalidSchedule, checked
 
@@ -66,22 +66,36 @@ class InvalidSettings(ValueError):
     """A settings change the API refuses with `invalid_settings`; the message names the setting."""
 
 
-# Splitting at headings with the title and section path on each piece: what every file source was indexed with
-# before settings could be saved, so an existing source's pieces stay as they were.
-FILE_SPLIT: list[IngestStrategy] = ["structure", "context_headers"]
+# What a file source splits by: sections at their headings with the title and section path on each piece, and one piece
+# per row for each lookup table. `table_rows=False` (the environment's kb_table_rows_default) gives the steps every
+# file source was indexed with before rows became pieces, which an item that recorded no settings was built with.
+FILE_SPLIT: list[IngestStrategy] = list(DOCUMENTS_SPLIT)
+
+
+def preset_of(strategies: list[IngestStrategy], *, table_rows: bool = True) -> str:
+    """The preset label for a source's steps. `ops_ingest` names the headings-only steps Email templates, because with
+    rows on they are the steps before rows and mark a source not yet upgraded. With rows off they are the default
+    every file source starts on, so they read as Documents."""
+    if not table_rows and set(strategies) - {"card"} == set(LEGACY_DOCUMENTS_SPLIT):
+        return "documents"
+    return preset_for(strategies)
+
+
 # Kinds whose content is pages of a site or an app, where menus, footers and banners are noise.
 WEB_KINDS = ("web",)
 CONNECTOR_KINDS = ("tool",)
 
 
-def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard") -> SourceSettings:
-    """A new source's settings for its kind; `ocr` is the environment's default (kb_ocr)."""
+def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard", table_rows: bool = True) -> SourceSettings:
+    """A new source's settings for its kind; `ocr` and `table_rows` are the environment's defaults (kb_ocr and
+    kb_table_rows_default)."""
     web = kind in WEB_KINDS
     connector = kind in CONNECTOR_KINDS
-    strategies: list[IngestStrategy] = ["clean", "structure", "context_headers"] if web else FILE_SPLIT
+    file_split = FILE_SPLIT if table_rows else LEGACY_DOCUMENTS_SPLIT
+    strategies: list[IngestStrategy] = ["clean", "structure", "context_headers"] if web else list(file_split)
     ingest = IngestSettings.model_validate(
         {
-            "preset": preset_for(strategies),
+            "preset": preset_of(strategies, table_rows=table_rows),
             "strategies": strategies,
             "size": 400,
             "overlap": 40,
@@ -94,15 +108,33 @@ def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard") -> S
     return SourceSettings(parsing=Parsing(ocr=cast(OcrMode, ocr)), cleaning=cleaning, ingest=ingest)
 
 
-def stored(kind: str, raw: dict[str, JsonValue] | None, *, ocr: str = "auto") -> SourceSettings:
+def offered(kind: str, *, ocr: str = "auto", table_rows: bool = True) -> SourceSettings:
+    """What Add source starts a new source of `kind` with: its defaults with the document card chosen. A source saved
+    without settings reads `defaults`, so its steps do not change under it."""
+    base = defaults(kind, ocr=ocr, table_rows=table_rows)
+    return base.model_copy(
+        update={"ingest": base.ingest.model_copy(update={"strategies": [*base.ingest.strategies, "card"]})}
+    )
+
+
+def legacy_key(kind: str, *, ocr: str = "auto") -> str:
+    """The `index_key` of a source of `kind` with the defaults it had before table rows, which an item that recorded no
+    `indexed_with` was built under. It stays this key whatever the defaults become, so the item reads as built under
+    other settings once they change, and is rebuilt."""
+    return index_key(defaults(kind, ocr=ocr, table_rows=False))
+
+
+def stored(
+    kind: str, raw: dict[str, JsonValue] | None, *, ocr: str = "auto", table_rows: bool = True
+) -> SourceSettings:
     """The source's saved settings over its kind's defaults."""
-    base = defaults(kind, ocr=ocr)
+    base = defaults(kind, ocr=ocr, table_rows=table_rows)
     if not raw:
         return base
     out = SourceSettings.model_validate({**wire(base), **raw})
     # The preset is only a label for the steps, so it is read from them: a source saved under an older label shows
     # the one its steps match.
-    ingest = out.ingest.model_copy(update={"preset": preset_for(out.ingest.strategies)})
+    ingest = out.ingest.model_copy(update={"preset": preset_of(out.ingest.strategies, table_rows=table_rows)})
     return out.model_copy(update={"ingest": ingest})
 
 
@@ -114,7 +146,7 @@ def wire(s: SourceSettings) -> dict[str, JsonValue]:
 WEB_SCHEDULE: dict[str, JsonValue] = {"kind": "daily", "time": "02:00", "tz": "UTC"}
 
 
-def merged(current: SourceSettings, patch: dict[str, JsonValue]) -> SourceSettings:
+def merged(current: SourceSettings, patch: dict[str, JsonValue], *, table_rows: bool = True) -> SourceSettings:
     """`current` with the parts `patch` names replaced (a nested part merged key by key), validated as a whole.
     The AI-step approval is the knowledge owner's decision on its own route, so a settings save never changes it;
     an AI step added since the approval waits for it again."""
@@ -133,9 +165,8 @@ def merged(current: SourceSettings, patch: dict[str, JsonValue]) -> SourceSettin
     try:
         out = SourceSettings.model_validate(data)
         # The preset is read from the steps, as `stored` does.
-        out = out.model_copy(
-            update={"ingest": out.ingest.model_copy(update={"preset": preset_for(out.ingest.strategies)})}
-        )
+        label = preset_of(out.ingest.strategies, table_rows=table_rows)
+        out = out.model_copy(update={"ingest": out.ingest.model_copy(update={"preset": label})})
     except ValidationError as e:
         first = e.errors()[0]
         where = ".".join(str(p) for p in first["loc"])
@@ -166,11 +197,13 @@ def _digest(value: object) -> str:
 
 
 def index_key(s: SourceSettings, repeats: list[str] | None = None) -> str:
-    """What an item's pieces depend on beyond its reading: cleaning, splitting, the AI steps approved, metadata, and
-    (with lines repeated across the site dropped) which lines those are. Rules decide which items are in, not how one
-    is split, so they are not part of it."""
+    """What an item's pieces depend on beyond its reading: cleaning, splitting, the AI steps approved (not the card,
+    which changes no piece), metadata, and (with lines repeated across the site dropped) which lines those are. Rules
+    decide which items are in, not how one is split, so they are not part of it."""
     ingest = s.ingest.model_dump(mode="json", exclude={"approval"})
-    approved = sorted(s.ingest.approval.approved_steps) if s.ingest.approval.status == "approved" else []
+    ingest["strategies"] = [x for x in s.ingest.strategies if x != "card"]
+    on = [x for x in AI_STEPS if x in s.ingest.approval.approved_steps and ai_step_allowed(s.ingest, x, preview=False)]
+    approved = sorted(x for x in on if x != "card")
     return _digest(
         {
             "cleaning": s.cleaning.model_dump(mode="json"),

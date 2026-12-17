@@ -1,0 +1,8 @@
+{
+ "rules": [
+  {
+   "when": "Document card",
+   "text": "{{\"type\": \"Refund policy\", \"author\": \"Finance team\", \"date\": \"2026-11-02\", \"summary\": \"Who approves refunds and how long they take.\", \"claims\": [{{\"text\": \"Refunds over 500 dollars need the finance lead.\", \"quote\": \"approved by the finance lead\"}}, {{\"text\": \"Refunds are paid in 14 days.\", \"quote\": \"never written in the document\"}}]}}"
+  }
+ ]
+}

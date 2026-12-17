@@ -1,0 +1,1 @@
+{"date": "2026-12-08", "title": "A write right after approvals turn on now waits", "description": "A chat write asked just after a team turned approvals on ran without waiting; it now holds for its approval.", "tag": "fix"}

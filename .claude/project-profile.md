@@ -154,7 +154,7 @@ origin has its own role accounts: `scripts/agents/ui_walk.mjs --origin <deployed
 | Regenerate OpenAPI and SDKs | `make openapi` |
 | Review context bundle | `make agent-review-context BASE=origin/develop` |
 | Test audit (static checks and mutation on changed lines) | `make agent-test-audit BASE=origin/develop [DESIGN=docs/design/<area>/<topic>.md]` |
-| Browser walk of routes as two roles at two widths | `make agent-ui-walk ROUTES="/a /b" [AS=admin,member] [STATES=1]` |
+| Browser walk of routes as two roles at two widths (prints failing pages and one summary line) | `make agent-ui-walk ROUTES="/a /b" [AS=admin,member] [STATES=1] [ORIGIN=<url>] [ROLES_ENV=<file>]` |
 | Commit named files through the hooks | `make commit FILES='…' MSG='type(scope): subject' [CHANGELOG=<topic>]` |
 
 ## Conventions

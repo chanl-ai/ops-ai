@@ -44,6 +44,8 @@ class Drafter:
         self.calls = self.input_tokens = self.output_tokens = 0
 
     def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
+        if prompt.startswith("Document card."):
+            return "{}"  # a card with no summary is not written; these tests are about the drafts
         self.calls += 1
         section = re.search(r"Section: (.*)", prompt)
         name = section.group(1).split(" > ")[-1] if section else "-"

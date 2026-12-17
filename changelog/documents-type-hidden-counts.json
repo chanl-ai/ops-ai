@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-11",
+  "title": "Test figures and offers follow file access",
+  "description": "A document type's test accuracy, template offers and failed-run errors no longer count or name files you cannot open.",
+  "tag": "fix"
+}

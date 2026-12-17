@@ -737,12 +737,18 @@ class NewAppIn(TypedDict, closed=True):
     signIn: NotRequired[Literal["team", "person"]]
 
 
+class NotSaved(TypedDict, closed=True):
+    fields: list[str]
+    message: str
+
+
 class NoteIn(TypedDict, closed=True):
     note: str
 
 
 class OperationChange(TypedDict, closed=True):
     detail: str
+    field: NotRequired[str | None]
     kind: Literal[
         "added",
         "removed",
@@ -753,6 +759,7 @@ class OperationChange(TypedDict, closed=True):
     ]
     major: bool
     operation: str
+    staged: NotRequired[JsonValue | None]
 
 
 class OperationHeader(TypedDict, closed=True):
@@ -1899,6 +1906,8 @@ class ModuleOperation(TypedDict, closed=True):
     id: str
     idempotent: bool
     input: list[SchemaField]
+    liveAnswer: NotRequired[Literal["none", "person", "reviewer"] | None]
+    liveApprovers: NotRequired[int | None]
     maskedOutput: list[str]
     method: NotRequired[Literal["GET", "POST", "PUT", "PATCH", "DELETE"] | None]
     name: str
@@ -2146,6 +2155,7 @@ class ToolModuleDetail(TypedDict, closed=True):
     major: int
     name: str
     nextExpiry: NotRequired[str | None]
+    notSaved: NotRequired[NotSaved | None]
     operationCount: int
     operations: list[ModuleOperation]
     ownerContacts: list[str]

@@ -1,0 +1,26 @@
+spec: proposal/1
+brand: forest
+data:
+  customer: ../data/customer.json
+  policy: ../data/policy.yaml
+outputs: [letter, workbook]
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} term loan"
+  - type: clause
+    clause: collateral.std
+  - type: clause
+    clause: guaranty.personal
+    when: guarantr
+  - type: clause
+    repeat: covenants
+    clause: "covenant.{{ cov.metric }}"
+  - type: clause
+    repeat: collateral
+    as: c
+    clause: collateral.standard
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"

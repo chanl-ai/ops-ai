@@ -1,1 +1,0 @@
-{"date": "2026-12-03", "title": "Meaning search works on the scripted embedding model", "description": "On staging, CI and the local stack, knowledge search now finds passages that share most of a question's words.", "tag": "fix"}

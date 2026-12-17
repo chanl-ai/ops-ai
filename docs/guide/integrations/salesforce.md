@@ -12,7 +12,7 @@ hand or shares a password.
 Before you start, ask a Salesforce admin to install Ops AI's connected app in your org and to allow your users to use it under Manage Connected Apps. The commands below need the command line and a signed-in profile, which the [Quickstart](../quickstart.md) explains.
 
 <!-- site: steps -->
-1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds Salesforce and presses **Turn on**.
+1. **Turn on the app.** A team admin opens **Data Gateway › Connected apps**, finds Salesforce and presses **Turn on**.
 2. **Pick where the team signs in.** Choose login.salesforce.com, test.salesforce.com for a sandbox, or your company's My
    Domain address.
 3. **Pick who signs in.** Choose **Everyone uses the team's login** or **Each person signs in**. Chat never asks a person

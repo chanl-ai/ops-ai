@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-04",
+  "title": "Knowledge bases follow search access",
+  "description": "Chat users and Security admins can no longer read knowledge bases, sources, documents or runs, or learn their names from a refused change.",
+  "tag": "fix"
+}

@@ -1,0 +1,1 @@
+{"date": "2026-12-04", "title": "Live-account test runs always ask first", "description": "A Real test run of a write on a live account waits for your yes, even when your role approves reviews.", "tag": "fix"}

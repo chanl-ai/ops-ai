@@ -10,6 +10,12 @@
 
 USECASE := node $(ROOT)/scripts/usecase.mjs
 
+# AREA and LAYER reach every recipe here as literal text through the environment, never pasted into it, so a value
+# such as `$(shell ...)` or `x; y` cannot run (the same pattern as make/git.mk).
+override AREA := $(value AREA)
+override LAYER := $(value LAYER)
+export AREA LAYER
+
 ##@ Use cases
 
 # At most USECASE_SLOTS runs on this Mac at once (each starts its own stack); the rest wait for a slot.
@@ -23,7 +29,7 @@ usecase-env = $(if $(filter staging,$(ENV)),. $(ROOT)/deploy/fly/stg_env.sh; OPS
 # (scripts/stack.sh head-fresh; OPS_REQUIRE_FRESH=1 refuses). Staging runs skip it.
 usecase-fresh = $(if $(filter staging,$(ENV)),,bash $(STACK) head-fresh && )
 usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up); a script on client()/scratch() runs against the stack `make up` started (ENV=local, default); ENV=staging runs one marked safe, on any layer it lists, against staging as its role accounts, creating and deleting its own data
-	@$(usecase-fresh)$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $(if $(LAYER),--layer $(LAYER))
+	@$(usecase-fresh)$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $${LAYER:+--layer "$$LAYER"}
 
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)
 	@$(usecase-fresh)python3 scripts/usecase_batch.py --slots $(USECASE_SLOTS) $(UCS)
@@ -34,8 +40,13 @@ usecase-extract: ## A use case page's code as one file per tab (Python, TypeScri
 usecase-report: ## Each use case's stories, works or broken, from its latest runs: make usecase-report UC=<id> (all with stories when unset)
 	@$(USECASE) report $(if $(UC),--uc $(UC))
 
-usecase-list: ## Every use case with title, area, layers and last run: make usecase-list [AREA=agents]
-	@$(USECASE) list $(AREA)
+# BRANCH and WHERE reach the recipe as literal text, like AREA and LAYER, but only for this target: other targets read BRANCH.
+usecase-list: override BRANCH := $(value BRANCH)
+usecase-list: override WHERE := $(value WHERE)
+usecase-list: export LIST_BRANCH := $(value BRANCH)
+usecase-list: export LIST_WHERE := $(value WHERE)
+usecase-list: ## Each use case's last run, its age and where it ran: make usecase-list [AREA=agents] [LAYER=ui] [BRANCH=all|<branch>] [WHERE=local|<host>]
+	@$(USECASE) list $${AREA:+"$$AREA"} $${LAYER:+--layer "$$LAYER"} $${LIST_BRANCH:+--branch "$$LIST_BRANCH"} $${LIST_WHERE:+--where "$$LIST_WHERE"}
 
 usecase-show: ## One use case and its script per layer: make usecase-show UC=<id>
 	@$(USECASE) show $(UC)
@@ -44,7 +55,7 @@ usecase-coverage: ## Scripts per layer for a service: make usecase-coverage SERV
 	@$(USECASE) coverage $(SERVICE)
 
 usecase-new: ## Register a use case: make usecase-new SERVICE=<service> TITLE="<title>"
-	@$(USECASE) new $(SERVICE) "$(TITLE)"
+	@$(USECASE) new $(SERVICE) "$$TITLE"
 
 usecase-lint: ## Lint every use case: layout, doc-grade tabs, a check that can fail, red evidence (LEDGER=<ledger.json> adds it); DEPLOYED=1 lists which api scripts may run on staging
 	@python3 scripts/check_usecases.py $(if $(LEDGER),--ledger $(LEDGER)) $(if $(DEPLOYED),--deployed)
@@ -57,7 +68,7 @@ usecase-runner-test: ## Type-check and test packages/usecase-runner
 	pnpm --filter @ops-ai/usecase-runner verify
 
 usecase-pick: ## The use cases CI runs for a change, from the file-to-use-case map: make usecase-pick [BASE=origin/develop] [HEAD=HEAD]
-	@python3 scripts/ci_usecases.py pick --base $(or $(BASE),origin/develop) --head $(or $(HEAD),HEAD)
+	@python3 scripts/ci_usecases.py pick --base "$${BASE:-origin/develop}" --head $(or $(HEAD),HEAD)
 
 quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | quarantine ADD=uc-12[:layer] OWNER=<name> UNTIL=YYYY-MM-DD WHY=<reason> | quarantine REMOVE=uc-12 | quarantine CHECK=1
 	@if [ -n "$(ADD)" ]; then python3 scripts/quarantine.py add "$(ADD)" --owner "$(OWNER)" --until "$(UNTIL)" --why "$(WHY)"; \
@@ -66,8 +77,8 @@ quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | q
 	else python3 scripts/quarantine.py list; fi
 
 uc-impacted: ## The core UI use cases plus the ones the change since BASE touches, run by WORKERS exports that share the list, one summary line each: make uc-impacted [BASE=origin/develop] [MAX=8] [WORKERS=4 when free memory is above 30%, else 2] [UC_IDS="uc-1 uc-2"] [VERBOSE=1]
-	@python3 scripts/uc_impacted.py --base $(or $(BASE),origin/develop) $(if $(MAX),--max $(MAX))
-	@ids="$(UC_IDS)"; [ -n "$$ids" ] || ids="$$(python3 scripts/uc_impacted.py --base $(or $(BASE),origin/develop) $(if $(MAX),--max $(MAX)) --ids)"; \
+	@python3 scripts/uc_impacted.py --base "$${BASE:-origin/develop}" $(if $(MAX),--max $(MAX))
+	@ids="$(UC_IDS)"; [ -n "$$ids" ] || ids="$$(python3 scripts/uc_impacted.py --base "$${BASE:-origin/develop}" $(if $(MAX),--max $(MAX)) --ids)"; \
 	  free=$$(memory_pressure -Q 2>/dev/null | grep -o '[0-9]*%' | tr -d %); n=$(WORKERS); \
 	  [ -n "$$n" ] || { if [ "$${free:-0}" -gt 30 ]; then n=4; else n=2; fi; }; echo "workers: $$n (free memory $${free:-unknown}%)"; \
 	  out=$${UC_OUT:-/tmp/uc-impacted}; rm -rf "$$out"; mkdir -p "$$out"; \
@@ -77,13 +88,13 @@ uc-impacted: ## The core UI use cases plus the ones the change since BASE touche
 	  python3 scripts/uc_impacted.py --summary "$$out" $(if $(VERBOSE),--verbose); r=$$?; [ $$rc -eq 0 ] && [ $$r -eq 0 ]
 
 usecase-add: ## Add a use case: make usecase-add AREA=agents TITLE="Chat with an agent" [LAYERS=api,sdk,cli]
-	@$(USECASE) add "$(AREA)" "$(TITLE)" $(if $(LAYERS),--layers $(LAYERS))
+	@$(USECASE) add "$$AREA" "$$TITLE" $(if $(LAYERS),--layers $(LAYERS))
 
 usecase-update: ## Where a use case's doc and scripts are, and the steps changed since its last green run: make usecase-update UC=<id>
 	@$(USECASE) update $(UC)
 
 usecase-run: ## Run one use case with each step in plain words: make usecase-run UC=<id> [LAYER=api|sdk|cli|ui]
-	@$(usecase-fresh)$(usecase-test-run) run $(UC) $(LAYER)
+	@$(usecase-fresh)$(usecase-test-run) run $(UC) $${LAYER:+"$$LAYER"}
 
 usecase-index: ## Rebuild docs/usecases/index.md from the registry and docs
 	@$(USECASE) index

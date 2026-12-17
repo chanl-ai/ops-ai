@@ -45,7 +45,14 @@ def _mssql(span: str, monkeypatch: pytest.MonkeyPatch) -> str:
 
 @pytest.mark.parametrize(
     ("span", "table", "write"),
-    [("kb_0015:kb_0016", "kb_chunks", "INSERT INTO kb_units"), ("kb_0020:kb_0021", "kb_bases", "UPDATE kb_bases")],
+    [
+        ("kb_0015:kb_0016", "kb_chunks", "INSERT INTO kb_units"),
+        ("kb_0020:kb_0021", "kb_bases", "UPDATE kb_bases"),
+        ("20261206_1100_item_cards:20261207_0900_card_step", "kb_sources", "UPDATE kb_sources"),
+        ("20261207_1200_item_page_readers:20261207_1300_card_digest", "kb_item_cards", "UPDATE kb_item_cards"),
+        # The update reads kb_items too, whose policy would hide every item from it.
+        ("20261207_1200_item_page_readers:20261207_1300_card_digest", "kb_items", "UPDATE kb_item_cards"),
+    ],
 )
 def test_a_sql_server_backfill_runs_with_the_table_s_policy_off(
     span: str, table: str, write: str, monkeypatch: pytest.MonkeyPatch
@@ -154,4 +161,86 @@ def test_only_bases_still_on_the_old_default_move_to_both_lanes_and_back(databas
         assert text == json.dumps(OLD_BALANCED)
     finally:
         asyncio.run(_sql(database_url, f"DELETE FROM kb_bases WHERE tenant_id = '{TENANT}'"))  # noqa: S608
+        command.upgrade(cfg, "head")
+
+
+def _source(source_id: str, strategies: list[str], status: str, approved: list[str]) -> str:
+    settings = {"ingest": {"strategies": strategies, "approval": {"status": status, "approvedSteps": approved}}}
+    text = json.dumps(settings)
+    return (
+        "INSERT INTO kb_sources (tenant_id, id, team_id, type, name, collection, owner, sensitivity, status, tags, "  # noqa: S608
+        f"file_ids, settings, created_by, created_at) VALUES ('{TENANT}', '{source_id}', 'team_a', 'file', "
+        f"'{source_id}', 'c', 'o@x', 'internal', 'active', CAST('[]' AS json), CAST('[]' AS json), "
+        f"CAST('{text}' AS json), 'o@x', now())"
+    )
+
+
+def _steps(url: str) -> dict[str, tuple[list[str], list[str]]]:
+    rows = asyncio.run(_sql(url, f"SELECT id, CAST(settings AS TEXT) FROM kb_sources WHERE tenant_id = '{TENANT}'"))  # noqa: S608
+    out: dict[str, tuple[list[str], list[str]]] = {}
+    for source_id, text in rows:
+        ingest = json.loads(text)["ingest"]
+        out[source_id] = (ingest["strategies"], ingest["approval"]["approvedSteps"])
+    return out
+
+
+def test_a_source_that_wrote_cards_keeps_the_card_step_and_no_other_source_gains_it(database_url: str) -> None:
+    cfg = Config(str(ROOT / "alembic.ini"))
+    command.downgrade(cfg, "20261206_1100_item_cards")
+    try:
+        asyncio.run(
+            _sql(
+                database_url,
+                _source("src_approved", ["structure", "faq"], "approved", ["faq"]),
+                _source("src_waiting", ["structure", "faq"], "pending", []),
+                _source("src_plain", ["structure"], "not_needed", []),
+            )
+        )
+        command.upgrade(cfg, "20261207_0900_card_step")
+        assert _steps(database_url) == {
+            "src_approved": (["structure", "faq", "card"], ["faq", "card"]),
+            "src_waiting": (["structure", "faq"], []),
+            "src_plain": (["structure"], []),
+        }
+        command.downgrade(cfg, "20261206_1100_item_cards")
+        assert _steps(database_url)["src_approved"] == (["structure", "faq"], ["faq"])
+    finally:
+        asyncio.run(_sql(database_url, f"DELETE FROM kb_sources WHERE tenant_id = '{TENANT}'"))  # noqa: S608
+        command.upgrade(cfg, "head")
+
+
+def _item_with_card(item_id: str, item_version: int, card_version: int) -> list[str]:
+    return [
+        "INSERT INTO kb_items (tenant_id, team_id, id, source_id, path, title, mime, size, file_id, digest, version, "  # noqa: S608
+        f"status, chunk_count, owner, verified, created_at, content_digest) VALUES ('{TENANT}', 'team_a', '{item_id}', "
+        f"'src_x', '{item_id}', 't', 'application/pdf', 1, 'fil_x', 'd', {item_version}, 'indexed', 1, 'o@x', false, "
+        f"now(), 'text_of_{item_id}')",
+        "INSERT INTO kb_item_cards (tenant_id, team_id, item_id, version, type, author, doc_date, summary, claims, "  # noqa: S608
+        f"created_at) VALUES ('{TENANT}', 'team_a', '{item_id}', {card_version}, 'Memo', '', '', 'S.', "
+        "CAST('[]' AS json), now())",
+    ]
+
+
+def test_a_card_of_its_items_current_version_is_given_the_items_digest_and_an_older_one_is_not(
+    database_url: str,
+) -> None:
+    cfg = Config(str(ROOT / "alembic.ini"))
+    command.downgrade(cfg, "20261207_1200_item_page_readers")
+    try:
+        source = _source("src_x", ["structure", "card"], "approved", ["card"])
+        asyncio.run(_sql(database_url, source, *_item_with_card("itm_now", 2, 2), *_item_with_card("itm_old", 3, 1)))
+        command.upgrade(cfg, "20261207_1300_card_digest")
+        rows = asyncio.run(
+            _sql(database_url, f"SELECT item_id, content_digest FROM kb_item_cards WHERE tenant_id = '{TENANT}'")  # noqa: S608
+        )
+        assert dict(rows) == {"itm_now": "text_of_itm_now", "itm_old": None}, rows
+    finally:
+        asyncio.run(
+            _sql(
+                database_url,
+                f"DELETE FROM kb_item_cards WHERE tenant_id = '{TENANT}'",  # noqa: S608
+                f"DELETE FROM kb_items WHERE tenant_id = '{TENANT}'",  # noqa: S608
+                f"DELETE FROM kb_sources WHERE tenant_id = '{TENANT}'",  # noqa: S608
+            )
+        )
         command.upgrade(cfg, "head")

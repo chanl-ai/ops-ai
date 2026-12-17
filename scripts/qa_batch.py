@@ -14,9 +14,18 @@
    red is run again on the pull requests' own heads (the ones that touch its files first), then on develop, to say
    whose it is.
 5. A table per pull request. Each PASS gets the comment
-   `qa #N PASS @<head9> (qa batch on develop <base9>, <n> use cases)`; with --dry the comments are printed, not posted.
+   `qa #N PASS @<head9> (qa batch on develop <base9>, ran <n> of <m> use cases)`: m is what was picked for it, n what
+   the runner ran. With --dry the comments are printed, not posted. When n is 0 nothing was checked: the pull request
+   is UNCLEAR and gets no PASS.
 6. The evidence branch exists only in the box's clone: nothing here pushes. It is deleted at the end, and the run log
    (.logs/qa-batch/<tag>.md) names the base, the pull requests and heads, the use cases and the verdicts.
+7. A layer is run only when its script exists (the runner's layout, docs/usecases/<service>/scripts/test-<id>-<layer>,
+   in the folder of the row's own service) on develop or on a head the run holds: the batch's evidence is develop with
+   the merged heads, a run alone is develop with its own. The others are listed as `skipped: no <layer> script`, never
+   as failures.
+   A row the runner itself skips (`no <layer> script for`) is a skip only when develop has no script for the layer
+   either: one develop has and a head lost is that head's failure. A command that fails stops the run with the last 40
+   lines of its output and the path of a log in .logs/qa-batch/<tag>/ that holds all of it.
 """
 
 from __future__ import annotations
@@ -25,6 +34,7 @@ import argparse
 import contextlib
 import datetime as dt
 import io
+import itertools
 import json
 import os
 import re
@@ -32,7 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -72,10 +82,11 @@ class Result:
     code: int
     quarantined: bool = False
     first_fail: str = ""
+    skipped: str = ""  # `no ui script`: the runner found nothing to run for that layer, which is not a failure
 
     @property
     def red(self) -> bool:
-        return self.code != 0
+        return self.code != 0 and not self.skipped
 
 
 @dataclass
@@ -85,6 +96,9 @@ class Verdict:
     how: str = "batch"  # batch, alone
     failures: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)  # `uc-12:ui skipped: no ui script`, from this verdict's own run
+    ran: int = 0  # use cases the runner ran for it
+    picked: int = 0  # use cases picked for it, those with no script to run and those the runner skipped included
 
 
 class Env(Protocol):
@@ -97,6 +111,16 @@ class Env(Protocol):
         ...
 
     def layers(self, uc: str) -> list[str]: ...
+    def has_script(self, uc: str, layer: str, heads: list[int]) -> bool:
+        """Whether the layer has a script to run on develop or on one of these heads, the pull requests the run holds
+        (see script_paths): a use case only another head adds is not in the tree the run reads."""
+        ...
+
+    def on_develop(self, uc: str, layer: str) -> bool:
+        """Whether develop itself has the layer's script and the use case's row. A head without a script develop has has
+        lost it; a use case develop has neither of is new in a head, and develop cannot be asked for it."""
+        ...
+
     def run(self, tag: str, where: str, items: list[str]) -> list[Result]: ...
     def known_reds(self) -> set[str]: ...
     def post(self, pr: PR, body: str) -> None: ...
@@ -111,26 +135,58 @@ def is_known(r: Result, held: set[str]) -> bool:
     return r.quarantined or quarantine.covers(held, r.id)
 
 
+def layer_of(item: str) -> str:
+    return item.partition(":")[2]
+
+
+def run_rows(env: Env, tag: str, where: str, items: list[str]) -> list[Result]:
+    """env.run, with a runner skip kept only for a layer develop has no script for either. A script develop has and this
+    tree lacks was lost here: the row is red, and goes through the same attribution as any other red."""
+    rows = env.run(tag, where, items)
+    return [replace(r, skipped="") if r.skipped and env.on_develop(bare(r.id), layer_of(r.id)) else r for r in rows]
+
+
+def red_on_develop(env: Env, tag: str, item: str) -> bool:
+    """Whether the item is red on develop. One develop has no script or row for (a use case a head adds) cannot be:
+    asking develop for it only answers `unknown use case`, which would excuse the head's own red."""
+    return env.on_develop(bare(item), layer_of(item)) and any(r.red for r in run_rows(env, tag, "develop", [item]))
+
+
+def ran_count(rows: list[Result]) -> int:
+    return sum(1 for r in rows if not r.skipped)
+
+
 def attribute(env: Env, tag: str, red: Result, candidates: list[PR]) -> tuple[str, PR | None]:
     """Whose a red is: `pr` (it fails on that head and not on develop), `develop`, or `unclear` (no one alone)."""
     first: PR | None = None
     for pr in candidates:
-        got = env.run(tag, f"pr-{pr.number}", [red.id])
+        if not env.has_script(bare(red.id), layer_of(red.id), [pr.number]):
+            continue  # this head has neither the row nor the script, so a run there only answers `unknown use case`
+        got = run_rows(env, tag, f"pr-{pr.number}", [red.id])
         if any(r.red for r in got):
             first = pr
             break
-    on_develop = any(r.red for r in env.run(tag, "develop", [red.id]))
-    if on_develop:
+    if red_on_develop(env, tag, red.id):
         return "develop", None
     return ("pr", first) if first else ("unclear", None)
 
 
-def judge_alone(env: Env, tag: str, pr: PR, held: set[str], items: list[str]) -> Verdict:
-    v = Verdict(pr, how="alone")
-    for r in (r for r in env.run(tag, f"pr-{pr.number}", items) if r.red):
+def idle_note(rows: list[Result]) -> str:
+    return f"no use case ran: the runner skipped all {len(rows)} (no script to run)"
+
+
+def judge_alone(env: Env, tag: str, pr: PR, held: set[str], items: list[str], *, picked: int) -> Verdict:
+    v = Verdict(pr, how="alone", picked=picked)
+    rows = run_rows(env, tag, f"pr-{pr.number}", items)
+    v.skipped = [f"{r.id} skipped: {r.skipped}" for r in rows if r.skipped]
+    v.ran = ran_count(rows)
+    if not v.ran:
+        v.state = "UNCLEAR"
+        v.notes.append(idle_note(rows))
+    for r in (r for r in rows if r.red):
         if is_known(r, held):
             v.notes.append(f"known red {r.id}")
-        elif any(x.red for x in env.run(tag, "develop", [r.id])):
+        elif red_on_develop(env, tag, r.id):
             v.notes.append(f"{r.id} is red on develop too")
         else:
             v.state = "FAIL"
@@ -141,32 +197,98 @@ def judge_alone(env: Env, tag: str, pr: PR, held: set[str], items: list[str]) ->
 def refuse_empty(items: list[str], what: str) -> None:
     """An empty list would run nothing and post `PASS ... 0 use cases`; stop with the reason instead."""
     if not items:
-        sys.exit(f"qa_batch: no use cases to run for {what} (no api-layer use case is registered); nothing was posted")
+        why = "no api-layer use case with a script is registered"
+        sys.exit(f"qa_batch: no use cases to run for {what} ({why}); nothing was posted")
+
+
+SKIPPED = re.compile(r"\bno (\w+) script for ")
+
+
+def skip_reason(first_fail: str) -> str:
+    """`no ui script` when the runner's own line says it found no script for the layer.
+
+    Nothing ran, so nothing failed."""
+    m = SKIPPED.search(first_fail)
+    return f"no {m.group(1)} script" if m else ""
+
+
+def script_paths(uc: str, service: str, layer: str) -> list[str]:
+    """Where the runner looks for a layer's script (packages/usecase-runner/src/resolve.ts, scriptCandidates), which it
+    reads from the disk. The batch decides from git trees (develop and each head, none checked out here), so the rule
+    is written again: the folder of the row's own service and no other. test_qa_batch_box.py reads resolve.ts and fails
+    when the two part."""
+    base = f"docs/usecases/{service}/scripts/test-{uc}-{layer}"
+    return [f"{base}.py", f"{base}.mjs"]
+
+
+SERVICE_ROW = re.compile(r"^\|\s*(uc-[a-z0-9]+(?:-[a-z0-9]+)*)\s*\|\s*([^|]+?)\s*\|")
+
+
+def registry_services(text: str) -> dict[str, str]:
+    """The service column of each registry row (affected_usecases.registry_layers reads the layers column)."""
+    return {m.group(1): m.group(2) for line in text.splitlines() if (m := SERVICE_ROW.match(line))}
+
+
+@dataclass(frozen=True)
+class Tree:
+    """What the runner finds on one commit: each registry row's service folder, and the files under docs/usecases."""
+
+    service: dict[str, str]
+    files: frozenset[str]
+
+    def has(self, uc: str, layer: str) -> bool:
+        service = self.service.get(uc)
+        return service is not None and any(path in self.files for path in script_paths(uc, service, layer))
+
+
+def split_runnable(env: Env, items: list[str], heads: list[int]) -> tuple[list[str], list[str]]:
+    """The items whose layer has a script on develop or on these heads, and a `uc-12:ui skipped: no ui script` note for
+    each that has none."""
+    run: list[str] = []
+    skipped: list[str] = []
+    for item in items:
+        uc, _, layer = item.partition(":")
+        if env.has_script(uc, layer, heads):
+            run.append(item)
+        else:
+            skipped.append(f"{item} skipped: no {layer} script")
+    return run, skipped
 
 
 def run_batch(env: Env, only: list[int] | None, dry: bool, tag: str) -> dict[str, Any]:
     """The whole run; returns what the log and the table print."""
     prs = env.ready(only)
     if not prs:
-        return {"tag": tag, "base": "", "verdicts": [], "items": [], "posted": [], "known": []}
+        return {"tag": tag, "base": "", "verdicts": [], "items": [], "posted": [], "known": [], "skipped": []}
     env.wait_for_box()
     held = quarantine.active(quarantine.load(ROOT / ci_usecases.QUARANTINE_FILE), dt.date.today()) | env.known_reds()
     prep = env.prepare(tag, prs)
     posted: list[str] = []
     known: list[str] = []
+    skipped: set[str] = set()
     verdicts: dict[int, Verdict] = {}
     try:
         by_number = {p.number: p for p in prs}
         batched = [by_number[n] for n in prep.merged]
         ui = sorted({f"{uc}:ui" for p in batched for uc in env.touches(p) if "ui" in env.layers(uc)})
         items = sorted(set(env.api_items()) | set(ui), key=lambda i: (ci_usecases._order(bare(i)), i))
+        items, no_script = split_runnable(env, items, prep.merged)
+        skipped.update(no_script)
         refuse_empty(items, "the batch")
+        picked = len(items) + len(no_script)
         for n in prep.moved:
             verdicts[n] = Verdict(by_number[n], "MOVED", notes=["head moved after the list was read; not run"])
         for p in batched:
             verdicts[p.number] = Verdict(p)
         if batched:
-            for red in (r for r in env.run(tag, "evidence", items) if r.red):
+            ran = run_rows(env, tag, "evidence", items)
+            skipped.update(f"{r.id} skipped: {r.skipped}" for r in ran if r.skipped)
+            for p in batched:
+                verdicts[p.number].ran, verdicts[p.number].picked = ran_count(ran), picked
+                if not ran_count(ran):
+                    verdicts[p.number].state = "UNCLEAR"
+                    verdicts[p.number].notes.append(idle_note(ran))
+            for red in (r for r in ran if r.red):
                 if is_known(red, held):
                     known.append(red.id)
                     continue
@@ -189,19 +311,18 @@ def run_batch(env: Env, only: list[int] | None, dry: bool, tag: str) -> dict[str
             p = by_number[n]
             alone_ui = sorted(f"{uc}:ui" for uc in env.touches(p) if "ui" in env.layers(uc))
             alone_items = sorted(set(env.api_items()) | set(alone_ui), key=lambda i: (ci_usecases._order(bare(i)), i))
+            alone_picked = len(alone_items)
+            alone_items, alone_none = split_runnable(env, alone_items, [n])
+            skipped.update(alone_none)
             refuse_empty(alone_items, f"#{n} alone")
-            verdicts[n] = judge_alone(env, tag, p, held, alone_items)
+            verdicts[n] = judge_alone(env, tag, p, held, alone_items, picked=alone_picked)
+            skipped.update(verdicts[n].skipped)
             verdicts[n].notes.insert(0, "conflicts with the batch")
-        base9 = prep.base[:9]
         for p in prs:
             v = verdicts[p.number]
             if v.state != "PASS":
                 continue
-            if v.how == "alone":
-                alone = f"qa run alone, it conflicts with the batch; develop {base9}, {len(items)} use cases"
-                body = f"qa #{p.number} PASS @{p.head[:9]} ({alone})"
-            else:
-                body = f"qa #{p.number} PASS @{p.head[:9]} (qa batch on develop {base9}, {len(items)} use cases)"
+            body = pass_comment(v, prep.base[:9])
             if dry:
                 print(f"[dry] would comment on #{p.number}: {body}")
             else:
@@ -216,8 +337,19 @@ def run_batch(env: Env, only: list[int] | None, dry: bool, tag: str) -> dict[str
         "items": items,
         "posted": posted,
         "known": known,
+        "skipped": sorted(skipped),
         "dry": dry,
     }
+
+
+def pass_comment(v: Verdict, base9: str) -> str:
+    """The comment the queue reads: only `qa #N PASS @<head9>` is matched, the parenthesis is for people."""
+    counts = f"ran {v.ran} of {v.picked} use cases"
+    if v.how == "alone":
+        how = f"qa run alone, it conflicts with the batch; develop {base9}, {counts}"
+    else:
+        how = f"qa batch on develop {base9}, {counts}"
+    return f"qa #{v.pr.number} PASS @{v.pr.head[:9]} ({how})"
 
 
 def table(out: dict[str, Any]) -> str:
@@ -230,6 +362,8 @@ def table(out: dict[str, Any]) -> str:
         lines.append(f"| #{v.pr.number} | {v.pr.head[:9]} | {what}{': ' + detail if detail else ''} |")
     if out["known"]:
         lines += ["", "known reds (quarantined, in the nightly, or red on develop): " + ", ".join(sorted(out["known"]))]
+    if out.get("skipped"):
+        lines += ["", *out["skipped"]]
     return "\n".join(lines)
 
 
@@ -244,6 +378,18 @@ def run_log(out: dict[str, Any]) -> str:
 # --- the real environment -------------------------------------------------------------------------------------------
 
 
+@dataclass
+class RunFolder:
+    """Where a failed command's whole output goes. main() points `path` at this run's folder, .logs/qa-batch/<tag>/."""
+
+    path: Path = ROOT / ".logs" / "qa-batch"
+
+
+RUN = RunFolder()
+FAIL_LINES = 40
+_failed = itertools.count(1)
+
+
 def sh(*cmd: str, env: dict[str, str] | None = None, check: bool = True) -> str:
     """Every command this script runs, locally or in the box, goes through here, and none may push: a push of the
     evidence branch would start CI on it and could open a pull request."""
@@ -251,8 +397,27 @@ def sh(*cmd: str, env: dict[str, str] | None = None, check: bool = True) -> str:
         raise SystemExit(f"qa_batch: refusing a command that pushes: {' '.join(cmd[:4])}")
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})}, check=False)
     if check and p.returncode:
-        sys.exit(f"qa_batch: {' '.join(cmd[:4])} failed ({p.returncode}): {(p.stderr or p.stdout).strip()[-400:]}")
+        sys.exit(failure(cmd, p))
     return p.stdout
+
+
+def failure(cmd: tuple[str, ...], p: subprocess.CompletedProcess[str]) -> str:
+    """What a failed command says: the last FAIL_LINES lines of its stdout and stderr together, and the file in this
+    run's folder that holds all of them (a long run's `Error 1` alone says nothing about what failed)."""
+    output = (p.stdout or "") + (p.stderr or "")
+    words = re.sub(r"[^A-Za-z0-9]+", "-", " ".join(cmd[:3])).strip("-")[:40]
+    log = RUN.path / f"{next(_failed):02d}-{words}.log"
+    RUN.path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # The output is kept raw, so what a command printed from its environment is readable by its owner only.
+    log.touch(mode=0o600)
+    log.write_text(output)
+    tail = output.rstrip("\n").splitlines()[-FAIL_LINES:]
+    where = log.relative_to(ROOT) if log.is_relative_to(ROOT) else log
+    return (
+        f"qa_batch: {' '.join(cmd[:4])} failed ({p.returncode}); the last {len(tail)} lines of its output:\n"
+        + "\n".join(tail)
+        + f"\nfull output: {where}"
+    )
 
 
 class BoxEnv:
@@ -262,6 +427,8 @@ class BoxEnv:
         self._layers: dict[str, list[str]] = {}
         self._api: list[str] = []
         self._runnable: list[str] = []
+        self._develop = Tree({}, frozenset())
+        self._heads: dict[int, Tree] = {}
 
     def ready(self, only: list[int] | None) -> list[PR]:
         if only:
@@ -329,8 +496,15 @@ class BoxEnv:
         """The registry and each pull request's changed files, read from this checkout's clone of the remote."""
         refs = [f"+refs/pull/{p.number}/head:refs/qa-batch/pr-{p.number}" for p in prs]
         sh("git", "fetch", "-q", "origin", "develop", *refs)
-        texts = [sh("git", "show", f"origin/develop:{REGISTRY}")]
-        texts += [sh("git", "show", f"refs/qa-batch/pr-{p.number}:{REGISTRY}", check=False) for p in prs]
+        names = ["origin/develop", *(f"refs/qa-batch/pr-{p.number}" for p in prs)]
+        texts = [sh("git", "show", f"{names[0]}:{REGISTRY}")]
+        texts += [sh("git", "show", f"{name}:{REGISTRY}", check=False) for name in names[1:]]
+        trees = {}
+        for name, text in zip(names, texts, strict=True):
+            listing = sh("git", "ls-tree", "-r", "--name-only", name, "--", "docs/usecases")
+            trees[name] = Tree(registry_services(text), frozenset(listing.splitlines()))
+        self._develop = trees[names[0]]
+        self._heads = {p.number: trees[f"refs/qa-batch/pr-{p.number}"] for p in prs}
         for t in texts:
             self._layers.update(affected_usecases.registry_layers(t))
         known = sorted({u for t in texts for u in ci_usecases.runnable(t)}, key=ci_usecases._order)
@@ -348,6 +522,12 @@ class BoxEnv:
 
     def layers(self, uc: str) -> list[str]:
         return self._layers.get(uc, [])
+
+    def has_script(self, uc: str, layer: str, heads: list[int]) -> bool:
+        return self._develop.has(uc, layer) or any(self._heads[n].has(uc, layer) for n in heads if n in self._heads)
+
+    def on_develop(self, uc: str, layer: str) -> bool:
+        return self._develop.has(uc, layer)
 
     def run(self, tag: str, where: str, items: list[str]) -> list[Result]:
         out = sh(
@@ -370,9 +550,11 @@ class BoxEnv:
         done = {r["id"] for r in rows}
         if missing := [i for i in items if i not in done]:
             sys.exit(f"qa_batch: the run recorded no result for {len(missing)} use cases, first {missing[0]}")
-        return [
-            Result(r["id"], int(r["code"]), r.get("status") == "quarantined", self._first_fail(logs, r)) for r in rows
-        ]
+        results = []
+        for r in rows:
+            fail = self._first_fail(logs, r)
+            results.append(Result(r["id"], int(r["code"]), r.get("status") == "quarantined", fail, skip_reason(fail)))
+        return results
 
     @staticmethod
     def _first_fail(logs: Path, row: dict[str, Any]) -> str:
@@ -383,6 +565,9 @@ class BoxEnv:
             lines = [x.strip() for x in log.read_text(errors="replace").splitlines() if x.strip()]
         except OSError:
             return "no log copied back"
+        for x in lines:
+            if SKIPPED.search(x):  # the runner found no script: that line says why, whatever else the log holds
+                return x[:200]
         for x in lines:
             if re.match(r"(FAIL|FAILED|Error|AssertionError|Traceback)\b|^[^\w]*FAIL", x):
                 return x[:200]
@@ -433,8 +618,17 @@ class FakeEnv:
         conflicts: tuple[int, ...] = (),
         nightly: set[str] | None = None,
         api: list[str] | None = None,
+        *,
+        no_script: set[tuple[str, str]] | None = None,
+        skip_on: dict[str, set[str]] | None = None,
+        develop_lacks: set[tuple[str, str]] | None = None,
+        new_in: dict[tuple[str, str], int] | None = None,
     ) -> None:
         self.api = ["uc-10:api", "uc-20:api"] if api is None else api
+        self.no_script = no_script or set()
+        self.skip_on = skip_on or {}
+        self.develop_lacks = develop_lacks or set()
+        self.new_in = new_in or {}  # (use case, layer) -> the one head that adds it; every other tree answers `unknown`
         self.red_on = red_on or {}
         self.conflicts = conflicts
         self.nightly = nightly or set()
@@ -462,11 +656,33 @@ class FakeEnv:
     def layers(self, uc: str) -> list[str]:
         return ["api", "ui"] if uc == "uc-30" else ["api"]
 
+    def has_script(self, uc: str, layer: str, heads: list[int]) -> bool:
+        owner = self.new_in.get((uc, layer))
+        return (uc, layer) not in self.no_script and (owner is None or owner in heads)
+
+    def on_develop(self, uc: str, layer: str) -> bool:
+        return (uc, layer) not in self.develop_lacks | self.no_script | set(self.new_in)
+
+    def lacks_row(self, item: str, where: str) -> bool:
+        """The runner's `unknown use case`: the tree it reads has no row for an item only one head adds."""
+        owner = self.new_in.get((bare(item), layer_of(item)))
+        if owner is None:
+            return False
+        if where.startswith("pr-"):
+            return int(where[3:]) != owner
+        return where == "develop" or (where == "evidence" and owner in self.conflicts)
+
     def run(self, tag: str, where: str, items: list[str]) -> list[Result]:
         self.calls.append((where, tuple(items)))
-        return [
-            Result(i, 1 if where in self.red_on.get(i, set()) else 0, first_fail=f"FAIL {i} on {where}") for i in items
-        ]
+        out = []
+        for i in items:
+            gone = f"no {i.partition(':')[2]} script" if where in self.skip_on.get(i, set()) else ""
+            unknown = self.lacks_row(i, where)
+            code = 1 if gone or unknown or where in self.red_on.get(i, set()) else 0
+            out.append(
+                Result(i, code, first_fail=f"unknown use case {i}" if unknown else f"FAIL {i} on {where}", skipped=gone)
+            )
+        return out
 
     def known_reds(self) -> set[str]:
         return self.nightly
@@ -536,7 +752,10 @@ def self_test() -> bool:
     c5 = env.posted == [] and env.cleaned
     env = FakeEnv()
     go(env)
-    c5 = c5 and env.posted[0] == (1, "qa #1 PASS @" + "a" * 9 + " (qa batch on develop " + "d" * 9 + ", 3 use cases)")
+    c5 = c5 and env.posted[0] == (
+        1,
+        "qa #1 PASS @" + "a" * 9 + " (qa batch on develop " + "d" * 9 + ", ran 3 of 3 use cases)",
+    )
 
     # No use case to run is a refusal with its reason, never a PASS that says "0 use cases".
     env = FakeEnv(api=[])
@@ -575,6 +794,7 @@ def main(argv: list[str]) -> int:
         return 0 if self_test() else 1
     only = [pr_status.number(x) for x in args.prs.split()] or None
     tag = dt.datetime.now(dt.UTC).strftime("%Y%m%d-%H%M%S")
+    RUN.path = ROOT / ".logs" / "qa-batch" / tag
     env = BoxEnv(args.box, wait=not args.no_wait)
     out = run_batch(env, only, args.dry, tag)
     if not out["verdicts"]:

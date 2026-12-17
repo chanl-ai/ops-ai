@@ -35,8 +35,8 @@ await withUiStack(
       const brief = james.getByTestId('agent-brief');
       await brief.waitFor({ timeout: 120_000 });
       // The brief is a document of blocks; How to answer is the one that holds the instructions.
-      const editor = brief.locator('[contenteditable="true"]', { hasText: 'Look up the device before you answer.' }).first();
-      await editor.waitFor({ timeout: 60_000 });
+      const editor = brief.getByRole('group', { name: 'How to answer' }).getByTestId('rich-text');
+      await editor.filter({ hasText: 'Look up the device before you answer.' }).waitFor({ timeout: 60_000 });
       await editor.getByText('Look up the device before you answer.').click();
       await james.keyboard.press('End');
       const saved = armed(james.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${agent.id}/spec`, { timeout: 60_000 }));

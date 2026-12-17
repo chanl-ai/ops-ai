@@ -11,11 +11,11 @@ minimumReleaseAge: 43200
 minimumReleaseAgeExclude:
   - streamdown@2.7.0
   - remend@1.4.0
-  # Security: next 16.4.1 fixes GHSA-2464-fhr4-w9xw and GHSA-673q-mjm6-r5xr; next 16.4.5 fixes GHSA-mfr8-8qww-v76h; dompurify 3.4.17 fixes GHSA-cg2g-xh64-v4q7.
+  # Security: next 16.4.1 fixes GHSA-2464-fhr4-w9xw and GHSA-673q-mjm6-r5xr; next 16.4.5 fixes GHSA-mfr8-8qww-v76h; dompurify 3.4.17 fixes GHSA-cg2g-xh64-v4q7; dompurify 3.5.0 fixes the SAFE_FOR_TEMPLATES bypasses (open Dependabot alerts).
   - next@16.4.1 || 16.4.5
-  - dompurify@3.4.17
+  - dompurify@3.5.0
   - '@next/*'
 # Transitive versions younger than the age gate are held back to the newest older release.
 overrides:
-  'zod': 4.6.5
-  dompurify: 3.4.17
+  'zod': 4.6.6
+  dompurify: 3.5.0

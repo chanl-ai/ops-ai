@@ -16,6 +16,7 @@ These documents design an operational AI platform for banks and describe the con
 | Reference | `reference/README.md` | The HTTP API, the SDKs, the CLI and MCP, and the changelog |
 | Contributing | `contributing/README.md` | How Ops AI is built: architecture, standards, services, packages, the use-case catalogue, designs, agent skills, releases |
 | Background | `contributing/figure-guide.md` | Which figure fits which content, the tokens, caption and size rules, and how a figure reads at 390 wide |
+| Contributing | `contributing/building-a-change.md` | The rules for building a change: confirm the criteria first, limits per pull request, dos and nevers |
 | `background/problem-statement.md` | Why bank AI workflows stall and what the platform needs |
 | Architecture | `architecture/README.md` | The system as built: services, runtime, human in the loop, identity, data, operations, and the decision records in `architecture/decisions/` |
 | Design, by area | The design table below | Proposed and approved designs with their wireframes and mocks: workflows and agents, tools, human tasks, cases, chat, data, and the prior-art research behind them |
@@ -187,6 +188,11 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | Path | Topic |
 |---|---|
 | `background/problem-statement.md` | Why bank AI workflows stall, what the platform needs, the reference flow. Item IDs every spec traces to |
+| `background/risk-team-lab.md` | The risk team lab on staging at `/risk-lab`: what it serves, its password gate, what keeps its Generate form safe |
+| `background/risk-team-lab/proposal-spec.md` | Prototype: one YAML spec to an HTML preview, PDF, deck, letter and workbook |
+| `background/risk-team-lab/deck-blocks.md` | Prototype: a deck JSON of blocks to a branded PowerPoint |
+| `background/risk-team-lab/deck-html.md` | Prototype: HTML slides to an editable PowerPoint |
+| `background/risk-team-lab/doc-generation.md` | Prototype: loan data to a Word loan agreement |
 | `architecture/decisions/README.md` | Index of the decision records with each one's status and where its current answer lives, and the weights the records score options against |
 | `architecture/decisions/durable-execution-runtime.md` | Temporal and the graph interpreter |
 | `architecture/decisions/implementation-language.md` | Python for execution and the control plane, TypeScript for the UI |
@@ -247,7 +253,9 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/developer-surface-coverage.md` | Generated: API, Python, TypeScript, CLI and UI proof per lifecycle operation |
 | `guide/data-and-database.md` | The entities, each service's tables, tenant and team isolation, files and knowledge, retention and the audit trail |
 | `guide/security-and-governance.md` | Sign-in and SSO, roles, approvals, the tool gateway and allow-list, secrets, masking, hardening |
+| `guide/tool-security-and-review.md` | Which tool changes go to Security review, when a call asks first, who decides, and every setting that changes it |
 | `guide/models.md` | The AI gateway: aliases, keys, budgets, data sensitivity and the test model |
+| `guide/reading-settings.md` | Read documents into fields: groups, lists and JSON Schema import, checks, the fast and accurate tiers, page images, cost per page, corrections and the fallback reasons |
 | `guide/deployment-options.md` | Compose, Kubernetes, single- and multi-tenant, the network and sizing |
 | `guide/install.md` | What to arrange before an install, then the install script's steps, included from `deploy/install.md` |
 | `guide/install-cli.md` | The `opsai` command on its own: install from a clone, behind a company package mirror, or offline from a wheelhouse |
@@ -306,6 +314,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/workflows/validate-apply-and-test-run-a-workflow.md` | uc-623 as a page (draft): check, save and test-run a workflow from a file |
 | `usecases/workflows/sort-a-support-email-and-draft-the-reply.md` | uc-988 as a page (draft): sort a support email and check the draft's text |
 | `usecases/workflows/read-an-invoice-file-into-fields.md` | uc-989 as a page (draft): read an invoice file and check the values read |
+| `usecases/files-and-documents/read-a-filled-form-without-the-model.md` | uc-1002 as a page (draft): read a filled-in PDF form from its own fields and check each value names its form field |
 | `usecases/people-and-access/invite-change-roles-and-remove.md` | uc-023 as a page (draft): invite people, change their roles, remove them |
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
 | `usecases/index.md` | Generated index of every use case: id, area, short title, layers, doc (`make usecase-index`) |
@@ -581,10 +590,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `services/agents-service/workflow-node-coverage.md` | Which seeded workflow runs each node type and which use-case check proves it (customer_hold uc-248, complaint_triage uc-249) |
 | `services/kb-service/overview.md` | kb-service: knowledge bases with owners, file sources, sync into page and section passages, full-text retrieval, changes, and what is not built |
 | `services/kb-service/experiments/meaning-threshold.md` | Meaning threshold: where the meaning lane's floor sits, from real embeddings |
-| `services/kb-service/experiments/sample-base.md` | Sample project base: 40 documents and 40 questions, and today's score on the scripted model |
+| `services/kb-service/experiments/sample-base.md` | Sample project base: 48 documents, 40 questions (10 unanswerable) and today's score on a real model |
 | `services/models-service/overview.md` | models-service: aliases, keys with budgets, admission and OpenAI-compatible egress with a metadata-only call log |
 | `services/platform-service/overview.md` | platform-service: sign-in, sessions, members, invites, API keys and audit; the only token issuer, verified elsewhere through ops_identity |
-| `services/tools-service/design.md` | tools-service design: the flow, the API, the data and the sequences; the console's screens are the Apps menu (guide/apps.md) |
+| `services/tools-service/design.md` | tools-service design: the flow, the API, the data and the sequences; the console's screens are the Connected apps menu (guide/apps.md) |
 | `services/documents-service/design.md` | documents-service design: the flow, six screens as wireframes, the API, the data, the sequences, the workflows that use it and the sample documents |
 | `services/tools-service/overview.md` | Tools service: what it owns, isolation, secrets, calls and events, its coupling to agents-service code; the registry, egress, accounts, the gateway, executors, catalogue events and the call log |
 | `services/files-service/overview.md` | files-service on :8750: uploads, proxy routes, dedupe, downloads, scan hook, retention and legal holds over local, S3 and Azure Blob stores; its client |
@@ -613,12 +622,13 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `security/model-calls.md` | Security: every model call through the AI gateway, keys, budgets, clearance, and what the call log keeps |
 | `security/egress-and-connections.md` | Security: the tool gateway, the HTTPS allow-list and new-address policy, connections and credentials |
 | `security/recovery-and-redrive.md` | Security: what a crash repeats and never repeats, Retry, Redrive, bulk actions and dead letters |
-| `guide/ops-assistant.md` | The Ops Assistant: checklist, Connect card, Think harder, Save read-back, reused reads, suggestion chips, memories |
+| `guide/ops-assistant.md` | The Ops Assistant: checklist, Connect card, Think harder, Save read-back, reused reads, suggestion chips, memories, the knowledge a chat searches and who may choose it |
 | `guide/whats-new.md` | What's new: every change a person would notice, newest first, built from the changelog |
 | `guide/use-cases/build-an-agent.md` | Use case: write an agent, try the draft, give it knowledge and a tool, publish it and chat, with SDK, CLI and HTTP samples in tabs |
 | `guide/use-cases/card-disputes.md` | Use case: card disputes, from the request to the approved credit, with SDK code |
 | `guide/use-cases/chat-and-human-tasks.md` | Use case: start the day from the chat home and decide Human Tasks, with SDK code |
 | `guide/use-cases/answer-from-documents.md` | Use case: put a manual into a knowledge base and get cited answers, in the console, CLI and SDK |
+| `guide/use-cases/split-a-document-packet.md` | Use case: split one file into its documents, move pages between them, who may, and the `split.finished` event, with CLI, Python and TypeScript |
 | `guide/use-cases/approve-a-write.md` | Use case: make an app's writes wait for the person in the chat or a reviewer; the settings and the rules that always hold |
 | `guide/use-cases/connect-an-app.md` | Use case: turn Salesforce on, give its tools to an agent, and work a case in chat |
 | `guide/use-cases/workflow-with-agent-and-review.md` | Use case: build a workflow in the console with an agent step, an If and a human review, publish it and decide the review |
@@ -646,6 +656,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-validates-applies-and-test.md` | uc-623: A builder validates, applies and test-runs the three-node workflow |
 | `usecases/agents-service/a-builder-reads-why-a-test-run-failed.md` | uc-workflows-2: A builder reads why a test run failed, at the API, the SDK and the CLI |
 | `usecases/agents-service/an-agents-tools-are-chosen-by-app.md` | uc-agents-1: An agent's tools are chosen by app, at the API and in the console |
+| `usecases/agents-service/set-up-and-test-an-agent.md` | uc-agents-5: A new agent set up tab by tab and tested in chat, failing on stopped replies, Gone tools and phone overflow |
 | `usecases/agents-service/an-agent-is-applied-from-a-spec-file.md` | uc-agents-2: An agent is applied from a spec file and read back the same, at the API |
 | `usecases/agents-service/an-agent-answers-only-from-its-own-knowledge.md` | uc-agents-3: An agent answers only from the knowledge bases it was given, at the API |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
@@ -706,9 +717,9 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/console/agent-page-settings-and-channels.md` | uc-764: An agent page shows its save state, its model, knowledge, tools and skills on the main page, and a channels tab |
 | `usecases/console/agent-versions-side-by-side.md` | uc-765: A builder asks two versions of an agent one question and reads the replies side by side |
 | `usecases/console/role-for-a-group-and-approvals.md` | uc-766: A role given to a group, and the approvals cell on the role's page |
-| `usecases/console/chat-only-person-my-apps.md` | uc-767: A person who only chats sees My apps in the sidebar and can chat |
+| `usecases/console/chat-only-person-my-apps.md` | uc-767: A person who only chats sees My connections in the sidebar and can chat |
 | `usecases/console/name-limits-on-a-form.md` | uc-768: One create form holds a name to the same rule the server keeps |
-| `usecases/console/my-apps-page.md` | uc-769: My apps is a page of its own, the same for an admin and a member |
+| `usecases/console/my-apps-page.md` | uc-769: My connections is a page of its own, the same for an admin and a member |
 | `usecases/console/editor-page-layout.md` | uc-781: Record editors and list pages share one header, one tab strip and one section style |
 | `usecases/console/long-values-in-tables.md` | uc-780: A long list or text in a table cell stays inside its column |
 | `usecases/tools-service/admins-see-people-s-app-sign.md` | uc-770: Admins see people's app sign-ins and end one |
@@ -727,6 +738,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/tools-service/tools-outcomes-on-staging.md` | uc-980 to uc-983: Tools do what a person expects, checked on staging |
 | `usecases/kb-service/open-a-document-beside-the-text.md` | uc-956: Open a document beside the text read from it |
 | `usecases/kb-service/open-a-deck-or-word-file-as-pages.md` | uc-957: Open a deck or Word file as pages |
+| `usecases/kb-service/staff-ask-a-knowledge-base-about.md` | uc-984: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason |
 | `usecases/platform-service/a-signed-in-role-reads-its.md` | uc-958: A signed-in role reads its own profile |
 | `usecases/agents-service/a-test-chat-streams-typed-events.md` | uc-959: A test chat streams typed events and a turn can be stopped |
 | `usecases/tools-service/a-developer-uploads-a-python-function.md` | uc-960: A developer uploads a Python function as a code tool from the SDK |
@@ -736,10 +748,20 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-workflow-step-waits-for-its.md` | uc-964: A workflow step waits for its plan to be approved |
 | `usecases/agents/edit-an-agents-brief-and-skills.md` | uc-965: A builder rewrites an agent's brief and the saved agent keeps its skill, tool and model |
 | `usecases/workflows/an-agent-step-holds-a-write-for-approval.md` | uc-966: An agent step holds a write for approval |
+| `usecases/agents-service/a-failed-run-continues-on-the-fixed-version.md` | uc-968: A failed run continues on the fixed workflow version |
 | `usecases/platform-service/one-caller-cannot-spend-everyone-s.md` | uc-967: One caller cannot spend everyone's limits |
 | `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
 | `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
+| `usecases/models-service/a-rate-limited-model-call-is.md` | uc-992: A rate-limited model call is retried and answered once |
 | `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |
+| `usecases/kb-service/open-one-document-in-the-sheet.md` | uc-993: Open one document in the sheet and on its page and read it the same |
+| `usecases/kb-service/a-document-says-what-it-is.md` | uc-994: A document says what it is and what it claims |
+| `usecases/tools-service/a-team-is-never-offered-another.md` | uc-995: A team is never offered another team's tool |
+| `usecases/tools-service/a-tool-asks-first-at-once.md` | uc-996: A tool asks first at once |
+| `usecases/documents-service/split-a-loan-packet-and-move.md` | uc-997: Split a loan packet and move a page |
+| `usecases/documents-service/one-notice-of-a-packet-is.md` | uc-998: One notice of a packet is read apart from its neighbours |
+| `usecases/documents-service/a-read-the-model-could-not.md` | uc-999: A read the model could not finish goes to a person who must fill the required fields |
+| `usecases/platform-service/a-risk-admin-creates-a-project.md` | uc-1000: A risk admin creates a project, makes the Policy library and asks both |

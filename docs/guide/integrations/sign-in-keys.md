@@ -17,7 +17,7 @@ read its configuration could read the key, and rotating it would mean editing ev
 ## Add a key
 
 <!-- site: steps -->
-1. **Turn the app on** in **Data Gateway › Apps**, or press **Add custom app** for an API that the catalog does not list.
+1. **Turn the app on** in **Data Gateway › Connected apps**, or press **Add custom app** for an API that the catalog does not list.
 2. **Enter the key** in the app's Connect window. The window asks only for the fields that the kind of sign-in needs, and
    offers a choice under **How it signs in** when the app accepts more than one kind.
 3. **Press Run test.** A wrong key fails here, showing the system's own error, such as 401 Unauthorized, before any agent uses it.
@@ -41,7 +41,7 @@ Ops AI refuses to save a tool if you typed a key into its `Authorization`, `X-Ap
 ## Personal keys
 
 On an app where each person signs in, the team gives the address and how the key is sent, and each person gives their own
-key. A person adds it from the chat card that asks for it, or from **My apps**.
+key. A person adds it from the chat card that asks for it, or from **My connections**.
 
 - Ops AI seals the key in that person's own account row and never returns it in an answer.
 - When a call acts for someone who has no key yet, Ops AI asks them for it on the spot. A call that nobody started, such as a schedule,

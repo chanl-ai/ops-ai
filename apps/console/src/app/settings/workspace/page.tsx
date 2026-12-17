@@ -12,15 +12,17 @@ import { Input } from '@/components/ui/input';
 import { useCanInWorkspace, useRenameWorkspace, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { toast } from 'sonner';
 
+/** PATCH /v1/settings/workspace is checked against access.manage held in every team (a workspace admin). */
+const RENAME = { area: 'access', action: 'manage', everyTeam: true };
+
 /**
  * Workspace › General: the name, address and logo every team shares. The name is platform-service's (PATCH
  * /v1/settings/workspace, workspace admins); the address and logo are not stored yet, so those cards are sample data.
  */
 export default function WorkspaceGeneralPage() {
   const identity = useWorkspaceIdentity();
-  // Off platform sign-in no one holds a workspace grant, so the card stays locked.
-  const canRename = useCanInWorkspace('access', 'manage') === true;
   const rename = useRenameWorkspace();
+  const canRename = useCanInWorkspace('access', 'manage') === true;
   const [name, setName] = React.useState('');
   const [slug, setSlug] = React.useState('harborpine');
   React.useEffect(() => {
@@ -45,10 +47,11 @@ export default function WorkspaceGeneralPage() {
         onSave={save}
         saving={rename.isPending}
         dirty={!!name.trim() && name.trim() !== identity?.workspace}
-        locked={!canRename}
-        requiredRole="Workspace admin"
+        // Off platform sign-in no one holds a workspace grant, so the card stays locked there.
+        locked={canRename ? undefined : true}
+        cell={RENAME}
       >
-        <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} aria-label="Workspace name" className="w-full bg-card sm:w-1/2" disabled={!canRename} data-testid="workspace-name" />
+        <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} aria-label="Workspace name" className="w-full bg-card sm:w-1/2" data-testid="workspace-name" />
       </SettingCard>
       <SampleData>
         <SettingCard id="slug" title="Workspace address" description="The address people open to reach this workspace." help="Lowercase letters, digits and dashes. Changing it breaks saved links." onSave={() => undefined}>

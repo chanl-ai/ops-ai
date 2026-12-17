@@ -126,7 +126,7 @@ opsai kb source "$(echo "$ADDED" | jq -r .sourceId)" --json \
   | jq -e '.status == "active" and .itemsIndexed == 2 and .itemCount == 2'
 ```
 
-Expected: an active source counting two items, not their pieces.
+Expected: an active source counting two items, not their passages.
 
 ### 4. Files keeps both files
 

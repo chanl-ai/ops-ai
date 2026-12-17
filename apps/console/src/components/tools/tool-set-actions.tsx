@@ -14,7 +14,7 @@ import { useCreateBlankModule, useCreateModule, useDiscoverModule } from '@/hook
 /** Import operations and New tool, for a builder: each saves a draft tool set and opens its page. */
 export function ToolSetActions() {
   const router = useRouter();
-  const canBuild = useCanBuild();
+  const canBuild = useCanBuild('tools');
   const discover = useDiscoverModule();
   const create = useCreateModule();
   const createBlank = useCreateBlankModule();

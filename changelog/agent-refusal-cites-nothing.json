@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "A refusal no longer cites a passage",
+  "description": "When an agent says the knowledge does not hold the answer, its reply shows no citation and no marker."
+}

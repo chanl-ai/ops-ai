@@ -74,13 +74,15 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | agents-service | `ops_agents.store.workflow_registry` | `WorkflowRegistry` | CAS | `registry_validations`, `registry_workflow_versions`, `registry_workflows` |
 | documents-service | `ops_documents.store.document_types` | none: no repository class | | `document_type_examples`, `document_type_samples`, `document_type_tests`, `document_type_versions`, `document_types` |
 | documents-service | `ops_documents.store.extractions` | none: no repository class | | `documents_outbox`, `extraction_corrections`, `extractions` |
+| documents-service | `ops_documents.store.jobs` | none: no repository class | | `documents_heartbeats`, `documents_jobs` |
 | documents-service | `ops_documents.store.readings` | none: no repository class | | `documents_reading_files`, `documents_reading_pages`, `documents_readings` |
+| documents-service | `ops_documents.store.splits` | none: no repository class | | `file_splits`, `split_corrections`, `split_segments` |
 | documents-service | `ops_documents.store.template_copies` | none: no repository class | | `documents_template_copies` |
 | files-service | `ops_files.store.files` | `FilesStore` | TRANSACTION | `file_blobs`, `file_idempotency`, `file_legal_holds`, `file_references`, `file_versions`, `files`, `files_outbox` |
 | files-service | `ops_files.store.read_requests` | none: no repository class | | `file_read_requests` |
 | files-service | `ops_files.store.settings` | none: no repository class | | `storage_credentials`, `storage_settings`, `storage_settings_audit` |
 | files-service | `ops_files.store.watches` | none: no repository class | | `file_watch_events`, `file_watches` |
-| kb-service | `ops_kb.store.knowledge` | `KnowledgeStore` | TRANSACTION | `kb_base_sources`, `kb_bases`, `kb_changes`, `kb_chunks`, `kb_item_versions`, `kb_items`, `kb_outbox`, `kb_retired_bases`, `kb_runs`, `kb_sources`, `kb_unit_vectors`, `kb_units` |
+| kb-service | `ops_kb.store.knowledge` | `KnowledgeStore` | TRANSACTION | `kb_base_sources`, `kb_bases`, `kb_changes`, `kb_chunks`, `kb_item_cards`, `kb_item_versions`, `kb_items`, `kb_outbox`, `kb_rerank_scores`, `kb_retired_bases`, `kb_runs`, `kb_sources`, `kb_unit_vectors`, `kb_units` |
 | models-service | `ops_models.store.aliases` | `Aliases` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.budgets` | `Budgets` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.calls` | `KeySpend` | CAS, TRANSACTION | none |
@@ -102,7 +104,7 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | platform-service | `ops_platform.store.roles` | `RoleStore` | RLS, TRANSACTION | none |
 | platform-service | `ops_platform.store.signin` | `SignInStore` | CAS, RLS, TRANSACTION | none |
 | platform-service | `ops_platform.store.signin_secrets` | `SignInSecretStore` | LOCK, RLS, TRANSACTION | none |
-| platform-service | `ops_platform.store.tables` | none: no repository class | | `api_keys`, `audit_entries`, `group_members`, `groups`, `members`, `oauth_address_counts`, `oauth_clients`, `password_credentials`, `password_resets`, `platform_outbox`, `policies`, `role_assignments`, `role_permissions`, `roles`, `sessions`, `signin_break_glass`, `signin_certificates`, `signin_domains`, `signin_email_failures`, `signin_flows`, `signin_grants`, `signin_group_rules`, `signin_identities`, `signin_lockouts`, `signin_providers`, `signin_secrets`, `teams`, `tenants`, `users` |
+| platform-service | `ops_platform.store.tables` | none: no repository class | | `api_keys`, `audit_entries`, `group_members`, `groups`, `members`, `oauth_address_counts`, `oauth_clients`, `password_credentials`, `password_resets`, `platform_outbox`, `policies`, `risk_projects`, `role_assignments`, `role_permissions`, `roles`, `sessions`, `signin_break_glass`, `signin_certificates`, `signin_domains`, `signin_email_failures`, `signin_flows`, `signin_grants`, `signin_group_rules`, `signin_identities`, `signin_lockouts`, `signin_providers`, `signin_secrets`, `teams`, `tenants`, `users` |
 | platform-service | `ops_platform.store.teams` | `TeamAdminStore` | RLS, TRANSACTION | none |
 | platform-service | `ops_platform.store.workspace` | `WorkspaceStore` | RLS, TRANSACTION | none |
 | tools-service | `ops_tools.store.app_cards` | `AppCards` | LOCK, TRANSACTION | `app_cards` |

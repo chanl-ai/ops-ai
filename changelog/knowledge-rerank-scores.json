@@ -1,0 +1,1 @@
+{"date":"2026-12-06","title":"Rerank scores are remembered per question","description":"The same question over the same passage now keeps its score, so answers do not reorder between asks.","tag":"improved"}

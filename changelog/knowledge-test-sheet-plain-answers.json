@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-07",
+  "tag": "fix",
+  "title": "Clearer answers when testing knowledge",
+  "description": "An agent says only what the knowledge lacks. The Test sheet shows a matching answer once and shows when it is asking."
+}

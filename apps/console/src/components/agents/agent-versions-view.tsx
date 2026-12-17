@@ -2,9 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { GitCompare, History, Rocket, RotateCcw } from 'lucide-react';
+import { GitCompare, History, Rocket, RotateCcw, Trash2 } from 'lucide-react';
 
 import { EvalSummaryLine } from '@/components/evals/eval-meta';
+import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog';
+import { DisabledReason } from '@/components/shared/disabled-reason';
 import { EmptyState } from '@/components/shared/empty-state';
 import { QueryError } from '@/components/shared/query-states';
 import { KeyValues, Section } from '@/components/shared/surface';
@@ -32,6 +34,8 @@ export function AgentVersionsView({
   onRestore,
   restoring,
   onPublish,
+  onDiscard,
+  discarding = false,
 }: {
   agentId: string;
   /** The agent's newest version number. */
@@ -44,9 +48,13 @@ export function AgentVersionsView({
   restoring: boolean;
   /** Opens the page's publish dialog; absent when this person cannot publish. */
   onPublish?: () => void;
+  /** Drops the draft and goes back to the live version; absent when this person cannot change the agent. */
+  onDiscard?: () => Promise<unknown>;
+  discarding?: boolean;
 }) {
   const [picked, setPicked] = React.useState<number | null>(null);
   const [restoreTarget, setRestoreTarget] = React.useState<AgentVersion | null>(null);
+  const [discardOpen, setDiscardOpen] = React.useState(false);
   const selected = versions?.find((v) => v.version === picked) ?? versions?.[0];
   const prompt = useAgentPrompt(agentId, selected?.version ?? newest, !!selected);
 
@@ -54,6 +62,11 @@ export function AgentVersionsView({
   if (isError) return <QueryError what="version history" onRetry={onRetry} />;
   if (!versions?.length || !selected) return <EmptyState icon={History} title="No versions yet" description="Each save makes a draft; published and reviewed versions are listed here." />;
 
+  const live = versions.find((v) => v.current);
+  const discardable = !!onDiscard && !!live && selected.version === newest && !selected.current;
+  // The API refuses a discard while a publish request names any version newer than the live one; its version list
+  // already marks that version in_review, so the button says so up front instead of answering 409 after the confirm.
+  const requestOpen = live ? versions.find((v) => v.version > live.version && v.state === 'in_review') : undefined;
   const publishable = selected.version === newest && selected.state === 'draft' && onPublish;
   return (
     <div className="flex min-w-0 flex-col rounded-lg border bg-card" data-testid="agent-versions-view">
@@ -122,6 +135,13 @@ export function AgentVersionsView({
               <RotateCcw /> Restore
             </Button>
           )}
+          {discardable && (
+            <DisabledReason reason={requestOpen ? `A publish request for v${requestOpen.version} is waiting for review. Withdraw it first.` : undefined}>
+              <Button variant="ghost" size="sm" onClick={() => setDiscardOpen(true)} disabled={!!requestOpen} data-testid="versions-discard-draft">
+                <Trash2 /> Discard draft
+              </Button>
+            </DisabledReason>
+          )}
           <Button variant="ghost" size="sm" asChild data-testid="agent-compare-link">
             <Link href={`/build/agents/${agentId}/versions/compare`}>
               <GitCompare /> Compare
@@ -134,6 +154,18 @@ export function AgentVersionsView({
           )}
         </div>
       </div>
+      <ConfirmActionDialog
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        title={`Discard draft v${newest}?`}
+        consequence={`Deletes the unpublished changes in v${newest}. v${live?.version} stays live and is not touched.`}
+        note="The draft is removed for good. Restore a published version to start a new one."
+        runsNow
+        destructive
+        confirmLabel="Discard draft"
+        isPending={discarding}
+        onConfirm={() => onDiscard!()}
+      />
       <RestoreVersionDialog
         target={restoreTarget}
         newest={newest}

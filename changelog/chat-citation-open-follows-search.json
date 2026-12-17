@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-04",
+  "title": "Chat hides documents a reader cannot open",
+  "description": "A chat user who may not search knowledge sees the cited passage, but chat no longer offers Open document on it.",
+  "tag": "fix"
+}

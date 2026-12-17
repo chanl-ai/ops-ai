@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from ops_contracts import readings as readings_contract
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.extractions import service_outbox
+from ops_documents.store.jobs import READING, Held, documents_jobs, drop_jobs, job_state, jobs_for, queue_job
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_ingest.reading import Page
 from ops_service_kit.http import Json, Out
@@ -68,6 +69,8 @@ documents_readings = sa.Table(
     sa.Column("facts", sa.Text),
     sa.Column("error_code", sa.String(64)),
     sa.Column("error", sa.Text),
+    # How often a worker began the reading (`start`), kept as a record. The tries that fail a reading are counted by its
+    # job (`documents_jobs.attempts`, one per claim), so nothing compares this column with a limit.
     sa.Column("attempts", sa.Integer, nullable=False),
     # Whom a queued read reads the bytes as after a restart: a file the team that asked can see.
     sa.Column("file_id", sa.String(64), nullable=False),
@@ -77,6 +80,11 @@ documents_readings = sa.Table(
     sa.Column("settings_full", sa.String(200)),
     # The files-service file the bytes were drawn into as a PDF (a Word file or deck read with the converter on).
     sa.Column("rendition_id", sa.String(64)),
+    # A reading left as text because its drawing failed: how often it was drawn again, when last, and whether the
+    # converter refused the file for good. Null on every reading never drawn again.
+    sa.Column("redraw_tries", sa.Integer),
+    sa.Column("redrawn_at", sa.DateTime(timezone=True)),
+    sa.Column("redraw_stopped", sa.Boolean),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("started_at", sa.DateTime(timezone=True)),
     sa.Column("finished_at", sa.DateTime(timezone=True)),
@@ -121,6 +129,18 @@ def stored_key(key: str) -> str:
 
 def full_key(key: str) -> str | None:
     return key if stored_key(key) != key else None
+
+
+def job_key(team: str, digest: str, version: str, key: str) -> str:
+    """The reading's documents_jobs key within its tenant: the reading's own key, team first, since two teams holding
+    the same bytes each have a reading (documents_0026 backfills the same string)."""
+    return f"{team}:{digest}:{version}:{stored_key(key)}"
+
+
+def reading_of_job(key: str) -> tuple[str, str, str]:
+    """(digest, reader version, stored settings key) of a reading job's key."""
+    _, digest, version, settings = key.split(":", 3)
+    return digest, version, settings
 
 
 class ReadingRow(Out):
@@ -179,6 +199,27 @@ class ReadingsStore(Store):
     role = ROLE
     system_role = SYSTEM_ROLE
 
+    async def _job_queued(
+        self, c: AsyncConnection, team: str, digest: str, version: str, key: str, *, reset: bool = False
+    ) -> None:
+        """The reading's job queued in the reading's own transaction (one writer for both records)."""
+        key = job_key(team, digest, version, key)
+        await queue_job(c, jobs_for(self.engine, "documents:asker"), team=team, kind=READING, key=key, reset=reset)
+
+    async def ensure_job(self, row: ReadingRow) -> None:
+        """A reading still queued or being read has a job due or held: one queued before jobs existed, or whose job
+        ended while the reading did not, is queued again with its tries kept."""
+        async with self.tx() as c:
+            await self._job_queued(c, row.team, row.digest, row.version, row.key)
+
+    async def job_failed(self, row: ReadingRow) -> str | None:
+        """Why the reading's job failed while the reading still waits (its worker lost too often), else None."""
+        async with self.tx() as c:
+            state = await job_state(c, kind=READING, key=job_key(row.team, row.digest, row.version, row.key))
+        if state is None or state[0] != "failed":
+            return None
+        return state[1] or "failed"
+
     @staticmethod
     def _where(t: sa.Table, team: str, digest: str, version: str, key: str) -> sa.ColumnElement[bool]:
         return sa.and_(
@@ -195,6 +236,18 @@ class ReadingsStore(Store):
             query = sa.select(*ROW).where(self._where(t, team, digest, version, key), team_visible(t))
             return await one(c, query, ReadingRow)
 
+    async def first_done(self, team: str, digest: str, version: str, keys: list[str]) -> str | None:
+        """The first of `keys`, in their order, holding a finished reading of these bytes; one statement, no write."""
+        t = documents_readings
+        stored = {stored_key(k): k for k in keys}
+        query = sa.select(t.c.settings_key).where(
+            t.c.tenant_id == isolation.tenant(), t.c.team == team, t.c.file_digest == digest,
+            t.c.reader_version == version, t.c.settings_key.in_(list(stored)), t.c.status == "done", team_visible(t),
+        )  # fmt: skip
+        async with self.tx() as c:
+            found = {stored[k] for k in (await c.execute(query)).scalars().all()}
+        return next((k for k in keys if k in found), None)
+
     async def rendition(self, team: str, digest: str) -> str | None:
         """The PDF the team's bytes were already drawn into, under any reading of them: drawn once per digest."""
         t = documents_readings
@@ -205,11 +258,16 @@ class ReadingsStore(Store):
         async with self.tx() as c:
             return (await c.execute(query)).scalar_one_or_none()
 
-    async def set_rendition(self, row: ReadingRow, file_id: str | None, *, replacing: str | None = None) -> None:
+    async def set_rendition(
+        self, row: ReadingRow, file_id: str | None, *, replacing: str | None = None, held: Held | None = None
+    ) -> None:
         """Names the PDF the reading's file was drawn into (None: none). `replacing` is a drawing Files deleted: every
-        reading of the team's bytes that named it names the new one."""
+        reading of the team's bytes that named it names the new one. With `held`, only while that worker holds the
+        reading's job."""
         t = documents_readings
         async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))
@@ -256,8 +314,11 @@ class ReadingsStore(Store):
         team: str,
         actor: str,
         at: datetime,
+        job: bool = True,
     ) -> ReadingRow:
-        """The team's reading queued, or the one already there; a failed reading asked for again is queued afresh."""
+        """The team's reading queued, or the one already there; a failed reading asked for again is queued afresh, its
+        job's tries started again. With `job` the reading's job is queued in the same transaction; without, the caller
+        reads it at once (a file no reader can open)."""
         t = documents_readings
         values = {
             "tenant_id": isolation.tenant(),
@@ -277,11 +338,16 @@ class ReadingsStore(Store):
             try:
                 async with self.attempt(c):
                     await c.execute(sa.insert(t).values(**values))
+                if job:
+                    # A new reading is a new life: a job left by an earlier reading of the key starts its tries again.
+                    await self._job_queued(c, team, digest, version, key, reset=True)
             except IntegrityError:
                 found = await self.get(team, digest, version, key)
                 assert found is not None
                 if found.status != "failed":
                     return found
+                if job:
+                    await self._job_queued(c, team, digest, version, key, reset=True)
                 p = documents_reading_pages
                 await c.execute(sa.delete(p).where(self._where(p, team, digest, version, key)))
                 await c.execute(
@@ -296,31 +362,44 @@ class ReadingsStore(Store):
         assert found is not None
         return found
 
-    async def start(self, row: ReadingRow, *, at: datetime) -> int:
-        """Marks the reading begun once more; the number of tries, this one included."""
+    async def start(self, row: ReadingRow, *, at: datetime, held: Held | None = None) -> int:
+        """Marks the reading begun once more; the number of starts, this one included (not the job's tries, which are
+        the limit). With `held`, only while that worker still holds the reading's job (LeaseLost otherwise): a worker
+        that went quiet after it read the reading as queued must not put back to reading what the worker that took the
+        job over has finished."""
         t = documents_readings
-        tries = row.attempts + 1
+        starts = row.attempts + 1
         async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))
-                .values(status="reading", attempts=tries, started_at=at)
+                .values(status="reading", attempts=starts, started_at=at)
             )
-        return tries
+        return starts
 
-    async def opened(self, row: ReadingRow, *, pages_total: int, facts: Json) -> None:
+    async def opened(self, row: ReadingRow, *, pages_total: int, facts: Json, held: Held | None = None) -> None:
+        """Records the page count and facts of the opened file; with `held`, only while that worker holds the job."""
         t = documents_readings
         async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))
                 .values(pages_total=pages_total, facts=json.dumps(facts))
             )
 
-    async def save_page(self, row: ReadingRow, number: int, page: Json, *, retries: int | None = None) -> None:
-        """One finished page, and the count of pages done; saving a page again (after a restart) replaces it."""
+    async def save_page(
+        self, row: ReadingRow, number: int, page: Json, *, retries: int | None = None, held: Held | None = None
+    ) -> None:
+        """One finished page, and the count of pages done; saving a page again (after a restart) replaces it. With
+        `held`, saved only while that worker still holds the reading's job (LeaseLost otherwise)."""
         t = documents_readings
         async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
             await self._put_page(
                 c, row.team, row.digest, row.version, row.key, number=number, page=page, retries=retries
             )
@@ -368,6 +447,54 @@ class ReadingsStore(Store):
                 .values(finished_at=at)
             )
         return bool(done.rowcount)
+
+    async def claim_redraw(self, row: ReadingRow, *, at: datetime, due_before: datetime, tries: int) -> bool:
+        """Takes one more try at drawing a finished reading left as text, once its last try (or its finish) is before
+        `due_before`, it has had fewer than `tries` and the converter has not refused the file: true for the one caller
+        whose update took it, so two processes asked at once do not both draw the file. The reading is not changed."""
+        t = documents_readings
+        last = sa.func.coalesce(t.c.redrawn_at, t.c.finished_at)
+        async with self.tx() as c:
+            done = await c.execute(
+                sa.update(t)
+                .where(self._where(t, row.team, row.digest, row.version, row.key), t.c.status == "done")
+                .where(
+                    t.c.rendition_id.is_(None), sa.or_(t.c.redraw_stopped.is_(None), t.c.redraw_stopped == sa.false())
+                )
+                .where(sa.func.coalesce(t.c.redraw_tries, 0) < tries, sa.or_(last.is_(None), last <= due_before))
+                .values(redrawn_at=at, redraw_tries=sa.func.coalesce(t.c.redraw_tries, 0) + 1)
+            )
+        return bool(done.rowcount)
+
+    async def stop_redraw(self, row: ReadingRow, *, held: Held | None = None) -> None:
+        """The converter refused the reading's file for good: it is never drawn again. With `held`, only while that
+        worker holds the reading's job."""
+        t = documents_readings
+        async with self.tx() as c:
+            if held is not None:
+                await held.fence(c)
+            await c.execute(
+                sa.update(t)
+                .where(self._where(t, row.team, row.digest, row.version, row.key))
+                .values(redraw_stopped=True)
+            )
+
+    async def read_drawn(self, row: ReadingRow, rendition_id: str) -> ReadingRow | None:
+        """Queues a finished reading left as text to be read again from the drawing just made, which it names: the
+        queued row, or None when the reading changed meanwhile (read again, drawn or removed)."""
+        t = documents_readings
+        async with self.tx() as c:
+            done = await c.execute(
+                sa.update(t)
+                .where(self._where(t, row.team, row.digest, row.version, row.key), t.c.status == "done")
+                .where(t.c.rendition_id.is_(None))
+                .values(status="queued", pages_done=0, attempts=0, rendition_id=rendition_id)
+            )
+            if done.rowcount:
+                await self._job_queued(c, row.team, row.digest, row.version, row.key, reset=True)
+        if not done.rowcount:
+            return None
+        return await self.get(row.team, row.digest, row.version, row.key)
 
     async def pages_to_retry(self, row: ReadingRow) -> tuple[int, list[tuple[Page, int]]]:
         """Pages a model described so far, and each page still to describe again with its refusals so far."""
@@ -462,10 +589,14 @@ class ReadingsStore(Store):
         duration_ms: int | None = None,
         error_code: str | None = None,
         error: str | None = None,
+        held: Held | None = None,
     ) -> None:
-        """The reading ended, and the event each of the team's files with these bytes is sent, in one transaction."""
+        """The reading ended, and the event each of the team's files with these bytes is sent, in one transaction;
+        with `held`, only while that worker holds the reading's job, which ends with it."""
         t = documents_readings
         async with self.tx() as c:
+            if held is not None:
+                await held.finish(c, status, error)
             await c.execute(
                 sa.update(t)
                 .where(self._where(t, row.team, row.digest, row.version, row.key))
@@ -553,4 +684,6 @@ class ReadingsStore(Store):
                 )
             )
             removed = await c.execute(sa.delete(t).where(*bytes_of))
+            # The readings' jobs leave with them (job_key starts with the team and the digest).
+            await drop_jobs(c, READING, documents_jobs.c.key.startswith(f"{team}:{digest}:", autoescape=True))
         return int(removed.rowcount or 0)

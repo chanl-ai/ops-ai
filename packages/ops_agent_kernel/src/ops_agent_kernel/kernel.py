@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers
+from ops_contracts.knowledge_answer import cited_numbers, refusal_only, states_no_answer
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
@@ -486,17 +486,71 @@ def _chat(messages: list[Json]) -> list[Json]:
     return strands_loop.chat_messages(messages)
 
 
+# What a node of a strict schema may carry. A node must say what it holds through one of _SHAPE; any keyword outside
+# _STRICT_KEYS (patternProperties, oneOf, allOf, default, unevaluatedProperties, ...) makes the schema loose.
+_SHAPE = frozenset({"type", "$ref", "anyOf", "enum", "const"})
+_STRICT_KEYS = _SHAPE | {
+    "properties", "required", "additionalProperties", "items", "$defs", "definitions", "description", "title",
+    "format", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minItems",
+    "maxItems",
+}  # fmt: skip
+
+
+def _closed(schema: object) -> bool:
+    """The schema is an object and every node in it, at any depth, has the shape OpenAI's strict mode accepts: each
+    object refuses extra keys and requires all its properties, each node says what it holds, and no node uses a keyword
+    strict mode lacks. Walks only the subschema keywords, so a field's name is never read as a keyword."""
+    if not isinstance(schema, dict):
+        return False
+    root = cast(Json, schema)
+    return root.get("type") == "object" and _strict_node(root)
+
+
+def _strict_node(schema: object) -> bool:
+    if not isinstance(schema, dict):
+        return False
+    node = cast(Json, schema)
+    if not set(node) <= _STRICT_KEYS or not set(node) & _SHAPE:
+        return False
+    kind = node.get("type")
+    kinds = cast(list[object], kind) if isinstance(kind, list) else [kind]
+    subs: list[object] = []
+    if "object" in kinds or "properties" in node or "additionalProperties" in node:
+        props = node.get("properties", {})
+        required = node.get("required", [])
+        if (
+            node.get("additionalProperties") is not False
+            or not isinstance(props, dict)
+            or not isinstance(required, list)
+        ):
+            return False
+        fields = cast(Json, props)
+        if set(fields) != set(cast(list[object], required)):
+            return False
+        subs.extend(fields.values())
+    if "items" in node:
+        subs.append(node["items"])
+    if "anyOf" in node:
+        if not isinstance(listed := node["anyOf"], list):
+            return False
+        subs.extend(cast(list[object], listed))
+    for k in ("$defs", "definitions"):
+        if k in node:
+            if not isinstance(named := node[k], dict):
+                return False
+            subs.extend(cast(Json, named).values())
+    return all(_strict_node(s) for s in subs)
+
+
 def _response_format(schema: Json | None) -> Json | None:
     if schema is None:
         return None
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "final_result",
-            "description": "The step's answer, matching its schema",
-            "schema": schema,
-        },
-    }
+    spec: Json = {"name": "final_result", "description": "The step's answer, matching its schema", "schema": schema}
+    # Anthropic's OpenAI-compatible endpoint refuses a json_schema format without `strict`; OpenAI refuses `strict`
+    # on a schema with optional properties or open objects. A closed schema (every AI step's) is sent strict.
+    if _closed(schema):
+        spec["strict"] = True
+    return {"type": "json_schema", "json_schema": spec}
 
 
 # How much of a reply that is not the asked-for JSON a schema failure keeps.
@@ -1531,13 +1585,19 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         records = [state.records[i] for i in state.order]
         answered = endpoint.model_id if endpoint is not None and all_messages else None
         every = state.passages
-        cited = [CitationRef(n, every[n - 1]) for n in cited_numbers(state.text) if 0 < n <= len(every)]
+        # A reply that says it cannot answer cites nothing, whatever markers it ends in, and says only what is missing.
+        # A base's own no-answer message is said whole: its owner wrote the follow-up sentence on purpose.
+        refused = states_no_answer(state.text)
+        configured = state.text in {a.no_answer_message for a in state.kb_answers.values() if a.no_answer_message}
+        cited = (
+            [] if refused else [CitationRef(n, every[n - 1]) for n in cited_numbers(state.text) if 0 < n <= len(every)]
+        )
         return TurnFinished(
             TurnResult(
                 turn_id=req.turn_id,
                 status=status,
                 stop_reason=cast(Any, stop),
-                text=state.text,
+                text=refusal_only(state.text) if refused and not configured else state.text,
                 tool_calls=records,
                 citations=cited,
                 context_digest=digest,

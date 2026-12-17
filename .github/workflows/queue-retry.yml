@@ -2,7 +2,8 @@
 # flaky job should not cost a pull request its place (a known flaky use case is already covered by
 # scripts/ci_usecases.py and config/quarantine.json and never fails the run). A second failure comments on the pull
 # request with each failed job's name and the first error line of its log. A rerun that passes puts the pull request
-# back in the queue, which had dropped it at the first failure. Decisions: scripts/pr_flow.py queue-failure.
+# back in the queue, which had dropped it at the first failure. A failed push run on develop, which runs every job, is
+# rerun once the same way and never commented on: it has no pull request. Decisions: scripts/pr_flow.py queue-failure.
 # A workflow_run workflow starts only from the default branch, so this does nothing until it is on main.
 name: queue-retry
 
@@ -16,7 +17,7 @@ permissions:
 
 jobs:
   retry:
-    if: github.event.workflow_run.event == 'merge_group'
+    if: github.event.workflow_run.event == 'merge_group' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'develop')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

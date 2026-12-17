@@ -22,6 +22,7 @@ import { useCan } from '@/hooks/me-queries';
 import { type AppFilters, type AppView, type SystemCard, useSystems } from '@/hooks/systems-queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { initials, plural } from '@/lib/format';
+import { CONNECTED_APPS } from '@/lib/nav';
 
 import type { ConnectMode } from './connect-system-dialog';
 import { appPageHref } from '@/lib/app-links';
@@ -236,7 +237,7 @@ export function SystemsGrid({ onConnect, onNew }: { onConnect: (s: SystemCard, m
   return (
     <PageLayout
       icon={Plug}
-      title="Apps"
+      title={CONNECTED_APPS}
       switcher
       description="Team setup: turn on the apps your agents and workflows use, choose how people sign in, and see whose sign-ins need attention."
       tabs={<AppsTabs />}

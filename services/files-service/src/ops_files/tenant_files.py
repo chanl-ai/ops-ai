@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
+from ops_access import can
 from ops_files.models import (
     BulkResult,
     CompletedUpload,
@@ -107,6 +108,7 @@ from ops_store import isolation
 
 if TYPE_CHECKING:
     from ops_files.settings import StorageSettings
+    from ops_identity import Principal
 
 _TEAM = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _REF_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
@@ -160,6 +162,9 @@ class Who:
     # Whether the caller may record what was read from a file: files:edit for a service, files.create for a
     # person until the extract workflow's step writes it.
     edits: bool = True
+    # The signed-in person; None for a service. A knowledge base's file asks them `can()` for knowledge.view, the
+    # check knowledge search makes, so a citation opens nothing search refuses.
+    person: Principal | None = None
 
 
 def _read_request(row: ReadRequestRow) -> ReadRequest:
@@ -177,6 +182,16 @@ def _read_request(row: ReadRequestRow) -> ReadRequest:
 
 # The purpose of a file a watched folder brought in.
 SOURCE_PURPOSE = "source_file"
+# A knowledge base's file: stored for a source (an upload, a fetched copy, a drawn PDF) or used by one.
+
+
+def _knowledge_purpose(purpose: str) -> bool:
+    """Every knowledge purpose is named `knowledge_*`, so a new one is guarded without a list to keep."""
+    return purpose.startswith("knowledge_")
+
+
+def _knowledge_file(row: FileRow) -> bool:
+    return _knowledge_purpose(row.file.purpose) or any(r.ref_type == "source" for r in row.references)
 
 
 def _utcnow() -> datetime:
@@ -265,6 +280,8 @@ class TenantFiles:
         row = await self._files.get(file_id)
         if row is None or row.file.team != who.team:
             raise FileMissingError(file_id)
+        if who.person is not None and _knowledge_file(row):
+            can(who.person, "knowledge", "view", team=who.team, what="knowledge")
         return row
 
     async def request_read(self, who: Who, file_id: str, body: ReadRequestIn, *, key: str | None) -> ReadRequest:
@@ -601,6 +618,13 @@ class TenantFiles:
             "current": True,
         }
         existing = await self._files.make_available(file_id, values, version)
+        if existing is not None and existing != file_id:
+            held = await self._files.get(existing)
+            assert held is not None
+            if _knowledge_file(held) != _knowledge_purpose(row.file.purpose):
+                # Never one file for a knowledge base and an attachment: the base's file would answer an upload by a
+                # person who may not read knowledge, and an attachment a base reused would close to its sender.
+                existing = await self._files.make_available(file_id, values, version, claim=False)
         if existing == file_id:
             # Another complete of this same ticket won the race and made it available; this one is a repeat, and
             # deleting the object or the row here would delete the file it just completed.

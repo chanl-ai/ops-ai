@@ -184,7 +184,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide */
+        /**
+         * Decide
+         * @description Decides one review. Approving a document read answers 400 `required_fields_empty` (`details.fields` names the
+         *     keys) while a required field has no value, for a read no model reply answered, or for any read when the team chose
+         *     `every` in confirmNeedsRequired.
+         */
         post: operations["tasks_decide"];
         delete?: never;
         options?: never;
@@ -464,6 +469,28 @@ export interface paths {
          *     when): read the agent again and repeat the change.
          */
         patch: operations["agents_update"];
+        trace?: never;
+    };
+    "/v1/agents/{agent_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Discard Draft
+         * @description Drops the draft and returns the agent as its live version. 409 `never_published` when no version is live (the
+         *     draft is the only copy), `no_draft` when there is nothing newer than the live version, and `review_open` while
+         *     a publish request for the draft is pending.
+         */
+        delete: operations["agents_discard_draft"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/agents/{agent_id}/eval-cases": {
@@ -2693,6 +2720,9 @@ export interface paths {
          *     not run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing
          *     (refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may
          *     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
+         *     With `version: live` the run moves to the live version first: steps of nodes the live version changed (and every
+         *     node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
+         *     (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
          *     No request transaction: the masking policy (platform-service) is asked after the write, with none open.
          */
         post: operations["runs_redrive_engine"];
@@ -7189,6 +7219,11 @@ export interface components {
              * @default null
              */
             inForceOn: string | null;
+            /**
+             * Mayopendocument
+             * @default null
+             */
+            mayOpenDocument: boolean | null;
             /** N */
             n: number;
             /**
@@ -7689,6 +7724,7 @@ export interface components {
             fileName: string | null;
             /** Floor */
             floor: number | null;
+            reason?: components["schemas"]["ReadReason"] | null;
             /** Records */
             records: components["schemas"]["ReadRecord"][];
             /** Schema */
@@ -12624,6 +12660,21 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * ReadReason
+         * @description Why no model reply answered a read, so a person types its required fields: documents-service's `reason`.
+         */
+        ReadReason: {
+            /** Cause */
+            cause?: string | null;
+            /** Code */
+            code: string;
+            details?: components["schemas"]["JsonValue"];
+            /** Message */
+            message: string;
+            /** Tries */
+            tries?: number | null;
+        };
         /** ReadRecord */
         ReadRecord: {
             /** Fields */
@@ -12681,6 +12732,19 @@ export interface components {
              * @default
              */
             toolLabel: string;
+        };
+        /**
+         * RedriveRequest
+         * @description `version: live` moves the run onto the workflow's live version before it runs again, so an item that failed
+         *     on a version since fixed runs on the fix; left out, the run stays on the version it pinned.
+         */
+        RedriveRequest: {
+            /**
+             * Version
+             * @default pinned
+             * @enum {string}
+             */
+            version: "pinned" | "live";
         };
         /**
          * Ref
@@ -16220,6 +16284,7 @@ export interface components {
             /** Question */
             question?: string | null;
             read?: components["schemas"]["DocumentRead"] | null;
+            reason?: components["schemas"]["ReadReason"] | null;
             /** Reasoning */
             reasoning: string[];
             reply?: components["schemas"]["ReplyPreview"] | null;
@@ -20448,6 +20513,109 @@ export interface operations {
                 "application/json": components["schemas"]["AgentPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Agent_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_discard_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -33532,7 +33700,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RedriveRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

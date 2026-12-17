@@ -21,9 +21,9 @@ a single leaked key does not open every system.
 
 Two more packs ship with every install, and neither needs a sign-in. One holds the case and task types a team starts from, such as complaints, account holds, document checks and write approvals. The other holds starter skills for drafting, reviewing, planning and research.
 
-To try it now, open **Data Gateway › Apps** and turn on Website, which needs no sign-in.
+To try it now, open **Data Gateway › Connected apps** and turn on Website, which needs no sign-in.
 
-You can also bring in any other REST API as an app. Press **Add custom app** on **Data Gateway › Apps** and [build a
+You can also bring in any other REST API as an app. Press **Add custom app** on **Data Gateway › Connected apps** and [build a
 tool](../build-your-first-tool.md) on it, or [build a plugin](build-a-plugin.md) to share it across teams.
 
 ## App sign-in

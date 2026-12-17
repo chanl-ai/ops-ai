@@ -118,6 +118,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "agents_discard_draft": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/agents/{agent_id}/draft",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
     "agents_draft_spec": {
         "body": "json",
         "headers": [],
@@ -1256,7 +1265,7 @@ OPERATIONS: dict[str, Operation] = {
         "stream": False,
     },
     "runs_redrive_engine": {
-        "body": None,
+        "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/runs/{run_id}/redrive",
@@ -2617,6 +2626,10 @@ class Operations:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def agents_discard_draft(self, agent_id: str) -> Agent:
+        "Discard Draft"
+        return self._t.call(SERVICE, OPERATIONS["agents_discard_draft"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def agents_evals_cases(self, agent_id: str) -> SavedCases:
         "Cases"
         return self._t.call(SERVICE, OPERATIONS["agents_evals_cases"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -3516,9 +3529,9 @@ class Operations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    def runs_redrive_engine(self, run_id: str) -> RunRow:
+    def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
         "Redrive Engine"
-        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def runs_retry_engine(self, run_id: str) -> RunRow:
         "Retry Engine"
@@ -4576,6 +4589,10 @@ class AsyncOperations:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def agents_discard_draft(self, agent_id: str) -> Agent:
+        "Discard Draft"
+        return await self._t.call(SERVICE, OPERATIONS["agents_discard_draft"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def agents_evals_cases(self, agent_id: str) -> SavedCases:
         "Cases"
         return await self._t.call(SERVICE, OPERATIONS["agents_evals_cases"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -5503,9 +5520,9 @@ class AsyncOperations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def runs_redrive_engine(self, run_id: str) -> RunRow:
+    async def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
         "Redrive Engine"
-        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def runs_retry_engine(self, run_id: str) -> RunRow:
         "Retry Engine"

@@ -644,11 +644,14 @@ class GatewayCalls:
             )
             needs = bool(answer["waits"])
             confirmed_by_asker = answer["answer"] == "person"
-        # When approval is on, roles decide: a person holding the approver role in the team is not
-        # asked, and the log names them as the write's approver; anyone else needs an approval token.
+        # When a reviewer's approval is asked, roles decide: a person holding the approver role in the team is not
+        # asked, and the log names them as the write's approver; anyone else needs an approval token. An answer of
+        # "ask the person" (a live-account test run, a chat) is the person's own yes, never a review, so holding the
+        # approver role does not stand in for it.
         # requesterMayDecide is read now: the token's copy dates from when it was minted and may since be off.
         self_approved = bool(
             needs
+            and not confirmed_by_asker
             and req.approval_token is None
             and self.approver
             and self.approver(

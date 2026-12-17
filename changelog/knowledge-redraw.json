@@ -1,0 +1,1 @@
+{"date":"2026-12-06","title":"A failed page drawing is tried again next day","description":"If a Word file or deck could not be drawn as pages, opening it a day later draws it again.","tag":"fix"}

@@ -111,7 +111,7 @@ const everyCard = async (base, headers, query = '') => {
 };
 
 // A card's own testid; the state badge inside it ends in -state and also carries data-state.
-/** The Apps list opens as a table; these steps read its cards, so each switches it to the grid. */
+/** The Connected apps list opens as a table; these steps read its cards, so each switches it to the grid. */
 const cardsView = (p) => p.getByTestId('view-toggle-grid').click({ timeout: 120_000 });
 const CARDS = '[data-testid^="system-"][data-state]:not([data-testid$="-state"])';
 /** One story; on a failure the page it was on is kept as `failed-<n>.png` beside the evidence. */
@@ -221,7 +221,7 @@ try {
           const kept = await page.getByTestId(`system-${APP}`).count();
           check(
             '2 the catalog shows Person desk once with its tools and Connect, read in one call, and search finds it',
-            /Person desk/.test(text) && /\b1 tool\b/.test(text) && !/Plugin/.test(text) && (await page.getByRole('heading', { name: 'Apps' }).count()) > 0 && (await page.getByTestId(`connect-${APP}`).isVisible()) && lists.join() === '/v1/apps' && shown >= 1 && kept === 1,
+            /Person desk/.test(text) && /\b1 tool\b/.test(text) && !/Plugin/.test(text) && (await page.getByRole('heading', { name: 'Connected apps' }).count()) > 0 && (await page.getByTestId(`connect-${APP}`).isVisible()) && lists.join() === '/v1/apps' && shown >= 1 && kept === 1,
             { text, lists, shown, kept },
           );
           await page.getByPlaceholder('Search apps').fill('');
@@ -360,7 +360,7 @@ try {
 
         // The catalog: the team's connected apps first, then the ones it may connect, each card with its state and one
         // action; a category narrows it, and the whole card opens the app's page.
-        await step('42 Apps lists Connected then Available, each card with its state and one action; a category narrows it; the card opens the app’s page', async () => {
+        await step('42 Connected apps lists Connected then Available, each card with its state and one action; a category narrows it; the card opens the app’s page', async () => {
           // A second installed app, not turned on for the team: Person key desk, in the Service desk category.
           // Step 40's passing re-test went to the API, not through the console, so the reads the console saved before it
           // (for 30 seconds) are dropped first, as signing out does.
@@ -413,7 +413,7 @@ try {
           await ours.click({ position: { x: 24, y: 110 } });
           const opened = await page.waitForURL((u) => u.pathname === `/data/connectors/${encodeURIComponent(APP)}` || u.pathname === `/data/connectors/${APP}`, { timeout: 30_000 }).then(() => true, () => false);
           check(
-            '42 Apps lists Connected then Available, each card with its state and one action; a category narrows it; the card opens the app’s page',
+            '42 Connected apps lists Connected then Available, each card with its state and one action; a category narrows it; the card opens the app’s page',
             inConnected === 0 && connectedStates.every((st) => st === 'connected' || st === 'test_failed') && ourState === 'needs_sign_in' && /Needs sign-in/.test(ourText) && oneAction &&
               others.length >= 2 && others.some(([id]) => id === `system-${APP}`) && others.every(([, st]) => ['off', 'needs_auth_config', 'needs_sign_in'].includes(st)) &&
               narrowedCards === 1 && narrowedHasOurs === 1 && href === `/data/connectors/${encodeURIComponent(APP)}` && opened,
@@ -424,7 +424,7 @@ try {
         const james = await signedIn(browser, consoleUrl, 'j.richardson@harborpine.example', errors);
         await step('6 James presses Connect on My accounts, allows access as himself, and his account reads james.person, Connected', async () => {
           // A person's own account is connected on My accounts, one row per account they may sign in to themselves.
-          await james.goto(`${consoleUrl}/work/apps`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await james.goto(`${consoleUrl}/work/connections`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           const button = james.getByTestId(`connector-action-${APP}`);
           await button.waitFor({ timeout: 90_000 });
           await shoot(james, 'app-connect-my-account');
@@ -515,17 +515,17 @@ try {
           );
         }, james);
 
-        await step('7b the Apps menu: Apps, Secrets and Tools in the sidebar with My accounts in its top rows, no tab row; the old My connections, Secrets and call log addresses land in it', async () => {
+        await step('7b the Connected apps menu: Connected apps, Secrets and Tools in the sidebar with My accounts in its top rows, no tab row; the old My connections, Secrets and call log addresses land in it', async () => {
           await james.goto(`${consoleUrl}/data/connectors`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await cardsView(james);
           await james.getByTestId('systems-grid').waitFor({ timeout: 60_000 });
           // The four places are sidebar items under Data Hub, side by side; no page repeats them as a tab row.
           const sidebar = (await james.locator('[data-sidebar="menu-button"]').allInnerTexts()).map((t) => t.trim());
-          const at = sidebar.indexOf('Apps');
+          const at = sidebar.indexOf('Connected apps');
           const menu = sidebar.slice(at, at + 3).join();
           // My connectors has no sidebar row; it is in the user menu.
           await james.getByRole('button', { name: /James Richardson/ }).click();
-          const myAccountsOnTop = await james.getByRole('menuitem', { name: 'My apps' }).isVisible().catch(() => false);
+          const myAccountsOnTop = await james.getByRole('menuitem', { name: 'My connections' }).isVisible().catch(() => false);
           await james.keyboard.press('Escape');
           const tabRows = () => james.locator('[data-testid^="apps-tab-"]').count();
           const tabsOnApps = await tabRows();
@@ -535,7 +535,7 @@ try {
           await shoot(james, 'catalog-available');
           await james.getByTestId('view-tab-all').click();
           await james.goto(`${consoleUrl}/settings/account/connections`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-          await james.waitForURL((u) => u.pathname === '/work/apps', { timeout: 60_000 });
+          await james.waitForURL((u) => u.pathname === '/work/connections', { timeout: 60_000 });
           await james.getByTestId('connectors').waitFor({ timeout: 60_000 });
           const mine = ((await james.locator('main').innerText()) ?? '').replace(/\s+/g, ' ');
           await shoot(james, 'mine');
@@ -569,9 +569,9 @@ try {
           const tabsOnCredentials = await tabRows();
           await shoot(james, 'creds-secrets');
           check(
-            '7b the Apps menu: Apps, Secrets and Tools in the sidebar with My accounts in its top rows, no tab row; the old My connections, Secrets and call log addresses land in it',
-            menu === 'Apps,Tools,Secrets' && myAccountsOnTop && /Connected/.test(views) && /Available/.test(views) &&
-              /My apps/.test(mine) && /Person desk/.test(mine) && moved &&
+            '7b the Connected apps menu: Connected apps, Secrets and Tools in the sidebar with My accounts in its top rows, no tab row; the old My connections, Secrets and call log addresses land in it',
+            menu === 'Connected apps,Tools,Secrets' && myAccountsOnTop && /Connected/.test(views) && /Available/.test(views) &&
+              /My connections/.test(mine) && /Person desk/.test(mine) && moved &&
               credsState !== 'blank' && secretsMoved && secretsShown && tabsOnApps + tabsOnCalls + tabsOnTools + tabsOnCredentials === 0,
             { sidebar, menu, myAccountsOnTop, views, mine: mine.slice(0, 400), moved, credsState, secretsMoved, secretsShown, tabsOnApps, tabsOnCalls, tabsOnTools, tabsOnCredentials },
           );
@@ -580,7 +580,7 @@ try {
         // My connectors reads tools-service, but /settings is still an unserved area in isPreviewPath, so the page wears the
         // Preview badge and says its data is sample. Open step: the check stays red until the page stops saying so.
         await step('7b My connectors reads real data and carries no Preview badge or sample-data note', async () => {
-          await james.goto(`${consoleUrl}/work/apps`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await james.goto(`${consoleUrl}/work/connections`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await james.getByTestId('connectors').waitFor({ timeout: 60_000 });
           const reason = await james.getByTestId('preview-reason').count();
           check('7b My connectors reads real data and carries no Preview badge or sample-data note', reason === 0, { previewNote: reason });
@@ -783,7 +783,7 @@ try {
         await step('13 James connects his own EU desk account; his chat asks which, his pick becomes his default and the next call does not ask, and Make my default puts it back on Person desk', async () => {
           await setWho('person');
           // A second account of his own is added from the card's menu on My connectors, under a name he picks.
-          await james.goto(`${consoleUrl}/work/apps`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await james.goto(`${consoleUrl}/work/connections`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await james.getByTestId(`connector-menu-${APP}`).click();
           await james.getByTestId(`connector-another-${APP}`).click();
           await james.getByTestId('another-account-name').fill('EU desk');

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-08",
+  "title": "Files uploaded in a run form are no longer lost",
+  "description": "Switching to the JSON tab during an upload used to drop the file from the run. The upload now finishes and stays attached.",
+  "tag": "fix"
+}

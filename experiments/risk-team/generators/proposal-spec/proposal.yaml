@@ -1,0 +1,113 @@
+# Term loan proposal for Cedar Mill Hardware LLC (fictional). One spec; HTML, PDF, deck, letter and workbook come from it.
+spec: proposal/1
+title: "Term loan proposal for {{ borrower.name }}"
+brand: forest
+data:
+  customer: data/customer.json
+  policy: data/policy.yaml
+outputs: [deck, letter, workbook]
+
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} term loan"
+    text: "Financing for {{ borrower.name }}: {{ facility.purpose }}"
+    items:
+      - "{{ facility.term_months }} months"
+      - "{{ facility.rate | percent }} fixed"
+      - "Ref {{ proposal.reference }}"
+
+  - type: text
+    title: Our offer
+    text: "{{ lender.name }} is pleased to offer {{ borrower.name }} a fixed-rate term loan of {{ facility.amount | money }} ({{ facility.amount | words }}), repaid over {{ facility.term_months }} months. This proposal sets out the terms, the covenants we will test and the conditions that apply. It is valid until {{ proposal.valid_until | date }}."
+    items:
+      - "Fixed rate of {{ facility.rate | percent }} for the full term"
+      - "Monthly payments of {{ calc.payment | money }}"
+      - "Debt service coverage of {{ calc.dscr | ratio }} on 2025 results, against a covenant of {{ covenant.dscr.threshold }}x"
+
+  - type: stat
+    title: Monthly payment
+    figure: "{{ calc.payment | money }}"
+    text: "a month for {{ facility.term_months }} months, fixed at {{ facility.rate | percent }} for the whole term"
+    source: Interest is charged monthly on the unpaid balance
+
+  - type: terms
+    title: Facility at a glance
+    rows:
+      - label: Borrower
+        value: "{{ borrower.name }}"
+      - label: Loan amount
+        value: "{{ facility.amount | money }}"
+        name: Amount
+      - label: Interest rate (fixed)
+        value: "{{ facility.rate | percent }}"
+        name: Rate
+      - label: Term (months)
+        value: "{{ facility.term_months }}"
+        name: TermMonths
+      - label: Monthly payment
+        value: "{{ calc.payment | money }}"
+      - label: Origination fee
+        value: "{{ calc.fee | money }}"
+      - label: First payment
+        value: "{{ facility.first_payment_date | date }}"
+      - label: Final payment
+        value: "{{ calc.maturity_date | date }}"
+    source: Fixed rate; payments due monthly
+
+  - type: table
+    title: Use of funds
+    items: [Use, Amount]
+    rows:
+      - repeat: use_of_funds
+        as: u
+        cells: ["{{ u.item }}", "{{ u.amount | money }}"]
+    source: Totals the loan amount
+
+  - type: schedule
+    title: Repayment
+    text: Equal monthly payments; each payment covers the month's interest first, and the rest reduces the balance.
+    source: The workbook lists all 60 payments
+
+  - type: covenants
+    title: Financial covenants
+    text: "Tested from the borrower's financial statements. Results are pro forma for this loan on {{ financials.year }} figures."
+    source: "{{ financials.year }} financial statements"
+
+  - type: flow
+    title: From acceptance to funds in four steps
+    items:
+      - title: Accept
+        text: Sign and return this proposal
+      - title: Approve
+        text: Credit committee reviews on Tuesdays
+      - title: Close
+        text: Loan documents signed at the branch
+      - title: Fund
+        text: Funds sent the next business day
+
+  - type: clause
+    clause: collateral.standard
+
+  - type: clause
+    clause: repayment.standard
+
+  - type: clause
+    clause: prepayment.standard
+
+  - repeat: covenants
+    as: cov
+    type: clause
+    clause: "covenant.{{ cov.metric }}"
+
+  - type: clause
+    clause: guaranty.personal
+    when: guarantor
+
+  - type: clause
+    clause: reporting.financials
+
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"

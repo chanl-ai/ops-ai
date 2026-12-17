@@ -5,7 +5,7 @@ import { FileSearch, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ProposedRead } from '@/components/files/proposed-read';
-import { correctedRecords, DocumentReadSection, hasCorrections, type ReadEdits } from '@/components/reviews/document-read';
+import { DocumentReadSection, hasCorrections, type ReadEdits } from '@/components/reviews/document-read';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FieldRow } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useCorrectFields } from '@/hooks/extraction-queries';
 import { plural } from '@/lib/format';
+import { citationSource, correctedRecords, FORM_FIELD } from '@/lib/read-state';
 import type { DocumentRead } from '@/lib/types/domain';
 import type { Extraction } from '@/lib/types/extractions';
 import { cn } from '@/lib/utils';
@@ -35,6 +36,8 @@ export function asDocumentRead(row: Extraction, fileName: string, editing = fals
     records: editing || !anyCorrected ? rows : rows.map(asRead),
     editable: editing,
     corrected: editing || !anyCorrected ? null : rows.map((r) => r.values),
+    // An unreadable file has a reason too (a broken PDF); only a read no model reply answered says why it is empty.
+    reason: row.reason?.code === 'incomplete_reply' && row.reason.message ? { code: row.reason.code, message: row.reason.message, cause: row.reason.cause, tries: row.reason.tries } : null,
   };
 }
 
@@ -141,7 +144,8 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
           const scored = record.fields[f.key];
           const value = scored?.value;
           const empty = value === null || value === undefined || value === '';
-          const quote = scored?.citation?.quote;
+          const source = citationSource(scored?.citation);
+          const fromForm = scored?.citation?.kind === FORM_FIELD;
           return (
             <div
               key={f.key}
@@ -158,7 +162,7 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
                 className="border-t-0 py-0"
                 label={f.label}
                 value={empty ? undefined : String(value)}
-                emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : 'Not on the page'}
+                emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : latest.reason?.code === 'incomplete_reply' ? 'Not read' : 'Not on the page'}
                 adornment={
                   toCheck(f.key) ? (
                     <Badge variant="outline" className="border-warning/50 text-warning-text">
@@ -171,9 +175,10 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
                   )
                 }
                 note={
-                  quote && (
-                    <p className="truncate pb-1 text-xs text-muted-foreground italic" title={quote}>
-                      {scored?.citation?.page != null ? `p. ${scored.citation.page} · ` : ''}“{quote}”
+                  source && (
+                    <p className={cn('truncate pb-1 text-xs text-muted-foreground', !fromForm && 'italic')} title={source}>
+                      {scored?.citation?.page != null ? `p. ${scored.citation.page} · ` : ''}
+                      {fromForm ? source : `“${source}”`}
                     </p>
                   )
                 }

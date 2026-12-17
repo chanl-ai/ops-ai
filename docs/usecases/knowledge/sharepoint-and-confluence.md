@@ -2,7 +2,7 @@
 
 Status: draft for review.
 
-In this example we will pick a SharePoint site and its libraries and a Confluence space by searching for them, take their pages into a knowledge base, and search it, so every passage cites the file or page it came from. It assumes a signed-in builder and a team whose admin has already signed SharePoint and Confluence in under Apps.
+In this example we will pick a SharePoint site and its libraries and a Confluence space by searching for them, take their pages into a knowledge base, and search it, so every passage cites the file or page it came from. It assumes a signed-in builder and a team whose admin has already signed SharePoint and Confluence in under Connected apps.
 
 | Use case | |
 |---|---|

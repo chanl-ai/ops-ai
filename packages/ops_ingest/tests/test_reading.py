@@ -20,12 +20,14 @@ from ops_ingest.reading import (
     MAX_PAGES,
     MAX_RENDER_PIXELS,
     Block,
+    Reading,
     ReadingError,
     ReadingSettings,
     open_file,
     read,
     to_parsed_document,
 )
+from ops_ingest.reading.models import FileFacts, Page
 from tests.conftest import fixture_bytes, requires_tesseract
 
 AUTO = ReadingSettings(ocr="auto")
@@ -378,3 +380,26 @@ def test_a_page_a_model_described_is_cited_at_its_own_page_under_the_same_headin
     doc = to_parsed_document(reading.model_copy(update={"pages": pages}))
     by_model = [s for s in doc.sections if any("Three boxes" in getattr(b, "text", "") for b in s.blocks)]
     assert [(s.page, s.heading_path) for s in by_model] == [(2, ["Claims intake review"])], doc.sections
+
+
+def test_words_read_from_a_second_page_by_ocr_are_cited_at_that_page() -> None:
+    """A picture-only page read by OCR is its own evidence: its words never join the text of the page before it."""
+
+    def page(number: int, source: str, text: str) -> Page:
+        block = Block(id=f"p{number}.b0", kind="paragraph", text=text, read_by="ocr" if source == "ocr" else "text")
+        return Page(number=number, source=source, text=text, blocks=[block])  # type: ignore[arg-type]
+
+    facts = FileFacts(filename="review.pdf", mime_type="application/pdf", size_bytes=1, page_count=2)
+    reading = Reading(
+        settings=AUTO,
+        facts=facts,
+        pages=[
+            page(1, "text", "Reviewed by two people."),
+            page(2, "ocr", "Smart meters Head-end system Billing store"),
+        ],
+    )
+    doc = to_parsed_document(reading)
+    assert [(s.page, [b.text for b in s.blocks if b.kind == "paragraph"]) for s in doc.sections if s.blocks] == [
+        (1, ["Reviewed by two people."]),
+        (2, ["Smart meters Head-end system Billing store"]),
+    ]

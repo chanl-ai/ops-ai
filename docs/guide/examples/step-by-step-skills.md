@@ -356,9 +356,10 @@ else:
 Thank them.
 ```
 
-A procedure pasted from a document reads the way it looks. `If …:`, `Otherwise:` and `Stop "…"` work like `if …:`,
-`else:` and `stop "…"`. A list marker (`•`, `-`, `1.`) is not read. Non-breaking or full-width spaces and Windows
-line endings count as ordinary ones. The rules below keep a flat list reading as a list:
+When you paste a procedure from a document, it reads the way it looks. `If …:`, `Otherwise:` and `Stop "…"` work the
+same as `if …:`, `else:` and `stop "…"`. List markers (`•`, `-`, `1.`) are ignored. Non-breaking spaces, full-width
+spaces and Windows line endings count as ordinary spaces and line endings. The rules in the table below keep a flat
+list reading as a list:
 
 | Line | Reads as |
 |---|---|
@@ -368,17 +369,27 @@ line endings count as ordinary ones. The rules below keep a flat list reading as
 | `stop`, `Stop "Reason"` or `- Stop` at the top level, outside any path, with or without a reason | A plain line, with a hint to indent it under an `if` |
 | `stop "Reason"` under an `if` or `else` | An exit |
 
-So `2. If active:` followed by an indented `Open the claim` is a path, while the same lines written flat stay five
-steps that the agent reads in order.
+So if `2. If active:` is followed by an indented `Open the claim`, it becomes a path. If you write the same lines
+without indenting, they stay five separate steps, which the agent reads in order.
 
-In the console editor, you can click a mention to replace or remove it, and tap a line with a wavy underline to read
-its hint. Every hint is also listed under the text. To leave the editor with the keyboard, press Esc then Tab. A new
-skill opens with a short example of one mention line and one path.
+In **Agent Builder › Skills**, the console edits the steps in a rich editor, with a button bar above the text. The bar
+has Bold, Heading, Bulleted list and Numbered list, Indent and Outdent, Insert buttons for a Tool, Knowledge and Skill,
+an **If / else** button, and a **Formatted** or **Markdown** switch. The **If / else** button adds two bullets, `if …:`
+and `otherwise:`. Replace the `…` with your condition and indent the steps under each bullet. The Markdown view shows the
+stored text as it is saved. On a phone the same actions sit in one **Format** menu. Type `@` for a tool, knowledge or
+skill, and `/` for an if or otherwise path, a heading, a list, a note or a divider. A mention shows as a badge with its
+current name, and a mention of something that no longer exists shows as Missing.
+
+Indentation is what makes a path, so `Tab` indents the line and `Shift+Tab` brings it back out. A table pasted from a
+sheet keeps its tab-separated cells and does not run together. Pasting only an image adds nothing and shows "Images are
+not pasted. Add a link to the image instead." in a short pop-up. Every hint is listed under the text with a **Line**
+button that jumps to the line. A count under the text turns amber from 90 percent of the character limit, which is
+24,000 characters unless your install sets another.
 
 | Condition | How it is decided |
 |---|---|
-| Made of words the tool above returns (`found`, `not found`, `status is VIP`, `amount is more than 500`), or written as a rule (`result.balance > 0`) | Checked: a rule runs in code on the tool's result, labelled "checked" in the editor |
-| Anything else (`they want a refund`) | The agent decides from the conversation and says which way it went: `step_done` with `holds` true or false. The kernel refuses `step_done` on that step without it. Labelled "agent decides" |
+| Made of words the tool above returns (`found`, `not found`, `status is VIP`, `amount is more than 500`), or written as a rule (`result.balance > 0`) | Checked: a rule runs in code on the tool's result |
+| Anything else (`they want a refund`) | The agent decides from the conversation and says which way it went: `step_done` with `holds` true or false. The kernel refuses `step_done` on that step without it |
 
 A path that is not taken does not count as a failure. It takes no hold and counts no attempt.
 

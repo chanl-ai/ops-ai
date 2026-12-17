@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-11",
+  "title": "Split a packet into its documents",
+  "description": "A file holding several documents is split into them, each read with its own type, and you can move pages between them.",
+  "tag": "new"
+}

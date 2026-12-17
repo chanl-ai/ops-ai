@@ -13,25 +13,26 @@ import base64
 import binascii
 import contextlib
 import dataclasses
+import hashlib
 import re
 import time
 from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_access import can, require_provisioner
-from ops_contracts.knowledge_answer import withheld
+from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
 from ops_ingest.metadata import Sensitivity, resolve_metadata
-from ops_ingest.models import AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
+from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.rules import ItemFacts, evaluate_rules
-from ops_ingest.split import ai_step_allowed, document_digest
+from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.text import approx_tokens
 from ops_kb.item_text import dropped_by, item_text
@@ -43,28 +44,33 @@ from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
 from ops_service_kit.names import slugify
 from ops_service_kit.narrow import json_list, json_object
-from ops_service_kit.settings import Settings
+from ops_service_kit.settings import CardLimits, Settings
 from ops_sources import find_places
 from ops_store import documents, isolation
 from ops_store.listing import ListPage
 from ops_store.schedule import last_slot, next_run
 
 from .agents import AgentDirectory, Usage
-from .ai import AiClients, ai_run, spent_on
+from .ai import CARD_STEP, AiClients, ai_run, card_lost_claims, on_step, spent_on
+from .cards import on_stored_pieces, repointed, shown_claims, write_card
 from .embedding import Embedder, EmbedFailed, embed_pending
 from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
+from .people import FORMER_MEMBER, PeopleDirectory, is_person_key
 from .query_steps import (
     RERANK_POOL,
+    RERANK_SYSTEM,
     REWRITE_MODES,
+    NotFoundAnswer,
     QueryModel,
     QueryStepFailed,
     RerankTrace,
     RewriteTrace,
     ms_since,
+    names_absent,
     steps_for,
 )
-from .readings import READING_PENDING, ReadingAnswer, Readings, parsed_of, read_with
+from .readings import READING_PENDING, ReadingAnswer, Readings, page_readers, parsed_of, read_with
 from .repeats import lines_of, repeated, without
 from .retrieval import Found, Lane, Passage, Retriever, Scope, Search
 from .schemas import (
@@ -88,12 +94,14 @@ from .schemas import (
 from .search import lanes_for
 from .settled import Settled, parse_error, settled_new, settled_row
 from .source_settings import (
+    FILE_SPLIT,
     WEB_SCHEDULE,
     InvalidSettings,
     SourceSettings,
-    defaults,
     index_key,
+    legacy_key,
     merged,
+    offered,
     rebuild_for,
     split_settings,
     stored,
@@ -105,6 +113,7 @@ from .store.knowledge import (
     AuditEntry,
     BaseChanges,
     BaseRow,
+    CardWrite,
     ChangeChanges,
     ChangeRow,
     ChangeWrite,
@@ -128,6 +137,7 @@ from .store.knowledge import (
     SourceRow,
     UnitWrite,
     VersionWrite,
+    base_health,
 )
 from .store.vectors import PgVectorStore
 from .tool_sources import (
@@ -180,7 +190,20 @@ class Retrieval(TypedDict):
 class Answer(TypedDict):
     shape: str
     withholdUncited: bool
+    declineOtherSubjects: bool
     noAnswerMessage: str
+
+
+@dataclass(frozen=True)
+class Written:
+    """An answer under a base's answer settings: its text, the shape it took, how long writing it took, why none was
+    written when the model could not, and whether it was declined (then it cites nothing)."""
+
+    answer: str
+    shape: str
+    synthesis_ms: int
+    skipped: str | None
+    declined: bool
 
 
 class Sync(TypedDict):
@@ -228,7 +251,7 @@ SECTIONS_READ = documents.stored(Sections)
 DEFAULT_RETRIEVAL: Retrieval = {
     "searchMode": "hybrid",
     "hybridWeight": 0.6,
-    "rerank": False,
+    "rerank": True,
     "chunkLimit": 8,
     "threshold": 0.5,
     "meaningThreshold": 0.38,
@@ -243,12 +266,19 @@ DEFAULT_RETRIEVAL: Retrieval = {
     "filters": {"match": "all", "conditions": []},
 }
 NO_ANSWER = "I could not find that in the knowledge base."
+ANSWER_SLOW = "The answer is taking longer than expected. The passages that matched are listed below."
+ANSWER_NOT_WRITTEN = "An answer could not be written just now. The passages that matched are listed below."
 # The base's other settings sections, kept in its `settings` column; `access.mcp.toolName` defaults to search_<slug>.
 DEFAULT_SETTINGS: BaseSettings = {
-    "answer": {"shape": "answer_with_citations", "withholdUncited": True, "noAnswerMessage": NO_ANSWER},
+    "answer": {
+        "shape": "answer_with_citations",
+        "withholdUncited": True,
+        "declineOtherSubjects": True,
+        "noAnswerMessage": NO_ANSWER,
+    },
     "sync": {"changes": "apply", "removedAtSource": "remove", "staleAfterDays": 365, "notifyOnFailure": True},
     "access": {"mcp": {"enabled": False}},
-    "sourceDefaults": {"strategies": ["structure", "context_headers"], "size": 400, "overlap": 40, "childSize": 120},
+    "sourceDefaults": {"strategies": [*FILE_SPLIT], "size": 400, "overlap": 40, "childSize": 120},
 }
 SECTIONS: dict[str, type[BaseModel]] = {
     "retrieval": RetrievalSettings,
@@ -307,6 +337,17 @@ class Who:
             return
         can(self.caller, "knowledge", step, team=team_id or self.team_id, what=f"to {action}", protection=protection)
 
+    def reads(self, team_id: str | None) -> bool:
+        """Whether a person may read the team's knowledge (knowledge.view, what search asks). A service and the seed
+        are decided by the write's own check."""
+        if self.caller is None or self.caller.kind == "service":
+            return True
+        try:
+            can(self.caller, "knowledge", "view", team=team_id or self.team_id, what="knowledge")
+        except Forbidden:
+            return False
+        return True
+
     def require_provisioner_for(self, body: Provisioned | Mapping[str, JsonValue]) -> None:
         """Only the provisioning service sets `templateId` or `protection`; the seed, with no caller, may."""
         if self.caller is not None and (body.get("templateId") is not None or body.get("protection") is not None):
@@ -347,6 +388,15 @@ def pagination(total: int, page: int, page_size: int) -> PageJSON:
 DOCUMENT_FACETS = ("sourceId", "status", "collection", "docType", "freshness", "sensitivity", "tags")
 # The settings a source's patch may change, each validated and applied by its stage (source_settings.py).
 SETTINGS_KEYS = ("parsing", "cleaning", "ingest", "rules", "metadataMapping", "schedule", "aiCeiling")
+# The keys in a source's `config` that settle the table rows default on it (`split_upgrade`); the API never shows them.
+# The schedule cannot tell a person's choice of the old steps from the old default, so a source is moved once. MOVED:
+# the source was made while rows are the default, or the schedule moved it there. REVERTED: the schedule moved it back.
+TABLE_ROWS_MOVED = "tableRowsMoved"
+TABLE_ROWS_REVERTED = "tableRowsReverted"
+# The key in a base's `settings`, beside its sections, that says a person turned Table rows off for it. The old steps
+# are also what every base saved before rows existed, so the list alone cannot tell the two apart; a save that names
+# exactly them sets this, and a base without it reads that list as the default. The API never shows it.
+TABLE_ROWS_OFF = "tableRowsOff"
 # The service event a source raises when it keeps failing, so a workflow can tell its owner.
 FAILING_EVENT = "knowledge.source.failing"
 FAILING_AFTER_RUNS = 2
@@ -381,6 +431,7 @@ READING_FAILED = {
     "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
     "file_unavailable": "The file could not be fetched from storage to read it. Sync the source again.",
     "too_many_tries": "Reading the file stopped after several tries. Sync the source again.",
+    "converter_busy": "The document converter was busy, so the file was not read. Sync the source again in a while.",
 }
 READING_FAILED_OTHERWISE = "The file could not be read."
 
@@ -508,6 +559,22 @@ class Lease:
         await self.store.update_run(self.tenant, run_id, values, release=(self.source_id, self.owner))
 
 
+def order_by_band(scored: list[tuple[Any, float]], *, tie: float = 0.5) -> list[tuple[Any, float]]:
+    """Pieces in the order of their rerank scores. Every piece less than `tie` (settings.kb_rerank_tie) below the best
+    score is one fit and is ordered by its fused score, then its id, so the model's decimals cannot change which piece
+    comes first; the pieces below the band follow by score. A band measured from the best score has no edge that two
+    nearly equal scores fall either side of, which whole-number buckets do."""
+    if not scored:
+        return []
+    top = max(s for _, s in scored)
+    return sorted(
+        scored,
+        key=lambda ps: (
+            (0, 0.0, -ps[0].score, ps[0].chunk_id) if top - ps[1] < tie else (1, -ps[1], -ps[0].score, ps[0].chunk_id)
+        ),
+    )
+
+
 class KnowledgeService:
     def __init__(
         self,
@@ -525,16 +592,27 @@ class KnowledgeService:
         query_model: QueryModel | None = None,
         query_alias: str = "default",
         search_wait_s: float | None = None,
+        answer_wait_s: float | None = None,
+        rerank_wait_s: float | None = None,
+        rerank_tie: float | None = None,
+        scores_kept_days: int | None = None,
+        card_limits: CardLimits | None = None,
+        table_rows: bool | None = None,
+        people: PeopleDirectory | None = None,
     ) -> None:
         """`tools` reads "tool" sources through tools-service's gateway; without it none can be made. `readings` gives
         each file's reading from documents-service, read with OCR mode `ocr` (settings.kb_ocr); without it a file
-        source's items fail with the reason."""
+        source's items fail with the reason. `table_rows` is whether a source's default steps split a lookup table
+        into rows (settings.kb_table_rows_default). `people` names the owners a page shows; without it the stored owner
+        is shown."""
         self.store = store
         self.files = files
         self.retriever = retriever
         self.agents = agents
+        self.people = people
         self.readings = readings
         self.ocr = ocr
+        self.table_rows = Settings().kb_table_rows_default if table_rows is None else table_rows
         self.tools = tools
         # The environment's embedding model and the vector store: units a sync settled are embedded at once.
         self.embedder = embedder
@@ -546,9 +624,16 @@ class KnowledgeService:
         # chat-model alias for both, used by a base that names none.
         self.query_model = query_model
         self.query_alias = query_alias
-        # The time a search's model steps (rewrite, the question's embedding, rerank) share, in sequence: a step
+        # The time a search's model steps (rewrite, the question's embedding) share, in sequence: a step
         # past it is skipped and says so, so a slow model never holds a caller past its own wait for this service.
         self.search_wait_s = Settings().kb_search_wait_s if search_wait_s is None else search_wait_s
+        self.answer_wait_s = Settings().kb_answer_wait_s if answer_wait_s is None else answer_wait_s
+        self.rerank_wait_s = Settings().kb_rerank_wait_s if rerank_wait_s is None else rerank_wait_s
+        self.rerank_tie = Settings().kb_rerank_tie if rerank_tie is None else rerank_tie
+        self.scores_kept = timedelta(
+            days=Settings().kb_scores_kept_days if scores_kept_days is None else scores_kept_days
+        )
+        self.card_limits = card_limits or Settings().kb_card
         # Rebuilds running in this process, so stopping the service ends them and their runs say why.
         self.rebuilds: set[asyncio.Task[None]] = set()
 
@@ -557,7 +642,7 @@ class KnowledgeService:
     def settings_of(self, s: SourceRow) -> SourceSettings:
         """The source's saved settings over its kind's defaults; the environment's OCR mode is the default's. A plugin
         source whose items are a website's pages starts with a website's defaults."""
-        return stored(kind_of(s), s.settings, ocr=self.ocr)
+        return stored(kind_of(s), s.settings, ocr=self.ocr, table_rows=self.table_rows)
 
     def schedule_of(self, s: SourceRow) -> Json:
         """When the source syncs on its own: its saved schedule, else its plugin's for its kind of source, else a
@@ -665,6 +750,7 @@ class KnowledgeService:
         return {
             "indexed": n.get("indexed", 0),
             "failed": n.get("failed", 0),
+            "documents": item_total(n),
             "chunks": n.get("chunks", 0),
             "synced": s.last_sync_at,
             "freshness": self.freshness_of(s),
@@ -692,20 +778,21 @@ class KnowledgeService:
         source_ids: list[str],
         counts: dict[str, SourceCounts],
         jobs: list[IndexJob] | None = None,
+        named: Mapping[str, str] | None = None,
     ) -> BaseView:
         mine = [counts.get(sid, SourceCounts()) for sid in source_ids]
         # When the base was last read: its newest source sync, the same time each source row shows. Content changing
         # (lastRefreshedAt) is a separate fact, and a sync that changes nothing does not move it.
         synced = max((t for c in mine if (t := c.get("synced"))), default=None)
-        documents = sum(c.get("indexed", 0) for c in mine)
+        # Every document the documents table lists, failed ones included, so a badge never reads 0 over a failure.
+        documents = sum(c.get("documents", 0) for c in mine)
         failures = sum(c.get("failed", 0) for c in mine)
-        if b.last_refreshed_at is None:
-            health, reasons = "never", ["Never indexed"]
-        elif failures:
-            health, reasons = "degraded", [f"{failures} document{'s' if failures != 1 else ''} failed to index"]
-        else:
-            health, reasons = "healthy", []
-        settings = settings_of(b)
+        health = base_health(failures, b.last_refreshed_at is not None)
+        reasons = {
+            "degraded": [f"{failures} document{'s' if failures != 1 else ''} failed to index"],
+            "never": ["Never indexed"],
+        }.get(health, [])
+        settings = settings_of(b, table_rows=self.table_rows)
         return {
             "id": b.id,
             "name": b.name,
@@ -715,6 +802,7 @@ class KnowledgeService:
             "description": b.description,
             "color": b.color,
             "owner": b.owner,
+            "ownerName": (named or {}).get(b.owner, b.owner),
             "sources": [
                 {"sourceId": s, "itemsContributed": counts.get(s, {}).get("indexed", 0), "rules": []}
                 for s in source_ids
@@ -784,18 +872,32 @@ class KnowledgeService:
         options = [{"id": r.id, "label": r.name, "hint": r.owner or None, "disabled": None} for r in rows]
         return options_page(options, offset, limit)
 
+    async def _owner_names(self, who: Who, owners: Iterable[str]) -> dict[str, str]:
+        """What each stored owner is called on a page, asked of platform-service with no transaction open: the
+        person's name; "Former member" for an email or user id the workspace no longer knows. Absent from the result
+        (so shown as stored): text that names no person, and every owner while the directory cannot answer, so a
+        restart of platform-service does not call everyone gone."""
+        keys = {o for o in owners if is_person_key(o)}
+        if self.people is None or not keys:
+            return {}
+        known = await self.people.names(who.tenant_id, keys)
+        if known is None:
+            return {}
+        return {k: known.get(k.lower() if "@" in k else k) or FORMER_MEMBER for k in keys}
+
     async def list_bases(self, who: Who, q: ListParams) -> ListPage:
         """A page of the team's bases, paged and counted in SQL with no other service asked; then, with no
-        transaction open, agents-service's "used by" for the page's bases."""
+        transaction open, agents-service's "used by" and platform-service's owner names for the page's bases."""
         found = await self.store.base_page(who.tenant_id, q)
         if not found.bases:
             return found.page
         using = await self.agents.usage(who.tenant_id, who.team_id, [b.id for b in found.bases])
+        named = await self._owner_names(who, (b.owner for b in found.bases))
         counts = {s.id: self._count_of(s) for s in found.sources}
         names = {s.id: s.name for s in found.sources}
         found.page["data"] = [
             {
-                **self._base(b, found.links.get(b.id, []), counts),
+                **self._base(b, found.links.get(b.id, []), counts, named=named),
                 "sourceNames": [names[s] for s in found.links.get(b.id, []) if s in names],
                 **_used_by(using, b.id),
             }
@@ -817,8 +919,9 @@ class KnowledgeService:
             jobs = await self._jobs(who.tenant_id, by_kb.get(kb_id, []))
             cov = await self.embedding_coverage(who, kb_id)
         using = await self.agents.usage(who.tenant_id, who.team_id, [kb_id])
+        named = await self._owner_names(who, [b.owner])
         return {
-            **self._base(b, by_kb.get(kb_id, []), counts, jobs),
+            **self._base(b, by_kb.get(kb_id, []), counts, jobs, named),
             "sourceNames": [s.name for s in attached],
             **_used_by(using, kb_id),
             "attached": [
@@ -854,17 +957,26 @@ class KnowledgeService:
             )
         existing = await self.store.taken(who.tenant_id, name=name, kb_id=i.get("id") or None)
         if any(b.name.lower() == name.lower() for b in existing):
-            raise Conflict("A knowledge base with this name already exists.")
+            raise Conflict("A knowledge base with this name already exists.", code="name_taken")
         if (kb_id := i.get("id")) and any(b.id == kb_id for b in existing):
-            raise Conflict(f"A knowledge base with id {kb_id} already exists.")
+            raise Conflict(f"A knowledge base with id {kb_id} already exists.", code="id_taken")
+        if kb_id and await self.store.was_retired(who.tenant_id, kb_id):
+            raise Conflict(
+                f"The id {kb_id} belonged to a deleted knowledge base and is not used again. "
+                "Make the base under a new id.",
+                code="id_retired",
+            )
         who.require_provisioner_for(i)
         source_ids = list(dict.fromkeys(i.get("sourceIds") or []))
         await self._known_sources(who, source_ids)
         preset = PRESETS.get(str(i.get("preset") or "balanced"), PRESETS["balanced"])
         slug = _slug(name)
-        defaults = narrow.an_object(sections_of(slug, {}, None), "settings")
+        defaults = narrow.an_object(sections_of(slug, {}, None, table_rows=self.table_rows), "settings")
         start = SECTIONS_READ({k: {**narrow.an_object(v, k), **preset.get(k, {})} for k, v in defaults.items()})
         chosen = settled(start, {k: i.get(k) for k in SECTIONS})
+        kept: dict[str, JsonValue] = {k: v for k, v in narrow.an_object(chosen, "settings").items() if k != "retrieval"}
+        if rows_turned_off(None, i.get("sourceDefaults"), table_rows=self.table_rows):
+            kept[TABLE_ROWS_OFF] = True
         row: NewBase = {
             "tenant_id": who.tenant_id,
             "id": i.get("id") or new_id("kb"),
@@ -876,7 +988,7 @@ class KnowledgeService:
             "owner": owner,
             "collections": list(i.get("collections") or []),
             "retrieval": narrow.an_object(chosen["retrieval"], "retrieval"),
-            "settings": {k: v for k, v in narrow.an_object(chosen, "settings").items() if k != "retrieval"},
+            "settings": kept,
             "created_by": who.email,
             "created_at": datetime.now(UTC),
             "last_refreshed_at": None,
@@ -888,7 +1000,9 @@ class KnowledgeService:
             {k: v for k, v in row.items() if k != "tenant_id"}
             | {"documents_source_id": None, "pages_source_id": None, "revision": 0}
         )
-        return self._base(made, source_ids, await self._counts(who.tenant_id))
+        return self._base(
+            made, source_ids, await self._counts(who.tenant_id), named=await self._owner_names(who, [made.owner])
+        )
 
     @staticmethod
     def _may_change(
@@ -918,7 +1032,8 @@ class KnowledgeService:
     async def _changeable(self, who: Who, kb_id: str, step: str = "edit") -> BaseRow:
         """The knowledge base, when the caller may change it (`_may_change`)."""
         b = await self.store.base(who.tenant_id, kb_id)
-        if b is None:
+        # A person who may not read the base gets the made-up id's answer, so a refusal never names it.
+        if b is None or not who.reads(b.team_id):
             raise NotFound("No knowledge base with that id.")
         self._may_change(who, b.team_id, b.name, step, protection=b.protection)
         return b
@@ -937,7 +1052,7 @@ class KnowledgeService:
                 raise ValidationFailed("Give the knowledge base a name.")
             taken = any(x.id != kb_id for x in await self.store.taken(who.tenant_id, name=name))
             if taken:
-                raise Conflict("A knowledge base with this name already exists.")
+                raise Conflict("A knowledge base with this name already exists.", code="name_taken")
             values["name"] = name
             values["slug"] = _slug(name)
         if patch.get("owner") is not None:
@@ -953,25 +1068,35 @@ class KnowledgeService:
         # The route dumps the patch by field name, so the source defaults arrive as source_defaults.
         sections = {k: patch.get(k, patch.get(re.sub(r"([A-Z])", r"_\1", k).lower())) for k in SECTIONS}
         if any(v is not None for v in sections.values()):
-            current = settings_of(b)
+            current = settings_of(b, table_rows=self.table_rows)
             after = settled(current, sections)
             if after["retrieval"] != dict(b.retrieval):
                 values["retrieval"] = narrow.an_object(after["retrieval"], "retrieval")
             rest = {k: v for k, v in narrow.an_object(after, "settings").items() if k != "retrieval"}
+            if rows_turned_off(b.settings, sections["sourceDefaults"], table_rows=self.table_rows):
+                rest[TABLE_ROWS_OFF] = True
             if rest != dict(b.settings or {}):
                 values["settings"] = rest
         if values:
             entry = audit_entry(who, "knowledge.base.settings", "knowledge_base", kb_id, b.name, b.model_dump(), values)
             await self.store.update_base(who.tenant_id, kb_id, values, audit=entry)
         by_kb, _ = await self._joined(who.tenant_id)
-        return self._base(b.model_copy(update=values), by_kb.get(kb_id, []), await self._counts(who.tenant_id))
+        after = b.model_copy(update=values)
+        return self._base(
+            after,
+            by_kb.get(kb_id, []),
+            await self._counts(who.tenant_id),
+            named=await self._owner_names(who, [after.owner]),
+        )
 
     async def attach(self, who: Who, kb_id: str, source_ids: list[str]) -> BaseView:
         b = await self._changeable(who, kb_id)
         await self._known_sources(who, source_ids)
         await self.store.attach(who.tenant_id, kb_id, source_ids)
         by_kb, _ = await self._joined(who.tenant_id)
-        return self._base(b, by_kb.get(kb_id, []), await self._counts(who.tenant_id))
+        return self._base(
+            b, by_kb.get(kb_id, []), await self._counts(who.tenant_id), named=await self._owner_names(who, [b.owner])
+        )
 
     async def remove_base(self, who: Who, kb_id: str) -> None:
         """Deletes the base with the sources it made for itself (Add documents' and the written pages'), which hold
@@ -998,8 +1123,10 @@ class KnowledgeService:
         b = await self.store.base(tenant, kb_id)
         if b is None:
             return {}
-        default = narrow.an_object(DEFAULT_SETTINGS["sourceDefaults"], "sourceDefaults")
-        split = narrow.an_object(settings_of(b)["sourceDefaults"], "sourceDefaults")
+        default = narrow.an_object(
+            sections_of(b.slug, {}, None, table_rows=self.table_rows)["sourceDefaults"], "sourceDefaults"
+        )
+        split = narrow.an_object(settings_of(b, table_rows=self.table_rows)["sourceDefaults"], "sourceDefaults")
         return {k: v for k, v in split.items() if default.get(k) != v}
 
     async def sync_rules(self, tenant: str, source_id: str) -> Sync:
@@ -1056,12 +1183,17 @@ class KnowledgeService:
         ]
 
     async def get_source(self, who: Who, source_id: str) -> SourceDetailView:
-        found = await self.store.sources(who.tenant_id, [source_id])
-        if not found:
-            raise NotFound("No source with that id.")
-        s = found[0]
-        _, by_source = await self._joined(who.tenant_id)
+        by_kb, by_source = await self._joined(who.tenant_id)
         readers = [b for b in await self.store.bases(who.tenant_id) if b.id in by_source.get(source_id, [])]
+        # This source and every source its readers read, in one read: a reader's health counts the failed documents of
+        # all its sources, so a count from this source alone would call a base degraded by another source healthy.
+        found = await self.store.sources(
+            who.tenant_id, sorted({source_id, *(sid for b in readers for sid in by_kb.get(b.id, []))})
+        )
+        s = next((x for x in found if x.id == source_id), None)
+        if s is None:
+            raise NotFound("No source with that id.")
+        counts = {str(x.id): self._count_of(x) for x in found}
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
         rules = await self.sync_rules(who.tenant_id, source_id)
@@ -1077,8 +1209,8 @@ class KnowledgeService:
                     "name": b.name,
                     "slug": b.slug,
                     "color": b.color,
-                    # The base's health as judged without its sources (never refreshed or not), so no counts read.
-                    "health": self._base(b, [], {})["health"],
+                    # Judged as the base's own page judges it, from the counts of every source it reads.
+                    "health": self._base(b, by_kb.get(b.id, []), counts)["health"],
                 }
                 for b in readers
             ],
@@ -1135,8 +1267,9 @@ class KnowledgeService:
             created_at=now,
             last_sync_at=None,
             last_run_status=None,
-            # Read through a connection's tools: what tools-service declares for the team, checked now.
-            config=await source_config(self.tools, who, i.get("config") or {}) if kind == "tool" else None,
+            # Read through a connection's tools: what tools-service declares for the team, checked now. A source made
+            # while table rows are the default is marked as moved: the old steps on it are a person's choice.
+            config=await self._made_config(who, i, kind),
             lease_until=None,
             lease_owner=None,
             settings=None,
@@ -1151,7 +1284,12 @@ class KnowledgeService:
             # A new source of a base splits as the base says, where it says something other than the default; the
             # source keeps its own copy, and what the create sends wins.
             given["ingest"] = {**split, **dict(given.get("ingest") or {})}
-        row = row.model_copy(update={"settings": wire(self._merged(self.settings_of(row), given)) if given else None})
+        if "strategies" not in dict(given.get("ingest") or {}):
+            # A new source chooses the document card unless the create names its steps. It waits for the owner's
+            # approval like any AI step; a source saved before this keeps the steps it had.
+            steps = self._merged(self.settings_of(row), given).ingest.strategies
+            given["ingest"] = {**dict(given.get("ingest") or {}), "strategies": [*steps, "card"]}
+        row = row.model_copy(update={"settings": wire(self._merged(self.settings_of(row), given))})
         # Files named at creation are checked and referenced like any added later, before the source exists.
         names = [await self._use_file(who, row, f) for f in dict.fromkeys(i.get("fileIds") or [])]
         row = row.model_copy(update={"file_ids": [f for f, _ in names], "file_names": dict(names)})
@@ -1160,6 +1298,14 @@ class KnowledgeService:
             # Add source's Create and sync: the first run starts now, in the background, and shows on the source.
             self._in_background(self._first_sync(who, row))
         return self._source(row, kb_ids)
+
+    async def _made_config(self, who: Who, i: SourceInput, kind: str) -> Json | None:
+        """The `config` a new source is saved with: a tool source's reading, and, for any source made while table rows
+        are the default, the mark that it already follows it, so the schedule never moves it (`split_upgrade`)."""
+        cfg: Json = dict(await source_config(self.tools, who, i.get("config") or {})) if kind == "tool" else {}
+        if self.table_rows:
+            cfg[TABLE_ROWS_MOVED] = datetime.now(UTC).isoformat(timespec="seconds")
+        return cfg or None
 
     def _in_background(self, work: Coroutine[Any, Any, Any]) -> None:
         """Work that outlives the request, ended when the service stops (as a rebuild is)."""
@@ -1180,7 +1326,13 @@ class KnowledgeService:
     async def source_kinds(self, who: Who) -> list[SourceKindView]:
         """Files, then each knowledge source the team's apps offer (none when this service reads no tools)."""
         out: list[SourceKindView] = [
-            {"type": t, "kind": t, "group": "built_in", "title": KIND_LABEL[t], **kind_defaults(t, self.ocr)}
+            {
+                "type": t,
+                "kind": t,
+                "group": "built_in",
+                "title": KIND_LABEL[t],
+                **kind_defaults(t, self.ocr, table_rows=self.table_rows),
+            }
             for t in ("file", *WRITTEN_TYPES)
         ]
         if self.tools is None or not who.team_id:
@@ -1210,7 +1362,7 @@ class KnowledgeService:
                     "inputs": d.inputs,
                     # What a new source of this kind starts with, so Add source's Review shows the defaults it applies.
                     "kind": (kind := "web" if d.site else "tool"),
-                    **kind_defaults(kind, self.ocr, plugin_schedule=d.schedule),
+                    **kind_defaults(kind, self.ocr, table_rows=self.table_rows, plugin_schedule=d.schedule),
                 }
             )
         return out
@@ -1285,6 +1437,8 @@ class KnowledgeService:
     async def _changeable_source(self, who: Who, source_id: str, step: str = "edit") -> SourceRow:
         """The source, when the caller may change what it holds (`_may_change`)."""
         s = await self._source_row(who, source_id)
+        if not who.reads(s.team_id):
+            raise NotFound("No source with that id.")
         self._may_change(who, s.team_id, s.name, step)
         return s
 
@@ -1402,18 +1556,26 @@ class KnowledgeService:
         finally:
             await lease.release()
 
-    async def hosts_approved(self, who: Who, s: SourceRow) -> SourceRow:
-        """The source once every host it waits on is approved, read again from tools-service as this service: 409
-        `host_waiting` naming the first host still waiting, so nothing is fetched from a site no admin approved."""
+    async def hosts_waiting(self, who: Who, s: SourceRow) -> None:
+        """409 `host_waiting` naming the first host the source still waits on, read again from tools-service as this
+        service, so nothing is fetched from a site no admin approved. It saves nothing, so it needs no lease: a source
+        waiting for its host answers so whoever holds the lease for the moment."""
         cfg = dict(s.config or {})
         waiting = waiting_in(cfg)
         if not waiting or self.tools is None:
-            return s
+            return
         answers = HOSTS.validate_python(await self.tools.source_hosts(who.tenant_id, str(s.team_id), cfg))
         still = [h for h in waiting if any(a.host == h and a.state != "allowed" for a in answers)]
         if still:
             raise Conflict(f"Waiting for an admin to approve {still[0]}.", code="host_waiting")
-        cfg["waitingHosts"] = []
+
+    async def hosts_approved(self, who: Who, s: SourceRow) -> SourceRow:
+        """The source once every host it waits on is approved. It saves the config whole, so the caller holds the
+        source's lease and passes the row read under it."""
+        if not waiting_in(dict(s.config or {})) or self.tools is None:
+            return s
+        await self.hosts_waiting(who, s)
+        cfg = {**(s.config or {}), "waitingHosts": []}
         await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
         return s.model_copy(update={"config": cfg})
 
@@ -1423,11 +1585,17 @@ class KnowledgeService:
             raise Conflict("This service reads no tools, so the source cannot sync.", code="tools_unavailable")
         if s.status == "paused":
             raise Conflict(f"{s.name} is paused; resume it to sync.", code="source_paused")
-        s = await self.hosts_approved(who, s)
+        # Asked before the lease, saving nothing: a site's first sync holds the lease while it checks its host, and a
+        # sync asked for in that moment must still be told the host is waiting.
+        await self.hosts_waiting(who, s)
         lease = await self.take_lease(who.tenant_id, str(s.id))
         if lease is None:
             raise Conflict(f"{s.name} is syncing now; wait for that run to end.", code="sync_running")
         try:
+            # Read again under the lease: the sync saves the source's config whole, from this row, so a row read before
+            # the schedule saved its table rows marks under the same lease would write them away. Clearing the waiting
+            # hosts saves the config whole too, so it runs on this row and under the lease, never before it.
+            s = await self.hosts_approved(who, await self._source_row(who, str(s.id)))
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 run = _run(run_row(await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)))
         finally:
@@ -1483,14 +1651,21 @@ class KnowledgeService:
             logger.warning("kb_embed_deferred", tenant=tenant, code=e.code)
             return 0
 
-    async def start_rebuild(self, who: Who, s: SourceRow) -> RunView | None:
+    async def start_rebuild(
+        self, who: Who, s: SourceRow, *, cards: bool = False, reread: bool = True
+    ) -> RunView | None:
         """Rebuilds, in the background, every item of the source built under other settings: split again from its
-        stored reading, or read again when the OCR mode changed. Nothing is fetched from where the item came from. The
-        run holds the source's lease, so no sync runs beside it, and stops between two items when cancelled. None when
-        no item needs it, or a sync holds the source now (that sync, or the next, rebuilds them)."""
+        stored reading, or read again when the OCR mode changed (not with `reread` False, which the schedule asks so
+        that it rebuilds only what was split under other steps). Nothing is fetched from where the item came from. The
+        run holds the source's lease, so no sync runs beside it, and stops between two items when cancelled. `cards`
+        adds the indexed items that have no card for their text, for a card step just approved: the card is not part
+        of the settings key, so only this call finds them. None when no item needs it, or a sync holds the source now
+        (that sync, or the next, rebuilds them)."""
         tenant, source_id = who.tenant_id, str(s.id)
         stale = [
-            i for i in await self.store.items(tenant, source_ids=[source_id]) if self.built_under_other_settings(s, i)
+            i
+            for i in await self.store.items(tenant, source_ids=[source_id])
+            if self.built_under_other_settings(s, i, reread=reread) or (cards and await self._lacks_card(tenant, i))
         ]
         lease = await self.take_lease(tenant, source_id) if stale else None
         if lease is None:
@@ -1511,6 +1686,14 @@ class KnowledgeService:
         await self.store.add_run(run)
         self._in_background(self._rebuild(who, s, run, stale, lease))
         return _run(run_row(run))
+
+    async def _lacks_card(self, tenant: str, item: ItemRow) -> bool:
+        """Whether an indexed document has no card written for its current text."""
+        if item.status != "indexed":
+            return False
+        async with isolation.request_transaction():
+            held = await self.store.card(tenant, item.id)
+        return held is None or held.content_digest != item.content_digest
 
     async def _rebuild(self, who: Who, s: SourceRow, run: RunWrite, stale: list[ItemRow], lease: Lease) -> None:
         # A run of its own for the AI steps: its task may be made inside a sync, whose run it must not share.
@@ -1978,6 +2161,7 @@ class KnowledgeService:
         name: str,
         doc: ParsedDocument,
         read_with: str,
+        readers: dict[str, str] | None = None,
         title_given: str | None = None,
         lines: list[str] | None = None,
     ) -> Settled:
@@ -2001,6 +2185,7 @@ class KnowledgeService:
             "warning": None if error else warning,
             "chunk_count": len(chunks),
             "read_with": read_with,
+            "page_readers": readers,
             "lines": lines,
             "indexed_with": self.key_of(s),
             "content_digest": None if error else document_digest(doc, split_settings(settings)),
@@ -2008,6 +2193,11 @@ class KnowledgeService:
         }
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
         await self._settle_drafts(who, s, existing.id, chunks, result)
+        if not error:
+            await self._write_card(
+                who, s, existing.id, version=existing.version, digest=values["content_digest"], title=title,
+                chunks=chunks,
+            )  # fmt: skip
         return await self._duplicates(who, s, settled_row(existing, values))
 
     @staticmethod
@@ -2022,16 +2212,29 @@ class KnowledgeService:
             and item.title != PurePosixPath(name).name
         )
 
-    def built_under_other_settings(self, s: SourceRow, item: ItemRow) -> bool:
+    def built_under_other_settings(self, s: SourceRow, item: ItemRow, *, reread: bool = True) -> bool:
         """Whether an indexed item's pieces were split, or its file read, under settings the source no longer has.
-        An item indexed before items recorded their settings was split with its kind's defaults."""
-        if item.status != "indexed":
-            return False
-        settings = self.settings_of(s)
-        built = item.indexed_with or index_key(stored(kind_of(s), None, ocr=self.ocr))
-        read_ocr = (item.read_with or "").split(":")
-        reread = s.type != "tool" and len(read_ocr) > 1 and read_ocr[1] != settings.parsing.ocr
-        return built != self.key_of(s) or reread
+        An item indexed before items recorded their settings was split with its kind's defaults of the time, which
+        are not today's once table rows are a default. `reread` False leaves out a file read under another OCR mode."""
+        return bool(self.stale_items(s, [item], reread=reread))
+
+    def stale_items(self, s: SourceRow, items: Iterable[ItemRow], *, reread: bool = True) -> list[ItemRow]:
+        """The indexed `items` built under other settings than the source has (`built_under_other_settings`), with the
+        source's settings and key worked out once: the schedule asks this of every item of every source each pass. With
+        `reread` False only the split counts (its recorded key, or the legacy one, against the current key): a file read
+        under another OCR mode is left for a save or a sync, since the schedule would otherwise read every file of
+        every tenant again when the environment's OCR mode changes."""
+        settings, key = self.settings_of(s), self.key_of(s)
+        legacy = legacy_key(kind_of(s), ocr=self.ocr)
+        stale: list[ItemRow] = []
+        for item in items:
+            if item.status != "indexed":
+                continue
+            read_ocr = (item.read_with or "").split(":")
+            other_ocr = reread and s.type != "tool" and len(read_ocr) > 1 and read_ocr[1] != settings.parsing.ocr
+            if (item.indexed_with or legacy) != key or other_ocr:
+                stale.append(item)
+        return stale
 
     async def _read_file(
         self,
@@ -2087,13 +2290,15 @@ class KnowledgeService:
             doc = without(doc, set(repeats_of(s)))
         if rebuild and existing is not None:
             settled = await self._reindex(
-                who, s, existing, name=name, doc=doc, read_with=read_with(answer), title_given=origin.title, lines=lines
-            )
+                who, s, existing, name=name, doc=doc, read_with=read_with(answer), readers=page_readers(answer),
+                title_given=origin.title, lines=lines,
+            )  # fmt: skip
         else:
             fetched: ItemFetched = {**origin.extra, "lines": lines}
             settled = await self._index(
                 who, s, existing, file_id=found.file_id, name=name, mime=found.mime, doc=doc, size=found.size,
-                digest=found.digest, read_with=read_with(answer), path=origin.path, extra=fetched,
+                digest=found.digest, read_with=read_with(answer), readers=page_readers(answer), path=origin.path,
+                extra=fetched,
                 title_given=origin.title, allowed=origin.allowed,
             )  # fmt: skip
         await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
@@ -2225,6 +2430,7 @@ class KnowledgeService:
         doc: ParsedDocument,
         size: int,
         read_with: str | None = None,
+        readers: dict[str, str] | None = None,
         path: str | None = None,
         extra: ItemFetched | None = None,
         title_given: str | None = None,
@@ -2244,7 +2450,7 @@ class KnowledgeService:
         ):
             # The same text after cleaning (a page with no change signal, served with a new timestamp or token): no new
             # version. It keeps the snapshot just read and its markers, so the next run compares against them.
-            kept: ItemChanges = {"file_id": file_id, "digest": digest, "size": size}
+            kept: ItemChanges = {"file_id": file_id, "digest": digest, "size": size, "page_readers": readers}
             fetched = extra or {}
             if "marker" in fetched:
                 kept["marker"] = fetched["marker"]
@@ -2287,6 +2493,7 @@ class KnowledgeService:
             "created_at": existing.created_at if existing else now,
             "processed_at": now,
             "read_with": read_with,
+            "page_readers": readers,
             "indexed_with": None if error else self.key_of(s),
             "content_digest": None if error else document_digest(doc, split_settings(settings)),
             "duplicate_of": None,
@@ -2327,7 +2534,71 @@ class KnowledgeService:
             assert existing is not None
             return settled_row(existing, {}, unchanged=True)
         await self._settle_drafts(who, s, item_id, chunks, result)
+        if not error:
+            await self._write_card(
+                who, s, item_id, version=version, digest=item["content_digest"], title=title, chunks=chunks
+            )
         return await self._duplicates(who, s, settled_new(item))
+
+    async def _write_card(
+        self,
+        who: Who,
+        s: SourceRow,
+        item_id: str,
+        *,
+        version: int,
+        digest: str | None,
+        title: str,
+        chunks: list[PieceWrite],
+    ) -> None:
+        """The version's document card, written by the model on the run's client and ceiling under the source's
+        approved card step; nothing is asked for a source whose card step is off or not approved. A card that cannot be
+        written leaves the document indexed without one. A card already written for the same text (`digest`) stays,
+        so a rebuild or a version that changes no words does not pay for it again. Its claims follow their pieces: a
+        split that replaced the piece a claim names (a table's text, withdrawn for its rows) changes no word of the
+        document, so the card stays and each claim is tied to the live piece that holds its quote."""
+        settings = split_settings(self.settings_of(s))
+        if not card_on(settings) or not chunks:
+            return
+        if digest is not None:
+            async with isolation.request_transaction():
+                held = await self.store.card(who.tenant_id, item_id)
+            if held is not None and held.content_digest == digest:
+                async with isolation.request_transaction():
+                    live = [(c.id, c.page, c.text) for c in await self.store.chunks(who.tenant_id, item_id)]
+                if (claims := repointed(held.claims, live)) is not None:
+                    if len(claims) < len(held.claims):
+                        card_lost_claims()
+                    kept: CardWrite = {
+                        "type": held.type,
+                        "author": held.author,
+                        "doc_date": held.doc_date,
+                        "summary": held.summary,
+                        "claims": claims,
+                    }
+                    await self.store.put_card(
+                        who.tenant_id, s.team_id, item_id, version=held.version, digest=digest, card=kept
+                    )
+                return
+        with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling) as run:
+            if run.client is None:
+                return
+            card = await asyncio.to_thread(
+                write_card, on_step(run.client, CARD_STEP), title, chunks, alias=settings.model, limits=self.card_limits
+            )
+        if card is None:
+            return
+        async with isolation.request_transaction():
+            live = [(c.id, c.page, c.text) for c in await self.store.chunks(who.tenant_id, item_id)]
+        card.claims = on_stored_pieces(card.claims, live)
+        stored: CardWrite = {
+            "type": card.type,
+            "author": card.author,
+            "doc_date": card.date,
+            "summary": card.summary,
+            "claims": [{"text": c.text, "pieceId": c.piece_id, "page": c.page, "quote": c.quote} for c in card.claims],
+        }
+        await self.store.put_card(who.tenant_id, s.team_id, item_id, version=version, digest=digest, card=stored)
 
     async def _hold(  # noqa: PLR0917 - one call site, every argument a different part of the version
         self,
@@ -2446,9 +2717,12 @@ class KnowledgeService:
         *,
         limit: int | None = None,
         collection: str | None = None,
+        rerank: bool = False,
     ) -> Found:
         """The one search every caller goes through: the question rewritten when a base asks, the lanes, then the best
-        fused pieces reranked when a base asks. A step that fails leaves the search as it was and says why."""
+        fused pieces reranked when a base asks and the caller allows it. Only the query route allows it: scoring 20
+        pieces took 3 to 4 s against a search route whose callers wait 5 s (tools-service), so the search route never
+        reranks. A step that fails leaves the search as it was and says why."""
         how = search_settings(bases, limit=limit, collection=collection)
         steps = steps_for(
             [{**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval} for b in bases], self.query_alias
@@ -2473,16 +2747,36 @@ class KnowledgeService:
                 searched = question
                 rewrite["skipped"] = "timeout"
             rewrite["ms"] = ms_since(started)
-        pool = dataclasses.replace(how, limit=max(how.limit, RERANK_POOL)) if steps.rerank_alias else how
+        pool = dataclasses.replace(how, limit=max(how.limit, RERANK_POOL)) if steps.rerank_alias and rerank else how
         found = await self.retriever.search(tenant, [b.id for b in bases], searched, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
-        if steps.rerank_alias is None:
+        if steps.rerank_alias is None or not rerank:
             return found
-        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit, deadline=deadline)
+        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit)
 
-    async def _reranked(
-        self, tenant: str, found: Found, question: str, alias: str, limit: int, *, deadline: float
-    ) -> Found:
+    async def _scores(self, tenant: str, question: str, texts: list[str], alias: str) -> list[float]:
+        """The rerank score of each text, asking the model only for texts this question and model have not scored: the
+        same question over the same piece keeps its score, so the order cannot move between asks."""
+        if self.query_model is None:
+            raise QueryStepFailed("no_query_model")
+        q = hashlib.sha256(question.encode()).hexdigest()
+        # The key uses the alias name until models-service exposes the model an alias resolves to, so repointing an
+        # alias to another model reuses its old scores.
+        # A score belongs to the alias and the prompt that made it: a changed scoring prompt must not reuse old scores.
+        scorer = f"{alias}:{hashlib.sha256(RERANK_SYSTEM.encode()).hexdigest()[:12]}"
+        digests = [hashlib.sha256(t.encode()).hexdigest() for t in texts]
+        have = await self.store.cached_scores(tenant, q, scorer, list(dict.fromkeys(digests)))
+        missing = list(dict.fromkeys(d for d in digests if d not in have))
+        if missing:
+            first = dict(zip(digests, texts, strict=True))
+            asked = await self.query_model.scores(question, [first[d] for d in missing], alias=alias, tenant=tenant)
+            fresh = {d: v for d, v in zip(missing, asked, strict=True) if v is not None}
+            # A piece the reply left out is stored with no score, so a later ask scores it; this ask ranks it last.
+            await self.store.save_scores(tenant, q, scorer, fresh)
+            have = {**have, **fresh}
+        return [have.get(d, 0.0) for d in digests]
+
+    async def _reranked(self, tenant: str, found: Found, question: str, alias: str, limit: int) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
         when the reranker cannot answer."""
         started = time.monotonic()
@@ -2493,11 +2787,11 @@ class KnowledgeService:
             try:
                 if self.query_model is None:
                     raise QueryStepFailed("no_query_model")
-                async with asyncio.timeout_at(deadline):
-                    scores = await self.query_model.scores(question, [p.text for p in pool], alias=alias, tenant=tenant)
-                ranked = sorted(
-                    zip(pool, scores, strict=True), key=lambda ps: ps[1], reverse=True
-                )  # sorted is stable, so equal scores keep the fused order
+                async with asyncio.timeout(self.rerank_wait_s):
+                    scores = await self._scores(tenant, question, [_judged_text(p) for p in pool], alias)
+                # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
+                # ordered by the fused score, then the piece id, so the same question returns the same first piece.
+                ranked = order_by_band(list(zip(pool, scores, strict=True)), tie=self.rerank_tie)
                 passages = [dataclasses.replace(p, reranked=s) for p, s in ranked[:limit]]
                 rerank["ran"], rerank["scored"] = True, len(pool)
             except QueryStepFailed as e:
@@ -2518,7 +2812,7 @@ class KnowledgeService:
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
-        found = await self._retrieve(who.tenant_id, [b], question, collection=collection)
+        found = await self._retrieve(who.tenant_id, [b], question, collection=collection, rerank=True)
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}
@@ -2528,30 +2822,18 @@ class KnowledgeService:
             return sources[item.source_id].name if item and item.source_id in sources else ""
 
         retrieval_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
-        rule = settings_of(b)["answer"]
-        answer = passages[0].snippet if passages else rule["noAnswerMessage"]
-        shape, synthesis_ms, skipped = "chunks", 0, None
-        if passages and rule["shape"] == "answer_with_citations":
-            alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
-            synthesis = time.monotonic()
-            try:
-                written = await self._written(who.tenant_id, question, passages, alias)
-                held = withheld(
-                    written,
-                    shape=rule["shape"],
-                    withhold_uncited=bool(rule["withholdUncited"]),
-                    no_answer_message=rule["noAnswerMessage"],
-                )
-                answer = held or written
-                shape, synthesis_ms = "answer_with_citations", ms_since(synthesis)
-            except QueryStepFailed as e:
-                skipped = e.reason
+        read_by = await self._read_by(who, passages, items, sources)
+        w = await self._answer_from(who.tenant_id, question, passages, b)
+        answer, shape, synthesis_ms, skipped, declined = w.answer, w.shape, w.synthesis_ms, w.skipped, w.declined
         return {
             "id": new_id("qry"),
             "question": question,
             "matchers": [],
             "answer": answer,
-            "citations": [
+            # A declined answer cites nothing: the pieces that matched did not support it.
+            "citations": []
+            if declined
+            else [
                 {
                     "n": n + 1,
                     "documentId": p.item_id,
@@ -2559,6 +2841,7 @@ class KnowledgeService:
                     "section": p.section,
                     **cast(CitationParts, {"page": p.page} if p.page else {}),
                     **piece_parts(p.position),
+                    **cast(CitationParts, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
                     "version": f"v{p.version}",
                     "snippet": p.snippet,
                 }
@@ -2574,12 +2857,13 @@ class KnowledgeService:
                     "lanes": p.lanes,
                     "location": _location(p.section, p.page),
                     "text": p.text,
-                    "rejected": False,
+                    "rejected": declined,
                     "version": f"v{p.version}",
+                    **cast(ChunkView, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
                 }
                 for n, p in enumerate(passages)
             ],
-            **cast(FoundParts, {"noAnswer": True} if not passages else {}),
+            **cast(FoundParts, {"noAnswer": True} if not passages or declined else {}),
             **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True)),
             "retrievalMs": retrieval_ms,
             "synthesisMs": synthesis_ms,
@@ -2587,13 +2871,134 @@ class KnowledgeService:
             **cast(FoundParts, {"answerSkipped": skipped} if skipped else {}),
         }
 
+    async def _answer_from(self, tenant: str, question: str, passages: list[Passage], b: BaseRow) -> Written:
+        """The answer to `question` from `passages` under base `b`'s answer settings and query model: the first
+        passage's snippet for a chunks base, a written answer otherwise, declined with the base's message when it
+        cites nothing the base allows, says the passages do not hold it, or names a subject no cited passage does."""
+        rule = settings_of(b)["answer"]
+        if not passages or rule["shape"] != "answer_with_citations":
+            return Written(passages[0].snippet if passages else rule["noAnswerMessage"], "chunks", 0, None, False)
+        alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
+        synthesis = time.monotonic()
+        try:
+            written = await self._written(tenant, question, passages, alias)
+        except QueryStepFailed as e:
+            # The passages are listed below; they are not the answer, so the answer says none was written.
+            said = ANSWER_SLOW if e.reason == "timeout" else ANSWER_NOT_WRITTEN
+            return Written(said, "chunks", 0, e.reason, False)
+        cited = [f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
+        absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
+        # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
+        held = (
+            (rule["noAnswerMessage"] or NO_ANSWER)
+            if absent or isinstance(written, NotFoundAnswer) or states_no_answer(written)
+            else withheld(
+                written,
+                shape=rule["shape"],
+                withhold_uncited=bool(rule["withholdUncited"]),
+                no_answer_message=rule["noAnswerMessage"],
+            )
+        )
+        return Written(held or written, "answer_with_citations", ms_since(synthesis), None, held is not None)
+
+    async def answer_over(self, who: Who, kb_ids: list[str], question: str) -> Json:
+        """One answer from several bases, for a risk project's Ask (its own base, then the team's corpus) and the Risk
+        home's Ask (the corpus alone). The first base must be one the caller may read and not deleted, or the answer is
+        refused as search refuses an unknown id, so a deleted project base never answers from the corpus alone. Each
+        further base is read only when the caller may read it, and `read` lists the bases read, so a caller learns that
+        one was left out without a second request. The first base's answer settings and query model write the answer,
+        as the single-base query does; an answer citing a passage number the reply does not list is declined."""
+        readable = {b.id: b for b in await self.readable_bases(who)}
+        ids = list(dict.fromkeys(kb_ids))
+        if ids[0] not in readable:
+            raise NotFound(f"No knowledge base with id {ids[0]}.")
+        bases = [readable[k] for k in ids if k in readable]
+        started = time.monotonic()
+        found = await self._retrieve(who.tenant_id, bases, question, rerank=True)
+        passages = found.passages
+        retrieval_ms = ms_since(started)
+        w = await self._answer_from(who.tenant_id, question, passages, bases[0])
+        answer, no_answer = w.answer, w.declined
+        # A number past the listed passages points at nothing the person can check, so the answer is not shown.
+        written = w.shape == "answer_with_citations"
+        unlisted = written and any(n < 1 or n > len(passages) for n in cited_numbers(answer))
+        if not passages or (unlisted and not no_answer):
+            answer, no_answer = settings_of(bases[0])["answer"]["noAnswerMessage"] or NO_ANSWER, True
+        # A declined answer cites nothing: the pieces that matched did not support it.
+        citations: list[JsonValue] = []
+        for n, p in enumerate([] if no_answer else passages, 1):
+            cited: Json = {"n": n, "kbId": p.kb_id, "documentId": p.item_id, "title": p.title, "section": p.section}
+            if p.page:
+                cited["page"] = p.page
+            if (piece := piece_parts(p.position).get("pieceNumber")) is not None:
+                cited["pieceNumber"] = piece
+            citations.append({**cited, "version": f"v{p.version}", "snippet": p.snippet})
+        return {
+            "id": new_id("qry"),
+            "question": question,
+            "answer": answer,
+            "read": [b.id for b in bases],
+            "citations": citations,
+            **({"noAnswer": True} if no_answer else {}),
+            "shape": w.shape,
+            **({"answerSkipped": w.skipped} if w.skipped else {}),
+            "retrievalMs": retrieval_ms,
+            "synthesisMs": w.synthesis_ms,
+        }
+
+    async def _read_by(
+        self, who: Who, passages: list[Passage], items: dict[str, ItemRow], sources: dict[str, SourceRow]
+    ) -> dict[tuple[str, int], str]:
+        """How each returned page was read (text, ocr or model), by (item, page): from what the item kept when it was
+        indexed, or for an item indexed before it kept that, from documents-service's reading of its file once. A file
+        with no reading at hand has no entry, and its citations say nothing about it."""
+        out: dict[tuple[str, int], str] = {}
+        asked: list[str] = []
+        for item_id in dict.fromkeys(p.item_id for p in passages):
+            kept = items[item_id].page_readers if item_id in items else None
+            if kept is None:
+                asked.append(item_id)
+                continue
+            for number, reader in kept.items():
+                out[(item_id, int(number))] = reader
+        readings = self.readings
+        if readings is None or not asked:
+            return out
+
+        async def read(item_id: str) -> tuple[str, dict[str, JsonValue] | None]:
+            i = items.get(item_id)
+            s = sources.get(i.source_id) if i else None
+            if i is None or s is None or not i.file_id:
+                return item_id, None
+            try:
+                answer = await readings.reading(
+                    who.tenant_id,
+                    source_team(s),
+                    i.file_id,
+                    ocr=self.settings_of(s).parsing.ocr,
+                    pictures=s.sensitivity,
+                )
+            except (DocumentsRefused, ServiceUnreachable):
+                return item_id, None
+            return item_id, answer
+
+        # One reading per file, asked together: each is a call to documents-service.
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(read(n)) for n in asked]
+        for item_id, answer in (t.result() for t in tasks):
+            for page in json_list(answer.get("pages")) if answer else []:
+                row = json_object(page)
+                out[(item_id, narrow.field(row, "number", int, 0))] = str(row.get("source") or "text")
+        return out
+
     async def _written(self, tenant: str, question: str, passages: list[Passage], alias: str) -> str:
         """The answer a chat model writes from the passages, numbered as the citations are, so its [n] is citation n.
-        Bounded by the search wait, so a slow model gives the passages back instead of holding the Playground."""
+        Bounded by its own wait, longer than the search's: a model writes for seconds where retrieval takes
+        milliseconds, and a slow one gives the passages back with the reason instead of holding the Playground."""
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
         try:
-            async with asyncio.timeout(self.search_wait_s):
+            async with asyncio.timeout(self.answer_wait_s):
                 return await self.query_model.answer(question, passages, alias=alias, tenant=tenant)
         except TimeoutError as e:
             raise QueryStepFailed("timeout") from e
@@ -2694,11 +3099,84 @@ class KnowledgeService:
         )
         await self.store.update_source(who.tenant_id, source_id, values, audit=entry)
         changed = s.model_copy(update=values)
+        after = self.settings_of(changed)
         rebuild = None
-        if rebuild_for(before, self.settings_of(changed)) != "none":
-            rebuild = await self.start_rebuild(who, changed)
+        newly_carded = card_on(after.ingest) and not card_on(before.ingest)
+        if newly_carded or rebuild_for(before, after) != "none":
+            rebuild = await self.start_rebuild(who, changed, cards=newly_carded)
         _, by_source = await self._joined(who.tenant_id)
         return {**self._source(changed, by_source.get(source_id, [])), "rebuild": rebuild}
+
+    def split_upgrade(self, s: SourceRow) -> SourceChanges | None:
+        """What the schedule saves on a source to settle the table rows default on it (settings.kb_table_rows_default),
+        once, in its marks in `config`. Rows are the default: a source on the steps before table rows moves to the steps
+        with them. Any other source, on rows already, on other steps, or saved with none, is only marked, and the change
+        has no `settings`: a person who later saves the old steps on it chose them, which an unmarked source could not
+        tell from the old default. With the switch off, a source the schedule saw under the default moves back the same
+        way, and one on other steps is only marked. A source never seen under the default stays unmarked while the
+        switch is off, so the move to rows still reaches it when the switch is turned on. None once it is settled, and
+        for a website's pages, whose help centre steps the default never changes."""
+        if kind_of(s) == "web":
+            return None
+        now = self.settings_of(s)
+        marks: Json = dict(s.config or {})
+        steps = list(now.ingest.strategies)
+        plain = [x for x in steps if x != "card"]
+        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        if self.table_rows:
+            # Each way is decided once; forward is skipped once either mark exists, so mixed switches settle.
+            if TABLE_ROWS_MOVED in marks or TABLE_ROWS_REVERTED in marks:
+                return None
+            if plain != LEGACY_DOCUMENTS_SPLIT:
+                return {"config": {**marks, TABLE_ROWS_MOVED: stamp}}
+            moved, mark = list(FILE_SPLIT), TABLE_ROWS_MOVED
+        else:
+            if TABLE_ROWS_MOVED not in marks or TABLE_ROWS_REVERTED in marks:
+                return None
+            if plain != FILE_SPLIT:
+                return {"config": {**marks, TABLE_ROWS_REVERTED: stamp}}
+            moved, mark = list(LEGACY_DOCUMENTS_SPLIT), TABLE_ROWS_REVERTED
+        if "card" in steps:
+            moved.append("card")
+        settings = wire(self._merged(now, {"ingest": {"strategies": [*moved]}}))
+        return {"settings": settings, "config": {**marks, mark: stamp}}
+
+    async def upgrade_split(self, who: Who, s: SourceRow, *, rebuild: bool = True) -> RunView | None:
+        """Saves what `split_upgrade` names (the settings change as the schedule's own entry in the audit log, and the
+        marks in `config`), then, with `rebuild`, rebuilds the items split under other steps from their stored
+        readings. The source's lease is held for the save and the source is read again under it: a running sync saves
+        its config whole from the row it read and would erase a mark written beside it, so a source a run holds waits
+        for the next pass. None when no run started: no item split under other steps keeps a file to rebuild from (one
+        fetched before fetched content was kept is rebuilt at its next sync, so a run for it would end the same and
+        start again), or a run holds the source."""
+        tenant, source_id = who.tenant_id, str(s.id)
+        lease = await self.take_lease(tenant, source_id)
+        if lease is None:
+            return None
+        try:
+            found = await self.store.sources(tenant, [source_id])
+            if not found:
+                return None
+            s = found[0]
+            if (values := self.split_upgrade(s)) is not None:
+                if "settings" in values:
+                    # The audit entry is the record a person reads, so it names the steps; the marks are not shown.
+                    entry = audit_entry(
+                        who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(),
+                        {"settings": values["settings"]}, actor=who.email,
+                    )  # fmt: skip
+                    await self.store.update_source(tenant, source_id, values, audit=entry)
+                else:
+                    await self.store.update_source(tenant, source_id, values)
+                s = s.model_copy(update=values)
+        finally:
+            await lease.release()
+        if not rebuild:
+            return None
+        items = await self.store.items(tenant, source_ids=[source_id])
+        if not any(i.file_id for i in self.stale_items(s, items, reread=False)):
+            return None
+        return await self.start_rebuild(who, s, reread=False)
 
     async def estimate_ai_steps(self, who: Who, source_id: str) -> AiEstimateView:
         """The chosen AI steps' calls and tokens, from a preview split of up to ESTIMATE_SAMPLE indexed items with a
@@ -2713,8 +3191,11 @@ class KnowledgeService:
         for item in sample if steps else []:
             doc = await self._stored_document(who, s, item)
             if doc is not None:
-                await asyncio.to_thread(split, doc, settings, model=counter, preview=True)
+                result = await asyncio.to_thread(split, doc, settings, model=counter, preview=True)
                 read += 1
+                if "card" in steps:  # one card call per document, on its pieces up to the card's character limit
+                    counter.calls += 1
+                    counter.input_tokens += min(sum(len(c.text) for c in result.chunks), self.card_limits.chars) // 4
         scale = len(indexed) / read if read else 0.0
         return {
             "steps": steps,
@@ -2776,10 +3257,9 @@ class KnowledgeService:
         await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
         return await self.tombstones(who, source_id)
 
-    @staticmethod
-    def _merged(current: SourceSettings, given: dict[str, JsonValue]) -> SourceSettings:
+    def _merged(self, current: SourceSettings, given: dict[str, JsonValue]) -> SourceSettings:
         try:
-            return merged(current, given)
+            return merged(current, given, table_rows=self.table_rows)
         except InvalidSettings as e:
             raise ValidationFailed(str(e), code="invalid_settings") from e
 
@@ -2794,7 +3274,9 @@ class KnowledgeService:
         b = await self._changeable(who, kb_id)
         await self.store.detach(who.tenant_id, kb_id, source_id)
         by_kb, _ = await self._joined(who.tenant_id)
-        return self._base(b, by_kb.get(kb_id, []), await self._counts(who.tenant_id))
+        return self._base(
+            b, by_kb.get(kb_id, []), await self._counts(who.tenant_id), named=await self._owner_names(who, [b.owner])
+        )
 
     async def refresh(self, who: Who, kb_id: str, *, retry: bool = False) -> BaseView:
         """Syncs every source the knowledge base reads that is not paused (the knowledge base's owner keeps what it
@@ -2808,12 +3290,13 @@ class KnowledgeService:
                 except Conflict:
                     # Running now: that run brings it up to date.
                     continue
-        fresh = await self.store.base(who.tenant_id, kb_id)
+        fresh = await self.store.base(who.tenant_id, kb_id) or b
         return self._base(
-            fresh or b,
+            fresh,
             by_kb.get(kb_id, []),
             await self._counts(who.tenant_id),
             await self._jobs(who.tenant_id, by_kb.get(kb_id, [])),
+            await self._owner_names(who, [fresh.owner]),
         )
 
     # ── Item review and lookups ──────────────────────────────────────────
@@ -2824,6 +3307,8 @@ class KnowledgeService:
             raise NotFound("No item with that id.")
         i = found[0]
         s = await self._source_row(who, i.source_id)
+        if not who.reads(s.team_id):
+            raise NotFound("No item with that id.")
         self._may_change(who, s.team_id, i.title, step)
         return i, s
 
@@ -2863,14 +3348,16 @@ class KnowledgeService:
             "verified_at": datetime.now(UTC) if verified else None,
         }
         await self.store.update_item(who.tenant_id, item_id, values)
-        return self._item(i.model_copy(update=values), s, await self._copies(who, [i]))
+        named = await self._owner_names(who, [i.owner])
+        return self._item(i.model_copy(update=values), s, await self._copies(who, [i]), named)
 
     async def set_item_owner(self, who: Who, item_id: str, owner: str) -> ItemView:
         if not owner.strip():
             raise ValidationFailed("A document always has an owner.")
         i, s = await self._changeable_item(who, item_id)
         await self.store.update_item(who.tenant_id, item_id, {"owner": owner.strip()})
-        return self._item(i.model_copy(update={"owner": owner.strip()}), s, await self._copies(who, [i]))
+        named = await self._owner_names(who, [owner.strip()])
+        return self._item(i.model_copy(update={"owner": owner.strip()}), s, await self._copies(who, [i]), named)
 
     async def lookups(self, who: Who) -> dict[str, list[str]]:
         bases = await self.store.bases(who.tenant_id)
@@ -3004,7 +3491,14 @@ class KnowledgeService:
         ids = sorted({i.duplicate_of for i in items if i.duplicate_of})
         return {c.id: c for c in await self.store.copy_names(who.tenant_id, ids)} if ids else {}
 
-    def _item(self, i: ItemRow, s: SourceRow, copies: dict[str, CopyName] | None = None) -> ItemView:
+    def _item(
+        self,
+        i: ItemRow,
+        s: SourceRow,
+        copies: dict[str, CopyName] | None = None,
+        named: Mapping[str, str] | None = None,
+    ) -> ItemView:
+        """`named` is `_owner_names` of the page's owners; an owner it does not hold is shown as stored."""
         copy = (copies or {}).get(i.duplicate_of) if i.duplicate_of else None
         return {
             "id": i.id,
@@ -3029,6 +3523,7 @@ class KnowledgeService:
             "metadata": {},
             "acl": [],
             "owner": i.owner,
+            "ownerName": (named or {}).get(i.owner, i.owner),
             "version": f"v{i.version}",
             "effectiveDate": (i.processed_at or i.created_at).date().isoformat(),
             **self.review_state(s),
@@ -3044,10 +3539,14 @@ class KnowledgeService:
         }
 
     async def source_items(self, who: Who, source_id: str, q: ListParams) -> ListPage:
-        s = await self._source_row(who, source_id)
-        page, items = await self.store.item_page(who.tenant_id, source_id, q)
-        copies = await self._copies(who, items)
-        page["data"] = [{**self._item(i, s, copies)} for i in items]
+        """A source's documents read in one transaction; then, with none open, the owners' names, asked once for the
+        page."""
+        async with isolation.request_transaction():
+            s = await self._source_row(who, source_id)
+            page, items = await self.store.item_page(who.tenant_id, source_id, q)
+            copies = await self._copies(who, items)
+        named = await self._owner_names(who, (i.owner for i in items))
+        page["data"] = [{**self._item(i, s, copies, named)} for i in items]
         # Counted as stored; shown under the console's names, so an item being read counts as processing.
         shown: dict[str, int] = {}
         for status, n in page["facets"].get("status", {}).items():
@@ -3152,7 +3651,8 @@ class KnowledgeService:
             await self.store.update_item(who.tenant_id, item.id, {"url": url})
             item = item.model_copy(update={"url": url})
         outcome = "unchanged" if same else "created" if before is None else "updated"
-        return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]))}
+        named = await self._owner_names(who, [item.owner])
+        return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]), named)}
 
     async def add_documents(self, who: Who, kb_id: str, file_ids: list[str]) -> AddedDocumentsView:
         """Files from Files added to the base: into its own documents source, made and attached the first
@@ -3193,18 +3693,21 @@ class KnowledgeService:
 
     async def documents(self, who: Who, kb_id: str, q: ListParams) -> ListPage:
         """The base's documents, chosen, counted and paged in SQL; a source's freshness and tags, which the filters and
-        facets read, are worked out here from the base's sources."""
-        if await self.store.base(who.tenant_id, kb_id) is None:
-            raise NotFound("No knowledge base with that id.")
-        by_kb, _ = await self._joined(who.tenant_id)
-        sources = {s.id: s for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))}
-        freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
-        tags = {sid: s.tags for sid, s in sources.items()}
-        page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
-        copies = await self._copies(who, items)
+        facets read, are worked out here from the base's sources. Read in one transaction; then, with none open, the
+        owners' names, asked once for the page."""
+        async with isolation.request_transaction():
+            if await self.store.base(who.tenant_id, kb_id) is None:
+                raise NotFound("No knowledge base with that id.")
+            by_kb, _ = await self._joined(who.tenant_id)
+            sources = {s.id: s for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))}
+            freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
+            tags = {sid: s.tags for sid, s in sources.items()}
+            page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
+            copies = await self._copies(who, items)
+        named = await self._owner_names(who, (i.owner for i in items))
         page["data"] = [
             {
-                **self._item(i, sources[i.source_id], copies),
+                **self._item(i, sources[i.source_id], copies, named),
                 "sourceName": sources[i.source_id].name,
                 "docType": doc_type(i.mime, sources[i.source_id].type, bool(i.url)),
             }
@@ -3276,6 +3779,74 @@ class KnowledgeService:
                 answer = None
         return item_text(item_id, i.file_id or None, i.mime or None, answer, settings.cleaning, page=page)
 
+    async def item_card(self, who: Who, item_id: str) -> Json:
+        """The item's card, or why it has none. Another team's item is not found, as for the item itself."""
+        async with isolation.request_transaction():
+            found = await self.store.items(who.tenant_id, item_id=item_id)
+            if not found:
+                raise NotFound("No item with that id.")
+            i = found[0]
+            s = await self._source_row(who, i.source_id)
+            card = await self.store.card(who.tenant_id, item_id)
+        empty: Json = {
+            "itemId": item_id,
+            "status": "none",
+            "type": "",
+            "author": "",
+            "date": "",
+            "summary": "",
+            "claims": [],
+        }
+        if i.status == "failed":
+            return {**empty, "reason": "This document could not be read, so it has no card."}
+        settings = split_settings(self.settings_of(s))
+        if "card" not in settings.strategies:
+            return {**empty, "reason": "Document cards are off for this source, so no card is written."}
+        if not card_on(settings):
+            return {
+                **empty,
+                "reason": "The knowledge owner has not approved this source's document cards, so no card is written.",
+            }
+        if card is None:
+            return {**empty, "reason": "No card has been written for this document yet."}
+        written_for = card.content_digest
+        if (written_for != i.content_digest) if written_for is not None else (card.version != i.version):
+            # The model failed, the ceiling was spent or the version was held: the stored card describes other text.
+            return {**empty, "reason": "No card has been written for this version of the document yet."}
+        shown = await self._shown_text(who, i, s)
+        return {
+            "itemId": item_id,
+            "status": "done",
+            "reason": None,
+            "type": card.type,
+            "author": card.author,
+            "date": card.doc_date,
+            "summary": card.summary,
+            "claims": card.claims if shown is None else shown_claims(card.claims, shown),
+        }
+
+    async def _shown_text(self, who: Who, i: ItemRow, s: SourceRow) -> list[tuple[int | None, str]] | None:
+        """Every paragraph the document view shows for the item, with its page, from documents-service's reading; None
+        when there is no reading to check against."""
+        if not i.file_id or self.readings is None:
+            return None
+        settings = self.settings_of(s)
+        try:
+            answer = await self.readings.reading(
+                who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
+            )
+        except (DocumentsRefused, ServiceUnreachable):
+            return None
+        if answer.get("status") != "done":
+            return None
+        shown: list[tuple[int | None, str]] = []
+        view = item_text(i.id, i.file_id, i.mime or None, answer, settings.cleaning, every_page=True)
+        for section in json_list(view.get("sections")):
+            for block in json_list(json_object(section).get("blocks")):
+                b = json_object(block)
+                shown.append((narrow.field(b, "page", int, 0) or None, str(b.get("text") or "")))
+        return shown
+
     async def item_chunks(self, who: Who, item_id: str, params: ListParams) -> ListPage:
         """A page of the item's pieces, searched by text in SQL, each with what search matches it as: the pieces tab of
         a document, which a long document cannot load whole."""
@@ -3306,9 +3877,10 @@ class KnowledgeService:
         for u in units:
             searched.setdefault(u.chunk_id, []).append({"kind": u.kind, "text": u.text})
         reading = await self._reading_summary(who, s, i)
+        named = await self._owner_names(who, [i.owner])
         settings = self.settings_of(s)
         return {
-            **self._item(i, s, copies),
+            **self._item(i, s, copies, named),
             "reading": reading.model_dump(by_alias=True, exclude_unset=True) if reading else None,
             "settingsUsed": {
                 "preset": settings.ingest.preset,
@@ -3381,10 +3953,14 @@ def audit_entry(  # noqa: PLR0917 - each argument a different part of the entry
     name: str,
     before: Mapping[str, JsonValue],
     values: BaseChanges | SourceChanges,
+    *,
+    actor: str | None = None,
 ) -> AuditEntry | None:
     """The audit entry for a settings change: who made it, which fields changed, and each field before and after
-    (for a nested setting, its changed keys). None when nothing changed. The seed, with no caller, is not audited."""
-    if who.caller is None:
+    (for a nested setting, its changed keys). None when nothing changed. `actor` names a change no person made (the
+    schedule's, with no caller behind it); the seed, with neither, is not audited."""
+    by = actor or (who.caller.sub if who.caller is not None else None)
+    if by is None:
         return None
     changes: Json = {}
     for key, after in values.items():
@@ -3400,7 +3976,7 @@ def audit_entry(  # noqa: PLR0917 - each argument a different part of the entry
     if not changes:
         return None
     return {
-        "actor": who.caller.sub,
+        "actor": by,
         "action": action,
         "target_kind": target_kind,
         "target_id": target_id,
@@ -3536,10 +4112,12 @@ class KindDefaults(TypedDict):
     defaults: Json
 
 
-def kind_defaults(kind: str, ocr: str, *, plugin_schedule: dict[str, JsonValue] | None = None) -> KindDefaults:
+def kind_defaults(
+    kind: str, ocr: str, *, table_rows: bool, plugin_schedule: dict[str, JsonValue] | None = None
+) -> KindDefaults:
     """A new source's settings for its kind and its schedule, as create applies them."""
     schedule = WEB_SCHEDULE if kind == "web" else plugin_schedule or {"kind": "manual"}
-    return {"defaults": {**wire(defaults(kind, ocr=ocr)), "schedule": schedule}}
+    return {"defaults": {**wire(offered(kind, ocr=ocr, table_rows=table_rows)), "schedule": schedule}}
 
 
 def scope_summary(s: SourceRow) -> str:
@@ -3674,8 +4252,8 @@ def _unread(doc: ParsedDocument) -> str | None:
         said.append(f"{_pages(pages)} {'have' if many else 'has'} no text that could be read, so agents cannot cite "
                     f"{'them' if many else 'it'}.")  # fmt: skip
     if doc.ocr_pages:
-        said.append(f"{_pages(doc.ocr_pages)} {'were' if len(doc.ocr_pages) > 1 else 'was'} read by OCR; check "
-                    "a citation from it against the file.")  # fmt: skip
+        said.append(f"{_pages(doc.ocr_pages)} {'were' if len(doc.ocr_pages) > 1 else 'was'} read from the page picture;"
+                    " check a citation from it against the file.")  # fmt: skip
     said += [w for w in doc.warnings if "was not read" not in w]
     return " ".join(said) or None
 
@@ -3763,6 +4341,13 @@ _COMMON = frozenset((
 ))  # fmt: skip
 
 
+def _judged_text(p: Passage) -> str:
+    """A piece as the reranker reads it: under its document and heading, since a piece such as "Led by Dana" says
+    nothing about what it belongs to."""
+    where = f"{p.title} — {p.section}" if p.section and p.section != p.title else p.title
+    return f"{where}\n{p.text}"
+
+
 def adds_words(answer: str, passage: str) -> list[str]:
     """Words of an answer its passage never uses (common words aside): a sign the answer says more than its source."""
     words = re.findall(r"[a-z0-9]+(?:'[a-z]+)?", answer.lower())
@@ -3776,8 +4361,15 @@ def detail_of(change: ChangeRow) -> dict[str, JsonValue]:
 
 
 def ai_steps_on(settings: IngestSettings) -> bool:
-    """Whether the split will ask a model: an AI step chosen and approved."""
-    return any(step in AI_STEPS and ai_step_allowed(settings, step, preview=False) for step in settings.strategies)
+    """Whether the split will ask a model: a split AI step chosen and approved."""
+    return any(
+        step in SPLIT_AI_STEPS and ai_step_allowed(settings, step, preview=False) for step in settings.strategies
+    )
+
+
+def card_on(settings: IngestSettings) -> bool:
+    """Whether a document card is written: the card step chosen and approved."""
+    return "card" in settings.strategies and ai_step_allowed(settings, "card", preview=False)
 
 
 def _stored_tuple(value: JsonValue) -> tuple[str, ...]:
@@ -3897,6 +4489,7 @@ class ItemView(ItemParts):
     metadata: Json
     acl: list[str]
     owner: str
+    ownerName: str
     version: str
     effectiveDate: str
     freshness: str
@@ -3929,6 +4522,7 @@ class SourceCounts(TypedDict, total=False):
 
     indexed: int
     failed: int
+    documents: int
     chunks: int
     synced: datetime | None
     freshness: str
@@ -4027,6 +4621,7 @@ class BaseView(BaseParts):
     description: str
     color: str
     owner: str
+    ownerName: str
     sources: list[SourceLink]
     collections: list[str]
     precedence: list[dict[str, str]]
@@ -4302,6 +4897,7 @@ class ChangeListView(TypedDict):
 class CitationParts(TypedDict, total=False):
     page: int
     pieceNumber: int
+    readBy: str
 
 
 def piece_parts(position: int | None) -> CitationParts:
@@ -4330,6 +4926,7 @@ class ChunkView(TypedDict):
     text: str
     rejected: bool
     version: str
+    readBy: NotRequired[str]
 
 
 class FoundParts(TypedDict, total=False):
@@ -4498,15 +5095,29 @@ def tool_name(slug: str) -> str:
     return f"search_{slug}"[:64].rstrip("_") or "search_knowledge"
 
 
-def settings_of(b: BaseRow) -> Sections:
+def settings_of(b: BaseRow, *, table_rows: bool = True) -> Sections:
     """Every settings section of a base as it applies (`sections_of`)."""
-    return sections_of(b.slug, b.retrieval, b.settings)
+    return sections_of(b.slug, b.retrieval, b.settings, table_rows=table_rows)
 
 
-def sections_of(slug: str, retrieval: Json, saved: Json | None) -> Sections:
+def rows_turned_off(saved: Json | None, sent: JsonValue, *, table_rows: bool) -> bool:
+    """Whether a base keeps Table rows off after a save that sends `sent` (its source defaults, or None) over the
+    `saved` settings: a save naming exactly the old steps while rows are the default is a person turning them off, one
+    naming other steps turns them on, and one naming no steps keeps what the base had. While the kill switch is off
+    the old steps are what every base reads, so a save of them then is no one's choice."""
+    held = bool((saved or {}).get(TABLE_ROWS_OFF))
+    steps = sent.get("strategies") if isinstance(sent, dict) else None
+    if steps is None:
+        return held
+    old = steps == LEGACY_DOCUMENTS_SPLIT
+    return old if table_rows else held and old
+
+
+def sections_of(slug: str, retrieval: Json, saved: Json | None, *, table_rows: bool = True) -> Sections:
     """Every settings section of a base as it applies: the defaults under what the base stored, with keys it no longer
     keeps left out. A base saved before the answer section existed keeps the answer shape and no-answer message it held
-    in its retrieval settings."""
+    in its retrieval settings. `table_rows` is the kill switch (settings.kb_table_rows_default): while it is off the
+    default source steps are the old ones, and a base holding either default list reads them."""
     held = dict(retrieval)
     out: Json = {
         "retrieval": {
@@ -4522,9 +5133,19 @@ def sections_of(slug: str, retrieval: Json, saved: Json | None) -> Sections:
         earlier["noAnswerMessage"] = str(held["noAnswerMessage"])
     for name, default in narrow.an_object(DEFAULT_SETTINGS, "settings").items():
         given = {**(earlier if name == "answer" else {}), **narrow.an_object((saved or {}).get(name) or {}, name)}
-        out[name] = {
-            k: v for k, v in {**narrow.an_object(default, name), **given}.items() if k in _keys(SECTIONS[name])
-        }
+        floor: Json = dict(narrow.an_object(default, name))
+        if name == "sourceDefaults":
+            steps = given.get("strategies")
+            if not table_rows:
+                floor["strategies"] = [*LEGACY_DOCUMENTS_SPLIT]
+                if steps in (LEGACY_DOCUMENTS_SPLIT, FILE_SPLIT):
+                    del given["strategies"]
+            elif steps == LEGACY_DOCUMENTS_SPLIT and not (saved or {}).get(TABLE_ROWS_OFF):
+                # Every base saved its default steps with the rest of its settings, so one holding the steps from
+                # before table rows, with no person's turning them off on record, never chose them: it reads the
+                # current default, and its new sources are not kept off rows.
+                del given["strategies"]
+        out[name] = {k: v for k, v in {**floor, **given}.items() if k in _keys(SECTIONS[name])}
     access = narrow.an_object(out["access"], "access")
     out["access"] = {"mcp": {"toolName": tool_name(slug), **dict(narrow.an_object(access.get("mcp") or {}, "mcp"))}}
     return SECTIONS_READ(out)

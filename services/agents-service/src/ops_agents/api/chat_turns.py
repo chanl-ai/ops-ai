@@ -70,8 +70,8 @@ async def enqueue(rt: Runtime, thread_id: str, team_id: str, run_id: str, turn_i
 
 
 async def unfinished(rt: Runtime, run_id: str) -> bool:
-    """Whether the reply run `run_id`'s row is still queued or claimed: its process is still closing, or a worker has
-    yet to take it over under a live lease, so a write of it may be in flight."""
+    """Whether the reply run `run_id`'s row is claimed under a live lease: its process is still closing, or a worker
+    took it over, so a write of it may be in flight. A queued or lapsed row does not count."""
     return await turn_queue(rt).open_key(f"turn:{run_id}")
 
 

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Cold knowledge proof clears real scores",
+  "description": "The proof's cold flag now empties the rerank scores of the database the stack reads, so a cold run asks the model again."
+}

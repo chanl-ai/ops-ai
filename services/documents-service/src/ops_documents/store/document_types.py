@@ -65,8 +65,11 @@ document_type_versions = sa.Table(
     sa.Column("templates", sa.Text),
     # Checks across fields, JSON; null on versions saved before, read as none.
     sa.Column("checks", sa.Text),
-    # Whether reads may show the model the page image; null on versions saved before, read as off.
+    # The version's reading tier: true accurate, false fast, null the team's default (versions saved before it was
+    # inherited were set to false by the migration that made null mean that).
     sa.Column("page_images", sa.Boolean),
+    # What every reader of the version is told about this kind of document; null when none.
+    sa.Column("instructions", sa.Text),
     # How many checked reads of one layout offer a template; null on versions saved before, read as the default.
     sa.Column("offer_at", sa.Integer),
     sa.Column("note", sa.String(500)),
@@ -172,6 +175,7 @@ class VersionRow(Out):
     templates: Annotated[list[Json] | None, JSON_TEXT]
     checks: Annotated[list[Json] | None, JSON_TEXT]
     page_images: bool | None
+    instructions: str | None = None
     offer_at: int | None
     note: str | None
     created_by: str
@@ -246,7 +250,9 @@ class VersionOptions(TypedDict):
     date_order: str
     templates: JsonList
     checks: JsonList
-    page_images: bool
+    # True accurate, false fast, None the team's default.
+    page_images: bool | None
+    instructions: str | None
     offer_at: int
     note: JsonValue
 
@@ -269,7 +275,8 @@ class _VersionValues(TypedDict):
     date_order: str
     templates: str
     checks: str
-    page_images: bool
+    page_images: bool | None
+    instructions: str | None
     offer_at: int | None
     note: JsonValue
     created_by: str
@@ -381,7 +388,8 @@ class DocumentTypesStore(Store):
             "date_order": version.get("date_order") or DEFAULT_DATE_ORDER,
             "templates": json.dumps(version.get("templates") or []),
             "checks": json.dumps(version.get("checks") or []),
-            "page_images": bool(version.get("page_images")),
+            "page_images": version.get("page_images"),
+            "instructions": version.get("instructions"),
             "offer_at": version.get("offer_at"),
             "note": version.get("note"),
             "created_by": version["created_by"],

@@ -1,0 +1,512 @@
+// uc-1000 a risk admin creates a project, ui layer: docs/usecases/platform-service/a-risk-admin-creates-a-project.md.
+// A stack on saved risk data (OPS_RISK_SOURCE=stored) with the Policy library made, as `make demo-risk` leaves it. Priya,
+// an admin, reads the Portfolio: counted numbers only, with the rest under Not tracked yet. She then asks the Policy
+// library from the Portfolio. The Ask route is slowed, failed or altered in the browser only, so each case is certain:
+// she closes the sheet while an answer is written and finds it there on reopening; a failed answer is asked again on
+// its own turn with Try again; an answer the model did not write says so and why; a reload while an answer is on its
+// way leaves Try again, not a spinner. Screenshots go to evidenceDir('1000', 'uc').
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+
+const ADMIN = 'p.shah@harborpine.example';
+const PASSWORD = 'northfield-demo';
+// A viewer in the same team: no access.manage, so no AI Risk.
+const MEMBER = 'r.menon@harborpine.example';
+const SHOTS = evidenceDir('1000', 'uc');
+const ANSWERS = '**/v1/risk/answers';
+const QUESTION = 'Who must tell Model Risk when a vendor changes its model?';
+
+async function step(name, body, page) {
+  try {
+    await body();
+  } catch (e) {
+    await page?.screenshot({ path: join(SHOTS, `failed-${name.split(' ')[0]}.png`) }).catch(() => {});
+    check(name, false, `${String(e).slice(0, 300)} at ${page?.url() ?? 'no page'}`);
+  }
+}
+
+// OPS_LANE_CONSOLE_URL: a lane's own running stack that `make demo-risk` seeded, used as it is; else the harness starts
+// one (or, with OPS_USECASE_BASE_URL, uses a deployed one).
+const lane = process.env.OPS_LANE_CONSOLE_URL?.replace(/\/+$/, '');
+const run = lane ? (body) => body(lane) : (body) => withUiStack(body, { platform: true, platformEnv: { OPS_FLAGS: JSON.stringify(['risk_area']), OPS_RISK_SOURCE: 'stored' } });
+
+await run(
+  async (consoleUrl) => {
+    mkdirSync(SHOTS, { recursive: true });
+    const errors = [];
+    const browser = await chromium.launch();
+    try {
+      const page = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
+      const sheet = page.getByTestId('risk-ask-corpus-sheet');
+      const open = async () => {
+        await page.getByTestId('risk-ask-corpus').click();
+        await sheet.waitFor({ timeout: 30_000 });
+      };
+      const close = async () => {
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({ state: 'detached', timeout: 30_000 });
+      };
+      const ask = async (question) => {
+        await sheet.getByTestId('risk-ask-question').fill(question);
+        await sheet.getByTestId('risk-ask-question').press('Enter');
+      };
+      const settled = (turn) => turn.locator('[data-testid="risk-ask-answer"], [data-testid="risk-ask-no-answer"]').first();
+
+      await step('1 the Portfolio shows counted numbers and lists the rest as not tracked yet', async () => {
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
+        const notTracked = await page.getByTestId('risk-not-tracked').isVisible();
+        const portfolio = page.getByTestId('risk-portfolio');
+        // A number nothing counts yet is never shown as a tile, a chart or a table column.
+        const uncounted = {};
+        for (const label of ['Open risks', 'Above appetite', 'Median days to sign-off', 'Mitigations overdue']) uncounted[label] = await portfolio.getByText(label, { exact: true }).count();
+        const charts = (await page.getByTestId('risk-trend-empty').count()) + (await page.getByTestId('risk-categories-empty').count());
+        const ok = notTracked && charts === 0 && Object.values(uncounted).every((n) => n === 0);
+        check('1 the Portfolio shows counted numbers and lists the rest as not tracked yet', ok, { notTracked, charts, uncounted });
+        await page.screenshot({ path: join(SHOTS, 'portfolio-1440.png'), fullPage: true });
+      }, page);
+
+      await step('2 an answer written while the sheet is closed is there on reopening', async () => {
+        await page.route(ANSWERS, async (route) => {
+          await new Promise((r) => setTimeout(r, 4000));
+          await route.continue().catch(() => {});
+        });
+        await open();
+        const before = await sheet.getByTestId('risk-ask-turn').count();
+        await ask(QUESTION);
+        await sheet.getByTestId('risk-ask-turn').nth(before).waitFor({ timeout: 10_000 });
+        await close();
+        await page.waitForResponse(ANSWERS, { timeout: 90_000 });
+        await page.unroute(ANSWERS);
+        await open();
+        const turn = sheet.getByTestId('risk-ask-turn').nth(before);
+        const arrived = await settled(turn).waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const spinning = await turn.getByRole('status').count();
+        check('2 an answer written while the sheet is closed is there on reopening', arrived && spinning === 0, { arrived, spinning });
+        await page.screenshot({ path: join(SHOTS, 'kept-after-reopen-1440.png') });
+      }, page);
+
+      await step('3 Try again asks a failed question again on its own turn', async () => {
+        let failed = false;
+        await page.route(ANSWERS, async (route) => {
+          if (failed) return route.continue();
+          failed = true;
+          await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'knowledge_unavailable', message: 'Knowledge could not be reached.' } }) });
+        });
+        const before = await sheet.getByTestId('risk-ask-turn').count();
+        await ask('Which policy covers model changes?');
+        const turn = sheet.getByTestId('risk-ask-turn').nth(before);
+        await turn.getByTestId('risk-ask-failed').waitFor({ timeout: 30_000 });
+        await turn.getByTestId('risk-ask-try-again').click();
+        const answered = await settled(turn).waitFor({ timeout: 90_000 }).then(() => true, () => false);
+        const turns = await sheet.getByTestId('risk-ask-turn').count();
+        await page.unroute(ANSWERS);
+        check('3 Try again asks a failed question again on its own turn', answered && turns === before + 1, { answered, turns, before });
+      }, page);
+
+      await step('4 an answer the model did not write says so and why', async () => {
+        await page.route(ANSWERS, async (route) => {
+          const real = await route.fetch();
+          const body = await real.json();
+          body.data = { ...body.data, noAnswer: false, shape: 'passages', answerSkipped: 'timeout' };
+          await route.fulfill({ response: real, body: JSON.stringify(body) });
+        });
+        const before = await sheet.getByTestId('risk-ask-turn').count();
+        await ask('What does the vendor policy say about notice?');
+        const notice = sheet.getByTestId('risk-ask-turn').nth(before).getByTestId('risk-ask-answer-skipped');
+        const shown = await notice.waitFor({ timeout: 90_000 }).then(() => true, () => false);
+        const words = shown ? await notice.innerText() : '';
+        await page.unroute(ANSWERS);
+        check('4 an answer the model did not write says so and why', shown && words.includes('took longer'), { shown, words });
+      }, page);
+
+      await step('5 a reload while an answer is on its way leaves Try again, not a spinner', async () => {
+        await page.route(ANSWERS, () => new Promise(() => {}));
+        const before = await sheet.getByTestId('risk-ask-turn').count();
+        await ask('Is a vendor model change a material change?');
+        await sheet.getByTestId('risk-ask-turn').nth(before).waitFor({ timeout: 10_000 });
+        // Removed after the reload: removing it first lets the held question through, and a quick answer then lands
+        // before the reload, leaving nothing in flight to test.
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.unroute(ANSWERS);
+        await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
+        await open();
+        const turn = sheet.getByTestId('risk-ask-turn').nth(before);
+        const offered = await turn.getByTestId('risk-ask-try-again').waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const spinning = await turn.getByRole('status').count();
+        check('5 a reload while an answer is on its way leaves Try again, not a spinner', offered && spinning === 0, { offered, spinning });
+        await page.screenshot({ path: join(SHOTS, 'reload-pending-1440.png') });
+      }, page);
+
+      await step('6 a project whose documents were deleted says so and turns its Ask off', async () => {
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const href = await page.locator('a[href^="/risk/hub/"]').first().getAttribute('href', { timeout: 60_000 });
+        // The project's base answers 404 in this browser only, as Knowledge does once the base is deleted.
+        const BASE = '**/v1/knowledge-bases/kb_*';
+        await page.route(BASE, (route) =>
+          route.request().method() === 'GET'
+            ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'not_found', message: 'Not found.' } }) })
+            : route.continue(),
+        );
+        await page.goto(`${consoleUrl}${href}?tab=documents`, { waitUntil: 'domcontentloaded' });
+        const tabSays = await page.getByTestId('risk-kb-gone').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        await page.getByTestId('risk-ask-project').click();
+        const projectSheet = page.getByTestId('risk-ask-project-sheet');
+        const askSays = await projectSheet.getByTestId('risk-ask-documents-gone').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const boxOff = await projectSheet.getByTestId('risk-ask-question').isDisabled();
+        const link = projectSheet.getByRole('link', { name: 'Back to the Portfolio' });
+        const toPortfolio = (await link.count()) ? await link.getAttribute('href') : null;
+        await page.screenshot({ path: join(SHOTS, 'documents-gone-1440.png') });
+        await page.unroute(BASE);
+        check('6 a project whose documents were deleted says so and turns its Ask off', tabSays && askSays && boxOff && toPortfolio === '/risk', { tabSays, askSays, boxOff, toPortfolio });
+      }, page);
+
+      await step('7 the Portfolio Ask before a Policy library exists says to add policies first, with no permission code', async () => {
+        // The team's library read and the Ask answer as they do before a library is made, in this browser only.
+        const CORPUS = '**/v1/risk/corpus';
+        await page.route(CORPUS, (route) =>
+          route.request().method() === 'GET'
+            ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { source: 'stored', kbId: null, state: 'none', documents: null } }) })
+            : route.continue(),
+        );
+        await page.route(ANSWERS, (route) =>
+          route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'corpus_not_set', message: 'No Policy library yet.' } }) }),
+        );
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
+        await open();
+        const notice = sheet.getByTestId('risk-ask-no-library');
+        const says = await notice.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const words = says ? await notice.innerText() : '';
+        const boxOff = await sheet.getByTestId('risk-ask-question').isDisabled();
+        const link = sheet.getByRole('link', { name: 'Set up the Policy library' });
+        const toSettings = (await link.count()) ? await link.getAttribute('href') : null;
+        await page.screenshot({ path: join(SHOTS, 'no-library-1440.png') });
+        await page.unroute(CORPUS);
+        await page.unroute(ANSWERS);
+        const ok = says && words.includes('Add your policies first') && !/\(\w+\.\w+\)/.test(words) && boxOff && toSettings === '/risk/library';
+        check('7 the Portfolio Ask before a Policy library exists says to add policies first, with no permission code', ok, { says, words, boxOff, toSettings });
+      }, page);
+
+      await step('8 a team with no project sees three ordered first steps, not zeros', async () => {
+        // The Portfolio answers as it does for a new team, in this browser only.
+        const PORTFOLIO = '**/v1/risk/portfolio';
+        await page.route(PORTFOLIO, async (route) => {
+          const real = await route.fetch();
+          const body = await real.json();
+          body.data = { ...body.data, projects: [], businessLines: [] };
+          await route.fulfill({ response: real, body: JSON.stringify(body) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const steps = page.getByTestId('risk-first-steps');
+        const shown = await steps.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const order = shown ? await steps.locator('[data-testid^="risk-first-step-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))) : [];
+        const tiles = await page.getByText('Risk level high', { exact: true }).count();
+        await page.screenshot({ path: join(SHOTS, 'first-steps-1440.png'), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        await page.screenshot({ path: join(SHOTS, 'first-steps-390.png'), fullPage: true });
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        // Step 1 in mock-v2 1a and 1b's words: the lane's library exists, then (answered in this browser) it does not.
+        const first = page.getByTestId('risk-first-step-library');
+        const made = { text: await first.innerText().catch(() => ''), button: await first.getByRole('link').innerText().catch(() => '') };
+        const CORPUS_READ = '**/v1/risk/corpus';
+        await page.route(CORPUS_READ, (route) =>
+          route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { source: 'stored', kbId: null, state: 'none', documents: null } }) }) : route.continue(),
+        );
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await first.waitFor({ timeout: 60_000 }).catch(() => {});
+        await page.waitForLoadState('networkidle').catch(() => {});
+        const none = { text: await first.innerText().catch(() => ''), button: await first.getByRole('link').innerText().catch(() => '') };
+        await page.unroute(CORPUS_READ);
+        await page.unroute(PORTFOLIO);
+        const worded = made.text.includes('Policy library made') && made.button === 'Open library' && none.text.includes('Make the Policy library') && none.button === 'Make library';
+        const ok = shown && order.join() === 'risk-first-step-library,risk-first-step-lines,risk-first-step-project' && tiles === 0 && !sideways && worded;
+        check('8 a team with no project sees three ordered first steps, not zeros', ok, { shown, order, tiles, sideways, made, none });
+      }, page);
+
+      await step('9 a create refused because the agent already has a project links to that project', async () => {
+        // The create answers as it does for a taken agent, in this browser only; the holder is the seeded card project.
+        const CREATE = '**/v1/risk/projects';
+        await page.route(CREATE, (route) =>
+          route.request().method() === 'POST'
+            ? route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'subject_taken', status: 409, message: 'That agent already has a risk project. Open that project instead.', details: { field: 'subject', projectId: 'rp_demo_card_limits' } } }) })
+            : route.continue(),
+        );
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        await page.locator('#risk-project-name').fill('Second look');
+        await page.getByRole('radio', { name: /Agent or workflow built here/ }).click();
+        await page.locator('#risk-project-subject').click();
+        await page.locator('[role="option"]:not([aria-disabled="true"])').first().click({ timeout: 30_000 });
+        await page.getByTestId('risk-project-create').click();
+        const link = page.getByTestId('risk-new-project-open-subject-project');
+        const shown = await link.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const href = shown ? await link.getAttribute('href') : null;
+        await page.screenshot({ path: join(SHOTS, 'subject-taken-1440.png') });
+        await page.unroute(CREATE);
+        await page.keyboard.press('Escape');
+        check('9 a create refused because the agent already has a project links to that project', href === '/risk/hub/rp_demo_card_limits', { shown, href });
+      }, page);
+
+      await step('10 a role that manages the team but not AI Risk sees one no-access message in its settings', async () => {
+        // A custom role with team.manage and without access.manage: Priya's own permissions with that one cell taken out,
+        // in this browser only. The page must refuse once, never show a card whose read the server refuses.
+        const ME = '**/v1/me';
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'access' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await page.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        await page.goto(`${consoleUrl}/settings/team/risk`, { waitUntil: 'domcontentloaded' });
+        const refused = await page.getByTestId('query-forbidden').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const cards = await page.locator('[data-testid^="team-corpus-"]').count();
+        const retries = await page.getByRole('button', { name: 'Retry' }).count();
+        await page.screenshot({ path: join(SHOTS, 'settings-no-risk-cell-1440.png') });
+        await page.unroute(ME);
+        check('10 a role that manages the team but not AI Risk sees one no-access message in its settings', refused && cards === 0 && retries === 0, { refused, cards, retries });
+      }, page);
+
+      await step('11 a member without the AI Risk permission is refused its settings', async () => {
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
+        await member.goto(`${consoleUrl}/settings/team/risk`, { waitUntil: 'domcontentloaded' });
+        const refused = await member.getByTestId('query-forbidden').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const cards = await member.locator('[data-testid^="team-corpus-"]').count();
+        await member.close();
+        check('11 a member without the AI Risk permission is refused its settings', refused && cards === 0, { refused, cards });
+      }, page);
+
+      await step('12 risk pages use one word for each thing and name what each Ask searches', async () => {
+        // Old words: the store's name for the library, Knowledge's internal noun, the rating's old names, a raw project id.
+        const OLD = /\bcorpus\b|knowledge base|residual|\btier\b|\brp_[a-z0-9]+/i;
+        const found = [];
+        const asks = {};
+        for (const [path, ask] of [['/risk', 'risk-ask-corpus'], ['/risk/hub/rp_demo_card_limits', 'risk-ask-project'], ['/risk/library', 'risk-ask-library']]) {
+          await page.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
+          await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+          await page.waitForLoadState('networkidle').catch(() => {});
+          const text = await page.locator('main').innerText();
+          const hit = text.match(OLD);
+          if (hit) found.push({ path, word: hit[0] });
+          const button = page.getByTestId(ask);
+          asks[path] = (await button.count()) ? (await button.innerText()).trim() : null;
+        }
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        const dialog = await page.getByTestId('risk-new-project').innerText();
+        const dialogTitle = await page.getByRole('dialog').innerText();
+        const hit = `${dialog}\n${dialogTitle}`.match(OLD);
+        if (hit) found.push({ path: 'New project', word: hit[0] });
+        await page.keyboard.press('Escape');
+        const named = asks['/risk'] === 'Ask library' && asks['/risk/hub/rp_demo_card_limits'] === 'Ask project' && asks['/risk/library'] === 'Ask library';
+        check('12 risk pages use one word for each thing and name what each Ask searches', found.length === 0 && named, { found, asks });
+      }, page);
+
+      await step('13 the Policy library page has its own address and draws each state as mock-v2 does', async () => {
+        // Each state is the corpus read answered in this browser only; the library's real base is not touched.
+        const READ = '**/v1/risk/corpus';
+        const ME = '**/v1/me';
+        const answer = async (data) => {
+          await page.unroute(READ).catch(() => {});
+          await page.route(READ, (route) =>
+            route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { source: 'stored', documents: null, ...data } }) }) : route.continue(),
+          );
+        };
+        const at = async (path) => {
+          await page.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
+          await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+          await page.waitForLoadState('networkidle').catch(() => {});
+          return page.locator('main');
+        };
+        const seen = {};
+        let main;
+        // The old address answers one redirect before any page renders, and keeps the query (a link to a tab).
+        const hop = await page.request.get(`${consoleUrl}/risk/corpus?tab=sources`, { maxRedirects: 0 });
+        seen.oldAddress = { status: hop.status(), to: hop.headers().location ?? null };
+        await page.goto(`${consoleUrl}/risk/corpus?tab=sources`, { waitUntil: 'domcontentloaded' });
+        await page.waitForURL((u) => u.pathname === '/risk/library', { timeout: 30_000 }).catch(() => {});
+        seen.oldAddress.landed = new URL(page.url()).pathname + new URL(page.url()).search;
+
+        // 4a: the library with its documents, read from the lane's real library. Then 390 wide, with no sideways scroll.
+        main = await at('/risk/library');
+        await main.getByRole('tab', { name: /Documents/ }).waitFor({ timeout: 60_000 }).catch(() => {});
+        await page.waitForLoadState('networkidle').catch(() => {});
+        seen.list = {
+          tabs: await main.getByRole('tab').allInnerTexts(),
+          rows: await main.locator('table tbody tr').count(),
+          askOn: await main.getByTestId('risk-ask-library').isEnabled().catch(() => null),
+        };
+        await page.screenshot({ path: join(SHOTS, 'library-list-1440.png') });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForTimeout(300);
+        seen.list.sideways390 = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        await page.screenshot({ path: join(SHOTS, 'library-list-390.png'), fullPage: true });
+        await page.setViewportSize({ width: 1440, height: 1000 });
+
+        // 4e: while the library is read the page draws its shape, not an empty or error state. A fresh sign-in, because
+        // this browser already holds the library from the visit above and shows it at once.
+        const fresh = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
+        await fresh.route(READ, async (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          await new Promise((r) => setTimeout(r, 4000));
+          await route.continue().catch(() => {});
+        });
+        await fresh.goto(`${consoleUrl}/risk/library`, { waitUntil: 'domcontentloaded' });
+        await fresh.locator('main h1').first().waitFor({ timeout: 60_000 });
+        // The header paints before the body; the read is held four seconds, so the shape has time to appear.
+        await fresh.locator('main [data-slot="skeleton"]').first().waitFor({ timeout: 3000 }).catch(() => {});
+        seen.loading = {
+          skeleton: await fresh.locator('main [data-testid$="skeleton"], main [data-slot="skeleton"]').count(),
+          empty: await fresh.getByTestId('risk-library-empty').count(),
+        };
+        await fresh.close();
+
+        // A member without AI Risk is refused the page by its address.
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
+        await member.goto(`${consoleUrl}/risk/library`, { waitUntil: 'domcontentloaded' });
+        seen.member = {
+          refused: await member.getByTestId('query-forbidden').waitFor({ timeout: 60_000 }).then(() => true, () => false),
+          library: await member.getByTestId('risk-ask-library').count(),
+        };
+        await member.close();
+
+        await answer({ kbId: null, state: 'none' });
+        main = await at('/risk/library');
+        seen.none = { title: (await main.getByTestId('risk-library-empty').innerText().catch(() => '')).split('\n')[0], make: await main.getByRole('button', { name: 'Make the Policy library', exact: true }).count() };
+        await page.screenshot({ path: join(SHOTS, 'library-none-1440.png') });
+
+        // A role with AI Risk but not team.manage: told who can make it, offered nothing.
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'team' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await page.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        main = await at('/risk/library');
+        const cannot = await main.getByTestId('risk-library-empty').innerText().catch(() => '');
+        seen.cannot = { title: cannot.split('\n')[0], buttons: await main.getByTestId('risk-library-empty').getByRole('button').count() };
+        await page.unroute(ME);
+
+        await answer({ kbId: 'kb_gone_library', state: 'missing' });
+        main = await at('/risk/library');
+        seen.missing = { says: (await main.getByRole('alert').innerText().catch(() => '')).includes('The Policy library was deleted in Knowledge.'), again: await main.getByRole('button', { name: 'Make the Policy library again', exact: true }).count() };
+
+        await answer({ kbId: 'kb_empty_library', state: 'ready', documents: 0 });
+        main = await at('/risk/library');
+        seen.emptyAskOff = await main.getByTestId('risk-ask-library').isDisabled().catch(() => null);
+        await page.screenshot({ path: join(SHOTS, 'library-empty-1440.png') });
+        await page.unroute(READ);
+
+        // The Portfolio's first step and the Settings card both lead here.
+        await at('/settings/team/risk');
+        seen.settingsLink = await page.getByTestId('team-corpus-link').getAttribute('href').catch(() => null);
+
+        const ok =
+          seen.oldAddress.status === 307 && seen.oldAddress.to?.endsWith('/risk/library?tab=sources') && seen.oldAddress.landed === '/risk/library?tab=sources' &&
+          seen.list.tabs.some((t) => t.startsWith('Documents')) && seen.list.tabs.some((t) => t.startsWith('Sources')) && seen.list.rows > 0 && seen.list.askOn === true && !seen.list.sideways390 &&
+          seen.loading.skeleton > 0 && seen.loading.empty === 0 &&
+          seen.member.refused && seen.member.library === 0 &&
+          seen.none.title === 'No Policy library yet' && seen.none.make === 1 &&
+          seen.cannot.title === 'Only a team admin makes the Policy library' && seen.cannot.buttons === 0 &&
+          seen.missing.says && seen.missing.again === 1 &&
+          seen.emptyAskOff === true &&
+          seen.settingsLink === '/risk/library';
+        check('13 the Policy library page has its own address and draws each state as mock-v2 does', ok, seen);
+      }, page);
+
+      await step('14 New project adds a business line typed in the dialog, and only a team admin is offered that', async () => {
+        // mock-v2 5b and 5g. The lines come from the risk route; the create is caught in this browser, so nothing is
+        // saved on the lane, and its body shows the new line went with the project.
+        const LINES = '**/v1/risk/business-lines';
+        const CREATE = '**/v1/risk/projects';
+        const ME = '**/v1/me';
+        const seen = { linesRead: false };
+        let sent = null;
+        await page.route(LINES, (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          seen.linesRead = true;
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { data: ['Retail lending'] } }) });
+        });
+        await page.route(CREATE, (route) => {
+          if (route.request().method() !== 'POST') return route.continue();
+          sent = JSON.parse(route.request().postData() ?? '{}');
+          return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'knowledge_unavailable', status: 503, message: 'Knowledge could not be reached.' } }) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        await page.locator('#risk-project-name').fill('Suitability checker');
+        await page.getByRole('radio', { name: /Something else/ }).click();
+        await page.locator('#risk-project-line').click();
+        const NEW = `Wealth advisory ${Math.random().toString(36).slice(2, 6)}`;
+        await page.getByTestId('risk-project-line-search').fill(NEW);
+        const add = page.getByRole('option', { name: `Add “${NEW}” as a business line` });
+        seen.offered = await add.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        await page.screenshot({ path: join(SHOTS, 'new-project-add-line-1440.png') });
+        if (seen.offered) await add.click();
+        seen.chosen = (await page.locator('#risk-project-line').innerText()).trim();
+        seen.hint = await page.getByTestId('risk-new-project').innerText();
+        await page.getByTestId('risk-project-create').click();
+        await page.getByTestId('risk-new-project-error').waitFor({ timeout: 30_000 }).catch(() => {});
+        seen.sentLine = sent?.businessLine ?? null;
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard' }).click({ timeout: 5000 }).catch(() => {});
+        await page.unroute(CREATE);
+
+        // 5g: no lines, and the person cannot add one: the field is off and says who can.
+        await page.unroute(LINES);
+        await page.route(LINES, (route) =>
+          route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { data: [] } }) }) : route.continue(),
+        );
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'team' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await page.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        seen.off = await page.locator('#risk-project-line').isDisabled();
+        seen.offHint = (await page.getByTestId('risk-new-project').innerText()).includes('Only a team admin adds business lines.');
+        await page.screenshot({ path: join(SHOTS, 'new-project-no-lines-1440.png') });
+        await page.keyboard.press('Escape');
+        await page.unroute(ME);
+        await page.unroute(LINES);
+
+        const ok =
+          seen.linesRead && seen.offered && seen.chosen === NEW && seen.hint.includes('Added to this team’s business lines when you create the project.') &&
+          seen.sentLine === NEW && seen.off === true && seen.offHint;
+        check('14 New project adds a business line typed in the dialog, and only a team admin is offered that', ok, { ...seen, hint: undefined });
+      }, page);
+
+      await step('15 at 390 New project names no placeholder base and shows the whole add row', async () => {
+        const seen = {};
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        const dialog = page.getByRole('dialog');
+        seen.placeholder = (await dialog.innerText()).includes('project name');
+        await page.locator('#risk-project-line').scrollIntoViewIfNeeded();
+        await page.locator('#risk-project-line').click();
+        const NEW = 'Wealth advisory and private banking';
+        await page.getByTestId('risk-project-line-search').fill(NEW);
+        const add = page.getByTestId('risk-project-line-add');
+        await add.waitFor({ timeout: 15_000 });
+        // Every child of the row fits: a cut label is wider than the box that shows it.
+        seen.cut = await add.evaluate((el) => [...el.querySelectorAll('span')].some((s) => s.scrollWidth > s.clientWidth + 1));
+        await page.screenshot({ path: join(SHOTS, 'new-project-add-line-390.png') });
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        check('15 at 390 New project names no placeholder base and shows the whole add row', !seen.placeholder && !seen.cut, seen);
+      }, page);
+
+      check('16 no page error', errors.length === 0, errors.slice(0, 3));
+    } finally {
+      await browser.close();
+    }
+  },
+);
+finish();

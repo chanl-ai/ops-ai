@@ -38,6 +38,7 @@ export const FIELD_TYPE_LABELS: Record<DocumentFieldType, string> = {
   number: "Number",
   money: "Money",
   date: "Date",
+  boolean: "True or false",
   enum: "One of a list",
 };
 const TYPES = Object.keys(FIELD_TYPE_LABELS) as DocumentFieldType[];

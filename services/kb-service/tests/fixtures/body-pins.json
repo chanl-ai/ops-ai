@@ -76,6 +76,7 @@
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,
@@ -96,17 +97,111 @@
   },
   "aiApproval": {
     "body": {
-      "error": {
-        "code": "validation_failed",
-        "kind": "input",
-        "message": "Choose an AI step (likely questions) before approving it.",
-        "requestId": "<req>",
-        "retryable": false,
-        "status": 400
+      "data": {
+        "aiCeiling": 4.0,
+        "aiStepsWaiting": [],
+        "cleaning": {
+          "duplicates": "flag",
+          "furniture": false,
+          "mainContent": false,
+          "siteRepeats": false
+        },
+        "collection": "",
+        "config": {
+          "fileIds": [
+            "fil_0001"
+          ]
+        },
+        "createdAt": "<time+00:00>",
+        "deletedAtSource": "remove",
+        "health": {
+          "daysFailing": 0,
+          "failedRuns": 0,
+          "lastGoodSyncAt": "<time+00:00>",
+          "state": "healthy",
+          "tombstoned": 0
+        },
+        "id": "<src>",
+        "ingest": {
+          "approval": {
+            "approvedSteps": [
+              "card"
+            ],
+            "decidedAt": "<time+00:00>",
+            "decidedBy": "james@harborpine.example",
+            "requestedBy": null,
+            "status": "approved"
+          },
+          "childSize": 120,
+          "columns": [],
+          "model": "bank-standard",
+          "overlap": 40,
+          "preset": "documents",
+          "questionsPerSection": 3,
+          "size": 400,
+          "strategies": [
+            "structure",
+            "context_headers",
+            "card"
+          ]
+        },
+        "itemsFailed": 0,
+        "itemsIndexed": 1,
+        "itemsPending": 0,
+        "kind": "file",
+        "kindLabel": "Files",
+        "lastRunStatus": "success",
+        "lastSyncAt": "<time+00:00>",
+        "metadataMapping": [],
+        "name": "Policies",
+        "notifyOnFailure": true,
+        "owner": "james@harborpine.example",
+        "parsing": {
+          "ocr": "auto",
+          "tables": true,
+          "vision": false
+        },
+        "permissions": {
+          "mode": "workspace"
+        },
+        "rebuild": {
+          "counts": {
+            "checked": 0,
+            "failed": 0,
+            "reading": 0,
+            "rebuilt": 0,
+            "skipped": 0,
+            "total": 1
+          },
+          "durationSec": "<durationSec>",
+          "errors": [],
+          "id": "<run>",
+          "log": [],
+          "phases": [],
+          "sourceId": "<src>",
+          "startedAt": "<time+00:00>",
+          "status": "running",
+          "trigger": "settings"
+        },
+        "rules": [],
+        "schedule": {
+          "kind": "manual"
+        },
+        "scopeSummary": "1 uploaded file",
+        "sensitivity": "internal",
+        "staleAfterDays": 365,
+        "status": "active",
+        "tags": [],
+        "titleFrom": "heading",
+        "type": "file",
+        "usedByKbIds": [
+          "<kb>"
+        ],
+        "waitingHosts": []
       },
-      "success": false
+      "success": true
     },
-    "status": 400
+    "status": 200
   },
   "attach": {
     "body": {
@@ -131,6 +226,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -151,6 +247,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -171,7 +268,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -248,6 +345,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -268,6 +366,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -288,7 +387,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -360,7 +459,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -386,7 +487,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -397,7 +498,8 @@
           "size": 800,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -441,7 +543,9 @@
     "body": {
       "data": {
         "aiCeiling": 5.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -467,7 +571,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -478,7 +582,8 @@
           "size": 800,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -589,6 +694,7 @@
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,
@@ -645,6 +751,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -665,6 +772,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -685,7 +793,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -757,6 +865,7 @@
           }
         },
         "answer": {
+          "declineOtherSubjects": true,
           "noAnswerMessage": "I could not find that in the knowledge base.",
           "shape": "answer_with_citations",
           "withholdUncited": true
@@ -777,6 +886,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -797,7 +907,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -850,7 +960,9 @@
     "body": {
       "data": {
         "aiCeiling": 3.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -879,7 +991,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -890,7 +1002,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -937,7 +1050,9 @@
     "body": {
       "data": {
         "aiCeiling": 4.0,
-        "aiStepsWaiting": [],
+        "aiStepsWaiting": [
+          "card"
+        ],
         "cleaning": {
           "duplicates": "flag",
           "furniture": false,
@@ -966,7 +1081,7 @@
             "decidedAt": null,
             "decidedBy": null,
             "requestedBy": null,
-            "status": "not_needed"
+            "status": "pending"
           },
           "childSize": 120,
           "columns": [],
@@ -977,7 +1092,8 @@
           "size": 400,
           "strategies": [
             "structure",
-            "context_headers"
+            "context_headers",
+            "card"
           ]
         },
         "itemsFailed": 0,
@@ -1054,6 +1170,7 @@
           "mimeType": "text/markdown",
           "modifiedAt": "<time+00:00>",
           "owner": "james@harborpine.example",
+          "ownerName": "james@harborpine.example",
           "path": "fees.md",
           "processedAt": "<time+00:00>",
           "queries30d": 0,
@@ -1104,6 +1221,12 @@
         "noAnswer": true,
         "passages": [],
         "question": "fee",
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0
+        },
         "retrievalMs": "<retrievalMs>",
         "shape": "chunks",
         "synthesisMs": "<synthesisMs>"
@@ -1172,6 +1295,7 @@
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
         "owner": "james@harborpine.example",
+        "ownerName": "james@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,

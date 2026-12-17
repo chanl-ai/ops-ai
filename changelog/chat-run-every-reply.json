@@ -1,0 +1,1 @@
+{"date": "2026-12-04", "title": "Chat replies follow the chat permission", "description": "A person whose role cannot chat can still read their conversations, but can no longer make the agent reply in them.", "tag": "fix"}

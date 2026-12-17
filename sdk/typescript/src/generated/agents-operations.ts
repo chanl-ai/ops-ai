@@ -150,6 +150,17 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "agents_discard_draft": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/agents/{agent_id}/draft",
+    "pathParams": [
+      "agent_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "agents_draft_spec": {
     "body": "json",
     "headers": [],
@@ -1596,7 +1607,7 @@ export const agentsOperations = {
     "stream": false
   },
   "runs_redrive_engine": {
-    "body": null,
+    "body": "json",
     "headers": [],
     "method": "POST",
     "path": "/v1/runs/{run_id}/redrive",

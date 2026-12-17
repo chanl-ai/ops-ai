@@ -57,8 +57,20 @@ class Install:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def forbidden(self) -> bool:
+                """403 team_forbidden (identity/resolve.py) when X-Team-Id names a team the token was issued before."""
+                token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+                issued = int(token.split("#")[1]) if "#" in token else len(install.teams)
+                later = [t["id"] for t in install.teams[issued:]]
+                if self.headers.get("X-Team-Id") in later:
+                    self.reply(403, {"code": "team_forbidden"})
+                    return True
+                return False
+
             def do_POST(self) -> None:
                 sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path.startswith("/v1/settings/members") and self.forbidden():
+                    return None
                 if self.path == "/v1/settings/teams":
                     install.team_posts.append(sent["name"])
                     install.teams.append(
@@ -80,7 +92,8 @@ class Install:
                 install.sign_ins.append(sent["email"])
                 known = install.people.get(sent["email"])
                 if known and known[0] == sent["password"]:
-                    self.reply(200, {"token": sent["email"]})
+                    # The real token names its teams when it is issued: a team made later is not in it.
+                    self.reply(200, {"token": f"{sent['email']}#{len(install.teams)}"})
                 else:
                     self.reply(401, None)
 
@@ -88,13 +101,15 @@ class Install:
                 if self.path.startswith("/v1/settings/teams"):
                     return self.reply(200, {"data": install.teams})
                 if self.path.startswith("/v1/settings/members"):
+                    if self.forbidden():
+                        return None
                     # Two rows a page, so a member on a later page is found only by a caller that reads every page.
                     page = int(self.path.split("page=")[1].split("&")[0])
                     team = self.headers.get("X-Team-Id") or TEAM
                     mine = [m for m in install.members if m.get("team", TEAM) == team]
                     rows = mine[(page - 1) * 2 : page * 2]
                     return self.reply(200, {"data": rows, "pagination": {"hasNext": page * 2 < len(mine)}})
-                email = self.headers["Authorization"].removeprefix("Bearer ")
+                email = self.headers["Authorization"].removeprefix("Bearer ").split("#")[0]
                 self.reply(200, {"teams": [{"id": TEAM, "role": install.people[email][1]}]})
 
             def log_message(self, *_: Any) -> None:
@@ -220,3 +235,92 @@ def test_staging_calls_verify_with_certifi_unless_ssl_cert_file_is_set(monkeypat
     assert ctx is not None and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname is True
     monkeypatch.setenv("SSL_CERT_FILE", "/etc/ssl/cert.pem")
     assert role_accounts.tls_context() is None
+
+
+def test_a_seed_with_no_team_one_id_makes_the_team_by_name_when_generating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # After a staging database reset the id typed into the file belongs to the dropped database; the reset clears it.
+    install = Install({"first@x": ("admin-pw", "admin")})
+    (tmp_path / "staging-roles.env").write_text("")
+    monkeypatch.setenv("OPS_STAGING_CONFIG", str(tmp_path))
+    monkeypatch.delenv("STG_ROLES_TEAM", raising=False)
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+
+    assert role_accounts.seed(install.origin, admin_env, generate=True) == 0
+
+    values = role_accounts.read_env(tmp_path / "staging-roles.env")
+    assert install.team_posts[0] == "Roles team 1"
+    assert values["STG_ROLES_TEAM"] == install.teams[0]["id"]
+    assert sorted(m["role"] for m in install.members if m["team"] == values["STG_ROLES_TEAM"]) == sorted(
+        role_accounts.ROLES
+    )
+
+
+def test_a_team_the_seed_makes_is_invited_into_with_a_token_issued_after_it_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Roles team 2 is made by the run that seeds it. A token names its teams when it is issued, so the session that
+    # signed in before the team existed gets team_forbidden on every invitation (seen on staging after a reset).
+    install = Install({"first@x": ("admin-pw", "admin")})
+    roles_file(tmp_path, monkeypatch, {})
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+
+    assert role_accounts.seed(install.origin, admin_env, generate=True) == 0
+
+    second = role_accounts.read_env(tmp_path / "staging-roles.env")["STG_ROLES_TEAM_2"]
+    assert sorted(m["role"] for m in install.members if m["team"] == second) == sorted(role_accounts.ROLES)
+
+
+class ForgetfulInstall:
+    """A platform-service after a database reset: it signs the first admin in, and answers every call that names a
+    team with the real 403 team_forbidden envelope (`{"error": {"code": ...}}`, ops_identity/resolve.py), because the
+    team ids in the roles file belong to the database that was dropped."""
+
+    def __init__(self) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def reply(self, status: int, body: dict[str, Any]) -> None:
+                raw = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self) -> None:
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.reply(200, {"data": {"token": "t"}})
+
+            def do_GET(self) -> None:
+                self.reply(403, {"error": {"code": "team_forbidden", "message": "not a member of this team"}})
+
+            def log_message(self, *_: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+
+
+def test_a_team_forbidden_refusal_names_the_stale_team_id_not_a_password(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The 12-08 staging reset: STAGING_ROLES_ENV kept the dropped database's team ids, every invitation answered 403
+    # team_forbidden, and the log told the owner to reset a password that was never the problem.
+    install = ForgetfulInstall()
+    (tmp_path / "staging-roles.env").write_text("STG_ROLES_TEAM=team_old_a\nSTG_ROLES_TEAM_2=team_old_b\n")
+    monkeypatch.setenv("OPS_STAGING_CONFIG", str(tmp_path))
+    monkeypatch.delenv("STG_ROLES_TEAM", raising=False)
+    monkeypatch.delenv("STG_ROLES_TEAM_2", raising=False)
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+
+    failed = role_accounts.seed(install.origin, admin_env, generate=True)
+    install.server.shutdown()
+
+    out = capsys.readouterr().out
+    assert failed != 0
+    assert "team_old_a" in out and "team_old_b" in out, out
+    assert "STG_ROLES_TEAM" in out, out
+    assert "another password" not in out, out

@@ -33,7 +33,7 @@ endif
 # What a builder runs while working: only the tests the change can affect, with the pick and the reason printed.
 # PLAN=1 prints the pick and stops. CI and nightly keep the whole suites (`make verify`).
 test-impacted: ## Run only the tests a change since BASE (default origin/develop) can affect; PLAN=1 prints the pick only
-	@uv run python scripts/impacted_tests.py --base "$(or $(BASE),origin/develop)" $(if $(PLAN),--list)
+	@uv run python scripts/impacted_tests.py --base "$${BASE:-origin/develop}" $(if $(PLAN),--list)
 
 # Registered like git-rules.py: one PreToolUse hook on Bash in the checkout's own Claude Code project settings (not tracked).
 agent-guard: ## Check the agent wait guard and print the hook entry that registers it
@@ -130,7 +130,7 @@ pool-engine:
 pool-packages:
 	@$(call pool_job,$@,set -e; for p in ops_ingest ops_policy ops_identity ops_access ops_email ops_signin ops_service_kit ops_sources; do (cd packages/$$p && uv run pytest); done; cd packages/ops_store && uv run pytest tests/test_schema_version.py)
 pool-deploy:
-	@$(call pool_job,$@,uv run pytest deploy/database/tests && uv run pytest -q deploy/k8s/tests)
+	@$(call pool_job,$@,uv run pytest deploy/database/tests && uv run pytest -q deploy/k8s/tests && uv run pytest -q deploy/images/converter/tests)
 
 sbom: ## Regenerate docs/architecture/dependencies.md from uv.lock (run after any lock change)
 	uv run python scripts/sbom.py

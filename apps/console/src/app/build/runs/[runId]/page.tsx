@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { CircleStop, RotateCcw, Workflow } from 'lucide-react';
+import { ChevronDown, CircleStop, RotateCcw, Workflow } from 'lucide-react';
 
 import { PageLayout } from '@/components/page-layout';
 import { FieldRow } from '@/components/shared/field-row';
@@ -20,6 +20,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { ApiError } from '@/lib/api/contract';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { RunCanvas } from '@/components/workflows/run-canvas';
 import { RunConnectTask, connectTaskId } from '@/components/workflows/run-connect-task';
@@ -81,6 +82,17 @@ export default function EngineRunPage() {
       </PageLayout>
     );
 
+  // The live version, when it is not the one the run started on: a failed run can then go on on the fix.
+  const live = definition.data?.liveVersion;
+  const newer = live != null && live !== run.version ? live : undefined;
+  const redriveOn = async (version: 'pinned' | 'live') => {
+    setRetryError(undefined);
+    try {
+      await redrive.mutateAsync({ runId: run.id, version });
+    } catch (e) {
+      setRetryError(e instanceof Error ? e.message : 'The run was not retried');
+    }
+  };
   const step = open === null ? null : (run.steps[open] ?? null);
   const told = !!run.story && (!!run.story.email || run.story.reads.length > 0 || run.story.children.length > 0);
   return (
@@ -116,25 +128,43 @@ export default function EngineRunPage() {
               <RotateCcw /> Retry
             </LoadingButton>
           )}
-          {/* No confirm, as Retry: finished steps keep their record and a write that ran is not sent again. */}
-          {run.status === 'failed' && run.canRedrive && (
+          {/* No confirm, as Retry: finished steps keep their record and a write that ran is not sent again. With a
+              newer version live, the run can go on on it instead: only the steps that version changed run again. */}
+          {run.status === 'failed' && run.canRedrive && (newer ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <LoadingButton isLoading={redrive.isPending} loadingText="Retrying…" data-testid="run-redrive" title="Retry from the failed step">
+                  <RotateCcw /> Retry <ChevronDown />
+                </LoadingButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  data-testid="run-redrive-pinned"
+                  title={`Go on from the failed step on version ${run.version}, the one the run started on`}
+                  onClick={() => redriveOn('pinned')}
+                >
+                  Use v{run.version}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-testid="run-redrive-live"
+                  title={`Go on on version ${newer}, the live one: only the steps it changed run again`}
+                  onClick={() => redriveOn('live')}
+                >
+                  Use live
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
             <LoadingButton
               isLoading={redrive.isPending}
-              loadingText="Redriving…"
+              loadingText="Retrying…"
               data-testid="run-redrive"
-              title="Go on from the failed step"
-              onClick={async () => {
-                setRetryError(undefined);
-                try {
-                  await redrive.mutateAsync(run.id);
-                } catch (e) {
-                  setRetryError(e instanceof Error ? e.message : 'The run was not redriven');
-                }
-              }}
+              title="Retry from the failed step"
+              onClick={() => redriveOn('pinned')}
             >
-              <RotateCcw /> Redrive
+              <RotateCcw /> Retry
             </LoadingButton>
-          )}
+          ))}
         </>
       }
     >
@@ -172,7 +202,7 @@ export default function EngineRunPage() {
             {/* A refused Retry refetches the run; once it has moved on, the page shows where it is and the error goes. */}
             {retryError && (run.status === 'stuck' || run.status === 'failed') && (
               <Alert variant="destructive" data-testid="run-retry-error">
-                <AlertTitle>{run.status === 'failed' ? 'Could not redrive' : 'Could not retry'}</AlertTitle>
+                <AlertTitle>{run.status === 'failed' ? 'Could not retry from the failed step' : 'Could not retry'}</AlertTitle>
                 <AlertDescription>{retryError}</AlertDescription>
               </Alert>
             )}

@@ -13,6 +13,7 @@ import { RecordSkeleton } from '@/components/shared/record-skeleton';
 import { OperationSheet } from '@/components/tools/operation-sheet';
 import { ToolTabs } from '@/components/tools/tool-tabs';
 import { UsedBySection } from '@/components/tools/used-by';
+import { appliedNowSentence, looserSentence } from '@/components/tools/staged-text';
 import { RestTool } from '@/components/tools/rest-tool';
 import { baseOfApp, draftOf, patchOf, ToolAddress, ToolWorkbench, type WorkbenchDraft } from '@/components/tools/tool-workbench';
 import { Button } from '@/components/ui/button';
@@ -64,9 +65,47 @@ export default function OperationWorkbenchPage() {
   // The tool's title and app, from its row in the tools list (GET /v1/tools/{id}), the same words the list shows.
   const heading = { title: usedBy.data?.title ?? op.name, app: usedBy.data?.app ?? null, address: <ToolAddress op={op} module={m} base={base} /> };
   const stagedCall = m.pendingChanges.some((c) => c.operation === op.name && c.kind === 'schema_changed');
-  const stage = (p: OperationPatch, what: string) =>
+  // A save that only makes the tool ask more applies at once; anything else is staged for Security. The service
+  // decides which, so the toast reads it from this tool's staged changes before and after the save.
+  const stagedFor = (changes: typeof m.pendingChanges) => JSON.stringify(changes.filter((c) => c.operation === op.name));
+  const stagedBefore = stagedFor(m.pendingChanges);
+  const stage = (p: OperationPatch) =>
     update.mutateAsync({ id: m.id, operationId: op.id, patch: p }).then(
-      () => (setInputErrors({}), setSaveProblems([]), toast.success(what, { description: 'Publish a version for agents to use it.' })),
+      (saved) => {
+        setInputErrors({});
+        setSaveProblems([]);
+        const after = saved.operations.find((o) => o.id === op.id);
+        // Only the lines this save staged: an earlier staged change on the same tool does not make this one staged.
+        const was = new Set(m.pendingChanges.filter((c) => c.operation === op.name).map((c) => `${c.kind}:${c.detail}`));
+        const staged = saved.pendingChanges.filter((c) => c.operation === op.name && !was.has(`${c.kind}:${c.detail}`));
+        const newlyStaged = stagedFor(saved.pendingChanges) !== stagedBefore;
+        // What calls run moved only where the save applied at once; the service reports it (liveAnswer, liveApprovers).
+        const tighter = appliedNowSentence(op, after);
+        // Which of the staged lines Security reviews is the service's call (`major`), not a reading of the wording.
+        const sent = staged.filter((c) => c.major);
+        // A save during a review keeps its stricter approval and refuses the rest; the service names what it refused.
+        if (saved.notSaved)
+          toast.warning(`Saved part of ${op.name}`, {
+            description: (
+              <>
+                {tighter && <span className="block">Applies now: {tighter}.</span>}
+                <span className="block">{saved.notSaved.message}</span>
+              </>
+            ),
+          });
+        else if (!newlyStaged)
+          toast.success(`Saved ${op.name}`, tighter ? { description: 'Applies now. Agents ask before it runs on their next call.' } : undefined);
+        else if (tighter && staged.length > 0)
+          toast.success(`Saved ${op.name}`, {
+            description: (
+              <>
+                <span className="block">Applies now: {tighter}.</span>
+                <span className="block">Sent to Security: {(sent.length ? sent : staged).map(looserSentence).join('; ')}.</span>
+              </>
+            ),
+          });
+        else toast.success(`Staged changes to ${op.name}`, { description: 'Security reviews this before it applies. To send it, publish from the Versions tab.' });
+      },
       (e: Error) => {
         // A refused input schema names its field (input.<name>); the reason shows on that row. A refused call lists every
         // problem at once (details.problems), shown together above the request.
@@ -74,13 +113,13 @@ export default function OperationWorkbenchPage() {
         const problems = e instanceof ApiError && Array.isArray(e.details?.problems) ? (e.details.problems as string[]) : [];
         if (field.startsWith('input.')) setInputErrors({ [field.slice(6)]: e.message });
         else if (problems.length && op.executor === 'http') setSaveProblems(problems);
-        else toast.error('Couldn’t stage the change', { description: e.message });
+        else toast.error('Couldn’t save the change', { description: e.message });
         throw e;
       },
     );
 
   const policy = (
-    <BuilderOnly>
+    <BuilderOnly area="tools">
       <Button variant="outline" onClick={() => setPolicyOpen(true)} data-testid="workbench-policy">
         <ShieldCheck className="size-4" /> Access and approval
       </Button>
@@ -108,7 +147,7 @@ export default function OperationWorkbenchPage() {
           published={m.status === 'published'}
           draft={draft}
           onDraftChange={setDraft}
-          onSave={() => void stage(patch, `Saved ${op.name}`).catch(() => undefined)}
+          onSave={() => void stage(patch).catch(() => undefined)}
           saving={update.isPending}
           dirty={Object.keys(patch).length > 0}
           saveProblems={saveProblems}
@@ -139,7 +178,7 @@ export default function OperationWorkbenchPage() {
         published={m.status === 'published'}
         draft={draft}
         onDraftChange={setDraft}
-        onStage={() => void stage(patch, `Staged changes to ${op.name}`).catch(() => undefined)}
+        onStage={() => void stage(patch).catch(() => undefined)}
         staging={update.isPending}
         dirty={Object.keys(patch).length > 0}
         contexts={m.runContexts}
@@ -150,7 +189,7 @@ export default function OperationWorkbenchPage() {
         extraActions={m.canEdit === false ? undefined : policy}
       />
       )}
-      <OperationSheet policyOnly op={policyOpen ? op : null} base={base} stagedCall={stagedCall} onOpenChange={setPolicyOpen} saving={update.isPending} onSave={(p) => stage(p, `Staged changes to ${op.name}`)} />
+      <OperationSheet policyOnly op={policyOpen ? op : null} base={base} stagedCall={stagedCall} staged={m.pendingChanges.filter((c) => c.operation === op.name)} reviewOpen={m.versions.some((v) => v.status === 'in_review')} onOpenChange={setPolicyOpen} saving={update.isPending} onSave={(p) => stage(p)} />
     </>
   );
 }

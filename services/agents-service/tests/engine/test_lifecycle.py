@@ -290,6 +290,25 @@ async def test_a_cancelled_run_never_starts_and_a_waiting_one_leaves_reviews(
     assert finished.status_code == 409 and finished.json()["error"]["code"] == "run_finished"
 
 
+async def test_a_step_that_waited_when_its_run_was_cancelled_reads_withdrawn(
+    stack: tuple[httpx.AsyncClient, Worker],
+) -> None:
+    c, w = stack
+    wid = f"wf_{uuid4().hex[:8]}"
+    await save(c, definition(wid))
+    await publish(c, wid)
+    run_id = data(await start(c, wid, 250))["runId"]
+    await drain(w)
+    before = data(await c.get(f"/v1/runs/{run_id}", headers=JAMES))
+    assert {s["nodeId"]: s["status"] for s in before["steps"]}["review"] == "waiting"
+
+    data(await c.post(f"/v1/runs/{run_id}/cancel", headers=JAMES))
+    after = data(await c.get(f"/v1/runs/{run_id}", headers=JAMES))
+    assert after["status"] == "cancelled"
+    # The run page prints each step's status as the runner sends it; a cancelled run has nothing left to wait for.
+    assert {s["nodeId"]: s["status"] for s in after["steps"]}["review"] == "withdrawn"
+
+
 async def test_a_pass_still_running_cannot_overwrite_a_cancel(
     engine: AsyncEngine, stack: tuple[httpx.AsyncClient, Worker]
 ) -> None:

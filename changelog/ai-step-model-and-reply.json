@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-03",
-  "title": "Failed AI steps name their model and quote the reply",
-  "description": "A failed AI step names the model that answered and shows how its reply began. A cut-off reply fails at once.",
-  "tag": "fix"
-}

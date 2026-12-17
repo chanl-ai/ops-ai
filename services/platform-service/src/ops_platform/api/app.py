@@ -6,6 +6,8 @@ introspection behind the service token and is bound to a port the public host ne
 
 import json
 import time
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path as FilePath
 from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import parse_qs
@@ -53,7 +55,7 @@ from ..access_check import AccessCheck
 from ..acting_for import ActingFor
 from ..api_keys import ApiKeys
 from ..audit_log import AuditReader
-from ..auth import Auth, Claims, Issued, Keys, PrincipalView, principal_from_claims
+from ..auth import Auth, Claims, Issued, Keys, PrincipalView, principal_from_claims, utc_now
 from ..break_glass import REQUIRED, BreakGlass
 from ..oauth import OAuthError, iso
 from ..oauth.authorize import Authorizer
@@ -63,6 +65,7 @@ from ..oauth.token import Tokens
 from ..passwords import Passwords, email_key_from
 from ..policies import Policies
 from ..risk import source_for as risk_source_for
+from ..risk_corpus import CORPUS_KEY, refuse_generic_write
 from ..roles import Roles, permissions_view
 from ..signin_options import SignInOptions
 from ..signin_settings import ProviderMetadata, SignInSettings
@@ -76,6 +79,7 @@ from ..store.lifecycle import LifecycleStore
 from ..store.me import MeStore
 from ..store.members import Actor, MemberRow, TeamStore
 from ..store.policies import PolicyStore
+from ..store.risk_projects import RiskProjects
 from ..store.roles import RoleStore
 from ..store.signin import SignInStore
 from ..store.signin_secrets import SignInSecretStore
@@ -126,6 +130,7 @@ from .schemas import (
     OAuthErrorOut,
     OptionsIn,
     OptionsOut,
+    PeopleCountOut,
     PermissionsOut,
     PermissionVersionOut,
     PersonName,
@@ -301,11 +306,15 @@ def create_public_app(
     services: ServiceAuth | None = None,
     usage: UsageReader | None = None,
     credentials: CredentialStore | None = None,
+    refresh_grace_s: int | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     """`signin` unset takes its values from settings, with no mail sender and no public or console URL. `services`
     verifies the service tokens the few routes open to services accept (a policy read); unset, settings' keys.
     `usage` reads what still runs in a team; unset, agents-service at settings' agents URL. `credentials` seals the
-    workspaces' sign-in secrets; unset, the store the settings choose."""
+    workspaces' sign-in secrets; unset, the store the settings choose. `refresh_grace_s` is how long a rotated console
+    refresh token is still accepted; unset, settings'. `clock` is where sessions read the time; unset, the real one,
+    and a test passes its own to pass the window with no sleep."""
     sign = signin or SignInOptions.from_settings(Settings())
     signin_store = SignInStore(store.db)
     signin_secrets = SignInSecretStore(store.db, credentials or credential_store(Settings()))
@@ -329,6 +338,8 @@ def create_public_app(
         token_ttl_s=token_ttl_s,
         step_up_ttl_s=step_up_ttl_s,
         workspace=WorkspaceStore(store.db),
+        refresh_grace_s=Settings().platform_refresh_grace_seconds if refresh_grace_s is None else refresh_grace_s,
+        clock=utc_now if clock is None else clock,
     )
     sso = Sso(
         auth=auth,
@@ -616,8 +627,9 @@ def create_public_app(
             return Actor(str(claims["tenant_id"]), "*", str(claims["sub"]), new_id("req"))
         return await acting(claims, x_team_id)
 
-    app.state.risk_source = risk_source_for(settings)
-    install_risk_routes(app, acting, settings)
+    risk_projects = RiskProjects(store.db)
+    app.state.risk_source = risk_source_for(settings, risk_projects)
+    install_risk_routes(app, acting, settings, people, projects=risk_projects, policy_store=PolicyStore(store.db))
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes
@@ -1201,7 +1213,12 @@ def create_public_app(
         await store.end_grant(grant, at=iso(), by="person", actor=str(claims["sub"]), request_id=new_id("req"))
         return Response(status_code=204)
 
-    policies = Policies(policy_store, people, guards={REQUIRED: break_glass.guard_policy})
+    policies = Policies(
+        policy_store,
+        people,
+        guards={REQUIRED: break_glass.guard_policy, CORPUS_KEY: refuse_generic_write},
+        risk_area=lambda: settings.feature_flags.on("risk_area"),
+    )
 
     @app.get("/v1/policies", name="list", tags=["policies"], response_model=Envelope[list[PolicyOut]], responses=ERRORS)
     async def list_policies(_: Tx, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
@@ -1264,12 +1281,15 @@ def create_public_app(
         _: Tx,
         request: Request,
         token: Annotated[str, Depends(_bearer)],
-        emails: Annotated[list[str], Query(min_length=1, max_length=IDS_MAX)],
+        emails: Annotated[list[str] | None, Query(max_length=IDS_MAX)] = None,
+        ids: Annotated[list[str] | None, Query(max_length=IDS_MAX)] = None,
         x_team_id: Annotated[str | None, Header()] = None,
     ) -> Any:
-        """The display names of the people `emails` names, so a list naming who did something shows a name
-        rather than an address. A person needs access.view where the request acts (no console screen calls it, a Chat
-        user's none); a service token needs the `settings:view` scope."""
+        """The display names of the people `emails` and `ids` (user ids) name, so a list naming who did something
+        shows a name rather than an address or an id. A person needs access.view where the request acts (no console
+        screen calls it, a Chat user's none); a service token needs the `settings:view` scope."""
+        if not emails and not ids:
+            raise ValidationFailed("Name at least one email or id.", code="people_required")
         if readers.signs(token):
             svc = await service_of(token)
             if "settings:view" not in svc.scopes:
@@ -1279,7 +1299,7 @@ def create_public_app(
             actor = await reading(await claims_of(request, token), x_team_id)
             await reads_access(actor)
             tenant = actor.tenant_id
-        return ok([p.model_dump(by_alias=True) for p in await team_store.people_names(tenant, emails)])
+        return ok([p.model_dump(by_alias=True) for p in await team_store.people_names(tenant, emails or [], ids)])
 
     @app.put("/v1/policies/{key}", tags=["policies"], response_model=Envelope[PolicyOut], responses=ERRORS)
     async def set_policy(  # pyright: ignore[reportUnusedFunction]
@@ -1651,6 +1671,22 @@ def create_public_app(
                 raise Forbidden("This service token does not hold the settings:view scope.", code="scope_required")
             return ok(await team_admin.workspace_teams_of(svc.tenant_id))
         return ok(await team_admin.workspace_teams(await on_workspace(await claims_of(request, token))))
+
+    @app.get(
+        "/v1/workspace/people-count",
+        name="people_count",
+        tags=["workspace"],
+        response_model=Envelope[PeopleCountOut],
+        responses=ERRORS,
+    )
+    async def workspace_people_count(_: Tx, token: Annotated[str, Depends(_bearer)]) -> Any:  # pyright: ignore[reportUnusedFunction]
+        """How many people the workspace has, each counted once, for tools-service to tell a one-person workspace,
+        which meets no security step until a second person joins (securityStepsAlways turns them on sooner). Service
+        tokens only, with the `settings:view` scope, reading their own tenant's."""
+        svc = await service_of(token)
+        if "settings:view" not in svc.scopes:
+            raise Forbidden("This service token does not hold the settings:view scope.", code="scope_required")
+        return ok(PeopleCountOut(count=await team_store.people_count(svc.tenant_id)).model_dump(by_alias=True))
 
     @app.put(
         "/v1/settings/workspace-teams",

@@ -1,0 +1,101 @@
+# The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
+# pyright: basic, reportMissingImports=false
+"""uc-1000 a risk admin creates a project, makes the Policy library and asks both, api layer:
+docs/usecases/platform-service/a-risk-admin-creates-a-project.md. Needs the stack `make up` started with risk_area on
+and saved projects (OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored). Risk projects have no delete yet, so the project and
+the policy page stay; their names carry the run's prefix."""
+
+from __future__ import annotations
+
+import secrets
+
+from usecase_harness import check, client, data, finish, scratch
+
+POLICY = (
+    "## Vendor model changes\n"
+    "When a vendor changes the model behind a feature we use, the business owner must notify Model Risk within 10 "
+    "business days. Model Risk re-runs the validation tests before the change goes live."
+)
+QUESTION = "Who must be told when a vendor changes the model, and within how many business days?"
+
+
+def new_id(prefix: str, n: int) -> str:
+    return prefix + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(n))
+
+
+with scratch() as run, client("platform", "admin") as admin, client("kb", "admin") as kb, client(
+    "platform", "builder"
+) as member:
+    name = run.name("credit-limit-model")
+    body = {"id": new_id("rp_", 12), "name": name, "kind": "model", "usesAi": True}
+    made = admin.post("/v1/risk/projects", json=body)
+    project = data(made) if made.status_code == 201 else {}
+    check(
+        "1 the admin creates a model project and it gets its own knowledge base (201)",
+        made.status_code == 201 and project.get("kbId") == f"kb_{body['id']}" and project.get("residual") is None,
+        made.text[:300],
+    )
+
+    again = admin.post("/v1/risk/projects", json=body)
+    check(
+        "2 the same create again answers the saved project (200), so a retried press makes no second one",
+        again.status_code == 200 and data(again).get("id") == body["id"],
+        again.text[:300],
+    )
+
+    clash = admin.post("/v1/risk/projects", json={**body, "id": new_id("rp_", 12), "name": name.upper()})
+    err = clash.json().get("error", {}) if clash.status_code == 409 else {}
+    check(
+        "3 a second project with the same name in any case is refused with name_taken on the name field (409)",
+        (err.get("code"), (err.get("details") or {}).get("field")) == ("name_taken", "name"),
+        clash.text[:300],
+    )
+
+    corpus_res = admin.post("/v1/risk/corpus", json={"requestId": new_id("", 20)})
+    corpus = data(corpus_res) if corpus_res.status_code in (200, 201) else {}
+    check(
+        "4 the admin makes the Policy library, or gets the one the team has (201 or 200, ready)",
+        corpus.get("state") == "ready" and bool(corpus.get("kbId")),
+        corpus_res.text[:300],
+    )
+
+    page = kb.post(f"/v1/knowledge-bases/{corpus.get('kbId')}/pages", json={"title": run.name("model-change-policy"), "text": POLICY})
+    check("5 a policy page is added to the Policy library (201)", page.status_code == 201, page.text[:300])
+
+    asked = admin.post(f"/v1/risk/projects/{body['id']}/answers", json={"question": QUESTION})
+    answer = data(asked) if asked.status_code == 200 else {}
+    roles = {c.get("role") for c in answer.get("citations", [])}
+    check(
+        "6 asking the project reads its own base and the corpus, and cites the corpus page labelled Policy library",
+        answer.get("read") == [project.get("kbId"), corpus.get("kbId")]
+        and any(c.get("role") == "corpus" and c.get("label") == "Policy library" for c in answer.get("citations", [])),
+        {"status": asked.status_code, "read": answer.get("read"), "roles": sorted(r for r in roles if r)},
+    )
+
+    home = admin.post("/v1/risk/answers", json={"question": QUESTION})
+    home_answer = data(home) if home.status_code == 200 else {}
+    check(
+        "7 asking from the Risk home reads the corpus alone",
+        home_answer.get("read") == [corpus.get("kbId")] and bool(home_answer.get("citations")),
+        {"status": home.status_code, "read": home_answer.get("read")},
+    )
+
+    refused = member.post(f"/v1/risk/projects/{body['id']}/answers", json={"question": QUESTION})
+    check("8 a builder of the team, without access.manage, is refused the project's Ask (403)", refused.status_code == 403, refused.text[:200])
+
+    reads = {
+        "portfolio": "/v1/risk/portfolio",
+        "project page": f"/v1/risk/projects/{body['id']}/hub",
+        "Policy library": "/v1/risk/corpus",
+    }
+    admin_reads = {what: admin.get(path).status_code for what, path in reads.items()}
+    check("9 the admin role reads the portfolio, the project page and the Policy library (200 each)", set(admin_reads.values()) == {200}, admin_reads)
+    member_reads = {what: member.get(path).status_code for what, path in reads.items()}
+    check("10 a builder is refused each of them (403)", set(member_reads.values()) == {403}, member_reads)
+
+    # The corpus is the team's own and outlives the run, so the page this run added is removed from it.
+    page_id = data(page).get("id") if page.status_code == 201 else None
+    gone = kb.delete(f"/v1/items/{page_id}") if page_id else None
+    check("the policy page this run added is deleted from the Policy library", gone is not None and gone.status_code == 204, gone.text[:200] if gone is not None else "no page")
+
+finish()

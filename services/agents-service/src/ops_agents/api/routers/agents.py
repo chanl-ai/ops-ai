@@ -50,6 +50,7 @@ from ..agent_registry import (
     go_live,
     refuse_new_turns,
     registry,
+    rejected_versions,
     require_newest_draft,
     review_view,
     take_down,
@@ -62,7 +63,7 @@ from ..child_runs import engine_workflows, refusal, team_workflows
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..eval_runs import judge_for, prices_of, run_saved, version_turn
-from ..model_aliases import chat_aliases
+from ..model_aliases import chat_aliases, check_temperature_range
 from ..publish_policy import Decision, decide, team_document
 from ..review_sla import sla_hours
 from ..rights import rights
@@ -606,10 +607,11 @@ async def list_versions(rt: Rt, _: Reader, __: Tx, agent_id: str) -> JSONRespons
     row = await reg.row(agent_id)
     requests = await reg.requests("agent", agent_id)
     pending = next((r for r in requests if r.status == "pending"), None)
-    rejected = {int(r.version) for r in requests if r.status == "rejected"}
+    versions = await reg.versions(agent_id)
+    rejected = rejected_versions(requests, versions)
     asked = {int(r.version) for r in requests}
     out: list[Json] = []
-    for v in await reg.versions(agent_id):
+    for v in versions:
         n = int(v.version)
         # History is what was published or put to a reviewer, plus the one draft; saves the per-save model
         # left behind are not listed.
@@ -664,6 +666,16 @@ async def recent_runs(
             for t in rows
         ]
     )
+
+
+@router.delete("/{agent_id}/draft", name="discard_draft", tags=["agents"], response_model=Envelope[Agent])
+async def discard_draft(rt: Rt, me: Me, agent_id: str) -> JSONResponse:
+    """Drops the draft and returns the agent as its live version. 409 `never_published` when no version is live (the
+    draft is the only copy), `no_draft` when there is nothing newer than the live version, and `review_open` while
+    a publish request for the draft is pending."""
+    await changeable(rt, me, agent_id, "discard the draft of")
+    await registry(rt).discard_draft(agent_id)
+    return ok(await _view(rt, agent_id))
 
 
 @router.post("/{agent_id}/versions/{version}/restore", response_model=Envelope[Agent])
@@ -773,6 +785,8 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
         )
     for alias in limits_of(spec).allowed_models:
         await require_known_alias(rt, alias)
+    assert rt.model_aliases is not None
+    await check_temperature_range(rt.model_aliases, spec, rt.settings.model_alias, at_publish=True)
     named = cast(dict[str, str], spec.get("accounts") or {})
     await require_team_accounts(rt, str(row.team_id or ""), [("The agent", a, n) for a, n in named.items()])
     decision = await _publish_decision(rt, agent_id, row, body.version)

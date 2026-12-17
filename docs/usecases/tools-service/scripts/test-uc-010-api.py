@@ -119,7 +119,7 @@ def call(gw: Any, step: str) -> dict[str, Any]:
         "key": f"{TOOL}-{step}",
         "runContext": {"thread": f"gth_uc010_{RUN}", "step": step, "act": "agent:uc010"},
     }
-    r = gw.post("/v1/calls", json=body, headers=service_headers("tools"))
+    r = gw.post("/v1/calls", json=body, headers=service_headers("tools", team="team_ops"))
     return {"status": r.status_code, "text": r.text[:300], **(r.json().get("data") or {})}
 
 

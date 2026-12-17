@@ -49,7 +49,10 @@ class FakeModels:
             error = {"code": "images_not_cleared", "message": "not cleared"}
             return httpx.Response(403, json={"success": False, "error": error})
         schema = body["tools"][0]["function"]["parameters"]
-        answer = {k: {"value": OTHER[k], "quote": OTHER[k], "page": 1} for k in schema["properties"]}
+        if request.headers["X-Step-Id"] == "read:markdown":
+            answer: dict[str, Any] = {"markdown": "\n".join(f"{k}: {v}" for k, v in OTHER.items())}
+        else:
+            answer = {k: {"value": OTHER[k], "quote": OTHER[k], "page": 1} for k in schema["properties"]}
         call = {"id": "c1", "type": "function", "function": {"name": "final_result", "arguments": json.dumps(answer)}}
         message = {"role": "assistant", "content": None, "tool_calls": [call]}
         return httpx.Response(
@@ -134,8 +137,9 @@ async def test_a_scan_goes_with_its_page_when_type_team_and_alias_allow_it_and_t
     async with s.client as c:
         await typed(c)
         got = await read(s, c, scan(form(OTHER, INVOICE_LABELS)), ocr=True)
-    assert got["status"] == "done" and models.calls[0] == ("extract", 1), models.calls
-    assert got["imageCalls"][0] == {"step": "extract", "pages": [1], "images": 1, "alias": "extract"}, got
+    # The page goes to the vision model, which transcribes it; the first reader reads that transcription.
+    assert got["status"] == "done" and models.calls[:2] == [("read:markdown", 1), ("extract", 0)], models.calls
+    assert got["imageCalls"][0] == {"step": "read:markdown", "pages": [1], "images": 1, "alias": "extract-vision"}
     assert len(got["imageCalls"]) == sum(1 for _, n in models.calls if n), "every image call is on the read"
 
 
@@ -161,13 +165,13 @@ async def test_no_page_leaves_unless_every_gate_allows_it(make: Make, gate: str)
     assert "imageCalls" not in got
 
 
-async def test_a_text_page_whose_fields_all_pass_sends_no_image_and_never_asks_the_policy(make: Make) -> None:
+async def test_a_text_page_is_transcribed_from_its_image_and_its_reader_gets_text_only(make: Make) -> None:
     models, policy = FakeModels(), Policy(True)
     s = served(make, models, policy)
     async with s.client as c:
         await typed(c)
         got = await read(s, c, form(OTHER, INVOICE_LABELS))
-    assert models.calls == [("extract", 0)] and policy.asked == 0 and "imageCalls" not in got, (models.calls, got)
+    assert models.calls == [("read:markdown", 1), ("extract", 0)], (models.calls, got)
 
 
 async def test_a_field_failing_its_rule_on_a_text_page_is_re_read_with_a_crop_of_its_line(make: Make) -> None:
@@ -177,18 +181,18 @@ async def test_a_field_failing_its_rule_on_a_text_page_is_re_read_with_a_crop_of
     async with s.client as c:
         await typed(c, fields=ruled)
         got = await read(s, c, form(OTHER, INVOICE_LABELS))
-    assert models.calls == [("extract", 0), ("extract:reread", 1)], models.calls
-    assert got["imageCalls"] == [{"step": "extract:reread", "pages": [1], "images": 1, "alias": "extract"}], got
+    assert models.calls == [("read:markdown", 1), ("extract", 0), ("extract:reread", 1)], models.calls
+    assert got["imageCalls"][-1] == {"step": "extract:reread", "pages": [1], "images": 1, "alias": "extract"}, got
 
 
-async def test_an_alias_not_cleared_for_images_reads_on_text_only_and_says_why(make: Make) -> None:
+async def test_an_alias_not_cleared_for_images_reads_the_text_layer_and_says_why(make: Make) -> None:
     needs_ocr()
     models = FakeModels(cleared=False)
     s = served(make, models, Policy(True))
     async with s.client as c:
         await typed(c)
         got = await read(s, c, scan(form(OTHER, INVOICE_LABELS)), ocr=True)
-    assert got["status"] == "done" and models.calls[:2] == [("extract", 1), ("extract", 0)], models.calls
+    assert got["status"] == "done" and models.calls[:2] == [("read:markdown", 1), ("extract", 0)], models.calls
     assert "not cleared for page images" in got["imageRefused"] and "imageCalls" not in got, got
 
 
@@ -205,5 +209,5 @@ async def test_a_read_on_the_default_alias_names_that_alias_for_its_images(make:
         assert {c["alias"] for c in got["imageCalls"]} == {"default"}, got
     else:
         assert "alias default is not cleared" in got["imageRefused"], got
-        # The text-only ask goes straight to the alias that answered, not back through the unbound one.
-        assert models.aliases[:3] == ["extract", "default", "default"], models.aliases
+        # The vision step's unbound alias falls back to default, which refuses; the page keeps its text layer.
+        assert models.aliases[:2] == ["extract-vision", "default"], models.aliases

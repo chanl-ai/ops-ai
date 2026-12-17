@@ -154,7 +154,8 @@ export function RunInputForm({ schema: raw, value, onChange, error, fileSource }
           JSON
         </TabsTrigger>
       </TabsList>
-      <TabsContent value="form" className="flex flex-col gap-4" data-testid="run-input-form">
+      {/* Kept mounted while the JSON tab shows: an upload in flight lives in this subtree, and unmounting it drops the file id when the upload finishes. */}
+      <TabsContent value="form" forceMount className="flex flex-col gap-4 data-[state=inactive]:hidden" data-testid="run-input-form">
         <RunInputFields schema={raw} value={value} onChange={onChange} fileSource={fileSource} />
         {rest.length > 0 && <p className="text-xs text-muted-foreground">{rest.map(([n, field]) => label(n, field)).join(', ')} {rest.length === 1 ? 'takes' : 'take'} JSON: use the JSON tab.</p>}
         {props.length === 0 && <p className="text-sm text-muted-foreground">This trigger declares no inputs; the JSON tab sends any object.</p>}

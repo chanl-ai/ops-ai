@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-06",
+  "tag": "fix",
+  "title": "Test sheet reopens by history entry",
+  "description": "Only a return to the base page after a followed citation reopens the Test sheet; a visit by address never does."
+}

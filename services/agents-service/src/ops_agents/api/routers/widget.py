@@ -644,7 +644,9 @@ async def send(rt: Rt, caller: Caller, deployment_id: str, thread_id: str, body:
         )
     if body.regenerate or body.edit:
         raise ValidationFailed("A widget sends new messages only.")
-    return await chat_routes.send(rt=rt, me=session.principal(), thread_id=thread_id, body=body)
+    # A page holds no role, so its choice of bases is left to the agent's publicKeyMay, checked above.
+    turn = await chat_routes.chat_turn(rt, session.principal(), thread_id, body, caller="public_key")
+    return EventSourceResponse(turn, sep="\n", ping=15)
 
 
 @widget_router.post("/threads/{thread_id}/budget")

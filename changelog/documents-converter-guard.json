@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-11",
+  "title": "Busy document converter no longer crashes",
+  "description": "Many Word or PowerPoint files read together no longer take the converter down. A busy converter is retried, then the file fails as busy.",
+  "tag": "fix"
+}
