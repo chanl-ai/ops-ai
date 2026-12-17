@@ -117,20 +117,32 @@ export function processAlive(pid: number): boolean {
 /**
  * Takes the build lock, a directory holding its owner's pid. A dropped box connection kills a build mid-way, and its
  * lock would otherwise make every later ui run wait 15 minutes and fail, so a lock untouched for `STALE_LOCK_MS` is
- * moved aside and taken: the rename is atomic, so of several waiters only one moves it.
+ * taken over. Only the run holding `<lock>.break` may take it over, and it checks the age again first: a waiter that
+ * saw the lock stale before another run replaced it would otherwise move that run's fresh lock aside too.
  */
 export function claimLock(lock: string, now: number = Date.now()): boolean {
   try {
     mkdirSync(lock);
   } catch {
+    if (!isStale(lock, now)) return false;
+    const breaker = `${lock}.break`;
     try {
-      if (now - statSync(lock).mtimeMs <= STALE_LOCK_MS) return false;
+      mkdirSync(breaker);
+    } catch {
+      // A run killed mid-takeover leaves its breaker; once that is stale too, the next waiter clears it and retries.
+      if (isStale(breaker, now)) rmSync(breaker, { recursive: true, force: true });
+      return false;
+    }
+    try {
+      if (!isStale(lock, now)) return false;
       const aside = `${lock}.stale-${process.pid}-${randomBytes(4).toString('hex')}`;
       renameSync(lock, aside);
       rmSync(aside, { recursive: true, force: true });
       mkdirSync(lock);
     } catch {
       return false;
+    } finally {
+      rmSync(breaker, { recursive: true, force: true });
     }
   }
   // Written aside and renamed in, so the release check never reads a half-written owner.
@@ -138,6 +150,15 @@ export function claimLock(lock: string, now: number = Date.now()): boolean {
   writeFileSync(tmp, `${process.pid}\n`);
   renameSync(tmp, join(lock, 'owner'));
   return true;
+}
+
+/** Whether `path` was last touched over `STALE_LOCK_MS` before `now`; a path that is gone is not stale. */
+function isStale(path: string, now: number): boolean {
+  try {
+    return now - statSync(path).mtimeMs > STALE_LOCK_MS;
+  } catch {
+    return false;
+  }
 }
 
 /** Keeps a held lock fresh while the build runs; returns the stop. */
