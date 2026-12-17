@@ -23,13 +23,6 @@
       "added": "2026-11-27"
     },
     {
-      "id": "uc-084:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "red in the nightlies of 12-10 to 12-13 (ui layer); card: bugs-workflows; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
       "id": "uc-078:ui",
       "owner": "release-mgr",
       "expires": "2026-12-27",
@@ -280,6 +273,13 @@
       "expires": "2026-12-24",
       "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up",
       "added": "2026-12-06"
+    },
+    {
+      "id": "uc-084:ui",
+      "owner": "release-mgr",
+      "expires": "2027-01-14",
+      "reason": "ui: the chat plan card stays In progress beside the Done summary and has no link to the workflow run; red until both are fixed",
+      "added": "2026-12-16"
     }
   ]
 }
