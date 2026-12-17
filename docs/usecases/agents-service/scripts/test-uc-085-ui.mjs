@@ -41,7 +41,7 @@ await withUiStack(
       await replyDone(res, 60_000);
       const refused = await page.getByText(message.slice(0, 60)).last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const note = await page.getByTestId('guardrail-refusal').last().innerText({ timeout: 15_000 }).catch(() => '');
-      check('the blocked question shows the guardrail message and names the guardrail that refused it', refused && /No investment advice v1/.test(note) && /investment advice/.test(note), { refused, note });
+      check('the blocked question shows the guardrail message and names the guardrail that refused it', refused && /No investment advice v1/.test(note) && /investment advice/.test(note), { refused, note, page: refused ? undefined : (await page.locator('body').innerText().catch(() => '')).slice(-300) });
 
       // Step 4 in the chat: a hardship question loads the pinned skill and answers from it; loading a skill is the
       // assistant's own housekeeping, kept in the call log and never shown in the reply.
@@ -54,26 +54,31 @@ await withUiStack(
       const skillLines = await page.getByTestId('loaded-skills').count();
       check('a hardship question answers from the hardship skill, with no skill line in the reply', skillAnswer && skillLines === 0, { skillAnswer, skillLines });
 
-      // Step 1 on the agent page: blocked topics are the pinned guardrail, marked enforced; the settings the runtime
-      // does not act on say so.
-      // The mock console has a skill of the same name, so the check reads the page's own request to agents-service.
-      const skillsRead = armed(page.waitForResponse((r) => r.url().startsWith(agents) && /\/v1\/agents\/ag_advisor\/skills$/.test(r.url()), { timeout: 60_000 }));
-      await page.goto(`${consoleUrl}/agents/ag_advisor`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      // Step 1 on the agent page's Settings tab: blocked topics are the pinned guardrail, marked enforced; the settings
+      // the runtime does not act on are not offered.
+      await page.goto(`${consoleUrl}/build/agents/ag_advisor/settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       // Pinned guardrails are listed under the guardrail picker, each as a row.
       const pin = page.getByTestId('guardrail-pin').filter({ hasText: 'No investment advice' });
       const pinned = await pin.waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const enforced = await page.getByText('Enforced', { exact: true }).count();
-      // Redaction and when-unsure are not acted on by any turn, so the page does not offer them.
-      const unenforced = (await page.locator('#g-pii').count()) + (await page.locator('#g-unsure').count());
-      check('the agent page shows the pin as enforced and offers no setting the runtime ignores', pinned && enforced === 1 && unenforced === 0, { pinned, enforced, unenforced });
+      // A turn masks personal data, so Settings offers redaction; no turn acts on when-unsure, so it is not offered.
+      const redaction = await page.locator('#g-pii').count();
+      const whenUnsure = await page.locator('#g-unsure').count();
+      check('the agent page shows the pin as enforced and offers no setting the runtime ignores', pinned && enforced === 1 && redaction === 1 && whenUnsure === 0, { pinned, enforced, redaction, whenUnsure });
 
+      // Attached skills are on the Tools tab. The mock console has a skill of the same name, so the check reads the
+      // page's own request to agents-service.
+      const skillsRead = armed(page.waitForResponse((r) => r.url().startsWith(agents) && /\/v1\/agents\/ag_advisor\/skills$/.test(r.url()), { timeout: 60_000 }));
+      await page.goto(`${consoleUrl}/build/agents/ag_advisor/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const pins = await page.getByTestId('agent-skill-pins').innerText({ timeout: 30_000 }).catch(() => '');
       const served = await (await skillsRead.catch(() => null))?.json().catch(() => null);
       const servedPins = (served?.data?.pins ?? []).map((p) => `${p.skillId} v${p.pinnedVersion}`);
-      check('the agent page lists the attached skill, read from agents-service', /Hardship request triage/.test(pins) && servedPins.join() === 'sk_hardship_triage v1', { pins: pins.slice(0, 200), servedPins });
+      check('the agent page lists the attached skill, read from agents-service', /Hardship request triage/.test(pins) && servedPins.join() === 'sk_hardship_triage v1', { pins: pins.slice(0, 200), servedPins, section: pins ? undefined : (await page.getByTestId('agent-skills-section').innerText().catch(() => 'no skills section')).slice(0, 200) });
 
-      // Switched off on the page: saved on a version, published, then not checked at all.
+      // Switched off on the Settings tab: saved on a version, published, then not checked at all.
       // The change saves itself into the draft a second later, so the wait is armed before it.
+      await page.goto(`${consoleUrl}/build/agents/ag_advisor/settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByRole('switch', { name: 'Check No investment advice' }).waitFor({ timeout: 60_000 });
       const savedOff = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && /\/v1\/agents\/ag_advisor\/spec$/.test(r.url()), { timeout: 60_000 }));
       await page.getByRole('switch', { name: 'Check No investment advice' }).click();
       const offShown = await page.getByTestId('guardrail-off').isVisible();
@@ -97,7 +102,7 @@ await withUiStack(
       check('unpinning from the page saves a draft with no guardrail pin', [patch?.data?.spec?.guardrails].flatMap((g) => (Array.isArray(g) ? g : g?.rules ?? [])).length === 0 && !!patch?.data?.spec, patch?.data?.spec?.guardrails);
 
       // The whole guardrail loop in the console: create, publish, and it is offered to pin on the agent page.
-      await page.goto(`${consoleUrl}/guardrails`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.goto(`${consoleUrl}/build/guardrails`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('new-guardrail-button').click();
       await page.getByLabel('Name').fill('No tax advice');
       const topicBox = page.locator('#guardrail-topics');
@@ -106,7 +111,7 @@ await withUiStack(
       await page.getByLabel('Message instead of an answer').fill('I cannot give tax advice. A tax professional can help with that.');
       await page.getByTestId('guardrail-submit').click();
       // Creating opens the guardrail's own page; it is published from there.
-      await page.waitForURL(/\/guardrails\/[^/]+$/, { timeout: 30_000 });
+      await page.waitForURL(/\/build\/guardrails\/[^/]+$/, { timeout: 30_000 });
       const gid = new URL(page.url()).pathname.split('/').pop();
       const drafted = await page.getByText('never published').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       await page.getByRole('button', { name: 'Publish v1' }).click();
@@ -114,7 +119,7 @@ await withUiStack(
       for (const until = Date.now() + 30_000; !published && Date.now() < until; await page.waitForTimeout(500)) {
         published = (await (await fetch(`${agents}/v1/guardrails/${gid}`, { headers: J })).json()).data?.publishedVersion === 1;
       }
-      await page.goto(`${consoleUrl}/agents/ag_advisor`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.goto(`${consoleUrl}/build/agents/ag_advisor/settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('guardrail-picker').getByRole('button', { name: 'Pin guardrails' }).click({ timeout: 60_000 });
       await page.getByPlaceholder('Search guardrails…').fill('No tax advice');
       const offered = await page.getByRole('option', { name: /No tax advice/ }).waitFor({ timeout: 30_000 }).then(() => true, () => false);

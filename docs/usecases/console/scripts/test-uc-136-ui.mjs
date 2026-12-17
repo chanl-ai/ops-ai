@@ -41,16 +41,16 @@ await withUiStack(
     const errors = [];
     try {
       const ravi = await signIn(browser, consoleUrl, 'r.menon@harborpine.example', errors);
-      await ravi.goto(`${consoleUrl}/agents/${AGENT}?tab=channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await ravi.goto(`${consoleUrl}/build/agents/${AGENT}/channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await ravi.getByText('Embeds on other sites').waitFor({ timeout: 120_000 });
       const raviButton = await ravi.getByTestId('widget-embed-open').count();
-      await ravi.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await ravi.goto(`${consoleUrl}/build/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const raviWhy = await ravi.getByTestId('read-only-why').innerText({ timeout: 120_000 });
       const sam = await signIn(browser, consoleUrl, 's.adeyemi@harborpine.example', errors);
-      await sam.goto(`${consoleUrl}/agents/${AGENT}?tab=channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await sam.goto(`${consoleUrl}/build/agents/${AGENT}/channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await sam.getByText('Embeds on other sites').waitFor({ timeout: 120_000 });
       const samButton = await sam.getByTestId('widget-embed-open').count();
-      await sam.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await sam.goto(`${consoleUrl}/build/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const samWhy = await sam.getByTestId('read-only-why').innerText({ timeout: 120_000 });
       check(
         '3 whoever may not change the agent is offered no Embed on a page, and the notice names the owning team and never the reader',
@@ -58,7 +58,7 @@ await withUiStack(
         { raviButton, samButton, raviWhy, samWhy },
       );
       const james = await signIn(browser, consoleUrl, 'j.richardson@harborpine.example', errors);
-      await james.goto(`${consoleUrl}/agents/${AGENT}?tab=channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await james.goto(`${consoleUrl}/build/agents/${AGENT}/channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await james.getByTestId('widget-embed-open').click({ timeout: 120_000 });
       const one = await create(james, james.getByRole('dialog', { name: 'Embed on a page' }), `Intranet ${TAG}`);
       check(
@@ -107,7 +107,7 @@ await withUiStack(
       await james.keyboard.press('Escape');
 
       // Channels › Chat embed opens the same dialog with an agent picker (Deployments folded into Channels).
-      await james.goto(`${consoleUrl}/channels/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await james.goto(`${consoleUrl}/build/channels/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await james.getByTestId('widget-embed-open').click({ timeout: 120_000 });
       const dialog = james.getByRole('dialog', { name: 'Embed on a page' });
       await dialog.getByTestId('widget-embed-agent').click({ timeout: 30_000 });
@@ -117,7 +117,7 @@ await withUiStack(
 
       // 4. Preview as a person: the embed's real chat, loaded from the embed app in a frame on the console's origin, on a
       // session minted for James.
-      await james.goto(`${consoleUrl}/agents/${AGENT}?tab=channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await james.goto(`${consoleUrl}/build/agents/${AGENT}/channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const previewMinted = james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/widget-deployments/${one.id}/preview-session`), { timeout: 90_000 }).catch(() => undefined);
       await james.locator(`[data-testid="widget-embed-row"][data-id="${one.id}"]`).getByTestId('widget-preview-open').click({ timeout: 60_000 });
       // The agent's greeting, inside the embed app's chat page that the loader frames in the preview.
