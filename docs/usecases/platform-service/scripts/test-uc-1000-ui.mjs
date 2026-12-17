@@ -503,7 +503,7 @@ await run(
         check('15 at 390 New project names no placeholder base and shows the whole add row', !seen.placeholder && !seen.cut, seen);
       }, page);
 
-      await step('15b New project is given to a teammate picked by name, and its hub names that owner', async () => {
+      await step('16 New project is given to a teammate picked by name, and its hub names that owner', async () => {
         const seen = {};
         await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
@@ -527,10 +527,10 @@ await run(
         await page.waitForURL(/\/risk\/hub\//, { timeout: 60_000 });
         seen.owner = await page.getByTestId('risk-hub-owner').innerText({ timeout: 60_000 }).catch(() => '');
         const ok = seen.before.startsWith('You') && seen.offered && seen.chosen === 'James Richardson' && seen.owner.includes('James Richardson');
-        check('15b New project is given to a teammate picked by name, and its hub names that owner', ok, seen);
+        check('16 New project is given to a teammate picked by name, and its hub names that owner', ok, seen);
       }, page);
 
-      check('16 no page error', errors.length === 0, errors.slice(0, 3));
+      check('17 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
