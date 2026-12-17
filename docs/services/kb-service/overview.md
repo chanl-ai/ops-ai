@@ -45,7 +45,7 @@ flowchart LR
 | Tests on the test database | `make -C services/kb-service test` (needs `make db-up`; `T=` names files) |
 | Lint, strict types, tests and the OpenAPI gate | `make -C services/kb-service verify` |
 | Regenerate `openapi.json` | `make -C services/kb-service openapi` |
-| Seed the demo bases | `uv run python scripts/seed_demo_knowledge.py` in `services/kb-service`. With `--agents` it first sets the bank module up on `--tools` (this machine's tools-service only; default port `OPS_TOOLS_PORT` or 8720), so the stack needs the fake bank serving `api.bank.test` and that host and its range on tools-service's egress allow-list. `--decide-as` names the Security approver, `--secrets-as` the Security admin who writes the module's settings |
+| Seed the demo bases | `uv run python scripts/seed_demo_knowledge.py` in `services/kb-service`. With `--agents` it first sets the bank module up on `--tools` (this machine's tools-service only; default port `OPS_TOOLS_PORT` or 8720), so the stack needs the fake bank serving `api.bank.test` and that host and its range on tools-service's egress allow-list. `--bank-decide-as` names the Security approver who approves the module, `--decide-as` the operations approver of the wiring, `--secrets-as` the Security admin who writes the module's settings |
 | The cited-answer path end to end | `make usecase-test UC=uc-080` |
 
 ## How it works

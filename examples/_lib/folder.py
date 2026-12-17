@@ -92,10 +92,7 @@ def ops_client() -> OpsAI:
     email = os.environ.get("OPS_EXAMPLE_EMAIL") or SAMPLE_EMAIL
     if password:
         return _with_sample_team(OpsAI.sign_in(email, password, **_conn()))
-    try:
-        return _with_sample_team(OpsAI())
-    except ValueError:
-        raise
+    return _with_sample_team(OpsAI.from_login())
 
 
 def ops_as(email: str) -> OpsAI:

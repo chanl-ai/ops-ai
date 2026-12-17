@@ -12,8 +12,9 @@ through K12, printing each one's best score against the retrieval floor.
 With --agents the bank module is set up first (tools-service/scripts/reimport_bank_module.py's ensure_bank_module):
 ag_advisor's search_customers and the other reads are its operations, and agents-service refuses an agent granted a
 tool its team lacks. It runs only when --tools is on this machine, writing the fake bank's dev key, and needs the fake
-bank serving api.bank.test with that host and its range on tools-service's egress allow-list. --decide-as approves its
-Security review (default Nadia), --secrets-as writes its settings (default Samuel). A refusal stops before any agent.
+bank serving api.bank.test with that host and its range on tools-service's egress allow-list. --bank-decide-as approves
+its Security review (default Nadia), --secrets-as writes its settings (default Samuel). A refusal stops before any
+agent.
     uv run python scripts/seed_demo_knowledge.py ... --fees v2                        # replaces the fee schedule
     uv run python scripts/seed_demo_knowledge.py --kb <url> --token <bearer>           # a harness's own stack
 
@@ -53,6 +54,9 @@ SECURITY = "team_security"
 TOOLS_SCRIPTS = Path(__file__).resolve().parents[2] / "tools-service" / "scripts"
 # The bank step writes the fake bank's dev key, so it runs only against a tools-service on this machine.
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+# The operations team's approver, by default: decides the publish requests the wiring files, since a change to what an
+# agent may call waits for a reviewer other than the person who asked (--decide-as names another).
+MAYA = "m.okafor@harborpine.example"
 DOCUMENTS = {
     "retail-product-sheet": "Retail Product Sheet",
     "branch-operations-manual": "Branch Operations Manual",
@@ -275,14 +279,20 @@ async def ask(kb_for: dict[str, httpx.AsyncClient], seeded: Seeded) -> list[dict
     return out
 
 
-async def wire_agents(agents: httpx.AsyncClient, seeded: Seeded) -> None:
-    """The seeded agents name their bases by id: ag_advisor the Retail products base, ag_policy Branch operations."""
+async def wire_agents(
+    agents: httpx.AsyncClient, seeded: Seeded, approver: httpx.AsyncClient | None = None, decider: str = MAYA
+) -> None:
+    """The seeded agents name their bases by id: ag_advisor the Retail products base, ag_policy Branch operations. A
+    request the team's publish policy holds for a reviewer is approved by `approver` (signed in as `decider`), so the
+    agent's tools are live when the seed ends; without one it stays waiting and the live agent keeps the tools it had,
+    which the last line names."""
     # search_customers finds a customer an advisor names without an id ("What does Priya Natarajan have with us?").
     reads = ["search_customers", "get_customer", "list_accounts", "list_transactions"]
     # The seeded agents belong to the operations team (agent_registry.SEED_TEAM); the caller acts in it.
     team = {"X-Team-Id": "team_ops"}
     # The advisor may also start the seeded v2 customer summary workflow, found through search_tools.
     advisor = [*reads, "workflow:customer_summary"]
+    waiting: list[str] = []
     for agent_id, kb_ids, tools in (("ag_advisor", [seeded.retail_kb], advisor), ("ag_policy", [seeded.branch_kb], [])):
         body: dict[str, Any] = {"collections": kb_ids, "toolIds": tools}
         r = await save_agent(agents, agent_id, body, team)
@@ -292,14 +302,27 @@ async def wire_agents(agents: httpx.AsyncClient, seeded: Seeded) -> None:
             json={"version": patched["version"], "note": "demo knowledge bases"},
             headers=team,
         )
-        print(f"{agent_id}: collections {kb_ids}, publish request {r.status_code}")
+        review: dict[str, Any] = data(r)
+        decided = ""
+        if review.get("status") == "pending" and approver is not None:
+            done = await approver.post(f"/v1/publish-requests/{review['id']}/decision", json={"decision": "approved"})
+            if done.status_code != 200:
+                sys.exit(
+                    f"{decider} could not approve {review['id']} for {agent_id}: {done.status_code} {done.text[:200]}"
+                )
+            decided = f", approved by {decider}"
+        elif review.get("status") == "pending":
+            waiting.append(str(review.get("id")))
+        print(f"{agent_id}: collections {kb_ids}, publish request {r.status_code}{decided}")
+    if waiting:
+        print(f"waiting for a reviewer, the live agents keep the tools they had: {', '.join(waiting)}")
 
 
 async def bank_module(args: argparse.Namespace, builder: dict[str, str]) -> None:
     """The bank module set up on this machine's tools-service (reimport_bank_module.ensure_bank_module): its settings
-    in the builder's team, the module and its Security review approved as `--decide-as`. A deployed stack is set up by
-    its own deploy, and a harness token names one person, so both are skipped with the reason. A refused or unreachable
-    step stops the seed before any agent is saved."""
+    in the builder's team, the module and its Security review approved as `--bank-decide-as`. A deployed stack is set
+    up by its own deploy, and a harness token names one person, so both are skipped with the reason. A refused or
+    unreachable step stops the seed before any agent is saved."""
     if args.token:
         print("bank module: skipped, --token names one person and the step needs a Security approver and admin")
         return
@@ -320,10 +343,10 @@ async def bank_module(args: argparse.Namespace, builder: dict[str, str]) -> None
 
     team = builder.get("X-Team-Id", "team_ops")
     if args.dev:
-        approver = {"X-Dev-User": args.decide_as, "X-Team-Id": SECURITY}
+        approver = {"X-Dev-User": args.bank_decide_as, "X-Team-Id": SECURITY}
         keeper = {"X-Dev-User": args.secrets_as, "X-Team-Id": SECURITY}
     else:
-        approver = sign_in(args.platform, args.decide_as, args.password) | {"X-Team-Id": SECURITY}
+        approver = sign_in(args.platform, args.bank_decide_as, args.password) | {"X-Team-Id": SECURITY}
         keeper = sign_in(args.platform, args.secrets_as, args.password) | {"X-Team-Id": SECURITY}
     try:
         async with (
@@ -346,7 +369,7 @@ async def bank_module(args: argparse.Namespace, builder: dict[str, str]) -> None
         sys.exit(f"bank module: {args.tools} or {args.agents} did not answer ({e!r}); no agent was saved")
     except SystemExit as e:
         # Whether the asker may approve their own request is the server's requesterMayDecide policy.
-        hint = f"; pass another --decide-as than {args.decide_as}" if "own_request" in str(e.code) else ""
+        hint = f"; pass another --bank-decide-as than {args.bank_decide_as}" if "own_request" in str(e.code) else ""
         sys.exit(f"bank module: {e.code}{hint}; no agent was saved")
     print(f"bank module {module['id']}: {len(module['operations'])} operations, version {module['version']}")
 
@@ -385,6 +408,22 @@ async def seed_from(
         return seeded, await ask({JAMES: james, PRIYA: priya}, seeded)
 
 
+def approver_headers(args: argparse.Namespace) -> dict[str, str] | None:
+    """Headers of the person who approves what the wiring files, in the operations team. None under one shared
+    `--token` (it names a single person), for `--decide-as ""`, and when that person is the one wiring: a person cannot
+    decide their own request."""
+    if args.token or not args.decide_as or args.decide_as == args.email:
+        return None
+    if args.dev:
+        return {"X-Dev-User": args.decide_as, "X-Team-Id": "team_ops"}
+    try:
+        return sign_in(args.platform, args.decide_as, args.password) | {"X-Team-Id": "team_ops"}
+    except SystemExit as gone:
+        # A platform without the demo people has no Maya; the wiring then waits for whoever reviews there.
+        print(f"no approver for the wiring publishes: {gone}")
+        return None
+
+
 def sign_in(platform: str, email: str, password: str) -> dict[str, str]:
     r = httpx.post(f"{platform}/v1/auth/sign-in", json={"email": email, "password": password}, timeout=30)
     if r.status_code != 200:
@@ -404,8 +443,15 @@ def main() -> None:
         default=f"http://127.0.0.1:{os.environ.get('OPS_TOOLS_PORT', '8720')}",
         help="tools-service base URL; with --agents the bank module is set up there first (on this machine only)",
     )
-    ap.add_argument("--decide-as", default=NADIA, help="the Security approver who approves the bank module's review")
+    ap.add_argument(
+        "--bank-decide-as", default=NADIA, help="the Security approver who approves the bank module's review"
+    )
     ap.add_argument("--secrets-as", default=SAMUEL, help="the Security admin who writes the bank module's settings")
+    ap.add_argument(
+        "--decide-as",
+        default=MAYA,
+        help="who approves the wiring's publish requests (default Maya); empty leaves them waiting",
+    )
     ap.add_argument("--dev", action="store_true", help="dev auth: X-Dev-User headers instead of platform sign-in")
     ap.add_argument("--token", help="one platform token for both owners (a harness's), instead of signing in")
     ap.add_argument("--password", default=os.environ.get("OPS_PLATFORM_DEMO_PASSWORD", "northfield-demo"))
@@ -452,8 +498,13 @@ async def run(args: argparse.Namespace, headers: dict[str, dict[str, str]], pdfs
             # The advisor's search_customers and the other reads are the bank module's: without it agents-service
             # refuses the save with 422 "search_customers is not a tool this team may use".
             await bank_module(args, who)
+            second = approver_headers(args)
             async with httpx.AsyncClient(base_url=args.agents, headers=who, timeout=60) as agents:
-                await wire_agents(agents, seeded)
+                if second is None:
+                    await wire_agents(agents, seeded)
+                else:
+                    async with httpx.AsyncClient(base_url=args.agents, headers=second, timeout=60) as approver:
+                        await wire_agents(agents, seeded, approver, args.decide_as)
 
 
 if __name__ == "__main__":

@@ -32,7 +32,8 @@ def main() -> None:
         httpx.Client(base_url=knowledge.documents_url, headers=in_team("team_ops"), timeout=180) as documents,
     ):
         extraction_id = dock_invoice.read_it(files, documents)["id"]
-        ops = OpsAI(base_url="http://127.0.0.1", services={"documents": knowledge.documents_url}, team="team_ops")
+        # The stack under test names the person by the team header alone, so the client carries it in its own http client.
+        ops = OpsAI.anonymous("http://127.0.0.1", services={"documents": knowledge.documents_url}, http=documents)
 
         # The docs page's snippet, as written there.
         docs = ops.raw.documents

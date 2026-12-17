@@ -268,7 +268,7 @@ From Python:
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 draft = ops.agents.apply("agent.yaml")
 ops.agents.chat(draft["id"], "What documents open a business account?")
 ```

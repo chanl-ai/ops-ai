@@ -26,7 +26,7 @@ from pathlib import Path
 
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="builder")
+ops = OpsAI.from_login("builder")
 docs = ops.raw.documents
 # The sample is found from the folder the code runs in, the way a person picks a file from their own folder.
 SAMPLE = "packages/ops_ingest/tests/fixtures/form.pdf"
@@ -39,7 +39,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'builder' });
+const ops = OpsAI.fromLogin('builder');
 const docs = ops.raw.documents;
 // The sample is found from the folder the code runs in, the way a person picks a file from their own folder.
 const SAMPLE = 'packages/ops_ingest/tests/fixtures/form.pdf';
