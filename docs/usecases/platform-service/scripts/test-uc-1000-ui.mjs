@@ -279,6 +279,68 @@ await run(
         check('11 a member without the AI Risk permission is refused its settings', refused && cards === 0, { refused, cards });
       }, page);
 
+      await step('11b a member refused AI Risk who reads Knowledge is pointed there, and one who cannot is not', async () => {
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
+        const refusal = member.getByTestId('query-forbidden');
+        const seen = {};
+        // The pointer, on the area and on its settings page: the sentence and one link to Knowledge. The sentence shows
+        // once the check for a risk base answers, so a person who reads Knowledge is read after that answer; one who
+        // cannot read it sends no check.
+        const pointer = async (path, checks = true) => {
+          const answered = checks
+            ? member.waitForResponse((r) => /\/v1\/knowledge-bases\?/.test(r.url()) && new URL(r.url()).searchParams.has('search'), { timeout: 60_000 }).then(() => true, () => false)
+            : Promise.resolve(false);
+          await member.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
+          const refused = await refusal.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+          // After the answer the link draws on the next render; a stack with no risk base never draws it.
+          if (refused && (await answered)) await refusal.locator('a[href="/data/knowledge"]').waitFor({ timeout: 5000 }).catch(() => {});
+          // With no check expected, a broken gate would still draw the pointer late; let requests settle before counting.
+          if (refused && !checks) {
+            await member.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+            await member.waitForTimeout(500);
+          }
+          const says = refused && /readable in Knowledge/.test(await refusal.innerText());
+          const link = refused ? await refusal.locator('a[href="/data/knowledge"]').count() : 0;
+          return { refused, says, link };
+        };
+        seen.area = await pointer('/risk');
+        await member.screenshot({ path: join(SHOTS, 'member-refused-risk-1440.png') });
+        await member.setViewportSize({ width: 390, height: 844 });
+        await member.screenshot({ path: join(SHOTS, 'member-refused-risk-390.png') });
+        await member.setViewportSize({ width: 1440, height: 900 });
+        seen.settings = await pointer('/settings/team/risk');
+        // Following it opens Knowledge, and the list it opens holds a risk document the sentence promised: waited for
+        // until the list has loaded, so a refusal that arrives late still fails.
+        await member.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await refusal.locator('a[href="/data/knowledge"]').click({ timeout: 30_000 }).catch(() => {});
+        await member.waitForURL('**/data/knowledge', { timeout: 30_000 }).catch(() => {});
+        const riskRow = member.getByRole('link', { name: /^(Risk: .+|Policy library)$/ }).first();
+        const listed = await riskRow.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        seen.opened = {
+          url: new URL(member.url()).pathname,
+          heading: await member.getByRole('heading', { name: 'Knowledge bases' }).count(),
+          listed,
+          refused: await refusal.count(),
+        };
+        // The same member with knowledge.view taken out, in this browser only: Knowledge would refuse too, so no pointer.
+        const ME = '**/v1/me';
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'knowledge' && x.action === 'view')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await member.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        seen.noKnowledge = await pointer('/risk', false);
+        await member.unroute(ME);
+        await member.close();
+        const ok =
+          seen.area.refused && seen.area.says && seen.area.link === 1 &&
+          seen.settings.refused && seen.settings.says && seen.settings.link === 1 &&
+          seen.opened.url === '/data/knowledge' && seen.opened.heading === 1 && seen.opened.listed && seen.opened.refused === 0 &&
+          seen.noKnowledge.refused && !seen.noKnowledge.says && seen.noKnowledge.link === 0;
+        check('11b a member refused AI Risk who reads Knowledge is pointed there, and one who cannot is not', ok, seen);
+      }, page);
+
       await step('12 risk pages use one word for each thing and name what each Ask searches', async () => {
         // Old words: the store's name for the library, Knowledge's internal noun, the rating's old names, a raw project id.
         const OLD = /\bcorpus\b|knowledge base|residual|\btier\b|\brp_[a-z0-9]+/i;
@@ -503,7 +565,50 @@ await run(
         check('15 at 390 New project names no placeholder base and shows the whole add row', !seen.placeholder && !seen.cut, seen);
       }, page);
 
-      check('16 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('16 New project is given to a teammate picked by name, and its hub names that owner', async () => {
+        const seen = {};
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        const NAME = `Vendor model review ${Math.random().toString(36).slice(2, 6)}`;
+        await page.locator('#risk-project-name').fill(NAME);
+        await page.getByRole('radio', { name: /Something else/ }).click();
+        seen.before = (await page.locator('#risk-project-owner').innerText()).trim();
+        await page.locator('#risk-project-owner').click();
+        const search = page.getByTestId('risk-project-owner-search');
+        // A name no teammate has: the list says so rather than showing nothing.
+        await search.fill('Zzyzx');
+        seen.noMatch = await page.getByText('No one in this team matches.').waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-no-match-1440.png') });
+        await search.fill('Richardson');
+        const pick = page.getByRole('option', { name: /James Richardson/ });
+        seen.offered = await pick.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-list-1440.png') });
+        if (seen.offered) await pick.click();
+        seen.chosen = (await page.locator('#risk-project-owner').innerText()).trim();
+        for (const w of [1440, 390]) {
+          await page.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
+          await page.locator('#risk-project-owner').scrollIntoViewIfNeeded();
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: join(SHOTS, `new-project-owner-${w}.png`) });
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('#risk-project-owner').click();
+        await search.waitFor({ state: 'visible', timeout: 15_000 });
+        await search.fill('Richardson');
+        await pick.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {});
+        // The list fades in; a shot taken during the fade shows it half drawn.
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-list-390.png') });
+        await page.keyboard.press('Escape');
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.getByTestId('risk-project-create').click();
+        await page.waitForURL(/\/risk\/hub\//, { timeout: 60_000 });
+        seen.owner = await page.getByTestId('risk-hub-owner').innerText({ timeout: 60_000 }).catch(() => '');
+        const ok = seen.before.startsWith('You') && seen.noMatch && seen.offered && seen.chosen === 'James Richardson' && seen.owner.includes('James Richardson');
+        check('16 New project is given to a teammate picked by name, and its hub names that owner', ok, seen);
+      }, page);
+
+      check('17 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }

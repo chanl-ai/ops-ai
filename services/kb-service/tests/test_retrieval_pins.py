@@ -123,7 +123,7 @@ async def test_search_and_retrieval_return_the_same_pieces_in_the_same_order(
                 {k: round(v, 6) if isinstance(v, float) else v for k, v in sorted(h.items())} for h in hits
             ]
         vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
-        model, width = stack.embedder.model, stack.embedder.width
+        model, width = stack.embedder.model_of_account(tenant), stack.embedder.width
         near = await vectors.nearest(tenant, both, vector[0], model=model, width=width, limit=4)
         seen["nearest"] = [{k: round(v, 6) if isinstance(v, float) else v for k, v in sorted(n.items())} for n in near]
         seen["coverage"] = list(await vectors.coverage(tenant, both, model=model, width=width))

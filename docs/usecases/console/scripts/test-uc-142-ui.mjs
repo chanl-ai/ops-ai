@@ -103,12 +103,16 @@ await withUiStack(
         const after = (await json(await fetch(`${agents}/v1/channels?page=1&pageSize=100&type=chat`, { headers: J }))).data.find((c) => c.id === made.id);
         // Applied at once (200), or held for a review (202) when the team reviews what a channel serves.
         const kept = res.status() === 200 ? after?.serves?.version === 'latest' : res.status() === 202;
-        await page.goto(`${consoleUrl}/agents/ag_fraud?tab=channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.goto(`${consoleUrl}/build/agents/ag_fraud/channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const live = await page.getByTestId(`live-channel-${made.id}`).waitFor().then(() => true, () => false);
         // As approved: View activity carries the server's count, the places filter by Status, and the trail names Agents once.
         const sources = ['agent:ag_fraud', ...(await json(await fetch(`${agents}/v1/agents/ag_fraud/live`, { headers: J }))).rows.filter((r) => r.where.kind === 'channel').map((r) => `channel:${r.where.id}`)];
         const counted = (await (await fetch(`${agents}/v1/activity?${new URLSearchParams([['page', '1'], ['pageSize', '1'], ...sources.map((x) => ['source', x])])}`, { headers: J })).json()).data.pagination.total;
-        const activityText = await page.getByTestId('versions-live').getByRole('link', { name: /View activity/ }).innerText();
+        // The link sits in the "Where it's live" section's header, beside the version list, and is drawn before its count is read.
+        const activityLink = page.getByRole('link', { name: /View activity/ });
+        await activityLink.first().waitFor({ timeout: 60_000 });
+        await activityLink.filter({ hasText: `· ${counted.toLocaleString('en-CA')}` }).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+        const activityText = await activityLink.first().innerText();
         const statusFilter = await page.getByRole('button', { name: 'Status' }).count();
         const trail = await page.locator('header').first().innerText();
         check('7 an embed’s version changes in its row, the server keeps it, and the agent page shows where it is live', kept && live, { status: res.status(), version: after?.serves?.version, live });

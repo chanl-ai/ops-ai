@@ -3,7 +3,8 @@
 """uc-200 a reply leaves from the team mailbox the customer wrote to, api layer:
 docs/usecases/agents-service/reply-from-a-team-mailbox.md.
 
-Runs against the shared stack (`OPS_STACK_AUTH=platform make up`, Mailpit in compose). The approval token is minted
+Runs against the shared stack (`OPS_STACK_AUTH=platform make up`, Mailpit in compose; CI starts it first through
+.github/actions/usecase-stack). The approval token is minted
 with the dev review key, as the review service signs one, and the call carries a workflow's service token naming
 team_ops, as the worker's does."""
 
