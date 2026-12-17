@@ -30,10 +30,10 @@
       "added": "2026-11-30"
     },
     {
-      "id": "uc-078",
+      "id": "uc-078:ui",
       "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "red in the nightlies of 12-10 to 12-13: api and ui, the customer record does not draw as a record part with its fields and accounts; card: bugs-console; owner to fix or remove",
+      "expires": "2026-12-27",
+      "reason": "the advisor answers with an echo in the console because the demo seed leaves its tools unapproved; passes once the seed approves them (fix/seed-advisor-tools-live); the api layer passes and is no longer parked; owner to fix or remove",
       "added": "2026-11-30"
     },
     {
@@ -81,8 +81,8 @@
     {
       "id": "uc-229:ui",
       "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: ui step 1, the answer streams before the after-answer check; card: bugs-agents; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "expires": "2026-12-27",
+      "reason": "the script names the fake model's old bank in the advice, and an answer with no knowledge-base source is replaced by the withhold message before the guardrail runs, so the guardrail's replacement and audit never show; waits on the ordering decision; owner to fix or remove",
       "added": "2026-11-30"
     },
     {
@@ -135,27 +135,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-134",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-135",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-137",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-150",
       "owner": "ops-release",
       "expires": "2026-12-24",
@@ -185,13 +164,6 @@
     },
     {
       "id": "uc-209",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-245",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -262,13 +234,6 @@
     },
     {
       "id": "uc-516",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-561",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",

@@ -141,7 +141,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-061 | console | Tool results draw as widgets by shape through chat | ui | passing |
 | uc-072 | console | A banker decides a drafted write inside the chat | ui | passing |
 | uc-075 | console | A department's PDFs become a cited answer through the console on kb-service | ui | passing |
-| uc-078 | console | The advisor's helper answers about a customer and compares products | api, ui | passing |
+| uc-078 | console | The advisor's helper answers about a customer and compares products | api, ui | api passing |
 | uc-079 | console | The branch policy agent answers from the manual or says it does not know | api, ui | passing |
 | uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | passing |
 | uc-081 | agents-service | Basic workflow nodes run through the queue, and a worker killed after the tool step leaves the tool called once | api, ui | passing |
@@ -234,7 +234,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-228 | console | Starting a run from the list and the editor, and a run and a case on their own pages, with screenshots for a before-and-after comparison | ui | passing |
 | uc-243 | documents-service | Builders manage document types, versions, samples and test runs in the console | ui | passing |
 | uc-244 | agents-service | Extract on a file saves what was read, and deleting the file purges it | api, ui | passing |
-| uc-229 | agents-service | A guarded answer streams as it is written and is replaced when its check fails | ui | passing |
+| uc-229 | agents-service | A guarded answer streams as it is written and is replaced when its check fails | ui | failing |
 | uc-230 | tools-service | A workflow step notifies an outside system's webhook with a case's data | api | passing |
 | uc-231 | agents-service | A Calculate step works out a court order's amount and deadline | api, ui | passing |
 | uc-232 | console | The sidebar names the workspace from platform-service, the header does not repeat it, and Tools › Workflows lists the registry directory, not the mock | ui | superseded |

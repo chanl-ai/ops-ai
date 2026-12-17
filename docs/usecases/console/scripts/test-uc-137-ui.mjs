@@ -10,6 +10,8 @@ const HOST = 'rates.bank.test';
 const OP = `get_rate_${TAG}`;
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const as = async (email, team) => ({ Authorization: `Bearer ${await tokenFor(email)}`, 'X-Team-Id': team, 'Content-Type': 'application/json' });
+// A wait armed before a click must not reject unhandled if the script fails first; that crash skips harness cleanup.
+const armed = (p) => (p.catch(() => undefined), p);
 const json = async (r) => {
   const body = await r.json();
   if (body.data === undefined) throw new Error(`${r.url} answered ${r.status}: ${JSON.stringify(body).slice(0, 300)}`);
@@ -38,10 +40,12 @@ await withUiStack(
     await json(await fetch(`${tools}/v1/tool-modules/${id}/reviews`, { method: 'POST', headers: J, body: JSON.stringify({ note: 'uc-137 first version' }) }));
     await approveToolReview(id, N, J);
     // A minor change staged through the API: a new description for the read, which touches no call shape or policy.
+    // A saved policy changes what a token may do, so each stage signs James in again rather than reusing the first token.
     const stage = async (description) => {
-      const m = await json(await fetch(`${tools}/v1/tool-modules/${id}`, { headers: J }));
+      const fresh = await as('j.richardson@harborpine.example', 'team_ops');
+      const m = await json(await fetch(`${tools}/v1/tool-modules/${id}`, { headers: fresh }));
       const op = m.operations.find((o) => o.name === OP);
-      await json(await fetch(`${tools}/v1/tool-modules/${id}/operations/${op.id}`, { method: 'PATCH', headers: J, body: JSON.stringify({ description }) }));
+      await json(await fetch(`${tools}/v1/tool-modules/${id}/operations/${op.id}`, { method: 'PATCH', headers: fresh, body: JSON.stringify({ description }) }));
     };
 
     const browser = await chromium.launch();
@@ -53,7 +57,7 @@ await withUiStack(
         await priya.goto(`${consoleUrl}/settings/policies/publish-reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await priya.getByLabel('Tool modules review').click({ timeout: 120_000 });
         await priya.getByRole('option', { name: label }).click();
-        const saved = priya.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/v1/policies/publishReview'), { timeout: 60_000 });
+        const saved = armed(priya.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/v1/policies/publishReview'), { timeout: 60_000 }));
         await priya.getByRole('button', { name: 'Save' }).first().click();
         return (await saved).status();
       };
@@ -61,17 +65,19 @@ await withUiStack(
         await james.goto(`${consoleUrl}/tools/${id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await james.getByRole('button', { name: 'Publish version' }).click({ timeout: 120_000 });
         await james.getByLabel('What changed').fill(note);
-        const done = james.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/v1/tool-modules/${id}/`) && /publish|versions/.test(r.url()), { timeout: 60_000 });
+        const done = armed(james.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/v1/tool-modules/${id}/`) && /publish|versions/.test(r.url()), { timeout: 60_000 }));
         await james.getByRole('dialog').getByRole('button', { name: 'Publish', exact: true }).click();
         const status = (await done).status();
         const toast = (await james.locator('[data-sonner-toast]').first().innerText({ timeout: 30_000 })).trim();
         return { status, toast };
       };
 
-      const never = await setTools('Publish at once');
+      // The team starts on Publish at once, so saving that value is no change and its Save stays disabled: step 1 reads it.
+      await priya.goto(`${consoleUrl}/settings/policies/publish-reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const starting = (await priya.getByLabel('Tool modules review').innerText({ timeout: 120_000 })).trim();
       await stage(`A rate, as of ${TAG}`);
       const atOnce = await publish('Clearer description');
-      check('1 with Tool modules set to Publish at once, a minor change publishes on the next publish', never === 200 && atOnce.status < 300 && /^Published /.test(atOnce.toast), { never, atOnce });
+      check('1 with Tool modules on Publish at once, a minor change publishes on the next publish', starting === 'Publish at once' && atOnce.status < 300 && /^Published /.test(atOnce.toast), { starting, atOnce });
 
       const always = await setTools('Review every change');
       await stage(`A rate in the quote currency, ${TAG}`);
