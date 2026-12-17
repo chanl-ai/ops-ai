@@ -15,9 +15,9 @@ import pytest
 from ops_agent_kernel import aliases, guard
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.events import KernelEvent, StatusChanged, TextDelta, TextReplaced, TurnFinished
-from ops_agent_kernel.kernel import run_turn
+from ops_agent_kernel.kernel import BUDGET_REACHED, run_turn
 from ops_agent_kernel.models import ModelsServiceModels
-from ops_agent_kernel.ports import KernelPorts, ToolOutcome
+from ops_agent_kernel.ports import BudgetReachedError, KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ScriptedModel, Structured, ToolCall, last_user_text
 from ops_agent_kernel.types import (
     AgentSettings,
@@ -602,3 +602,34 @@ async def test_a_correction_with_no_source_is_replaced_by_the_guardrails_message
     assert result.guardrail is not None and result.guardrail["when"] == "after"
     assert not result.no_answer
     assert "invest in our fund" in (result.withheld or result.retracted or "")
+
+
+def budget_out_on(words: str, hit_on: str = "") -> Callable[[str], Any]:
+    """A check that raises the spent-budget error on text holding `words`, finds the blocked topic on text holding
+    `hit_on`, and passes anything else."""
+
+    def classify(message: str) -> Any:
+        if hit_on and hit_on in message:
+            return {"topic": "investment advice", "reason": "test"}
+        if words in message:
+            return BudgetReachedError()
+        return {"topic": "none", "reason": "test"}
+
+    return classify
+
+
+@pytest.mark.parametrize("rule", [NO_ADVICE, HELD], ids=["streamed", "held"])
+@pytest.mark.parametrize("where", ["answer", "correction"])
+async def test_a_budget_spent_during_the_answers_check_withholds_it_and_ends_the_turn(
+    rule: Guardrail, where: str
+) -> None:
+    answers: list[str | Exception] = ["You should invest in our fund.", "Bonds are the safer holding."]
+    classify = budget_out_on("invest in") if where == "answer" else budget_out_on("Bonds", hit_on="our fund")
+    result, streamed = await turn(Model(classify, answers), "Tell me about the fund", [rule])
+    assert (result.status, result.stop_reason, result.text, streamed) == (
+        "completed",
+        "budget_reached",
+        BUDGET_REACHED,
+        BUDGET_REACHED,
+    ), result
+    assert "invest in our fund" in (result.withheld or result.retracted or ""), "the audit keeps what was kept back"
