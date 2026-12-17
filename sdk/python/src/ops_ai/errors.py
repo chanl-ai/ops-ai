@@ -46,6 +46,11 @@ def kind_of_status(status: int) -> Kind:
     return status_row(status)["kind"]
 
 
+class MissingCredential(ValueError):
+    """A client was made with no credential. Nothing is read from OPS_* variables or the saved login unless the caller
+    asks: pass `api_key=` or `access_token=`, or build the client with `OpsAI.from_login()`."""
+
+
 class AmbiguousName(ValueError):
     """More than one agent has the name, so none is picked. `matches` holds each one (its id and name); pass the id."""
 

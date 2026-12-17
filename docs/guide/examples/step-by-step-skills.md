@@ -75,7 +75,7 @@ A step names another skill by its id, so each surface publishes the first skill 
 import yaml
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 
 confirm = ops.skills.create(yaml.safe_load(open("confirm-the-wording.yaml")))
 ops.skills.publish(confirm["id"], note="First version")
@@ -94,7 +94,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI();
+const ops = OpsAI.fromLogin();
 
 const confirm = await ops.skills.create(parse(readFileSync('confirm-the-wording.yaml', 'utf8')));
 await ops.skills.publish(confirm.id, 'First version');

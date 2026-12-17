@@ -76,7 +76,7 @@ a failed create stops the script as setup and not as a later FAIL on an empty id
 | `publishAgent` / `publish_agent` | Creates an agent on the stack's first chat alias and sends it for publish; live on return when the stack auto-approves | `agents.create`, `agents.publish`, `raw.agents.agents_list_model_aliases` |
 | `runWorkflow` / `run_workflow` | Starts a run and waits until it ends or stops at a human task (`taskId`) (written, not yet run) | `runs.start`, `runs.wait` |
 | `madeThings` / `Made` | Records what a run made; `cleanUp` / `clean_up` removes it in reverse order and reports every leftover. A team is archived, since the platform deletes one 30 days later | the matching `*_delete_*` and `teams_archive` calls |
-| `clientFor` | An SDK client pointed at the run's services | `new OpsAI({ services })` |
+| `clientFor` | An SDK client pointed at the run's services, acting as the person whose access token it is given | `new OpsAI({ services, accessToken })` |
 
 ## Layout
 

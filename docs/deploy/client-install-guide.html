@@ -634,7 +634,7 @@ opsai workflows run route_support_message --wait --input '{&quot;text&quot;: &qu
 <p>From Python, it looks like this. TypeScript has the same method names on <code>ops.workflows</code>, and they take a parsed object or JSON:</p>
 <div class="cmd"><pre><code>from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 check = ops.workflows.validate(&quot;workflow.yaml&quot;)
 check.raise_for_errors()
 draft = ops.workflows.apply(&quot;workflow.yaml&quot;)
@@ -803,7 +803,7 @@ it started on.</p>
 <p>From Python:</p>
 <div class="cmd"><pre><code>from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 draft = ops.agents.apply(&quot;agent.yaml&quot;)
 ops.agents.chat(draft[&quot;id&quot;], &quot;What documents open a business account?&quot;)</code></pre></div>
 <p><code>ops.agents.eval(id, cases)</code> scores a set of cases against a published agent from Python. An <code>opsai agents eval</code> command,
