@@ -34,6 +34,7 @@ returns the matching passages without writing an answer.
 | S5 | A member of the team is refused the project's Ask | api | 8 | 8 |
 | S6 | An admin reaches every risk read, and a member none of them | api | 9-10 | 10 |
 | S7 | Priya gives a new project to James, picked by name in New project, and the hub names him as owner | ui | 16 | 16 |
+| S8 | Priya makes James the owner through the API; owning it opens nothing to him, and an owner outside the team is refused | api | 11-13 | 13 |
 
 ## Preconditions
 
@@ -56,6 +57,9 @@ returns the matching passages without writing an answer.
 | 8 | James asks the project | 403 |
 | 9 | Priya opens the portfolio, the project page and the Policy library | 200 each: the admin role holds every cell the risk routes check |
 | 10 | James opens the same three | 403 each |
+| 11 | Priya searches the owner options for James and creates a project with him as owner | 200 with James's user id; 201 with `ownerUserId` his |
+| 12 | James opens that project's page | 403: the owner is a label and grants no access |
+| 13 | Priya creates a project with an owner who is not in the team | 400, field `ownerUserId` |
 
 The run deletes the policy page it added at the end, since the corpus is the team's and outlives the run.
 
