@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-13",
+  "date": "2026-12-17",
   "tag": "fix",
   "title": "A question form in chat no longer opens in red",
   "description": "A required field shows its error only after you leave it empty; until then the disabled button says what is missing."
