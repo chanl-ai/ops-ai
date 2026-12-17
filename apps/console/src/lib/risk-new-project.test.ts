@@ -10,7 +10,8 @@ const base: NewProjectValues = { name: '  Returns review ', kind: 'model', subje
 // The server makes the creator the owner when none is sent; a picked teammate goes by user id.
 test('a picked owner is sent by user id, and no pick leaves the creator as owner', () => {
   assert.equal(newProjectBody('rp_a1', { ...base, owner: { id: 'usr_7', label: 'Maya Chen' } }).ownerUserId, 'usr_7');
-  assert.equal(newProjectBody('rp_a1', base).ownerUserId, null);
+  // Left out rather than null, so a server that does not know the field yet still takes the create.
+  assert.equal('ownerUserId' in newProjectBody('rp_a1', base), false);
 });
 
 test('an owner the server refuses is shown at the Owner field', () => {
