@@ -52,3 +52,16 @@ test('before permissions load, a refusal worded by role waits instead of telling
   assert.equal(pending(same), undefined, 'a sentence that reads the same for everyone does not wait');
   assert.equal(same.text, modelRefusal('provider_timeout', false)!.text);
 });
+
+test('when the permissions request fails, a refusal is worded for a member instead of waiting for ever', async () => {
+  // Read through the module object so this test compiles before the function exists.
+  const mod = (await import('./model-refusals.ts')) as unknown as Record<string, unknown>;
+  const reader = mod.refusalReader as ((can: boolean | undefined, permissionsFailed: boolean) => boolean | undefined) | undefined;
+  assert.equal(typeof reader, 'function', 'no refusalReader');
+  assert.equal(reader!(undefined, true), false, 'a failed request reads as a member');
+  assert.equal(reader!(undefined, false), undefined, 'a loading request still waits');
+  assert.equal(reader!(true, true), true, 'a known answer wins');
+  const r = modelRefusal('provider_auth_failed', reader!(undefined, true))!;
+  assert.equal((r as { pending?: boolean }).pending, undefined);
+  assert.match(r.text, /Ask an admin/);
+});
