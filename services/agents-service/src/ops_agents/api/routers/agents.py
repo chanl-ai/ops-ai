@@ -179,6 +179,7 @@ class AgentPatch(In):
     brief: JsonValue = None
     prompt_mode: JsonValue = None
     patterns: JsonValue = None
+    tools: JsonValue = None
     model_settings: JsonValue = None
 
 
@@ -361,6 +362,8 @@ async def _view(rt: Runtime, agent_id: str, *, directory: ToolRows | Literal["as
     # The reply is built from the same keys a listed page row carries (`_decorated` reads both).
     listed = {**row.model_dump(), "spec": spec, "tasks_24h": tasks}
     view = _decorated(listed, await _offered(rt, directory), (await used_in_all(rt)).get(agent_id, []))
+    # The install's cap, shown while the agent sets none of its own; read only, never part of a save.
+    view["tools"]["discoveryCapDefault"] = rt.catalog.max_builtin_calls
     # What a save names with `version` as the copy it was made on; computed as the registry compares it.
     view["digest"] = digest_of(spec)
     return view

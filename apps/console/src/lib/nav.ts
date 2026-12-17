@@ -1,6 +1,6 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
-import { PERSONAL_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
+import { PERSONAL_SETTINGS, SAMPLE_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
 import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
@@ -10,8 +10,9 @@ export interface NavChild {
   /**
    * The roles-grid cell the page's own service checks, so the sidebar, the title switcher and search offer the page
    * only to who may open it. `everyTeam`: held in every team at once (a `*` role), as an account admin holds it.
+   * A flag instead: the page exists only while the install turns it on, for anyone the parent row is offered to.
    */
-  needs?: NavNeed;
+  needs?: NavGate;
   /** The sub-row's icon, from the same @tabler set as the items. */
   icon?: Icon;
 }
@@ -157,9 +158,22 @@ function ownOffered(allows: Allows, item: NavItem): boolean {
   return allows(item.needs) === true || (item.or ?? []).some((n) => allows(n) === true);
 }
 
-/** A child page is offered on its own cell, or on its parent's when it names none (Runs is open to who may open Workflows). */
+/**
+ * A child page is offered on its own cell, or on its parent's when it names none (Runs is open to who may open Workflows).
+ * A flag adds to the parent's cell: the install turning a page on does not open it to someone the parent is closed to.
+ */
+function childOffered(allows: Allows, item: NavItem, child: NavChild): boolean {
+  if (child.needs && !('flag' in child.needs)) return allows(child.needs) === true;
+  return (!child.needs || allows(child.needs) === true) && ownOffered(allows, item);
+}
+
 export function childrenOffered(allows: Allows, item: NavItem): NavChild[] {
-  return (item.children ?? []).filter((c) => (c.needs ? allows(c.needs) === true : ownOffered(allows, item)));
+  return (item.children ?? []).filter((c) => childOffered(allows, item, c));
+}
+
+/** Whether one page of a section is offered: the sidebar, Find and the title menu all ask this. */
+export function pageOffered(allows: Allows, page: SectionPage): boolean {
+  return page.child ? childOffered(allows, page.item, page.child) : ownOffered(allows, page.item);
 }
 
 /** The rows of an area the person may open: every item that draws a row. */
@@ -273,8 +287,10 @@ export function crumbsFor(pathname: string): Crumb[] {
 }
 
 /** The pages grouped under one sidebar item, for the title switcher: the item's name, then the parent page and its children. Null when the item has no children. */
-export function sectionFor(pathname: string): { label: string; pages: { href: string; label: string; icon?: Icon; needs?: NavNeed }[] } | null {
+export interface SectionPage { href: string; label: string; icon?: Icon; needs?: NavGate; item: NavItem; child?: NavChild }
+export function sectionFor(pathname: string): { label: string; pages: SectionPage[] } | null {
   const best = navMatch(pathname);
   if (!best?.item.children?.length) return null;
-  return { label: best.item.title, pages: [{ href: best.item.url, label: best.item.tabTitle ?? best.item.title, icon: best.item.tabIcon, needs: best.item.needs }, ...best.item.children.map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs }))] };
+  const item = best.item;
+  return { label: item.title, pages: [{ href: item.url, label: item.tabTitle ?? item.title, icon: item.tabIcon, needs: item.needs, item }, ...(item.children ?? []).map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs, item, child: c }))] };
 }

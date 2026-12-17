@@ -231,7 +231,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
               )}
             />
           </FormField>
-          <FormField id="risk-project-owner" label="Owner" hint="Who answers for this project. You, unless you pick someone in this team.">
+          <FormField id="risk-project-owner" label="Owner" hint="The person answerable for this project. Naming them gives them no access to it. Left empty, it is you." error={formState.errors.owner?.message}>
             <Controller
               control={control}
               name="owner"
@@ -239,19 +239,14 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
                 <SearchSelect
                   id="risk-project-owner"
                   source={riskOwnerOptions}
-                  value={field.value ?? null}
+                  value={field.value}
                   onChange={(id, o) => field.onChange(o ? { id, label: o.label } : null)}
-                  placeholder={owner ? `${owner} (you)` : 'You'}
-                  searchPlaceholder="Search people in this team"
+                  placeholder={owner ? `You (${owner})` : 'You'}
+                  searchPlaceholder="Search people by name or email"
                   emptyText="No one in this team matches."
-                  noneLabel={owner ? `${owner} (you)` : 'You'}
-                  renderOption={(o) => (
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate">{o.label}</span>
-                      {o.hint && <span className="truncate text-xs text-muted-foreground">{o.hint}</span>}
-                    </span>
-                  )}
+                  noneLabel={owner ? `You (${owner})` : 'You'}
                   testId="risk-project-owner"
+                  error={formState.errors.owner?.message}
                 />
               )}
             />

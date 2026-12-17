@@ -199,7 +199,20 @@ APPS: list[App] = [
         public=True,
         python=False,
     ),
-    App("kb", "kb", 256, 8740, "/health", signs_as="KB", models_key="OPS_MODELS_KEY_KB"),
+    App(
+        "kb",
+        "kb",
+        256,
+        8740,
+        "/health",
+        signs_as="KB",
+        models_key="OPS_MODELS_KEY_KB",
+        # Only kb-service reads it. Off for the whole install: file sources keep the headings-only split and the
+        # schedule moves none. There is no per-team switch. Once the table eval shows row pieces score no lower, turn
+        # Table rows on for one source in its own settings. Set to true and redeploy only to make rows the default for
+        # every source and to move, on the next schedule pass, the sources still on the old steps. False reverts them.
+        env={"OPS_KB_TABLE_ROWS_DEFAULT": "false"},
+    ),
     App(
         "files",
         "files",

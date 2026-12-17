@@ -15,7 +15,9 @@ export type FlagState = 'on' | 'off' | 'loading';
 export function chatListPlace(areaTabs: FlagState, pathname: string): 'sidebar' | 'column' | 'none' {
   if (areaTabs === 'loading') return 'none';
   if (areaTabs === 'on') return 'sidebar';
-  return pathname === '/chat' || (pathname.startsWith('/chat/') && pathname !== '/chat/conversations') ? 'column' : 'none';
+  // All chats and a turn's run trace are full pages, not a conversation beside its list.
+  const fullPage = pathname === '/chat/conversations' || /^\/chat\/[^/]+\/runs\//.test(pathname);
+  return pathname === '/chat' || (pathname.startsWith('/chat/') && !fullPage) ? 'column' : 'none';
 }
 
 /**

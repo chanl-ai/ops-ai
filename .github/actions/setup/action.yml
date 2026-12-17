@@ -17,9 +17,32 @@ inputs:
   usecase_tools:
     description: Install ffmpeg, pandoc and Tesseract and clone the plugins repository, which some use cases call (sets OPS_PLUGINS_REPO)
     default: "false"
+  mssql_driver:
+    description: Keep a saved copy of the SQL Server driver packages, which scripts/install-sql-server-driver.sh installs from (sets OPS_MSSQL_DEB_CACHE)
+    default: "false"
 runs:
   using: composite
   steps:
+    # packages.microsoft.com has answered 403 for longer than the driver install's retries; with a saved copy the
+    # install makes no download. The key is the runner image and the version the driver script pins. The runner sets
+    # ImageVersion for processes only, never in the env context a key reads, so this step writes both parts there.
+    # The default branch's copy is saved by .github/workflows/mssql-driver-seed.yml, since queue runs restore only that.
+    - if: inputs.mssql_driver == 'true'
+      shell: bash
+      run: |
+        # A self-hosted runner has no ImageVersion; its system release names the image instead.
+        image=${ImageVersion:-$( (. /etc/os-release 2>/dev/null && echo "$ID-$VERSION_ID") || uname -sr | tr ' ' '-')}
+        version=$(sed -n 's/^MSODBCSQL_VERSION=//p' scripts/install-sql-server-driver.sh)
+        [ -n "$image" ] && [ -n "$version" ] || { echo "::error::no runner image or pinned driver version for the key"; exit 1; }
+        { echo "OPS_RUNNER_IMAGE=$image"; echo "OPS_MSSQL_DRIVER_VERSION=$version"; } >> "$GITHUB_ENV"
+    - if: inputs.mssql_driver == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/mssql-driver
+        key: mssql-driver-${{ runner.os }}-${{ env.OPS_RUNNER_IMAGE }}-${{ env.OPS_MSSQL_DRIVER_VERSION }}
+    - if: inputs.mssql_driver == 'true'
+      shell: bash
+      run: echo "OPS_MSSQL_DEB_CACHE=$(realpath -m ~/.cache/mssql-driver)" >> "$GITHUB_ENV"
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: "3.12"

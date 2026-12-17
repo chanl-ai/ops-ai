@@ -14,6 +14,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 PREVIEW = [sys.executable, str(ROOT / "scripts" / "preview.py")]
 
@@ -229,3 +231,32 @@ def test_a_shared_stack_is_not_blocked_by_the_containers_it_reuses() -> None:
     shared = preview.ports_for(400, {**env, "OPS_INFRA": "shared"})
     assert {5477, 8181, 3025, 1025}.isdisjoint(shared), sorted(shared)
     assert 5477 + 400 in preview.ports_for(400, env)
+
+
+def test_stop_refuses_while_another_worktrees_stack_runs_on_the_offset_and_drops_nothing(tmp_path: Path) -> None:
+    seed(tmp_path, "feat/a", 36000, live=False)  # the preview at /x, its own stack stopped
+    run_dir = tmp_path / "offset-36000"
+    (run_dir / "platform.pid").write_text(str(os.getpid()))
+    (run_dir / "platform.rev").write_text("/trees/lane abc123\n")  # started from another checkout, still running
+    r = run(tmp_path, "stop", "--branch", "feat/a", "--dry-run")
+    assert r.returncode == 1, r.stdout
+    assert "/trees/lane" in r.stderr and "would stop" not in r.stdout
+    assert (tmp_path / "previews" / "feat_a.json").exists()
+
+    (run_dir / "platform.rev").write_text("/x abc123\n")  # the preview's own stack: stopping it is the point
+    r = run(tmp_path, "stop", "--branch", "feat/a", "--dry-run")
+    assert r.returncode == 0 and "would stop feat/a" in r.stdout, r.stderr
+
+
+@pytest.mark.parametrize(
+    ("script", "reason"), [("echo 'Cannot connect' >&2; exit 1", "Cannot connect"), ("exec sleep 30", "timed out")]
+)
+def test_stop_refuses_when_docker_cannot_say_who_runs_on_the_offset(tmp_path: Path, script: str, reason: str) -> None:
+    # A failed or hung container list cannot show another checkout's stack, so the volume drop must not go ahead.
+    seed(tmp_path, "feat/a", 36000, live=False)
+    env = fake_lsof(tmp_path, [])
+    (tmp_path / "bin" / "docker").write_text(f"#!/bin/sh\n{script}\n")
+    r = run(tmp_path, "stop", "--branch", "feat/a", "--dry-run", env={**env, "PREVIEW_DOCKER_TIMEOUT": "1"})
+    assert r.returncode == 1, r.stdout
+    assert "would stop" not in r.stdout and reason in r.stderr, r.stderr
+    assert (tmp_path / "previews" / "feat_a.json").exists()

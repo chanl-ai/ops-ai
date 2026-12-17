@@ -99,7 +99,7 @@ class FailedFile(TypedDict, closed=True):
 class FileData(TypedDict, closed=True):
     extractionId: str
     fieldsToCheck: int
-    path: Literal["template", "model"]
+    path: Literal["template", "model", "form"]
     readAt: str
     templateId: str | None
     typeId: str | None
@@ -110,7 +110,7 @@ class FileData(TypedDict, closed=True):
 class FileDataIn(TypedDict, closed=True):
     extractionId: str
     fieldsToCheck: int
-    path: Literal["template", "model"]
+    path: Literal["template", "model", "form"]
     readAt: str
     templateId: NotRequired[str | None]
     typeId: NotRequired[str | None]

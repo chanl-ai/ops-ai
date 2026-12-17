@@ -6,7 +6,7 @@ team policy still limits a delete to the acting team's rows. SQL Server's runtim
 deploy/database/golden/mssql/grants.sql already. Downgrade takes the right back.
 
 Revision ID: 20261215_0100_risk_delete
-Revises: 20261213_2000_risk_projects
+Revises: 20261215_1200_refresh_grace
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "20261215_0100_risk_delete"
-down_revision = "20261213_2000_risk_projects"
+down_revision = "20261215_1200_refresh_grace"
 branch_labels = None
 depends_on = None
 

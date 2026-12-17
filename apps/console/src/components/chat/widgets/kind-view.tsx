@@ -35,6 +35,7 @@ import { documentCore } from '@/components/knowledge/document-core';
 import { EmailPreview } from '@/components/shared/email-preview';
 import { useFile } from '@/hooks/file-queries';
 import { initials, money } from '@/lib/format';
+import { shown } from '@/lib/masked-values';
 import { cn } from '@/lib/utils';
 import { BriefKind, EntityKind, FormKind } from './app-cards';
 import { dateCell, isEmptyColumn, isIsoDate, readingOrder, shownLabel } from '@/lib/widgets/table-columns';
@@ -87,7 +88,7 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
   return (
     <div className="flex flex-wrap justify-end gap-2">
       {actions.map((a, i) => (
-        <Button key={a.label} size="sm" variant={primaryLast && i === actions.length - 1 ? 'default' : 'outline'} disabled={!onReply} onClick={() => onReply?.(a.reply)} title={onReply ? `Sends: ${a.reply}` : undefined}>
+        <Button key={a.label} size="sm" variant={primaryLast && i === actions.length - 1 ? 'default' : 'outline'} disabled={!onReply} onClick={() => onReply?.(a.reply)} title={onReply ? `Sends: ${shown(a.reply)}` : undefined}>
           {a.label}
         </Button>
       ))}

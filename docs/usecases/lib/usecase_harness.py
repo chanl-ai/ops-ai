@@ -28,7 +28,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from deployed_guard import STAGING_HOST_VAR, host_refusal, script_refusal
+from deployed_guard import MODEL_ROUTE, STAGING_HOST_VAR, host_refusal, script_refusal
 
 from ops_service_kit.opa_server import opa_server
 from ops_signin.fake_idp import self_signed
@@ -54,6 +54,13 @@ def _start(
     # Whatever address the shell exported is the shared stack's, so the run's own port decides.
     if internal_port := env.get("OPS_PLATFORM_INTERNAL_PORT"):
         env["OPS_PLATFORM_INTERNAL_URL"] = f"http://127.0.0.1:{internal_port}"
+    # Every service, worker and fake starts here, so this one refusal covers those with no name check of their own.
+    if BASE_URL:
+        _deployed_guard()
+        raise SystemExit(
+            f"FAIL refused by the deployed-host guard: {argv[-1]} would start a local process on this machine; "
+            "a run against a deployed host starts none"
+        )
     return subprocess.Popen(argv, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr, start_new_session=True)
 
 
@@ -328,6 +335,12 @@ def _serve(
             raise SystemExit(f"FAIL {url}{health} is not healthy")
         yield url
         return
+    if BASE_URL:
+        _deployed_guard()
+        raise SystemExit(
+            f"FAIL refused by the deployed-host guard: {name} would start a local service on this machine; "
+            "a run against a deployed host starts none"
+        )
     if not _port_free(port):
         raise SystemExit(f"FAIL port {port} is already in use; stop that process or set OPS_USECASE_*_PORT")
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -779,6 +792,13 @@ def proxy() -> Generator[str]:
     (Caddy waits for an upstream that is not up yet). Needs docker."""
     from ops_service_kit import harness_containers
 
+    # A container is a local process too; _start's refusal does not see it, because docker starts it.
+    if BASE_URL:
+        _deployed_guard()
+        raise SystemExit(
+            "FAIL refused by the deployed-host guard: proxy() would start a local process (a Caddy container) on "
+            "this machine; a run against a deployed host starts none"
+        )
     if not _port_free(PROXY_PORT):
         raise SystemExit(f"FAIL port {PROXY_PORT} is already in use; stop that process or set OPS_USECASE_PROXY_PORT")
     host = "host.docker.internal"
@@ -1423,7 +1443,6 @@ def turn_citations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _LOCAL_TEAM = "team_ops"
 _USED_MODEL_CALLS = {"count": 0}
-_MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)")
 
 
 def target_team(roles_team: int = 1) -> str:
@@ -1481,23 +1500,49 @@ def run_prefix() -> str:
     return f"uc{os.getpid() % 10000:04d}{os.urandom(2).hex()}"
 
 
+_GONE = (200, 202, 204, 404)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 class Scratch:
     """The data one run makes: names carry the run's prefix, every create the client sees is recorded as it happens
-    (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first."""
+    (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first.
+    The ledger holds `# pid <pid>` then one `<url>\\t<roles team>` line per item still on the target; it is removed
+    once nothing is left."""
 
     def __init__(self) -> None:
         self.prefix = run_prefix()
         self.made: list[tuple[httpx.Client, str, dict[str, str]]] = []
+        self.left: list[str] = []
         self.ledger = evidence_dir(_case_id(), "scratch") / f"{self.prefix}.txt"
 
     def name(self, base: str) -> str:
         return f"{self.prefix}-{base}"
 
+    @staticmethod
+    def _line(client: httpx.Client, path: str) -> str:
+        return f"{str(client.base_url).rstrip('/')}{path}\t{getattr(client, 'acting_team', 1)}"
+
+    def _write(self) -> None:
+        lines = self.left + [self._line(c, p) for c, p, _ in self.made]
+        if not lines:
+            self.ledger.unlink(missing_ok=True)
+            return
+        self.ledger.parent.mkdir(parents=True, exist_ok=True)
+        self.ledger.write_text(f"# pid {os.getpid()}\n" + "".join(f"{line}\n" for line in lines))
+
     def track(self, client: httpx.Client, path: str, headers: dict[str, str] | None = None) -> None:
         self.made.append((client, path, dict(headers or {})))
-        self.ledger.parent.mkdir(parents=True, exist_ok=True)
-        with self.ledger.open("a") as fh:
-            fh.write(f"{client.base_url}{path}\n")
+        self._write()
 
     def cleanup(self, only: httpx.Client | None = None) -> None:
         left: list[str] = []
@@ -1505,26 +1550,98 @@ class Scratch:
         self.made = [m for m in self.made if m not in mine]
         for client, path, headers in reversed(mine):
             try:
-                gone = client.delete(path, headers=headers).status_code in (200, 202, 204, 404)
+                gone = client.delete(path, headers=headers).status_code in _GONE
             except httpx.HTTPError:
                 gone = False
             if not gone:
                 left.append(path)
+                self.left.append(self._line(client, path))
         if mine:
+            self._write()
             check("everything the run made is deleted", not left, left)
+
+    def sweep_left(self) -> None:
+        """Deletes what earlier runs of this use case left on the deployed host: a killed run never reached cleanup,
+        so its ledger still lists its items. A ledger whose run is still alive is skipped. Only what a ledger proves is
+        its run's own is deleted, as the walk team's admin: the ledger is named for a run prefix (RUN_PREFIX), the line
+        names roles team 1 and a URL under the deployed API, and the item there still carries that prefix. Anything
+        else is kept and named, so a corrupt or forged ledger neither stops a run nor deletes another team's data."""
+        _deployed_guard()
+        swept, kept_all = 0, []
+        for ledger in sorted(self.ledger.parent.glob("*.txt")):
+            prefix, lines = ledger.stem, ledger.read_text(errors="replace").splitlines()
+            pid = lines[0][6:] if lines and lines[0].startswith("# pid ") else ""
+            if not RUN_PREFIX.match(prefix) or not pid.isdigit():
+                print(f"not swept: {ledger.name} is not a run ledger (its name or pid line)", flush=True)
+                continue
+            if _alive(int(pid)):
+                continue
+            kept = []
+            for line in (raw for raw in lines[1:] if raw.strip()):
+                url, _, team = line.partition("\t")
+                own = team == "1" and url.startswith(f"{BASE_URL}/api/")
+                outcome = self._delete(url, prefix) if own else "foreign"
+                if outcome == "foreign":
+                    print(f"not swept: {line!r} is not this run's own item in the walk team", flush=True)
+                    kept.append(line)
+                    continue
+                swept += 1
+                if outcome == "left":
+                    kept.append(line)
+                    kept_all.append(line)
+            if kept:
+                ledger.write_text(f"# pid {pid}\n" + "".join(f"{line}\n" for line in kept))
+            else:
+                ledger.unlink()
+        if swept:
+            check("what earlier runs left is deleted before this run starts", not kept_all, kept_all)
+
+    @staticmethod
+    def _delete(url: str, prefix: str) -> str:
+        """"gone" once the item is deleted or not there, "foreign" when it does not carry the run's prefix, "left" when
+        the host would not say or would not delete it. A 404 is gone: lines name only the walk team, whose admin sees
+        every item in it."""
+        try:
+            with httpx.Client(headers=_role_headers("admin", 1), timeout=30) as c:
+                got = c.get(url)
+                if got.status_code == 404:
+                    return "gone"
+                if got.status_code != 200:
+                    return "left"
+                try:
+                    item = got.json().get("data") or {}
+                except ValueError:
+                    item = {}
+                names = [url.rsplit("/", 1)[1]] + [str(item.get(k) or "") for k in ("id", "name", "title", "workflowId")]
+                if not any(name.startswith(prefix) for name in names):
+                    return "foreign"
+                return "gone" if c.delete(url).status_code in _GONE else "left"
+        except httpx.HTTPError:
+            return "left"
 
 
 class _Client(httpx.Client):
     """A client that signs every call as its role and records what a call creates (201 with an id), for cleanup."""
 
     run: Scratch | None = None
+    roles_team = 1
+    acting_team = 1
+
+    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        # Requests that make the model answer: a chat message, a run or a test run. Refused on a deployed host before
+        # they are sent, so a staging run spends nothing; counted locally (R-WALK-11). Checked here, not in request(),
+        # because stream() and send() never pass through request().
+        if request.method == "POST" and MODEL_ROUTE.search(request.url.path):
+            if BASE_URL:
+                raise SystemExit(
+                    f"FAIL refused by the deployed-host guard: POST {request.url.path} makes the model answer; "
+                    "a run against a deployed host makes no model call"
+                )
+            _USED_MODEL_CALLS["count"] += 1
+        return super().send(request, **kwargs)
 
     def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:
         res = super().request(method, url, **kwargs)
-        # Requests that make the model answer: a chat message, a run or a test run. Reported per run, so a staging run's
-        # model spend is known (R-WALK-11).
-        if method == "POST" and _MODEL_ROUTE.search(str(url)):
-            _USED_MODEL_CALLS["count"] += 1
         if self.run is not None and method in ("POST", "PUT") and res.status_code == 201:
             try:
                 made = (res.json().get("data") or {}).get("id")
@@ -1542,6 +1659,8 @@ class _Client(httpx.Client):
 def scratch() -> Generator[Scratch]:
     """The run's own data: deleted on the way out, also when the script fails."""
     run = Scratch()
+    if BASE_URL:
+        run.sweep_left()
     try:
         yield run
     finally:
@@ -1560,6 +1679,8 @@ def client(
         headers["X-Team-Id"] = target_team(acts_in)
     with _Client(base_url=service_url(service), headers=headers, timeout=60) as c:
         c.run = run
+        c.roles_team = team
+        c.acting_team = acts_in or team
         try:
             yield c
         finally:

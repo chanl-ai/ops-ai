@@ -61,7 +61,7 @@ async def asking(
             app.router.lifespan_context(app),
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks) as c,
         ):
-            yield Api(c, tenant)
+            yield Api(c, tenant, engine)
 
 
 async def _op(api: Api, name: str) -> dict[str, Any]:
@@ -129,7 +129,7 @@ async def test_the_gateway_follows_the_tools_mode_over_a_team_that_asks(asking: 
 
     async def call(tool: str, args: dict[str, Any], key: str) -> httpx.Response:
         body = {"tool": tool, "input": args, "key": key, "runContext": {"act": "test"}}
-        return await asking.client.post("/v1/calls", json=body, headers=service_headers(asking.tenant))
+        return await asking.client.post("/v1/calls", json=body, headers=await asking.run_headers(tool))
 
     waits = await call("update_address", ADDRESS, "m0")
     assert waits.status_code == 403 and "needs an approval token" in waits.text, "the team asks a reviewer"
@@ -154,7 +154,11 @@ async def test_an_admin_loosens_a_tool_whose_default_asks_first_and_the_write_ru
     body = {"tool": "update_address", "input": ADDRESS, "runContext": {"act": "test"}}
 
     async def call(key: str) -> httpx.Response:
-        return await asking.client.post("/v1/calls", json={**body, "key": key}, headers=service_headers(asking.tenant))
+        return await asking.client.post(
+            "/v1/calls",
+            json={**body, "key": key},
+            headers=await asking.run_headers("update_address"),
+        )
 
     waits = await call("p0")
     assert waits.status_code == 403 and "needs an approval token" in waits.text, waits.text

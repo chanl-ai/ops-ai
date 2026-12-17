@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { relativeTime } from '@/lib/format';
+import { inputShown } from '@/lib/masked-values';
 import type { ApprovalWidget, ChartWidget, ChatWidget, FormWidget, MetricWidget, RecordWidget, TableWidget, WidgetAction, WidgetKind } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
 import { dateCell, isEmptyColumn, isIsoDate, shownLabel } from '@/lib/widgets/table-columns';
@@ -350,6 +351,8 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
           {widget.fields.map((f) => {
             const fid = `${widget.id}-${f.key}`;
             const error = !submitted && f.required && !values[f.key]?.trim() ? `${f.label} is required.` : undefined;
+            // A masked prefill draws as "Hidden" while the state keeps its token, so a submit still says it was masked.
+            const typed = inputShown(values[f.key] ?? '');
             return (
               <FormField key={f.key} id={fid} label={f.label} optional={!f.required} error={error} className={f.type === 'textarea' ? 'sm:col-span-2' : undefined}>
                 {f.type === 'select' ? (
@@ -366,9 +369,9 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
                     </SelectContent>
                   </Select>
                 ) : f.type === 'textarea' ? (
-                  <Textarea id={fid} rows={2} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} aria-invalid={!!error} />
+                  <Textarea id={fid} rows={2} value={typed.value} placeholder={typed.placeholder} onChange={(e) => set(f.key, e.target.value)} aria-invalid={!!error} />
                 ) : (
-                  <Input id={fid} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} aria-invalid={!!error} />
+                  <Input id={fid} value={typed.value} placeholder={typed.placeholder} onChange={(e) => set(f.key, e.target.value)} aria-invalid={!!error} />
                 )}
               </FormField>
             );

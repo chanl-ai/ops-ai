@@ -2,7 +2,7 @@
 
 Status: passing. Id: `uc-610`. Service: `agents-service`. Layers: api.
 
-Above OPS_TOOL_SEARCH_ABOVE granted tools (default 20), an agent is offered only its built-ins; it searches its tools
+Above OPS_TOOL_SEARCH_ABOVE granted tools (default 30), an agent is offered only its built-ins; it searches its tools
 by words, the matches are revealed with their inputs, and it calls the one it needs by its own name, through the same
 approval, person sign-in, tool budget and audit as any call.
 

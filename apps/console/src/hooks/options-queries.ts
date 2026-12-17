@@ -106,17 +106,15 @@ export const riskSubjectOptions: OptionSource = {
       }),
     ),
 };
-/** The team's active members who can own a risk project, by user id, labelled by name with the email as the hint. */
+/** The team's active people a new risk project can be given to, by user id, searched by name or email. */
 export const riskOwnerOptions: OptionSource = {
   key: 'risk-owner-options',
-  fetch: async ({ search, cursor, ids, limit = 25 }) => {
-    const page = await sdk((ops) =>
+  fetch: ({ search, cursor, ids, limit = 25 }) =>
+    sdk((ops) =>
       ops.raw.platform.risk_owner_options({
         query: { search: ids?.length ? undefined : search || undefined, cursor: ids?.length ? undefined : cursor ?? undefined, limit: Math.max(2, Math.min(limit, 50)), ids: ids?.length ? ids : undefined },
       }),
-    );
-    return { data: page.data, nextCursor: page.nextCursor ?? null };
-  },
+    ).then((page) => ({ data: page.data, nextCursor: page.nextCursor ?? null })),
 };
 /** Workflows a person may start by hand: those only other workflows start are left out. */
 export const startableWorkflowOptions = workflowsWhere('workflow-options:startable', { startable: ['true'] });

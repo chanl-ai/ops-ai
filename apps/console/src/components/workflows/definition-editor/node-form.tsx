@@ -20,6 +20,7 @@ import { RichTextEditor } from '@/components/shared/rich-text-editor';
 import { chipFor, FieldChip, FieldPicker, FieldSourceContext } from './field-picker';
 import { promptEditorFor } from './prompt-field';
 
+import { settingDefaultLabel } from '@/lib/setting-default-label';
 import type { EngineOption, NodeForm, NodeFormField, OptionSource } from '@/lib/types/engine';
 
 type Params = Record<string, unknown>;
@@ -151,8 +152,7 @@ function EnumSelect({ id, schema, value, onChange, testId }: { id: string; schem
   const source = React.useContext(FieldSourceContext);
   // A saved value the choices do not list is a field an earlier step gives (shown as "Step → Field") or a name in words.
   const options = typeof value === 'string' && value && !listed.some((o) => o.value === value) ? [...listed, { value, label: value.startsWith('$.') ? chipFor(value, source).label : spoken(value) }] : listed;
-  const defaultLabel = listed.find((o) => o.value === String(schema.default))?.label;
-  const fallback = schema.default !== undefined ? `Default (${defaultLabel ?? String(schema.default)})` : 'Not set';
+  const fallback = schema.default !== undefined ? `Default (${settingDefaultLabel(schema.default, listed.map((o) => ({ value: o.value, title: o.label })))})` : 'Not set';
   return (
     <Select value={typeof value === 'string' ? value : NONE} onValueChange={(v) => onChange(v === NONE ? undefined : v)}>
       <SelectTrigger id={id} className="w-full" data-field={id} data-testid={testId}>

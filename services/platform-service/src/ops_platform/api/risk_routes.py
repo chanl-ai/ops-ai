@@ -1,6 +1,6 @@
 """The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub, /v1/risk/assessments/{id}/draft,
-/v1/risk/subject-options, /v1/risk/business-lines and /v1/risk/corpus, and POST /v1/risk/projects,
-/v1/risk/projects/{id}/answers, /v1/risk/answers, /v1/risk/business-lines and /v1/risk/corpus.
+/v1/risk/subject-options, /v1/risk/owner-options, /v1/risk/business-lines and /v1/risk/corpus, and POST
+/v1/risk/projects, /v1/risk/projects/{id}/answers, /v1/risk/answers, /v1/risk/business-lines and /v1/risk/corpus.
 
 Each acts in one team, chosen as every team route chooses it (`acting`: X-Team-Id among the caller's teams, else 403),
 and reads through the source on `app.state.risk_source` (ops_platform.risk). The routes are always registered, so the
@@ -121,7 +121,7 @@ def install_risk_routes(
 
     stored = settings.risk_source == "stored"
     lines = BusinessLines(policy_store, people)
-    creating = ProjectCreate(projects, policy_store, lines, stored=stored)
+    creating = ProjectCreate(projects, policy_store, lines, people, stored=stored)
     deleting = ProjectDelete(projects, people, stored=stored)
     corpus = TeamCorpus(policy_store, people, stored=stored)
     asking = Asking(projects, corpus, settings.risk_asks_per_hour)
@@ -161,7 +161,9 @@ def install_risk_routes(
     ) -> JSONResponse:
         """Saves a risk project in the acting team and makes its knowledge base, "Risk: {name}", in Knowledge as the
         caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
-        answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
+        answers 200 with the saved project, or saves it on the base an interrupted create left. `ownerUserId` names who
+        answers for it (the caller when left out); 400 `validation_failed` on field `ownerUserId` when that person is
+        not an active member of the acting team. 409 `sample_source` on
         an install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the
         holding `projectId`) for an agent or workflow already a project here; 409 `already_created` (with its
         `projectId`) when this `id` was saved with other values; 409 `id_retired` when the `id` belonged to a base
@@ -234,11 +236,14 @@ def install_risk_routes(
         limit: Annotated[int, Query(ge=1, le=50)] = 25,
         ids: Annotated[list[str] | None, Query(max_length=50)] = None,
     ) -> Any:
-        """The acting team's people who can own a project, searched by name or email: each id is the user id a
-        project's `owner` takes, the label their name and the hint their email. `ids` labels stored owners."""
+        """Who a new project can be given to: the acting team's active people, searched by name or email. Each id is
+        a user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner. Kept apart from
+        GET /v1/settings/members/options, which answers member ids to reviewers.decide holders: this one answers user
+        ids, sits behind the risk_area flag and needs access.manage, as every risk route does. Both read the same
+        store query."""
         offset, window = options_window(cursor, limit)
-        rows = await people.store.user_options(
-            actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window
+        rows = await people.store.people_options(
+            actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window, by_user=True
         )
         return ok(options_page([r.model_dump(by_alias=True) for r in rows], offset, limit))
 

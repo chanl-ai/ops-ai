@@ -63,6 +63,7 @@ def summary(row: AuditEntryRow) -> str:
         "auth.sign_out": lambda: "Signed out",
         "auth.step_up": lambda: "Signed in again to confirm a decision",
         "auth.refresh_reuse": lambda: "A reused sign-in token ended every session",
+        "auth.refresh_grace": lambda: "Renewed the session with the sign-in token it had just replaced",
         "team.rename": lambda: f"Renamed the team to {d.get('to', target)}",
         "team.create": lambda: f"Created the team {d.get('name', target)}",
         "team.archive": lambda: f"Archived the team {target}",

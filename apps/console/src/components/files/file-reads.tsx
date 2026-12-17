@@ -5,7 +5,7 @@ import { FileSearch, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ProposedRead } from '@/components/files/proposed-read';
-import { correctedRecords, DocumentReadSection, hasCorrections, type ReadEdits } from '@/components/reviews/document-read';
+import { DocumentReadSection, hasCorrections, type ReadEdits } from '@/components/reviews/document-read';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FieldRow } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useCorrectFields } from '@/hooks/extraction-queries';
 import { plural } from '@/lib/format';
+import { citationSource, correctedRecords, FORM_FIELD } from '@/lib/read-state';
 import type { DocumentRead } from '@/lib/types/domain';
 import type { Extraction } from '@/lib/types/extractions';
 import { cn } from '@/lib/utils';
@@ -143,7 +144,8 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
           const scored = record.fields[f.key];
           const value = scored?.value;
           const empty = value === null || value === undefined || value === '';
-          const quote = scored?.citation?.quote;
+          const source = citationSource(scored?.citation);
+          const fromForm = scored?.citation?.kind === FORM_FIELD;
           return (
             <div
               key={f.key}
@@ -173,9 +175,10 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
                   )
                 }
                 note={
-                  quote && (
-                    <p className="truncate pb-1 text-xs text-muted-foreground italic" title={quote}>
-                      {scored?.citation?.page != null ? `p. ${scored.citation.page} · ` : ''}“{quote}”
+                  source && (
+                    <p className={cn('truncate pb-1 text-xs text-muted-foreground', !fromForm && 'italic')} title={source}>
+                      {scored?.citation?.page != null ? `p. ${scored.citation.page} · ` : ''}
+                      {fromForm ? source : `“${source}”`}
                     </p>
                   )
                 }

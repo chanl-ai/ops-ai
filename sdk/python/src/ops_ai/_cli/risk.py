@@ -42,7 +42,7 @@ def _inventory(ns: argparse.Namespace, platform: Any) -> int:
         return emit(ns, entry, text=_system_line(entry))
     if ns.verb == "add":
         asked = {"name": ns.name, "kind": ns.kind, "provider": ns.provider, "model": ns.model, "version": ns.version}
-        asked |= {"owner": ns.owner, "residual": ns.risk_level}
+        asked |= {"ownerUserId": ns.owner, "residual": ns.risk_level}
         made = platform.risk_create_project({**{k: v for k, v in asked.items() if v is not None}, "usesAi": True})
         return emit(ns, made, text=f"Added {made['id']}  {made['name']}")
     level = ["not_rated"] if ns.not_assessed else None

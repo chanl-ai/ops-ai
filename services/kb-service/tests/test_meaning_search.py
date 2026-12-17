@@ -232,10 +232,9 @@ async def test_a_small_base_beside_a_large_one_still_gets_its_nearest_piece(
     try:
         near = PgVectorStore(tight)
         vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
+        model = stack.embedder.model_of_account(tenant)
         with isolation.tenant_wide("test: the small tenant's search", tenant_id=tenant):
-            rows = await near.nearest(
-                tenant, [kb["id"]], vector[0], model=stack.embedder.model, width=stack.embedder.width, limit=8
-            )
+            rows = await near.nearest(tenant, [kb["id"]], vector[0], model=model, width=stack.embedder.width, limit=8)
     finally:
         await tight.dispose()
     assert rows and "repay all or part" in rows[0]["text"], rows

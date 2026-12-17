@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "Fillable PDF forms fill document fields directly", "description": "Values typed into a fillable PDF form now fill matching fields directly, with no model read. Fields left empty are read as before.", "tag": "new"}
