@@ -75,11 +75,17 @@ const FALLBACK = 'The model could not answer. Retry in a moment; if it keeps hap
  * The refusal behind `code` for a reader who manages settings (`admin`) or not: the sentence to show and, for an admin
  * whose fix is on a settings page, that page. A code not listed gets the plain fallback and keeps `code` for a details
  * control. Undefined when there is no code: that error is not a model refusal and the caller shows its own message.
+ * `admin` undefined means permissions are still loading: a refusal worded by role comes back `pending`, so the caller
+ * waits rather than showing an admin the members' sentence.
  */
-export function modelRefusal(code: string | undefined, admin: boolean): { text: string; fixAt?: string; code?: string } | undefined {
+export function modelRefusal(
+  code: string | undefined,
+  admin: boolean | undefined,
+): { text: string; fixAt?: string; code?: string; pending?: true } | undefined {
   if (!code) return undefined;
   const r = REFUSALS[code];
   if (!r) return { text: FALLBACK, code };
+  if (admin === undefined && !r.anyone && (r.admin !== r.member || r.fixAt)) return { text: r.said, pending: true };
   const action = r.anyone ?? (admin ? r.admin : r.member);
   return { text: action ? `${r.said} ${action}` : r.said, fixAt: admin ? r.fixAt : undefined };
 }

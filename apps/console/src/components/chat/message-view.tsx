@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useCan } from '@/hooks/me-queries';
 import { bytes } from '@/lib/format';
@@ -171,7 +172,8 @@ export function AssistantMessage({
   };
   const settled = !streaming && !phaseLabel;
   // A refused model call reads by its code, worded for whether this reader manages settings; live and on reload alike.
-  const managesSettings = useCan('settings', 'manage') === true;
+  // Undefined while permissions load; the wording then waits rather than guessing the reader is a member.
+  const managesSettings = useCan('settings', 'manage');
   const refusal = message.error ? modelRefusal(message.errorCode, managesSettings) : undefined;
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
@@ -330,7 +332,11 @@ export function AssistantMessage({
           <AlertTriangle className="size-4" />
           <AlertTitle>The answer stopped part-way</AlertTitle>
           <AlertDescription className="space-y-2">
-            <p data-testid="reply-error">{failText}</p>
+            {refusal?.pending ? (
+              <Skeleton className="h-4 w-3/4" data-testid="reply-error-loading" />
+            ) : (
+              <p data-testid="reply-error">{failText}</p>
+            )}
             {refusal?.code && (
               <details className="text-xs text-muted-foreground">
                 <summary className="cursor-pointer">Details</summary>
