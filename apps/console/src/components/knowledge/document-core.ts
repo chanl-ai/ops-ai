@@ -19,7 +19,8 @@ type CoreItem = Pick<ItemWithDetail, 'status' | 'versionStatus'> &
 export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
   const notices: CoreNotice[] = [];
   if (item.status === 'failed') {
-    const kind = item.errorClass ? `${ERROR_CLASS_LABEL[item.errorClass]} error. ` : '';
+    // "No readable text" already says what was wrong; the other labels name the step that failed and take "error".
+    const kind = item.errorClass ? `${ERROR_CLASS_LABEL[item.errorClass]}${item.errorClass === 'no_text' ? '' : ' error'}. ` : '';
     notices.push({ kind: 'failed', title: item.error || 'This document could not be read.', body: `${kind}Fix the file at the source or upload an unlocked copy, then sync the source.`, retry: true });
   }
   if (item.status === 'held' && item.held) {

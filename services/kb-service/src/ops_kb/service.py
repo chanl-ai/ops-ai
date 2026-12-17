@@ -427,13 +427,14 @@ UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
 def _no_text(pages: int | None) -> tuple[str, str]:
     """A file with pages nobody could read text from, in plain words with what to upload instead; `pages` is None when
     the reader stopped before counting them (no text recognition on this server). A file whose pages were all looked
-    at and hold no words is a drawing, which is indexed with a warning instead (`_drawing`)."""
+    at and hold no words is a drawing, which is indexed with a warning instead (`_drawing`). The class is `no_text`,
+    not `parse`, so the console labels it "No readable text" and a locked or damaged file keeps "Parse"."""
     if pages is None:
         said = "Some pages of this file have no text that could be read."
     else:
         said = "1 page has" if pages == 1 else f"{pages} pages have"
         said += " no text that could be read."
-    return "parse", f"{said} {UPLOAD_INSTEAD}"
+    return "no_text", f"{said} {UPLOAD_INSTEAD}"
 
 
 # What the item shows for each reason documents-service gives. The reader's own message can name the file or a path

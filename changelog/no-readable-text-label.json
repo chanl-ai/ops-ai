@@ -1,0 +1,1 @@
+{"date": "2026-12-16", "title": "A file with no readable text now says so", "description": "A document that could not be read because no text was found is labelled No readable text instead of Parse error.", "tag": "fix"}

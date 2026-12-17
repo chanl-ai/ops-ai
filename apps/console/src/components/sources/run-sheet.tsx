@@ -2,7 +2,7 @@
 
 import { RefreshCw, RotateCcw, Square } from 'lucide-react';
 
-import { RunStatusBadge, stepLabel, triggerLabel } from '@/components/knowledge/knowledge-meta';
+import { ERROR_CLASS_LABEL, RunStatusBadge, stepLabel, triggerLabel } from '@/components/knowledge/knowledge-meta';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { FieldRow, FieldSectionLabel } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -142,7 +142,7 @@ export function RunSheet({
                         <TableCell>{stepLabel(e.phase)}</TableCell>
                         <TableCell className="max-w-64 text-xs whitespace-normal">
                           <Badge variant="outline" className="mr-1 font-normal">
-                            {e.errorClass}
+                            {(ERROR_CLASS_LABEL as Record<string, string>)[e.errorClass] ?? e.errorClass}
                           </Badge>
                           <span className="text-muted-foreground">{e.message}</span>
                         </TableCell>

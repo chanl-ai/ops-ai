@@ -104,6 +104,7 @@ async def test_a_scan_nobody_looked_at_is_not_a_drawing(engine: AsyncEngine, ten
         items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
     assert run["counts"]["failed"] == 1, run
     assert items[0]["status"] == "failed" and "no text that could be read" in items[0]["error"], items[0]
+    assert items[0]["errorClass"] == "no_text", items[0]
 
 
 async def test_the_documents_badge_counts_what_the_documents_table_lists(client: httpx.AsyncClient) -> None:

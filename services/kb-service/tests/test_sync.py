@@ -27,11 +27,13 @@ CODE = re.compile(r"\b[a-z]+_[a-z_]+\b")
 UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
 
 
-def shown_reason(error: str, name: str) -> bool:
+def shown_reason(item: dict[str, Any], name: str) -> bool:
     """A failed item's reason is fixed plain words, whether or not this server reads scans: no internal code or term
-    (OCR), neither the reader's own text nor the file's name or a path, and what to upload instead."""
+    (OCR), neither the reader's own text nor the file's name or a path, and what to upload instead. Its class is
+    `no_text`, which the console labels "No readable text" rather than a parse error."""
+    error = str(item.get("error") or "")
     plain = not CODE.search(error) and "OCR" not in error and name not in error and "/" not in error
-    return "no text" in error and UPLOAD_INSTEAD in error and plain
+    return "no text" in error and UPLOAD_INSTEAD in error and plain and item.get("errorClass") == "no_text"
 
 
 async def file_source(client: httpx.AsyncClient) -> dict[str, Any]:
@@ -92,7 +94,7 @@ async def test_a_pdf_without_text_says_so_and_the_rest_index(client: httpx.Async
         return
     # Without Tesseract a page of the scan may hold words that cannot be read, so it fails.
     assert (run["status"], run["counts"]["upserted"], run["counts"]["failed"]) == ("partial", 1, 1), run
-    assert scan["status"] == "failed" and shown_reason(scan["error"], "scan.pdf"), scan
+    assert scan["status"] == "failed" and shown_reason(scan, "scan.pdf"), scan
     assert run["errors"][0]["itemTitle"] == "scan.pdf"
 
 
@@ -216,7 +218,7 @@ async def test_a_partly_scanned_pdf_indexes_its_text_and_says_which_pages_it_cou
     run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
     items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
     if not OCR:
-        assert items[0]["status"] == "failed" and shown_reason(items[0]["error"], "overdraft.pdf"), items[0]
+        assert items[0]["status"] == "failed" and shown_reason(items[0], "overdraft.pdf"), items[0]
         return
     assert run["counts"]["upserted"] == 1 and items[0]["status"] == "indexed", (run, items)
     assert items[0]["warning"].startswith("Page 2 has no text that could be read"), items[0]
