@@ -108,9 +108,10 @@ await withUiStack(
         // As approved: View activity carries the server's count, the places filter by Status, and the trail names Agents once.
         const sources = ['agent:ag_fraud', ...(await json(await fetch(`${agents}/v1/agents/ag_fraud/live`, { headers: J }))).rows.filter((r) => r.where.kind === 'channel').map((r) => `channel:${r.where.id}`)];
         const counted = (await (await fetch(`${agents}/v1/activity?${new URLSearchParams([['page', '1'], ['pageSize', '1'], ...sources.map((x) => ['source', x])])}`, { headers: J })).json()).data.pagination.total;
-        // The link sits in the "Where it's live" section's header, beside the version list, and is drawn once the count is read.
+        // The link sits in the "Where it's live" section's header, beside the version list, and is drawn before its count is read.
         const activityLink = page.getByRole('link', { name: /View activity/ });
         await activityLink.first().waitFor({ timeout: 60_000 });
+        await activityLink.filter({ hasText: `· ${counted.toLocaleString('en-CA')}` }).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
         const activityText = await activityLink.first().innerText();
         const statusFilter = await page.getByRole('button', { name: 'Status' }).count();
         const trail = await page.locator('header').first().innerText();
