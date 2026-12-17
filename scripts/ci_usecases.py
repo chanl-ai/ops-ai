@@ -173,7 +173,7 @@ def pick(paths: list[str], mapping: dict[str, Any], known: list[str]) -> list[st
 
 # A script that reaches the shared stack: through scratch(), or by the default port of a service
 # (`os.environ.get('OPS_AGENTS_PORT', '8700')`), which only `make up` binds.
-SHARED_STACK = re.compile(r"\bscratch\(|OPS_[A-Z_]+_PORT['\"],\s*['\"]8\d{3}['\"]")
+SHARED_STACK = re.compile(r"\bscratch\(|OPS_[A-Z_]+_PORT['\"],\s*['\"]87\d{2}['\"]")
 
 
 def needs_stack(ids: list[str], root: Path = ROOT) -> bool:
@@ -471,7 +471,9 @@ def self_test() -> int:
         (scripts / "test-uc-11-api.py").write_text(
             "AGENTS = f\"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}\"\n"
         )
+        (scripts / "test-uc-12-api.py").write_text("MAIL = os.environ.get('OPS_MAILPIT_PORT', '8025')\n")
         ok += [
+            not needs_stack(["uc-12"], Path(tmp)),  # Mailpit's port is not one of the stack's service ports
             needs_stack(["uc-11"], Path(tmp)),  # a service reached by its default port is the shared stack too
             needs_stack(["uc-7"], Path(tmp)),  # one layer holds scratch(): the stack is needed
             not needs_stack(["uc-7:ui"], Path(tmp)),  # a named layer is judged alone
