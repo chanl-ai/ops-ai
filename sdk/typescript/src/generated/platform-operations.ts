@@ -672,6 +672,20 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_owner_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/owner-options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
+    "stream": false
+  },
   "risk_portfolio": {
     "body": null,
     "headers": [],

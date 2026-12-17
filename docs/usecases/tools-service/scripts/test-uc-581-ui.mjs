@@ -177,7 +177,8 @@ try {
           // opened once agents-service offers the plugin's tools, and searched once.
           const james = as(await tokenFor('j.richardson@harborpine.example'), 'team_ops');
           const offered = await until(() => call(agents, 'GET', '/v1/tools/options?search=find%20cases&limit=5', james), (r) => (r.data?.data ?? []).some((o) => o.label === 'Find cases'), 60);
-          await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          // Add tools and the held tools sit on the agent's Tools tab; /agents/<id> opens its Instructions tab.
+          await page.goto(`${consoleUrl}/build/agents/${agent.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           const option = await findMatchedTool(page, 'find cases', 'salesforce_find_cases');
           const shown = await option.getByText('Find cases', { exact: true }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
           const raw = await page.getByRole('dialog').getByText(/salesforce_find_cases/).count();

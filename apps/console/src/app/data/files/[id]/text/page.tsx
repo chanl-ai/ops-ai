@@ -6,6 +6,7 @@ import { FilePage } from '@/components/files/file-page';
 import { FileTextPages, FileTextSkeleton } from '@/components/files/file-text';
 import { QueryError } from '@/components/shared/query-states';
 import { useFileLayout } from '@/hooks/extraction-queries';
+import { layoutOcrPages } from '@/lib/ocr-pages';
 
 /** A file's Text tab: every page's text in reading order, words read with low confidence marked. No model call. */
 export default function FileTextPage() {
@@ -18,5 +19,5 @@ function FileTextTab({ fileId }: { fileId: string }) {
   const asked = Number(useSearchParams().get('pages'));
   if (layout.isPending) return <FileTextSkeleton />;
   if (layout.isError) return <QueryError what="this file's text" onRetry={() => layout.refetch()} retrying={layout.isFetching} error={layout.error} />;
-  return <FileTextPages layout={layout.data} limit={Number.isInteger(asked) && asked > 0 ? asked : undefined} />;
+  return <FileTextPages layout={layout.data} limit={Number.isInteger(asked) && asked > 0 ? asked : undefined} ocr={layoutOcrPages(layout.data.pages)} />;
 }

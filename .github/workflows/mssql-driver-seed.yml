@@ -1,0 +1,25 @@
+# Saves the SQL Server driver copy on the default branch. A merge-queue run restores only caches from its own ref and
+# from the default branch, so a copy saved by a develop push or by another queue run never reaches it. Scheduled runs
+# start on the default branch only; a run with a copy already saved under the key restores it and saves nothing.
+# A pinned-version bump has no saved copy until it reaches the default branch: until then its queue runs download.
+name: mssql-driver-seed
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  seed:
+    # A manual run from another branch would save a copy no queue run can read, so only the default branch seeds.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # The same image as ci.yml's store-mssql job, so the key it saves is the key that job restores.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          python: "false"
+          mssql_driver: "true"
+      - run: bash scripts/install-sql-server-driver.sh

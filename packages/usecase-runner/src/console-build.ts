@@ -7,7 +7,7 @@
 // NEXT_PUBLIC_* values are written into the build, and a run's service ports differ every time. The build is made with
 // placeholder URLs, and the run's copy has each placeholder replaced by that run's URL. Which variables exist at all
 // (tools-service, platform sign-in) changes what the code does, so they are part of the cache key.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -103,6 +103,8 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
 /** A lock untouched this long is stale whoever holds it: its holder refreshes it every `LOCK_BEAT_MS` while building. */
 const STALE_LOCK_MS = 30_000;
 const LOCK_BEAT_MS = 5_000;
+/** Takeover markers older than this are removed by `pruneOld`. */
+const LOCK_LEFTOVER_MS = 3_600_000;
 
 /** Whether a process exists; EPERM means it runs under another user. */
 export function processAlive(pid: number): boolean {
@@ -117,27 +119,44 @@ export function processAlive(pid: number): boolean {
 /**
  * Takes the build lock, a directory holding its owner's pid. A dropped box connection kills a build mid-way, and its
  * lock would otherwise make every later ui run wait 15 minutes and fail, so a lock untouched for `STALE_LOCK_MS` is
- * moved aside and taken: the rename is atomic, so of several waiters only one moves it.
+ * taken over.
+ *
+ * The takeover is claimed per stale lock: the waiter that creates `<lock>.stale-<inode>-<mtime>` alone may remove
+ * that lock, and the marker is kept rather than cleared. A second waiter that judged the same lock stale finds the
+ * marker there and stops, and a fresh lock has another inode and mtime, so no waiter can remove the lock that replaced
+ * the stale one. `pruneOld` removes markers after an hour.
  */
 export function claimLock(lock: string, now: number = Date.now()): boolean {
-  try {
-    mkdirSync(lock);
-  } catch {
-    try {
-      if (now - statSync(lock).mtimeMs <= STALE_LOCK_MS) return false;
-      const aside = `${lock}.stale-${process.pid}-${randomBytes(4).toString('hex')}`;
-      renameSync(lock, aside);
-      rmSync(aside, { recursive: true, force: true });
-      mkdirSync(lock);
-    } catch {
-      return false;
-    }
+  if (!tryMkdir(lock)) {
+    const seen = statOrUndefined(lock);
+    if (!seen || now - seen.mtimeMs <= STALE_LOCK_MS) return false;
+    if (!tryMkdir(`${lock}.stale-${seen.ino}-${Math.trunc(seen.mtimeMs)}`)) return false;
+    rmSync(lock, { recursive: true, force: true });
+    // A run that starts now may make the lock first; then it holds it and this one waits.
+    if (!tryMkdir(lock)) return false;
   }
   // Written aside and renamed in, so the release check never reads a half-written owner.
   const tmp = join(lock, `owner.${process.pid}`);
   writeFileSync(tmp, `${process.pid}\n`);
   renameSync(tmp, join(lock, 'owner'));
   return true;
+}
+
+function tryMkdir(path: string): boolean {
+  try {
+    mkdirSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function statOrUndefined(path: string): { ino: number; mtimeMs: number } | undefined {
+  try {
+    return statSync(path);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Keeps a held lock fresh while the build runs; returns the stop. */
@@ -176,7 +195,13 @@ const BUILD_MAX_AGE_MS = 86_400_000;
 export function pruneOld(cacheDir: string, keep: string, now: number = Date.now()): string[] {
   const builds: { name: string; mtimeMs: number }[] = [];
   for (const name of readdirSync(cacheDir)) {
-    if (!name.startsWith('console-build-') || name.endsWith('.lock') || `node_modules/.cache/${name}` === keep) continue;
+    if (!name.startsWith('console-build-') || `node_modules/.cache/${name}` === keep) continue;
+    if (name.includes('.lock')) {
+      // A takeover marker: an hour is far past the few milliseconds a takeover needs.
+      const left = /\.lock\.stale-/.test(name) ? statOrUndefined(join(cacheDir, name)) : undefined;
+      if (left && now - left.mtimeMs > LOCK_LEFTOVER_MS) rmSync(join(cacheDir, name), { recursive: true, force: true });
+      continue;
+    }
     try {
       builds.push({ name, mtimeMs: statSync(join(cacheDir, name)).mtimeMs });
     } catch {

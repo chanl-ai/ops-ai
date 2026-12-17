@@ -1005,6 +1005,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/owner-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Owner Options
+         * @description Who a new project can be given to: the acting team's active people, searched by name or email. Each id is
+         *     a user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner. Kept apart from
+         *     GET /v1/settings/members/options, which answers member ids to reviewers.decide holders: this one answers user
+         *     ids, sits behind the risk_area flag and needs access.manage, as every risk route does. Both read the same
+         *     store query.
+         */
+        get: operations["risk_owner_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/portfolio": {
         parameters: {
             query?: never;
@@ -1039,7 +1063,9 @@ export interface paths {
          * Create Project
          * @description Saves a risk project in the acting team and makes its knowledge base, "Risk: {name}", in Knowledge as the
          *     caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
-         *     answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
+         *     answers 200 with the saved project, or saves it on the base an interrupted create left. `ownerUserId` names who
+         *     answers for it (the caller when left out); 400 `validation_failed` on field `ownerUserId` when that person is
+         *     not an active member of the acting team. 409 `sample_source` on
          *     an install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the
          *     holding `projectId`) for an agent or workflow already a project here; 409 `already_created` (with its
          *     `projectId`) when this `id` was saved with other values; 409 `id_retired` when the `id` belonged to a base
@@ -4229,6 +4255,11 @@ export interface components {
             kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
             /** Name */
             name: string;
+            /**
+             * Owneruserid
+             * @description Who answers for the project: a user id from GET /v1/risk/owner-options, an active member of the acting team. It gives them no access. Left out, the caller owns it.
+             */
+            ownerUserId?: string | null;
             /** Residual */
             residual?: ("high" | "medium" | "low") | null;
             subject?: components["schemas"]["SubjectIn"] | null;
@@ -10220,6 +10251,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RiskCorpus_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_owner_options: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                cursor?: string | null;
+                limit?: number;
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_OptionsPage_"];
                 };
             };
             /** @description Invalid request */

@@ -119,6 +119,9 @@ queries = 7   # the session check plus the caller's live roles for the access.ma
 transactions = 3   # listed: agents-service is asked with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
 connections = 3
 
+["GET /v1/risk/owner-options"]
+queries = 8   # the session check plus the caller's live roles for the access.manage decision, then the one read of the team's people
+
 ["GET /v1/risk/projects/{project_id}/hub"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 transactions = 3   # listed: a saved project's agent or workflow is named by agents-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate and the read share one
