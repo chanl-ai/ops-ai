@@ -3,10 +3,11 @@ through models-service with kb-service's own key (`kb:index` spends there), so t
 with each unit.
 
 Each vector records the model that served it, as models-service names it in each reply, not the alias: an admin can
-point the alias at another model (Settings, Model aliases), and vectors of two models are not comparable. The embedder
-learns the serving model from every reply, so the first search or pass after a move sees every stored vector as stale
-and the beat embeds every unit again under the new model, with no file read again. Until a reply has named the model, a
-tenant's own stored vectors say which model it was: nothing calls the model just to ask.
+point the alias at another model (Settings, Model aliases), and vectors of two models are not comparable. The alias
+resolves per account, so two accounts of one process can be served by different models: the embedder keeps the model
+of each account's own last reply, and the first search or pass after a move sees that account's stored vectors as stale
+and the beat embeds every unit again under the new model, with no file read again. Until a reply has named the
+account's model, its own stored vectors say which model it was: nothing calls the model just to ask.
 
 After a sync or rebuild settles, its tenant's units without a vector of the current model are embedded at once; a
 background beat embeds whatever is left (a model that was down, a model or width changed). Each batch is one request;
@@ -36,13 +37,18 @@ FIND_PENDING = "background process: the knowledge embedder reads each tenant's u
 
 
 class Embedder(Protocol):
-    """The environment's embedding model: the model serving it and its width, which every stored vector records."""
+    """The environment's embedding model: its width, which every stored vector records, and the model serving each
+    account, which models-service names in that account's replies."""
 
-    model: str
     width: int
     # Each tenant's last refusal code (alias_not_found, budget_exceeded, ...), cleared when its next call answers: the
     # reason search and the base's page give while nothing is embedded, rather than that nothing is embedded yet.
     refused: dict[str, str]
+
+    def model_for(self, tenant: str) -> str:
+        """The model that served the tenant's last answered call; "" until one has. Read it through `current_model`,
+        which falls back to the model of the tenant's stored vectors."""
+        ...
 
     async def embed(self, texts: list[str], *, tenant: str) -> tuple[list[list[float]], int]:
         """One vector per text and the input tokens charged; raises EmbedFailed when the model cannot answer."""
@@ -59,14 +65,25 @@ class EmbedFailed(Exception):
 
 @dataclass
 class ModelsEmbedder:
-    """The environment's alias through models-service. `model` is the model the last reply said served it; until a
-    call has answered it is empty, which no stored vector records."""
+    """The environment's alias through models-service. models-service resolves the alias for the calling account, so
+    `served` holds, per tenant, the model that tenant's last reply said served it; until a call of its own has answered,
+    a tenant has none, which no stored vector records."""
 
     calls: ModelCalls
     alias: str
     width: int
-    model: str = ""
+    served: dict[str, str] = field(default_factory=dict[str, str])
     refused: dict[str, str] = field(default_factory=dict[str, str])
+    last_served: str = ""
+
+    @property
+    def model(self) -> str:
+        """The model of the last reply to any account, for logs and checks. Nothing that picks which vectors to
+        compare reads it: another account's reply sets it, and that account can be served by another model."""
+        return self.last_served
+
+    def model_for(self, tenant: str) -> str:
+        return self.served.get(tenant, "")
 
     async def embed(self, texts: list[str], *, tenant: str) -> tuple[list[list[float]], int]:
         try:
@@ -75,13 +92,13 @@ class ModelsEmbedder:
             self.refused[tenant] = e.code
             raise EmbedFailed(e.code, str(e)) from e
         self.refused.pop(tenant, None)
-        self.model = done.model
+        self.served[tenant] = self.last_served = done.model
         return done.vectors, done.input_tokens
 
 
 async def current_model(vectors: PgVectorStore, embedder: Embedder, tenant: str) -> str:
-    """The model last heard from, else the model of one of the tenant's stored vectors ("" with none)."""
-    return embedder.model or await vectors.stored_model(tenant, width=embedder.width)
+    """The model that last answered for this tenant, else the model of one of its stored vectors ("" with none)."""
+    return embedder.model_for(tenant) or await vectors.stored_model(tenant, width=embedder.width)
 
 
 def unit_text(heading: str | None, text: str) -> str:
@@ -103,7 +120,7 @@ async def embed_pending(vectors: PgVectorStore, embedder: Embedder, tenant: str,
         # A reply from another model than the one the units were listed for is stored under the model it names; the
         # next listing then holds every unit that model has not embedded.
         found, _ = await embedder.embed([unit_text(u["heading"], u["text"]) for u in units], tenant=tenant)
-        model = embedder.model
+        model = embedder.model_for(tenant)
         rows = [
             UnitVector(unit_id=u["id"], chunk_id=u["chunk_id"], item_id=u["item_id"], vector=v)
             for u, v in zip(units, found, strict=True)

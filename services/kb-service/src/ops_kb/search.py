@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 
-from .embedding import Embedder, EmbedFailed
+from .embedding import Embedder, EmbedFailed, current_model
 from .retrieval import Found, Lane, Search, fuse
 from .store import AsyncEngine
 from .store.fulltext import KeywordHit, KeywordLane
@@ -52,9 +52,10 @@ class HybridRetriever:
             return "no_embedding_model", [], 0
         if not await self.vectors.ready():
             return "no_vector_store", [], 0
-        # No call before the question's own: a process that has not heard from the model yet compares with the model
-        # of the tenant's stored vectors, so the reason a search gives does not depend on how long the process has run.
-        before = embedder.model or await self.vectors.stored_model(tenant, width=embedder.width)
+        # No call before the question's own: a process that has not heard from the model for this tenant yet compares
+        # with the model of the tenant's stored vectors, so the reason a search gives does not depend on how long the
+        # process has run, nor on which other account the process last embedded for.
+        before = await current_model(self.vectors, embedder, tenant)
         embedded, _ = await self.vectors.coverage(tenant, kb_ids, model=before, width=embedder.width)
         if embedded == 0:
             refused = embedder.refused.get(tenant)
@@ -66,13 +67,15 @@ class HybridRetriever:
             return f"embedding_unavailable: {e.code}", [], 0
         except TimeoutError:
             return "embedding_unavailable: timeout", [], 0
-        if embedder.model != before:
-            # The alias now serves another model: vectors of the old one are never compared with the question.
-            embedded, _ = await self.vectors.coverage(tenant, kb_ids, model=embedder.model, width=embedder.width)
+        served = embedder.model_for(tenant)
+        if served != before:
+            # The alias now serves this tenant another model: its vectors of the old one are never compared with the
+            # question.
+            embedded, _ = await self.vectors.coverage(tenant, kb_ids, model=served, width=embedder.width)
             if embedded == 0:
                 return "no_vectors", [], tokens
         rows = await self.vectors.nearest(
-            tenant, kb_ids, vector, model=embedder.model, width=embedder.width, limit=how.limit, how=how
+            tenant, kb_ids, vector, model=served, width=embedder.width, limit=how.limit, how=how
         )
         if not rows:
             # The index answered no candidate in these bases at all: the lane did not run in any useful sense.
