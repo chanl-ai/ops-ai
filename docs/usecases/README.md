@@ -108,13 +108,13 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-010 | tools-service | A builder manages a tool module | api, ui | passing |
 | uc-011 | tools-service | A tool call runs through the registry and is logged with its caller | api | passing |
 | uc-012 | tools-service | A builder imports tools from OpenAPI and MCP and calls them on allowed hosts only | api, ui | passing |
-| uc-013 | tools-service | Connect an app with an API key | api, sdk, cli, ui | passing |
+| uc-013 | tools-service | Connect an app with an API key | api, ui | passing |
 | uc-015 | tools-service | Tool module details page | ui | passing |
 | uc-018 | agents-service | Chat with an agent | api, sdk, cli, ui | passing |
 | uc-019 | agents-service | Create a workflow from draft JSON, validate, test, publish and start it | api | passing |
 | uc-020 | agents-service | Chat starts a workflow | api | passing |
 | uc-021 | platform-service | Sign in, session, refresh, sign out | api, ui | passing |
-| uc-023 | platform-service | Invite people and change their roles | api, sdk, cli, ui | passing |
+| uc-023 | platform-service | Invite people and change their roles | api, ui | passing |
 | uc-025 | platform-service | Audit | api, ui | passing |
 | uc-026 | platform-service | Anonymous and dev boundary | api | passing |
 | uc-027 | agents-service | An approval outlives its token | api | passing |

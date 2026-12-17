@@ -198,20 +198,6 @@
       "added": "2026-12-02"
     },
     {
-      "id": "uc-013",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-023",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-025",
       "owner": "ops-release",
       "expires": "2026-12-24",
