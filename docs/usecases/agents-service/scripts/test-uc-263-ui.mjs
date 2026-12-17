@@ -41,7 +41,7 @@ await withUiStack(
   async (consoleUrl, stack) => {
     // A task is a run of the api_task workflow: a worker takes it to its review.
     await stack.startWorker();
-    const J = await as(JAMES);
+    let J = await as(JAMES);
     const browser = await chromium.launch();
     const errors = [];
     try {
@@ -53,6 +53,8 @@ await withUiStack(
       const priya = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
       const turned = await turnOnPolicy(priya, consoleUrl, 'taskAssist');
       check('2 Priya turns task assist on in Policies (200)', turned === 200, turned);
+      // Saving a policy changes the team's permissions, so a token issued before it answers 401 permissions_changed.
+      J = await as(JAMES);
 
       const on = await read(page, consoleUrl, await post(J, "Change Acme's bank account? UC263-ASSIST"), true);
       check(
