@@ -231,7 +231,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
               )}
             />
           </FormField>
-          <FormField id="risk-project-owner" label="Owner" hint="The person answerable for this project. Left empty, it is you." error={formState.errors.owner?.message}>
+          <FormField id="risk-project-owner" label="Owner" hint="The person answerable for this project. Naming them gives them no access to it. Left empty, it is you." error={formState.errors.owner?.message}>
             <Controller
               control={control}
               name="owner"

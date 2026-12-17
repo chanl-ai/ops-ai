@@ -27,7 +27,7 @@ export function newProjectBody(id: string, v: NewProjectValues): NewRiskProject 
     businessLine: v.businessLine || null,
     residual: v.residual === 'unrated' ? null : v.residual,
     usesAi: v.usesAi,
-    ownerUserId: v.owner?.id ?? null,
+    ...(v.owner ? { ownerUserId: v.owner.id } : {}),
   };
 }
 

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-17",
+  "title": "Owner on a new risk project is a label only",
+  "description": "The New project dialog now says that naming an owner gives them no access, and sends no owner when you leave it empty.",
+  "tag": "fix"
+}
