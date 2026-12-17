@@ -279,6 +279,68 @@ await run(
         check('11 a member without the AI Risk permission is refused its settings', refused && cards === 0, { refused, cards });
       }, page);
 
+      await step('11b a member refused AI Risk who reads Knowledge is pointed there, and one who cannot is not', async () => {
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
+        const refusal = member.getByTestId('query-forbidden');
+        const seen = {};
+        // The pointer, on the area and on its settings page: the sentence and one link to Knowledge. The sentence shows
+        // once the check for a risk base answers, so a person who reads Knowledge is read after that answer; one who
+        // cannot read it sends no check.
+        const pointer = async (path, checks = true) => {
+          const answered = checks
+            ? member.waitForResponse((r) => /\/v1\/knowledge-bases\?/.test(r.url()) && new URL(r.url()).searchParams.has('search'), { timeout: 60_000 }).then(() => true, () => false)
+            : Promise.resolve(false);
+          await member.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
+          const refused = await refusal.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+          // After the answer the link draws on the next render; a stack with no risk base never draws it.
+          if (refused && (await answered)) await refusal.locator('a[href="/data/knowledge"]').waitFor({ timeout: 5000 }).catch(() => {});
+          // With no check expected, a broken gate would still draw the pointer late; let requests settle before counting.
+          if (refused && !checks) {
+            await member.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+            await member.waitForTimeout(500);
+          }
+          const says = refused && /readable in Knowledge/.test(await refusal.innerText());
+          const link = refused ? await refusal.locator('a[href="/data/knowledge"]').count() : 0;
+          return { refused, says, link };
+        };
+        seen.area = await pointer('/risk');
+        await member.screenshot({ path: join(SHOTS, 'member-refused-risk-1440.png') });
+        await member.setViewportSize({ width: 390, height: 844 });
+        await member.screenshot({ path: join(SHOTS, 'member-refused-risk-390.png') });
+        await member.setViewportSize({ width: 1440, height: 900 });
+        seen.settings = await pointer('/settings/team/risk');
+        // Following it opens Knowledge, and the list it opens holds a risk document the sentence promised: waited for
+        // until the list has loaded, so a refusal that arrives late still fails.
+        await member.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await refusal.locator('a[href="/data/knowledge"]').click({ timeout: 30_000 }).catch(() => {});
+        await member.waitForURL('**/data/knowledge', { timeout: 30_000 }).catch(() => {});
+        const riskRow = member.getByRole('link', { name: /^(Risk: .+|Policy library)$/ }).first();
+        const listed = await riskRow.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        seen.opened = {
+          url: new URL(member.url()).pathname,
+          heading: await member.getByRole('heading', { name: 'Knowledge bases' }).count(),
+          listed,
+          refused: await refusal.count(),
+        };
+        // The same member with knowledge.view taken out, in this browser only: Knowledge would refuse too, so no pointer.
+        const ME = '**/v1/me';
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'knowledge' && x.action === 'view')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await member.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        seen.noKnowledge = await pointer('/risk', false);
+        await member.unroute(ME);
+        await member.close();
+        const ok =
+          seen.area.refused && seen.area.says && seen.area.link === 1 &&
+          seen.settings.refused && seen.settings.says && seen.settings.link === 1 &&
+          seen.opened.url === '/data/knowledge' && seen.opened.heading === 1 && seen.opened.listed && seen.opened.refused === 0 &&
+          seen.noKnowledge.refused && !seen.noKnowledge.says && seen.noKnowledge.link === 0;
+        check('11b a member refused AI Risk who reads Knowledge is pointed there, and one who cannot is not', ok, seen);
+      }, page);
+
       await step('12 risk pages use one word for each thing and name what each Ask searches', async () => {
         // Old words: the store's name for the library, Knowledge's internal noun, the rating's old names, a raw project id.
         const OLD = /\bcorpus\b|knowledge base|residual|\btier\b|\brp_[a-z0-9]+/i;

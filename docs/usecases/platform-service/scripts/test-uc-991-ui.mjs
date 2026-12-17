@@ -100,6 +100,9 @@ await withUiStack(
             await other.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
             const refusedHere = await other.getByTestId('query-forbidden').first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
             const content = await other.getByTestId(`risk-${name}`).count();
+            // A sample install makes no risk base, so the refusal points nowhere: read once its Knowledge check settles.
+            await other.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
+            const pointer = await other.getByText('The risk documents are readable in Knowledge.').count();
             if (who === 'Ravi') {
               for (const w of [1440, 390]) {
                 await other.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
@@ -108,11 +111,11 @@ await withUiStack(
                 if (w === 390 && (await other.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))) sideways.push(`Ravi ${name} at 390`);
               }
             }
-            pages.push({ name, refusedHere, content });
+            pages.push({ name, refusedHere, content, pointer });
           }
           told.push({ who, offered, pages });
         }
-        const refused = visited.length === 3 && told.every((t) => t.offered === 0 && t.pages.every((p) => p.refusedHere && p.content === 0));
+        const refused = visited.length === 3 && told.every((t) => t.offered === 0 && t.pages.every((p) => p.refusedHere && p.content === 0 && p.pointer === 0));
         check('5 a viewer and a member are offered no Risk row, and each page says they lack access', refused, told);
       }, page);
 
