@@ -23,13 +23,6 @@
       "added": "2026-11-27"
     },
     {
-      "id": "uc-136:ui",
-      "owner": "ops-ai",
-      "expires": "2026-12-20",
-      "reason": "another team's admin gets 404 on GET /v1/agents/{id}; the page the script waits for never draws; still red on the nightly of 2026-12-13 (run 49135290181); bug card open in the agents section",
-      "added": "2026-11-29"
-    },
-    {
       "id": "uc-084:ui",
       "owner": "release-mgr",
       "expires": "2026-12-20",
@@ -46,22 +39,8 @@
     {
       "id": "uc-085:ui",
       "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "red in the nightlies of 12-10 to 12-13 (ui layer); card: bugs-agents; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
-      "id": "uc-217:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "red in the nightlies of 12-10 to 12-13: locator.isEditable times out after 30 s in the ui script; card: bugs-console; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
-      "id": "uc-263",
-      "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "red in the nightlies of 12-10 to 12-13: the ui script's open-task call does not answer 201 and the script then fails reading the body; card: bugs-agents; owner to fix or remove",
+      "expires": "2026-12-27",
+      "reason": "console chat shows no guardrail refusal and the advisor no attached skill on the demo stack, while the api layer sees both (bug card filed 12-17); the script's tab addresses follow with that fix; owner to fix or remove",
       "added": "2026-11-30"
     },
     {
@@ -171,13 +150,6 @@
     },
     {
       "id": "uc-137",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-142",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -304,13 +276,6 @@
     },
     {
       "id": "uc-612",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-703",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",

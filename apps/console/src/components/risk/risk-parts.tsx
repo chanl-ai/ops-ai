@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Gauge } from 'lucide-react';
@@ -10,7 +9,9 @@ import { PageLayout } from '@/components/page-layout';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { NoAccess } from '@/components/shared/query-states';
 import { useFlagState } from '@/hooks/flag-queries';
-import { useCan } from '@/hooks/me-queries';
+import { useSeesRiskBase } from '@/hooks/knowledge-queries';
+import { useCan, useNavAllows } from '@/hooks/me-queries';
+import { navMatch } from '@/lib/nav';
 import { riskAreaView } from '@/lib/risk-gate';
 
 /**
@@ -24,20 +25,34 @@ export function RiskAreaGate({ children }: { children: ReactNode }) {
   if (view === 'forbidden')
     return (
       <PageLayout icon={Gauge} title="AI Risk">
-        <div className="flex flex-col items-center gap-4" data-testid="risk-no-access">
-          <NoAccess what="AI Risk" needs={{ area: 'access', action: 'manage' }} />
-          {/* Each project's documents are a knowledge base in the team, so a member reads them in Knowledge. */}
-          <p className="max-w-prose text-center text-sm text-muted-foreground">
-            Risk project documents stay readable in Knowledge, as “Risk:” and the project’s name.{' '}
-            <Link href="/data/knowledge" className="underline underline-offset-4" data-testid="risk-no-access-knowledge">
-              Open Knowledge
-            </Link>
-          </p>
-        </div>
+        <RiskNoAccess what="AI Risk" />
       </PageLayout>
     );
   return <>{children}</>;
 }
+
+/**
+ * The refusal for a person without access.manage, on the area and on its settings. Risk documents stay readable in
+ * Knowledge (decided 2026-12-14), so it points there, but only for a person holding knowledge.view: Knowledge refuses
+ * anyone else (Chat user, or a custom role without the cell).
+ */
+export function RiskNoAccess({ what }: { what: string }) {
+  // The Knowledge page's own nav entry says what opening it needs, so the pointer follows any change to that gate.
+  const allows = useNavAllows();
+  const knowledge = navMatch(KNOWLEDGE)?.item;
+  const readsKnowledge = !!knowledge && allows(knowledge.needs) === true;
+  // The sentence claims risk documents are there, so it shows only when the person's list holds one.
+  const seesRiskBase = useSeesRiskBase(readsKnowledge).data === true;
+  return (
+    <NoAccess
+      what={what}
+      needs={{ area: 'access', action: 'manage' }}
+      elsewhere={knowledge && readsKnowledge && seesRiskBase ? { says: 'The risk documents are readable in Knowledge.', label: 'Open Knowledge', href: knowledge.url } : undefined}
+    />
+  );
+}
+
+const KNOWLEDGE = '/data/knowledge';
 
 /** Says the page's numbers are the fictional sample platform-service serves until a stored source replaces it. */
 export function SampleSourceBadge({ source }: { source: 'sample' | 'stored' }) {
