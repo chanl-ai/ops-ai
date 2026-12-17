@@ -29,10 +29,13 @@ and a vendor review waiting. She then sets it to High because the pilot runs in 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | A project not yet assessed reads as none, not as missing | api | 1-2 | 2 |
-| S2 | Five answers give the points, the level and the reviews, and the level is the project's everywhere | api, sdk, cli, ui | 3-5 | 5 |
-| S3 | An answer missing or out of range saves nothing | api, cli, ui | 6 | 6 |
-| S4 | Only a team admin sets the level by hand, only with a reason, and the audit log keeps it | api, sdk, cli, ui | 7-9 | 9 |
+| S2 | Five answers give the points, the level and the reviews, and the level is the project's everywhere | api | 3-5 | 5 |
+| S3 | An answer missing or out of range saves nothing | api | 6 | 6 |
+| S4 | Only a team admin sets the level by hand, only with a reason, and the audit log keeps it | api | 7-9 | 9 |
 | S5 | A member of the team without `access.manage` is refused | api | 10 | 10 |
+| S6 | Through the SDK, five answers give the level, and a level set by hand reads back with its reason | sdk | 1-4 | 4 |
+| S7 | Through the CLI, a missing answer sends nothing, five answers print the level, and the level is set by hand | cli | 1-4 | 4 |
+| S8 | On the Assessment tab, Save waits for every answer, five answers save as Critical, and the level is set by hand only with a reason | ui | 1-4 | 4 |
 
 ## Preconditions
 
