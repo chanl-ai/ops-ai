@@ -39,6 +39,7 @@ KIND = {
     "auth.sign_out": "login",
     "auth.step_up": "login",
     "auth.refresh_reuse": "revoked",
+    "auth.refresh_grace": "login",
     "team.rename": "edited",
     "team.create": "created",
     "team.archive": "edited",

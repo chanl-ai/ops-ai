@@ -503,41 +503,48 @@ await run(
         check('15 at 390 New project names no placeholder base and shows the whole add row', !seen.placeholder && !seen.cut, seen);
       }, page);
 
-      await step('16 New project picks the owner from the team by name and sends their user id', async () => {
-        // mock-v2 5b. The create is caught in this browser, so nothing is saved; its body shows the id that was picked.
-        const CREATE = '**/v1/risk/projects';
+      await step('16 New project is given to a teammate picked by name, and its hub names that owner', async () => {
         const seen = {};
-        let sent = null;
-        await page.route(CREATE, (route) => {
-          if (route.request().method() !== 'POST') return route.continue();
-          sent = JSON.parse(route.request().postData() ?? '{}');
-          return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'knowledge_unavailable', status: 503, message: 'Knowledge could not be reached.' } }) });
-        });
         await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
-        await page.locator('#risk-project-name').fill('Owner check');
+        const NAME = `Vendor model review ${Math.random().toString(36).slice(2, 6)}`;
+        await page.locator('#risk-project-name').fill(NAME);
         await page.getByRole('radio', { name: /Something else/ }).click();
-        seen.preset = (await page.locator('#risk-project-owner').innerText()).trim();
+        seen.before = (await page.locator('#risk-project-owner').innerText()).trim();
         await page.locator('#risk-project-owner').click();
-        await page.getByTestId('risk-project-owner-search').fill('Menon');
-        const option = page.getByRole('option', { name: /Menon/ }).first();
-        seen.offered = await option.waitFor({ timeout: 15_000 }).then(() => true, () => false);
-        seen.optionText = seen.offered ? (await option.innerText()).trim() : '';
-        await page.screenshot({ path: join(SHOTS, 'new-project-owner-1440.png') });
-        if (seen.offered) await option.click();
+        const search = page.getByTestId('risk-project-owner-search');
+        // A name no teammate has: the list says so rather than showing nothing.
+        await search.fill('Zzyzx');
+        seen.noMatch = await page.getByText('No one in this team matches.').waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-no-match-1440.png') });
+        await search.fill('Richardson');
+        const pick = page.getByRole('option', { name: /James Richardson/ });
+        seen.offered = await pick.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-list-1440.png') });
+        if (seen.offered) await pick.click();
         seen.chosen = (await page.locator('#risk-project-owner').innerText()).trim();
-        await page.getByTestId('risk-project-create').click();
-        await page.getByTestId('risk-new-project-error').waitFor({ timeout: 30_000 }).catch(() => {});
-        seen.sentOwner = sent?.owner ?? null;
+        for (const w of [1440, 390]) {
+          await page.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
+          await page.locator('#risk-project-owner').scrollIntoViewIfNeeded();
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: join(SHOTS, `new-project-owner-${w}.png`) });
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('#risk-project-owner').click();
+        await search.waitFor({ state: 'visible', timeout: 15_000 });
+        await search.fill('Richardson');
+        await pick.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {});
+        // The list fades in; a shot taken during the fade shows it half drawn.
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-list-390.png') });
         await page.keyboard.press('Escape');
-        await page.getByRole('button', { name: 'Discard' }).click({ timeout: 5000 }).catch(() => {});
-        await page.unroute(CREATE);
-        const ok =
-          seen.preset.includes('Priya') && seen.offered && seen.chosen.includes('Menon') && typeof seen.sentOwner === 'string' &&
-          !seen.sentOwner.includes('@') && !seen.sentOwner.includes(' ');
-        check('16 New project picks the owner from the team by name and sends their user id', ok, seen);
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.getByTestId('risk-project-create').click();
+        await page.waitForURL(/\/risk\/hub\//, { timeout: 60_000 });
+        seen.owner = await page.getByTestId('risk-hub-owner').innerText({ timeout: 60_000 }).catch(() => '');
+        const ok = seen.before.startsWith('You') && seen.noMatch && seen.offered && seen.chosen === 'James Richardson' && seen.owner.includes('James Richardson');
+        check('16 New project is given to a teammate picked by name, and its hub names that owner', ok, seen);
       }, page);
-
       await step('17 a member refused AI Risk is told the documents stay readable in Knowledge, with a link', async () => {
         const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
         await member.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });

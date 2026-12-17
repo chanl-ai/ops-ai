@@ -53,8 +53,8 @@ export interface paths {
          * @description Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,
          *     size, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the
          *     uploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the
-         *     query, which also answers each view's count and the facet counts; `readPath=model` keeps files no template
-         *     matched. The filters are declared here so a bad value is refused; ListQuery reads the same keys as its
+         *     query, which also answers each view's count and the facet counts; `readPath=model` keeps files the model read.
+         *     The filters are declared here so a bad value is refused; ListQuery reads the same keys as its
          *     filters.
          */
         get: operations["files_list"];
@@ -892,7 +892,7 @@ export interface components {
              * Path
              * @enum {string}
              */
-            path: "template" | "model";
+            path: "template" | "model" | "form";
             /**
              * Readat
              * Format: date-time
@@ -910,8 +910,9 @@ export interface components {
         /**
          * FileDataIn
          * @description What was read from the file, as the extract workflow records it: the document type and version it was
-         *     read as, whether a template or the model read it, how many fields wait for a person, and the extraction. A file read
-         *     with Detect whose kind is none of the team's types has no type and no version: it was not recognised.
+         *     read as, whether a template, the values typed into a fillable form or the model read it, how many fields wait for a
+         *     person, and the extraction. A file read with Detect whose kind is none of the team's types has no type and no
+         *     version: it was not recognised.
          */
         FileDataIn: {
             /** Extractionid */
@@ -922,7 +923,7 @@ export interface components {
              * Path
              * @enum {string}
              */
-            path: "template" | "model";
+            path: "template" | "model" | "form";
             /**
              * Readat
              * Format: date-time
@@ -1839,7 +1840,7 @@ export interface operations {
                 scan?: string[] | null;
                 sensitivity?: string[] | null;
                 readAs?: string[] | null;
-                readPath?: ("template" | "model")[] | null;
+                readPath?: ("template" | "model" | "form")[] | null;
                 refType?: ("source" | "case" | "chat" | "eval_set" | "test_set" | "evidence" | "export" | "tool_module") | null;
                 refId?: string | null;
                 uploadedAfter?: string | null;

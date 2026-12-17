@@ -314,6 +314,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/workflows/validate-apply-and-test-run-a-workflow.md` | uc-623 as a page (draft): check, save and test-run a workflow from a file |
 | `usecases/workflows/sort-a-support-email-and-draft-the-reply.md` | uc-988 as a page (draft): sort a support email and check the draft's text |
 | `usecases/workflows/read-an-invoice-file-into-fields.md` | uc-989 as a page (draft): read an invoice file and check the values read |
+| `usecases/files-and-documents/read-a-filled-form-without-the-model.md` | uc-1002 as a page (draft): read a filled-in PDF form from its own fields and check each value names its form field |
 | `usecases/people-and-access/invite-change-roles-and-remove.md` | uc-023 as a page (draft): invite people, change their roles, remove them |
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
 | `usecases/index.md` | Generated index of every use case: id, area, short title, layers, doc (`make usecase-index`) |
@@ -658,6 +659,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/set-up-and-test-an-agent.md` | uc-agents-5: A new agent set up tab by tab and tested in chat, failing on stopped replies, Gone tools and phone overflow |
 | `usecases/agents-service/an-agent-is-applied-from-a-spec-file.md` | uc-agents-2: An agent is applied from a spec file and read back the same, at the API |
 | `usecases/agents-service/an-agent-answers-only-from-its-own-knowledge.md` | uc-agents-3: An agent answers only from the knowledge bases it was given, at the API |
+| `usecases/agents-service/a-case-record-keeps-its-ids-readable.md` | uc-agents-6: A case record keeps its case number and account id readable and masks a person's own numbers |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
 | `usecases/tools-service/sign-in-return-any-window.md` | uc-625: Connect comes back Connected in any window, for every sign-in app |
 | `usecases/tools-service/apps-screens-for-each-role.md` | uc-626: Apps screens offer only what you may do, in plain words |

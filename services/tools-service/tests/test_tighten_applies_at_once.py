@@ -49,7 +49,7 @@ async def _team_headers(engine: AsyncEngine, tenant: str) -> dict[str, str]:
 
 async def _call(api: Api, key: str) -> httpx.Response:
     body = {"tool": "update_address", "input": ADDRESS, "key": key, "runContext": {"act": "test"}}
-    return await api.client.post("/v1/calls", json=body, headers=service_headers(api.tenant))
+    return await api.client.post("/v1/calls", json=body, headers=await api.run_headers("update_address"))
 
 
 @pytest.mark.parametrize(

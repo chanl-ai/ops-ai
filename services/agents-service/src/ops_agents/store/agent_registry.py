@@ -154,6 +154,7 @@ SPEC_FIELDS = (
     "brief",
     "promptMode",
     "patterns",
+    "tools",
     "modelSettings",
 )
 # What a key a version was saved without reads as: a version from before `modelSettings` runs on the model's
@@ -223,6 +224,7 @@ def changes_between(old: Json | None, new: Json) -> list[str]:
         "widgets": "widget settings",
         "promptMode": "prompt mode",
         "patterns": "thinking and parallel reads",
+        "tools": "pinned tools, discovery cap and knowledge search",
         "modelSettings": "model settings",
     }
     out = [

@@ -23,7 +23,7 @@ from typing import Any, cast
 
 import httpx
 
-from ._agents import Agents, AsyncAgents, based
+from ._agents import Agent, Agents, AsyncAgent, AsyncAgents, based
 from ._chat import AsyncChat, Chat
 from ._config import Config, Session
 from ._generated.agents.operations import AsyncOperations as AsyncAgentsOps
@@ -530,6 +530,11 @@ class OpsAI:
     def upload(self, name: str, content: bytes, *, mime: str, purpose: str) -> Any:
         return self.files.upload(name, content, mime=mime, purpose=purpose, transport=self._t)
 
+    def agent(self, id: str) -> Agent:
+        """A handle on one agent: `agent("question")` asks it and keeps the conversation on one thread, and it has
+        `publish`, `update`, `spec` and `apply_spec` for the agent itself."""
+        return Agent(self.agents, id)
+
     def with_team(self, team: str) -> OpsAI:
         """The same credential and address, acting in another team."""
         c = self.config
@@ -597,6 +602,10 @@ class AsyncOpsAI:
 
     async def upload(self, name: str, content: bytes, *, mime: str, purpose: str) -> Any:
         return await self.files.upload(name, content, mime=mime, purpose=purpose, transport=self._t)
+
+    def agent(self, id: str) -> AsyncAgent:
+        """As `OpsAI.agent`: `await agent("question")` keeps the conversation on one thread."""
+        return AsyncAgent(self.agents, id)
 
     def with_team(self, team: str) -> AsyncOpsAI:
         c = self.config

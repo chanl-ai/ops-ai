@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from ._io import Definition, load_definition
 from ._transport import iter_pages, iter_pages_async, iter_rows, iter_rows_async
-from .errors import NotFound, OpsError
+from .errors import AmbiguousName, NotFound
 
 _BACKGROUND: set[asyncio.Task[None]] = set()
 
@@ -199,14 +199,22 @@ class Agents:
         ]
         return {"ok": not checks, "checks": checks}
 
-    def _named(self, name: str) -> Any:
-        try:
-            for agent in self.list(search=name, page_size=50):
-                if agent.get("name") == name:
-                    return agent
-        except (NotFound, OpsError):
-            return None
-        return None
+    def find(self, name: str) -> list[Any]:
+        """Every agent with exactly this name, as `list` shows it; an empty list when none. A name is not unique, so
+        no one of them is picked: choose by id."""
+        return [agent for agent in self.list(search=name, page_size=50) if agent.get("name") == name]
+
+    def _only(self, name: str) -> Any:
+        """The one agent with this name, None when there is none; two or more raise AmbiguousName. A failed lookup
+        raises its error, so nothing is created on a guess."""
+        matches = self.find(name)
+        if len(matches) > 1:
+            raise AmbiguousName(name, matches)
+        return matches[0] if matches else None
+
+    def delete(self, id: str) -> Any:
+        """Deletes the agent. The route refuses while another resource still uses it."""
+        return self._raw.agents.agents_delete(id)
 
     def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         """Saves `fields` on the agent's draft. A rename alone is a PATCH; any field of what the agent does (role,
@@ -271,21 +279,24 @@ class Agents:
             body["note"] = note
         return self._raw.agents.agents_save_spec(id, body)  # type: ignore[no-any-return]
 
-    def _spec_of(self, data: dict[str, Any]) -> dict[str, Any] | None:
-        if data.get("id"):
+    def _spec_of(self, data: dict[str, Any], id: str | None = None) -> dict[str, Any] | None:
+        wanted = id or data.get("id")
+        if wanted:
             try:
-                return self.spec(str(data["id"]))
+                return self.spec(str(wanted))
             except NotFound:
-                pass
-        named = self._named(str(data.get("name") or ""))
+                if id:
+                    raise
+        named = self._only(str(data.get("name") or "")) if data.get("name") else None
         return self.spec(str(named["id"])) if named else None
 
-    def apply_spec(self, spec: Definition, *, note: str = "") -> dict[str, Any]:
-        """Creates the agent from `spec`, or saves it on the agent with its id (else its name) based on the copy read
-        here. A spec that changes nothing saves nothing. Answers `action` (created, saved or unchanged), `agentId`
-        and `version`."""
+    def apply_spec(self, spec: Definition, *, id: str | None = None, note: str = "") -> dict[str, Any]:
+        """Creates the agent from `spec` (a dict, a YAML or JSON file, or its text), or saves it on the agent with the
+        `id` given, else the spec's own id, else the one agent with its name, based on the copy read here. Two agents
+        with the name raise AmbiguousName. A spec that changes nothing saves nothing. Answers `action` (created, saved
+        or unchanged), `agentId` and `version`."""
         data = load_definition(spec)
-        current = self._spec_of(data)
+        current = self._spec_of(data, id)
         if current is None:
             made = self._raw.agents.agents_create({"spec": data})
             return _applied("created", str(made["id"]), int(made["version"]))
@@ -307,7 +318,7 @@ class Agents:
             except NotFound:
                 current = None
         if current is None and data.get("name"):
-            current = self._named(str(data["name"]))
+            current = self._only(str(data["name"]))
         if current:
             return _with_id(str(current["id"]), self.update(str(current["id"]), _update_body(data), base=current))
         created = self._raw.agents.agents_create(_agent_body(definition))
@@ -487,14 +498,19 @@ class AsyncAgents:
         ]
         return {"ok": not checks, "checks": checks}
 
-    async def _named(self, name: str) -> Any:
-        try:
-            async for agent in self.list(search=name, page_size=50):
-                if agent.get("name") == name:
-                    return agent
-        except (NotFound, OpsError):
-            return None
-        return None
+    async def find(self, name: str) -> list[Any]:
+        """As Agents.find."""
+        return [agent async for agent in self.list(search=name, page_size=50) if agent.get("name") == name]
+
+    async def _only(self, name: str) -> Any:
+        matches = await self.find(name)
+        if len(matches) > 1:
+            raise AmbiguousName(name, matches)
+        return matches[0] if matches else None
+
+    async def delete(self, id: str) -> Any:
+        """Deletes the agent. The route refuses while another resource still uses it."""
+        return await self._raw.agents.agents_delete(id)
 
     async def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         read = base if _read(base) else await self.get(id)
@@ -543,19 +559,21 @@ class AsyncAgents:
             body["note"] = note
         return await self._raw.agents.agents_save_spec(id, body)  # type: ignore[no-any-return]
 
-    async def _spec_of(self, data: dict[str, Any]) -> dict[str, Any] | None:
-        if data.get("id"):
+    async def _spec_of(self, data: dict[str, Any], id: str | None = None) -> dict[str, Any] | None:
+        wanted = id or data.get("id")
+        if wanted:
             try:
-                return await self.spec(str(data["id"]))
+                return await self.spec(str(wanted))
             except NotFound:
-                pass
-        named = await self._named(str(data.get("name") or ""))
+                if id:
+                    raise
+        named = await self._only(str(data.get("name") or "")) if data.get("name") else None
         return await self.spec(str(named["id"])) if named else None
 
-    async def apply_spec(self, spec: Definition, *, note: str = "") -> dict[str, Any]:
+    async def apply_spec(self, spec: Definition, *, id: str | None = None, note: str = "") -> dict[str, Any]:
         """As Agents.apply_spec."""
         data = load_definition(spec)
-        current = await self._spec_of(data)
+        current = await self._spec_of(data, id)
         if current is None:
             made = await self._raw.agents.agents_create({"spec": data})
             return _applied("created", str(made["id"]), int(made["version"]))
@@ -577,7 +595,7 @@ class AsyncAgents:
             except NotFound:
                 current = None
         if current is None and data.get("name"):
-            current = await self._named(str(data["name"]))
+            current = await self._only(str(data["name"]))
         if current:
             return _with_id(str(current["id"]), await self.update(str(current["id"]), _update_body(data), base=current))
         created = await self._raw.agents.agents_create(_agent_body(definition))
@@ -717,6 +735,118 @@ class AsyncAgents:
 
     async def trace(self, id: str, *, limit: int = 20) -> Any:
         return await self._raw.agents.agents_recent_runs(id, limit=limit)
+
+
+class Reply(str):
+    """What an agent answered. It is the reply text itself, with the rest of the turn beside it: `thread_id`,
+    `tool_calls`, `citations` and every stream `events`."""
+
+    thread_id: str
+    tool_calls: list[Any]
+    citations: list[Any]
+    events: list[Any]
+
+    def __new__(cls, turn: dict[str, Any]) -> Reply:
+        reply = super().__new__(cls, str(turn.get("reply") or ""))
+        reply.thread_id = str(turn.get("threadId") or "")
+        reply.tool_calls = list(turn.get("toolCalls") or [])
+        reply.citations = list(turn.get("citations") or [])
+        reply.events = list(turn.get("events") or [])
+        return reply
+
+
+class Agent:
+    """One agent as a handle, from `ops.agent(id)`. `agent("question")` asks it and keeps the conversation: every
+    call after the first goes to the same thread, so it remembers what was said. `reset()` starts a new thread."""
+
+    def __init__(self, agents: Agents, id: str, *, thread_id: str | None = None) -> None:
+        self.id = id
+        self.thread_id = thread_id
+        self._agents = agents
+
+    def __call__(self, message: str) -> Reply:
+        return self.chat(message)
+
+    def chat(self, message: str, *, thread_id: str | None = None) -> Reply:
+        """Asks the published agent. `thread_id` continues another thread, which is then this handle's thread."""
+        turn = self._agents.chat(self.id, message, thread_id=thread_id or self.thread_id)
+        self.thread_id = str(turn["threadId"])
+        return Reply(turn)
+
+    def reset(self) -> None:
+        """The next question starts a new thread."""
+        self.thread_id = None
+
+    def get(self) -> Any:
+        return self._agents.get(self.id)
+
+    def spec(self, *, version: int | None = None) -> dict[str, Any]:
+        """The agent as a spec document, with the `version` and `digest` a save names as its base."""
+        return self._agents.spec(self.id, version=version)
+
+    def export(self) -> Any:
+        return self._agents.export(self.id)
+
+    def update(self, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
+        return self._agents.update(self.id, fields, base=base)
+
+    def apply_spec(self, spec: Definition, *, note: str = "") -> dict[str, Any]:
+        """Saves `spec` on this agent, whatever name the spec gives (a rename)."""
+        return self._agents.apply_spec(spec, id=self.id, note=note)
+
+    def diff(self, spec: Definition, *, against: str = "draft") -> dict[str, Any]:
+        return self._agents.diff(self.id, spec, against=against)
+
+    def publish(self, *, note: str = "", version: int | None = None) -> Any:
+        """Asks to publish the draft (or `version`). A team that reviews publishes holds the request for a reviewer."""
+        return self._agents.publish(self.id, note=note, version=version)
+
+    def delete(self) -> Any:
+        return self._agents.delete(self.id)
+
+
+class AsyncAgent:
+    """As `Agent`, every call awaited."""
+
+    def __init__(self, agents: AsyncAgents, id: str, *, thread_id: str | None = None) -> None:
+        self.id = id
+        self.thread_id = thread_id
+        self._agents = agents
+
+    async def __call__(self, message: str) -> Reply:
+        return await self.chat(message)
+
+    async def chat(self, message: str, *, thread_id: str | None = None) -> Reply:
+        turn = await self._agents.chat(self.id, message, thread_id=thread_id or self.thread_id)
+        self.thread_id = str(turn["threadId"])
+        return Reply(turn)
+
+    def reset(self) -> None:
+        self.thread_id = None
+
+    async def get(self) -> Any:
+        return await self._agents.get(self.id)
+
+    async def spec(self, *, version: int | None = None) -> dict[str, Any]:
+        return await self._agents.spec(self.id, version=version)
+
+    async def export(self) -> Any:
+        return await self._agents.export(self.id)
+
+    async def update(self, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
+        return await self._agents.update(self.id, fields, base=base)
+
+    async def apply_spec(self, spec: Definition, *, note: str = "") -> dict[str, Any]:
+        return await self._agents.apply_spec(spec, id=self.id, note=note)
+
+    async def diff(self, spec: Definition, *, against: str = "draft") -> dict[str, Any]:
+        return await self._agents.diff(self.id, spec, against=against)
+
+    async def publish(self, *, note: str = "", version: int | None = None) -> Any:
+        return await self._agents.publish(self.id, note=note, version=version)
+
+    async def delete(self) -> Any:
+        return await self._agents.delete(self.id)
 
 
 def _reply_text(data: Any) -> str:

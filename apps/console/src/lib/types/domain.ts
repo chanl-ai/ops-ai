@@ -1,3 +1,4 @@
+import type { ToolUseDraft, ToolUseView } from '@/lib/tool-use';
 import type { EmailWorkflowConfig } from './cases';
 import type { WidgetPin, WidgetSettings } from './widgets';
 
@@ -45,6 +46,8 @@ export interface Agent {
   /** Granted tool ids the catalogue no longer offers (unpublished, hidden or deleted); saving the agent drops them. */
   staleToolIds: string[];
   collections: string[];
+  /** The agent searches every knowledge base of its team, whatever `collections` lists; always present on a read. */
+  allTeamKnowledgeBases: boolean;
   /** The owning team: the creator's team from their token. The console names it from the person's teams list. */
   teamId: string | null;
   /**
@@ -88,6 +91,8 @@ export interface Agent {
   patterns?: AgentPatterns;
   /** What the agent holds, counted by the service. */
   uses?: AgentUses;
+  /** How the agent uses its tools; absent on a version saved before these settings, and in the mock's seeded agents. */
+  tools?: ToolUseView;
 }
 
 export type PromptMode = 'brief' | 'full';
@@ -256,6 +261,8 @@ export type AgentPatch = Partial<AgentInput> & {
   brief?: AgentBrief;
   promptMode?: PromptMode;
   patterns?: AgentPatterns;
+  /** The agent's pinned tools, search cap and knowledge switch; written whole to the spec's `tools`. */
+  toolUse?: ToolUseDraft;
   note?: string;
 };
 
@@ -627,7 +634,8 @@ export interface FieldRead {
   /** From the engine's checks on the quote, page and value, never the model's own; null when not scored. */
   confidence: number | null;
   needsReview: boolean;
-  citation: { page: number | null; quote: string | null } | null;
+  /** Where the value came from: a quote on a page, or (`kind` form_field) the fillable-form field it was typed into, named by `name`. */
+  citation: { page: number | null; quote: string | null; kind?: string | null; name?: string | null } | null;
   /** The type rule the model's answer broke; `value` is then null and `extractedValue` holds what it said. */
   rejected?: string | null;
   /** A person corrected it; `value` is theirs and `extractedValue` what was read. */

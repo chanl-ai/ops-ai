@@ -12,14 +12,16 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
-import { useCan } from '@/hooks/me-queries';
+import { useCan, useMyPermissions } from '@/hooks/me-queries';
 import { bytes } from '@/lib/format';
-import { modelRefusal } from '@/lib/model-refusals';
+import { modelRefusal, refusalReader } from '@/lib/model-refusals';
 import { failureKindWords } from '@/lib/failure-words';
 import { codeOf } from '@chanl-ai/ops-ai';
 import { foldedLine, orderReply } from '@/lib/reply-order';
 import { teamLoginLines } from '@/lib/login-words';
+import { shown, shownMasked } from '@/lib/masked-values';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
@@ -111,7 +113,7 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
 }
 
 export function AssistantMessage({
-  message,
+  message: given,
   phaseLabel,
   streaming,
   readOnly,
@@ -161,6 +163,11 @@ export function AssistantMessage({
   /** Opens What I remember from the line saying what this reply saved; absent in someone else's chat. */
   onOpenMemory?: () => void;
 }) {
+  // One place for the whole reply: its text, cards, widgets and tool inputs read a masked value as hidden in words.
+  // What a click sends back (a form's values, a button's reply) is left as written, and the account a person picks is
+  // read from `given`: the words stand for a value the services must still see as masked.
+  const message = React.useMemo(() => shownMasked(given), [given]);
+  const asGiven = (c: ToolCall) => given.toolCalls?.find((x) => x.id === c.id) ?? c;
   const [feedbackOpen, setFeedbackOpen] = React.useState(false);
   const [reason, setReason] = React.useState(FEEDBACK_REASONS[0]);
   const [comment, setComment] = React.useState('');
@@ -171,7 +178,9 @@ export function AssistantMessage({
   };
   const settled = !streaming && !phaseLabel;
   // A refused model call reads by its code, worded for whether this reader manages settings; live and on reload alike.
-  const managesSettings = useCan('settings', 'manage') === true;
+  // Undefined while permissions load; the wording then waits rather than guessing the reader is a member. A failed
+  // permissions request never answers, so it reads as a member rather than leaving the placeholder up.
+  const managesSettings = refusalReader(useCan('settings', 'manage'), useMyPermissions().isError);
   const refusal = message.error ? modelRefusal(message.errorCode, managesSettings) : undefined;
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
@@ -207,7 +216,7 @@ export function AssistantMessage({
         if (need) return <ConnectionRequiredCard key={c.id} call={c} need={need} onReply={readOnly ? undefined : onReply} />;
         const off = appOffForTeam(c);
         if (off) return <AppOffCard key={c.id} call={c} off={off} readOnly={readOnly} />;
-        const choice = accountChoice(c);
+        const choice = accountChoice(asGiven(c));
         if (choice) return <AccountChoiceCard key={c.id} call={c} choice={choice} onReply={readOnly ? undefined : onReply} />;
         return cards ? <OpsCallCards key={c.id} call={c} cards={cards} readOnly={cardsReadOnly} /> : <ToolCallCard key={c.id} call={c} />;
       })}
@@ -269,7 +278,7 @@ export function AssistantMessage({
       {settled && onReply && !readOnly && !!followUps?.length && (
         <Suggestions data-testid="follow-ups" className="flex-wrap">
           {followUps.slice(0, 3).map((f) => (
-            <Suggestion key={f} suggestion={f} onClick={() => onReply(f)} className="h-7 rounded-full px-3 text-xs font-normal" data-testid="follow-up" />
+            <Suggestion key={f} suggestion={f} onClick={() => onReply(f)} className="h-7 rounded-full px-3 text-xs font-normal" data-testid="follow-up">{shown(f)}</Suggestion>
           ))}
         </Suggestions>
       )}
@@ -330,7 +339,11 @@ export function AssistantMessage({
           <AlertTriangle className="size-4" />
           <AlertTitle>The answer stopped part-way</AlertTitle>
           <AlertDescription className="space-y-2">
-            <p data-testid="reply-error">{failText}</p>
+            {refusal?.pending ? (
+              <Skeleton className="h-4 w-3/4" data-testid="reply-error-loading" />
+            ) : (
+              <p data-testid="reply-error">{failText}</p>
+            )}
             {refusal?.code && (
               <details className="text-xs text-muted-foreground">
                 <summary className="cursor-pointer">Details</summary>

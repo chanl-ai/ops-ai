@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readBadge, waitReason } from './read-state.ts';
+import { citationSource, correctedRecords, readBadge, waitReason } from './read-state.ts';
+import type { DocumentRead } from './types/domain.ts';
 import type { Extraction } from './types/extractions.ts';
 
 const field = (confidence: number | null, extra: Record<string, unknown> = {}) => ({ value: 'x', extractedValue: 'x', confidence, needsReview: true, citation: null, ...extra });
@@ -36,4 +37,34 @@ test('the header names the newest read when nothing was saved on the file', () =
   assert.equal(readBadge(null, read({ outcome: 'ok', proposal: { name: 'Levy', fields: [] } }), true), 'Fields proposed · not saved as a type');
   // A read saved on the file is shown as Read as shows it.
   assert.equal(readBadge({ typeId: 't', typeName: null, templateId: null, version: 1, path: 'model', fieldsToCheck: 0, extractionId: 'e', readAt: '' }, read({})), null);
+});
+
+// A corrected value goes to the server as `inputs.edited`; the server rejects the text "false" for a true-or-false field.
+const corrections = (type: string, texts: string[]): unknown[] => {
+  const doc: DocumentRead = {
+    fileId: 'f_1', fileName: null, floor: 0.8, editable: true, corrected: null,
+    schema: [{ key: 'flag', label: 'Flag', type, required: false }],
+    records: texts.map(() => ({ values: { flag: null }, fields: {} })),
+  };
+  const edits = Object.fromEntries(texts.map((t, i) => [i, { flag: t }]));
+  return correctedRecords(doc, edits).map((r) => r.values.flag);
+};
+
+test('a true-or-false field corrected to false, No or True is sent as a real false or true', () => {
+  assert.deepEqual(corrections('boolean', ['false', 'No', 'True']), [false, false, true]);
+});
+
+test('a true-or-false field typed with a word that is neither is not turned into false', () => {
+  assert.deepEqual(corrections('boolean', ['maybe']), ['maybe']);
+});
+
+test('a text field corrected to the word false stays the text false', () => {
+  assert.deepEqual(corrections('string', ['false', 'No']), ['false', 'No']);
+});
+
+test('a value typed into a form names its form field, and a value read from a page keeps its quote', () => {
+  assert.equal(citationSource({ page: 1, quote: null, kind: 'form_field', name: 'Full name' }), 'Form field: Full name');
+  assert.equal(citationSource({ page: 2, quote: 'PL-90385217' }), 'PL-90385217');
+  assert.equal(citationSource({ page: 1, quote: null }), null);
+  assert.equal(citationSource(null), null);
 });

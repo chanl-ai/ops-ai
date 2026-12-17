@@ -6,7 +6,7 @@ import type { FileData } from '@/lib/types/files';
 export function readAsText(data: FileData): string {
   // Detect read the file and matched none of the team's types.
   if (!data.typeId) return 'Not recognised';
-  return `${data.typeName ?? data.typeId}${data.version != null ? ` v${data.version}` : ''} · ${data.path === 'template' ? 'template' : 'model'}`;
+  return `${data.typeName ?? data.typeId}${data.version != null ? ` v${data.version}` : ''} · ${data.path === 'template' || data.path === 'form' ? data.path : 'model'}`;
 }
 
 export function ReadAs({ data, compact }: { data: FileData | null | undefined; compact?: boolean }) {

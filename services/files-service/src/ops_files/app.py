@@ -393,7 +393,7 @@ def create_files_app(
         scan: Annotated[list[str] | None, Query()] = None,
         sensitivity: Annotated[list[str] | None, Query()] = None,
         read_as: Annotated[list[str] | None, Query(alias="readAs")] = None,
-        read_path: Annotated[list[Literal["template", "model"]] | None, Query(alias="readPath")] = None,
+        read_path: Annotated[list[Literal["template", "model", "form"]] | None, Query(alias="readPath")] = None,
         ref_type: Annotated[FileReferenceType | None, Query(alias="refType")] = None,
         ref_id: Annotated[str | None, Query(alias="refId")] = None,
         uploaded_after: Annotated[datetime | None, Query(alias="uploadedAfter")] = None,
@@ -403,8 +403,8 @@ def create_files_app(
         """Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,
         size, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the
         uploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the
-        query, which also answers each view's count and the facet counts; `readPath=model` keeps files no template
-        matched. The filters are declared here so a bad value is refused; ListQuery reads the same keys as its
+        query, which also answers each view's count and the facet counts; `readPath=model` keeps files the model read.
+        The filters are declared here so a bad value is refused; ListQuery reads the same keys as its
         filters."""
         del purpose, scan, sensitivity, read_as, read_path
         listed = await files.list(

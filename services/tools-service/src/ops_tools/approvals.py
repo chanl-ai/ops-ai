@@ -34,6 +34,7 @@ from ops_service_kit.errors import Conflict, Forbidden, ServiceUnavailable, Unpr
 from ops_service_kit.http import In, Json, Out
 
 from .gateway_calls import ACCESS, Allowed, CallRequest, Decided, GatewayCalls, Outcome, Refused
+from .modules.directory import Sees
 from .modules.policy import asker_refusal
 from .store import CallLog
 
@@ -183,10 +184,17 @@ class ApprovalMint:
         self.reviews = reviews
 
     async def mint(
-        self, caller: Principal, body: ApprovalIn, acting: ActingForPerson | None, *, no_person: bool = False
+        self,
+        caller: Principal,
+        body: ApprovalIn,
+        acting: ActingForPerson | None,
+        *,
+        no_person: bool = False,
+        sees: Sees | None = None,
     ) -> ApprovalToken:
         """`acting` is the person X-Acting-For names; `no_person` is the header's `no-person` marker, for a thread no
-        person started, accepted only when agents-service's record names no one."""
+        person started, accepted only when agents-service's record names no one. `sees` is the caller's team's view
+        of the modules, the one the call itself is held to: no approval is minted for a tool outside it."""
         b = body.binding
         thread = b.thread_id or b.run_id or ""
         if input_hash(body.input) != b.input_hash:
@@ -232,7 +240,7 @@ class ApprovalMint:
         if body.accounts:
             run_context["accounts"] = dict(body.accounts)
         req = CallRequest(tool=b.tool, input=body.input, key=b.step, run_context=run_context, acting_for=acting)
-        decided = await self.calls.call(caller, req, decide_only=True)
+        decided = await self.calls.call(caller, req, sees=sees, decide_only=True)
         if isinstance(decided, Refused):
             raise Forbidden(
                 f"This call is refused, so no approval is given: {'; '.join(decided.reasons)}", code=decided.code

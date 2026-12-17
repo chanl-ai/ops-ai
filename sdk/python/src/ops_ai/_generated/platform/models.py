@@ -1526,7 +1526,7 @@ class RiskProjectIn(TypedDict, closed=True):
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
     model: NotRequired[str | None]
     name: str
-    owner: NotRequired[str | None]
+    ownerUserId: NotRequired[str | None]
     provider: NotRequired[str | None]
     residual: NotRequired[Literal["high", "medium", "low"] | None]
     subject: NotRequired[SubjectIn | None]

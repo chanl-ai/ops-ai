@@ -46,10 +46,10 @@ def scored(
 ) -> tuple[Status, Json]:
     """`answer` has passed the schema; `review` when any field (or record) needs a person."""
 
-    def leaf(f: FieldDefinition, said: Json | None) -> Json:
+    def leaf(f: FieldDefinition, said: Json | None, *, in_row: bool = False) -> Json:
         return score(
             f, said, texts, ocr_pages, file_id=file_id, schema_below=review_below, floor=floor,
-            word_confidence=word_confidence,
+            word_confidence=word_confidence, in_row=in_row,
         )  # fmt: skip
 
     def walk(f: FieldDefinition, said: JsonValue, path: str, row: Json | None) -> tuple[Json, list[str]]:
@@ -92,7 +92,7 @@ def scored(
                 listed["emptyRequired"] = True
             return listed, flagged
         if row is not None:
-            got = leaf(f, None if said is None else {"value": said, **row})
+            got = leaf(f, None if said is None else {"value": said, **row}, in_row=True)
         else:
             got = leaf(f, an_object(said, f"the answer for {path}") if said else None)
         return got, ([path] if got.get("needsReview") else [])

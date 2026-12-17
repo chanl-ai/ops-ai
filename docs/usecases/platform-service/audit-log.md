@@ -40,7 +40,8 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 | 1 | Priya invites a viewer and the newcomer accepts (through the API); Priya opens the audit log | Rows "Invited <email> as viewer" by Priya Shah and "<email> accepted the invitation and joined" by the newcomer, from `GET /v1/audit`; Export is offered |
 | 2 | Priya opens Access changes | Its count equals the service's `viewCounts.access`; only member and key entries |
 | 3 | Priya presses Export | One `GET /v1/audit/export?format=csv&view=access`; the browser saves `audit-log-<date>.csv`, which holds the newcomer's entries |
-| 4 | James, a builder, opens the audit log | "Only a team admin reads the audit log" with no Export button; the service answers 403 |
+| 4 | James, a builder, opens the audit log | The entries are listed as for Priya and Export is offered; the service answers 200 (a builder holds `audit.view`) |
+| 5 | Maya, an approver, opens the audit log | "Only a team admin reads the audit log" with no Export button; the service answers 403 |
 
 ## Acceptance layers
 

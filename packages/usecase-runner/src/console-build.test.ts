@@ -77,14 +77,17 @@ function claimer(lock: string, at: number): Promise<string> {
   });
 }
 
-test('of two live runs racing for one stale lock, exactly one takes it', { timeout: 30_000 }, async () => {
+test('of several live runs racing for one stale lock, exactly one takes it', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
-  for (let i = 0; i < 3; i++) {
+  // Eight at once: with two, the window between one run's stale check and its rename was too short to hit on a fast Mac.
+  for (let i = 0; i < 5; i++) {
     const lock = join(dir, `console-build-${i}.lock`);
     oldLock(lock, 60_000);
-    const at = Date.now() + 400;
-    const won = await Promise.all([claimer(lock, at), claimer(lock, at)]);
-    assert.deepEqual(won.sort(), ['false', 'true'], `trial ${i}`);
+    const at = Date.now() + 800;
+    const won = await Promise.all(Array.from({ length: 8 }, () => claimer(lock, at)));
+    // A run whose fresh lock another moved aside dies writing its owner file and prints nothing.
+    assert.ok(won.every((w) => w === 'true' || w === 'false'), `trial ${i}: a run crashed: ${JSON.stringify(won)}`);
+    assert.equal(won.filter((w) => w === 'true').length, 1, `trial ${i}: ${won.join(' ')}`);
   }
   rmSync(dir, { recursive: true, force: true });
 });

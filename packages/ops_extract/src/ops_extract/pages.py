@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from ops_extract.shapes import Layout
 from ops_ingest import ParsedDocument
 from ops_ingest.models import Table
+from ops_ingest.reading import FormField
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,8 @@ class Pages:
     confidence: dict[int, dict[str, float]] = field(default_factory=dict[int, dict[str, float]])
     # The layout the text was rendered from, when there is one, so a field's quote can be found as boxes.
     layout: Layout | None = None
+    # The values typed into a fillable form, which are in no page's text; `forms_map` puts them into fields.
+    forms: tuple[FormField, ...] = ()
 
 
 def pages_of(doc: ParsedDocument) -> Pages:

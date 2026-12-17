@@ -57,6 +57,10 @@ ROLES = ("admin", "builder", "approver", "viewer", "chat_user")
 FILE = "staging-roles.env"
 TEAM_KEY = "STG_ROLES_TEAM"
 SEED_FIX = "make seed-roles ENV=staging"
+# The roles-file line that opts the test organisations' people into the seed.
+ROSTER_KEY = "STG_ROSTER"
+# A roster person's account is made only by a seed whose roles file carries the opt-in line.
+ROSTER_FIX = f"put {ROSTER_KEY}=1 in the roles file and {SEED_FIX}"
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,61 @@ class Account:
 
 def roles_file() -> Path:
     return Path(os.environ.get("OPS_STAGING_CONFIG") or Path.home() / ".config" / "ops-ai") / FILE
+
+
+def roster_file() -> Path:
+    # OPS_ROSTER_FILE points at another roster, for the tests.
+    return Path(os.environ.get("OPS_ROSTER_FILE") or SEED_DIR / "people.json")
+
+
+class RosterRefused(Exception):
+    """The roster cannot tell the install's own organisation from the test ones; nobody is seeded or checked."""
+
+
+@dataclass(frozen=True)
+class RosterPerson:
+    """A roster person (people.json) in an organisation's teams, as they exist on a deployed install."""
+
+    id: str
+    email: str
+    # Staging team name -> role. A team outside every organisation (the dev seed's Platform) is left out.
+    teams: dict[str, str]
+
+    @property
+    def key(self) -> str:
+        return person_key(self.id)
+
+
+def person_key(person_id: str) -> str:
+    """The prefix of a roster person's lines in the roles file; `make api AS=` reads them by the same prefix."""
+    return f"STG_PERSON_{person_id.removeprefix('usr_').upper()}_"
+
+
+def staged_team_name(organisation: str, team: str) -> str:
+    """An organisation team's name on a deployed install; `make api AS=` picks the team by the same name."""
+    return f"{organisation} - {team}"
+
+
+def roster_people() -> list[RosterPerson]:
+    """Every roster person who belongs to an organisation's team. On a deployed install each organisation team is
+    made under '<organisation> - <team>', so it never meets a team the install already holds."""
+    data = json.loads(roster_file().read_text())
+    names = {str(t["id"]): str(t["name"]) for t in data["teams"]}
+    # The organisation the tenant is named for is the install's own (the dev seed's bank): on staging its people are
+    # the role accounts, so it is never seeded. Keyed on the name, so reordering the list cannot seed it.
+    own = str((data.get("tenant") or {}).get("name") or "")
+    every = data.get("organisations") or []
+    if every and not any(o["name"] == own for o in every):
+        # Failing closed: without the match the bank's people would be seeded as new test accounts.
+        raise RosterRefused(f"no organisation in {roster_file()} is named for the tenant ({own or 'no name'})")
+    orgs = [o for o in every if o["name"] != own]
+    staged = {t: staged_team_name(str(o["name"]), names[t]) for o in orgs for t in o["teams"]}
+    people = []
+    for person in data["people"]:
+        teams = {staged[t]: str(role) for t, role in person["teams"].items() if t in staged}
+        if teams:
+            people.append(RosterPerson(str(person["id"]), str(person["email"]), teams))
+    return people
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -208,6 +267,40 @@ def check(platform: str, *, dev: bool) -> int:
                 f"FAIL role {role}{named}: {problem}" if problem else f"ok role {role}{named} signs in and holds it",
                 flush=True,
             )
+    if not dev:
+        failed += _check_roster(platform, values)
+    return failed
+
+
+def _check_roster(platform: str, values: dict[str, str]) -> int:
+    """Each roster person with lines signs in and holds their role in each of their organisation teams, by name."""
+    failed = 0
+    try:
+        people = roster_people()
+    except RosterRefused as refused:
+        print(f"FAIL roster: {refused}", flush=True)
+        return 1
+    for person in people:
+        email, password = values.get(f"{person.key}EMAIL", ""), values.get(f"{person.key}PASSWORD", "")
+        if not email or not password:
+            print(f"SKIP person {person.id}: no {person.key}* in {roles_file()}; fix: {ROSTER_FIX}", flush=True)
+            continue
+        status, session = _call(platform, "/v1/auth/sign-in", {"email": email, "password": password})
+        me = _call(platform, "/v1/me", token=session["token"])[1] if status == 200 and session else None
+        held = {str(t.get("name")): t.get("role") for t in (me or {}).get("teams") or []}
+        wrong = [f"{name} ({held.get(name) or 'no role'}, not {role})" for name, role in person.teams.items()
+                 if held.get(name) != role]  # fmt: skip
+        # The seed never resets an active member's password, and each wrong one counts toward the sign-in lockout, so a
+        # refused sign-in is fixed in the console; a wrong role is fixed by the seed, which sets the roster's role.
+        fix = (
+            f"reset the password in the console (Settings, People) and put it in {person.key}PASSWORD in {roles_file()}"
+            if me is None
+            else ROSTER_FIX
+        )
+        problem = f"sign-in answered {status}" if me is None else ", ".join(wrong)
+        failed += bool(problem)
+        said = f"FAIL person {person.id}: {problem}; fix: {fix}" if problem else f"ok person {person.id}"
+        print(said, flush=True)
     return failed
 
 
@@ -271,12 +364,32 @@ def seed(platform: str, admin_env: Path, *, generate: bool) -> int:
         made, lost = _seed_team(sample_team, admin, values, n, admin_email.rpartition("@")[2], generate=generate)
         new_lines += made
         failed += lost
-    if new_lines:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a") as f:
-            f.write("\n".join(new_lines) + "\n")
-        path.chmod(0o600)
+    # Kept before the roster runs, so a roster failure cannot lose the role accounts made above.
+    _keep(path, new_lines)
+    if values.get(ROSTER_KEY) != "1":
+        # Like team 3, only a typed line opts in: every routine seed and staging screen walk passes --generate.
+        print(f"SKIP roster: no {ROSTER_KEY}=1 in {path}; type that line there to have the test organisations seeded")
+        return failed
+    failed += _seed_roster(
+        sample_team,
+        admin,
+        values,
+        generate=generate,
+        again=lambda: sample_team.sign_in(urls, admin_email, admin_values["OPS_BOOTSTRAP_ADMIN_PASSWORD"], team),
+    )
     return failed
+
+
+def _keep(path: Path, lines: list[str]) -> None:
+    """Appends `lines` to the roles file (mode 600)."""
+    if not lines:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Created at 600, so a password is never readable by others between the write and a chmod.
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "a") as f:
+        f.write("\n".join(lines) + "\n")
+    path.chmod(0o600)  # an existing file made under another umask
 
 
 def _seed_team(
@@ -345,6 +458,74 @@ def _seed_team(
             continue
         print(f"{state} role {role}{named}", flush=True)
     return new_lines, failed
+
+
+def _seed_roster(sample_team: Any, admin: Any, values: dict[str, str], *, generate: bool, again: Any) -> int:
+    """Each roster person's account invited into their organisation teams; returns how many people failed. A person
+    with no lines is made only with --generate; a runner prints SKIP, so a deploy stays green. A made person's lines
+    are written the moment the account exists, because its password is shown nowhere else and a later failure would
+    lose it."""
+    path = roles_file()
+    todo: list[tuple[RosterPerson, str, bool]] = []
+    try:
+        people = roster_people()
+    except RosterRefused as refused:
+        print(f"FAIL roster: {refused}; nobody invited", flush=True)
+        return 1
+    for person in people:
+        password = values.get(f"{person.key}PASSWORD", "")
+        if values.get(f"{person.key}EMAIL") and password:
+            todo.append((person, password, False))
+        elif generate:
+            todo.append((person, secrets.token_urlsafe(18), True))
+        else:
+            print(
+                f"SKIP person {person.id}: no {person.key}* in {path}; {SEED_FIX} on a machine that keeps the file",
+                flush=True,
+            )
+    if not todo:
+        return 0
+    failed = 0
+    try:
+        names = sorted({t for p, _, _ in todo for t in p.teams})
+        ids = {name: sample_team.ensure_team(admin, {"name": name}) for name in names}
+    except sample_team.Refused as refused:
+        print(f"FAIL roster: an organisation team could not be made ({refused.code or refused.status}); nobody invited")
+        return len(todo)
+    # A token names its teams when it is issued, so invitations into a team made above need a fresh one.
+    admin = again()
+    for person, password, made in todo:
+        problem = None
+        kept = not made
+        for name, role in person.teams.items():
+            try:
+                # ensure_members prints the address; a deploy log is public, so its lines are kept out of it.
+                with contextlib.redirect_stdout(io.StringIO()) as said:
+                    sample_team.ensure_members(admin, ids[name], [(person.email, role)], password)
+            except sample_team.Refused as refused:
+                problem = f"the invitation into {name} was refused ({refused.code or refused.status})"
+                break
+            state = said.getvalue().split(" ", 1)[0]
+            if state == "FAIL":
+                problem = f"no invitation was made into {name}"
+                break
+            # An active member keeps the password they have (FOUND, or MADE with only a role change), so the generated
+            # one would never sign in.
+            if not kept and (state == "FOUND" or " -> " in said.getvalue()):
+                problem = (
+                    f"the account already exists in {name} with a password the seed did not set; reset it in the "
+                    f"console (Settings, People) and put {person.key}EMAIL and {person.key}PASSWORD in {roles_file()}"
+                )
+                break
+            if not kept:
+                _keep(roles_file(), [f"{person.key}EMAIL={person.email}", f"{person.key}PASSWORD={password}"])
+                kept = True
+        if problem:
+            failed += 1
+            print(f"FAIL person {person.id}: {problem}", flush=True)
+            continue
+        print(f"{'MADE' if made else 'FOUND'} person {person.id}", flush=True)
+    return failed
 
 
 def _role_held(sample_team: Any, admin: Any, team: str, email: str) -> str | None:
