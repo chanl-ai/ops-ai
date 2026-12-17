@@ -29,6 +29,7 @@ from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.picture_reading import (
     BUDGET,
+    LEVELS,
     PICTURE_RETRIES,
     PictureReading,
     as_read,
@@ -170,6 +171,11 @@ def reading_key(settings: ReadingSettings, pictures: str | None, allowed: bool, 
         return settings.key
     key = f"{settings.key}:{f'p-{pictures}' if allowed else PICTURES_OFF}"
     return f"{key}:{DRAWN_PART}" if drawn else key
+
+
+def described_keys(settings: ReadingSettings) -> list[str]:
+    """The keys a knowledge read of the file holds its pages under with page pictures allowed, at each sensitivity."""
+    return [reading_key(settings, level, True) for level in LEVELS]
 
 
 def drawn_key(key: str) -> bool:
@@ -420,7 +426,12 @@ class Readings:
         # Gate and settle: the stored reading in one transaction, the bytes read with none open, then the reading kept.
         async with isolation.request_transaction():
             await self.store.link(file.id, who.team, digest, self.clock())
-            stored = await self.stored_of(who.team, digest, settings)
+            # One lookup, in order: the knowledge read's described pages (its picture setting in the key), then the
+            # plain reading. A knowledge read of the file is used as it is, so no second copy is read or described.
+            key = await self.store.first_done(
+                who.team, digest, READER_VERSION, [*described_keys(settings), settings.key]
+            )
+            stored = None if key is None else await self.stored_of(who.team, digest, settings, key=key)
         if stored is not None:
             return stored
         data = await self.files.read(who, file)
@@ -429,19 +440,34 @@ class Readings:
             await self._keep(who, file, made)
         return made
 
-    async def stored_of(self, team: str, digest: str, settings: ReadingSettings) -> Reading | None:
-        """The team's finished reading of these bytes under these settings, without reading anything."""
+    async def stored_of(
+        self, team: str, digest: str, settings: ReadingSettings, *, key: str | None = None
+    ) -> Reading | None:
+        """The team's finished reading of these bytes under these settings (or under `key`, another reading of them
+        with the same settings), without reading anything."""
+        key = key or settings.key
         async with isolation.request_transaction():
-            row = await self.store.get(team, digest, READER_VERSION, settings.key)
+            row = await self.store.get(team, digest, READER_VERSION, key)
             if row is None or row.status != "done" or row.facts is None:
                 return None
-            pages = await self.store.pages(team, digest, READER_VERSION, settings.key)
+            pages = await self.store.pages(team, digest, READER_VERSION, key)
         return Reading(
             settings=settings,
             facts=FileFacts.model_validate(row.facts),
             pages=pages,
             duration_ms=row.duration_ms or 0,
         )
+
+    async def stored_described(self, team: str, digest: str, settings: ReadingSettings) -> Reading | None:
+        """A knowledge read of these bytes made with page pictures on: the same pages as the plain reading, with each
+        picture page described by a model. It stands in for the plain reading at any sensitivity, since only text is
+        reused and no picture goes anywhere, so a file read for knowledge is neither read nor described a second time.
+        Read under the key the knowledge read stored it by, its picture setting included. `of` looks for it in the
+        same statement as the plain reading, ahead of it; `stored_of` stays plain, since a layout route calls it and a
+        statement more fails its budget."""
+        async with isolation.request_transaction():
+            key = await self.store.first_done(team, digest, READER_VERSION, described_keys(settings))
+            return None if key is None else await self.stored_of(team, digest, settings, key=key)
 
     async def markdown(
         self, who: Who, file: FileInfo, tier: Literal["fast", "accurate"], *, settings: ReadingSettings, pages: Pages,
@@ -464,8 +490,9 @@ class Readings:
             kept = await self.markdown_kept(who, file, before)
         if kept is not None:
             return kept, {}
+        held = await self.described(who.team, self._digest(file), settings) if accurate else {}
         made, missed = await self._converted(
-            who, file, pages, pictures if accurate else None, run=run, usage=usage, limited=limited
+            who, file, pages, pictures if accurate else None, run=run, usage=usage, limited=limited, held=held
         )
         # A page the vision model failed on holds its text layer only for this read; kept, it would stand in for that
         # page on every later read of the file.
@@ -473,12 +500,19 @@ class Readings:
             await self.keep_markdown(who, file, key, made)
         return made, missed
 
+    async def described(self, team: str, digest: str, settings: ReadingSettings) -> dict[int, str]:
+        """The pages of the file's stored reading that a model already described (a knowledge read's page pictures),
+        by page, so no second model call is paid for a picture that has its description."""
+        stored = await self.stored_described(team, digest, settings)
+        return {p.number: p.text for p in stored.pages if p.source == "model" and p.text.strip()} if stored else {}
+
     async def _converted(
         self, who: Who, file: FileInfo, pages: Pages, pictures: md.UprightPages | None, *, run: str, usage: Any,
-        limited: bool,
+        limited: bool, held: dict[int, str],
     ) -> tuple[dict[int, str], dict[int, str]]:  # fmt: skip
         """The pages' Markdown, and each page the vision model was asked for and never transcribed, with how it ended:
-        every page is read, the first MARKDOWN_PAGES by the vision model and the rest from their text layer."""
+        every page is read, the first MARKDOWN_PAGES by the vision model and the rest from their text layer. A page in
+        `held` already has a model's description from the file's reading and is not sent again."""
         if not md.paged(file.mime):
             data = await self.files.read(who, file)
             try:
@@ -498,6 +532,8 @@ class Readings:
         slots = asyncio.Semaphore(MARKDOWN_SLOTS)
 
         async def one(n: int) -> tuple[int, str | None, str | None]:
+            if n in held:
+                return n, held[n], None
             async with slots:
                 image = await pictures.upright(n)
                 if image is None:

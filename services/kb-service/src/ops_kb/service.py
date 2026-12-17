@@ -31,6 +31,7 @@ from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
 from ops_ingest.metadata import Sensitivity, resolve_metadata
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
+from ops_ingest.reading.images import NOTHING_FOUND
 from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.faq import piece_digest
@@ -424,8 +425,9 @@ UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
 
 
 def _no_text(pages: int | None) -> tuple[str, str]:
-    """A file with pages no text could be read from, in plain words with what to upload instead; `pages` is None when
-    the reader stopped before counting them (no text recognition on this server)."""
+    """A file with pages nobody could read text from, in plain words with what to upload instead; `pages` is None when
+    the reader stopped before counting them (no text recognition on this server). A file whose pages were all looked
+    at and hold no words is a drawing, which is indexed with a warning instead (`_drawing`)."""
     if pages is None:
         said = "Some pages of this file have no text that could be read."
     else:
@@ -2187,8 +2189,9 @@ class KnowledgeService:
         title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         settings = self.settings_of(s)
         chunks, result = await self._chunks(who, s, doc, item_id=existing.id, version=existing.version, title=title)
-        if chunks:
-            warning = _unread(doc)
+        drawing = not chunks and _drawing(doc)
+        if chunks or drawing:
+            warning = _unread(doc, drawing=drawing)
         else:
             error = _empty(doc)
         values: ItemChanges = {
@@ -2507,8 +2510,9 @@ class KnowledgeService:
         settings = self.settings_of(s)
         title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         chunks, result = await self._chunks(who, s, doc, item_id=item_id, version=version, title=title)
-        if chunks:
-            warning = _unread(doc)
+        drawing = not chunks and _drawing(doc)
+        if chunks or drawing:
+            warning = _unread(doc, drawing=drawing)
         else:
             error = _empty(doc)
         item: ItemWrite = {
@@ -4287,20 +4291,34 @@ def _empty(doc: ParsedDocument) -> tuple[str, str]:
     return ("parse", "The document has no text to index.")
 
 
+def _drawing(doc: ParsedDocument) -> bool:
+    """A document with no passages whose every unread page was looked at (the picture was read for words) and holds
+    none: a floor plan or a photograph, which no upload could improve, so it is indexed with a warning. A page nobody
+    looked at (text recognition off, an image too large to read) is not one: its words may be there."""
+    pages = doc.pages_without_text
+    return bool(pages) and {f"Page {p} was not read: {NOTHING_FOUND}." for p in pages} <= set(doc.warnings)
+
+
 def _pages(pages: list[int]) -> str:
     listed = ", ".join(str(p) for p in pages[:10]) + (f" and {len(pages) - 10} more" if len(pages) > 10 else "")
     return f"Page{'s' if len(pages) > 1 else ''} {listed}"
 
 
-def _unread(doc: ParsedDocument) -> str | None:
+def _unread(doc: ParsedDocument, *, drawing: bool = False) -> str | None:
     """What an indexed document left unread (pages with no text that could be read), and which pages were read by
-    OCR, so a person checks those against the file."""
+    OCR, so a person checks those against the file. `drawing` is a document with no text on any page: it has no
+    passages, so it says no text was found in its pictures."""
     said: list[str] = []
     pages = doc.pages_without_text
     if pages:
         many = len(pages) > 1
-        said.append(f"{_pages(pages)} {'have' if many else 'has'} no text that could be read, so agents cannot cite "
-                    f"{'them' if many else 'it'}.")  # fmt: skip
+        who = "them" if many else "it"
+        if drawing:
+            said.append(f"No text was found in the {'pictures' if many else 'picture'} of {_pages(pages).lower()}, so "
+                        f"agents cannot cite {who}.")  # fmt: skip
+        else:
+            said.append(f"{_pages(pages)} {'have' if many else 'has'} no text that could be read, so agents cannot "
+                        f"cite {who}.")  # fmt: skip
     if doc.ocr_pages:
         said.append(f"{_pages(doc.ocr_pages)} {'were' if len(doc.ocr_pages) > 1 else 'was'} read from the page picture;"
                     " check a citation from it against the file.")  # fmt: skip

@@ -10,7 +10,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .conftest import kb_client
-from .pdfs import HARDSHIP, RATES, blank_scan_pdf
+from .pdfs import DAMAGED_PDF, HARDSHIP, RATES
 from .test_bases_and_sources import data
 from .test_sync import file_source, upload
 
@@ -20,7 +20,7 @@ async def synced(client: httpx.AsyncClient) -> tuple[dict[str, Any], dict[str, A
     body = {"name": "Lending", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
+    await upload(client, src["id"], "broken.pdf", DAMAGED_PDF)
     data(await client.post(f"/v1/sources/{src['id']}/sync"))
     return src, kb
 
@@ -32,7 +32,7 @@ async def test_every_sync_is_a_run_that_can_be_listed_and_opened(
     runs = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]
     assert [(r["trigger"], r["status"]) for r in runs] == [("manual", "partial")], runs
     opened = data(await client.get(f"/v1/sync-runs/{runs[0]['id']}"))
-    assert opened["counts"]["upserted"] == 1 and opened["errors"][0]["itemTitle"] == "scan.pdf"
+    assert opened["counts"]["upserted"] == 1 and opened["errors"][0]["itemTitle"] == "broken.pdf"
     assert data(await client.get(f"/v1/sources/{src['id']}"))["recentRuns"][0]["id"] == runs[0]["id"]
     async with kb_client(engine, "t_other") as other:
         assert (await other.get(f"/v1/sync-runs/{runs[0]['id']}")).status_code == 404

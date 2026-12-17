@@ -174,6 +174,10 @@ A file that cannot be read stops processing and shows the reason on the document
 | A number of pages have no text that could be read | Upload a PDF with selectable text, or the original document. A scan on a server without OCR gets the same message without a page count |
 | The document has no text to index | Check that the file is the right one |
 
+A file made only of pictures (a floor plan, a photograph) is not a failure. Every page was looked at and none holds
+words, so the document is indexed with no passages and a note that no text was found in its pictures. Nothing needs
+fixing; agents cannot cite it.
+
 ### Read a document card
 
 Above the original, a document can show a card that a model wrote from the document: what kind of document it is, its

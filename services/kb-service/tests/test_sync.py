@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity.fastapi import DEV_TEAM
 
 from .conftest import intakes, kb_client
-from .pdfs import HARDSHIP, RATES, blank_scan_pdf, partly_scanned_pdf, policy_pdf
+from .pdfs import DAMAGED_PDF, HARDSHIP, RATES, blank_scan_pdf, partly_scanned_pdf, policy_pdf
 from .test_bases_and_sources import data
 
 PDF = {"Content-Type": "application/pdf"}
@@ -77,16 +77,21 @@ async def test_a_synced_pdf_is_indexed_by_page_and_section(client: httpx.AsyncCl
     assert "defer up to three mortgage payments" in detail["detail"]["content"]
 
 
-async def test_a_pdf_without_text_fails_with_a_reason_and_the_rest_index(client: httpx.AsyncClient) -> None:
+async def test_a_pdf_without_text_says_so_and_the_rest_index(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     await upload(client, src["id"], "rates.pdf", RATES)
     await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
     run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
-    assert (run["status"], run["counts"]["upserted"], run["counts"]["failed"]) == ("partial", 1, 1), run
     items = {i["path"]: i for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert items["rates.pdf"]["status"] == "indexed"
-    # With Tesseract the blank scan is read by OCR and holds no text; without it the scan cannot be read at all.
     scan = items["scan.pdf"]
+    if OCR:
+        # Read by OCR the blank scan holds no text: a drawing, which is indexed with no passages and says so.
+        assert (run["status"], run["counts"]["upserted"], run["counts"]["failed"]) == ("success", 2, 0), run
+        assert scan["status"] == "indexed" and scan["warning"].startswith("No text was found"), scan
+        return
+    # Without Tesseract a page of the scan may hold words that cannot be read, so it fails.
+    assert (run["status"], run["counts"]["upserted"], run["counts"]["failed"]) == ("partial", 1, 1), run
     assert scan["status"] == "failed" and shown_reason(scan["error"], "scan.pdf"), scan
     assert run["errors"][0]["itemTitle"] == "scan.pdf"
 
@@ -95,7 +100,7 @@ async def test_a_source_counts_its_documents_from_what_indexed(client: httpx.Asy
     """The source's counts are its items' statuses, not every uploaded file reported as pending."""
     src = await file_source(client)
     await upload(client, src["id"], "rates.pdf", RATES)
-    await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
+    await upload(client, src["id"], "broken.pdf", DAMAGED_PDF)
     before = data(await client.get(f"/v1/sources/{src['id']}"))
     assert (before["itemsIndexed"], before["itemsFailed"], before["itemsPending"]) == (0, 0, 2), before
     await client.post(f"/v1/sources/{src['id']}/sync")
@@ -224,7 +229,7 @@ async def test_a_bases_counts_and_health_come_from_its_documents(client: httpx.A
     body = {"name": "Teller", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
+    await upload(client, src["id"], "broken.pdf", DAMAGED_PDF)
     data(await client.post(f"/v1/sources/{src['id']}/sync"))
     got = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
     chunks = sum(i["chunkCount"] for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"])
