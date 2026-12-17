@@ -72,6 +72,7 @@ jobs:
       service_jobs: ${{ steps.plan.outputs.service_jobs }}
       repo_pool: ${{ steps.plan.outputs.repo_pool }}
       code: ${{ steps.plan.outputs.code }}
+      checklist: ${{ steps.plan.outputs.checklist }}
       mssql: ${{ steps.plan.outputs.mssql }}
       mssql_jobs: ${{ steps.plan.outputs.mssql_jobs }}
       store: ${{ steps.plan.outputs.store }}
@@ -134,8 +135,9 @@ jobs:
     # A full plan runs the list in the `repo` job's checks part, which waits for heavy (the queue, a develop push, ci:full):
     # a pull request whose plan is full and not heavy (a change of make/python.mk or uv.lock) would run it nowhere, so
     # this job runs it there. Any plan therefore runs the list in one job, except a push to rc/* or hotfix/*: its release
-    # term runs this job and the repo job's checks part both. No other job runs one entry of the list.
-    if: (needs.plan.outputs.code == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
+    # term runs this job and the repo job's checks part both. No other job runs one entry of the list. A change of
+    # documents only runs it too (checklist, not code): entries read Markdown, as the queue's run of the list does.
+    if: (needs.plan.outputs.checklist == 'true' &&(needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
     # make checks takes about 6 minutes and, when scripts/ changed, the script tests about 8 more (2026-11-22: 6m + 7m41s
     # was cancelled at 15).
