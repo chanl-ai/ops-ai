@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-17",
+  "title": "A refused model reply always shows its sentence",
+  "description": "When your permissions cannot be read, a refused reply now tells you to ask an admin instead of showing a placeholder that never goes away.",
+  "tag": "fix"
+}

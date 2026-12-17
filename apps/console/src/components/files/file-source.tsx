@@ -51,7 +51,7 @@ export function FileSource({ file }: { file: FileDetail }) {
       </span>,
     ]);
   return (
-    <Section title="Source" className="mb-4" actions={s.removedAt ? <Badge variant="outline">Removed at the source</Badge> : undefined}>
+    <Section title="Source" actions={s.removedAt ? <Badge variant="outline">Removed at the source</Badge> : undefined}>
       <div data-testid="file-source">
         <KeyValues rows={rows} />
       </div>

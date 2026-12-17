@@ -1,0 +1,1 @@
+{"date": "2026-12-16", "title": "Test connection works on apps that need no sign-in", "description": "Testing an app that needs no sign-in, such as Website, now passes instead of asking you to sign in first.", "tag": "fix"}

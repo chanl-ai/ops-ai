@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers, refusal_only, states_no_answer
+from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
@@ -1122,12 +1122,28 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
 async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> list[Passage]:
     """The knowledge block: the bases' own retrieval settings decide how many passages return (kb-service), and
     their answer settings are kept for the end of the turn."""
-    query = (req.search_text or req.user_turn or "").strip()
+    query = (req.search_text or _with_previous_ask(req)).strip()
     if not req.kb_ids or not query:
         return []
     found = await ports.knowledge.search(query, req.kb_ids)
     state.kb_answers.update(getattr(found, "answers", None) or {})
     return list(found)
+
+
+# The kb search takes a question of at most 500 characters; a long paste earlier keeps only its end, nearest the ask.
+_EARLIER_ASK_MAX = 500
+
+
+def _with_previous_ask(req: TurnRequest) -> str:
+    """The person's message, and their previous one when the agent's last reply only asked them a question: the
+    answer to it ("Okafor, their annual review") rarely names what the bases cover. Any other turn searches alone, so
+    a new topic does not bring back passages of the old one."""
+    now = req.user_turn or ""
+    last = req.transcript[-1] if req.transcript else None
+    if not now or last is None or last.role != "assistant" or not only_asks(last.content):
+        return now
+    before = next((m.content for m in reversed(req.transcript) if m.role == "user"), "")[-_EARLIER_ASK_MAX:]
+    return f"{before}\n{now}" if before else now
 
 
 def _own_knowledge(req: TurnRequest, arguments: Json) -> Json | None:
@@ -2080,7 +2096,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         "completed",
         "final",
         bar_met=bar_met,
-        no_answer=withheld_by_base or bool(asked and req.user_turn and not passages and not state.order),
+        # A question back to the person found nothing to cite because it states nothing; it is not a missed answer.
+        no_answer=withheld_by_base
+        or bool(asked and req.user_turn and not passages and not state.order and not only_asks(state.text)),
         **shaped,
         **({"guardrail": noted} if noted is not None else {}),
     )
