@@ -294,6 +294,11 @@ await run(
           const refused = await refusal.waitFor({ timeout: 60_000 }).then(() => true, () => false);
           // After the answer the link draws on the next render; a stack with no risk base never draws it.
           if (refused && (await answered)) await refusal.locator('a[href="/data/knowledge"]').waitFor({ timeout: 5000 }).catch(() => {});
+          // With no check expected, a broken gate would still draw the pointer late; let requests settle before counting.
+          if (refused && !checks) {
+            await member.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+            await member.waitForTimeout(500);
+          }
           const says = refused && /readable in Knowledge/.test(await refusal.innerText());
           const link = refused ? await refusal.locator('a[href="/data/knowledge"]').count() : 0;
           return { refused, says, link };
