@@ -78,6 +78,14 @@ const FALLBACK = 'The model could not answer. Retry in a moment; if it keeps hap
  * `admin` undefined means permissions are still loading: a refusal worded by role comes back `pending`, so the caller
  * waits rather than showing an admin the members' sentence.
  */
+/**
+ * Whether the reader manages settings, for `modelRefusal`: the permission check's answer, or, when the permissions request
+ * failed and will not answer, a member, so the reply reads "ask an admin" instead of waiting for ever.
+ */
+export function refusalReader(can: boolean | undefined, permissionsFailed: boolean): boolean | undefined {
+  return can ?? (permissionsFailed ? false : undefined);
+}
+
 export function modelRefusal(
   code: string | undefined,
   admin: boolean | undefined,

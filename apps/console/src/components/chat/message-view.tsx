@@ -14,9 +14,9 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
-import { useCan } from '@/hooks/me-queries';
+import { useCan, useMyPermissions } from '@/hooks/me-queries';
 import { bytes } from '@/lib/format';
-import { modelRefusal } from '@/lib/model-refusals';
+import { modelRefusal, refusalReader } from '@/lib/model-refusals';
 import { failureKindWords } from '@/lib/failure-words';
 import { codeOf } from '@chanl-ai/ops-ai';
 import { foldedLine, orderReply } from '@/lib/reply-order';
@@ -172,8 +172,9 @@ export function AssistantMessage({
   };
   const settled = !streaming && !phaseLabel;
   // A refused model call reads by its code, worded for whether this reader manages settings; live and on reload alike.
-  // Undefined while permissions load; the wording then waits rather than guessing the reader is a member.
-  const managesSettings = useCan('settings', 'manage');
+  // Undefined while permissions load; the wording then waits rather than guessing the reader is a member. A failed
+  // permissions request never answers, so it reads as a member rather than leaving the placeholder up.
+  const managesSettings = refusalReader(useCan('settings', 'manage'), useMyPermissions().isError);
   const refusal = message.error ? modelRefusal(message.errorCode, managesSettings) : undefined;
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
