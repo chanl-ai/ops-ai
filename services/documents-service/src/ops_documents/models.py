@@ -20,7 +20,7 @@ ReadingTier = Literal["fast", "accurate"]
 
 # What a field may be: a leaf, a group of fields or a list of rows (nested to 3 levels, 150 leaves, 30 columns).
 FIELDS_DESCRIPTION = (
-    "Each field: key, label, type (text, number, money, date, enum, group, list), required, description, "
+    "Each field: key, label, type (text, number, money, date, boolean, enum, group, list), required, description, "
     "options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it "
     "checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, "
     "150 leaves, 30 columns."
@@ -250,9 +250,10 @@ class Extraction(Out):
     corrections: list[ExtractionCorrection] | None = None
     document_type: DocumentTypeRef | None = None
     classification: Classification | None = None
-    # How the read was made: from a layout template's zones, with its id, or by the model, with the best
-    # template's score and missing anchors when the type version has templates and none matched.
-    path: Literal["template", "model"] | None = None
+    # How the read was made: from a layout template's zones, with its id, from the values typed into a fillable form
+    # (every field filled, no model asked), or by the model, with the best template's score and missing anchors when
+    # the type version has templates and none matched.
+    path: Literal["template", "model", "form"] | None = None
     template_id: str | None = None
     template_miss: TemplateMiss | None = None
     # Per field, both readers' values, the judge's and why it was doubted (ops_documents.second_read).
@@ -267,6 +268,9 @@ class Extraction(Out):
     reading_tier: ReadingTierUsed | None = None
     # Counts per status, checks failed and rows per list; null on answers stored before it.
     summary: ExtractionSummary | None = None
+    # What a person should know about how the read was made, one sentence each: "Page N was read by OCR, ..." for each
+    # page OCR read, which may hold misread characters. Left out when there is none.
+    warnings: list[str] | None = None
 
 
 class ClassifyIn(In):
@@ -567,7 +571,7 @@ class SampleResult(Out):
     name: str
     extraction_id: str | None
     status: str | None
-    path: Literal["template", "model"] | None = None
+    path: Literal["template", "model", "form"] | None = None
     template_id: str | None = None
     fields: dict[str, list[SampleComparison]]
 

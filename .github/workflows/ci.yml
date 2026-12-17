@@ -75,7 +75,6 @@ jobs:
       mssql: ${{ steps.plan.outputs.mssql }}
       mssql_jobs: ${{ steps.plan.outputs.mssql_jobs }}
       store: ${{ steps.plan.outputs.store }}
-      lint_imports: ${{ steps.plan.outputs.lint_imports }}
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
@@ -132,7 +131,11 @@ jobs:
     # The one list of checks (make/checks.mk), the same one `make verify`, verify-changed.sh and pre-commit run.
     needs: plan
     # A change of documents only has nothing for these checks; the docs job and the leak scan check it.
-    if: (needs.plan.outputs.full != 'true' && needs.plan.outputs.code == 'true') || needs.plan.outputs.release == 'true'
+    # A full plan runs the list in the `repo` job's checks part, which waits for heavy (the queue, a develop push, ci:full):
+    # a pull request whose plan is full and not heavy (a change of make/python.mk or uv.lock) would run it nowhere, so
+    # this job runs it there. Any plan therefore runs the list in one job, except a push to rc/* or hotfix/*: its release
+    # term runs this job and the repo job's checks part both. No other job runs one entry of the list.
+    if: (needs.plan.outputs.code == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
     # make checks takes about 6 minutes and, when scripts/ changed, the script tests about 8 more (2026-11-22: 6m + 7m41s
     # was cancelled at 15).
@@ -168,6 +171,16 @@ jobs:
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
           if git diff --name-only "$base" HEAD | grep -q '^packages/'; then uv run python scripts/check_tests_typecheck.py packages; fi
+      # The gateway-route check (make/checks.mk) runs the Caddyfile under a real Caddy and fails, never skips, without
+      # one. The binary is the one the staging image copies, taken out of its pinned image so the test runs what ships.
+      - name: Install the image's Caddy for the gateway route check
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
       - run: make -s checks
       - name: Script tests
         # The slowest check here; it runs whenever scripts/ or a workflow changed, so a pull request sees what the queue will.
@@ -192,24 +205,6 @@ jobs:
       - name: The golden SQL Server DDL is what the models compile to
         # A red run names the chain's file; review the new DDL and run `make db-ddl-golden`.
         run: uv run pytest -q deploy/database/tests/test_mssql_ddl.py
-
-  lint-imports:
-    # The import contracts (.importlinter) on a pull request whose full plan skips `checks` and `repo` (the `lint_imports`
-    # key of scripts/ci-plan.sh, true only for full and not heavy, when a changed path is the entry's). They are the
-    # lint-imports entry of `make checks`: the `checks` job runs that list when the plan is narrow and the `repo` job when
-    # it is heavy, but a pull request that also edits a make file or uv.lock plans the full suite without heavy, so
-    # neither runs and a new `import httpx` in a service first met its contract in the merge queue. This runs the one
-    # entry, a few seconds of checking after the setup, and never on a narrow plan, the queue or a push.
-    needs: plan
-    if: needs.plan.outputs.lint_imports == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-      - name: Import contracts
-        # The entry picked by name from make/checks.mk, so the command is the one `make verify` and the hooks run.
-        run: make -s checks CHECKS=lint-imports
 
   service:
     # One job per service; the long suites as test shards beside one job for their lint, types and gates. The services
@@ -366,6 +361,16 @@ jobs:
           # Chromium, as in the checks job; the setup action caches the browser by the lockfile.
           browser: ${{ matrix.part == 'checks' || matrix.part == 'scripts' }}
           infra: "true"
+      # The check list's gateway-route check needs the image's Caddy (the checks job installs it the same way).
+      - name: Install the image's Caddy for the gateway route check
+        if: matrix.part == 'checks'
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
       - env:
           PART: ${{ matrix.part }}
         run: |
@@ -409,6 +414,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           infra: "true"
+          mssql_driver: "true"
       - name: SQL Server
         run: |
           # A password made for this run, masked before it is used; it never reaches a file or the log.
@@ -564,6 +570,8 @@ jobs:
     # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
     # inside the limit: a run takes about 50 seconds to boot a stack, on three slots per runner. A runner with no
     # use case in its slice ends after the pick.
+    # A script on scratch()/client() starts nothing and calls the stack `make up` started, so a runner whose pick holds
+    # one starts that stack once (.github/actions/usecase-stack); a pick without one skips it.
     strategy:
       fail-fast: false
       matrix:
@@ -610,6 +618,10 @@ jobs:
         name: Start the converter worker
         run: make converter-up
       - if: steps.pick.outputs.ids != ''
+        uses: ./.github/actions/usecase-stack
+        with:
+          ids: ${{ steps.pick.outputs.ids }}
+      - if: steps.pick.outputs.ids != ''
         name: Run them on the scripted model
         env:
           IDS: ${{ steps.pick.outputs.ids }}
@@ -627,6 +639,7 @@ jobs:
           name: usecase-logs-${{ matrix.shard }}
           path: |
             .logs/usecases
+            .logs/*.log
             ${{ runner.temp }}/usecases.json
           if-no-files-found: ignore
           retention-days: 7
@@ -773,7 +786,7 @@ jobs:
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
     if: always()
-    needs: [plan, checks, golden-ddl, lint-imports, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
+    needs: [plan, checks, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
     # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
     timeout-minutes: 15

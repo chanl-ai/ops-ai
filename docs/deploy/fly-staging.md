@@ -15,7 +15,7 @@ restarts one that exits, and stops the machine when one exits more than five tim
 | opa | `opa run --server` on tools-service's policy | 8181 | none |
 | platform | `python -m ops_platform` | 8710, 8711 internal | `/api/platform/` |
 | files | `python -m ops_files`, bytes in `/data/files` | 8750 | `/api/files/` |
-| models | `python -m ops_models` | 8730 | `/api/models/v1/` for the settings routes only (provider keys, connections, provider types, aliases) |
+| models | `python -m ops_models` | 8730 | `/api/models/v1/` for the settings routes only (provider keys, connections, provider types, aliases), and, while `OPS_GATEWAY_ACCOUNT` is set, the two OpenAI-compatible routes (see [The model gateway](#the-model-gateway)) |
 | fake | `python -m fake_openai`: answers from committed rules, calls no provider; for automated runs | 8746 | none |
 | tools | `python -m ops_tools` | 8720 | `/api/tools/` |
 | kb | `python -m ops_kb`, bytes in `/data/kb-files` | 8740 | `/api/kb/` |
@@ -98,6 +98,7 @@ never printed.
 | Roles team 1, where use cases write | `STG_ROLES_TEAM`, `STG_ROLE_<ROLE>_EMAIL`, `STG_ROLE_<ROLE>_PASSWORD` | The team id is set by hand; the seed invites the accounts (`walk-<role>@`) |
 | Roles team 2, for checks across teams | `STG_ROLES_TEAM_2`, `STG_ROLE2_<ROLE>_EMAIL`, `STG_ROLE2_<ROLE>_PASSWORD` | The seed makes the team "Roles team 2" as the first admin (found by name on a later run) and invites its own accounts (`walk2-<role>@`) |
 | The Security team (`team_security`), for what only a Security-team member sees | `STG_ROLES_TEAM_3`, `STG_ROLE3_<ROLE>_EMAIL`, `STG_ROLE3_<ROLE>_PASSWORD` for `ADMIN` and `BUILDER` | The team is the workspace's own and the seed never makes it. A person types its id (Settings, Workspace) as `STG_ROLES_TEAM_3`; only then does the seed invite an Admin and a Builder (`walk3-admin@`, `walk3-builder@`), so a routine seed or walk never does. Seed and check fail when the id is not the workspace's Security team, and the seed leaves an address that already holds another role in the team as it is. The Admin is a Security admin (decides module reviews, manages the allowed hosts, reads any team's secrets), so the file that holds its password is kept at mode 600 like the rest; no other role has an account there. A database reset clears the typed id with the other team ids (`stg_db_reset.sh`): type the new Security team's id again before the next seed |
+| Test organisations: each roster person of `services/platform-service/seed/people.json` in an organisation's teams (North Valley Clinics, Meridian Mutual, Atlas Freight; Harbor & Pine's people sign in as the role accounts above) | `STG_PERSON_<ID>_EMAIL`, `STG_PERSON_<ID>_PASSWORD`, where `<ID>` is the person's id without `usr_`, in capitals (`STG_PERSON_NV_ADMIN_*`) | The seed makes each organisation team as `<organisation> - <team>` (found by name on a later run) and invites the person at their roster address with their roster role. Only with the typed line `STG_ROSTER=1` in the file, and only `make seed-roles ENV=staging` on a person's machine, makes a person's password; a runner's seed prints `SKIP person` for a person with no lines, and the check signs in as each person who has them |
 
 A use case acts as a team-2 account with `client(service, role, team=2)` and reads the team's id with `target_team(2)`
 (`docs/usecases/lib/usecase_harness.py`); on a local stack the dev seed's Security team stands in for team 2. The sweep
@@ -109,7 +110,7 @@ line instead of failing the deploy.
 |---|---|
 | Make the accounts the install lacks and sign in as each | `make seed-roles ENV=staging` (safe to run again; `make stg-deploy` runs the same seed and check after the signed-in request, and fails the deploy on any FAIL line) |
 | Only check, changing nothing | `make roles-check ENV=staging` |
-| Call the API as a role | `make api GET /v1/me ENV=staging AS=builder` (`team-admin`, `builder`, `approver`, `viewer`, `chat_user`; `admin` stays the first admin) |
+| Call the API as a role | `make api GET /v1/me ENV=staging AS=builder` (`team-admin`, `builder`, `approver`, `viewer`, `chat_user`; `admin` stays the first admin); `AS=north/admin` or `AS=aisha` signs in as that roster person from their `STG_PERSON_*` lines, and one with no lines is refused naming the seed before any request |
 | Walk the console as roles | `make agent-ui-walk ORIGIN=https://<your-app>.fly.dev AS=admin,builder,viewer,chat_user ROUTES=/agents [ROLES_ENV=<file>]` (runs the seed first; `member` names the viewer; prints only failing pages and `walk: N pages, M failed`, `VERBOSE=1` for every page) |
 | Change an account's password | Reset it in the console, put the new one in the file, then update the `STAGING_ROLES_ENV` secret with the file's contents |
 
@@ -166,6 +167,17 @@ and `origin/release/*` lack (staging has one database; a revision no develop ima
 with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRATIONS=1` is the owner's override.
 `scripts/tests/test_stg_deploy.py` plants such a migration and sees the refusal.
 
+Also before the build, `deploy/fly/check_staging_env.py` reads the Fly app's secret names (`fly secrets list --json`, the
+list the `OPENAI_API_KEY` check already fetches), REF's `fly.toml` `[env]` and the exports `env.sh` makes, and runs them
+through `ops_host.load`, the host's own reader. It names every `${NAME}` in `processes.toml` that has no value, so a
+missing `OPS_MODELS_KEY_KB` stops the deploy in seconds instead of after the build, when the machine would not start. It
+reads names only and never prints a value. The optional `OPS_RISK_LAB_*` pair is not required, because `env.sh` exports
+each as empty. A name that sits only in a private `staging-*.env` file does not count: the machine never sees it until
+`deploy/fly/staging/apps.py one-secrets` stages it, and the refusal says which unset names wait in those files (names
+only) and which are in none. An `env.sh` that fails under the entrypoint's `set -eu` is refused with its own error. The
+check runs on the deploy path (the GitHub deploy job and
+`make stg-deploy`), which holds the Fly token; a pull request's `checks` job has none, so it runs the check's tests only.
+
 | Step | What it does | Measured on 4d5a9e56 |
 |---|---|---|
 | Build | The `runtime` target on Fly's remote builder, pushed as `registry.fly.io/<your-app>:<sha>` | 31 s with the builder's cache, 177 s without |
@@ -173,6 +185,7 @@ with "Can't locate revision"); a rollback skips the check, `STG_ALLOW_NEW_MIGRAT
 | Grants | `grants.sql` from `make db-ddl` at REF on a throwaway local PostgreSQL 18, applied through `fly proxy` as the superuser | 38 s (49 s pulling the image) |
 | Health | Polls `ops_host.py --check` over `fly ssh` until every process is up | 10 s |
 | OCR | `deploy/fly/check_ocr.py` on the machine: fails unless Tesseract has English data and documents-service's `/health` does not report OCR missing | not measured |
+| Converter locked down | `deploy/fly/check_converter_lockdown.py` on the machine, read only (also run by `make stg-health`): fails unless the live converter process runs as uid 10001 with no supplementary groups, holds no environment name its entry in `processes.toml` does not set, and, as its own uid and gid, cannot list `/data` or `/tmp/risk-lab`. It prints names and numbers, never an environment value. Network out is not tested: Fly cannot close it for one process | not measured |
 | Plugins | `deploy/images/bake_plugins.py --check` against the app's `OPS_PLUGINS_DIR`: fails unless the plugins match `deploy/plugins.json` by id and version | not measured |
 | Model keys | `deploy/fly/stg_model_keys.sh check` runs `deploy/fly/check_model_keys.py` on the machine: one chat call per `OPS_MODELS_KEY_*` secret with no account named, which models-service refuses with 401 `invalid_key` for a key it does not know and with 400 `tenant_required` for one it does, before any model is called, so it spends nothing. A failure names the secret and `make stg-model-keys`. `STG_SKIP_MODEL_KEY_CHECK=1` (exactly) leaves the step out; only `stg-db-reset` sets it, for its own deploy, and issues the keys itself | not measured |
 | Signed in | The first admin signs in through the origin and lists agents: platform issues the session, agents-service verifies it | not measured |
@@ -253,6 +266,10 @@ After a push to develop deploys staging, the `staging-batch` job of `ci.yml` dec
 When due, it runs `make usecase-test ENV=staging` (every use case marked safe) against staging and writes the `batch` status on the deployed commit: success, or failure naming the count of failed cases; the click walk and smoke check stay in the deploy.
 It is advisory: `ci-ok` does not need it and has finished before it starts, so a red batch never blocks a merge. A deploy skipped by a freeze still ends green, so a batch can then run against the release staging already had. Not yet run on GitHub.
 
+### A throwaway app for a risky change
+
+`make stg-prototype-up NAME=<short> SECRETS_PROJECT=<project>` (with `OPENAI_API_KEY` in the environment and `OPS_SECRETS_CMD` set as for `make env-pull`) tries a change on its own Fly app, `<app-prefix>-proto-<NAME>`, before it reaches staging. It runs `stg_deploy.sh` with `STG_APP` set to that app, so the build, grants, process checks and model-key check are the staging ones, and the app uses staging's database; a branch that adds a migration develop lacks is refused in one line, since the database is shared. The staging files are read with `OPS_SECRETS_CMD` into a mode-700 folder that is removed when the run ends, the secrets go to Fly over stdin, and no value is printed. The app is ended when `up` ends, on success, failure or interrupt, unless `PROTO_KEEP=1` (not `KEEP`, which `make/python.mk` defines for the keep-going wrapper and which would reach the script as that wrapper's command line); every app records an expiry two hours out on its machine, and `make stg-prototype-down EXPIRED=1` destroys those past it. `make stg-prototype-down NAME=<short>` ends one and succeeds when it is already gone. A `fly apps create` that fails ends the app only when the listing then holds it (Fly can make the app and still return an error); an error that says the name is taken means another run made it, and that app is left alone. `DRY=1` prints every step, with values masked, and runs none. The click walk and smoke check are skipped unless `SKIP_WALK=0`. Not yet run against Fly: that flyctl's taken-name error reads `already been taken` or `already exists` (the test stands in for it), that the `[metadata]` expiry reaches the machine (`up` fails and ends the app if it does not), that a new app creates its volume on deploy, and the machine size, which is the staging default.
+
 ### Production on GitHub: not built yet
 
 No workflow deploys production. A tag `vX.Y.Z` is made by `release-finish.yml` on the merge of a release or hotfix pull request into `main`; nothing deploys
@@ -280,8 +297,19 @@ apps, so it runs migrations, grants, the process checks and the click walk as st
 | Peak memory during the walk | 1.54 GB in use of 4 GB | `MemTotal - MemAvailable` sampled each second on the machine |
 | Largest processes | agents 278 MB, worker 250, tools 169, console 145, documents 134, files 132, kb 128, platform 116, models 100 MB RSS | `/proc/<pid>/status` after the walk |
 
-`fly.toml` sets `auto_stop_machines = "stop"` and `min_machines_running = 0`: the machine stops when no request has
-come for a few minutes, and the worker's timers do not run while it is stopped.
+`fly.toml` sets `auto_stop_machines = "suspend"` and `min_machines_running = 0`: the machine is suspended when no request
+has come for a few minutes, and nothing runs on it while it is suspended: not the worker's timers, and not the loops that
+claim queued jobs (readings and extractions).
+
+| While the machine is suspended | What happens |
+|---|---|
+| A job is queued (a reading or extraction asked for) | It waits, unread, until a request wakes the machine (36 to 40 s) and the claim loop runs again |
+| A job is running | Its lease runs out meanwhile and it is claimed again after the wake, continuing from the page it was on; each lost lease counts as a lapse, and a job at 5 lapses fails with "stopped after its worker was lost 5 or more times" |
+
+A background read has no request behind it, so a long one can be suspended mid-way. To keep one machine awake, set
+`min_machines_running = 1` in `deploy/fly/fly.toml` and deploy: Fly's proxy then never suspends staging's one machine
+and queued jobs are claimed at once. It costs the always-on price in the Cost section below. `fly machine start` alone
+does not keep it: the proxy suspends it again once it is idle.
 
 ## Cost
 
@@ -328,6 +356,44 @@ this before the smoke check does.
 | Find out | `make stg-deploy` stops at the Model keys step naming the secret; or `fly logs -a <your-app>` shows `invalid_key` |
 | Repair | `make stg-model-keys` (`BUDGET=` sets the spending cap of each key issued, default 25): runs `connect_model.py --keys-only` on the machine, which issues a key for each purpose whose secrets models-service does not accept and writes the values to a mode-600 file that the same call reads back and removes (a key that exists but whose secret was lost is rotated; a rotated key keeps its budget and spend, so `BUDGET` does not apply to it). Sets the three secrets from stdin, which restarts the app, rewrites `staging-models.env` so a later `one-secrets` does not restore dead keys, waits for every process and checks each key. No value is printed, and only lines of a known shape from the machine are shown. A run that was told a key was issued but cannot read its secret stops with nothing set; a second run rotates the key again |
 | Not use | `connect_model.py` without `--keys-only` also rebinds the provider and adds an alias version, which replaces the shared default model |
+
+### The model gateway
+
+A local stack, or an outside agent built on an OpenAI SDK, can use staging's model through two routes that take a model
+key as the API key. A computer that cannot reach api.openai.com can still run the real model this way, and nothing about
+the provider's own key leaves staging.
+
+| Route (on `https://<your-app>.fly.dev`) | Does |
+|---|---|
+| `POST /api/models/v1/models/chat/completions` | OpenAI chat completions, streaming included; `model` is a staging alias name (`default`) |
+| `POST /api/models/v1/models/embeddings` | OpenAI embeddings on the alias named in `model` |
+
+No other models-service route is open: keys, call log, admission, budgets and the chat model stay internal, and
+`GET /models` does not exist here, so a client cannot list models to check its key. The first call tells.
+
+| Setting | Value | Who changes it |
+|---|---|---|
+| On or off | `OPS_GATEWAY_ACCOUNT` in `deploy/fly/fly.toml`: the account the calls are charged to (`local` on staging). Empty or removed closes both routes on the next deploy | The owner, in a reviewed change; `env.sh` opens the routes only when it is set, and the shared Caddyfile imports them from `deploy/fly/model-gateway.caddy` only then |
+| Account | the same value. The proxy sets `X-Tenant-Id` to it on every call (a caller's own is replaced) and deletes the headers that change what a call may spend or see: `X-Budget-Id`, `X-Run-Spend-Cap`, `X-Replay-Key`, `X-Data-Sensitivity`, `X-Call-Purpose`, `X-Run-Id`, `X-Step-Id`, `X-Thread-Id`, `X-Request-Hash` | The owner. One account is right for staging, which has one; an install with customer accounts needs a key that carries its account first |
+| Cap | `CAP=<usd>`, default 5: the key's own spending cap; a call over it answers 429 `key_budget_exhausted` | Whoever makes the key |
+| Rate | `RATE=<per minute>`, default 60; over it, 429 `rate_limited` | Whoever makes the key |
+| Expiry | `EXPIRES_DAYS`, default 7, at most 90; an expired key answers 403 `key_expired`. Every key has one | Whoever makes the key |
+
+"Whoever makes the key" is the install operator: someone with Fly access to staging. `make model-key-create` and `make model-key-revoke` run `connect_model.py` on the machine over Fly, so a person without that access cannot make, change or revoke a key, and a key holder cannot make another.
+
+To give a client a key, or point this computer's stack at staging's model:
+
+| To | Do |
+|---|---|
+| Make a key | `make model-key-create ENV=staging NAME=acme-agent CAP=5 RATE=60`. It runs `connect_model.py --keys-only --gateway-key` on the machine (no new minter: the same one `make stg-model-keys` uses), refuses an alias that has no price (a call on it would cost nothing, so the cap would never fill) and a name that is taken, and saves the key only to `~/.config/ops-ai/model-key-staging` (mode 600). It is not printed, not an argument and not a Fly secret, so nothing restarts. A second run refuses while the file exists; `REPLACE=1` overwrites it after the old key is revoked |
+| Use it from a local stack | `make demo-model VIA=staging` binds `openai-local` to the gateway with the key from that file (the account's provider key `staging-gateway`, set from the file on every run), points `default` at staging's alias of that name, and does not ask OpenAI anything. `make demo-model MODEL=fake` undoes it. With no key file it stops in one line naming `make model-key-create` |
+| Use it from an SDK | base URL `https://<your-app>.fly.dev/api/models/v1/models`, API key the file's content, `model` an alias name. One key per client, so one can end without the others |
+| Check staging after a deploy | `make model-gateway-probe ENV=staging`: no key and a wrong key must both answer 401 `invalid_key`, and the admin routes must not answer from models-service. It spends nothing and prints `ok` or `FAIL` per line; a 404 on chat means the gateway is not on |
+| End a key | `make model-key-revoke ENV=staging NAME=acme-agent`. models-service has no revoke route, so this rotates the key with no overlap and drops the new secret unseen: the old secret answers 401 at once. The key stays listed with its spend, and its name cannot be used again; delete the local key file if it held it |
+
+A key is bound to its own cap, rate and expiry, not to an account: it is charged to whatever `OPS_GATEWAY_ACCOUNT` names,
+so this is for staging's single account. Before any customer install opens the gateway, models-service must read the
+account from the key and not from a header the proxy sets.
 
 ## Facts that shape it
 

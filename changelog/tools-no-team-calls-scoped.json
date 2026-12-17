@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "A request with no team cannot run another team's tool", "description": "A request that names no team can no longer call, decide or approve another team's tool; workspace-level tools still run.", "tag": "fix"}

@@ -1,7 +1,7 @@
 # SQL Server 2025 Developer edition with Full-Text Search, which the stock image leaves out: memory search uses
 # CONTAINSTABLE where the server has it and counts words where it does not, and the test machine proves the first.
 # Installing mssql-server-fts brings the mssql-server build it was released with.
-FROM mcr.microsoft.com/mssql/server:2025-latest@sha256:05644dad1266ca3d445d1e8f6d2ebb9a6a03df9a39376e0f7b48917356dca9d9
+FROM mcr.microsoft.com/mssql/server:2025-latest@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates \

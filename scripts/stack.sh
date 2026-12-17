@@ -188,7 +188,7 @@ cmd_of() {
     # identity providers send people back to platform-service's public URL and on to the console; reset links
     # go out through Mailpit like every other mail the stack sends (read them at http://localhost:$OPS_MAILPIT_HTTP_PORT).
     # OPS_TOOLS_PUBLIC_URL is where a team's MCP address lives, so platform-service issues an assistant's token for it.
-    platform) echo "env OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_MODELS_URL=http://127.0.0.1:$MODELS_PORT OPS_PLATFORM_PUBLIC_URL=http://localhost:$PLATFORM_PORT OPS_TOOLS_PUBLIC_URL=http://localhost:$TOOLS_PORT OPS_CONSOLE_URL=http://localhost:$CONSOLE_PORT $MAIL_OUT_ENV uv run --directory services/platform-service python -m ops_platform" ;;
+    platform) echo "env OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_KB_URL=http://127.0.0.1:$KB_PORT OPS_MODELS_URL=http://127.0.0.1:$MODELS_PORT OPS_PLATFORM_PUBLIC_URL=http://localhost:$PLATFORM_PORT OPS_TOOLS_PUBLIC_URL=http://localhost:$TOOLS_PORT OPS_CONSOLE_URL=http://localhost:$CONSOLE_PORT $MAIL_OUT_ENV uv run --directory services/platform-service python -m ops_platform" ;;
     # Agents call tools through tools-service's gateway and are seeded with agents granted its operations.
     # services/agents-service/scripts/send_levy_email.py emails the levy notice to levy@ on GreenMail.
     agents) echo "$(auth_env)env $AGENTS_URLS $MAILBOX_ENV uv run --directory services/agents-service python -m ops_agents.api" ;;
@@ -670,7 +670,10 @@ health() {
   [[ -z "$only" ]] && { background_rows || [[ "${OPS_HEALTH_BACKGROUND:-}" == warn ]] || failed=1; }
   if [[ -z "$only" ]]; then
     for svc in "${FAKES[@]}"; do
-      if [[ -n "$(url_of "$svc")" ]]; then
+      # A CI runner has no bank sidecar and no use case there calls the bank: OPS_FAKEBANK=off leaves it out of the check.
+      if [[ "$svc" == fakebank && "${OPS_FAKEBANK:-}" == off ]]; then
+        row "$svc" "$(port_of "$svc")" - "off" "OPS_FAKEBANK=off"
+      elif [[ -n "$(url_of "$svc")" ]]; then
         code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$(url_of "$svc")" || true)
         if [[ "$code" == 2* ]]; then state="ok ($code)"; else state=DOWN; failed=1; fi
         row "$svc" "$(port_of "$svc")" "$(url_of "$svc")" "$state" "$(owner_of "$svc" "$(port_of "$svc")")"
@@ -709,8 +712,12 @@ health() {
     if [[ "${OPS_INFRA:-}" == external ]]; then
       opa_health="${OPS_OPA_URL:-http://opa:8181}/health"
       opa_port=8181
+      # The database the services use (a CI job's service container is localhost:5477, a devcontainer's is postgres:5432).
       pg_host=postgres
       pg_port=5432
+      if [[ -n "${OPS_DATABASE_URL:-}" ]]; then
+        read -r pg_host pg_port < <(python3 -c 'import sys; from urllib.parse import urlsplit as u; x=u(sys.argv[1]); print(x.hostname or "postgres", x.port or 5432)' "$OPS_DATABASE_URL")
+      fi
     else
       opa_health="http://127.0.0.1:$OPA_PORT/health"
       opa_port=$OPA_PORT
@@ -783,7 +790,9 @@ logs() {
 
 case "${1:-}" in
   up)
+    # --no-worker leaves the worker to the caller: make up seeds the mailboxes' secrets and egress hosts first.
     for svc in "${UP_SERVICES[@]}"; do
+      [[ "${2:-}" == --no-worker && "$svc" == worker ]] && continue
       start "$svc"
       # tools-service loads the fake bank's certificate when it starts, and the bank writes it on its first start.
       if [[ "$svc" == fakebank ]]; then
@@ -808,5 +817,5 @@ case "${1:-}" in
   check-fresh) check_fresh ;;
   head-fresh) head_fresh ;;
   stop-for-reset) stop_for_reset ;;
-  *) echo "usage: scripts/stack.sh up|down|restart [svc]|health [svc]|start <svc>|stop <svc>|logs <svc>" >&2; exit 2 ;;
+  *) echo "usage: scripts/stack.sh up [--no-worker]|down|restart [svc]|health [svc]|start <svc>|stop <svc>|logs <svc>" >&2; exit 2 ;;
 esac

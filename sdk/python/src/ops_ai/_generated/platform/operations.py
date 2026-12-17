@@ -471,7 +471,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/people-names",
         "pathParams": [],
-        "query": ["emails"],
+        "query": ["emails", "ids"],
         "stream": False,
     },
     "people_person_permissions": {
@@ -528,6 +528,33 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_add_business_line": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/business-lines",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_ask_portfolio": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/answers",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_ask_project": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/projects/{project_id}/answers",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_assessment_draft": {
         "body": None,
         "headers": [],
@@ -535,6 +562,51 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/assessments/{assessment_id}/draft",
         "pathParams": ["assessment_id"],
         "query": [],
+        "stream": False,
+    },
+    "risk_business_lines": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/business-lines",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_corpus": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/corpus",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_create_corpus": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/corpus",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_create_project": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/projects",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_owner_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/owner-options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
         "stream": False,
     },
     "risk_portfolio": {
@@ -553,6 +625,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/projects/{project_id}/hub",
         "pathParams": ["project_id"],
         "query": [],
+        "stream": False,
+    },
+    "risk_subject_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/subject-options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
         "stream": False,
     },
     "roles_create": {
@@ -1179,9 +1260,9 @@ class Operations:
         "Disconnect"
         return self._t.call(SERVICE, OPERATIONS["oauth_disconnect"], {"grant_id": grant_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def people_names(self, *, emails: list[str] | None = None) -> list[PersonName]:
+    def people_names(self, *, emails: list[str] | None = None, ids: list[str] | None = None) -> list[PersonName]:
         "Names"
-        return self._t.call(SERVICE, OPERATIONS["people_names"], {}, {"emails": emails}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["people_names"], {}, {"emails": emails, "ids": ids}, {}, None)  # type: ignore[no-any-return]
 
     def people_person_permissions(self, person_id: str) -> PermissionsOut:
         "Person Permissions"
@@ -1237,19 +1318,83 @@ class Operations:
         "Set Policy"
         return self._t.call(SERVICE, OPERATIONS["policies_set_policy"], {"key": key}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_ask_portfolio(self, body: RiskAskIn) -> RiskAnswer:
+        "Ask Portfolio"
+        return self._t.call(SERVICE, OPERATIONS["risk_ask_portfolio"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
         "Assessment Draft"
         return self._t.call(
             SERVICE, OPERATIONS["risk_assessment_draft"], {"assessment_id": assessment_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    def risk_business_lines(self) -> BusinessLinesOut:
+        "Business Lines"
+        return self._t.call(SERVICE, OPERATIONS["risk_business_lines"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_add_business_line(self, body: BusinessLineIn) -> BusinessLinesOut:
+        "Add Business Line"
+        return self._t.call(SERVICE, OPERATIONS["risk_add_business_line"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_corpus(self) -> RiskCorpus:
+        "Corpus"
+        return self._t.call(SERVICE, OPERATIONS["risk_corpus"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_create_corpus(self, body: RiskCorpusIn) -> RiskCorpus:
+        "Create Corpus"
+        return self._t.call(SERVICE, OPERATIONS["risk_create_corpus"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_owner_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Owner Options"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_owner_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def risk_portfolio(self) -> RiskPortfolio:
         "Portfolio"
         return self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def risk_create_project(self, body: RiskProjectIn) -> RiskProject:
+        "Create Project"
+        return self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
+        "Ask Project"
+        return self._t.call(SERVICE, OPERATIONS["risk_ask_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_subject_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> SubjectOptions:
+        "Subject Options"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_subject_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def roles_list(
         self,
@@ -1853,9 +1998,9 @@ class AsyncOperations:
         "Disconnect"
         return await self._t.call(SERVICE, OPERATIONS["oauth_disconnect"], {"grant_id": grant_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def people_names(self, *, emails: list[str] | None = None) -> list[PersonName]:
+    async def people_names(self, *, emails: list[str] | None = None, ids: list[str] | None = None) -> list[PersonName]:
         "Names"
-        return await self._t.call(SERVICE, OPERATIONS["people_names"], {}, {"emails": emails}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["people_names"], {}, {"emails": emails, "ids": ids}, {}, None)  # type: ignore[no-any-return]
 
     async def people_person_permissions(self, person_id: str) -> PermissionsOut:
         "Person Permissions"
@@ -1913,19 +2058,83 @@ class AsyncOperations:
         "Set Policy"
         return await self._t.call(SERVICE, OPERATIONS["policies_set_policy"], {"key": key}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_ask_portfolio(self, body: RiskAskIn) -> RiskAnswer:
+        "Ask Portfolio"
+        return await self._t.call(SERVICE, OPERATIONS["risk_ask_portfolio"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     async def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
         "Assessment Draft"
         return await self._t.call(
             SERVICE, OPERATIONS["risk_assessment_draft"], {"assessment_id": assessment_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    async def risk_business_lines(self) -> BusinessLinesOut:
+        "Business Lines"
+        return await self._t.call(SERVICE, OPERATIONS["risk_business_lines"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_add_business_line(self, body: BusinessLineIn) -> BusinessLinesOut:
+        "Add Business Line"
+        return await self._t.call(SERVICE, OPERATIONS["risk_add_business_line"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_corpus(self) -> RiskCorpus:
+        "Corpus"
+        return await self._t.call(SERVICE, OPERATIONS["risk_corpus"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_create_corpus(self, body: RiskCorpusIn) -> RiskCorpus:
+        "Create Corpus"
+        return await self._t.call(SERVICE, OPERATIONS["risk_create_corpus"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_owner_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Owner Options"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_owner_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def risk_portfolio(self) -> RiskPortfolio:
         "Portfolio"
         return await self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def risk_create_project(self, body: RiskProjectIn) -> RiskProject:
+        "Create Project"
+        return await self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
+        "Ask Project"
+        return await self._t.call(SERVICE, OPERATIONS["risk_ask_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     async def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return await self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_subject_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> SubjectOptions:
+        "Subject Options"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_subject_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     async def roles_list(
         self,

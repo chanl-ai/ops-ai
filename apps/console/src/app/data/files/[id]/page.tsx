@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 
 import { FileFieldList } from '@/components/files/file-reads';
 import { FilePage } from '@/components/files/file-page';
@@ -18,6 +19,8 @@ function boxesOf(read: Extraction | null): ViewerBox[] {
 /** A file's Preview tab: its pages with each field's box, and the newest read's fields beside them; each selects the other. */
 export default function FilePreviewPage() {
   const [selected, setSelected] = React.useState<string | null>(null);
+  // A citation opens the file at its page.
+  const cited = Math.floor(Number(useSearchParams().get('page'))) || undefined;
   return (
     <FilePage>
       {({ file, latest, openExtract, canExtract }) => (
@@ -27,7 +30,7 @@ export default function FilePreviewPage() {
           defaultLeft={60}
           leftMin="35"
           rightMin="30"
-          left={<FileViewer file={file} boxes={boxesOf(latest)} selected={selected} onSelect={setSelected} />}
+          left={<FileViewer file={file} boxes={boxesOf(latest)} selected={selected} onSelect={setSelected} startPage={cited} />}
           right={<FileFieldList latest={latest} onExtract={openExtract} canExtract={canExtract} selected={selected} onSelect={setSelected} />}
         />
       )}

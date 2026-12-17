@@ -7,6 +7,7 @@ the values per tenant and puts them on every token; services read them there wit
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
@@ -28,7 +29,8 @@ class Policy:
     # "app_changes": one team's {ask, answer, reviewerRole, testAccountsNeverAsk} (appChanges); "app_changes_by_app":
     # one team's {app id: {answer, reviewerRole}} (appChangesByApp). "by_area": one team's switch, true or false for
     # every area, or {area: true or false} (requesterMayDecide). "floor_rules": the Security team's floor under the
-    # teams' approval rules (approvalsFloor, see FLOOR_RULES).
+    # teams' approval rules (approvalsFloor, see FLOOR_RULES). "record_id": one team's id of a record another service
+    # holds, 1 to 80 letters, digits, `_` or `-`.
     kind: str = "bool"
     # The grid cell a change needs; the security team holds it.
     changed_by: tuple[str, str] = ("settings", "manage")
@@ -46,13 +48,19 @@ class Policy:
     choices: tuple[tuple[str, str, str], ...] = ()
     # A fact no value of the policy changes, said under it on the Policies page.
     note: str = ""
-    # An "hours" policy's largest value; None takes the general limit of a year.
+    # An "hours" policy's largest value, or a "names" policy's longest name; None takes the general limit (a year of
+    # hours, 200 characters).
     maximum: int | None = None
+    # How many names a "names" policy holds, per team for a per-team one; None takes the general 500.
+    most: int | None = None
+    # The console page that draws the policy: "policies" (the Policies page), "approvals" (the team's approval rules,
+    # on the Approvals page) or "risk" (Settings, AI Risk; listed only while the install's risk_area is on).
+    shown_on: str = "policies"
 
 
 KINDS = (
     "bool", "floor", "days", "hours", "publish_modes", "names", "choice", "app_changes", "app_changes_by_app",
-    "by_area", "floor_rules",
+    "by_area", "floor_rules", "record_id",
 )  # fmt: skip
 
 # The team's approval rules: changed by `approvals.manage` in the team, under the Security team's floor.
@@ -83,6 +91,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         held_in="team",
         title="Requester may decide",
+        shown_on="approvals",
     ),
     Policy(
         "approvalsFloor",
@@ -92,6 +101,7 @@ POLICIES: tuple[Policy, ...] = (
         "an agent's change to an app always waits for the person or a reviewer.",
         kind="floor_rules",
         title="Approval floor",
+        shown_on="approvals",
     ),
     Policy(
         "extractionFloor",
@@ -196,6 +206,7 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Ask before an agent changes anything in an app",
+        shown_on="approvals",
     ),
     Policy(
         "appChangesByApp",
@@ -208,6 +219,7 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Approval by app",
+        shown_on="approvals",
     ),
     Policy(
         "toolWritesNeedApproval",
@@ -219,6 +231,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Approve every tool write",
+        shown_on="approvals",
     ),
     Policy(
         "appWritesNeedApproval",
@@ -232,6 +245,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Approve writes of these apps",
+        shown_on="approvals",
     ),
     Policy(
         "appsChangeWithoutAsking",
@@ -245,6 +259,7 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Apps that change without asking",
+        shown_on="approvals",
     ),
     Policy(
         "aiSteps",
@@ -414,9 +429,42 @@ POLICIES: tuple[Policy, ...] = (
         "Only the security team adds secrets. Off: builders add and use their own team's secrets.",
         title="Only Security adds secrets",
     ),
+    Policy(
+        "riskBusinessLines",
+        # None until a team admin adds them: a project then names no business line. Once the list has any, a new risk
+        # project's business line must be one of them. Each name fits the project's column (80 characters).
+        {},
+        "The business lines this team's AI Risk projects belong to. A new project names one of them.",
+        kind="names",
+        changed_by=("team", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Business lines",
+        maximum=80,
+        # The add route (ops_platform.risk_lines) and this policy write the same list, so both stop here.
+        most=50,
+        shown_on="risk",
+    ),
+    Policy(
+        "riskCorpusKbId",
+        # {} until a team admin creates the corpus in Settings, AI Risk: the one writer is that create, which makes the
+        # knowledge base itself, so the value is never an id someone typed (the generic write refuses the key).
+        {},
+        "The knowledge base AI Risk answers from beside each project's own documents. Created in Settings, AI Risk.",
+        kind="record_id",
+        changed_by=("team", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Team corpus",
+        shown_on="risk",
+    ),
 )
 
 BY_KEY: dict[str, Policy] = {p.key: p for p in POLICIES}
+
+RECORD_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
 def check_value(key: str, value: Any) -> Any:
@@ -441,11 +489,13 @@ def check_value(key: str, value: Any) -> Any:
     if (
         policy.kind == "names"
         and isinstance(value, list)
-        and len(cast(list[Any], value)) <= 500
-        and all(isinstance(n, str) and 0 < len(n) <= 200 for n in cast(list[Any], value))
+        and len(cast(list[Any], value)) <= (policy.most or 500)
+        and all(isinstance(n, str) and 0 < len(n) <= (policy.maximum or 200) for n in cast(list[Any], value))
     ):
         return list(dict.fromkeys(cast(list[str], value)))
     if policy.kind == "choice" and isinstance(value, str) and value in {c[0] for c in policy.choices}:
+        return value
+    if policy.kind == "record_id" and isinstance(value, str) and RECORD_ID.fullmatch(value):
         return value
     if policy.kind == "app_changes" and isinstance(value, dict):
         answer = held.get("answer", "person")
@@ -502,7 +552,7 @@ def check_value(key: str, value: Any) -> Any:
         "floor": "a number from 0 to 1, or null",
         "days": "a whole number of days, or null",
         "hours": f"a whole number of hours from 1 to {policy.maximum or 8760}",
-        "names": "a list of up to 500 names, each 1 to 200 characters",
+        "names": f"a list of up to {policy.most or 500} names, each 1 to {policy.maximum or 200} characters",
         "publish_modes": f"an object of area ({', '.join(PUBLISH_AREAS)}) to mode ({', '.join(PUBLISH_MODES)})",
         "choice": f"one of {', '.join(c[0] for c in policy.choices)}",
         "app_changes": "{ask, answer (none, person or reviewer), reviewerRole, testAccountsNeverAsk, testRunsAsk, "
@@ -510,6 +560,7 @@ def check_value(key: str, value: Any) -> Any:
         "app_changes_by_app": "an object of app id to {answer (none, person or reviewer), reviewerRole}",
         "by_area": f"true or false, or {{{', '.join(BY_AREA_TAKES)}: true or false}}",
         "floor_rules": "an object with requesterMayDecide (false) and appChanges (person or reviewer)",
+        "record_id": "an id of 1 to 80 letters, digits, underscores or hyphens",
     }
     raise ValueError(f"{key} takes {takes[policy.kind]}")
 

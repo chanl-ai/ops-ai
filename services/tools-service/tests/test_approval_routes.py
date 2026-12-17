@@ -23,7 +23,7 @@ from ops_tools.approvals import AgentsReviewApprovals, RecordedReview
 
 from .conftest import RECORDED_REVIEW, REVIEW_KEY, service_headers
 from .test_asker_token_recheck import ASKER, acting_for_asker
-from .test_calls import Gateway, gateway
+from .test_calls import BANK_TEAM, Gateway, gateway
 
 __all__ = ["gateway"]  # the fixture, used by name
 
@@ -54,7 +54,9 @@ async def approve(g: Gateway, args: dict[str, Any], step: str, approvers: list[s
 
 async def test_decide_says_a_write_waits_for_a_person_and_sends_nothing(gateway: Gateway) -> None:
     r = await gateway.client.post(
-        "/v1/calls/decide", json=call_body(gateway, ARGS, "s1"), headers=service_headers(gateway.tenant, scopes=APPROVE)
+        "/v1/calls/decide",
+        json=call_body(gateway, ARGS, "s1"),
+        headers=service_headers(gateway.tenant, scopes=APPROVE, team=BANK_TEAM),
     )
     assert r.status_code == 200, r.text
     got = r.json()["data"]
@@ -145,7 +147,7 @@ async def test_agents_answering_nothing_gives_no_approval() -> None:
 @pytest.mark.usefixtures("two_person_rule_on")
 async def test_a_mint_that_names_no_asker_is_refused(gateway: Gateway) -> None:
     # Without X-Acting-For the gateway cannot tell the asker from a reviewer: the own-request rule has no one to hold.
-    headers = service_headers(gateway.tenant, scopes=APPROVE)
+    headers = service_headers(gateway.tenant, scopes=APPROVE, team=BANK_TEAM)
     refused = await gateway.client.post("/v1/approvals", json=mint_body(gateway, [REVIEWER]), headers=headers)
     assert refused.status_code == 403, refused.text
     assert refused.json()["error"]["code"] == "asker_required", refused.text
@@ -156,7 +158,7 @@ async def test_the_no_person_marker_is_refused_for_a_thread_a_person_started(
     gateway: Gateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The marker would skip the own-request rule, so it is taken only where agents-service records no person.
-    headers = {**service_headers(gateway.tenant, scopes=APPROVE), "X-Acting-For": "no-person"}
+    headers = {**service_headers(gateway.tenant, scopes=APPROVE, team=BANK_TEAM), "X-Acting-For": "no-person"}
     body = mint_body(gateway, [REVIEWER])
     monkeypatch.setattr(RECORDED_REVIEW, "asked_by", ASKER)
     refused = await gateway.client.post("/v1/approvals", json=body, headers=headers)

@@ -25,6 +25,7 @@ from ops_documents.errors import CreateNotAllowedError, DocumentTypeMissingError
 from ops_documents.extraction import (
     ALIAS,
     FIELD,
+    PATH_FORM,
     PATH_TEMPLATE,
     TEMPLATE,
     Extractor,
@@ -604,10 +605,11 @@ class DocumentTypes:
             version = await self.resolve(who, type_id, None)
             recent = await store.recent_reads(who.team, type_id, last=TEMPLATE_OFFER_READS)
         current = version["templates"]
+        # A form read took its values from the typed form, which a template never reads, so it is no model read.
         checked = [
             r
             for r in recent
-            if (r.result or {}).get("path") != PATH_TEMPLATE
+            if (r.result or {}).get("path") not in (PATH_TEMPLATE, PATH_FORM)
             and not (r.result or {}).get("needsReview")
             and "records" not in (r.result or {})
         ]

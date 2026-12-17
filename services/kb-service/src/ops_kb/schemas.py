@@ -337,6 +337,8 @@ class KnowledgeBase(Out):
     description: str
     color: str
     owner: str
+    # The owner's display name, read from platform-service; "Former member" when the workspace no longer knows them.
+    owner_name: str
     sources: list[KbSourceLink]
     collections: list[str]
     precedence: list[PrecedenceRule]
@@ -608,6 +610,9 @@ class Item(Out):
     metadata: dict[str, str]
     acl: list[str]
     owner: str
+    # The owner's display name, read from platform-service: "Former member" when the workspace no longer knows them,
+    # text typed as an owner (a team's name) as written, and the stored value while the directory cannot answer.
+    owner_name: str
     version: str
     effective_date: str
     review_by: str
@@ -976,6 +981,41 @@ class PlaygroundAnswer(Out):
     # Why no answer was written for a base whose shape asks for one (no_query_model, timeout, model_unavailable: <code>,
     # unreadable_answer); the passages are the answer then and shape is chunks.
     answer_skipped: str | None = None
+
+
+class AnswersIn(In):
+    # The bases to answer from, first first: a risk project's own base then its team's corpus, or the corpus alone.
+    kb_ids: list[str] = Field(min_length=1, max_length=2)
+    question: str = Field(min_length=1, max_length=500)
+
+
+class BasesCitation(Out):
+    """A passage the answer cites, numbered as the answer cites it, with the base it came from."""
+
+    n: int
+    kb_id: str
+    document_id: str
+    title: str
+    section: str
+    page: int | None = None
+    piece_number: int | None = None
+    version: str
+    snippet: str
+
+
+class BasesAnswer(Out):
+    id: str
+    question: str
+    answer: str
+    citations: list[BasesCitation]
+    # The bases read, in the order asked: a further base the caller may not read, or one deleted, is left out.
+    read: list[str]
+    no_answer: bool | None = None
+    shape: str
+    # Why no answer was written though the first base asks for one; the citations are then the passages that matched.
+    answer_skipped: str | None = None
+    retrieval_ms: int
+    synthesis_ms: int
 
 
 class FaqDraft(Out):

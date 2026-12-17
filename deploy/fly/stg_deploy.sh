@@ -1,6 +1,8 @@
 #!/bin/sh
 # make stg-deploy: staging from one image on one Fly app (deploy/fly/fly.toml), in one command. From `git archive REF`
-# (default HEAD), so other builders' uncommitted files never reach the image:
+# (default HEAD), so other builders' uncommitted files never reach the image. Before the build it refuses a REF whose
+# migrations develop lacks, an app without the OPENAI_API_KEY secret, and an app that lacks any other variable
+# processes.toml names (check_staging_env.py, names only):
 #   1 build   the runtime image on Fly's remote builder, pushed as registry.fly.io/<app>:<sha>
 #   2 deploy  the release command migrates every chain as the superuser, then the machine is replaced in place
 #   3 grants  grants.sql from `make db-ddl` at REF (a throwaway local PostgreSQL), applied through `fly proxy`, so a table
@@ -58,13 +60,8 @@ step() { now=$(date +%s); echo "stg-deploy: $1 took $((now - started))s"; starte
 # feature branch) would stamp it with a revision no later develop image can find, and every develop deploy would then
 # fail its migrate step with "Can't locate revision". Refused before the build; a rollback runs no migration.
 # STG_ALLOW_NEW_MIGRATIONS=1 is for the owner, for a migration that is about to merge.
-migrations() { git -C "$root" ls-tree -r --name-only "$1" | { grep '/migrations/versions/.*\.py$' || true; }; }
 if [ "$rollback" != 1 ] && [ "${STG_ALLOW_NEW_MIGRATIONS:-0}" != 1 ]; then
-  : > "$work/known"
-  trunks=$(git -C "$root" for-each-ref --format='%(refname)' refs/remotes/origin/develop refs/remotes/origin/main 'refs/remotes/origin/release/*')
-  case "$trunks" in *origin/develop*) ;; *) echo "stg-deploy: origin/develop not found to compare migrations with; run git fetch origin" >&2; exit 2 ;; esac
-  for t in $trunks; do migrations "$t" >> "$work/known"; done
-  extra=$(migrations "$sha" | { grep -vxFf "$work/known" || true; })
+  extra=$(stg_new_migrations "$sha") || { echo "stg-deploy: origin/develop not found to compare migrations with; run git fetch origin" >&2; exit 2; }
   if [ -n "$extra" ]; then
     echo "stg-deploy: $sha has migrations that develop, main and release/* do not, and staging's database is shared:" >&2
     echo "$extra" >&2
@@ -83,6 +80,12 @@ if [ "$rollback" != 1 ]; then
     echo "stg-deploy: the Fly secret OPENAI_API_KEY is not set on $app, so chat has no model; the owner sets it with: fly secrets set OPENAI_API_KEY=... -a $app" >&2
     exit 2
   fi
+  # The host refuses to start while a ${NAME} in processes.toml is unset; name each one now, from the same secret list,
+  # instead of after the build. The three files are REF's, read by the host's own reader (check_staging_env.py).
+  mkdir -p "$work/envcheck"
+  git -C "$root" archive "$sha" deploy/fly/processes.toml deploy/fly/fly.toml deploy/fly/env.sh | tar -x -C "$work/envcheck"
+  printf '%s' "$names" | python3 "$root/deploy/fly/check_staging_env.py" --root "$work/envcheck" --fly-secrets - --config-dir "$conf" \
+    || { echo "stg-deploy: refused, nothing built" >&2; exit 2; }
 fi
 
 # A head with new migrations is about to change the shared database: keep a copy first (make stg-db-restore). After the
@@ -100,6 +103,12 @@ git -C "$root" archive "$sha" | tar -x -C "$work/src"
 [ ! -d "$root/experiments/plans" ] || [ ! -d "$work/src/experiments" ] || cp -R "$root/experiments/plans" "$work/src/experiments/plans"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.
 sed -i.bak "s/<your-app>/$app/g" "$work/src/deploy/fly/fly.toml" && rm -f "$work/src/deploy/fly/fly.toml.bak"
+# A prototype app (stg_prototype.sh) is deployed with the time it expires, which fly writes onto its machine as metadata
+# for `make stg-prototype-down EXPIRED=1` to read. fly.toml holds no [metadata] table of its own, so one is added.
+if [ -n "${STG_PROTO_EXPIRES:-}" ]; then
+  ! grep -q '^\[metadata\]' "$work/src/deploy/fly/fly.toml" || { echo "stg-deploy: fly.toml already has a [metadata] table" >&2; exit 2; }
+  printf '\n[metadata]\n  proto_expires = "%s"\n' "$STG_PROTO_EXPIRES" >> "$work/src/deploy/fly/fly.toml"
+fi
 echo "stg-deploy: $app at $sha"
 started=$(date +%s)
 begin=$started
@@ -168,6 +177,11 @@ fi
 fly ssh console -a "$app" -C "python3 /app/deploy/fly/check_ocr.py" >"$work/ocr.txt" 2>&1 || { cat "$work/ocr.txt"; exit 1; }
 grep -E '^(ok|FAIL) ocr' "$work/ocr.txt"
 step "OCR available"
+# The page converter runs as its own account with no machine secrets and no way into /data (processes.toml, entrypoint.sh);
+# read from the live process, so a deploy that lost any of it fails here and not only in a test of the files.
+fly ssh console -a "$app" -C "python3 /app/deploy/fly/check_converter_lockdown.py" >"$work/lockdown.txt" 2>&1 || { cat "$work/lockdown.txt"; exit 1; }
+cat "$work/lockdown.txt"
+step "converter locked down"
 # A 200 for /login proves nothing if the page is a cached copy from the previous build: check that a script it names exists.
 python3 - "$origin" <<'PY' || { echo "stg-deploy: /login references scripts this build does not serve"; exit 1; }
 import re, sys, urllib.request

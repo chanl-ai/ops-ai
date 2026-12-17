@@ -25,7 +25,7 @@ VALUE = "sk_test 7f+3c&9e"
 
 async def _module(engine: AsyncEngine, tenant: str) -> None:
     await EgressStore(engine).add(tenant, "host", HOST, actor="test", note="", at=datetime.now(UTC))
-    m = blank(
+    m: Any = blank(
         module_id=MODULE,
         tenant_id=tenant,
         team_id="team_ops",
@@ -79,7 +79,7 @@ async def _call(bank: Bank, tool: str, args: dict[str, Any], key: str) -> Any:
         "key": key,
         "runContext": {"act": "workflow:dispute_email", "environment": "live"},
     }
-    return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant))
+    return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant, team="team_ops"))
 
 
 async def test_a_form_operation_sends_its_fields_form_encoded_and_hides_its_key_echoed_back(encoded: Bank) -> None:

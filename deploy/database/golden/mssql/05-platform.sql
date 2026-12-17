@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261130_1200_chat_own_cells
+-- platform-service, stamped at 20261215_1200_refresh_grace
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -222,6 +222,8 @@ CREATE TABLE sessions (
 	auth_method VARCHAR(16) NOT NULL, 
 	provider_id VARCHAR(64) NULL, 
 	refresh_hash VARCHAR(64) NOT NULL, 
+	prev_refresh_hash VARCHAR(64) NULL, 
+	rotated_at VARCHAR(40) NULL, 
 	expires_at VARCHAR(40) NOT NULL, 
 	revoked_at VARCHAR(40) NULL, 
 	last_seen_at VARCHAR(40) NOT NULL, 
@@ -383,6 +385,36 @@ CREATE TABLE signin_lockouts (
 	CONSTRAINT signin_lockouts_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
 );
 GO
+CREATE TABLE risk_projects (
+	tenant_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	name_key VARCHAR(120) NOT NULL, 
+	kind VARCHAR(24) NULL, 
+	subject_kind VARCHAR(16) NULL, 
+	subject_id VARCHAR(64) NULL, 
+	business_line VARCHAR(80) NULL, 
+	owner_user_id VARCHAR(64) NOT NULL, 
+	uses_ai BIT NOT NULL, 
+	status VARCHAR(24) NOT NULL, 
+	residual VARCHAR(8) NULL, 
+	kb_id VARCHAR(64) NOT NULL, 
+	revision INTEGER NOT NULL, 
+	created_by VARCHAR(64) NOT NULL, 
+	created_at VARCHAR(40) NOT NULL, 
+	updated_at VARCHAR(40) NOT NULL, 
+	CONSTRAINT risk_projects_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT fk_risk_projects_team FOREIGN KEY(tenant_id, team_id) REFERENCES teams (tenant_id, id) ON DELETE CASCADE, 
+	CONSTRAINT uq_risk_projects_name UNIQUE (tenant_id, team_id, name_key), 
+	CONSTRAINT uq_risk_projects_kb UNIQUE (tenant_id, kb_id), 
+	CONSTRAINT risk_projects_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
+);
+GO
+CREATE INDEX ix_risk_projects_team ON risk_projects (tenant_id, team_id, residual);
+GO
+CREATE UNIQUE INDEX ux_risk_projects_subject ON risk_projects (tenant_id, team_id, subject_kind, subject_id) WHERE subject_id IS NOT NULL AND subject_kind IS NOT NULL;
+GO
 CREATE TABLE signin_domains (
 	domain VARCHAR(253) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -513,6 +545,14 @@ CREATE FUNCTION ops_security.platform_tenant_write (@tenant_id VARCHAR(64))
 RETURNS TABLE WITH SCHEMABINDING AS RETURN
 SELECT 1 AS allowed WHERE @tenant_id = CAST(SESSION_CONTEXT(N'tenant_id') AS VARCHAR(64)) OR USER_NAME() = N'ops_platform_system';
 GO
+CREATE FUNCTION ops_security.platform_team_read (@tenant_id VARCHAR(64), @team_id VARCHAR(64))
+RETURNS TABLE WITH SCHEMABINDING AS RETURN
+SELECT 1 AS visible WHERE @tenant_id = CAST(SESSION_CONTEXT(N'tenant_id') AS VARCHAR(64)) AND (CAST(SESSION_CONTEXT(N'scope') AS NVARCHAR(16)) = N'tenant' OR @team_id = CAST(SESSION_CONTEXT(N'team_id') AS VARCHAR(64))) OR USER_NAME() = N'ops_platform_system';
+GO
+CREATE FUNCTION ops_security.platform_team_write (@tenant_id VARCHAR(64), @team_id VARCHAR(64))
+RETURNS TABLE WITH SCHEMABINDING AS RETURN
+SELECT 1 AS allowed WHERE @tenant_id = CAST(SESSION_CONTEXT(N'tenant_id') AS VARCHAR(64)) AND (CAST(SESSION_CONTEXT(N'scope') AS NVARCHAR(16)) = N'tenant' OR @team_id = CAST(SESSION_CONTEXT(N'team_id') AS VARCHAR(64))) OR USER_NAME() = N'ops_platform_system';
+GO
 CREATE SECURITY POLICY ops_security.tenants_tenant
     ADD FILTER PREDICATE ops_security.platform_tenant_read(id) ON dbo.tenants,
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(id) ON dbo.tenants AFTER INSERT,
@@ -625,6 +665,12 @@ CREATE SECURITY POLICY ops_security.signin_lockouts_tenant
     ADD FILTER PREDICATE ops_security.platform_tenant_read(tenant_id) ON dbo.signin_lockouts,
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(tenant_id) ON dbo.signin_lockouts AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(tenant_id) ON dbo.signin_lockouts AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.risk_projects_isolation
+    ADD FILTER PREDICATE ops_security.platform_team_read(tenant_id, team_id) ON dbo.risk_projects,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_projects AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_projects AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.signin_domains_tenant
@@ -764,5 +810,5 @@ CREATE TABLE alembic_version_platform (
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261130_1200_chat_own_cells');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261215_1200_refresh_grace');
 GO

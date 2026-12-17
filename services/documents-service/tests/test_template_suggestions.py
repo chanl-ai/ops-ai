@@ -1,20 +1,28 @@
 """Template suggestions and offers through the API, on invoices printed from one master: a suggestion from one
 read, saved as a version, reads another invoice with no model call (F1, F2); suggesting saves nothing (F3); offers
 appear at 5 checked reads of one layout, never for another layout or one a template already reads (F4); a read of
-another type or one the team cannot see feeds no suggestion (F5)."""
+another type or one the team cannot see feeds no suggestion (F5); reads filled from a fillable form's typed values
+earn no offer, since a template never reads them (F6, the one test here that needs no database)."""
 
 from __future__ import annotations
 
 import json
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, cast
 
 import httpx
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_documents.store.extractions import extractions
+from ops_documents.document_types import DocumentTypes
+from ops_documents.extraction import Extractor
+from ops_documents.files import Files, Who
+from ops_documents.store.document_types import TypeRow, VersionRow
+from ops_documents.store.extractions import ExtractionRow, extractions
 from ops_extract.shapes import Layout
+from ops_files_client.testing import FakeFilesService
 
+from . import test_extraction_forms as forms
 from .conftest import OPS, Make
 from .test_extractions import Floor
 from .test_templates import FIELDS, INVOICE_LABELS, INVOICE_TYPE, STATEMENT_LABELS, data, form
@@ -206,3 +214,55 @@ async def test_a_read_stored_with_a_date_boxed_with_its_label_still_suggests_a_c
         )
         got = data(r)
     assert got["path"] == "template" and got["fields"]["due"]["value"] == "2026-12-11", got["fields"]["due"]
+
+
+class FormReads(forms.Rows):
+    """The extractions table in memory, as far as the template offers read it."""
+
+    async def recent_reads(self, team: str, type_id: str, *, last: int) -> list[ExtractionRow]:
+        return [r for r in self.rows.values() if r.team == team][:last]
+
+    async def keep_fingerprint(self, extraction_id: str, fingerprint: str) -> None:
+        self.rows[extraction_id] = self.rows[extraction_id].model_copy(update={"layout_fingerprint": fingerprint})
+
+
+class EnrolmentType:
+    """One document type, as far as the template offers read it: its row and its one version, which offers at two."""
+
+    async def get(self, type_id: str) -> TypeRow:
+        return TypeRow(
+            tenant_id=forms.TENANT, id=type_id, team=forms.TEAM, name="Enrolment", description=None,
+            latest_version=1, created_by="usr_dev", created_at=datetime.now(UTC),
+        )  # fmt: skip
+
+    async def version(self, type_id: str, version: int) -> VersionRow:
+        return VersionRow(
+            tenant_id=forms.TENANT, type_id=type_id, version=version, fields=forms.FIELDS, many=False,
+            review_below=None, date_order=None, templates=[], checks=[], page_images=None, instructions=None,
+            offer_at=2, note=None, created_by="usr_dev", created_at=datetime.now(UTC), team=forms.TEAM,
+        )  # fmt: skip
+
+
+async def test_reads_filled_from_a_fillable_form_earn_no_template_offer() -> None:
+    """A template reads the printed page, so it never reads the typed values the form's reads came from: offering one
+    after two such reads of one layout would suggest what the read path never uses. The reads are real form reads."""
+    fake = FakeFilesService()
+    stored = await fake.client().write(
+        forms.TENANT, forms.TEAM, forms.FORM, name="form.pdf", mime="application/pdf", purpose="case_attachment",
+        uploaded_by="x", sensitivity=None,
+    )  # fmt: skip
+    await fake.client(service="scanner", scopes=["files:decide"]).report_scan(
+        forms.TENANT, stored.file.id, status="clean", engine="clamav"
+    )
+    files = Files(fake.client(service="documents", scopes=["files:view", "files:edit"]))
+    extractor = Extractor(
+        files, cast(Any, FormReads()), forms.Reader(), forms.Floor(), second_opinion=False,
+        runner=cast(Any, forms.Runner()),
+    )  # fmt: skip
+    types = DocumentTypes(cast(Any, EnrolmentType()), files, extractor)
+    who = Who(tenant_id=forms.TENANT, team=forms.TEAM, actor="usr_dev")
+    asked: dict[str, Any] = {"fields": forms.FIELDS, "ocr": False, "documentType": {"id": "enrolment", "version": 1}}
+    for _ in range(2):
+        status, body = await extractor.ask(who, stored.file.id, asked, inline=True)
+        assert (status, body["status"], body["path"]) == (200, "done", "form"), body
+    assert await types.template_offers(who, "enrolment") == []

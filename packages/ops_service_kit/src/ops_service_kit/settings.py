@@ -213,8 +213,16 @@ class Settings(BaseSettings):
     # The alias a chat reply reruns on when the person taps Think harder (OPS_THINK_HARDER_ALIAS); empty offers no chip.
     think_harder_alias: str = "thinking"
     # With the flag tool_search on, an agent with more granted tools than this searches for its tools instead
-    # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 20).
-    tool_search_above: int | None = Field(default=None, ge=0)
+    # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 30). The most is
+    # 120: the same number caps the pinned tools sent on every step, and a request to the model provider holds at most
+    # 128 tools, with the kernel's own built-in tools beside them.
+    tool_search_above: int | None = Field(default=None, ge=0, le=120)
+    # With the same flag, fewer tools whose schemas pass this many estimated tokens are searched for too; None the
+    # kernel's default (TOOL_SEARCH_TOKENS, 12000).
+    tool_search_tokens: int | None = Field(default=None, ge=0)
+    # Calls to present, search_tools and load_skill in one turn for an agent that sets none; None the kernel's
+    # default (MAX_BUILTIN_CALLS, 6).
+    max_builtin_calls: int | None = Field(default=None, ge=0)
     # The most tokens a document read may ask the model to write (OPS_EXTRACT_OUTPUT_TOKENS), sent on every read.
     # 8,000 is about 50 line items of five fields; the sample reads need under 1,500. Writing 8,000 inside
     # models-service's wait for a provider (PROVIDER_WAIT_S, 60 seconds) needs about 133 tokens a second, so on a
@@ -397,6 +405,13 @@ class Settings(BaseSettings):
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
     kb_ocr: Literal["off", "auto", "always"] = "auto"
+    # Whether a file source splits a lookup table into one piece per row by default (the `documents` steps). False is
+    # the old split, which every install starts on until row pieces are shown to answer no worse: new and settings-less
+    # sources split as they did before rows became pieces, and it is the way back if they answer worse. Only
+    # kb-service reads it, to choose the defaults it gives a source. It is false in the code and in the deploy files,
+    # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
+    # `true` here turns them on as the default for every source.
+    kb_table_rows_default: bool = False
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is
@@ -450,6 +465,9 @@ class Settings(BaseSettings):
     # How long kb-service waits for agents-service's "used by" on a knowledge base list or page, asked once: the page
     # answers without it (usage unknown) rather than hold the console for the agents endpoint's tries and timeout.
     kb_used_by_timeout_s: float = Field(default=5.0, gt=0)
+    # How long kb-service waits, once and with no retry, for platform-service to name the owners a knowledge page shows:
+    # past it the page shows the stored owners rather than wait on the directory.
+    kb_people_timeout_s: float = Field(default=2.0, gt=0)
     # The time one knowledge search's model steps share (rewrite, the question's embedding, rerank, in sequence); a
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
@@ -529,8 +547,16 @@ class Settings(BaseSettings):
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
     # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
-    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
-    risk_source: Literal["sample"] = "sample"
+    # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
+    # (ops_platform.risk.source_for) and needs the kb and agents endpoints.
+    risk_source: Literal["sample", "stored"] = "sample"
+    # How long a risk project's hub waits, once, for agents-service to name the project's agent or workflow; past it
+    # the hub opens with the name unknown.
+    risk_subject_read_timeout_s: float = Field(default=1.0, gt=0)
+    # How long an Ask in AI Risk waits for kb-service's one answer over a project's base and the team corpus: a search
+    # and a rerank of each base, then the model's answer, which kb-service bounds at kb_search_wait_s + kb_rerank_wait_s
+    # + kb_answer_wait_s (4 + 6 + 15 s) with some room for the second base. Past it the Ask fails with 503.
+    risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
@@ -599,6 +625,11 @@ class Settings(BaseSettings):
     # How long a platform token lives; a session renews it with its refresh token. Use cases shorten it to watch one
     # expire.
     platform_token_ttl_seconds: int = Field(default=900, ge=1, le=3600)
+    # How long after a console refresh token rotates the previous one is still accepted: a renewal's reply can be lost
+    # to a page that unloads before it is stored, and the next page then presents the spent token. Past the window a
+    # rotated token is a copy and ends the session. 0 accepts no previous token. A minute is the most: a copied token
+    # works for as long as the window lasts.
+    platform_refresh_grace_seconds: int = Field(default=30, ge=0, le=60)
     # Service tokens (I13): each service signs the tokens it sends to another's internal routes with its own Ed25519
     # key (base64url private text, kid e.g. "svc-agents-1"). Unset in dev, a key derived from a public seed is used
     # under kid "svc-dev"; outside dev an unset key refuses to start.
@@ -618,6 +649,7 @@ class Settings(BaseSettings):
             # documents:view, documents:run: kb-service indexes each file of a source from its reading in
             # documents-service. audit:create: its relay writes its settings changes to the account's audit log.
             # knowledge:run: a source's sync reaches the addresses the source names (a crawled site) through tools.
+            # settings:view: a base shows its owner by name, which platform-service gives for an email or user id.
             "kb": [
                 "files:view",
                 "files:create",
@@ -627,6 +659,7 @@ class Settings(BaseSettings):
                 "documents:run",
                 "audit:create",
                 "knowledge:run",
+                "settings:view",
                 # events:emit: it reports a source that keeps failing as a service event.
                 "events:emit",
             ],

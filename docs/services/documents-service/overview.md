@@ -190,7 +190,7 @@ column for every row as `line_items[*].amount`; `ops_extract/rules.py` holds the
 | `rows_sum` | a column (`rows`, or `fields` mixing columns and leaves) does not add up to `equals`; a list with no rows sums to 0, so an empty table fails its total |
 | `running_balance` | a row's `balance` is not the one before it (`opening` for the first row) plus its `amount` (or `credit` less `debit`), or the last is not `closing` |
 | `format` | a leaf or any cell of a column does not match `pattern` |
-| `required_if` | `field` is empty while `when` has a value |
+| `required_if` | `field` is empty while `when` has a value; a true-or-false `when` that reads false has none, and a true-or-false `field` that reads false is filled |
 | `ordered` | a column is not in ascending order |
 
 Apart from `rows_sum` on an empty list and `required_if`, a check runs only when the values it compares are there.

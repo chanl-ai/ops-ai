@@ -20,6 +20,7 @@ import type {
   SyncOptions,
   WrittenItemInput,
 } from '@/lib/types/knowledge';
+import { isRiskBaseName } from '@/lib/risk-base-name';
 import type { ListParams } from '@/lib/types/query';
 import { useCan } from './me-queries';
 import { useServerList } from './server-list';
@@ -51,8 +52,8 @@ const pollWhile = (running: boolean) => (running ? POLL_MS : false);
 
 export const useKnowledgeBases = (p: ListParams<KbFilters>) =>
   usePagedQuery({ queryKey: kk.kbs(p), queryFn: () => api.knowledge.kbs.list(p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((k) => k.indexing)) });
-export const useKnowledgeBase = (id: string) =>
-  useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), refetchInterval: (q) => pollWhile(!!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
+export const useKnowledgeBase = (id: string, enabled = true) =>
+  useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(!!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
 export const useAddPage = (id: string) => useWrite((i: { title: string; text: string }) => api.knowledge.kbs.addPage(id, i));
 export const useAddDocuments = (id: string) => useWrite((fileIds: string[]) => api.knowledge.kbs.addDocuments(id, fileIds), ['files']);
 export const useKbDocuments = (id: string, p: ListParams<DocumentFilters>, polling = false) =>
@@ -196,6 +197,24 @@ export const useKnowledgeBaseNames = (ids: string[]) => {
     },
   });
 };
+
+/**
+ * Whether the person's Knowledge list holds a risk base: a project's own ("Risk: <name>") or the team's Policy library.
+ * The server's search also matches descriptions and owners, so each page found is checked by name; a sample install,
+ * which makes neither, answers false.
+ */
+export const useSeesRiskBase = (enabled: boolean) =>
+  useTeamQuery({
+    queryKey: ['knowledge', 'sees-risk-base'],
+    enabled,
+    queryFn: async (): Promise<boolean> => {
+      for (const search of ['Risk: ', 'Policy library']) {
+        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { search, pageSize: 50 } }));
+        if (res.data.some((k) => isRiskBaseName(k.name))) return true;
+      }
+      return false;
+    },
+  });
 
 /**
  * The knowledge bases whose name matches `search`, 20 at most, searched on the server once typing pauses. `within` limits

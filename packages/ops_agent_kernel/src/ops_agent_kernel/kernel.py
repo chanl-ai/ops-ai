@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers, refusal_only, states_no_answer
+from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
@@ -60,6 +60,7 @@ from .events import (
 from .ports import BudgetReachedError, KernelPorts, KnowledgeUnavailableError
 from .structured import BUDGET_CODES, refusal_code
 from .types import (
+    TOOL_SEARCH_ABOVE,
     ApprovedCall,
     BaseAnswer,
     CitationRef,
@@ -86,6 +87,12 @@ SEARCH_KNOWLEDGE = "search_knowledge"
 # The search_knowledge argument that asks for every base of the team; set by the kernel only (_own_knowledge).
 ALL_TEAM = "allTeamKnowledgeBases"
 NO_OWN_KNOWLEDGE = "This agent has no knowledge bases to search; answer from the other tools, or say it is not known."
+# Added to search_knowledge's description: the knowledge block was already searched with the person's message, which on
+# a follow-up ("The second one.") names no topic, so the tool is only worth calling with the topic's own words.
+OWN_WORDS = (
+    "Passages found with the person's message, if any, are already given. Search with the words the topic is written "
+    "in (a policy's name, the situation, the step), never the message as written."
+)
 
 
 # The server a call to a name outside the agent's grants is recorded under: it reached none.
@@ -486,17 +493,71 @@ def _chat(messages: list[Json]) -> list[Json]:
     return strands_loop.chat_messages(messages)
 
 
+# What a node of a strict schema may carry. A node must say what it holds through one of _SHAPE; any keyword outside
+# _STRICT_KEYS (patternProperties, oneOf, allOf, default, unevaluatedProperties, ...) makes the schema loose.
+_SHAPE = frozenset({"type", "$ref", "anyOf", "enum", "const"})
+_STRICT_KEYS = _SHAPE | {
+    "properties", "required", "additionalProperties", "items", "$defs", "definitions", "description", "title",
+    "format", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minItems",
+    "maxItems",
+}  # fmt: skip
+
+
+def _closed(schema: object) -> bool:
+    """The schema is an object and every node in it, at any depth, has the shape OpenAI's strict mode accepts: each
+    object refuses extra keys and requires all its properties, each node says what it holds, and no node uses a keyword
+    strict mode lacks. Walks only the subschema keywords, so a field's name is never read as a keyword."""
+    if not isinstance(schema, dict):
+        return False
+    root = cast(Json, schema)
+    return root.get("type") == "object" and _strict_node(root)
+
+
+def _strict_node(schema: object) -> bool:
+    if not isinstance(schema, dict):
+        return False
+    node = cast(Json, schema)
+    if not set(node) <= _STRICT_KEYS or not set(node) & _SHAPE:
+        return False
+    kind = node.get("type")
+    kinds = cast(list[object], kind) if isinstance(kind, list) else [kind]
+    subs: list[object] = []
+    if "object" in kinds or "properties" in node or "additionalProperties" in node:
+        props = node.get("properties", {})
+        required = node.get("required", [])
+        if (
+            node.get("additionalProperties") is not False
+            or not isinstance(props, dict)
+            or not isinstance(required, list)
+        ):
+            return False
+        fields = cast(Json, props)
+        if set(fields) != set(cast(list[object], required)):
+            return False
+        subs.extend(fields.values())
+    if "items" in node:
+        subs.append(node["items"])
+    if "anyOf" in node:
+        if not isinstance(listed := node["anyOf"], list):
+            return False
+        subs.extend(cast(list[object], listed))
+    for k in ("$defs", "definitions"):
+        if k in node:
+            if not isinstance(named := node[k], dict):
+                return False
+            subs.extend(cast(Json, named).values())
+    return all(_strict_node(s) for s in subs)
+
+
 def _response_format(schema: Json | None) -> Json | None:
     if schema is None:
         return None
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "final_result",
-            "description": "The step's answer, matching its schema",
-            "schema": schema,
-        },
-    }
+    spec: Json = {"name": "final_result", "description": "The step's answer, matching its schema", "schema": schema}
+    # Anthropic's OpenAI-compatible endpoint refuses a json_schema format without `strict`; OpenAI refuses `strict`
+    # on a schema with optional properties or open objects. A closed schema (every AI step's) is sent strict.
+    if _closed(schema):
+        spec["strict"] = True
+    return {"type": "json_schema", "json_schema": spec}
 
 
 # How much of a reply that is not the asked-for JSON a schema failure keeps.
@@ -1007,7 +1068,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
 
     return contract.LoopTool(
         grant.name,
-        grant.description,
+        f"{grant.description} {OWN_WORDS}" if grant.name == SEARCH_KNOWLEDGE else grant.description,
         grant.input_schema,
         call,
         offered,
@@ -1068,12 +1129,28 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
 async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> list[Passage]:
     """The knowledge block: the bases' own retrieval settings decide how many passages return (kb-service), and
     their answer settings are kept for the end of the turn."""
-    query = (req.search_text or req.user_turn or "").strip()
+    query = (req.search_text or _with_previous_ask(req)).strip()
     if not req.kb_ids or not query:
         return []
     found = await ports.knowledge.search(query, req.kb_ids)
     state.kb_answers.update(getattr(found, "answers", None) or {})
     return list(found)
+
+
+# The kb search takes a question of at most 500 characters; a long paste earlier keeps only its end, nearest the ask.
+_EARLIER_ASK_MAX = 500
+
+
+def _with_previous_ask(req: TurnRequest) -> str:
+    """The person's message, and their previous one when the agent's last reply only asked them a question: the
+    answer to it ("Okafor, their annual review") rarely names what the bases cover. Any other turn searches alone, so
+    a new topic does not bring back passages of the old one."""
+    now = req.user_turn or ""
+    last = req.transcript[-1] if req.transcript else None
+    if not now or last is None or last.role != "assistant" or not only_asks(last.content):
+        return now
+    before = next((m.content for m in reversed(req.transcript) if m.role == "user"), "")[-_EARLIER_ASK_MAX:]
+    return f"{before}\n{now}" if before else now
 
 
 def _own_knowledge(req: TurnRequest, arguments: Json) -> Json | None:
@@ -1398,15 +1475,39 @@ async def run_turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[Kernel
             yield event
 
 
+def _schema_tokens(grants: list[ToolGrant]) -> int:
+    """The granted tools' schemas as the model would be sent them, estimated at 4 characters of JSON a token."""
+    sent = [{"name": g.name, "description": g.description, "parameters": g.input_schema} for g in grants]
+    return len(json.dumps(sent)) // 4
+
+
+def _pins_offered(grants: list[ToolGrant], pinned: frozenset[str], budget: int | None, limit: int) -> set[str]:
+    """The pinned tools sent on every step while tools are searched: in name order, each one that still fits the token
+    budget and keeps the offered tools (search_knowledge included) at or under `limit`. A pin past either is found by
+    search_tools like any other tool, so a long pin list cannot fill the prompt or pass the provider's cap on tools
+    in one request. No budget leaves the tokens unbounded."""
+    by_name = {g.name: g for g in grants}
+    taken = [by_name[SEARCH_KNOWLEDGE]] if SEARCH_KNOWLEDGE in by_name else []
+    for name in sorted(pinned & (by_name.keys() - {SEARCH_KNOWLEDGE})):
+        if len(taken) < limit and (budget is None or _schema_tokens([*taken, by_name[name]]) <= budget):
+            taken.append(by_name[name])
+    return {g.name for g in taken}
+
+
 async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEvent]:
     """One turn's events as the model's loop produces them."""
     # Every turn may present a shaped answer (a comparison table) without a tool behind it. A structured
     # call with no tools (memory extraction, a workflow's AI step) answers with its schema's JSON only, so it is offered
     # nothing to call.
     builtins = bool(req.tools) or req.output_schema is None
-    # Many tools: each is deferred and the kernel's deferred `search_tools` reveals the ones the model finds.
-    above = req.settings.tool_search_above
-    searching = builtins and above is not None and len(req.tools) > above
+    # Many tools, or schemas long enough to fill the prompt: each is deferred and the kernel's deferred `search_tools`
+    # reveals the ones the model finds.
+    above, budget = req.settings.tool_search_above, req.settings.tool_search_tokens
+    searching = (
+        builtins
+        and above is not None
+        and (len(req.tools) > above or (budget is not None and _schema_tokens(req.tools) > budget))
+    )
     plans = builtins and loop_kinds.has_plan(req.loop)
     state = _TurnState(
         req=req,
@@ -1418,7 +1519,18 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         },
         modes=modes.Modes(fixed=req.loop.kind != "auto"),
     )
-    tools = [_tool(state, ports, g, deferred=searching) for g in sorted(req.tools, key=lambda t: t.name)] + (
+    # search_knowledge is never deferred: search_tools does not return it, so a hidden one would leave the agent's
+    # bases unreachable and its answer uncited once it has more tools than the threshold. A pinned tool is the
+    # builder's choice to offer on every step, so it is not deferred either, while the pins fit the token budget and the
+    # hide point's count. A hide point of 0 (always search) still lets the default count of pins through.
+    kept = {
+        SEARCH_KNOWLEDGE,
+        *_pins_offered(req.tools, req.settings.pinned_tools, budget, above or TOOL_SEARCH_ABOVE),
+    }
+    tools = [
+        _tool(state, ports, g, deferred=searching and g.name not in kept)
+        for g in sorted(req.tools, key=lambda t: t.name)
+    ] + (
         [
             _present(state),
             *([_plan(state)] if plans else []),
@@ -1561,6 +1673,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 run=state.run.model_copy(deep=True) if state.tracks else None,
                 modes=list(state.modes.steps),
                 plan_required=state.plan_required,
+                discovery_cap_reached=req.settings.max_builtin_calls if state.builtins_refused is not None else None,
                 **extra,
             )
         )
@@ -2026,7 +2139,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         "completed",
         "final",
         bar_met=bar_met,
-        no_answer=withheld_by_base or bool(asked and req.user_turn and not passages and not state.order),
+        # A question back to the person found nothing to cite because it states nothing; it is not a missed answer.
+        no_answer=withheld_by_base
+        or bool(asked and req.user_turn and not passages and not state.order and not only_asks(state.text)),
         **shaped,
         **({"guardrail": noted} if noted is not None else {}),
     )

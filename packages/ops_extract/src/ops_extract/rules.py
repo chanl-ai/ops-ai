@@ -326,7 +326,10 @@ def _fails(check: Check, values: Json) -> bool | None:
         got = [v for v in _given(values, _text(check, "field")) if v is not None]
         return None if pattern is None or not got else any(not pattern.search(str(v)) for v in got)
     if kind == REQUIRED_IF:
-        if _empty(_one(values, _text(check, "when"))):
+        # An unticked box asks for nothing, so as the trigger false counts as empty; as the field asked for, false is an
+        # answer (`_empty` does not count it empty).
+        trigger = _one(values, _text(check, "when"))
+        if _empty(trigger) or trigger is False:
             return None
         return _empty(_one(values, _text(check, "field")))
     if kind == ORDERED:

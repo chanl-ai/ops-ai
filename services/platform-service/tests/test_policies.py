@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_access import POLICIES
 from ops_access.policies import BY_KEY, KINDS
 from ops_identity import dev_service_signer, mint_service_token
-from ops_platform.store.policies import PolicyStore
+from ops_platform.store.policies import Expect, PolicyChanged, PolicyStore
 from ops_platform.store.roles import RoleStore
 from ops_platform.store.tables import audit_entries, members, tenants
 from ops_platform.store.tenancy import TenantDb
@@ -38,6 +38,8 @@ DEFAULTS: dict[str, Any] = {
     "chatThreadsOwnerOnly": True,
     "egressNewHosts": "ask_security",
     "securityTeamAddsSecrets": False,
+    "riskBusinessLines": {},
+    "riskCorpusKbId": {},
     "memoryRetentionDays": None,
     "reviewSlaHours": 8,
     "mcpConnectionHours": 8,
@@ -66,6 +68,8 @@ DEFAULTS: dict[str, Any] = {
     "evalsRequired": {},
     # No plugin is on until the platform admin turns it on for the install.
 }
+# What GET /v1/policies lists while the install's AI Risk area is off: the AI Risk settings are left out.
+LISTED = {k: v for k, v in DEFAULTS.items() if BY_KEY[k].shown_on != "risk"}
 # The AI uses: the one documented exception to open defaults, off until a team turns them on.
 OFF_UNTIL_ON = ("aiSteps", "taskAssist", "checkBeforeSend", "pageImages")
 ADA = "ada@harborpine.example"
@@ -138,6 +142,23 @@ async def test_a_value_the_policy_does_not_take_is_refused_and_nothing_written(
     assert await audit(engine, t) == []
 
 
+async def test_a_team_write_that_expects_a_value_is_refused_when_another_write_changed_it(signin: SignInRig) -> None:
+    # Two real teams: the audit entry of a write names its team.
+    team_a, _ = await _team_admin(signin, "ana")
+    team_b, _ = await _team_admin(signin, "ben")
+    t, store = signin.tenant, PolicyStore(TenantDb(signin.engine))
+    await store.set(t, "riskBusinessLines", ["A"], by=ADA, request_id="r1", team_id=team_a)
+    with pytest.raises(PolicyChanged):
+        await store.set(t, "riskBusinessLines", ["B"], by=ADA, request_id="r2", team_id=team_a, only_if=Expect(None))
+    assert (await store.values(t))["riskBusinessLines"] == {team_a: ["A"]}
+    await store.set(t, "riskBusinessLines", ["B"], by=ADA, request_id="r3", team_id=team_a, only_if=Expect(["A"]))
+    # Another team's part is its own: it is unset there, whatever team A holds.
+    await store.set(t, "riskBusinessLines", ["C"], by=ADA, request_id="r4", team_id=team_b, only_if=Expect(None))
+    assert (await store.values(t))["riskBusinessLines"] == {team_a: ["B"], team_b: ["C"]}
+    written = [e for e in await audit(signin.engine, t) if e[0] == "policy.set"]
+    assert [e[1] for e in written] == ["riskBusinessLines"] * 3, "the refused write left no entry"
+
+
 async def test_one_tenants_setting_does_not_reach_another(engine: AsyncEngine) -> None:
     db, a, b = TenantDb(engine), await tenant(engine), await tenant(engine)
     await PolicyStore(db).set(a, "stepUp", True, by=ADA, request_id="r1")
@@ -156,7 +177,7 @@ async def test_only_who_holds_settings_manage_changes_a_policy_and_the_change_is
     assert (await signin.public.get("/v1/policies", headers=other)).status_code == 200
 
     listed = await signin.public.get("/v1/policies", headers=signin.admin)
-    assert {p["key"]: p["value"] for p in listed.json()["data"]} == DEFAULTS
+    assert {p["key"]: p["value"] for p in listed.json()["data"]} == LISTED
     assert next(p for p in listed.json()["data"] if p["key"] == "stepUp")["changedBy"] == "settings.manage"
     put = await signin.public.put("/v1/policies/stepUp", json={"value": True}, headers=signin.admin)
     assert put.status_code == 200, put.text
@@ -168,9 +189,10 @@ async def test_only_who_holds_settings_manage_changes_a_policy_and_the_change_is
         "effect": "",
         "kind": "bool",
         "title": "Step-up on every approval",
+        "shownOn": "policies",
     }
     listed = await signin.public.get("/v1/policies", headers=signin.admin)
-    assert {p["key"]: p["value"] for p in listed.json()["data"]} == {**DEFAULTS, "stepUp": True}
+    assert {p["key"]: p["value"] for p in listed.json()["data"]} == {**LISTED, "stepUp": True}
     assert ("policy.set", "stepUp", {"before": False, "after": True}) in await audit(signin.engine, signin.tenant)
     # A token minted after the change carries it, as does /me; services read the value there.
     again = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
@@ -322,7 +344,7 @@ async def test_every_member_reads_the_policies_and_only_the_cell_holder_changes_
         _, who = await _team_admin(signin, name, role=role)
         listed = await signin.public.get("/v1/policies", headers=who)
         assert listed.status_code == 200, listed.text
-        assert {p["key"]: p["value"] for p in listed.json()["data"]} == DEFAULTS
+        assert {p["key"]: p["value"] for p in listed.json()["data"]} == LISTED
         one = await signin.public.get("/v1/policies/reviewSlaHours", headers=who)
         assert one.status_code == 200 and one.json()["data"]["value"] == 8, one.text
     refused = await signin.public.put("/v1/policies/reviewSlaHours", json={"value": 4}, headers=who)
@@ -333,8 +355,44 @@ async def test_every_policy_says_how_it_is_drawn_and_what_it_is_called(signin: S
     """The Policies page draws each row from its kind and title: a policy added without them would show as a
     blank row or be guessed from its value's shape."""
     rows = (await signin.public.get("/v1/policies", headers=signin.admin)).json()["data"]
-    assert {r["key"]: r["kind"] for r in rows} == {p.key: p.kind for p in POLICIES}
+    assert {r["key"]: r["kind"] for r in rows} == {p.key: p.kind for p in POLICIES if p.shown_on != "risk"}
     assert all(r["kind"] in KINDS and r["title"] for r in rows), rows
+    shown = {r["key"]: r["shownOn"] for r in rows}
+    assert (shown["appChangesByApp"], shown["appsChangeWithoutAsking"], shown["stepUp"]) == (
+        "approvals",
+        "approvals",
+        "policies",
+    )
+
+
+@pytest.fixture
+def risk_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+
+
+async def test_business_lines_are_listed_with_risk_on_and_take_names_of_80(risk_on: None, signin: SignInRig) -> None:
+    rows = (await signin.public.get("/v1/policies", headers=signin.admin)).json()["data"]
+    assert next(r["shownOn"] for r in rows if r["key"] == "riskBusinessLines") == "risk"
+    long = await signin.public.put("/v1/policies/riskBusinessLines", json={"value": ["x" * 81]}, headers=signin.admin)
+    assert long.status_code == 400, long.text
+    put = await signin.public.put(
+        "/v1/policies/riskBusinessLines", json={"value": ["Retail lending"]}, headers=signin.admin
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["data"]["value"] == {signin.security_team: ["Retail lending"]}
+
+
+async def test_business_lines_set_through_policies_keep_the_add_routes_limit_of_50(
+    risk_on: None, signin: SignInRig
+) -> None:
+    """The add route stops at 50 lines; the policy route writes the same value, so it must stop there too."""
+    lines = [f"Line {n}" for n in range(51)]
+    over = await signin.public.put("/v1/policies/riskBusinessLines", json={"value": lines}, headers=signin.admin)
+    assert over.status_code == 400, over.text
+    put = await signin.public.put("/v1/policies/riskBusinessLines", json={"value": lines[:50]}, headers=signin.admin)
+    assert put.status_code == 200, put.text
+    shown = await signin.public.get("/v1/risk/business-lines", headers=signin.admin)
+    assert len(shown.json()["data"]["data"]) == 50, shown.text
 
 
 async def test_a_team_lists_the_apps_whose_writes_wait_through_the_route(signin: SignInRig) -> None:

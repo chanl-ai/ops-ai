@@ -329,6 +329,19 @@ def test_people_invite_sends_nothing_without_send(monkeypatch: pytest.MonkeyPatc
     assert json.loads(seen[-1].content) == {"emails": ["a@bank.example"], "role": "viewer"}
 
 
+def test_risk_lines_lists_and_adds_the_acting_teams_business_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok({"data": ["Retail lending", "Wealth advisory"]})))
+    assert main(["risk", "lines", "list"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/business-lines")
+    assert "Wealth advisory" in capsys.readouterr().out
+    assert main(["risk", "lines", "add", "Wealth advisory", "--json"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/business-lines")
+    assert json.loads(seen[-1].content) == {"name": "Wealth advisory"}
+
+
 def test_models_test_spends_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

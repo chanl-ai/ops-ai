@@ -33,6 +33,9 @@ await withUiStack(
       const page = await consoleSignIn(browser, consoleUrl, JAMES, PASSWORD, errors);
       // What a person sees of it: its row on the Workflows page, and whether Start run offers it.
       const seen = async () => {
+        // The console paints a list from its saved cache (IndexedDB 'ops-console') before the server answers, so the
+        // cache is dropped first: the row seen is then the one the server holds after the archive or restore.
+        await page.evaluate(() => new Promise((done) => { const q = indexedDB.deleteDatabase('ops-console'); q.onsuccess = q.onerror = q.onblocked = () => done(null); }));
         await page.goto(`${consoleUrl}/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByPlaceholder('Search workflows…').fill(TAG);
         const listed = await page.getByRole('row').filter({ hasText: NAME }).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);

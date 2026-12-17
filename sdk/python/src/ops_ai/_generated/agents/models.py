@@ -3226,6 +3226,22 @@ class ToolOption(TypedDict, closed=True):
     label: str
 
 
+PinnedItem: TypeAlias = str
+
+
+class ToolUse(TypedDict, closed=True):
+    discoveryCap: NotRequired[int | None]
+    knowledgeSearch: NotRequired[bool | None]
+    pinned: NotRequired[list[PinnedItem] | None]
+
+
+class ToolUseView(TypedDict, closed=True):
+    discoveryCap: NotRequired[int | None]
+    discoveryCapDefault: NotRequired[int | None]
+    knowledgeSearch: NotRequired[bool | None]
+    pinned: NotRequired[list[str]]
+
+
 class ToolUser(TypedDict, closed=True):
     id: str
     kind: Literal["agent", "workflow"]
@@ -3754,6 +3770,7 @@ class AgentPatch(TypedDict, closed=True):
     skillMenu: NotRequired[JsonValue]
     templateId: NotRequired[str | None]
     toolIds: NotRequired[JsonValue]
+    tools: NotRequired[JsonValue]
     widgetPins: NotRequired[JsonValue]
     widgets: NotRequired[JsonValue]
 
@@ -5656,6 +5673,7 @@ class Agent(TypedDict, closed=True):
     teamName: NotRequired[str | None]
     templateId: NotRequired[str | None]
     toolIds: list[str]
+    tools: NotRequired[ToolUseView]
     updatedAt: str
     usedIn: list[UsedIn]
     uses: NotRequired[AgentUses]
@@ -6421,6 +6439,7 @@ class AgentSpec(TypedDict, closed=True):
     skillMenu: NotRequired[Literal["team", "attached", "off"]]
     skills: NotRequired[list[str | SkillRef] | None]
     toolIds: NotRequired[list[ToolId] | None]
+    tools: NotRequired[ToolUse | None]
     whenUnsure: NotRequired[Literal["handoff", "ask", "decline"]]
     widgets: NotRequired[Widgets | None]
 

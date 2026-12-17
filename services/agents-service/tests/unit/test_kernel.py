@@ -16,6 +16,7 @@ from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names
 from ops_agent_kernel.types import (
+    MAX_BUILTIN_CALLS,
     AgentSettings,
     ApprovedCall,
     LoopSettings,
@@ -271,7 +272,7 @@ async def test_an_agent_capped_at_one_model_call_a_reply_is_offered_no_tool_and_
 
 def at_once_model(tool: str, args: dict[str, Any], count: int) -> ModelEndpoint:
     """A model whose first response calls `tool` `count` times at once and whose next answers in text: an agent asked
-    to do five things together that reaches for one kernel tool five times."""
+    to do more things together than the cap allows, which reaches for one kernel tool once per thing."""
 
     def script(messages: list[Json], tools: list[Json]) -> Answer:
         if not first_step(messages):
@@ -293,8 +294,11 @@ async def test_kernel_tools_called_together_past_their_cap_are_refused_and_the_t
             replace(SETTINGS, widgets_per_turn=1),
         ),
     ):
-        req = TurnRequest("t1", "th1", settings, [], user_turn="Ask all five.")
-        model = KernelPorts(model=at_once_model(tool, args, 5), tools=RecordingTools(), knowledge=FixedKnowledge([]))
+        req = TurnRequest("t1", "th1", settings, [], user_turn="Ask for one more than the cap allows.")
+        calls = MAX_BUILTIN_CALLS + 1
+        model = KernelPorts(
+            model=at_once_model(tool, args, calls), tools=RecordingTools(), knowledge=FixedKnowledge([])
+        )
         _, result = await run(req, model)
         assert result.stop_reason == "final" and "step limit" not in result.text, (tool, result.text)
         assert "Here is what I found." in result.text, (tool, result.text)

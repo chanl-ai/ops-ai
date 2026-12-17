@@ -15,7 +15,7 @@ from typing import Any, cast
 
 from ops_contracts.field_values import normalise
 from ops_extract import prompt
-from ops_extract.checks import cleaned, fold
+from ops_extract.checks import cleaned, fold, in_quote, zero_amount_word
 from ops_extract.result import ONE_READER_WHY
 from ops_extract.shapes import CONTAINERS, GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
@@ -61,15 +61,23 @@ def same(field: FieldDefinition, a: JsonValue, b: JsonValue) -> bool:
     return ca is not None and ca == cb
 
 
-def doubts(field: FieldDefinition, first: JsonValue, second: JsonValue, markdown: str) -> list[str]:
-    """Why a field's first read needs the judge; empty when both readers agree and the value checks out."""
+def doubts(
+    field: FieldDefinition, first: JsonValue, second: JsonValue, markdown: str, *, in_row: bool = False
+) -> list[str]:
+    """Why a field's first read needs the judge; empty when both readers agree and the value checks out. A cell of a
+    list row that prints Free, Included or Waived for an amount holds a printed 0, not text that fails to parse."""
     why: list[str] = []
     if first is not None:
         kind = str(field.get("type") or "text")
-        if kind in PARSED_TYPES and _canonical(field, first) is None:
+        unparsed = kind in PARSED_TYPES and _canonical(field, first) is None
+        if unparsed and not (in_row and zero_amount_word(field, first)):
             why.append(f"{UNPARSED} {kind}")
         text = fold(markdown)
-        if fold(str(first)) not in text and fold(str(first)).replace(" ", "") not in text.replace(" ", ""):
+        if kind == "boolean":
+            # A page prints a true-or-false value as a word ("No" for false), never as the JSON value.
+            if not in_quote(field, _canonical(field, first), markdown):
+                why.append(ABSENT)
+        elif fold(str(first)) not in text and fold(str(first)).replace(" ", "") not in text.replace(" ", ""):
             why.append(ABSENT)
     if not same(field, first, second):
         why.append(DISAGREE)
@@ -158,17 +166,22 @@ def compared(
     is doubted as read by one reader."""
     out: dict[str, Json] = {}
 
-    def leaf(f: FieldDefinition, path: str, a: JsonValue, b: JsonValue, why: list[str] | None = None) -> None:
-        said: list[JsonValue] = [*(why if why is not None else doubts(f, a, b, markdown))]
+    def leaf(
+        f: FieldDefinition, path: str, a: JsonValue, b: JsonValue, why: list[str] | None = None, *, in_row: bool = False
+    ) -> None:
+        said: list[JsonValue] = [*(why if why is not None else doubts(f, a, b, markdown, in_row=in_row))]
         out[path] = {"first": a, "second": b, "doubts": said, "type": kind_of(f)}
 
-    def walk(f: FieldDefinition, path: str, a: JsonValue, b: JsonValue, row: tuple[Json | None, int | None]) -> None:
+    def walk(
+        f: FieldDefinition, path: str, a: JsonValue, b: JsonValue, row: tuple[Json | None, int | None],
+        *, in_row: bool = False,
+    ) -> None:  # fmt: skip
         kind = kind_of(f)
         if kind == GROUP:
             ga = a if isinstance(a, dict) else {}
             gb = b if isinstance(b, dict) else {}
             for c in children(f):
-                walk(c, f"{path}.{c['key']}", ga.get(c["key"]), gb.get(c["key"]), row)
+                walk(c, f"{path}.{c['key']}", ga.get(c["key"]), gb.get(c["key"]), row, in_row=in_row)
             return
         if kind == LIST:
             ra, rb = _rows(a), _rows(b)
@@ -180,7 +193,8 @@ def compared(
                 page = _page(one)
                 for c in children(f):
                     walk(c, f"{path}[{i}].{c['key']}", _cells(one).get(c["key"]),
-                         _cells(other).get(c["key"]) if other is not None else None, (other, page))  # fmt: skip
+                         _cells(other).get(c["key"]) if other is not None else None,
+                         (other, page), in_row=True)  # fmt: skip
             spare = [j for j in range(len(rb)) if j not in pair.values() and (seen is None or _page(rb[j]) in seen)]
             if spare:
                 out[path] = {"first": len(ra), "second": len(rb), "doubts": [ROWS], "type": LIST}
@@ -192,7 +206,7 @@ def compared(
         elif row != (None, None) and partner is None:
             leaf(f, path, va, vb, [ROWS])
         else:
-            leaf(f, path, va, vb)
+            leaf(f, path, va, vb, in_row=in_row)
 
     for f in fields:
         walk(f, f["key"], first.get(f["key"]), second.get(f["key"]), (None, None))

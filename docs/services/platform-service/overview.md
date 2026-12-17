@@ -53,7 +53,7 @@ sequenceDiagram
 | Credential | Shape | Verified by |
 |---|---|---|
 | Platform token | EdDSA JWT, 15 minutes, `aud` listing every user-facing service, claims per spec section 4 | Each service, against `GET /.well-known/jwks.json` |
-| Refresh token | `<session id>.<secret>`, rotated on every refresh; a reused one ends the session | platform-service |
+| Refresh token | `<session id>.<secret>`, rotated on every refresh; the previous one still renews until `OPS_PLATFORM_REFRESH_GRACE_SECONDS` after the rotation, however often it is presented in that time (each renewal gives a new token and is audited as `auth.refresh_grace`; the token from the lost reply is spent, and presenting it ends the whole session); a token two rotations back, or the previous one after the window, ends the session | platform-service |
 | API key | `ok_<id>.<secret>`, secret shown once, SHA-256 at rest, optional expiry, optional target (one agent or workflow); scopes `read` (GET, HEAD, OPTIONS only) and `write`, one list (`ops_identity.KEY_SCOPES`) that the key check enforces and `GET /v1/settings/lookups` serves to the keys screen | platform-service, via `POST /v1/auth/introspect` |
 | Service token | EdDSA JWT, 60 seconds, signed with the calling service's own key, `sub` bound to that key | The callee's `ServiceAuth` |
 | Step-up token | EdDSA JWT, 5 minutes, same key and `aud` as the platform token, `kind` and `typ` `step_up`, `sub` and `email` the person who re-entered their password (`POST /v1/auth/step-up`) or signed in again at their SSO provider (`POST /v1/auth/step-up/sso/*`), audited as `auth.step_up` with the method | agents-service `require_step_up`, against the cached key set; refused as a session by every service |
@@ -67,6 +67,7 @@ sequenceDiagram
 | `OPS_PLATFORM_SIGNING_KEY`, `OPS_PLATFORM_SIGNING_KID` | unset, `platform-1` | Required outside dev; dev derives a key from a public seed under kid `platform-dev` |
 | `OPS_PLATFORM_AUDIENCES` | every user-facing service | The `aud` of a person's token |
 | `OPS_PLATFORM_TOKEN_TTL_SECONDS` | 900 | Use cases shorten it to watch a token expire |
+| `OPS_PLATFORM_REFRESH_GRACE_SECONDS` | 30 (0 to 60) | How long after a console refresh token rotates the previous one is still accepted, measured from the rotation: a page can unload before it stores the renewal's reply. 0 accepts none. Assistant renewals have no window |
 | `OPS_PLATFORM_DEMO_PASSWORD` | `northfield-demo` | Dev only, for a person with no stored password; unset outside dev |
 | `OPS_PLATFORM_PUBLIC_URL`, `OPS_CONSOLE_URL` | unset | platform-service's public origin (the OIDC redirect URI `/v1/auth/oidc/callback`, the SAML consumer URL `/v1/auth/saml/acs`, the SAML entity id `/v1/auth/saml`) and the console's origin (`/sso/callback`, `/reset-password/<token>`); unset, SSO and reset answer 503 |
 | `OPS_SIGNIN_FETCH_RANGES` | `[]` | Private networks (CIDR) that identity-provider metadata and OIDC discovery may reach; every other fetch must be https to a public address, connected to the address checked (`ops_service_kit.public_address`) |
@@ -77,7 +78,7 @@ sequenceDiagram
 | `OPS_SIGNIN_FLOW_SECONDS`, `OPS_PASSWORD_RESET_SECONDS` | 600, 3600 | How long an SSO round trip and a reset link live |
 | `OPS_MAIL_PROVIDER` and its settings | `none` | Reset links go out through `packages/ops_email`; `none` makes forgot answer 503 `mail_not_configured` |
 | `OPS_PLATFORM_SEED_FILE` | `services/platform-service/tests/fixtures/people.json` | Dev seed: `team_ops` with an admin, a builder and an approver |
-| `OPS_RISK_SOURCE`, `OPS_RISK_SAMPLE_FILE` | `sample`, `services/platform-service/seed/risk-sample.json` | Where the Risk area's reads come from (flag `risk_area`); `sample` serves the fictional portfolio in the file to every team and marks each answer `source: "sample"` |
+| `OPS_RISK_SOURCE`, `OPS_RISK_SAMPLE_FILE` | `sample`, `services/platform-service/seed/risk-sample.json` | Where the Risk area's reads come from (flag `risk_area`); `sample` serves the fictional portfolio in the file to every team and refuses writes; `stored` serves each team's saved projects and needs `OPS_KB_URL` |
 | `OPS_SERVICE_SIGNING_KEY`, `OPS_SERVICE_SIGNING_KID` | unset, `svc-dev` | A calling service's own key; required outside dev |
 | `OPS_SERVICE_PUBLIC_KEYS` | `{}` | `{kid: {"service", "x"}}`: the services the internal app trusts |
 | `OPS_WORKSPACE_RESTORE_DAYS`, `OPS_TEAM_DELETE_AFTER_DAYS` | 30, 30 | How long a closed workspace can be restored before the purge, and how long a team stays archived before it can be deleted; uc-529 sets the second to 0 |
@@ -194,10 +195,23 @@ as picker choices by email (a Human Task sent back to a person), searched in the
 `GET /v1/risk/portfolio`, `GET /v1/risk/projects/{project_id}/hub` and `GET /v1/risk/assessments/{assessment_id}/draft`
 (`src/ops_platform/api/risk_routes.py`) answer only while the install turns `risk_area` on; off, each answers 404. Each
 acts in one team as every team route does (another team: 403 `team_forbidden`) and reads through one `RiskSource`
-(`src/ops_platform/risk.py`), chosen by `OPS_RISK_SOURCE`. The only source today serves a fictional sample; every
-answer carries `source`, `sample` or `stored`, which the console shows as a Sample data badge. The area adds no cell to
-the roles grid yet, so each route needs `access.manage` in the acting team (403 `admin_required` otherwise) and the
-console offers the AI Risk row to the same people. Use case: uc-991.
+(`src/ops_platform/risk.py`), chosen by `OPS_RISK_SOURCE`: `sample` serves a fictional portfolio, `stored` the team's
+saved projects (`risk_projects`, team-owned, isolated on both databases). Every answer carries `source`, `sample` or
+`stored`, which the console shows as a Sample data badge. Every route needs `access.manage` in the acting team
+(403 `admin_required`) and a person's sign-in: an API key gets 401 `person_sign_in_required`. The console offers the AI Risk row to the same
+people. Use case: uc-991.
+
+`POST /v1/risk/projects` saves a project (`src/ops_platform/risk_projects.py`): name (unique in the team in any case),
+kind (`agent`, `workflow`, `outside_system`, `vendor_feature`, `model`, or none for Other), the agent or workflow for
+those two kinds by id only, business line from the team's `riskBusinessLines`, uses AI and residual rating (left out: Not rated until assessed), and
+an owner, `ownerUserId` (left out: the creator). The owner must be an active member of the acting team (400 otherwise),
+picked from `GET /v1/risk/owner-options`; naming an owner grants them no access to the project. Every
+check runs first; then it makes the knowledge base `kb_<project id>`, "Risk: {name}", in kb-service as the person
+(`src/ops_platform/as_person.py`), then the row and its audit entry. A sample install refuses 409 `sample_source`;
+kb-service not answering gets one delete and 503 `knowledge_unavailable`; a row refused after the base gets one delete
+and 409; the same body with the same `id` again answers 200 with the project, or saves it on a base an interrupted
+create left. The hub names the project's agent or workflow by its current name, read after the hub's transaction ends
+with one attempt of `OPS_RISK_SUBJECT_READ_TIMEOUT_S` (1 second). `OPS_RISK_SOURCE=stored` needs `OPS_KB_URL`.
 
 ## Operations
 

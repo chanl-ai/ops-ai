@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-16",
+  "title": "Admins see the right fix for a refused model key",
+  "description": "After a reload, an admin no longer briefly reads that they should ask an admin; the reply waits a moment and then offers Model providers.",
+  "tag": "fix"
+}

@@ -361,10 +361,12 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-992 | models-service | A rate-limited model call is retried and answered once | none | `models-service/a-rate-limited-model-call-is.md` |
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | `(no doc)` |
 | uc-agents-5 | agents-service | A person sets up a new agent tab by tab and tests it in chat | ui | `(no doc)` |
+| uc-agents-6 | agents-service | A case record keeps its case number and account id readable and masks a person's own numbers | api | `(no doc)` |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | `kb-service/open-one-document-in-the-sheet.md` |
 | uc-994 | kb-service | A document says what it is and what it claims | api, cli | `kb-service/a-document-says-what-it-is.md` |
 | uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |
 | uc-996 | tools-service | A tool asks first at once | api, sdk, cli | `tools-service/a-tool-asks-first-at-once.md` |
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
 | uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | `documents-service/one-notice-of-a-packet-is.md` |
-| uc-999 | documents-service | A read the model could not finish goes to a person who must fill the required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
+| uc-999 | documents-service | An unfinished read waits for a person to type its required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
+| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | `platform-service/a-risk-admin-creates-a-project.md` |

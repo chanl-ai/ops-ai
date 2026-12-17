@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 import { onePage, openPages, pagesToFree, type DrawnPage, type PageSet, type PageSize } from './document-pages';
+import { previewKind } from './document-preview';
+import { CsvDocument, NoPreview, TextDocument } from './document-text-view';
 
 /** Where a field's value sits on a page, as fractions of the page from its top left (documents-service). */
 export interface ViewerBox {
@@ -49,20 +51,20 @@ function pageSize(page: PdfPage): PageSize {
 
 /**
  * A document's pages drawn with pdf.js, so each field's box can sit over the text it was read from. Selecting a field
- * highlights its boxes and scrolls them into view; clicking a box selects its field. An image is one page. Shared by
- * the file page and the read check.
+ * highlights its boxes and scrolls them into view; clicking a box selects its field. An image is one page.
  *
  * Page 1 is drawn before anything shows. Every page has its place in the column from the start, sized like page 1 until
  * its own size is read, and is drawn when it nears the screen (or, with `page`, when it is the one shown), so a 300-page
  * document is not 300 draws. Pages far from the screen are let go and keep their place, so memory stays bounded.
  */
-export function DocumentViewer({
+function PageColumn({
   url,
   mime,
   boxes = [],
   selected,
   onSelect,
   page,
+  startPage,
   className,
 }: {
   url: string;
@@ -72,6 +74,8 @@ export function DocumentViewer({
   onSelect?: (key: string) => void;
   /** Shows only this page (1-based), for a viewer with a page stepper; every page in one column when left out. */
   page?: number;
+  /** Opens the column scrolled to this page (1-based), for a citation; the other pages stay in reach. */
+  startPage?: number;
   className?: string;
 }) {
   const [set, setSet] = React.useState<PageSet | null>(null);
@@ -251,6 +255,19 @@ export function DocumentViewer({
     }
   }
 
+  // A citation's page is scrolled to once, when every page above it is measured or drawn, so the place it lands on is true.
+  const landed = React.useRef<string | null>(null);
+  let startSettled = !!set && !page && !!startPage && startPage <= set.count;
+  if (startSettled && !measured) for (let n = 2; n < (startPage ?? 0); n++) if (!sizes[n]) startSettled = false;
+  React.useEffect(() => {
+    if (!startSettled || !startPage || landed.current === `${url}#${startPage}`) return;
+    landed.current = `${url}#${startPage}`;
+    // The column scrolls inside its frame; scrollIntoView would also move the page around it.
+    const frame = holder.current;
+    const place = frame?.querySelector(`[data-page="${startPage}"]`);
+    if (frame && place) frame.scrollTop += place.getBoundingClientRect().top - frame.getBoundingClientRect().top - 12;
+  }, [startSettled, startPage, url]);
+
   React.useEffect(() => {
     if (!selected || !holder.current || !settled) return;
     holder.current.querySelector(`[data-box-key="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -312,4 +329,60 @@ export function DocumentViewer({
       ))}
     </div>
   );
+}
+
+/**
+ * The one viewer: every surface that shows a document (Files, the chat widget, the read check, the Knowledge sheet and
+ * page) draws it here, and `previewKind` decides how. A PDF is its pages and a picture is one page, with each field's box
+ * over the text it was read from; text is a mono block; markdown is drawn through the safe setting; a CSV is a table of
+ * its first rows; anything else says why it has no preview and offers `action` (the download). `url` is the file's
+ * bytes as a link the browser can read; `text` stands in for it when a document's text is held already.
+ */
+export function DocumentViewer({
+  url,
+  text,
+  mime,
+  name,
+  boxes,
+  selected,
+  onSelect,
+  page,
+  startPage,
+  action,
+  className,
+}: {
+  url?: string;
+  text?: string;
+  mime: string;
+  name?: string;
+  boxes?: ViewerBox[];
+  selected?: string | null;
+  onSelect?: (key: string) => void;
+  page?: number;
+  startPage?: number;
+  /** The way to open a file this viewer cannot draw, or the rest of one it cut: the file's download button. */
+  action?: React.ReactNode;
+  className?: string;
+}) {
+  const kind = previewKind(mime, name);
+  // Text held already is drawn as what its type says (markdown stays markdown) and as plain text when the type is not a text one.
+  const drawnAs = text !== undefined && kind !== 'markdown' && kind !== 'csv' ? 'text' : kind;
+  switch (drawnAs) {
+    case 'pages':
+    case 'image':
+      if (!url)
+        return (
+          <div className={cn('flex items-center justify-center rounded-lg border bg-muted/30', className)} aria-busy="true">
+            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          </div>
+        );
+      return <PageColumn url={url} mime={mime} boxes={boxes} selected={selected} onSelect={onSelect} page={page} startPage={startPage} className={className} />;
+    case 'text':
+    case 'markdown':
+      return <TextDocument url={url} text={text} kind={drawnAs} action={action} className={className} />;
+    case 'csv':
+      return <CsvDocument url={url} text={text} action={action} className={className} />;
+    default:
+      return <NoPreview mime={mime} name={name} action={action} className={className} />;
+  }
 }

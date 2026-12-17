@@ -14,3 +14,9 @@ export OPS_RISK_LAB_KEY="${OPS_RISK_LAB_KEY:-}"
 if [ -n "$OPS_RISK_LAB_USER" ] && [ -n "$OPS_RISK_LAB_KEY" ]; then
   export OPS_PROXY_LAB_ROUTES=/app/deploy/fly/risk-lab.caddy
 fi
+# The model gateway (deploy/fly/model-gateway.caddy) is opened only on a machine that names the account its calls are
+# charged to: models-service needs a tenant on every call and an outside caller is not trusted to pick one. Unset or
+# empty, completions stay internal. An empty value would also leave the route's X-Tenant-Id line without a value.
+if [ -n "${OPS_GATEWAY_ACCOUNT:-}" ]; then
+  export OPS_PROXY_GATEWAY_ROUTES=/app/deploy/fly/model-gateway.caddy
+fi
