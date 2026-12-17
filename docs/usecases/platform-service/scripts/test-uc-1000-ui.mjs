@@ -512,21 +512,37 @@ await run(
         await page.getByRole('radio', { name: /Something else/ }).click();
         seen.before = (await page.locator('#risk-project-owner').innerText()).trim();
         await page.locator('#risk-project-owner').click();
-        await page.getByTestId('risk-project-owner-search').fill('Richardson');
+        const search = page.getByTestId('risk-project-owner-search');
+        // A name no teammate has: the list says so rather than showing nothing.
+        await search.fill('Zzyzx');
+        seen.noMatch = await page.getByText('No one in this team matches.').waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-no-match-1440.png') });
+        await search.fill('Richardson');
         const pick = page.getByRole('option', { name: /James Richardson/ });
         seen.offered = await pick.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-list-1440.png') });
         if (seen.offered) await pick.click();
         seen.chosen = (await page.locator('#risk-project-owner').innerText()).trim();
         for (const w of [1440, 390]) {
           await page.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
+          await page.locator('#risk-project-owner').scrollIntoViewIfNeeded();
           await page.waitForTimeout(400);
           await page.screenshot({ path: join(SHOTS, `new-project-owner-${w}.png`) });
         }
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('#risk-project-owner').click();
+        await search.waitFor({ state: 'visible', timeout: 15_000 });
+        await search.fill('Richardson');
+        await pick.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {});
+        // The list fades in; a shot taken during the fade shows it half drawn.
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(SHOTS, 'new-project-owner-list-390.png') });
+        await page.keyboard.press('Escape');
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.getByTestId('risk-project-create').click();
         await page.waitForURL(/\/risk\/hub\//, { timeout: 60_000 });
         seen.owner = await page.getByTestId('risk-hub-owner').innerText({ timeout: 60_000 }).catch(() => '');
-        const ok = seen.before.startsWith('You') && seen.offered && seen.chosen === 'James Richardson' && seen.owner.includes('James Richardson');
+        const ok = seen.before.startsWith('You') && seen.noMatch && seen.offered && seen.chosen === 'James Richardson' && seen.owner.includes('James Richardson');
         check('16 New project is given to a teammate picked by name, and its hub names that owner', ok, seen);
       }, page);
 
