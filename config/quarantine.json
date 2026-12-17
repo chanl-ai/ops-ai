@@ -75,7 +75,7 @@
       "id": "uc-229:ui",
       "owner": "release-mgr",
       "expires": "2026-12-27",
-      "reason": "the script names the fake model's old bank in the advice, and an answer with no knowledge-base source is replaced by the withhold message before the guardrail runs, so the guardrail's replacement and audit never show; waits on the ordering decision; owner to fix or remove",
+      "reason": "decided: the guardrail checks an answer before the knowledge base withholds it, now in the kernel; the script still names the fake model's old bank in the advice, and the console chat on the demo stack gives the advisor no guardrail (as uc-085 ui), so the replacement and audit never show; owner to fix or remove",
       "added": "2026-11-30"
     },
     {

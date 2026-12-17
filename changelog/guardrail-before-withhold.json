@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-17",
+  "title": "Blocked topics get their guardrail's reply",
+  "description": "An answer on a blocked topic gets its guardrail's message instead of the knowledge base's no-answer text, and the audit names the topic.",
+  "tag": "fix"
+}

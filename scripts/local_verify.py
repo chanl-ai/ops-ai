@@ -110,7 +110,7 @@ def run(base: str, routes: list[str], dry: bool) -> int:
     picks = [
         ln
         for ln in subprocess.run(
-            [sys.executable, "scripts/ci_usecases.py", "pick", "--base", base, "--head", "HEAD"],
+            [sys.executable, "scripts/ci_usecases.py", "pick", "--base", mb, "--head", "HEAD"],
             capture_output=True,
             text=True,
             check=False,

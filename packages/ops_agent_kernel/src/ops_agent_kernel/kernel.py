@@ -2060,8 +2060,27 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 state.text = corrected
     asked = req.knowledge_asked if req.knowledge_asked is not None else bool(req.kb_ids)
     withheld_by_base = False
-    if req.output_schema is None and state.text.strip():
-        message = _base_withholds(state, len(passages) - len(req.attached), bool(asked and req.user_turn))
+    fired: GuardrailFired | None = None
+    noted: GuardrailFired | None = None
+    corrected_from: guard.Hit | None = None
+    # Skills loaded during the reply add their guardrails to the check of the answer.
+    always_count = sum(1 for s in req.settings.skills if s.loading == "always" and s.program is None)
+    for s in [*state.loaded[always_count:], *state.started]:
+        rules.extend(skillset.guardrails_of(s))
+        # The answer is checked against them, so the turn records them as checked.
+        checked.extend(skillset.guardrails_of(s))
+    checks_answer = bool(guarded and state.text and rules)
+
+    def base_message() -> str | None:
+        """The knowledge base's no-answer message when the answer has no source (see _base_withholds)."""
+        if req.output_schema is not None or not state.text.strip():
+            return None
+        return _base_withholds(state, len(passages) - len(req.attached), bool(asked and req.user_turn))
+
+    # A guardrail checks the answer the model wrote before the knowledge base withholds it, so a blocked topic gets the
+    # guardrail's message and audit rather than a message that hides why; every other answer is withheld here.
+    if not checks_answer:
+        message = base_message()
         if message is not None:
             withheld_by_base = True
             if state.shown_text:
@@ -2069,14 +2088,20 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             else:
                 state.text = message
 
-    fired: GuardrailFired | None = None
-    noted: GuardrailFired | None = None
-    # Skills loaded during the reply add their guardrails to the check of the answer.
-    always_count = sum(1 for s in req.settings.skills if s.loading == "always" and s.program is None)
-    for s in [*state.loaded[always_count:], *state.started]:
-        rules.extend(skillset.guardrails_of(s))
-        # The answer is checked against them, so the turn records them as checked.
-        checked.extend(skillset.guardrails_of(s))
+    async def check_failed(e: Exception) -> AsyncIterator[KernelEvent]:
+        """The check of a finished answer ended without a verdict. The answer is kept back, on screen and in the
+        result, and the turn ends: a spent budget as the budget ends a turn, any other failure as a check that did not
+        run, which never passes for a clean answer."""
+        if (cleared := _withhold(state, guarded)) is not None:
+            yield cleared
+        budget = isinstance(e, BudgetReachedError)
+        state.text = BUDGET_REACHED if budget else GUARDRAIL_UNAVAILABLE
+        yield TextDelta(state.text)
+        if budget:
+            yield finish("completed", "budget_reached")
+        else:
+            yield finish("failed", "guardrail_unavailable", error=str(e), error_code="guardrail_unavailable")
+
     for entry, how in list(zip(state.loads, state.hows, strict=True))[always_count + state.restored :]:
         yield skillset.event(entry, how)
     if guarded and state.text:
@@ -2090,9 +2115,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 yield StatusChanged("checking")
             try:
                 hit = await guard.check(guard_model, rules, state.text)
-            except guard.GuardrailUnavailable as e:
-                yield _replace(state, GUARDRAIL_UNAVAILABLE, guardrail=True)
-                yield finish("failed", "guardrail_unavailable", error=str(e), error_code="guardrail_unavailable")
+            except Exception as e:  # any end of the check without a verdict, a spent budget included
+                async for ended in check_failed(e):
+                    yield ended
                 return
             if hit is not None:
                 if not state.shown_text:
@@ -2116,20 +2141,28 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     # for a hit.
                     try:
                         still = await guard.check(guard_model, rules, corrected)
-                    except guard.GuardrailUnavailable as e:
-                        yield _replace(state, GUARDRAIL_UNAVAILABLE, guardrail=True)
-                        yield finish(
-                            "failed", "guardrail_unavailable", error=str(e), error_code="guardrail_unavailable"
-                        )
+                    except Exception as e:
+                        async for ended in check_failed(e):
+                            yield ended
                         return
                 if still is not None:
                     state.text, fired = still.rule.message, _fired(still, "after")
                 else:
-                    state.text, noted = corrected, _fired(hit, "corrected")
+                    state.text, noted, corrected_from = corrected, _fired(hit, "corrected"), hit
+        if checks_answer and fired is None:
+            message = base_message()
+            if message is not None and corrected_from is not None:
+                # A correction is never asked to cite, so one with no source is not shown as written; the base's
+                # message would hide the topic again, so the guardrail's own message says it.
+                state.text, fired, noted = corrected_from.rule.message, _fired(corrected_from, "after"), None
+            elif message is not None:
+                withheld_by_base = True
+                state.text = message
         if not state.shown_text:
             yield TextDelta(state.text)
         elif state.text != state.shown_text:
-            yield _replace(state, state.text, guardrail=True)
+            # Only a guardrail's replacement is recorded as taking an answer back; a withheld one is the base's.
+            yield _replace(state, state.text, guardrail=fired is not None or noted is not None)
         if fired is not None:
             yield finish("completed", "guardrail", guardrail=fired)
             return
