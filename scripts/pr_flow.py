@@ -11,9 +11,10 @@
                         when the push only merged develop in: head's files are exactly what merging develop into the
                         reviewed commit gives (carried_over; needs git 2.38, so every call runs the newest git found on
                         PATH and in GIT_DIRS, and with none that new the label is dropped)
-  queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
-                        comments each failed job and its first error line; a green rerun queues the request again.
-                        A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
+  queue-failure         queue-retry.yml: a failed merge queue run queues its head again once, on a fresh batch built
+                        on develop's tip; a second failure of the same head comments each failed job, its first error
+                        line and the pull requests ahead in the batch, and drops it. A failed push run on develop (a
+                        full run every time) reruns its failed jobs once, nothing else
   overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
                         shared CI file (SHARED_CI); never fails
   --self-test           every decision below on planted input
@@ -98,13 +99,29 @@ def ready_reasons(needs: dict[str, dict[str, str]], codeql: dict[str, str]) -> l
     return reasons
 
 
-def queue_step(attempt: int, conclusion: str) -> str:
-    """What a finished merge queue run asks for: rerun (first failure), comment (it failed again), requeue (the rerun
-    passed, and the queue had already dropped the pull request), or nothing."""
+def put_back_mark(head: str) -> str:
+    """The hidden line on the comment that puts a head back in the queue; a second red of the same head finds it."""
+    return f"<!-- queue-put-back {head} -->"
+
+
+def queue_step(conclusion: str, head: str, comments: list[str]) -> str:
+    """What a red merge queue run asks for: putback (the head's first red: queue it again, so it lands on a fresh batch
+    built on develop's tip), drop (that head was already put back once), or nothing. A rerun of the old batch repeated
+    a red carried by a pull request ahead of this one, on the same base, and then dropped this one."""
     # A cancelled run is the queue rebuilding its group, not a failure of this pull request.
-    if conclusion in ("failure", "timed_out"):
-        return "rerun" if attempt <= 1 else "comment"
-    return "requeue" if conclusion == "success" and attempt > 1 else "nothing"
+    if conclusion not in ("failure", "timed_out"):
+        return "nothing"
+    return "drop" if any(put_back_mark(head) in body for body in comments) else "putback"
+
+
+def ahead_of(run: str, branch: str, pr: int) -> list[int]:
+    """The pull requests merged into the batch ahead of `pr`: any of them may have carried the red."""
+    base = branch.split("/")[1]
+    batch = json.loads(gh("run", "view", run, "--json", "headSha"))["headSha"]
+    jq = '.commits[].commit.message | split("\\n")[0]'
+    lines = gh("api", f"repos/{repo()}/compare/{base}...{batch}", "--jq", jq, check=False)
+    found = [int(n) for n in re.findall(r"^Merge pull request #(\d+)", lines, re.M)]
+    return [n for n in dict.fromkeys(found) if n != pr]
 
 
 def develop_push_step(branch: str, attempt: int, conclusion: str) -> str:
@@ -120,10 +137,15 @@ def queue_pr(branch: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def failure_comment(failed: list[tuple[str, str]], url: str) -> str:
+def failure_comment(failed: list[tuple[str, str]], url: str, ahead: list[int]) -> str:
     rows = "\n".join(f"- `{name}`: {line}" for name, line in failed) or "- no failed job could be read"
-    head = f"The merge queue run failed twice ({url}), so this pull request is out of the queue."
-    return f"{head}\n\n{rows}\n\nFix it, then `make requeue PR=<n>`."
+    head = f"The merge queue run failed twice on this head ({url}), so this pull request is out of the queue."
+    carried = (
+        "Ahead of it in the batch: " + ", ".join(f"#{n}" for n in ahead) + "; the red may be theirs."
+        if ahead
+        else "Nothing was ahead of it in the batch."
+    )
+    return f"{head}\n\n{rows}\n\n{carried}\n\nFix it, then `make requeue PR=<n>`."
 
 
 def gh(*args: str, check: bool = True, stdin: str | None = None, timeout: float | None = None) -> str:
@@ -680,21 +702,26 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
         if step == "rerun" and not dry:
             gh("run", "rerun", run, "--failed")
         return 0
-    pr, step = queue_pr(branch), queue_step(attempt, conclusion)
-    print(f"queue run {run} attempt {attempt} on {branch}: {conclusion}, so {step}" + (f" (#{pr})" if pr else ""))
-    if dry or step == "nothing" or pr is None:
+    pr = queue_pr(branch)
+    if pr is None or conclusion not in ("failure", "timed_out"):
+        print(f"queue run {run} on {branch}: {conclusion}, so nothing")
         return 0
-    state = json.loads(gh("pr", "view", str(pr), "--json", "state,isDraft"))
+    state = json.loads(gh("pr", "view", str(pr), "--json", "state,isDraft,headRefOid,comments"))
     if state["state"] != "OPEN":
         print(f"#{pr} is {state['state']}; nothing to do")
         return 0
-    if step == "rerun":
-        gh("run", "rerun", run, "--failed")
-    elif step == "comment":
-        gh("pr", "comment", str(pr), "--body", failure_comment(failures(run), url))
-        label_add(pr, "queue-failed")
-    elif step == "requeue":
+    head = state["headRefOid"]
+    step = queue_step(conclusion, head, [c.get("body", "") for c in state.get("comments", [])])
+    print(f"queue run {run} on {branch}: {conclusion}, so {step} #{pr} at {head[:9]}")
+    if dry:
+        return 0
+    if step == "putback":
+        note = f"The merge queue run failed ({url}); this head goes back in the queue once, on a fresh batch."
+        gh("pr", "comment", str(pr), "--body", f"{note}\n\n{put_back_mark(head)}")
         gh("pr", "merge", str(pr), "--auto", "--merge")
+    elif step == "drop":
+        gh("pr", "comment", str(pr), "--body", failure_comment(failures(run), url, ahead_of(run, branch, pr)))
+        label_add(pr, "queue-failed")
     return 0
 
 
@@ -809,7 +836,7 @@ def self_test() -> int:
             first_error(noisy),
             "FAILED a.py::t - no",
         ),
-        ("a cancelled queue run is the queue regrouping, not a failure", queue_step(1, "cancelled"), "nothing"),
+        ("a cancelled queue run is the queue regrouping, not a failure", queue_step("cancelled", "a1", []), "nothing"),
         (
             "a log with no error line gives its last line",
             first_error("a\tb\t2026-11-26T10:00:00Z one\na\tb\t2026-11-26T10:00:01Z two"),
@@ -836,10 +863,9 @@ def self_test() -> int:
             ready_reasons({"checks": {"result": "failure"}, "docs": {"result": "cancelled"}}, {}),
             ["job checks is failure", "job docs is cancelled"],
         ),
-        ("a first queue failure reruns the failed jobs", queue_step(1, "failure"), "rerun"),
-        ("a second queue failure comments", queue_step(2, "failure"), "comment"),
-        ("a green rerun queues the pull request again", queue_step(2, "success"), "requeue"),
-        ("a green first run does nothing", queue_step(1, "success"), "nothing"),
+        ("a first queue failure puts the head back", queue_step("failure", "a1", []), "putback"),
+        ("a second failure of that head drops it", queue_step("failure", "a1", [put_back_mark("a1")]), "drop"),
+        ("a new head is put back again", queue_step("timed_out", "b2", [put_back_mark("a1")]), "putback"),
         (
             "a first failure of a develop push reruns the failed jobs",
             develop_push_step("develop", 1, "failure"),
@@ -852,7 +878,7 @@ def self_test() -> int:
         ("any other branch names none", queue_pr("fix/console-chat-card-links"), None),
         (
             "the comment lists each failed job with its line",
-            "- `checks`: boom" in failure_comment([("checks", "boom")], "u"),
+            "- `checks`: boom" in failure_comment([("checks", "boom")], "u", []),
             True,
         ),
         (
