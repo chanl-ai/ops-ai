@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "Console pages keep their sections apart", "description": "Stacked sections on a page now have a gap, and a few labels that printed a raw value or cut a word now read properly.", "tag": "fix"}
