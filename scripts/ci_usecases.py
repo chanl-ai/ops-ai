@@ -171,17 +171,19 @@ def pick(paths: list[str], mapping: dict[str, Any], known: list[str]) -> list[st
     return [uc for uc in known if uc in chosen]
 
 
-SCRATCH = re.compile(r"\bscratch\(")  # the runner's own test (packages/usecase-runner/src/cli.ts)
+# A script that reaches the shared stack: through scratch(), or by the default port of a service
+# (`os.environ.get('OPS_AGENTS_PORT', '8700')`), which only `make up` binds.
+SHARED_STACK = re.compile(r"\bscratch\(|OPS_[A-Z_]+_PORT['\"],\s*['\"]8\d{3}['\"]")
 
 
 def needs_stack(ids: list[str], root: Path = ROOT) -> bool:
-    """True when a script of one of the ids calls scratch(): the runner starts nothing for it, it reaches the stack
-    `make up` started, so a CI job starts that stack first and skips it when no id needs it. `uc-1:api` names one
-    layer, `uc-1` every layer."""
+    """True when a script of one of the ids reaches the shared stack: the runner starts nothing for it, it reaches the
+    stack `make up` started, so a CI job starts that stack first and skips it when no id needs it. `uc-1:api` names
+    one layer, `uc-1` every layer."""
     for item in ids:
         uc, _, layer = item.partition(":")
         for path in (root / "docs/usecases").glob(f"**/scripts/test-{uc}-{layer or '*'}.*"):
-            if SCRATCH.search(path.read_text(encoding="utf-8", errors="replace")):
+            if SHARED_STACK.search(path.read_text(encoding="utf-8", errors="replace")):
                 return True
     return False
 
@@ -466,7 +468,11 @@ def self_test() -> int:
         (scripts / "test-uc-7-ui.ts").write_text("// no data of its own\n")
         (scripts / "test-uc-70-api.py").write_text("with scratch() as run: pass\n")
         (scripts / "test-uc-8-api.py").write_text("with own_stack() as api: pass\n")
+        (scripts / "test-uc-11-api.py").write_text(
+            "AGENTS = f\"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}\"\n"
+        )
         ok += [
+            needs_stack(["uc-11"], Path(tmp)),  # a service reached by its default port is the shared stack too
             needs_stack(["uc-7"], Path(tmp)),  # one layer holds scratch(): the stack is needed
             not needs_stack(["uc-7:ui"], Path(tmp)),  # a named layer is judged alone
             not needs_stack(["uc-8", "uc-9"], Path(tmp)),  # a script that starts its own services, and one with no file
