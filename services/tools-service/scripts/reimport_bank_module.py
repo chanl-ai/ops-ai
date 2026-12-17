@@ -19,6 +19,7 @@ import argparse
 import asyncio
 import os
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -32,6 +33,9 @@ FIELD_KEYS = ("name", "type", "required", "description", "format", "enum", "exam
 # Maya Okafor's team in platform-service's directory and the tools seed (services/tools-service/seed/tool_modules.json).
 HOLD_TEAM = "team_ops"
 STORED_SETTINGS = ("BANK_API_KEY", "LEVY_WEBHOOK_SECRET")
+# The fake bank's own values on a local stack (fake_bank's defaults); a deployed stack's come from its environment.
+DEV_BANK_KEY = "dev-bank-key"
+DEV_WEBHOOK_SECRET = "dev-webhook-secret"
 
 
 def data(r: httpx.Response) -> Any:
@@ -189,6 +193,33 @@ async def ensure_module(api: httpx.AsyncClient, host: str = HOST) -> tuple[str, 
     return str(data(await api.post("/v1/tool-modules", json=body))["id"]), True
 
 
+async def ensure_bank_module(
+    api: httpx.AsyncClient,
+    secrets: httpx.AsyncClient,
+    approver: httpx.AsyncClient | None,
+    *,
+    host: str,
+    hold_team: str,
+    bank_key: str,
+    webhook_secret: str,
+    team: str | None = None,
+    report: Callable[[str], object] | None = None,
+) -> dict[str, Any]:
+    """The bank module set up on a stack, from nothing or from where an earlier run left it: the two settings it reads
+    (written through `secrets`, a Security admin's client, into `team`, or the caller's own team when none is given),
+    the module itself and its reimport. `report` gets one line per step. Returns the module detail. Idempotent."""
+
+    def say(line: str) -> None:
+        if report is not None:
+            report(line)
+
+    for name, value in zip(STORED_SETTINGS, (bank_key, webhook_secret), strict=True):
+        say(f"{name}: {await ensure_secret(secrets, name, value, team)}")
+    module_id, created = await ensure_module(api, host)
+    say(f"bank module {module_id}: {'imported' if created else 'found'} from https://{host}/openapi.json")
+    return await reimport(api, module_id, host=host, hold_team=hold_team, approver=approver)
+
+
 async def every_module(api: httpx.AsyncClient) -> list[dict[str, Any]]:
     """Every module the team sees, page by page: the list answers at most 50 rows a page."""
     rows: list[dict[str, Any]] = []
@@ -235,10 +266,10 @@ async def main() -> None:
         default="s.adeyemi@harborpine.example",
         help="sign in as this Security admin to create BANK_API_KEY (platform auth; only a Security admin may)",
     )
-    ap.add_argument("--bank-key", default="dev-bank-key", help="BANK_API_KEY's value, set when the tenant lacks it")
+    ap.add_argument("--bank-key", default=DEV_BANK_KEY, help="BANK_API_KEY's value, set when the tenant lacks it")
     ap.add_argument(
         "--webhook-secret",
-        default=os.environ.get("FAKE_BANK_WEBHOOK_SECRET", "dev-webhook-secret"),
+        default=os.environ.get("FAKE_BANK_WEBHOOK_SECRET", DEV_WEBHOOK_SECRET),
         help="LEVY_WEBHOOK_SECRET's value (the receiver's X-Webhook-Secret), set when the tenant lacks it",
     )
     ap.add_argument("--password", default=os.environ.get("OPS_PLATFORM_DEMO_PASSWORD", "northfield-demo"))
@@ -253,21 +284,25 @@ async def main() -> None:
         httpx.AsyncClient(base_url=args.agents, headers=security or {}, timeout=60) as approver,
         httpx.AsyncClient(base_url=args.tools, headers=keeper, timeout=60) as secrets,
     ):
-        team = builder.get("X-Team-Id")
-        created = 0
-        for name, value in zip(STORED_SETTINGS, (args.bank_key, args.webhook_secret), strict=True):
-            state = await ensure_secret(secrets, name, value, team)
-            created += 1 if state == "created" else 0
-        print(f"bank settings: {created} created, {len(STORED_SETTINGS) - created} already set")
+        decider = approver if security else None
         if args.module:
+            for name, value in zip(STORED_SETTINGS, (args.bank_key, args.webhook_secret), strict=True):
+                print(f"{name}: {await ensure_secret(secrets, name, value, builder.get('X-Team-Id'))}")
             module_id = args.module
+            module = await reimport(api, module_id, host=args.host, hold_team=args.team, approver=decider)
         else:
-            module_id, created = await ensure_module(api, args.host)
-            if created:
-                print(f"created module {module_id} from https://{args.host}/openapi.json")
-        module = await reimport(
-            api, module_id, host=args.host, hold_team=args.team, approver=approver if security else None
-        )
+            module = await ensure_bank_module(
+                api,
+                secrets,
+                decider,
+                host=args.host,
+                hold_team=args.team,
+                bank_key=args.bank_key,
+                webhook_secret=args.webhook_secret,
+                team=builder.get("X-Team-Id"),
+                report=print,
+            )
+            module_id = str(module["id"])
         names = sorted(o["name"] for o in module["operations"])
         hold = next(o for o in module["operations"] if o["name"] == HOLD)
         print(f"module {module_id} ({module['displayName']}): {len(names)} operations: {', '.join(names)}")

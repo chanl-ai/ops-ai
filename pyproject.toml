@@ -128,7 +128,7 @@ executionEnvironments = [
     { root = "services/platform-service", extraPaths = ["services/platform-service"] },
     { root = "services/files-service", extraPaths = ["services/files-service"] },
     { root = "services/documents-service", extraPaths = ["services/documents-service"] },
-    { root = "services/kb-service", extraPaths = ["services/kb-service"] },
+    { root = "services/kb-service", extraPaths = ["services/kb-service", "services/tools-service/scripts"] },
     { root = "services/runner-service", extraPaths = ["services/runner-service"] },
     { root = "packages/ops_ingest", extraPaths = ["packages/ops_ingest"] },
     { root = "packages/ops_extract", extraPaths = ["packages/ops_extract"] },

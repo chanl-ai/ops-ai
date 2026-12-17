@@ -1218,9 +1218,8 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
         // 200 is tools-service's answer when the value is allowed already (`changed: false`).
         if (![200, 201, 409].includes(r.status)) throw new Error(`egress ${path} ${value}: ${r.status} ${await r.text()}`);
       }
-      // The bank reads first: the demo seed grants ag_advisor operations the reimport publishes.
-      await runToEnd('demo-bank-module', ['uv', 'run', 'python', 'scripts/reimport_bank_module.py', '--tools', `http://127.0.0.1:${TOOLS_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`, '--as', JAMES, '--decide-as', NADIA], join(ROOT, 'services/tools-service'), demoEnv);
-      await runToEnd('demo-knowledge', ['uv', 'run', 'python', 'scripts/seed_demo_knowledge.py', '--kb', `http://127.0.0.1:${KB_PORT}`, '--files', `http://127.0.0.1:${FILES_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`], kbDir, demoEnv);
+      // With --agents the seed sets the bank module up on --tools first, since ag_advisor is granted its operations.
+      await runToEnd('demo-knowledge', ['uv', 'run', 'python', 'scripts/seed_demo_knowledge.py', '--kb', `http://127.0.0.1:${KB_PORT}`, '--files', `http://127.0.0.1:${FILES_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`, '--tools', `http://127.0.0.1:${TOOLS_PORT}`, '--as', JAMES, '--decide-as', NADIA], kbDir, demoEnv);
     }
     if (options.sampleTeam) {
       // The installer exits with its FAIL count, so a partial install stops the run before its first step.

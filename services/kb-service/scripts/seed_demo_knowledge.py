@@ -7,6 +7,13 @@ through K12, printing each one's best score against the retrieval floor.
         --platform http://127.0.0.1:8710
     uv run python scripts/seed_demo_knowledge.py ... --agents http://127.0.0.1:8700   # also wires ag_advisor, ag_policy
     uv run python scripts/seed_demo_knowledge.py ... --as <email>                      # who wires them (default James)
+    uv run python scripts/seed_demo_knowledge.py ... --agents <url> --tools <url>      # bank module set up first
+
+With --agents the bank module is set up first (tools-service/scripts/reimport_bank_module.py's ensure_bank_module):
+ag_advisor's search_customers and the other reads are its operations, and agents-service refuses an agent granted a
+tool its team lacks. It runs only when --tools is on this machine, writing the fake bank's dev key, and needs the fake
+bank serving api.bank.test with that host and its range on tools-service's egress allow-list. --decide-as approves its
+Security review (default Nadia), --secrets-as writes its settings (default Samuel). A refusal stops before any agent.
     uv run python scripts/seed_demo_knowledge.py ... --fees v2                        # replaces the fee schedule
     uv run python scripts/seed_demo_knowledge.py --kb <url> --token <bearer>           # a harness's own stack
 
@@ -30,6 +37,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from reportlab.lib.pagesizes import A4
@@ -39,6 +47,12 @@ from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
 SEED = Path(__file__).resolve().parents[1] / "seed"
 PDFS = SEED / "pdfs"
 JAMES, PRIYA = "j.richardson@harborpine.example", "p.shah@harborpine.example"
+# Security's approver, who approves the bank module's review, and its admin, who writes the module's settings.
+NADIA, SAMUEL = "n.petrov@harborpine.example", "s.adeyemi@harborpine.example"
+SECURITY = "team_security"
+TOOLS_SCRIPTS = Path(__file__).resolve().parents[2] / "tools-service" / "scripts"
+# The bank step writes the fake bank's dev key, so it runs only against a tools-service on this machine.
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
 DOCUMENTS = {
     "retail-product-sheet": "Retail Product Sheet",
     "branch-operations-manual": "Branch Operations Manual",
@@ -281,6 +295,62 @@ async def wire_agents(agents: httpx.AsyncClient, seeded: Seeded) -> None:
         print(f"{agent_id}: collections {kb_ids}, publish request {r.status_code}")
 
 
+async def bank_module(args: argparse.Namespace, builder: dict[str, str]) -> None:
+    """The bank module set up on this machine's tools-service (reimport_bank_module.ensure_bank_module): its settings
+    in the builder's team, the module and its Security review approved as `--decide-as`. A deployed stack is set up by
+    its own deploy, and a harness token names one person, so both are skipped with the reason. A refused or unreachable
+    step stops the seed before any agent is saved."""
+    if args.token:
+        print("bank module: skipped, --token names one person and the step needs a Security approver and admin")
+        return
+    tools: str = args.tools
+    host = urlparse(tools).hostname or ""
+    if host not in LOOPBACK:
+        print(f"bank module: skipped, {args.tools} is not on this machine; a deployed stack's deploy sets it up")
+        return
+    # Imported here so seeding the bases alone never needs tools-service's scripts folder on the path.
+    sys.path.insert(0, str(TOOLS_SCRIPTS))
+    from reimport_bank_module import (  # noqa: PLC0415
+        DEV_BANK_KEY,
+        DEV_WEBHOOK_SECRET,
+        HOLD_TEAM,
+        HOST,
+        ensure_bank_module,
+    )
+
+    team = builder.get("X-Team-Id", "team_ops")
+    if args.dev:
+        approver = {"X-Dev-User": args.decide_as, "X-Team-Id": SECURITY}
+        keeper = {"X-Dev-User": args.secrets_as, "X-Team-Id": SECURITY}
+    else:
+        approver = sign_in(args.platform, args.decide_as, args.password) | {"X-Team-Id": SECURITY}
+        keeper = sign_in(args.platform, args.secrets_as, args.password) | {"X-Team-Id": SECURITY}
+    try:
+        async with (
+            httpx.AsyncClient(base_url=args.tools, headers=builder, timeout=60) as api,
+            httpx.AsyncClient(base_url=args.tools, headers=keeper, timeout=60) as secrets,
+            httpx.AsyncClient(base_url=args.agents, headers=approver, timeout=60) as decider,
+        ):
+            module = await ensure_bank_module(
+                api,
+                secrets,
+                decider,
+                host=HOST,
+                hold_team=HOLD_TEAM,
+                bank_key=DEV_BANK_KEY,
+                webhook_secret=os.environ.get("FAKE_BANK_WEBHOOK_SECRET", DEV_WEBHOOK_SECRET),
+                team=team,
+                report=print,
+            )
+    except httpx.HTTPError as e:
+        sys.exit(f"bank module: {args.tools} or {args.agents} did not answer ({e!r}); no agent was saved")
+    except SystemExit as e:
+        # Whether the asker may approve their own request is the server's requesterMayDecide policy.
+        hint = f"; pass another --decide-as than {args.decide_as}" if "own_request" in str(e.code) else ""
+        sys.exit(f"bank module: {e.code}{hint}; no agent was saved")
+    print(f"bank module {module['id']}: {len(module['operations'])} operations, version {module['version']}")
+
+
 def owner_headers(*, token: str | None = None, dev: bool = False) -> dict[str, dict[str, str]]:
     """Headers per owner for a stack that is not signed in through platform-service: one bearer `token` for both
     (the bases then belong to that token's person), or dev's `X-Dev-User` naming each owner."""
@@ -329,6 +399,13 @@ def main() -> None:
     ap.add_argument("--platform", default=f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}")
     ap.add_argument("--agents", help="agents-service base URL; set to wire ag_advisor and ag_policy to the bases")
     ap.add_argument("--as", dest="email", default=JAMES, help="who wires the agents (platform sign-in); default James")
+    ap.add_argument(
+        "--tools",
+        default=f"http://127.0.0.1:{os.environ.get('OPS_TOOLS_PORT', '8720')}",
+        help="tools-service base URL; with --agents the bank module is set up there first (on this machine only)",
+    )
+    ap.add_argument("--decide-as", default=NADIA, help="the Security approver who approves the bank module's review")
+    ap.add_argument("--secrets-as", default=SAMUEL, help="the Security admin who writes the bank module's settings")
     ap.add_argument("--dev", action="store_true", help="dev auth: X-Dev-User headers instead of platform sign-in")
     ap.add_argument("--token", help="one platform token for both owners (a harness's), instead of signing in")
     ap.add_argument("--password", default=os.environ.get("OPS_PLATFORM_DEMO_PASSWORD", "northfield-demo"))
@@ -372,6 +449,9 @@ async def run(args: argparse.Namespace, headers: dict[str, dict[str, str]], pdfs
             who = headers.get(args.email) or (
                 {"X-Dev-User": args.email} if args.dev else sign_in(args.platform, args.email, args.password)
             )
+            # The advisor's search_customers and the other reads are the bank module's: without it agents-service
+            # refuses the save with 422 "search_customers is not a tool this team may use".
+            await bank_module(args, who)
             async with httpx.AsyncClient(base_url=args.agents, headers=who, timeout=60) as agents:
                 await wire_agents(agents, seeded)
 

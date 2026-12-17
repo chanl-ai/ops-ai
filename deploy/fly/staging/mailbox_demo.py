@@ -60,7 +60,7 @@ sys.path.insert(0, str(ROOT / "services" / "tools-service" / "scripts"))
 sys.path.insert(0, str(ROOT / "services" / "documents-service" / "scripts"))
 sys.path.insert(0, str(ROOT / "scripts"))
 import sample_team as demo_seed  # noqa: E402
-from reimport_bank_module import ensure_module, ensure_secret, reimport  # noqa: E402
+from reimport_bank_module import ensure_bank_module  # noqa: E402
 from sample_team import Refused, Session, decide, join_team, service_urls  # noqa: E402
 from sample_team import sign_in as person  # noqa: E402
 from seed_document_types import seed as seed_document_types  # noqa: E402
@@ -227,12 +227,17 @@ class Demo:
                 base_url=self.url("agents", ""), headers=self.as_approver(SECURITY), timeout=60
             ) as approver,
         ):
-            print(f"BANK_API_KEY: {await ensure_secret(keeper, 'BANK_API_KEY', bank_env['FAKE_BANK_KEY'])}")
-            webhook = bank_env["FAKE_BANK_WEBHOOK_SECRET"]
-            print(f"LEVY_WEBHOOK_SECRET: {await ensure_secret(keeper, 'LEVY_WEBHOOK_SECRET', webhook)}")
-            module_id, created = await ensure_module(api, host)
-            print(f"bank module {module_id}: {'imported' if created else 'found'} from https://{host}/openapi.json")
-            module = await reimport(api, module_id, host=host, hold_team=self.ops, approver=approver)
+            # No team: the keeper writes the settings into its own team's store, as staging's bank module reads them.
+            module = await ensure_bank_module(
+                api,
+                keeper,
+                approver,
+                host=host,
+                hold_team=self.ops,
+                bank_key=bank_env["FAKE_BANK_KEY"],
+                webhook_secret=bank_env["FAKE_BANK_WEBHOOK_SECRET"],
+                report=print,
+            )
             current = next(v for v in module["versions"] if v["version"] == module["version"])
             print(
                 f"bank module: {len(module['operations'])} operations, version {module['version']} {current['status']}"
