@@ -338,7 +338,9 @@ export function createMockApi(): OpsApi {
     const controls = { channels: ['voice', 'chat', 'email', 'api'] as Channel[], guardrails: ['redactPii', 'maxToolCallsPerTurn', 'whenUnsure', 'blockedTopics'] as (keyof AgentGuardrails)[], evals: true };
     const uses = { tools: a.toolIds.length, knowledgeBases: a.collections.length, skills: a.brief ? 1 : 0, agents: 0, workflows: 0 };
     // Changes with every save, as the service's digest of the stored agent does.
-    return { ...a, digest: digestOf(JSON.stringify(a)), brief: a.brief ? { ...a.brief, sections: a.brief.sections ?? [] } : null, promptMode: a.promptMode ?? null, patterns: a.patterns ?? { thinking: 'default' as const, parallelReads: true }, uses, limits: { ...limits, publicKeyMay: [...limits.publicKeyMay] }, controls, staleToolIds, publishedVersion, availability: a.paused ? ('paused' as const) : publishedVersion !== null ? ('published' as const) : ('not_published' as const), usedIn, workflowIds: usedIn.map((u) => u.workflowId), wrapperWorkflowId: wrappers?.wrapperOf(a.id) };
+    // As the service reads it: the agent's own settings, with the install's cap beside them.
+    const toolUse = { pinned: [], discoveryCap: null, knowledgeSearch: null, ...a.tools, discoveryCapDefault: 6 };
+    return { ...a, tools: toolUse, allTeamKnowledgeBases: a.allTeamKnowledgeBases ?? false, digest: digestOf(JSON.stringify(a)), brief: a.brief ? { ...a.brief, sections: a.brief.sections ?? [] } : null, promptMode: a.promptMode ?? null, patterns: a.patterns ?? { thinking: 'default' as const, parallelReads: true }, uses, limits: { ...limits, publicKeyMay: [...limits.publicKeyMay] }, controls, staleToolIds, publishedVersion, availability: a.paused ? ('paused' as const) : publishedVersion !== null ? ('published' as const) : ('not_published' as const), usedIn, workflowIds: usedIn.map((u) => u.workflowId), wrapperWorkflowId: wrappers?.wrapperOf(a.id) };
   };
 
   const policyRow = (p: GatePolicy): GatePolicy => ({ ...p, workflowName: wfName(p.workflowId) });
@@ -821,7 +823,7 @@ export function createMockApi(): OpsApi {
         respond(() => {
           const slug = input.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
           if (agents.some((a) => a.slug === slug)) throw new ApiError(`An agent with the handle ${slug} already exists.`, 409);
-          const a = { id: id('ag'), slug, instructions: '', ...input, ...ownedByCurrent(), toolIds: [], collections: [], paused: false, version: 1, updatedAt: new Date().toISOString(), tasks24h: 0, autoResolvedRate: 0, workflowIds: [], guardrails: { redactPii: true, maxToolCallsPerTurn: 6, whenUnsure: 'handoff' as const, blockedTopics: [] } };
+          const a = { id: id('ag'), slug, instructions: '', ...input, ...ownedByCurrent(), toolIds: [], collections: [], allTeamKnowledgeBases: false, paused: false, version: 1, updatedAt: new Date().toISOString(), tasks24h: 0, autoResolvedRate: 0, workflowIds: [], guardrails: { redactPii: true, maxToolCallsPerTurn: 6, whenUnsure: 'handoff' as const, blockedTopics: [] } };
           agents.unshift(a);
           versions[a.id] = [{ version: 1, publishedAt: new Date().toISOString(), publishedBy: me, note: 'Created', changes: ['Created'], current: true }];
           snapAgent(a);
@@ -831,7 +833,7 @@ export function createMockApi(): OpsApi {
       update: (aid, patch) =>
         respond(() => {
           const a = agentOr404(aid);
-          const { note, baseVersion, baseDigest, ...fields } = patch;
+          const { note, baseVersion, baseDigest, toolUse, ...fields } = patch;
           // As the service answers a save made from an older copy.
           if (baseVersion !== a.version || baseDigest !== digestOf(JSON.stringify(a))) throw new ApiError('The draft was saved after it was read; reload and try again.', 409, undefined, 'stale_base', { version: a.version, savedBy: me, savedAt: a.updatedAt });
           // As the service answers: a brief agent's prompt is written from its brief, so text sent without one is refused.
@@ -845,13 +847,23 @@ export function createMockApi(): OpsApi {
             Object.assign(fields, { role: fields.brief.purpose, instructions: composeBrief(a.name, fields.brief, list.sections), promptMode: fields.promptMode ?? 'brief' });
           } else if (fields.promptMode === 'brief' && a.brief) Object.assign(fields, { role: a.brief.purpose, instructions: composeBrief(a.name, a.brief, (savedSections ?? defaultSectionList()).sections) });
           if (fields.modelSettings) mockSettingProblem(mockAliases.rows(), fields.model ?? a.model, fields.modelSettings);
+          if (toolUse) {
+            // As the service refuses them: a pin for a tool the agent does not hold, and a cap outside 0 to 20, each by place.
+            const held = fields.toolIds ?? a.toolIds;
+            const problems = [
+              ...toolUse.pinned.flatMap((tid, i) => (held.includes(tid) ? [] : [{ path: `/tools/pinned/${i}`, code: 'pin_not_granted', message: `Tool ${tid} is not granted to this agent.` }])),
+              ...(toolUse.discoveryCap !== null && !(Number.isInteger(toolUse.discoveryCap) && toolUse.discoveryCap >= 0 && toolUse.discoveryCap <= 20) ? [{ path: '/tools/discoveryCap', code: 'discovery_cap_out_of_range', message: 'discoveryCap must be 0 to 20.' }] : []),
+            ];
+            if (problems.length) throw new ApiError('The agent spec is not valid.', 422, undefined, 'spec_invalid', { problems });
+            a.tools = { ...toolUse, discoveryCapDefault: 6 };
+          }
           if (fields.toolIds) for (const t of tools) t.grantedAgentIds = fields.toolIds.includes(t.id) ? [...new Set([...t.grantedAgentIds, aid])] : t.grantedAgentIds.filter((x) => x !== aid);
           const list = versionsOf(aid, a.version, 'agent');
           // One draft: rewrite the newest version unless it is published or a publish request names it.
           const asked = reviews.some((r) => r.kind === 'agent_publish' && r.agentPublish?.agentId === aid && r.agentPublish.version === a.version);
           const rewrite = agentStore.publishedOf(aid) !== a.version && !asked && list[0]?.version === a.version;
           Object.assign(a, fields, { version: rewrite ? a.version : a.version + 1, updatedAt: new Date().toISOString() });
-          const changed = Object.keys(fields).map((k) => ({ toolIds: 'tools', collections: 'knowledge', guardrails: 'guardrails', instructions: 'instructions', role: 'job' })[k] ?? k);
+          const changed = [...Object.keys(fields), ...(toolUse ? ['toolUse'] : [])].map((k) => ({ toolIds: 'tools', toolUse: 'tool settings', collections: 'knowledge', guardrails: 'guardrails', instructions: 'instructions', role: 'job' })[k] ?? k);
           const label = note || `Changed ${changed.join(', ')}`;
           if (rewrite) Object.assign(list[0], { note: label, changes: [...new Set([...list[0].changes, label])], publishedAt: new Date().toISOString(), publishedBy: me });
           else pushVersion(list, a.version, label, [label], me);

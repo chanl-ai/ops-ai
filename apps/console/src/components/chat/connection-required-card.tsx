@@ -24,6 +24,7 @@ import { actsAs } from '@/lib/failure-words';
 import type { ConnectionRequired, ConnectionRequiredReason } from '@/lib/types/connections';
 import { appPageHref } from '@/lib/app-links';
 import { signInTitle } from '@/lib/login-words';
+import { shown } from '@/lib/masked-values';
 
 /**
  * What a tool call refused with `CONNECTION_NOT_LINKED` carries: the gateway's error, as the agent's tool output
@@ -340,7 +341,7 @@ export function AccountChoiceCard({ call, choice, onReply }: { call: ToolCall; c
         <Plug />
         <AlertTitle>{`You have ${choice.accounts.length} ${choice.app} accounts connected`}</AlertTitle>
         <AlertDescription>
-          <p>{picked ? `${choice.app} now uses ${picked} unless a call names another. Change it on Connectors.` : `Which ${choice.app} account should this use? Your pick becomes your default; change it on Connectors.`}</p>
+          <p>{picked ? `${choice.app} now uses ${shown(picked)} unless a call names another. Change it on Connectors.` : `Which ${choice.app} account should this use? Your pick becomes your default; change it on Connectors.`}</p>
           {!picked && onReply && (
             <div className="mt-2 flex flex-wrap gap-2">
               {choice.accounts.map((a) => (
@@ -364,13 +365,13 @@ export function AccountChoiceCard({ call, choice, onReply }: { call: ToolCall; c
                     )
                   }
                 >
-                  <span>{label(a)}</span>
+                  <span>{shown(label(a))}</span>
                   {/* Where it points, beside who signed in: two accounts of one person differ only here. */}
                   {(a.identity ?? []).some((e) => e.shown !== label(a)) && (
                     <span className="truncate text-xs text-muted-foreground">
                       {(a.identity ?? [])
                         .filter((e) => e.shown !== label(a))
-                        .map((e) => e.shown)
+                        .map((e) => shown(e.shown))
                         .join(' · ')}
                     </span>
                   )}

@@ -443,3 +443,67 @@ async def test_a_spec_s_eval_cases_are_what_a_kept_run_scores_and_the_publish_ga
             f"/v1/agents/{aid}/publish-requests", json={"version": saved["version"]}, headers=who
         )
         assert published.status_code == 201, published.text
+
+
+async def test_the_agents_tool_settings_round_trip_and_a_viewer_cannot_change_them(database_url: str) -> None:
+    # Fails when the settings are dropped on save or read (spec, agent detail), when an agent with none gains a
+    # `tools` key on read (every unchanged spec would then differ), when the detail lacks the install default the
+    # console shows, when a viewer's save is not refused, or when an agent searching all the team's knowledge with no
+    # bases of its own does not read back as team-wide on the detail and the list row (its switch would show off).
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        who = person(a)
+        view = await _new_agent(client, who, "Wealth desk")
+        assert "tools" not in view["spec"], view["spec"]
+        default = rt.catalog.max_builtin_calls
+        agent = _ok(await client.get(f"/v1/agents/{view['agentId']}", headers=who))
+        assert agent["tools"] == {
+            "pinned": [],
+            "discoveryCap": None,
+            "knowledgeSearch": None,
+            "discoveryCapDefault": default,
+        }, agent["tools"]
+        tools = {"pinned": ["lookup_account"], "discoveryCap": 0, "knowledgeSearch": False}
+        spec = {
+            **view["spec"],
+            "toolIds": ["lookup_account", "lookup_customer"],
+            "tools": tools,
+            "collections": [],
+            "allTeamKnowledgeBases": True,
+        }
+        refused = await _apply(client, person(a, role="viewer"), view, spec)
+        assert refused.status_code == 403, refused.text
+        _ok(await _apply(client, who, view, spec))
+        back = _ok(await client.get(f"/v1/agents/{view['agentId']}/spec", headers=who))
+        assert back["spec"]["tools"] == tools, back["spec"]
+        agent = _ok(await client.get(f"/v1/agents/{view['agentId']}", headers=who))
+        assert agent["tools"] == {**tools, "discoveryCapDefault": default}, agent["tools"]
+        assert (agent["collections"], agent["allTeamKnowledgeBases"]) == ([], True), agent
+        rows = _ok(await client.get("/v1/agents", headers=who))["data"]
+        assert [r["allTeamKnowledgeBases"] for r in rows if r["id"] == view["agentId"]] == [True], rows
+
+
+async def test_a_pin_must_be_granted_the_cap_in_range_and_removing_a_grant_drops_its_pin(database_url: str) -> None:
+    # Fails when a pin grants a tool the agent was not given, when a cap outside 0-20 is saved or refused without its
+    # own code, or when removing a pinned grant is refused instead of taking the pin with it.
+    a, _ = tenants()
+    async with started(database_url) as (client, _rt):
+        who = person(a)
+        view = await _new_agent(client, who, "Trade desk")
+        spec = {
+            **view["spec"],
+            "toolIds": ["lookup_account"],
+            "tools": {"pinned": ["place_wire_hold"], "discoveryCap": 21},
+        }
+        refused = await _apply(client, who, view, spec)
+        assert refused.status_code == 422, refused.text
+        assert {(p["path"], p["code"]) for p in refused.json()["error"]["details"]["problems"]} == {
+            ("/tools/pinned/0", "pin_not_granted"),
+            ("/tools/discoveryCap", "discovery_cap_out_of_range"),
+        }
+        granted = {**spec, "tools": {"pinned": ["lookup_account"]}}
+        saved = _ok(await _apply(client, who, view, granted))
+        removed = {**saved["spec"], "toolIds": ["lookup_customer"]}
+        saved = _ok(await _apply(client, who, saved, removed))
+        pins = cast(list[str], cast(dict[str, Any], saved["spec"].get("tools") or {}).get("pinned") or [])
+        assert "lookup_account" not in pins, saved["spec"]

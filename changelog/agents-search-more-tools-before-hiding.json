@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "tag": "improved",
+  "title": "Agents see more of their tools and search more often",
+  "description": "Agents see up to 30 tools before searching for them, fewer when descriptions are very long, and may search six times a reply."
+}

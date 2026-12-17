@@ -56,7 +56,7 @@ from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, RevisionChangedError, file_read
 from ops_documents.store.jobs import EXTRACTION, Held, holding, jobs_for
 from ops_extract import boxes, classify, forms_map, page_images, prompt, result, rules, shapes, templates
-from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, in_quote, threshold
+from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, Place, in_quote, threshold
 from ops_extract.floor import FloorUnreadError, PlatformFloor
 from ops_extract.layout import layout_of, page_text
 from ops_extract.pages import Pages
@@ -1660,7 +1660,8 @@ class Extractor:
         shown: list[page_images.PageImage], as_job: bool = False,
     ) -> JsonValue:  # fmt: skip
         """The first reader's answer, in the shape asked for. One owner of every ask after the first: a reply that did
-        not fit gets one re-ask in all, and a reply that ended early (cut off, empty) is asked again as often as the
+        not fit gets one re-ask in all (when only list rows were wrong it names just those rows, and the rows that were
+        right are kept), and a reply that ended early (cut off, empty) is asked again as often as the
         team's extractRetries allows, with room for a longer reply when it was cut off. A declined or filtered reply is
         not asked again. Once any reply has ended early, a later failure of any kind ends the read (NoAnswer) instead of
         being raised, so the engine never runs the step again on top of these asks: one run makes at most 2 + retries
@@ -1670,6 +1671,8 @@ class Extractor:
         retries, after, spent, asks = 0, DEFAULT_AFTER, 0, 0
         question, step, limit = user, second_read.FIRST, None
         reasked = False
+        held: JsonValue = None  # the first answer that did not fit, and the rows of it the repair ask is about
+        bad: dict[Place, list[int]] | None = None
         while True:
             asks += 1
             # `max_tokens` goes only on the ask after a cut-off reply, so a model client without it still reads.
@@ -1701,6 +1704,9 @@ class Extractor:
                     limit = None if many else self._retry_limit()
                     continue
                 raise NoAnswer(first, e, asks, after) from e
+            if reasked and bad:
+                # The repair ask held only the bad rows: the first answer's good rows and fields stay.
+                answer = prompt.repaired(held, answer, bad)
             if errors := prompt.schema_errors(answer, schema):
                 if reasked:
                     # The alias and the reply's start, so a reader sees which model sent what instead of the fields;
@@ -1708,8 +1714,10 @@ class Extractor:
                     reply = mask(usage.reply) if usage.reply is not None else None
                     sent = [f"The model alias {usage.alias} replied: {reply}"] if reply is not None else []
                     raise UnfitReply([*errors, *sent], "The answer did not match the fields asked for.")
-                reasked = True
-                question, step = prompt.reask(user, errors), REASK_STEP
+                reasked, held = True, answer
+                # Only a one-record read repairs rows alone; a read of several records asks for the whole list again.
+                bad = None if many else prompt.bad_rows(answer, schema)
+                question, step = prompt.reask(user, errors, held, bad), REASK_STEP
                 continue
             return answer
 
