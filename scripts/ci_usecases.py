@@ -313,32 +313,41 @@ def quarantine_data(ref: str) -> dict[str, Any]:
     return json.loads(shown.stdout)
 
 
-def reopened(
-    was: dict[str, Any], now: dict[str, Any], was_registry: str, now_registry: str, *, known: list[str], today: dt.date
+def unparked(
+    was: dict[str, Any], now: dict[str, Any], registry: str, *, known: list[str], today: dt.date
 ) -> dict[str, set[str] | None]:
-    """The use cases a diff takes off the quarantine list, or whose registry row (layers or status) it changes while
-    no entry parks them, each with the layers it frees (None: every layer). A pull request that unparks a use case has
-    to show it passing, so these run like the diff's own use cases. An entry the diff adds or extends parks, and runs
-    nothing."""
+    """The use cases whose parking a diff removes or narrows, each with the layers it frees. A pull request that
+    unparks a use case has to show it passing, so these run like the diff's own use cases. An entry the diff adds,
+    extends or widens parks, and runs nothing: a layer another entry of the new list still holds stays held."""
     held_was, held_now = quarantine.active(was, today), quarantine.active(now, today)
-    layers = layers_of(now_registry)
+    layers = layers_of(registry)
+    still: dict[str, set[str]] = {}
+    for held in held_now:
+        uc, _, layer = quarantine.norm(held).partition(":")
+        still.setdefault(uc, set()).add(layer)  # "" is the whole use case
     freed: dict[str, set[str] | None] = {}
-
-    def free(uc: str, got: set[str] | None) -> None:
-        if uc in freed and freed[uc] is None:
-            return
-        freed[uc] = None if got is None else (freed.get(uc) or set()) | got
-
     for entry in held_was - held_now:
         uc, _, layer = quarantine.norm(entry).partition(":")
-        still = {quarantine.norm(h).partition(":")[2] for h in held_now if quarantine.norm(h).partition(":")[0] == uc}
-        free(uc, {layer} if layer else set(layers.get(uc, [])) - still)
-    parked = {quarantine.norm(h).partition(":")[0] for h in held_now}
-    rows = {uc: (lay, status) for uc, lay, status in _rows(was_registry)}
-    for uc, lay, status in _rows(now_registry):
-        if rows.get(uc) != (lay, status) and uc not in parked:
-            free(uc, None)
+        row = set(layers.get(uc, []))
+        got = ({layer} if layer else row) & row
+        got = set() if "" in still.get(uc, set()) else got - still.get(uc, set())
+        if got:
+            freed[uc] = (freed.get(uc) or set()) | got
     return {uc: freed[quarantine.norm(uc)] for uc in known if quarantine.norm(uc) in freed}
+
+
+def re_rowed(
+    was_registry: str, now_registry: str, now: dict[str, Any], *, known: list[str], today: dt.date
+) -> list[str]:
+    """The use cases whose registry row (layers or status) a diff changes while no entry of the new list parks them.
+    They are picked like any affected use case, so the cap may leave some for the nightly. A ref that cannot supply
+    the registry says nothing about its rows."""
+    if not was_registry or not now_registry:
+        return []
+    parked = {quarantine.norm(h).partition(":")[0] for h in quarantine.active(now, today)}
+    was_rows = {uc: (lay, status) for uc, lay, status in _rows(was_registry)}
+    changed = {uc for uc, lay, status in _rows(now_registry) if was_rows.get(uc) != (lay, status)} - parked
+    return [uc for uc in known if quarantine.norm(uc) in changed]
 
 
 def _rows(registry: str) -> list[tuple[str, str, str]]:
@@ -355,16 +364,15 @@ def merge_own(a: dict[str, set[str] | None], b: dict[str, set[str] | None]) -> d
     return out
 
 
-def reopened_between(base: str, head: str, known: list[str]) -> dict[str, set[str] | None]:
-    """`reopened` for the lists and registries at where `head` left `base` and at `head`."""
+def reopened_between(base: str, head: str, known: list[str]) -> tuple[dict[str, set[str] | None], list[str]]:
+    """What the lists and registries at where `head` left `base` and at `head` change: the use cases unparked, with
+    the layers freed, and the ones whose row changed."""
     fork = fork_point(base, head)
-    return reopened(
-        quarantine_data(fork),
-        quarantine_data(head),
-        registry_text(fork),
-        registry_text(head),
-        known=known,
-        today=dt.date.today(),
+    was, now, today = quarantine_data(fork), quarantine_data(head), dt.date.today()
+    was_registry, now_registry = registry_text(fork), registry_text(head)
+    return (
+        unparked(was, now, now_registry, known=known, today=today),
+        re_rowed(was_registry, now_registry, now, known=known, today=today),
     )
 
 
@@ -520,7 +528,7 @@ def self_test() -> int:
         out = Path(tmp) / "none.json"
         real_changed, real_reopened = globals()["git_changed"], globals()["reopened_between"]
         globals()["git_changed"] = lambda base, head: ["docs/x.md"]  # a diff that affects no use case
-        globals()["reopened_between"] = lambda base, head, known: {}  # nor unparks or re-rows one
+        globals()["reopened_between"] = lambda base, head, known: ({}, [])  # nor unparks or re-rows one
         buf, err = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
@@ -601,8 +609,9 @@ def main(argv: list[str]) -> int:
     if args.cmd == "pick":
         paths = git_changed(args.base, args.head)
         chosen = pick(paths, affected_usecases.load_map(), known)
-        own = list(merge_own(own_layers(paths, known), reopened_between(args.base, args.head, known)))
-        chosen = sorted(set(chosen) | set(own), key=_order)
+        freed, re_rowed_ids = reopened_between(args.base, args.head, known)
+        own = list(merge_own(own_layers(paths, known), freed))
+        chosen = sorted(set(chosen) | set(own) | set(re_rowed_ids), key=_order)
         print(
             f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases, {len(own)} of them the diff's own",
             file=sys.stderr,
@@ -630,7 +639,9 @@ def main(argv: list[str]) -> int:
     held = quarantine.active(quarantine_data(args.quarantine_ref), dt.date.today())
     if args.base:
         layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
-        own = merge_own(own_layers(git_changed(args.base, "HEAD"), known), reopened_between(args.base, "HEAD", known))
+        own = merge_own(
+            own_layers(git_changed(args.base, "HEAD"), known), reopened_between(args.base, "HEAD", known)[0]
+        )
         held = without_own(held, own, layers)
         ids = by_layer(ids, held, own, layers)
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)

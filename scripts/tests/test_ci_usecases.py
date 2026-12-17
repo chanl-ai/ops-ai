@@ -155,3 +155,45 @@ def test_a_changed_registry_row_that_nothing_parks_runs_the_use_case(monkeypatch
 
     assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
     assert capsys.readouterr().out.split() == ["uc-950"]
+
+
+def test_widening_a_layer_entry_to_the_whole_use_case_runs_nothing(monkeypatch, tmp_path: Path, capsys) -> None:
+    """uc-960:ui becoming a bare uc-960 parks more, not less: the ui layer must not run ungated."""
+    row = "| uc-960 | kb-service | Four | api, ui | passing |"
+    _diff_of_lists_and_rows(
+        monkeypatch,
+        tmp_path,
+        {"entries": [_entry("uc-960:ui")]},
+        {"entries": [_entry("uc-960")]},
+        was_rows=_registry(row),
+        now_rows=_registry(row),
+    )
+
+    assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
+    assert capsys.readouterr().out.split() == []
+
+
+def test_a_base_that_has_no_registry_says_nothing_about_its_rows(monkeypatch, tmp_path: Path, capsys) -> None:
+    """When the base cannot supply the registry every row would read as changed and every use case would run."""
+    rows = _registry(*(f"| uc-{n} | kb-service | N | api | passing |" for n in range(900, 905)))
+    _diff_of_lists_and_rows(monkeypatch, tmp_path, {"entries": []}, {"entries": []}, was_rows="", now_rows=rows)
+
+    assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
+    assert capsys.readouterr().out.split() == []
+
+
+def test_a_registry_sweep_runs_no_more_than_one_run_fits(monkeypatch, tmp_path: Path, capsys) -> None:
+    """Fifty rows changed by one pull request: the pick stays within the cap and names what the nightly takes."""
+    rows = [f"| uc-{n} | kb-service | N | api | {{status}} |" for n in range(900, 950)]
+    _diff_of_lists_and_rows(
+        monkeypatch,
+        tmp_path,
+        {"entries": []},
+        {"entries": []},
+        was_rows=_registry(*(r.format(status="passing") for r in rows)),
+        now_rows=_registry(*(r.format(status="current") for r in rows)),
+    )
+
+    assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
+    chosen = capsys.readouterr().out.split()
+    assert 0 < len(chosen) <= ci_usecases.MAX_PICK
