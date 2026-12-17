@@ -679,7 +679,8 @@ async def test_the_creator_picks_a_teammate_as_owner_from_options_that_carry_use
     assert edge.kb.bases[made.json()["data"]["kbId"]]["owner"] == mate
     mine = await signin.public.post(PROJECTS, json=_body("Owned by the creator"), headers=signin.admin)
     assert mine.status_code == 201, mine.text
-    assert mine.json()["data"]["ownerUserId"] != mate
+    me = (await signin.public.get("/v1/me", headers=signin.admin)).json()["data"]["user"]["id"]
+    assert mine.json()["data"]["ownerUserId"] == me, mine.text
 
 
 async def test_an_owner_outside_the_team_is_refused_before_a_line_or_base_is_made(

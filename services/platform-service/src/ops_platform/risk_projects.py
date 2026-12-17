@@ -67,8 +67,15 @@ class RiskProjectIn(In):
     uses_ai: bool
     # None: not rated until the project is assessed.
     residual: Level | None = None
-    # An active member of the acting team, from GET /v1/risk/owner-options. None: whoever creates it owns it.
-    owner_user_id: str | None = Field(default=None, min_length=1, max_length=64)
+    owner_user_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description=(
+            "Who answers for the project: a user id from GET /v1/risk/owner-options, an active member of the acting "
+            "team. It gives them no access. Left out, the caller owns it."
+        ),
+    )
 
     def owner(self, actor: Actor) -> str:
         return self.owner_user_id or actor.user_id
@@ -244,7 +251,7 @@ class ProjectCreate:
         # Checked before a line is added or a base made, so a refused owner leaves nothing behind. Only a picked owner
         # is checked: with none picked the creator owns it. This is team membership, not access; the owner gets none.
         picked = body.owner_user_id
-        if picked is not None and await self.lines.people.store.role_in(actor.tenant_id, actor.team_id, picked) is None:
+        if picked is not None and not await self.lines.people.is_active_member(actor, picked):
             raise ValidationFailed(
                 "ownerUserId: choose someone in this team as the owner.", details={"field": "ownerUserId"}
             )

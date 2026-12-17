@@ -140,7 +140,9 @@ def install_risk_routes(
     ) -> JSONResponse:
         """Saves a risk project in the acting team and makes its knowledge base, "Risk: {name}", in Knowledge as the
         caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
-        answers 200 with the saved project, or saves it on the base an interrupted create left. 409 `sample_source` on
+        answers 200 with the saved project, or saves it on the base an interrupted create left. `ownerUserId` names who
+        answers for it (the caller when left out); 400 `validation_failed` on field `ownerUserId` when that person is
+        not an active member of the acting team. 409 `sample_source` on
         an install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the
         holding `projectId`) for an agent or workflow already a project here; 409 `already_created` (with its
         `projectId`) when this `id` was saved with other values; 409 `id_retired` when the `id` belonged to a base
@@ -194,7 +196,10 @@ def install_risk_routes(
         ids: Annotated[list[str] | None, Query(max_length=50)] = None,
     ) -> Any:
         """Who a new project can be given to: the acting team's active people, searched by name or email. Each id is
-        a user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner."""
+        a user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner. Kept apart from
+        GET /v1/settings/members/options, which answers member ids to reviewers.decide holders: this one answers user
+        ids, sits behind the risk_area flag and needs access.manage, as every risk route does. Both read the same
+        store query."""
         offset, window = options_window(cursor, limit)
         rows = await people.store.people_options(
             actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window, by_user=True
