@@ -67,7 +67,7 @@ const copy = async (text: string, what: string) => {
  * A file's full text, every page in order in its own block ("Page N of M"), each word read with low confidence marked
  * with its confidence. Copy page and Copy all copy the text as read; Go to page scrolls to a page.
  */
-export function FileTextPages({ layout, limit, ocr = [] }: { layout: DocumentLayout; /** Show only the first pages. */ limit?: number; /** The pages the file's latest read says OCR read, marked on their headers. */ ocr?: readonly number[] }) {
+export function FileTextPages({ layout, limit, ocr = [] }: { layout: DocumentLayout; /** Show only the first pages. */ limit?: number; /** The shown pages whose text OCR read, marked on their headers. */ ocr?: readonly number[] }) {
   const all = React.useMemo(() => pagesOf(layout), [layout]);
   const [every, setEvery] = React.useState(false);
   const cut = !every && limit !== undefined && limit < all.length;

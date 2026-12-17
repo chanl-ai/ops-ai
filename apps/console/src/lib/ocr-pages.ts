@@ -3,7 +3,8 @@ type LayoutPage = { number: number; source: string };
 
 /** The shown pages whose text OCR read in whole or in part, each once, in page order. */
 export function layoutOcrPages(pages: readonly LayoutPage[]): number[] {
-  return [];
+  const found = pages.filter((p) => p.source === 'ocr' || p.source === 'mixed').map((p) => p.number);
+  return [...new Set(found)].sort((a, b) => a - b);
 }
 
 /** The part of a read's `readingTier` that says who read each page: the vision model, the text layer, or OCR. */
