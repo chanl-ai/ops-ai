@@ -1,6 +1,6 @@
 # The demo knowledge seed wires the advisor to the bank tools on a fresh stack
 
-Status: draft. Id: `uc-1003`. Service: `kb-service`. Layers: cli.
+Status: passing. Id: `uc-1003`. Service: `kb-service`. Layers: cli.
 
 Short title: The demo knowledge seed wires the advisor to the bank tools on a fresh stack
 
@@ -48,7 +48,7 @@ assumes the fake bank serves `api.bank.test` and that host and its range are on 
 
 | Layer | Script | State |
 |---|---|---|
-| cli | `kb-service/scripts/test-uc-1003-cli.py` (it owns its stack: the shared one already has the bank module) | failing: the seed does not set the bank module up |
+| cli | `kb-service/scripts/test-uc-1003-cli.py` (it owns its stack: the shared one already has the bank module) | passing |
 
 ## Non-vacuous check
 
