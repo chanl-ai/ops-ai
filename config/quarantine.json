@@ -2,41 +2,6 @@
   "about": "Use cases a run may fail without failing the merge queue. A quarantined use case still runs and its failure is printed; it just does not gate. Each entry needs an owner and an expiry date, and an expired entry fails `make quarantine-check`, so nothing stays here without someone fixing or deleting it. Edit with `make quarantine ADD=<id> OWNER=<name> UNTIL=<date> WHY=<reason>` or `make quarantine REMOVE=<id>`.",
   "entries": [
     {
-      "id": "uc-100",
-      "owner": "ops-release",
-      "expires": "2026-12-26",
-      "reason": "registry row marked failing before the nightly existed; owner to fix or remove",
-      "added": "2026-11-26"
-    },
-    {
-      "id": "uc-140",
-      "owner": "ops-release",
-      "expires": "2026-12-26",
-      "reason": "registry row marked failing before the nightly existed; owner to fix or remove",
-      "added": "2026-11-26"
-    },
-    {
-      "id": "uc-469",
-      "owner": "ops-release",
-      "expires": "2026-12-26",
-      "reason": "registry row marked failing before the nightly existed; owner to fix or remove",
-      "added": "2026-11-26"
-    },
-    {
-      "id": "uc-552",
-      "owner": "ops-release",
-      "expires": "2026-12-26",
-      "reason": "registry row marked failing before the nightly existed; owner to fix or remove",
-      "added": "2026-11-26"
-    },
-    {
-      "id": "uc-722",
-      "owner": "ops-release",
-      "expires": "2026-12-26",
-      "reason": "registry row marked failing before the nightly existed; owner to fix or remove",
-      "added": "2026-11-26"
-    },
-    {
       "id": "uc-621",
       "owner": "ops-release",
       "expires": "2026-12-26",
@@ -212,13 +177,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-025",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-040",
       "owner": "ops-release",
       "expires": "2026-12-24",
@@ -233,27 +191,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-057",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-073",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-090",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-105",
       "owner": "ops-release",
       "expires": "2026-12-24",
@@ -261,21 +198,7 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-111",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-112",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-122",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -317,13 +240,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-151",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-170",
       "owner": "ops-release",
       "expires": "2026-12-24",
@@ -352,21 +268,7 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-224",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-245",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-246",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -380,35 +282,7 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-249",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-250",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-256",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-390",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-391",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -429,13 +303,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-395",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-396",
       "owner": "ops-release",
       "expires": "2026-12-24",
@@ -444,13 +311,6 @@
     },
     {
       "id": "uc-403",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-445",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -479,13 +339,6 @@
     },
     {
       "id": "uc-516",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-525",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -527,20 +380,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-756",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-770",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-792",
       "owner": "ops-release",
       "expires": "2026-12-24",
@@ -549,13 +388,6 @@
     },
     {
       "id": "uc-948",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-951",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -581,13 +413,6 @@
       "expires": "2026-12-24",
       "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up",
       "added": "2026-12-06"
-    },
-    {
-      "id": "uc-567:api",
-      "owner": "ops-release",
-      "expires": "2026-12-19",
-      "reason": "step 12 fails on a slow runner when tools-service restarts after the run's four passes are spent; failed on two unrelated runs 2026-12-05, passed on rerun",
-      "added": "2026-12-05"
     }
   ]
 }
