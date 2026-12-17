@@ -71,7 +71,7 @@ jobs:
               - "**/node_modules"
               - "**/tests/fixtures"
               - plugins.bak-*
-              # Use-case scripts drive the local test stack (fixture uploads to 127.0.0.1); product code stays scanned.
+              # Use-case scripts drive the test stack (fixture uploads to it); product code stays scanned.
               - "docs/usecases/**/scripts/**"
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
