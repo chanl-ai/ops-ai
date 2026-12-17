@@ -27,7 +27,7 @@ import json
 import os
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="admin")
+ops = OpsAI.from_login("admin")
 CARRIER_URL = os.environ["CARRIER_URL"]
 ```
 
@@ -35,7 +35,7 @@ CARRIER_URL = os.environ["CARRIER_URL"]
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'admin' });
+const ops = OpsAI.fromLogin('admin');
 const CARRIER_URL = process.env.CARRIER_URL!;
 ```
 
@@ -141,7 +141,6 @@ This page does not pass while a row here is open. Each open gap is a product cha
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| The samples sign in from the saved profile | All | Python, TypeScript | The samples pass a profile to the constructor, which takes only explicit credentials; they need `OpsAI.from_login("admin")` and `OpsAI.fromLogin('admin')` | `sdk/python/src/ops_ai/_client.py:491`, `sdk/typescript/src/client.ts:414` |
 | `opsai apps add-custom` and `set-key` | 1 | CLI | `opsai apps add-custom` | `sdk/python/src/ops_ai/_cli/apps.py:20-51` |
 | `opsai apps add-custom` and `set-key` | 3 | CLI | `opsai apps set-key` | `sdk/python/src/ops_ai/_cli/apps.py:20-51` |
 
