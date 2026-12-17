@@ -106,6 +106,13 @@ def test_a_use_case_script_or_the_use_case_runner_is_code_not_a_document(tmp_pat
     assert plan(tmp_path, "docs/usecases/kb-service/a-file-is-found.md")["code"] == "false"
 
 
+def test_a_change_to_the_masker_alone_runs_the_console_job_that_reads_its_tokens(tmp_path: Path) -> None:
+    # The console's masked-values test reads ops_pii's PLACEHOLDERS from source, so a token added there with no word in
+    # the console fails only in that job.
+    assert plan(tmp_path, "packages/ops_pii/src/ops_pii/__init__.py")["console"] == "true"
+    assert plan(tmp_path, "packages/ops_identity/src/ops_identity/fastapi.py")["console"] == "false"
+
+
 def test_ci_full_runs_every_job_whatever_changed(tmp_path: Path) -> None:
     p = plan(tmp_path, "docs/guide/plugins.md", full="true")
     assert (p["full"], p["code"], p["mssql"], p["console"]) == ("true", "true", "true", "true"), p

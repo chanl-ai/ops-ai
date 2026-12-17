@@ -279,7 +279,7 @@ class KernelAgents:
             turn_id=request.turn_id,
             run_id=request.turn_id,
             settings=settings,
-            tools=await grants_for(self.directory, list(agent.tools)),
+            tools=await grants_for(self.directory, agent.granted_tools()),
             transcript=[],
             user_turn=request.message,
             search_text=prompt if sep else request.message,
@@ -385,6 +385,8 @@ def kernel_agents(
         settings.agents_seed_file,
         tool_search=settings.feature_flags.on("tool_search"),
         tool_search_above=settings.tool_search_above,
+        tool_search_tokens=settings.tool_search_tokens,
+        max_builtin_calls=settings.max_builtin_calls,
     )
     through: ModelsServiceModels | None = None
     if settings.models_url and settings.models_key is not None:
