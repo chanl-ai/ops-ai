@@ -2062,6 +2062,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     withheld_by_base = False
     fired: GuardrailFired | None = None
     noted: GuardrailFired | None = None
+    corrected_from: guard.Hit | None = None
     # Skills loaded during the reply add their guardrails to the check of the answer.
     always_count = sum(1 for s in req.settings.skills if s.loading == "always" and s.program is None)
     for s in [*state.loaded[always_count:], *state.started]:
@@ -2135,12 +2136,14 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 if still is not None:
                     state.text, fired = still.rule.message, _fired(still, "after")
                 else:
-                    state.text, noted = corrected, _fired(hit, "corrected")
-        if checks_answer and fired is None and noted is None:
-            # What the guardrail let through unchanged still has no source to cite: the base's message. A correction
-            # is the guardrail's own remedy for the topic and is shown as it is.
+                    state.text, noted, corrected_from = corrected, _fired(hit, "corrected"), hit
+        if checks_answer and fired is None:
             message = base_message()
-            if message is not None:
+            if message is not None and corrected_from is not None:
+                # A correction is never asked to cite, so one with no source is not shown as written; the base's
+                # message would hide the topic again, so the guardrail's own message says it.
+                state.text, fired, noted = corrected_from.rule.message, _fired(corrected_from, "after"), None
+            elif message is not None:
                 withheld_by_base = True
                 state.text = message
         if not state.shown_text:
