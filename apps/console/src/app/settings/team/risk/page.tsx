@@ -1,6 +1,7 @@
 'use client';
 
 import { BusinessLinesCard } from '@/components/risk/business-lines-card';
+import { RiskNoAccess } from '@/components/risk/risk-parts';
 import { TeamCorpusCard } from '@/components/risk/team-corpus-card';
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
 import { FlagGate } from '@/components/shared/flag-gate';
@@ -31,7 +32,7 @@ function AiRiskSettings() {
       {risk === undefined || manage === undefined ? (
         <PageSkeleton statCards={0} tableRows={3} showToolbar={false} />
       ) : risk === false ? (
-        <NoAccess what="AI Risk settings" needs={{ area: 'access', action: 'manage' }} />
+        <RiskNoAccess what="AI Risk settings" />
       ) : manage === false ? (
         <NoAccess what="AI Risk settings" needs={{ area: 'team', action: 'manage' }} />
       ) : (
