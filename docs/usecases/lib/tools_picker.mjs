@@ -1,6 +1,7 @@
 // The agent page's Add tools picker as a person drives it, shared by every ui script that grants a tool: open Add tools,
-// type a word, click the tool the search names under its app (or open an app and tick its first tool), and close.
-// Test ids are the picker's own (apps/console/src/components/agents/agent-tools-picker.tsx).
+// type a word, click the tool the search names under its app (or open an app and tick its first tool), and press Add.
+// A click only ticks; the agent changes when Add is pressed. Test ids are the picker's own
+// (apps/console/src/components/agents/agent-tools-picker.tsx).
 
 /** Presses Add tools and waits for the picker's search. */
 export async function openToolsPicker(page) {
@@ -24,10 +25,10 @@ export async function searchMatchedTool(page, search, toolId) {
   return matches.first();
 }
 
-/** Clicks a tool found by `findMatchedTool` (it is granted at once) and waits for the dialog to close. */
+/** Ticks a tool found by `findMatchedTool`, adds it with the footer's Add, and waits for the dialog to close. */
 export async function chooseMatchedTool(page, match) {
   await match.click({ timeout: 60_000 });
-  await page.keyboard.press('Escape');
+  await page.getByTestId('tools-app-add').click({ timeout: 30_000 });
   await page.getByTestId('tools-picker-dialog').waitFor({ state: 'detached', timeout: 30_000 });
 }
 

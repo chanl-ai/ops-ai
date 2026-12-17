@@ -569,6 +569,9 @@
             "title": "Toolids",
             "type": "array"
           },
+          "tools": {
+            "$ref": "#/components/schemas/ToolUseView"
+          },
           "updatedAt": {
             "title": "Updatedat",
             "type": "string"
@@ -1143,6 +1146,9 @@
             "title": "Templateid"
           },
           "toolIds": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "tools": {
             "$ref": "#/components/schemas/JsonValue"
           },
           "widgetPins": {
@@ -1994,6 +2000,16 @@
               }
             ],
             "title": "Toolids"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolUse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "whenUnsure": {
             "default": "handoff",
@@ -34980,6 +34996,100 @@
           "call"
         ],
         "title": "ToolStartEvent",
+        "type": "object"
+      },
+      "ToolUse": {
+        "additionalProperties": false,
+        "description": "How the agent uses its tools: `pinned` tools are offered on every turn and must be among `toolIds` (else\n`pin_not_granted`); `discoveryCap` is its own per-turn cap on search_tools, present and load_skill, 0 to 20 (else\n`discovery_cap_out_of_range`), unset for the install's; `knowledgeSearch` unset is on when it has bases.",
+        "properties": {
+          "discoveryCap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discoverycap"
+          },
+          "knowledgeSearch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledgesearch"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9_]+([.:][a-z0-9_]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          }
+        },
+        "title": "ToolUse",
+        "type": "object"
+      },
+      "ToolUseView": {
+        "additionalProperties": false,
+        "description": "How the agent uses its tools, as replied; saved as the spec's `tools`. Unset values are null.",
+        "properties": {
+          "discoveryCap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discoverycap"
+          },
+          "discoveryCapDefault": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discoverycapdefault"
+          },
+          "knowledgeSearch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledgesearch"
+          },
+          "pinned": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pinned",
+            "type": "array"
+          }
+        },
+        "title": "ToolUseView",
         "type": "object"
       },
       "ToolUsedBy": {

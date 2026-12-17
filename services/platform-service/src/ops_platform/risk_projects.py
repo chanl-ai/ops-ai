@@ -43,6 +43,7 @@ from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
 from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProjects
+from .teams import Members
 
 log = get_logger(__name__)
 
@@ -67,6 +68,18 @@ class RiskProjectIn(In):
     uses_ai: bool
     # None: not rated until the project is assessed.
     residual: Level | None = None
+    owner_user_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description=(
+            "Who answers for the project: a user id from GET /v1/risk/owner-options, an active member of the acting "
+            "team. It gives them no access. Left out, the caller owns it."
+        ),
+    )
+
+    def owner(self, actor: Actor) -> str:
+        return self.owner_user_id or actor.user_id
 
 
 class RiskSubjectRef(Out):
@@ -113,16 +126,11 @@ def _line_key(line: str | None) -> str | None:
     return " ".join(line.split()).casefold() if line is not None else None
 
 
-def _same(p: RiskProjectRecord, body: RiskProjectIn) -> bool:
+def _same(p: RiskProjectRecord, body: RiskProjectIn, owner: str) -> bool:
     subject = (body.subject.kind, body.subject.id) if body.subject else (None, None)
-    return (p.name, p.kind, (p.subject_kind, p.subject_id), _line_key(p.business_line), p.uses_ai, p.residual) == (
-        body.name,
-        body.kind,
-        subject,
-        _line_key(body.business_line),
-        body.uses_ai,
-        body.residual,
-    )
+    saved = (p.name, p.kind, (p.subject_kind, p.subject_id), _line_key(p.business_line), p.uses_ai, p.residual)
+    asked = (body.name, body.kind, subject, _line_key(body.business_line), body.uses_ai, body.residual)
+    return (saved, p.owner_user_id) == (asked, owner)
 
 
 UNREACHABLE = "The project was not created because Knowledge could not be reached. Try again in a minute."
@@ -134,6 +142,7 @@ class ProjectCreate:
     store: RiskProjects
     policies: PolicyStore
     lines: BusinessLines
+    people: Members
     stored: bool
 
     async def create(
@@ -162,7 +171,7 @@ class ProjectCreate:
             await self.lines.add(actor, new_line)
         kb_id = f"kb_{project_id}"
         try:
-            await self._make_base(person, calls, kb_id, body.name, owner=actor.user_id)
+            await self._make_base(person, calls, kb_id, body.name, owner=body.owner(actor))
         except ServiceUnavailable:
             # It may have made the base before the connection broke: one delete, unless a create of this id saved
             # its row meanwhile and so owns the base.
@@ -183,7 +192,7 @@ class ProjectCreate:
             subject_kind=subject[0] if subject else None,
             subject_id=subject[1] if subject else None,
             business_line=line,
-            owner_user_id=actor.user_id,
+            owner_user_id=body.owner(actor),
             uses_ai=body.uses_ai,
             status="scoping",
             residual=body.residual,
@@ -222,7 +231,7 @@ class ProjectCreate:
         held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
         if held is None:
             return None
-        if _same(held, body):
+        if _same(held, body, body.owner(actor)):
             return 200, project_out(held)
         # The first create saved and its reply was lost, then the form changed: the project exists as first sent.
         raise Conflict(
@@ -241,6 +250,13 @@ class ProjectCreate:
                 "subject: name the agent or workflow for a project of that kind, and only for one.",
                 details={"field": "subject"},
             )
+        # Checked before a line is added or a base made, so a refused owner leaves nothing behind. Only a picked owner
+        # is checked: with none picked the creator owns it. This is team membership, not access; the owner gets none.
+        picked = body.owner_user_id
+        if picked is not None and not await self.people.is_active_member(actor, picked):
+            raise ValidationFailed(
+                "ownerUserId: choose someone in this team as the owner.", details={"field": "ownerUserId"}
+            )
         if body.business_line is None:
             return None, None
         asked = " ".join(body.business_line.split())
@@ -249,7 +265,7 @@ class ProjectCreate:
         if known is not None:
             return known, None
         try:
-            await self.lines.people.require_admin(actor, "team", "manage", in_team=True)
+            await self.people.require_admin(actor, "team", "manage", in_team=True)
         except Forbidden:
             raise ValidationFailed(
                 "businessLine: choose one of this team's business lines. Only a team admin adds a new one.",

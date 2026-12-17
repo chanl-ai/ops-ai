@@ -285,6 +285,8 @@ async def open_runtime(
         settings.agents_seed_file,
         tool_search=settings.feature_flags.on("tool_search"),
         tool_search_above=settings.tool_search_above,
+        tool_search_tokens=settings.tool_search_tokens,
+        max_builtin_calls=settings.max_builtin_calls,
     )
     db = engine or open_database(settings.database_url)
     model_error: str | None = None

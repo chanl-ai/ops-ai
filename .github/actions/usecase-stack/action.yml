@@ -1,0 +1,23 @@
+# The stack a use case script on scratch()/client() calls: the runner starts nothing for it, so `make up` does, here, once
+# per job, and only when one of the ids has such a script (scripts/ci_usecases.py needs-stack). Run it after setup, which
+# starts PostgreSQL, OPA and the mail servers that `make up` (OPS_INFRA=external) expects.
+name: usecase-stack
+description: Start the shared stack when one of the use cases needs it
+inputs:
+  ids:
+    description: The use case ids the job is about to run, space separated
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        IDS: ${{ inputs.ids }}
+      run: |
+        # shellcheck disable=SC2086
+        if python3 scripts/ci_usecases.py needs-stack $IDS; then
+          # DEMO_MODEL=fake keeps the stack off a real provider; SAMPLE=0 skips the sample team, which scratch() makes its own data without; no bank sidecar runs here.
+          OPS_FAKEBANK=off make up DEMO_MODEL=fake SAMPLE=0
+        else
+          echo "no use case here has a scratch() script: no stack started"
+        fi

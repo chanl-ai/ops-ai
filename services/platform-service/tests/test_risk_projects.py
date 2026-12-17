@@ -23,11 +23,13 @@ from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
 from ops_platform.store.risk_projects import RiskProjects
 from ops_platform.store.tables import members, role_assignments
+from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
 
 from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
 
 PROJECTS = "/v1/risk/projects"
+OWNERS = "/v1/risk/owner-options"
 
 
 def _json(status: int, data: Any) -> httpx.Response:
@@ -643,3 +645,68 @@ async def test_a_slow_down_or_refusing_agents_service_opens_the_hub_without_a_na
     assert r.status_code == 200, r.text
     assert r.json()["data"]["subject"] == {"kind": "agent", "id": "agt_mail", "name": None, "removed": False}
     assert edge.agents.calls == 1
+
+
+async def _teammate(signin: SignInRig, email: str) -> str:
+    """A person added to the rig admin's teams as a viewer: someone a project can be given to."""
+    user, now = await signin.person(email), now_iso()
+    async with seed_tx(signin.engine, signin.tenant) as c:
+        for team in (signin.security_team, signin.ops_team):
+            await c.execute(
+                members.insert().values(
+                    id=new_id("mem"), tenant_id=signin.tenant, team_id=team, user_id=user, email=email,
+                    role="viewer", status="active", created_at=now, updated_at=now,
+                )
+            )  # fmt: skip
+    return user
+
+
+async def test_the_creator_picks_a_teammate_as_owner_from_options_that_carry_user_ids(
+    edge: Edge, signin: SignInRig
+) -> None:
+    mate = await _teammate(signin, f"risk-owner@{signin.zone}")
+    options = await signin.public.get(OWNERS, params={"search": "risk-owner"}, headers=signin.admin)
+    assert options.status_code == 200, options.text
+    assert [o["id"] for o in options.json()["data"]["data"]] == [mate], options.text
+    # A stored owner is labelled by `ids`, so the picker shows a name for a saved id.
+    named = await signin.public.get(OWNERS, params={"ids": [mate]}, headers=signin.admin)
+    assert [o["label"] for o in named.json()["data"]["data"]] == [f"risk-owner@{signin.zone}"], named.text
+    member = await _own_team(signin, f"risk-owner-viewer@{signin.zone}", "viewer")
+    refused = await signin.public.get(OWNERS, headers=member)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "admin_required"), refused.text
+    made = await signin.public.post(PROJECTS, json=_body("Owned by a teammate", ownerUserId=mate), headers=signin.admin)
+    assert (made.status_code, made.json()["data"]["ownerUserId"]) == (201, mate), made.text
+    assert edge.kb.bases[made.json()["data"]["kbId"]]["owner"] == mate
+    mine = await signin.public.post(PROJECTS, json=_body("Owned by the creator"), headers=signin.admin)
+    assert mine.status_code == 201, mine.text
+    me = (await signin.public.get("/v1/me", headers=signin.admin)).json()["data"]["user"]["id"]
+    assert mine.json()["data"]["ownerUserId"] == me, mine.text
+
+
+async def test_an_owner_outside_the_team_is_refused_before_a_line_or_base_is_made(
+    edge: Edge, signin: SignInRig
+) -> None:
+    stranger = await signin.person(f"risk-stranger@{signin.zone}")
+    r = await signin.public.post(
+        PROJECTS,
+        json=_body("Stranger owned", ownerUserId=stranger, businessLine="Card lending"),
+        headers=signin.admin,
+    )
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "validation_failed"), r.text
+    assert r.json()["error"]["details"]["field"] == "ownerUserId", r.text
+    assert edge.kb.calls == []
+    assert (await signin.public.get("/v1/risk/business-lines", headers=signin.admin)).json()["data"]["data"] == []
+    rows = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"]
+    assert "Stranger owned" not in [p["name"] for p in rows]
+
+
+async def test_a_repeat_with_another_owner_is_refused_and_the_same_owner_answers_the_saved_project(
+    edge: Edge, signin: SignInRig
+) -> None:
+    mate = await _teammate(signin, f"risk-repeat-owner@{signin.zone}")
+    body = _body("Repeat owner", id="rp_repeat_owner", ownerUserId=mate)
+    assert (await signin.public.post(PROJECTS, json=body, headers=signin.admin)).status_code == 201
+    same = await signin.public.post(PROJECTS, json=body, headers=signin.admin)
+    assert (same.status_code, same.json()["data"]["ownerUserId"]) == (200, mate), same.text
+    other = await signin.public.post(PROJECTS, json={**body, "ownerUserId": None}, headers=signin.admin)
+    assert (other.status_code, other.json()["error"]["code"]) == (409, "already_created"), other.text

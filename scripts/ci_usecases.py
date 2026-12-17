@@ -4,6 +4,7 @@
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
     ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF] [--base SHA] ID...
+    ci_usecases.py needs-stack ID...                     exit 0 when one of them has a scratch() script, else 1
     ci_usecases.py --self-test
 
 `pick` is scripts/agents/affected_usecases.py (the file-to-use-case map `make agent-affected-usecases` prints) cut down
@@ -168,6 +169,23 @@ def cap(chosen: list[str], own: list[str] | None = None, limit: int = MAX_PICK) 
 def pick(paths: list[str], mapping: dict[str, Any], known: list[str]) -> list[str]:
     chosen = affected_usecases.select(mapping, paths)["chosen"]
     return [uc for uc in known if uc in chosen]
+
+
+# A script that reaches the shared stack: through scratch(), or by the default port of a service
+# (`os.environ.get('OPS_AGENTS_PORT', '8700')`), which only `make up` binds.
+SHARED_STACK = re.compile(r"\bscratch\(|OPS_[A-Z_]+_PORT['\"],\s*['\"]87\d{2}['\"]")
+
+
+def needs_stack(ids: list[str], root: Path = ROOT) -> bool:
+    """True when a script of one of the ids reaches the shared stack: the runner starts nothing for it, it reaches the
+    stack `make up` started, so a CI job starts that stack first and skips it when no id needs it. `uc-1:api` names
+    one layer, `uc-1` every layer."""
+    for item in ids:
+        uc, _, layer = item.partition(":")
+        for path in (root / "docs/usecases").glob(f"**/scripts/test-{uc}-{layer or '*'}.*"):
+            if SHARED_STACK.search(path.read_text(encoding="utf-8", errors="replace")):
+                return True
+    return False
 
 
 def shard(items: list[str], spec: str) -> list[str]:
@@ -443,6 +461,25 @@ def self_test() -> int:
         # An empty pick prints nothing: a blank line becomes the output " ", which is not empty to the workflow's `if`.
         ok.append(picked == "" and pick_code == 0 and run_code == 0)
         ok.append(out.exists() and json.loads(out.read_text())["results"] == [])
+    with tempfile.TemporaryDirectory() as tmp:
+        scripts = Path(tmp) / "docs/usecases/svc/scripts"
+        scripts.mkdir(parents=True)
+        (scripts / "test-uc-7-api.py").write_text("with scratch() as run, client('kb') as api: pass\n")
+        (scripts / "test-uc-7-ui.ts").write_text("// no data of its own\n")
+        (scripts / "test-uc-70-api.py").write_text("with scratch() as run: pass\n")
+        (scripts / "test-uc-8-api.py").write_text("with own_stack() as api: pass\n")
+        (scripts / "test-uc-11-api.py").write_text(
+            "AGENTS = f\"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}\"\n"
+        )
+        (scripts / "test-uc-12-api.py").write_text("MAIL = os.environ.get('OPS_MAILPIT_PORT', '8025')\n")
+        ok += [
+            not needs_stack(["uc-12"], Path(tmp)),  # Mailpit's port is not one of the stack's service ports
+            needs_stack(["uc-11"], Path(tmp)),  # a service reached by its default port is the shared stack too
+            needs_stack(["uc-7"], Path(tmp)),  # one layer holds scratch(): the stack is needed
+            not needs_stack(["uc-7:ui"], Path(tmp)),  # a named layer is judged alone
+            not needs_stack(["uc-8", "uc-9"], Path(tmp)),  # a script that starts its own services, and one with no file
+            not needs_stack(["uc-70x"], Path(tmp)) and not needs_stack([], Path(tmp)),  # ids match whole, none is none
+        ]
     bad = [i for i, good in enumerate(ok) if not good]
     print("ci_usecases self-test: " + ("ok" if not bad else f"FAILED assertions {bad}"))
     return 0 if all(ok) else 1
@@ -472,11 +509,15 @@ def main(argv: list[str]) -> int:
         "--no-gate", action="store_true", help="exit 0 whatever failed (the nightly records, it does not gate)"
     )
     r.add_argument("ids", nargs="*")
+    ns = sub.add_parser("needs-stack")
+    ns.add_argument("ids", nargs="*")
     n = sub.add_parser("report")
     n.add_argument("dir")
     n.add_argument("--expected", type=int, default=8)
     n.add_argument("--run-url", default="")
     args = ap.parse_args(argv)
+    if args.cmd == "needs-stack":
+        return 0 if needs_stack(args.ids) else 1
     known = runnable(REGISTRY.read_text(encoding="utf-8"))
     if args.cmd == "pick":
         paths = git_changed(args.base, args.head)
