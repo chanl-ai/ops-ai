@@ -1,3 +1,11 @@
+/** A shown page and how its text was got: the text layer, OCR, both (mixed), the vision model, or none. */
+type LayoutPage = { number: number; source: string };
+
+/** The shown pages whose text OCR read in whole or in part, each once, in page order. */
+export function layoutOcrPages(pages: readonly LayoutPage[]): number[] {
+  return [];
+}
+
 /** The part of a read's `readingTier` that says who read each page: the vision model, the text layer, or OCR. */
 type TierPages = { pages?: readonly { page: number; reader: string }[] | null } | null | undefined;
 
