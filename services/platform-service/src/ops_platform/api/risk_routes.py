@@ -102,7 +102,7 @@ def install_risk_routes(
 
     stored = settings.risk_source == "stored"
     lines = BusinessLines(policy_store, people)
-    creating = ProjectCreate(projects, policy_store, lines, stored=stored)
+    creating = ProjectCreate(projects, policy_store, lines, people, stored=stored)
     corpus = TeamCorpus(policy_store, people, stored=stored)
     asking = Asking(projects, corpus)
     picker = SubjectPicker(projects, stored=stored)
