@@ -36,10 +36,10 @@ anything else is the answering model.
 | ui | `agents-service/scripts/test-uc-085-ui.mjs` | passing |
 
 The ui layer, signed in as James on the demo stack: the blocked question in chat shows the guardrail's message and
-the line naming the guardrail that refused it; the agent page's Settings tab shows the pin checked and marked
-Enforced, offers redaction (a turn masks personal data) and does not offer when-unsure (no turn acts on it); unchecking
-the pin and saving sends a draft with no pin. The hardship question answers from the hardship skill, whose load stays
-in the call log and shows no line in the reply, and the agent page's Tools tab lists the skill
+the line naming the guardrail that refused it; the agent page shows the pin checked and marked Enforced, with
+redaction and when-unsure marked "Not enforced yet"; unchecking the pin and saving sends a draft with no pin. The
+hardship question answers from the hardship skill, whose load stays in the call log and shows no line in the reply,
+and the agent page lists the skill
 from its own request to agents-service (the mock has a skill of the same name). On the Guardrails page a builder
 creates "No tax advice", publishes v1, and the agent page offers it to pin.
 

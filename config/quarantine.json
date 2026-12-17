@@ -75,7 +75,7 @@
       "id": "uc-085:ui",
       "owner": "release-mgr",
       "expires": "2026-12-27",
-      "reason": "red in the nightlies of 12-10 to 12-13 (ui layer); card: bugs-agents; owner to fix or remove",
+      "reason": "console chat shows no guardrail refusal and the advisor no attached skill on the demo stack, while the api layer sees both (bug card filed 12-17); the script's tab addresses follow with that fix; owner to fix or remove",
       "added": "2026-11-30"
     },
     {
