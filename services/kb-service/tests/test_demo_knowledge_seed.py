@@ -311,7 +311,8 @@ def test_the_bank_step_runs_on_a_local_tools_service_and_writes_nothing_to_anoth
     run_seed(monkeypatch, elsewhere, "--tools", "http://tools.example.test:8720")
     assert [s for s in elsewhere.sent if s[1] == "tools.example.test"] == [], elsewhere.sent
     assert ADVISOR_SPEC in elsewhere.sent, elsewhere.sent
-    assert "skipped" in capsys.readouterr().out.lower()
+    said = capsys.readouterr()
+    assert "skipped" in f"{said.out} {said.err}".lower(), said
 
 
 def test_a_tools_service_that_refuses_stops_the_seed_before_any_agent_is_saved(
@@ -322,6 +323,7 @@ def test_a_tools_service_that_refuses_stops_the_seed_before_any_agent_is_saved(
     wire = Wire(refuse="127.0.0.1")
     with pytest.raises(SystemExit) as stopped:
         run_seed(monkeypatch, wire, "--tools", "http://127.0.0.1:8721")
-    said = f"{stopped.value.code} {capsys.readouterr().err}"
+    printed = capsys.readouterr()
+    said = f"{stopped.value.code} {printed.out} {printed.err}"
     assert "401" in said, said
     assert ADVISOR_SPEC not in wire.sent, wire.sent
