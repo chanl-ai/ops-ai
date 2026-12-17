@@ -419,18 +419,21 @@ class Readings:
             if isinstance(p, dict) and isinstance(n := p.get("number"), int) and n in units:
                 p["markdown"] = units[n]
 
-    async def of(self, who: Who, file: FileInfo, settings: ReadingSettings) -> Reading:
+    async def of(self, who: Who, file: FileInfo, settings: ReadingSettings, *, described: bool = False) -> Reading:
         """The file's reading for a caller inside this service (an extraction already running in the background): the
-        stored one, or read now and kept."""
+        stored one, or read now and kept. `described` is for a caller that reads page pictures (an accurate
+        extraction): the knowledge read of the file, made with page pictures on, is looked for first under the key it
+        was stored by (its picture setting included) and used as it is, so no second copy of the file is read and kept.
+        Any other caller keeps the plain reading, whose OCR words carry the confidences and boxes a layout shows."""
         digest = self._digest(file)
         # Gate and settle: the stored reading in one transaction, the bytes read with none open, then the reading kept.
         async with isolation.request_transaction():
             await self.store.link(file.id, who.team, digest, self.clock())
-            # One lookup, in order: the knowledge read's described pages (its picture setting in the key), then the
-            # plain reading. A knowledge read of the file is used as it is, so no second copy is read or described.
-            key = await self.store.first_done(
-                who.team, digest, READER_VERSION, [*described_keys(settings), settings.key]
-            )
+            key: str | None = settings.key
+            if described:
+                key = await self.store.first_done(
+                    who.team, digest, READER_VERSION, [*described_keys(settings), settings.key]
+                )
             stored = None if key is None else await self.stored_of(who.team, digest, settings, key=key)
         if stored is not None:
             return stored
@@ -462,9 +465,8 @@ class Readings:
         """A knowledge read of these bytes made with page pictures on: the same pages as the plain reading, with each
         picture page described by a model. It stands in for the plain reading at any sensitivity, since only text is
         reused and no picture goes anywhere, so a file read for knowledge is neither read nor described a second time.
-        Read under the key the knowledge read stored it by, its picture setting included. `of` looks for it in the
-        same statement as the plain reading, ahead of it; `stored_of` stays plain, since a layout route calls it and a
-        statement more fails its budget."""
+        Read under the key the knowledge read stored it by, its picture setting included. `stored_of` stays plain,
+        since a layout route calls it and a statement more fails its budget."""
         async with isolation.request_transaction():
             key = await self.store.first_done(team, digest, READER_VERSION, described_keys(settings))
             return None if key is None else await self.stored_of(team, digest, settings, key=key)
